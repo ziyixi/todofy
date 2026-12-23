@@ -147,7 +147,7 @@ async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
   const { name, bucket = 'BACKUPS', restore, tables } = app;
   try {
     if (restore !== undefined && note.askedMinutes === undefined && note.copy !== undefined) {
-      if (tables === undefined) {
+      if (tables === undefined && bucket !== null) {
         const there = await fresh.files(name, bucket);
         if (!there.some(({ key }) => key === `${note.copy ?? ''}manifest.json`)) return false;
         note.pulledMinutes = minutes;

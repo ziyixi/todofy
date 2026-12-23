@@ -1,4 +1,5 @@
 load("@npm//recall/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "ts_source_library")
 load("//tools/service-kit:worker.bzl", "worker_tests")
 
 package(default_visibility = ["//recall:__subpackages__"])
@@ -33,4 +34,12 @@ worker_tests(
     },
     npm = ["smol-toml"],
     vitest = vitest.vitest_test,
+)
+
+# Recall's own Dropbox app folder, isolated from Storage's in the rebuild drill.
+ts_source_library(
+    name = "fake_dropbox",
+    testonly = True,
+    srcs = ["runtime/fake-dropbox.ts"],
+    visibility = ["//tools/rebuild-drill:__pkg__"],
 )

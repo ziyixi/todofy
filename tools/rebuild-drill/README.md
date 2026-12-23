@@ -41,6 +41,11 @@ checks the original connection time after the new account can serve reads, rejec
 exercises read-only, append and read/write access with new ones. Storage row samples stay out of the report.
 The local KV and host mirrors are counted separately when their source programs participate.
 
+Recall connects its own simulated Dropbox app folder on the same loopback hosts. It reads the archive directly.
+The drill compares all prior feed changes by digest, checks search in two languages, opens the text and picture,
+checks that a deleted page stays deleted and rejects a token revoked after the last archive. It preserves visits
+received before reconnection and verifies a new upload after the comparison. Reports omit Recall row samples.
+
 Nothing leaves the machine: a request to a host that no fake answers is refused and logged. All data is invented.
 
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner

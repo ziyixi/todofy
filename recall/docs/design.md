@@ -331,9 +331,9 @@ page. `last_seq` is the last emitted seq for a full page and `head_seq` for a sh
 revisions move above cursors that missed them.
 
 A first migration creates `feed_id`; a cursor beyond head returns `cursor_ahead`. A point-in-time restore cannot reuse
-later seqs under the same feed identity. No archive-import/restore implementation is implied by readable backup files.
-A future restore must satisfy the contract's identity/reset rules. Consumers expire after thirty days of inactivity;
-status counts lag with a cap rather than scanning an unlimited backlog. Feed-read exhaustion preserves search allowance.
+later seqs under the same feed identity. Rebuilding from the Dropbox archive keeps its existing feed (§7.3).
+Consumers expire after thirty days of inactivity.
+Status counts lag with a cap to avoid scanning an unlimited backlog. Feed-read exhaustion preserves search allowance.
 
 Blob reads validate path/token and return R2 bytes/digest. On a miss the object distinguishes intentional removal
 (`blob_deleted`, 410) from a live document's missing bytes (`blob_missing`, 500). Wrong bindings/lost blobs must stop
@@ -350,7 +350,8 @@ Recall alone writes the owner's App-folder archive. OAuth uses App key and PKCE 
 creates one-time hashed state/verifier valid for fifteen minutes; the Access-protected browser callback consumes it,
 exchanges the code and redirects to settings. The refresh token remains in object meta; access tokens stay in memory.
 Disconnect revokes authorization and forgets it, leaving files intact. Reconnecting the same app/account resumes;
-another target receives the available archive again. A folder naming another feed is refused.
+another target receives the available archive again. A different feed is refused unless the folder belongs to a
+predecessor that the new account can adopt (§7.3).
 
 Each pass scans bounded change seq/time ranges and marks their days dirty. Writing waits until the scan reaches head,
 then newest dirty days render from current records. Every referenced blob is read, size/digest checked and uploaded
@@ -380,6 +381,37 @@ ops-v1's `restore_drill_failed` until a read-back passes, and comes again a day 
 or the budget ran out) is no finding, does not clear one, and also comes again a day later. No pass for 35 days, counted from that first
 complete pass, is `restore_drill_stale`; counter `restore_drill_age_hours` is the age of the last pass. Its record is
 the meta row `archive_drill`; logs carry the outcome only.
+
+### 7.3 Rebuilding from an archive
+
+On connection, a new store checks the archive before writing. A predecessor has a valid v1 `VERSION` and
+`state.json` written by the Dropbox keeper before the first local upload. A future timestamp, a newer archive or an existing
+local backup prevents adoption. A restore in progress can only continue from the same folder.
+Reconnect that folder if the settings page reports a pause.
+
+The first transaction adopts the original `feed_id` and reserves one million sequence numbers above the larger
+of the two heads. It rebases local visits, documents and tombstones above that range. Normal writes can continue
+between passes. Readers of the temporary feed must use the restored feed identity. Old consumers' positions
+are local to their original account.
+
+The alarm reads UTC day files newest first, down to October 2026, when Recall began writing the archive. It uses
+the existing download permission. The newest revision of each ID wins and a page tombstone suppresses its older
+records. Each day commits with its checkpoint. Live visits determine each site's time range, including after a
+page at either end is deleted. The next stage checks stored byte counts and digests before rebuilding the text
+index within its existing capacity. Text and screenshots stay in Dropbox. An owner opening a snapshot reads it
+there. File downloads and imports never require an export token.
+
+Each restore pass starts up to 36 reads in ten seconds, within the usual 40-call bound. While work remains,
+the next step follows in a second. Failed provider calls use the existing retry schedule. Historical rows do
+not consume the current day's local upload and search allowance. An unreadable line or missing indexed text
+increments `restore_unread`. Ops reports counts and the `restoring` flag. A missing file remains unavailable
+when opened, and changes after the last written archive may be absent.
+
+The v1 folder retains `VERSION`, `state.json`, `changes/` and `blobs/`. A stray settings file
+is never read or written. Device IDs and labels in the feed describe historical visits. The device type and
+heartbeat come from the next upload. The archive cannot supply authentication or change local privacy rules.
+Check the website filters and retention window before authorizing an extension in the new account. Already
+configured credentials keep working. Request receipts, usage and operation history belong to their account.
 
 ## 8. The owner API and the UI
 
@@ -429,8 +461,8 @@ continue; uploads and Dropbox connection changes wait while each pass runs, as f
 keeps uploads in its outbox). Nothing at Dropbox is deleted or moved, and the daily hour stays. It is refused while
 Dropbox is not connected, after the day's run, while a run is open or a backlog is already being written, and when
 nothing waits. The run ledger is RecallState's `op_runs` (schema 7): started runs are kept 30 days and refused runs
-one day, at most 100 of each, with its rows charged to the daily budgets. The Dropbox archive holds only the feed,
-and recall has no object restore, so the ledger is in no backup.
+one day, at most 100 of each, with its rows charged to the daily budgets. The operation ledger stays local to
+the account and is excluded from the Dropbox archive.
 
 The second, `pause_capture` (T2, an `until` at most 12 hours ahead, no target, any caller), stops recording uploads
 until then: an upload is still read and answered with every item accepted, so the extension drops them, and nothing of
@@ -454,6 +486,7 @@ bazel test //recall:check
 bazel test //recall/worker:runtime_tests --nocache_test_results
 bazel test //recall/worker:smoke_test --nocache_test_results
 bazel test //recall/extension:browser_tests
+bazel test //tools/rebuild-drill:drill --nocache_test_results
 bazel build //recall
 ```
 

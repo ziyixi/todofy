@@ -18,8 +18,8 @@ export interface AppRebuild {
   readonly name: string;
   /** Its namespace in Dropbox. */
   readonly namespace: string;
-  /** Its bucket's binding, where its copy comes back to; `BACKUPS` when it says nothing. */
-  readonly bucket?: string;
+  /** The bucket the copy returns to. Default BACKUPS. Null for an archive read directly from its own folder. */
+  readonly bucket?: string | null;
   /** Compare every row but omit sample contents from logs and the report. */
   readonly omitSamples?: boolean;
   /** Release variables that differ from the fault tests, and loopback services that survive both accounts. */

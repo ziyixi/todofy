@@ -31,6 +31,10 @@
   过期，不需要 Bypass。只增不删：从不调用 Dropbox 的删除或移动；blob 用 `add` 写一次，日文件、`VERSION`、`state.json`
   整体覆盖；遇到 429 / `too_many_write_operations` 按 Retry-After 或退避重试；每次 pass 受子请求（40）、墙钟与渲染行数
   约束。改动这些时运行 `test/runtime/archive.test.ts`（假 Dropbox）与 smoke。
+- **从归档重建**：新账户连接原来的 Dropbox 应用时，先核对 `VERSION`、`state.json` 和访问时间范围。沿用原 `feed_id`，
+  新记录的序号高于旧归档。保留删除记录，按最新正文重建搜索索引。严格保留 v1 文件布局，归档不携带网站名单、
+  保留期、机器口令和摘要。历史设备记录不能授予访问权。新账户先核对本地过滤设置与保留期，再给插件重新授权。
+  同跑 `test/runtime/restore.test.ts` 和 `//tools/rebuild-drill:drill`，只用合成数据，比较每一行但隐藏行样本。
 - **快照与保留窗口**（owner 2026-10-11）：前台累计 10 秒首次采集，之后复用一分钟 tick 补采；同一次访问的文字未变、截图无明显变化时省略重复快照，不再按天限制。Document 可带可见区域 WebP 或原生 JPEG，复用现有上传、R2 和 Dropbox 归档；
   截图继承正文的站点和密码页排除规则，文字脱敏不处理图片像素。
   `Settings.text_retention_days` 默认 7，7–3650 或永久（不设），同时适用于正文和截图文件。只有页面仍有效、

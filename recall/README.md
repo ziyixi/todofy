@@ -87,6 +87,7 @@ bazel build //recall
 bazel test //recall/worker:runtime_tests --nocache_test_results
 bazel test //recall/worker:smoke_test --nocache_test_results
 bazel test //recall/extension:browser_tests
+bazel test //tools/rebuild-drill:drill --nocache_test_results
 ```
 
 `//recall:recall` (the Worker) and `//recall:extension_artifact` are published independently. Package build/test/type/lint
@@ -141,6 +142,16 @@ hours (`pause_capture`): uploads are answered as taken and dropped, so what is c
 
 The change feed's export token is optional: only a program reading the feed needs it, and 设置 offers none while the
 export routes are off ([design §2.1](docs/design.md#21-authentication)).
+
+### Rebuilding an account
+
+In 设置 → 备份到 Dropbox, connect the original Dropbox app folder. A new Recall store can resume that archive's
+`feed_id`. Visits, snapshots and deletion records return first, then the latest text on each page becomes
+searchable. Restored text and images open from Dropbox. New uploads keep their place after the earlier records.
+
+The archive contains browsing history only. Check the new account's 网站名单 and retention window before
+authorizing extensions again. The restore keeps current settings and credentials. Archive files cannot enroll
+a device or restore a revoked token. See [the recovery checks](docs/design.md#73-rebuilding-from-an-archive).
 
 ### Emergency stops and rollback
 
