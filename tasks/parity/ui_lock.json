@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "903427d51d9fcfd6", "mac": "08639fb741b7060c"},
+  "kit": {"web": "4717abd583574d23", "mac": "08639fb741b7060c", "one_sided": "web: Only how the browser stacks things: a message stands above an open dialog, in the browser's top layer. The Mac app shows its messages in its own window."},
 
   "lists": {"web": "3c4e3fbdb08f6a88", "mac": "a3db37f84d81906c"},
 
