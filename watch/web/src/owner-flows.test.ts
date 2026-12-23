@@ -5,6 +5,7 @@
  * the diff read well with a screen reader. Synthetic data only.
  */
 import { create } from '@ziyixi/proto/protobuf';
+import {vi} from 'vitest';
 import { chooseOption, kitTrigger, openOptions } from '@ziyixi/ui-dom/testing';
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_Fetcher, Watch_NotifyPolicy, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
@@ -264,6 +265,39 @@ describe('accessibility', () => {
 });
 
 describe('the search among the watches', () => {
+  it('restores the search and only scrolls once the filtered list has returned',async()=>{
+    const server=new FakeServer([watch('garden',{displayName:'花园 A&B'}),watch('water')]);
+    const root=await mount(server,'/watches');
+    const get=()=>root.querySelector<HTMLInputElement>('input[type="search"]');
+    const scroll=vi.fn(()=>{expect(root.querySelector('.watch-name')?.textContent).toBe('花园 A&B');});
+    vi.stubGlobal('scrollTo',scroll);
+    vi.stubGlobal('scrollY',2572);
+    const length=window.history.length;
+    const box=get()!;
+    box.value='花园 A&B';
+    box.dispatchEvent(new Event('input'));
+    await until(()=>root.querySelectorAll('.watch-name').length===1);
+    expect(new URLSearchParams(window.location.search).get('q')).toBe(box.value);
+    expect(window.history.length).toBe(length);
+    root.querySelector<HTMLAnchorElement>('.watch-name')?.click();
+    await until(()=>window.location.pathname==='/watches/garden'&&root.querySelector('input[name="displayName"]')!==null);
+    let release:()=>void=()=>undefined;
+    const slow=new Promise<void>(resolve=>{release=resolve});
+    server.slow=path=>path.includes('filter=')?slow:Promise.resolve();
+    window.history.back();
+    await until(()=>window.location.pathname==='/watches'&&get()!==null);
+    expect(get()?.value).toBe('花园 A&B');
+    expect(scroll).not.toHaveBeenCalled();
+    release();
+    await until(()=>root.querySelectorAll('.watch-name').length===1);
+    expect(scroll).toHaveBeenCalledWith(0,2572);
+    const restored=get()!;
+    restored.value='';
+    restored.dispatchEvent(new Event('input'));
+    expect(window.location.search).toBe('');
+    await until(()=>root.querySelectorAll('.watch-name').length===2);
+  });
+
   it('shows what the box says, whichever answer comes last', async () => {
     const server = new FakeServer([
       watch('library', { displayName: '图书馆' }),
@@ -291,4 +325,51 @@ describe('the search among the watches', () => {
     await settle();
     expect(shown()).toEqual(['水壶']);
   });
+});
+
+describe('returning to a tab',()=>{
+ async function open(path:string){
+   const server=new FakeServer([watch('news')]).install();
+   const root=document.createElement('div');
+   document.body.append(root);
+   window.history.replaceState(null,'',path);
+   let now=Date.parse('2026-10-01T15:59:30Z');
+   await mountApp(root,{now:()=>now,confirm:()=>Promise.resolve(true), wait:()=>new Promise(()=>undefined)});
+   const visibility=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
+   const show=async(ms:number,visible=true)=>{
+     now+=ms;
+     visibility.mockReturnValue(visible?'visible':'hidden');
+     document.dispatchEvent(new Event('visibilitychange'));
+     await settle();
+   };
+   return {root,server,show};
+ }
+
+ it.each(['/','/watches','/status','/watches/news'])('updates %s when the local day changes or data grows old',async(path)=>{
+   const {server,show}=await open(path);
+   const initial=server.calls.length;
+   await show(1000);
+   await show(60000,false);
+   expect(server.calls).toHaveLength(initial);
+   await show(0);
+   await until(()=>server.calls.length>initial);
+   await settle();
+   const noon=server.calls.length;
+   await show(1000);
+   expect(server.calls).toHaveLength(noon);
+   await show(10*60000);
+   await until(()=>server.calls.length>noon);
+ });
+
+ it.each(['/new','/new/whole','/watches/news'])('leaves an unfinished form on %s alone',async(path)=>{
+   const {root,server,show}=await open(path);
+   const field=root.querySelector<HTMLInputElement>(path==='/watches/news'?'input[name="displayName"]':'input[type="url"]')!;
+   field.value='https://synthetic.example/new';
+   field.dispatchEvent(new Event('input',{bubbles:true}));
+   const initial=server.calls.length;
+   await show(24*60*60000);
+   expect(field.isConnected).toBe(true);
+   expect(field.value).toBe('https://synthetic.example/new');
+   expect(server.calls).toHaveLength(initial);
+ });
 });

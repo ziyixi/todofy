@@ -326,6 +326,7 @@ export class FakeServer {
       activeWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.ACTIVE).length,
       newChangeCount: this.changes.filter((item) => item.state === Change_State.CONFIRMED).length,
       brokenWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.BROKEN).length,
+      pausedWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.PAUSED).length,
       suppressedChangeCount: this.changes.filter((item) => item.state === Change_State.SUPPRESSED).length,
       browserLimitMs: 480_000,
       ...this.tasks,
