@@ -50,6 +50,8 @@ received before reconnection and verifies a new upload after the comparison. Rep
 
 Nothing leaves the machine: a request to a host that no fake answers is refused and logged. All data is invented.
 
+Home still wakes the other services while its own database is unavailable. The drill checks the saved usage windows.
+
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner
 and the app needed (in the account's time) and what was gone. `old-account.log` and `new-account.log` hold the
 Workers' synthetic logs.
