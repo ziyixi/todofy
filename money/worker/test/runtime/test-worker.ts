@@ -1,7 +1,7 @@
 /**
  * The Worker as it ships, its object with four more calls for the tests: `startBackup` brings the daily job forward,
  * `loseEverything` leaves the object as a new account's would be, empty and without a job's state, `upgradeFromFirst`
- * takes the tables back to the first version and upgrades them as the first start of this release does, and
+ * takes the tables and a refusal back to the first version and upgrades them as this release's first start does, and
  * `restartAsleep` starts the object anew as a release does whose job is new to it, its former Alarm a day away.
  */
 import { BACKUP_KEY } from '@ziyixi/backup-kit';
@@ -35,6 +35,8 @@ export class MoneyState extends ShippedState {
   upgradeFromFirst(): void {
     this.ctx.storage.sql.exec(`ALTER TABLE transactions DROP COLUMN account_ending`);
     this.ctx.storage.sql.exec(`UPDATE meta SET value = '1' WHERE key = 'schema_version'`);
+    this.ctx.storage.sql.exec(`UPDATE meta SET value = json_remove(json_extract(value, '$[0]'), '$.kind')
+      WHERE key = 'refusal'`);
     new Store(this.ctx.storage.sql).migrate();
   }
 }
