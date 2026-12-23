@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { routerHref } from './RunDetail.tsx';
 import { BLOCKED_RUN, READY_RUN, fixture, serve, show, world } from './test/world.tsx';
 
@@ -19,6 +19,32 @@ describe('the 10-28 run (selection ran out of its frozen 150-second budget)', ()
     ).toBeVisible();
     expect(panel.getByText('→ 运行停止：没有可发布内容')).toBeVisible();
     expect(panel.getByText('timeout')).toBeVisible();
+  });
+
+  it('leads from what stopped it to that model call, from whichever part is open', async () => {
+    const scrolled = vi.fn();
+    // jsdom has no layout, and so no scrollIntoView to spy on.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled(this.id);
+    };
+    serve(world());
+    show(`#/${BLOCKED_RUN}`);
+    const link = await (await section('未发出：选题超出节点预算')).findByRole('link', { name: '查看这次模型调用' });
+    const row = 'call-00000000-0000-4000-8000-000000007803';
+    fireEvent.click(link);
+    await waitFor(() => {
+      expect(scrolled.mock.calls).toEqual([[row]]);
+    });
+    expect(window.location.hash).toBe(part(BLOCKED_RUN, 'calls'));
+    fireEvent.click(link);
+    expect(scrolled.mock.calls).toEqual([[row], [row]]);
+    // Opened by its own tab, the part stays where the reader is.
+    const parts = within(screen.getByRole('navigation', { name: '这次运行的记录' }));
+    fireEvent.click(parts.getByRole('link', { name: '线索去向' }));
+    await section('检索漏斗');
+    fireEvent.click(parts.getByRole('link', { name: '模型调用' }));
+    await section('模型调用');
+    expect(scrolled).toHaveBeenCalledTimes(2);
   });
 
   it('draws the selection past its budget on the timeline, with a table twin', async () => {

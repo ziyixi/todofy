@@ -1,5 +1,5 @@
 /**
- * The archive's backup to the owner's Dropbox (../../docs/design.md §7.2, contracts/recall-archive-v1 §3): the
+ * The archive's backup to the owner's Dropbox (../../docs/design.md §7.2, contracts/recall-archive-v1 §1): the
  * connection and the alarm's archive pass.
  *
  * The connection. The owner gives the App key of their own App-folder Dropbox app (ConnectDropboxBackup): RecallState

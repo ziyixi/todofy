@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import { Records } from '@ziyixi/ui-charts/react';
 import type { ModelCall } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
 import type { DirectionFunnel, ReferenceCheck, Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
@@ -72,11 +73,43 @@ function FeedsPrelude({ feeds }: { feeds: NonNullable<Run['feeds']> }) {
   );
 }
 
+const toCentre = (id: string): void => document.getElementById(id)?.scrollIntoView({ block: 'center' });
+
+/** From the failure to its model call: opens the part that lists the calls and brings the call's row to the middle. */
+function CallLink({ run, call, part }: { run: Run; call: ModelCall; part: RunPart }) {
+  const row = `call-${idOf(call.name)}`;
+  const sought = useRef(false);
+  useEffect(() => {
+    if (part !== 'calls' || !sought.current) return;
+    sought.current = false;
+    toCentre(row);
+  }, [part, row]);
+  return (
+    <a
+      href={runHref(run.name, 'calls')}
+      onClick={() => {
+        if (part === 'calls') toCentre(row);
+        else sought.current = true;
+      }}
+    >
+      查看这次模型调用
+    </a>
+  );
+}
+
 /**
  * What stopped the run, in plain words from the closed vocabulary: the feed sources first when some failed, then the
  * node, why, its time against the budget the run froze, the model call that was in flight, and the run's stop.
  */
-export function FailurePanel({ run, calls }: { run: Run; calls: readonly ModelCall[] | undefined }) {
+export function FailurePanel({
+  run,
+  calls,
+  part,
+}: {
+  run: Run;
+  calls: readonly ModelCall[] | undefined;
+  part: RunPart;
+}) {
   const failure = run.failure;
   if (failure === undefined) return null;
   const stopped = run.state === 'blocked' || run.state === 'failed';
@@ -102,16 +135,7 @@ export function FailurePanel({ run, calls }: { run: Run; calls: readonly ModelCa
         {call ? (
           <>
             {' '}
-            ·{' '}
-            <a
-              href={`#call-${idOf(call.name)}`}
-              onClick={(event) => {
-                event.preventDefault();
-                document.getElementById(`call-${idOf(call.name)}`)?.scrollIntoView({ block: 'center' });
-              }}
-            >
-              查看这次模型调用
-            </a>
+            · <CallLink run={run} call={call} part={part} />
           </>
         ) : null}
         {timed ? ' · 预算是这次运行开始时冻结的，不是今天的配置。' : ''}
@@ -790,7 +814,7 @@ export function RunPage({ id, part }: { id: string; part: RunPart }) {
           <Mark word={runState(data.state)} />
         </p>
       </header>
-      <FailurePanel run={data} calls={calls.data?.model_calls} />
+      <FailurePanel run={data} calls={calls.data?.model_calls} part={part} />
       <section className="card" aria-label="运行概况">
         <Facts run={data} />
       </section>

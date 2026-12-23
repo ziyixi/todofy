@@ -104,6 +104,20 @@ function Days({
   ));
 }
 
+/** The way to older issues, and that they could not be read. */
+function More({ reading, unread, onMore }: { reading: boolean; unread: boolean; onMore: () => void }) {
+  return (
+    <>
+      {unread && !reading ? <p className="feed-more muted">更早的期刊暂时读不到。</p> : null}
+      <p className="feed-more">
+        <Button disabled={reading} onClick={onMore}>
+          {reading ? '正在读取' : '再往前看'}
+        </Button>
+      </p>
+    </>
+  );
+}
+
 const NOTHING: readonly Edition[] = [];
 
 /** What stands where the cards would, when there are none. */
@@ -130,6 +144,12 @@ export function IssuesPage({ topic = '', month: start = '', open }: FeedPlace) {
   useEffect(() => {
     if (short && hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
   }, [short, hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
+  // After a failed read the page asks no more by itself: the owner's press does.
+  const unread = all && hasNextPage && isError;
+  const showMore = () => {
+    setPages(pages + 1);
+    if (unread) void fetchNextPage();
+  };
 
   const place = { topic, month: start };
   const hrefOf = (story: Story) => issuesHref({ ...place, open: storyId(story) });
@@ -160,13 +180,7 @@ export function IssuesPage({ topic = '', month: start = '', open }: FeedPlace) {
             ))}
           </ul>
         )}
-        {all && !hasNextPage ? null : (
-          <p className="feed-more">
-            <Button disabled={isFetchingNextPage} onClick={() => setPages(pages + 1)}>
-              {isFetchingNextPage ? '正在读取' : '再往前看'}
-            </Button>
-          </p>
-        )}
+        {all && !hasNextPage ? null : <More reading={isFetchingNextPage} unread={unread} onMore={showMore} />}
       </div>
       {open === undefined ? null : (
         <StoryWindow

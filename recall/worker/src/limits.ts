@@ -19,7 +19,7 @@ export const BATCH_MAX_WIRE_BYTES = MIB;
 export const BATCH_MAX_JSON_BYTES = 4 * MIB;
 /** A bearer token longer than this is refused before it is hashed. */
 export const TOKEN_MAX_CHARS = 256;
-/** The change feed's page size: its default and its maximum (contracts/recall-archive-v1 §1). */
+/** The change feed's page size: its default and its maximum (contracts/recall-archive-v1 §3). */
 export const FEED_DEFAULT_LIMIT = 200;
 export const FEED_MAX_LIMIT = 500;
 /** Archive consumers recorded at most (the one unseen longest goes first). */

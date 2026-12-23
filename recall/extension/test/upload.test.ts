@@ -273,7 +273,7 @@ describe('the answers', () => {
     expect(await uploadState.get(h.ctx.chrome)).toMatchObject({ tokenRefused: true });
     expect(await flush(h.ctx, T0 + 10 * MINUTE, 'manual')).toEqual({ kind: 'idle' });
     await showBadge(h.ctx, T0 + 10 * MINUTE);
-    expect([h.browser.badge, h.browser.title]).toEqual(['!', 'recall：令牌无效']);
+    expect([h.browser.badge, h.browser.title]).toEqual(['!', 'recall：口令无效']);
     // Nothing in the outbox expires.
     expect(await countItems(h.ctx.db)).toBe(2);
 
