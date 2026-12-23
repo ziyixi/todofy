@@ -14,7 +14,7 @@ import { income, inRange, makeBook, spending, type Book } from './model/book.ts'
 import { pairOf, reasonsOf, type Against } from './model/compare.ts';
 import { firstDay, lastDay, monthOf, rangeHash, rangeOfHash, sameRange, type MonthRange } from './model/months.ts';
 import { moves } from './model/savings.ts';
-import type { View } from './model/views.ts';
+import { detailKey, restoredDetail, type View } from './model/views.ts';
 import { worthDays, worthMonths, type WorthDay } from './model/worth.ts';
 import type { Page } from './page.ts';
 import { MonthsPanel } from './Strip.tsx';
@@ -95,15 +95,19 @@ interface Place {
   readonly back: number;
   /** The months chosen in it; null for all of them, also when the ledger has moved on. */
   readonly picked: MonthRange | null;
+  readonly asked: Against | null;
 }
 
 /** The place the address names, as long as the ledger has it. */
 function placeOf(hash: string, { startDay, endDay }: Ledger): Place {
-  const range = rangeOfHash(hash);
+  const [months = '', option] = hash.split('?');
+  const range = rangeOfHash(months);
   const newest = monthOf(endDay);
-  if (range === null || range.to > newest || range.to < monthOf(startDay)) return { back: 0, picked: null };
+  if (range === null || range.to > newest || range.to < monthOf(startDay))
+    return { back: 0, picked: null, asked: null };
   const back = Math.floor((newest - range.to) / YEAR);
-  return { back, picked: sameRange(range, windowAt(newest, back)) ? null : range };
+  const asked = option === 'compare=before' ? 'before' : option === 'compare=year' ? 'year' : null;
+  return { back, picked: sameRange(range, windowAt(newest, back)) ? null : range, asked };
 }
 
 /** What the window still holds of a choice: it moves on with the ledger. */
@@ -117,18 +121,27 @@ function useMonths(ledger: Ledger) {
   const client = useQueryClient();
   const { toast } = useKit();
   const newest = monthOf(ledger.endDay);
-  const [{ back, picked }, setPlace] = useState(() => placeOf(location.hash, ledger));
+  const [{ back, picked, asked }, setPlace] = useState(() => placeOf(location.hash, ledger));
   const [playing, setPlaying] = useState(false);
   const window = useMemo(() => windowAt(newest, back), [newest, back]);
   const chosen = useMemo(() => (picked === null ? window : heldBy(window, picked)), [window, picked]);
   const show = useCallback(
-    (range: MonthRange) => setPlace({ back, picked: sameRange(range, window) ? null : range }),
-    [back, window],
+    (range: MonthRange) => setPlace((current) => ({ ...current, picked: sameRange(range, window) ? null : range })),
+    [window],
   );
   useEffect(() => {
-    const whole = back === 0 && picked === null;
-    history.replaceState(history.state, '', whole ? `${location.pathname}${location.search}` : rangeHash(chosen));
-  }, [back, picked, chosen]);
+    const whole = back === 0 && picked === null && asked === null;
+    const address = rangeHash(chosen) + (asked === null ? '' : `?compare=${asked}`);
+    history.replaceState(history.state, '', whole ? `${location.pathname}${location.search}` : address);
+  }, [back, picked, chosen, asked]);
+  useEffect(() => {
+    const restore = () => {
+      setPlaying(false);
+      setPlace(placeOf(location.hash, ledger));
+    };
+    globalThis.addEventListener('popstate', restore);
+    return () => globalThis.removeEventListener('popstate', restore);
+  }, [ledger]);
 
   /** The next month of the window, and all of it after the last one. */
   const step = useEffectEvent(() => {
@@ -154,11 +167,13 @@ function useMonths(ledger: Ledger) {
       toast({ message: `读不到${years > 0 ? '早' : '晚'}一年的账：${errorMessage(error)}`, tone: 'danger' });
       return;
     }
-    setPlace({ back: back + years, picked: null });
+    setPlace((current) => ({ ...current, back: back + years, picked: null }));
   };
   return {
     window,
     chosen,
+    asked,
+    compare: (against: Against) => setPlace((current) => ({ ...current, asked: against })),
     choose: useCallback(
       (range: MonthRange) => {
         setPlaying(false);
@@ -178,8 +193,20 @@ function useMonths(ledger: Ledger) {
 }
 
 /** The windows opened one from the other; `onOpen` runs before one opens. */
-function usePath(onOpen: () => void) {
-  const [path, setPath] = useState<readonly View[]>([]);
+function usePath(onOpen: () => void, months: MonthRange) {
+  const [path, setPath] = useState<readonly View[]>(() => restoredDetail(history.state, months));
+  useEffect(() => {
+    // The kit's Dialog has already pushed a same-address entry and owns Back.
+    const view = path.at(-1);
+    const state: unknown = history.state;
+    if (view && state && typeof state === 'object')
+      history.replaceState({ ...state, moneyDetail: detailKey(view) }, '');
+  }, [path]);
+  useEffect(() => {
+    const restore = (event: PopStateEvent) => setPath(restoredDetail(event.state, months));
+    globalThis.addEventListener('popstate', restore);
+    return () => globalThis.removeEventListener('popstate', restore);
+  }, [months]);
   return {
     path,
     open: useCallback(
@@ -190,14 +217,18 @@ function usePath(onOpen: () => void) {
       [onOpen],
     ),
     back: useCallback(() => setPath((before) => before.slice(0, -1)), []),
-    close: useCallback(() => setPath([]), []),
+    close: useCallback(() => {
+      const state: unknown = history.state;
+      if (state && typeof state === 'object' && 'moneyDetail' in state)
+        history.replaceState({ ...state, moneyDetail: null }, '');
+      setPath([]);
+    }, []),
   };
 }
 
 function Overview({ ledger }: { ledger: Ledger }) {
-  const { window, chosen, choose, playing, play, stop, earlier, later } = useMonths(ledger);
-  const [asked, compare] = useState<Against | null>(null);
-  const { path, open, back, close } = usePath(stop);
+  const { window, chosen, choose, playing, play, stop, earlier, later, asked, compare } = useMonths(ledger);
+  const { path, open, back, close } = usePath(stop, window);
   const { book, error } = useBook(ledger, window);
   const worth = useQuery(worthQuery(window));
   const days = worth.data ?? NO_DAYS;
