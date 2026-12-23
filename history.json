@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-23T10:23:17Z", "merged_at": "2026-12-23T10:08:45Z", "source": "37abff62680916396867a83786c921b9c2b5dd97", "units": {"books": "2026-12-23T10:28:17Z", "fleet": "2026-12-23T10:26:23Z", "memory": "2026-12-23T10:27:09Z", "model-router": "2026-12-23T10:27:26Z", "money": "2026-12-23T10:27:04Z", "newsletter-console": "2026-12-23T10:28:19Z", "piano": "2026-12-23T10:27:08Z", "recall": "2026-12-23T10:26:15Z", "storage": "2026-12-23T10:26:18Z", "todofy": "2026-12-23T10:28:29Z", "ui": "2026-12-23T10:25:16Z"}},
 {"checked_at": "2026-12-23T10:10:13Z", "merged_at": "2026-12-23T10:00:09Z", "source": "ce72406746a7fbb533a710b5df7f4f6e64a520df", "units": {"api": "2026-12-23T10:12:32Z", "tasks": "2026-12-23T10:11:40Z", "website": "2026-12-23T10:21:07Z"}},
 {"checked_at": "2026-12-23T10:01:11Z", "merged_at": "2026-12-23T09:52:47Z", "source": "39d3c67070caff33d954d9b300833a06cef3ebb7", "units": {"api": "2026-12-23T10:03:48Z", "c034e5e1c379cbd6": "2026-12-23T10:11:26Z", "dashboard": "2026-12-23T10:06:39Z", "newsletter": "2026-12-23T10:04:03Z", "newsletter-console": "2026-12-23T10:05:20Z", "personal-mcp": "2026-12-23T10:03:54Z", "watch": "2026-12-23T10:02:54Z"}},
 {"checked_at": "2026-12-23T09:53:15Z", "merged_at": "2026-12-23T09:37:43Z", "source": "a7b290ff72ab38a1a9690478b8b57d3586cdaa64", "units": {"api": "2026-12-23T09:54:20Z", "c034e5e1c379cbd6": "2026-12-23T10:00:54Z", "dashboard": "2026-12-23T09:58:33Z", "personal-mcp": "2026-12-23T09:54:23Z"}},
