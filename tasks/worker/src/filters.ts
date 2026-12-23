@@ -4,6 +4,33 @@ export interface SqlFilter {
   sql: string;
   values: (string | number)[];
 }
+const filterTokens = /[()&|,!]|[^()&|,!]+/g;
+
+// Match SQLite's NOCASE, which folds only ASCII letters.
+const fold = (name: string) => name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+/** Use the same token boundaries as taskFilter, preserving spacing and similarly named terms. */
+export function renameFilterTerm(query: string, from: string, to: string, keepOld = false): string {
+  const name = fold(from);
+  const updated = query.replace(filterTokens, (token) => {
+    const term = token.trim();
+    if (fold(term) !== name) return token;
+    if (/[()&|,!]/.test(to))
+      invalid('This name contains an operator. Remove its saved filter references before renaming.');
+    const next = keepOld && name !== fold(to) ? `(${term} | ${to})` : to;
+    return token.replace(term, () => next);
+  });
+  if (updated !== query) taskFilter(updated, '2026-01-01');
+  return updated;
+}
+
+/** Only an editor preview needs diagnostics for names that do not yet exist. */
+export function filterReferences(query: string) {
+  return (query.match(filterTokens) ?? [])
+    .map((term) => term.trim())
+    .filter((term) => term.startsWith('@') || term.startsWith('#'));
+}
+
 const effectiveDueDate = "COALESCE(NULLIF(t.due_date,''),t.deadline)";
 
 /** Small parser for the owner's existing Todoist filter vocabulary; no eval and all values are bound. */
@@ -11,7 +38,7 @@ export function taskFilter(query: string, today: string): SqlFilter {
   if (query.length > 1000) invalid('Filter is too long');
   const tokens =
     query
-      .match(/[()&|,!]|[^()&|,!]+/g)
+      .match(filterTokens)
       ?.map((token) => token.trim())
       .filter(Boolean) ?? [];
   if (!tokens.length) return { sql: '1', values: [] };

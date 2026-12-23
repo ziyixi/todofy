@@ -3,7 +3,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { ListTasksResponseSchema, type ListTasksRequest } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { addDays, localDate, validDate } from '@ziyixi/task-dates';
 import { invalid, missing, storage } from './errors.ts';
-import { taskFilter } from './filters.ts';
+import { filterReferences, taskFilter } from './filters.ts';
 import { SEARCH_IN_TEXT, SEARCH_MATCH, SEARCH_WORDS, searchWords } from './task-search.ts';
 import {
   goalLinks,
@@ -68,8 +68,26 @@ async function filterWhere(db: D1Database, request: ListTasksRequest, today: str
     query = row?.query ?? missing();
   }
   const filter = taskFilter(query, today);
+  if (!request.filterId) await checkFilterNames(db, query);
   where.conditions.push(filter.sql);
   where.values.push(...filter.values);
+}
+
+async function checkFilterNames(db: D1Database, query: string) {
+  const terms = filterReferences(query);
+  if (!terms.length) return;
+  const unknown = await storage(() =>
+    db
+      .prepare(
+        `SELECT value FROM json_each(?) WHERE
+        (substr(value,1,1)='@' AND NOT EXISTS(SELECT 1 FROM labels WHERE deleted_at IS NULL AND title=substr(value,2) COLLATE NOCASE))
+        OR (substr(value,1,1)='#' AND NOT EXISTS(SELECT 1 FROM projects WHERE deleted_at IS NULL AND title=substr(value,2) COLLATE NOCASE))
+        LIMIT 1`,
+      )
+      .bind(JSON.stringify(terms))
+      .first<string>('value'),
+  );
+  if (unknown) invalid(`Unknown ${unknown.startsWith('@') ? 'label' : 'project'} ${unknown}`);
 }
 
 /** The view's own terms: Inbox, a project, Today, Upcoming, a label, a search, a filter, reminders, all or completed. */
