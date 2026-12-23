@@ -48,8 +48,9 @@ afterEach(async () => {
 });
 
 const claim = async () => (await h.converter.claimBook({})).lease;
+const pagePath = (page = 1) => `/api/convert/v1/books/${A}/pages/${String(page)}:read`;
 const send = (lease: string, picture: Uint8Array = PICTURE, page = 1) =>
-  h.machine(`/api/convert/v1/books/${A}/pages/${String(page)}:read`, {
+  h.machine(pagePath(page), {
     method: 'POST',
     headers: { 'x-lease': lease, 'content-type': 'image/jpeg' },
     body: picture as never,
@@ -91,10 +92,42 @@ it('turns a wide picture’s pixels into rounded thousandths of each side, stopp
   expect(asked[0]?.input).toContain('2000 pixels wide and 500 pixels high');
 });
 
+function pictureOfSize(bytes: number) {
+  const picture = new Uint8Array(bytes);
+  picture.set(PICTURE);
+  return picture;
+}
+
+it('accepts a complete picture at the byte limit', async () => {
+  const answer = await h.completePicture(pagePath(), await claim(), pictureOfSize(1_500_000));
+  expect(answer.status, reasonOf(await answer.json())).toBe(200);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]?.pictures[0]?.dataBase64.length).toBe(2_000_000);
+});
+
 it('takes only a picture it can send on, from the converter that has the book', async () => {
   const lease = await claim();
   expect(reasonOf(await (await send('another-lease')).json())).toBe('LEASE_LOST');
-  expect(reasonOf(await (await send(lease, new Uint8Array(1_500_001))).json())).toBe('BAD_REQUEST');
+  const oversized = pictureOfSize(1_500_001);
+  // The Worker answers from Content-Length before reading. A client still writing to its closed
+  // socket can get EPIPE. Check this early answer and also the complete picture inside workerd.
+  const early = await h.machine(pagePath(), {
+    method: 'POST',
+    headers: { 'x-lease': lease, 'content-type': 'image/jpeg', 'content-length': String(oversized.byteLength) },
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(oversized.subarray(0, 1));
+      },
+    }),
+    duplex: 'half',
+  } as RequestInit);
+  const complete = await h.completePicture(pagePath(), lease, oversized);
+  for (const answer of [early, complete]) {
+    const rejection: unknown = await answer.json();
+    expect(answer.status).toBe(400);
+    expect(reasonOf(rejection)).toBe('BAD_REQUEST');
+    expect(rejection).toMatchObject({ error: { message: 'the picture has no length, or is too large' } });
+  }
   for (const bad of [new Uint8Array(100), PICTURE.subarray(0, 11), jpeg(500, 0)])
     expect(reasonOf(await (await send(lease, bad)).json())).toBe('BAD_REQUEST');
   expect(asked).toHaveLength(0);
