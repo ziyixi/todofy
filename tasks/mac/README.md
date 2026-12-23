@@ -6,6 +6,9 @@ Mail, Goals and GTD. On top of the web it has a menu bar extra (today's count, t
 tasks), a Dock badge, local notifications at timed tasks, a Today widget, Shortcuts actions and opening at login.
 What each client has is listed in [../parity/features.toml](../parity/features.toml) (see [AGENTS](../AGENTS.md)).
 
+The completion notice can withdraw the occurrence it just recorded, including a repeating task's. Reopening from
+the list keeps the history. A bulk action skips deleted selections, and Complete skips tasks already done.
+
 ## Layout
 
 - `Sources/TasksKit`: the API connection (Access credential in the Keychain), dates, recurrence, planning rules and

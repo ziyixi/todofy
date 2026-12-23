@@ -627,7 +627,9 @@ it('offers Undo after a completion, an edit and a deletion, and reverses each ov
     leadDays: 3,
     etag: '1',
   });
-  vi.spyOn(api, 'completeTask').mockResolvedValue(create(TaskSchema, { ...task, completed: true, etag: '2' }));
+  const close = vi
+    .spyOn(api, 'completeTask')
+    .mockResolvedValue(create(TaskSchema, { ...task, completed: true, etag: '2' }));
   const reopen = vi.spyOn(api, 'reopenTask').mockResolvedValue(create(TaskSchema, { ...task, etag: '3' }));
   const update = vi.spyOn(api, 'updateTask').mockResolvedValue(create(TaskSchema, { ...task, etag: '5' }));
   vi.spyOn(api, 'deleteTask').mockResolvedValue({} as never);
@@ -643,7 +645,9 @@ it('offers Undo after a completion, an edit and a deletion, and reverses each ov
   expect(result.current.notice).toBe('Task completed');
   expect(result.current.canUndo).toBe(true);
   await act(() => result.current.undo());
-  expect(reopen).toHaveBeenCalledWith(expect.objectContaining({ name: task.name, etag: '2' }));
+  expect(reopen).toHaveBeenCalledWith(
+    expect.objectContaining({ name: task.name, etag: '2', undoCompletionId: close.mock.calls[0]?.[0]?.requestId }),
+  );
   expect(result.current.notice).toBe('Undone');
   expect(result.current.canUndo).toBe(false);
 
@@ -685,7 +689,9 @@ it("undoes a recurring completion by moving its dates back over the result's eta
   });
   // Tasks advanced it instead of completing it: the next occurrence, still open, under a new etag.
   const next = { dueDate: '2030-10-29', dueDatetime: '2030-10-29T16:00:00Z', deadline: '2030-10-31', etag: '2' };
-  vi.spyOn(api, 'completeTask').mockResolvedValue(create(TaskSchema, { ...task, ...next, completedCount: 1 }));
+  const close = vi
+    .spyOn(api, 'completeTask')
+    .mockResolvedValue(create(TaskSchema, { ...task, ...next, completedCount: 1 }));
   const reopen = vi.spyOn(api, 'reopenTask');
   const update = vi.spyOn(api, 'updateTask').mockResolvedValue(create(TaskSchema, { ...task, etag: '3' }));
   const list = { tasks: [task], refresh: vi.fn().mockResolvedValue(undefined), replace: vi.fn(), remove: vi.fn() };
@@ -698,6 +704,7 @@ it("undoes a recurring completion by moving its dates back over the result's eta
   expect(update).toHaveBeenCalledOnce();
   expect(update.mock.lastCall?.[0]).toMatchObject({
     etag: '2',
+    undoCompletionId: close.mock.calls[0]?.[0]?.requestId,
     task: { name: task.name, ...dates, dueTimezone: 'America/Los_Angeles' },
     updateMask: { paths: ['due_date', 'due_datetime', 'due_timezone', 'deadline', 'lead_days'] },
   });

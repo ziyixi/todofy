@@ -704,6 +704,10 @@ message UpdateTaskRequest {
   // (-- api-linter: core::0154::no-duplicate-etag=disabled
   //     aip.dev/not-precedent: the shared HTTP client masks resource bodies; this token must survive an update_mask. --)
   string etag = 4 [(google.api.field_behavior) = OPTIONAL];
+  // For Undo of a recurring completion, the CompleteTask request id whose occurrence the restored dates replace.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: the occurrence identity guards the Undo and is not a task field. --)
+  optional string undo_completion_id = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input to DeleteTask.
@@ -911,6 +915,8 @@ message ReopenTaskRequest {
   string etag = 2 [(google.api.field_behavior) = REQUIRED];
   // Stable identity for this action.
   string request_id = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Only the notice's Undo passes the original CompleteTask request id. An ordinary reopen keeps history.
+  optional string undo_completion_id = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 // Input to DuplicateTask. Completion counts and history are not copied.
 message DuplicateTaskRequest {
