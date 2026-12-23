@@ -5,6 +5,7 @@ export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {
   "api-state": "83fe4bc068ba444fbecf6461f8612799",
   "books-state": "536c4d9bd0094eacb4e6519144e72adb",
   "fleet-state": "a3d3d60939e54b49951af9586232c50e",
+  "flows-state": "ea5070cab4d6478391d68e9be75424e5",
   "home-db": "943403a8-a9be-48ac-9c10-e0f3e93789fc",
   "home-state": "acddddf88d624194a68af430fd1a90ff",
   "links-backup": "17bc24e2ecee44f5887d3a82ba9578d5",
