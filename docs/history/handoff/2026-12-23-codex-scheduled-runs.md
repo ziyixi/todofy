@@ -19,3 +19,11 @@ Archived: 2026-12-23
 
 - None in production: documents only. The thread that keeps the hand-over folder switches off the project's own tasks
   once Codex's exist.
+
+## Taken back the same evening
+
+- The owner took the runs back after trying it (2026-12-23 04:41 UTC): scheduling in Codex was hard to use and unclear.
+  The project's own tasks are on again and Codex's five are gone. `.codex/README.md`, `docs/scheduled-runs.md` and the
+  connection table of Personal MCP read as before.
+- Worth having before the runs go to another agent again: one place where the owner sees what is scheduled, what ran and
+  what came of it.
