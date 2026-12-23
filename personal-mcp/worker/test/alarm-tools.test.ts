@@ -260,3 +260,108 @@ it('marks both alarm tools as writes', async () => {
     ['schedule_set', false],
   ]);
 });
+
+it('groups from the first due time within each channel and zone, even at the ten-minute boundary', () => {
+  const need = (task: string, channel: string, minute: number) => ({
+    task,
+    channel,
+    schedule: parseSchedule(zone(`${String(minute)} 7 * * *`)) ?? expect.fail(task),
+  });
+  const tasks = [need('other', 'B', 30), need('last', 'A', 41), need('first', 'A', 30), need('middle', 'A', 40)];
+  expect(alarmsFor(tasks, START)).toMatchObject([
+    { channel: 'A', time: '07:40', tasks: ['first', 'middle'] },
+    { channel: 'A', time: '07:41', tasks: ['last'] },
+    { channel: 'B', time: '07:30', tasks: ['other'] },
+  ]);
+});
+
+function twoChannels() {
+  const records = createTestRecords();
+  records.schedules.sync('A', [listed('alpha', '30 7 * * *')], START, 'claude');
+  records.schedules.sync('B', [listed('beta', '30 7 * * *', 'ops_round', 90)], START, 'claude');
+  records.schedules.hand(['alpha', 'beta'], 'claude', START);
+  records.texts.set('alpha', 'Synthetic alpha work.', 'claude', START);
+  const now = () => START + HOUR;
+  const as = (client: string) => {
+    const call = createToolCaller('alarms', (server) => {
+      registerAlarmTools(server, records, now);
+      registerScheduleFinish(server, records, 'main', now);
+    }, client);
+    return async (name: string, input: Record<string, unknown>) => (await call(name, input)).result?.structuredContent;
+  };
+  return { records, now, old: as('claude-ai'), next: as('openai-mcp') };
+}
+
+it.each([30, 61])('leaves another channel untouched at minute %i, whether due or owed', (minute) => {
+  const { records } = twoChannels();
+  records.schedules.set({ task: 'beta', cron: zone('0 11 * * *') }, 'claude', START);
+  const now = START + minute * MINUTE;
+  expect(nextFor(records, 'claude', now, 'B')).toMatchObject({ task: null, channel: 'B' });
+  // Reading at the original time reveals any run written by B without settling A up to now.
+  expect(records.schedules.registered(START).find(({ task }) => task === 'alpha')?.runs).toEqual([]);
+  expect(nextFor(records, 'claude', now, 'A')).toMatchObject({ task: 'alpha', channel: 'A', trial: false });
+});
+
+it('lets two alarms interleave and sends each back to its own channel after a real run', async () => {
+  const { old } = twoChannels();
+  for (const [channel, task] of [['A', 'alpha'], ['B', 'beta']] as const) {
+    const answer = await old('schedule_next', { channel });
+    expect(answer).toMatchObject({ task, channel, trial: false });
+    expect(answer?.['instructions']).toContain(`schedule_next({"channel":"${channel}"})`);
+    expect(answer?.['instructions']).toMatch(/use.*schedule_next.*task.*null.*instructions/s);
+  }
+  for (const [channel, task] of [['B', 'beta'], ['A', 'alpha']] as const) {
+    expect(await old('schedule_finish', { task, outcome: 'done' })).toMatchObject({ recorded: true });
+    expect(await old('schedule_next', { channel })).toMatchObject({ task: null, channel });
+  }
+});
+
+it('keeps an unscoped alarm unscoped while it drains real runs and trials across channels', async () => {
+  const { old, next } = twoChannels();
+  for (const call of [old, next]) {
+    const first = await call('schedule_next', {});
+    const second = await call('schedule_next', {});
+    expect([first?.['task'], second?.['task']].sort()).toEqual(['alpha', 'beta']);
+    expect(await call('schedule_next', {})).toMatchObject({ task: null });
+    for (const answer of [first, second]) {
+      expect(answer?.['instructions']).toContain('schedule_next({})');
+      expect(answer?.['instructions']).not.toContain('"channel"');
+    }
+  }
+});
+
+it('tries only the requested channel, following use back from the other connection before asking to switch', async () => {
+  const { records, next, now } = twoChannels();
+  const ops = createToolCaller('ops', (server) => {
+    registerScheduleFinish(server, records, 'ops_agent', now);
+  }, 'openai-mcp');
+  const alpha = await next('schedule_next', { channel: 'A' });
+  expect(alpha).toMatchObject({ task: 'alpha', trial: true, channel: 'A' });
+  expect(await next('schedule_finish', { task: 'alpha', outcome: 'done' })).toMatchObject({ recorded: true });
+  const idle = await next('schedule_next', { channel: 'A' });
+  expect(idle).toMatchObject({ task: null, channel: 'A' });
+  expect(idle?.['instructions']).toContain('什么都不要说');
+  expect(records.trials.of('chatgpt', now()).has('beta')).toBe(false);
+  const beta = await next('schedule_next', { channel: 'B' });
+  expect(beta).toMatchObject({ task: 'beta', trial: true, channel: 'B', work: ROUND_TRIAL });
+  expect(beta?.['instructions']).toMatch(/use.*schedule_next\(\{"channel":"B"\}\).*task.*null.*instructions/s);
+  const end = { task: 'beta', outcome: 'done' };
+  expect(await next('schedule_finish', end)).toMatchObject({ recorded: false, use: 'ops_agent' });
+  expect((await ops('schedule_finish', end)).result?.structuredContent).toMatchObject({ recorded: true, trial: true });
+  const done = await next('schedule_next', { channel: 'B' });
+  expect(done).toMatchObject({ task: null, channel: 'B' });
+  expect(done?.['instructions']).toContain('要现在换过来吗');
+});
+
+it('stays silent on unknown or stopped channels even immediately after the last successful trial', () => {
+  const { records, now } = twoChannels();
+  records.schedules.set({ task: 'beta', enabled: false }, 'claude', START);
+  records.trials.begin('alpha', 'chatgpt', START);
+  records.trials.finish('alpha', 'chatgpt', 'done', null, now());
+  expect(nextFor(records, 'chatgpt', now(), 'A')['instructions']).toContain('要现在换过来吗');
+  for (const channel of ['B', 'unknown']) {
+    const answer = nextFor(records, 'chatgpt', now(), channel);
+    expect(answer['instructions']).toContain('什么都不要说');
+    expect(answer).toMatchObject({ task: null, channel });
+  }
+});

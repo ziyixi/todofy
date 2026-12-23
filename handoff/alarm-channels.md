@@ -7,12 +7,11 @@ Area: personal-mcp
 
 ## Done
 
-Reviewed the schedule registry, alarm handout, trial and handover paths.
+Reproduced channel mixing, idle-channel trial notices and missing continuation arguments with synthetic tasks.
 
 ## Remaining
 
-Reproduce channel mixing with synthetic tasks, scope scheduled and trial work to an explicit channel, preserve calls
-without a channel and document the switch. Verify the app with uncached Bazel tests.
+Scope scheduled and trial work to an explicit channel, preserve calls without a channel and document the switch. Verify the app with uncached Bazel tests.
 
 ## Merge order
 
@@ -20,7 +19,9 @@ After the single memory change and before the assistant catalog update. No datab
 
 ## Evidence
 
-Local checks pending.
+Before the implementation, `bazel test --nocache_test_results --jobs=4 //personal-mcp/worker/test:unit_test` failed
+all 11 new cases, with 235 existing cases passing. At 07:30 and 08:01 the selector handed channel A's task to B.
+The unscoped selector already reached both channels but the instructions left the next call's arguments implicit.
 
 ## After release
 
