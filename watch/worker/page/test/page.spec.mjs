@@ -225,6 +225,26 @@ test('finds a date again whose month and weekday are others now', async ({ page 
   expect([how, block?.text]).toEqual(['selector', 'Monday, January 4, 2027']);
 });
 
+// In a form a field's name comes before the form's own property: `form.id` is then the hidden field.
+for (const field of ['id', 'children', 'parentElement'])
+  test(`reads a page with a form that has a field named ${field}`, async ({ page }) => {
+    const shop = (name) =>
+      `<main><h1>Green teapot</h1><p>Price 39.00 EUR</p>
+       <form id="cart"><input type="hidden" name="${name}" value="4711"><p>Only 3 left in stock</p>
+       <button>Add to the cart</button></form><p>Ships from the workshop in two days</p></main>`;
+    await serve(page, shop('variant'));
+    const { blocks } = await (await open(page))('list', { ...LIMITS, find: null });
+    expect(blocks.map((block) => block.print.id)).toContain('cart');
+
+    await serve(page, shop(field));
+    const call = await open(page);
+    expect((await call('list', { ...LIMITS, find: null })).blocks).toEqual(blocks);
+    for (const { print, selector, text } of blocks) {
+      const { how, block } = await call('find', print, selector, 0);
+      expect([how, block?.text]).toEqual(['selector', text]);
+    }
+  });
+
 test('marks the block it finds, and what the block hides', async ({ page }) => {
   await serve(page, '<h2>Seats</h2><p id="seats">12 left <s style="display: none">of 40</s></p><p>Row A</p>');
   const call = await open(page);

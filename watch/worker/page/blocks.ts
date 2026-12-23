@@ -1,5 +1,6 @@
 /** The blocks of a page an owner may pick: every element that shows a text or a picture of its own, and its kind. */
 import type { BlockKind, Rect } from '../src/page-types.ts';
+import { childrenOf } from './element.ts';
 import { memo } from './memo.ts';
 import { textOf } from './text.ts';
 
@@ -89,7 +90,7 @@ export function blocks(): BlockElement[] {
     return kind === null ? parent : out.push({ e, rect, kind, parent }) - 1;
   };
   const walk = (parentElement: Element, parent: number | null): void => {
-    for (const e of parentElement.children) {
+    for (const e of childrenOf(parentElement)) {
       if (SKIPPED.has(e.tagName)) continue;
       const me = add(e, parent);
       if (e.tagName !== 'svg') walk(e, me);

@@ -1,6 +1,7 @@
 /** A block's fingerprint (../src/page-types.ts), read from the page. */
 import type { Fingerprint, Label } from '../src/page-types.ts';
 import { kindOf } from './blocks.ts';
+import { childrenOf, idOf, parentOf } from './element.ts';
 import { memo } from './memo.ts';
 import { blind, isGenerated, NEXT_MAX, opening, textOf } from './text.ts';
 
@@ -45,9 +46,9 @@ function labelsOf(e: Element): Label[] {
   for (const name of cellNames(e)) add(name, 1);
   let of = e;
   for (let level = 1; level <= LEVELS; level++) {
-    const around = of.parentElement;
+    const around = parentOf(of);
     if (around === null || around === document.body) break;
-    const siblings = [...around.children].filter((other) => other !== of);
+    const siblings = [...childrenOf(around)].filter((other) => other !== of);
     if (around.tagName !== 'TBODY' && around.tagName !== 'TABLE' && siblings.length <= SIBLINGS_MAX)
       for (const near of siblings) {
         const name = siblingName(near, of, level);
@@ -63,7 +64,7 @@ function nameOf(e: Element): string {
   const heading = e.querySelector(HEADINGS);
   let part = heading !== null && textOf(heading) !== '' ? heading : e;
   for (;;) {
-    const inner = [...part.children].find((child) => textOf(child) !== '');
+    const inner = [...childrenOf(part)].find((child) => textOf(child) !== '');
     // A part that is all of the block, or a word in the middle of its text, names nothing.
     if (inner === undefined || !textOf(part).startsWith(textOf(inner))) break;
     part = inner;
@@ -106,13 +107,14 @@ function headingAbove(e: Element): string {
 
 function read(e: Element): Fingerprint {
   const text = textOf(e);
+  const id = idOf(e);
   const box = e.getBoundingClientRect();
   const round = (value: number) => Math.round(value * 1e4) / 1e4;
   return {
     v: 1,
     kind: kindOf(e) ?? 'text',
     tag: e.tagName,
-    id: isGenerated(e.id) ? '' : e.id.slice(0, LABEL_MAX),
+    id: isGenerated(id) ? '' : id.slice(0, LABEL_MAX),
     cls: [...e.classList].filter((name) => name.length <= LABEL_MAX && !isGenerated(name)).slice(0, CLASSES_MAX),
     text: text.slice(0, TEXT_MAX),
     shape: blind(text).slice(0, LABEL_MAX),
