@@ -91,6 +91,10 @@ test('a filter shows how many tasks its query finds before it is saved', async (
   await expect(dialog.getByText('2 open tasks match', { exact: true })).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Query', exact: true }).fill(`@${title} & overdue`);
   await expect(dialog.getByText('0 open tasks match', { exact: true })).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Query', exact: true }).fill('@Absent');
+  await expect(dialog.getByText('Unknown label @Absent', { exact: true })).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Query', exact: true }).fill('#Absent');
+  await expect(dialog.getByText('Unknown project #Absent', { exact: true })).toBeVisible();
 });
 
 test('the count under the title says when there are more tasks, and none after a read that failed', async ({

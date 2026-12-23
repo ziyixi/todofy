@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pills, Select, Switch } from '@ziyixi/ui-kit';
 import { Repeat2 } from 'lucide-react';
 import { REPEAT_DAYS, readRepeat, writeRepeat, type RepeatOptions, type RepeatFrequency } from '../recurrence-controls';
@@ -123,6 +124,7 @@ export function RecurrencePicker({
 
 /** Every N, the weekdays, the month and day, and Count from completion, indented under the frequency. */
 function RepeatDetails({ repeat, disabled, update }: { repeat: RepeatOptions; disabled: boolean; update: Update }) {
+  const [draft, setDraft] = useState<string>();
   return (
     <div className="repeat-details">
       <label className="repeat-interval">
@@ -132,13 +134,19 @@ function RepeatDetails({ repeat, disabled, update }: { repeat: RepeatOptions; di
           type="number"
           min={1}
           max={365}
-          value={repeat.interval}
+          value={draft ?? repeat.interval}
           disabled={disabled}
-          onChange={(event) =>
-            update({
-              interval: Math.max(1, Math.min(365, Number(event.target.value) || 1)),
-            })
-          }
+          onChange={(event) => {
+            const { value, valueAsNumber: interval } = event.currentTarget;
+            setDraft(value);
+            if (Number.isInteger(interval) && interval >= 1 && interval <= 365) update({ interval });
+          }}
+          onBlur={() => {
+            if (draft === undefined) return;
+            const interval = Math.max(1, Math.min(365, Math.trunc(Number(draft)) || 1));
+            if (interval !== repeat.interval) update({ interval });
+            setDraft(undefined);
+          }}
         />
         <span>
           {

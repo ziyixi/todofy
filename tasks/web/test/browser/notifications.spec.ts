@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { kitSelect, pick, selectValue } from './kit';
+import { kitSelect, pick, selectValue, settledBox } from './kit';
 
 /**
  * Notifications on a phone (src/push.ts, NotificationsDialog): headless Chromium has no push service, so the page's
@@ -113,6 +113,65 @@ test('the reminder settings save each change and keep it', async ({ page }) => {
   await saved.getByRole('checkbox', { name: 'Summary of Today' }).check();
   await pick(saved, 'Summary time', '9:00 AM');
   await pick(saved, 'When', 'At the time');
+});
+
+test('device discovery keeps the sheet and controls still on first open and reopen', async ({ page }) => {
+  await fakePushManager(page);
+  await page.goto('/#/today');
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/api/tasks/v1/pushDevices',
+    async (route) => {
+      await ready;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const dialog = await openNotifications(page);
+  const geometry = async () => ({
+    sheet: await settledBox(dialog),
+    close: await settledBox(dialog.getByRole('button', { name: 'Close dialog' })),
+    setup: await settledBox(dialog.getByRole('button', { name: 'Turn on notifications' })),
+    scroll: await dialog.evaluate((element) => [element.scrollTop, window.scrollY]),
+  });
+  const before = await geometry().finally(release);
+  await expect(dialog.getByRole('region', { name: 'Devices' })).toBeVisible();
+  expect(await geometry()).toEqual(before);
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  await openNotifications(page);
+  await expect(dialog.getByRole('region', { name: 'Devices' })).toBeVisible();
+  expect(await geometry()).toEqual(before);
+});
+
+test('a refused reminder setting keeps its confirmed value', async ({ page }) => {
+  await page.route('**/api/tasks/v1/reminderSettings**', (route) =>
+    route.request().method() === 'PATCH' ? route.fulfill({ status: 503, body: '' }) : route.fallback(),
+  );
+  await page.goto('/#/today');
+  const dialog = await openNotifications(page);
+  const reminder = dialog.getByRole('checkbox', { name: 'Summary of Today' });
+  const wasChecked = await reminder.isChecked();
+  await reminder.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(reminder).toBeChecked({ checked: wasChecked });
+  await expect(reminder).toBeEnabled();
+});
+
+test('a failed first read does not report an empty device list', async ({ page }) => {
+  await page.route('**/api/tasks/v1/reminderSettings**', (route) => route.fulfill({ status: 503, body: '' }), {
+    times: 1,
+  });
+  await page.goto('/#/today');
+  const dialog = await openNotifications(page);
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Devices' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const reopened = await openNotifications(page);
+  await expect(reopened.getByRole('region', { name: 'Devices' })).toBeVisible();
+  await expect(reopened.getByRole('alert')).toHaveCount(0);
 });
 
 test('Safari in an iPhone tab explains the Home Screen step instead of a switch', async ({ browser }) => {

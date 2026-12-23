@@ -190,17 +190,21 @@ function useViewState({ view, background = false, focusDay }: PlanningAppProps) 
   const [showStart, setShowStart] = useState(false);
   const [focusDate, setFocusDate] = useState(focusDay ?? '');
   const [requestedFocusDay, setRequestedFocusDay] = useState(focusDay);
-  const [showCompleted, setShowCompleted] = useState(false);
+  // A dated Focus link comes from GTD Time. Include the completed steps whose time it counted.
+  const [showCompleted, setShowCompleted] = useState(Boolean(focusDay));
   const shownView = background ? undefined : view;
   const [visited, setVisited] = useState(shownView);
   if (visited !== shownView) {
     setVisited(shownView);
     setFocusDate(shownView === 'focus' ? (focusDay ?? '') : '');
-    setShowCompleted(false);
+    setShowCompleted(shownView === 'focus' && Boolean(focusDay));
   }
   if (requestedFocusDay !== focusDay) {
     setRequestedFocusDay(focusDay);
-    if (shownView === 'focus') setFocusDate(focusDay ?? '');
+    if (shownView === 'focus') {
+      setFocusDate(focusDay ?? '');
+      setShowCompleted(Boolean(focusDay));
+    }
   }
   return {
     showStart,

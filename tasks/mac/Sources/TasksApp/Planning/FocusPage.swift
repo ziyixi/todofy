@@ -9,13 +9,16 @@ struct FocusPage: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
     @State private var date = ""
-    @State private var showCompleted = false
+    @State private var completedChoice: Bool?
 
     var body: some View {
         let shown = date.isEmpty ? model.today : date
         let isToday = shown == model.today
         let day = model.day(shown)
+        // A dated link from GTD Time includes the completed steps whose time the report counted.
+        let showCompleted = completedChoice ?? (app.route.id.count == 10)
         let done = day?.doneTaskIds ?? []
+        let completed = showCompleted ? done : []
         let queue = (day?.taskIds ?? []).filter { !done.contains($0) }
         let dayEntries = model.entries.filter { $0.day == shown }
         // Steps with records here that left the day's queue: their time still counts and stays editable.
@@ -26,7 +29,7 @@ struct FocusPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 PlanningHeader(title: "Focus", subtitle: shown.isEmpty ? "" : TaskDates.shortDate(shown, today: model.today),
                                timeZone: model.plan.timeZone.isEmpty ? app.timeZone : model.plan.timeZone) {
-                    QuietToggle(isOn: $showCompleted, label: "Completed")
+                    QuietToggle(isOn: Binding(get: { showCompleted }, set: { completedChoice = $0 }), label: "Completed")
                 }
                 toolbar(shown: shown, isToday: isToday)
                 if !model.error.isEmpty {
@@ -40,7 +43,7 @@ struct FocusPage: View {
                 FocusSummary(queue: queue, entries: dayEntries, day: shown, isToday: isToday)
                     .padding(.bottom, 18)
                 notes(isToday: isToday)
-                if queue.isEmpty {
+                if queue.isEmpty && completed.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(isToday ? "No steps planned for today." : "No steps planned for this day.")
                             .font(.system(size: 14)).foregroundStyle(Palette.fg)
@@ -63,10 +66,10 @@ struct FocusPage: View {
                         }
                     }
                 }
-                if showCompleted, !done.isEmpty {
+                if !completed.isEmpty {
                     // Never inside the queue: completed steps are not reordered or started.
                     FocusSection(title: "Completed") {
-                        ForEach(Array(done.enumerated()), id: \.element) { index, id in
+                        ForEach(Array(completed.enumerated()), id: \.element) { index, id in
                             FocusCard(id: id, day: shown, mode: .done, index: index)
                         }
                     }
@@ -88,6 +91,11 @@ struct FocusPage: View {
             if !app.route.id.isEmpty, app.route.id.count == 10 { navigate(app.route.id) }
         }
         .onChange(of: app.planRevision) { _, revision in Task { await model.follow(revision) } }
+        .onChange(of: app.route.id) { _, day in
+            guard app.route.page == .focus else { return }
+            completedChoice = nil
+            navigate(day.count == 10 ? day : model.today)
+        }
     }
 
     /// The steps with records on the day that left its queue, each once, in the records' order.

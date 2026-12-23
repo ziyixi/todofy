@@ -40,8 +40,8 @@ host's per-device Pause when away setting: where the browser has the Idle Detect
 pauses in Tasks at the moment the owner left, and on return Focus asks whether to count that time
 (`src/idle-pause.ts`, `src/useIdlePause.ts`). `timerSeconds`/`onTimerSeconds` are the
 timer length chosen last on the device, kept by the host as well. `describeError` words a failed read or write; a host
-write that throws `PlanningError` has its message shown as it is. `focusDay` opens a date selected in Tasks GTD; daily
-navigation then stays local.
+write that throws `PlanningError` has its message shown as it is. `focusDay` opens a date selected in Tasks GTD with
+Completed checked so the records of finished steps are visible. The checkbox and daily navigation then stay local.
 
 The package keeps the write ordering, confirmed timer state and pending-card rendering. It does not
 synchronize task stores or own server state. CSS is compiled into Tasks and scoped to planning classes and
