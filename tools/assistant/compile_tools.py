@@ -2,7 +2,7 @@
 """An app's assistant tools, checked against its proto and written as assistant.tools.v1 (tools/assistant/README.md).
 
     compile_tools.py table --app app.toml --tools tools.toml --image image.json --out o.json --needs n.json --guide g.md
-    compile_tools.py join --table o.json ... --skill SKILL.md --guides guides.md --guides-out guides.json --out catalog.json
+    compile_tools.py join --table o.json --skill SKILL.md --guides help.md --guides-out topics.json --out catalog.json
 
 `table` reads what the app opens to the assistant and takes everything the proto already says from the proto: how a call
 is sent, whether it changes anything, whether it may be sent again, and the arguments' schema with the fields' comments.
