@@ -80,7 +80,7 @@ own connector to that service.
 | What each task does | `task_texts` (`schedule_text_get`, `schedule_text_set`) | Handed to the run by `schedule_next` or `schedule_start` as `work` |
 | The operations round's and briefs' instructions | The private policy, served by Home | Nothing to do |
 | Which assistant is in charge | `assistant_terms` | `assistant_take_over` |
-| Logins to other services (calendar, mail, accounts) | Each vendor's account | The owner connects them again |
+| Logins to other services (accounts) | Each vendor's account | The owner connects them again |
 | The assistant's own memory and chats | The vendor | Lost, but for what is in Memory, `agreements` and Work |
 
 `task_texts` holds the owner's own words, which may name accounts: it is private data like the agreements, never in the
