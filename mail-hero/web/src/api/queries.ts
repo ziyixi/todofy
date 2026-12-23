@@ -15,14 +15,29 @@ export const endpointsQuery = {
   queryKey: ['endpoints'],
   queryFn: async () => (await api.listEndpoints({ pageSize: 100 })).endpoints,
 } as const;
+/** Which messages a page of the inbox shows, as the list and its notes are both asked for them. */
+export interface LetterPage {
+  readonly filter: string;
+  readonly pageToken: string;
+}
+const LETTERS = 100;
+export const lettersQuery = (page: LetterPage) => ({
+  queryKey: ['messages', page],
+  queryFn: () => api.listMessages({ ...page, pageSize: LETTERS }),
+});
 /**
- * What Mailsort and Todofy know of these messages (their tier, their one sentence): each half says when its app did not
- * answer, so a failure of the whole read is shown as neither being known.
+ * What Mailsort and Todofy know of a page's messages, or of one (their tier, their one sentence): each half says when
+ * its app did not answer, so a failure of the whole read is shown as neither being known. It takes its time, so a page
+ * asks for it beside its list and not after it.
  */
-export const notesQuery = (names: readonly string[]) => ({
-  queryKey: ['message-notes', ...names],
-  queryFn: () => api.annotateMessages({ names: [...names] }),
-  enabled: names.length > 0,
+export const letterNotesQuery = (page: LetterPage) => ({
+  queryKey: ['message-notes', page],
+  queryFn: () => api.annotateMessagePage({ ...page, pageSize: LETTERS }),
+  retry: false,
+});
+export const noteQuery = (name: string) => ({
+  queryKey: ['message-notes', name],
+  queryFn: () => api.annotateMessages({ names: [name] }),
   staleTime: 60_000,
   retry: false,
 });

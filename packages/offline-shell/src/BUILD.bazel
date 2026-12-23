@@ -4,8 +4,9 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//packages/offline-shell:__subpackages__"])
 
-# vite.mjs reads worker.ts as text and writes it out as the service worker.
+# vite.mjs reads worker.ts and again.ts as text and writes them out as the service worker and the page's first script.
 _SOURCES = [
+    "again.ts",
     "answers.ts",
     "index.ts",
     "quick.ts",

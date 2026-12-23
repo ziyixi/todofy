@@ -39,6 +39,9 @@ export interface OfflineShellOptions {
 /** The plugin, for `plugins` in vite.config.ts. */
 export function offlineShell(options?: OfflineShellOptions): { name: string };
 
+/** What the page runs first (again.ts): its text, and its name under the page's path. */
+export function againScript(): { readonly code: string; readonly fileName: string };
+
 /** dist/sw.js for these files, with the app's own script after it. */
 export function workerScript(build: Build | null, more?: string): string;
 

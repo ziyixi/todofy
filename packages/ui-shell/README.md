@@ -48,6 +48,9 @@ import { hashRoute } from '@ziyixi/ui-shell'
   `.github/scripts/test_ui_shell_apps.py` fails when a switcher app's Worker does not bind or write the rows, or when
   Home allows an icon or accent the switcher cannot draw. A Worker whose page needs another of Home's answers keeps it
   and writes it the same way (`keptAnswer`, `withPageMeta`).
+  `shellAssets` also answers 404 for a file under `assets/` that the Worker does not have. The asset layer answers it
+  with the page, and in the seconds of a release a browser would get that in place of a script (the page then loads
+  itself again, once: `packages/offline-shell`).
 - **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher,
   `.pc-suite` with `.pc-appbar` / `.pc-tabs` (at most six tabs; actions are buttons, not tabs) and `.pc-subtabs` /
   `.pc-subtab` for a tab's pages under the bar (the current one a filled pill). The bar stays at the top of the page.

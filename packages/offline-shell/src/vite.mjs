@@ -5,6 +5,7 @@
  *   their bytes, so a changed build is a new version and the same build the same bytes;
  * - it copies files an npm package reads at run time to `/<to>-<the package's version>/`, where they are kept for good,
  *   and gives the page that path as `import.meta.env.<env>`; the development server answers them too;
+ * - it has the page run again.ts before its own script, which loads it again once when a release is just under way;
  * - a script that comes as .mjs is emitted as .js, the one name every server here gives a script's type.
  *
  * Plain JavaScript, since Node reads it for vite.config.ts and takes no TypeScript from node_modules.
@@ -16,12 +17,21 @@ import { dirname, extname, join, relative } from 'node:path';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
+/** One of the sources beside this file as a browser runs it: without its types. */
+const plain = (name) => stripTypeScriptTypes(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
+
+/** What the page runs first: its text, and its name under the page's path. */
+export function againScript() {
+  const code = plain('again.ts');
+  return { code, fileName: `assets/again-${digest(code).slice(0, 8)}.js` };
+}
+
 /**
  * The service worker as a browser runs it: worker.ts without its types, after the build it is for. `more` is what the
  * app has its worker do besides, a plain script that shares no names with it.
  */
 export function workerScript(build, more = '') {
-  const code = stripTypeScriptTypes(readFileSync(new URL('./worker.ts', import.meta.url), 'utf8'));
+  const code = plain('worker.ts');
   return `const BUILD = ${JSON.stringify(build)};\n${code}${more === '' ? '' : `\n{\n${more}\n}\n`}`;
 }
 
@@ -66,7 +76,9 @@ export function buildOf(built, page, isLater, { base = '/', waits = true, pageKe
   const other = paths.find((name) => name.endsWith('.html'));
   if (other !== undefined) throw new Error(`offline-shell: ${other}: only one page, index.html, is kept`);
   const named = [...page.matchAll(/\b(?:src|href)="([^"]+)"/g)].map(([, path]) => path);
-  const marks = named.filter((path) => path.startsWith(`${base}assets/`));
+  // What it runs first is the same in another version.
+  const shared = `${base}${againScript().fileName}`;
+  const marks = named.filter((path) => path.startsWith(`${base}assets/`) && path !== shared);
   // Without one the worker could not tell the page from a login page.
   if (marks.length === 0) throw new Error(`offline-shell: index.html names no file under ${base}assets/`);
   const all = paths.map((name) => encodeURI(`${base}${name}`));
@@ -123,6 +135,14 @@ export function offlineShell({
         response.end(readFileSync(from));
       });
     },
+    transformIndexHtml: {
+      order: 'post',
+      // Before the scripts that it looks after; the development server has no releases.
+      handler: (_page, { server }) =>
+        server === undefined
+          ? [{ tag: 'script', attrs: { src: `${base}${againScript().fileName}` }, injectTo: 'head-prepend' }]
+          : [],
+    },
     generateBundle: {
       // After every other plugin has written its files.
       order: 'post',
@@ -132,6 +152,9 @@ export function offlineShell({
         );
         if (publicDir !== '' && existsSync(publicDir))
           for (const name of files(publicDir)) built.set(name, digest(readFileSync(join(publicDir, name))));
+        const again = againScript();
+        this.emitFile({ type: 'asset', fileName: again.fileName, source: again.code });
+        built.set(again.fileName, digest(again.code));
         const copied = new Set();
         for (const [fileName, from] of resolved.flatMap((copy) => copy.files)) {
           const source = readFileSync(from);

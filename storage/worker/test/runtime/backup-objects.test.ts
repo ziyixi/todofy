@@ -208,8 +208,14 @@ it('lets an app that retires its own copy start its cleanup under rolling retent
     await new Promise((resolve) => setTimeout(resolve, 100));
   expect(current.provider.files.has(trashed)).toBe(true);
   expect(current.provider.files.has(`/namespaces/${NS}/` + old.key)).toBe(false);
-  // Once only, and the namespace's cleanup now reads on (the deployment variable is its switch).
-  expect(await current.backupObjects('retiring', 'retire', [ID])).toEqual({ error: 'MANIFEST_REUSED' });
+  // Once only: while the batch notes what it moved, another ask is BUSY.
+  let again = await current.backupObjects('retiring', 'retire', [ID]);
+  for (let attempt = 0; attempt < 100 && 'error' in again && again.error === 'BUSY'; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    again = await current.backupObjects('retiring', 'retire', [ID]);
+  }
+  expect(again).toEqual({ error: 'MANIFEST_REUSED' });
+  // The namespace's cleanup now reads on (the deployment variable is its switch).
   const overview = await (
     await current.owner('overview')
   ).json<{ quota: { namespaces?: { name: string; cleanup_enabled?: boolean }[] } }>();

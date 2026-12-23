@@ -1,5 +1,5 @@
 import { MessageNote_Tier, type Message, type MessageNote } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
-import type { AnnotateMessagesResponse } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
+import type { AnnotateMessagePageResponse } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import type { Colour } from '@ziyixi/ui-charts';
 import { messageSender } from './messageDisplay';
 
@@ -36,7 +36,7 @@ const TIERS = [
  */
 export function groupLetters(
   messages: readonly Message[],
-  notes: AnnotateMessagesResponse | undefined,
+  notes: Pick<AnnotateMessagePageResponse, 'notes' | 'tiersKnown'> | undefined,
 ): readonly LetterGroup[] {
   if (messages.length === 0) return [];
   const known = new Map(notes?.notes.map((note) => [note.message, note]));
