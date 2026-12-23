@@ -117,7 +117,7 @@ async function failedCommit(db: D1Database, input: CommitInput, deletedAt: strin
       'Referenced resources changed; refresh before editing',
     );
   if (String(error).includes('UNIQUE constraint'))
-    throw new RpcError(Code.ALREADY_EXISTS, 'ALREADY_EXISTS', 'Resource name already exists');
+    throw new RpcError(Code.ALREADY_EXISTS, 'ALREADY_EXISTS', 'This name is taken already.');
   // TaskInbox's per-source count for the UTC day (task_inbox_days).
   if (String(error).includes('task_inbox_daily_limit'))
     throw new RpcError(Code.RESOURCE_EXHAUSTED, 'DAILY_LIMIT', 'The source created its tasks for today');

@@ -108,7 +108,6 @@ function TaskEditMain({
           onKeyDown={(event) => enterActs(event, onTitleEnter)}
           onPaste={onTitlePaste}
           rows={1}
-          maxLength={500}
           required
         />
       </div>

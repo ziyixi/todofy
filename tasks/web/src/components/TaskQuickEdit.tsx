@@ -345,7 +345,6 @@ export function TaskQuickEdit(props: Props) {
         aria-label="Task name"
         placeholder="Task name"
         value={draft.title}
-        maxLength={500}
         disabled={saving}
         onChange={(event) => patch({ title: event.target.value })}
       />

@@ -107,7 +107,6 @@ export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep,
           enterKeyHint="send"
           autoComplete="off"
           value={draft.title}
-          maxLength={500}
           // Read-only rather than disabled while saving: a disabled field loses focus, and the phone its keyboard.
           readOnly={saving}
           onChange={(event) => patch({ title: event.target.value })}

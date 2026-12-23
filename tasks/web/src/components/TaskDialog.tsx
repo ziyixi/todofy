@@ -211,13 +211,7 @@ function usePastedTitles({
   }
   function pasteAsOne() {
     if (!pasted) return;
-    patch(
-      'title',
-      pasted
-        .map((line) => line.title)
-        .join(' ')
-        .slice(0, 500),
-    );
+    patch('title', pasted.map((line) => line.title).join(' '));
     setLines(undefined);
   }
   return { count: pasted?.length ?? 0, named: Boolean(name), pasteTitles, addPasted, pasteAsOne };

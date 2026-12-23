@@ -33,7 +33,7 @@ export async function getTask(db: D1Database, id: string): Promise<TaskRow> {
       .bind(checkedId(id))
       .first<TaskRow>(),
   );
-  return row ?? missing();
+  return row ?? missing('This task was deleted.');
 }
 /** A query's WHERE terms and their bound values, in placeholder order. */
 interface Where {

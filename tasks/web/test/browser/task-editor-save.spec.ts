@@ -585,3 +585,20 @@ test('a reload with a half-written task asks first', async ({ page }) => {
   await expect.poll(() => questions).toEqual(['beforeunload']);
   await expect(name).toHaveValue('Synthetic half');
 });
+
+test('a name or a description that is too long stays whole and the form says how long it may be', async ({ page }) => {
+  await page.goto('/#/inbox');
+  await page.locator('.list-add').click();
+  const dialog = page.getByRole('dialog', { name: 'Add task', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Task name', exact: true });
+  await name.click();
+  await page.keyboard.insertText('n'.repeat(600));
+  await expect(name).toHaveValue('n'.repeat(600));
+  await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
+  const alert = dialog.getByRole('alert');
+  await expect(alert).toHaveText('The name is too long: 600 of 500 characters.');
+  await name.fill('Synthetic long description');
+  await dialog.getByRole('textbox', { name: 'Description', exact: true }).fill('d'.repeat(20_000));
+  await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
+  await expect(alert).toHaveText('The description is too long: 20,000 of 16,000 characters.');
+});

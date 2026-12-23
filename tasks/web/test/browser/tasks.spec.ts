@@ -57,15 +57,20 @@ test('a task link opens once, and closing a dialog returns focus to its opener',
   await expect(open).toBeFocused();
 });
 
-test('a link to a task that no longer exists shows its error once', async ({ page }) => {
-  const id = crypto.randomUUID();
+test('a link to a task that was deleted says so once', async ({ page, request }) => {
+  const { id, etag } = await createTask(request, 'Synthetic deleted task');
+  const deleted = await request.delete(
+    `/api/tasks/v1/tasks/${id}?${new URLSearchParams({ etag, request_id: crypto.randomUUID() })}`,
+    { headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798', 'content-type': 'application/json' } },
+  );
+  expect(deleted.status()).toBe(200);
   const reads: string[] = [];
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.endsWith(`/tasks/${id}`)) reads.push(request.url());
   });
   await page.goto(`/?task=${id}#/inbox`);
   const notice = page.locator('.notice');
-  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('This task was deleted.');
   expect(reads).toHaveLength(1);
   expect(new URL(page.url()).searchParams.has('task')).toBe(false);
   await page.reload();
@@ -324,7 +329,10 @@ test('dragging custom order persists and selected tasks complete as a group', as
   await expect(page.getByText('Synthetic ordered Beta', { exact: true })).not.toBeVisible();
 });
 
-test('a completion of a task that changed elsewhere says so inside the open editor, and works the next time', async ({ page, request }) => {
+test('a completion of a task that changed elsewhere says so inside the open editor, and works the next time', async ({
+  page,
+  request,
+}) => {
   const task = await createTask(request, 'Synthetic task changed elsewhere');
   await page.goto(`/?task=${task.id}#/inbox`);
   const dialog = page.getByRole('dialog', { name: 'Task details' });
