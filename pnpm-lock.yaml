@@ -2226,6 +2226,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
