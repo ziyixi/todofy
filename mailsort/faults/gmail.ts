@@ -15,6 +15,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import type { Says } from '@ziyixi/service-test/ai';
+import { emptyStore } from '@ziyixi/service-test/backup';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 import type { classify } from '../worker/ai/classify.ts';
 import { FakeGmail } from '../worker/test/fakes/fake-gmail.ts';
@@ -71,12 +72,21 @@ export async function pass(service: RunningService, set: Mailbox, ms: number): P
   await service.advanceClock(ms);
 }
 
+/** Finish the empty backup check and the initial alarm pass before mutating priorities. */
+export async function readyMailbox(service: RunningService): Promise<void> {
+  await emptyStore(service);
+  // The first pass follows the empty backup check. It owns the mailbox until the pass has logged its result.
+  await service.advanceClock(2000);
+  await service.logged(/"event":"alarm","mode":/u);
+}
+
 /** The owner sets up the four labels and turns sorting on, a mail arrives, and its hour comes. */
 export async function mailArrives(
   service: RunningService,
   set: Mailbox,
   classificationProvider: ClassificationProvider = ClassificationProvider.CODEX,
 ): Promise<void> {
+  await readyMailbox(service);
   const owner = service.client(MailsortUiService);
   await owner.initializePriorities({ requestId: crypto.randomUUID() });
   await owner.updateSettings({

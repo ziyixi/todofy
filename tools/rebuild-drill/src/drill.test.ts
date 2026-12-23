@@ -221,8 +221,9 @@ test.for(apps)('$name works on what came back', async (app) => {
 
 test('every row is back, or the drill says why not', async () => {
   await snapshot(fresh, after);
-  const report = apps.map(({ name, lost = {}, omitSamples }) => {
+  const report = apps.map(({ name, lost: expected = {}, omitSamples }) => {
     const had = before.get(name) ?? new Map<string, string[]>();
+    const lost = typeof expected === 'function' ? expected(had) : expected;
     const gone: Lost = missing(had, after.get(name) ?? new Map());
     if (omitSamples) for (const [table, entry] of gone) gone.set(table, { ...entry, sample: '' });
     const rows = Object.fromEntries([...had].map(([table, all]) => [table, all.length]));

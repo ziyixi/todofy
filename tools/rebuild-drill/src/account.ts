@@ -53,7 +53,7 @@ export interface AppRebuild {
    * What does not come back and why that is right, by `<store> <table>` as state.ts names them. A table named here that
    * comes back whole fails the drill, so the list stays true.
    */
-  readonly lost?: Readonly<Record<string, string>>;
+  readonly lost?: Readonly<Record<string, string>> | ((before: Tables) => Readonly<Record<string, string>>);
   /** The newest complete copy among the namespace's keys, for a layout other than the backup kit's. */
   readonly newest?: (keys: readonly string[]) => { readonly backup: string; readonly time: number } | undefined;
   /** For a part that is no Worker (a VPS service): what it holds now. Called before its machine is gone. */

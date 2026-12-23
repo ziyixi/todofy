@@ -13,6 +13,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
+import { emptyStore } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { fakeTaskInbox, reminderFaults } from '@ziyixi/service-test/notify';
 import { programsFaults } from '@ziyixi/service-test/programs';
@@ -23,9 +24,11 @@ import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 const HOUR = 80 * 60_000;
 
 /** The service with Storage's second copy at hand, which every Watch makes of its first backup. */
-function start(context: ServiceTestContext, timeScale = 1): Promise<RunningService> {
+async function start(context: ServiceTestContext, timeScale = 1): Promise<RunningService> {
   fakeBackupCopies(context.binding('BACKUP_COPIES'));
-  return context.start({ timeScale });
+  const service = await context.start({ timeScale });
+  await emptyStore(service);
+  return service;
 }
 
 /** A synthetic site whose page says something else every time it is read. */
@@ -106,17 +109,18 @@ serviceTest('goes on checking while the evidence bucket hangs', async (context) 
 
 serviceTest('gives up a backup whose bucket hangs, and goes on checking', async (context) => {
   const { uri } = changingSite(context, 'news.example.com');
-  expectCall(context.binding('BACKUPS')).willRepeatedly(blackhole());
   fakeTaskInbox(context.mock);
   const service = await start(context, 0.05);
-  // Keep both attempts after the 11:23 UTC backup so a new daily run cannot precede the second check.
-  await service.advanceClock(untilUtc('12:00'));
+  expectCall(context.binding('BACKUPS')).willRepeatedly(blackhole());
+  // The empty store has already completed its first slot. Add data just before the next 11:23 UTC backup.
+  await service.advanceClock(untilUtc('11:20'));
   await createWatch(service, 'news', uri);
   // Checks wait for a running backup, which tries a failed step again after a minute, three times in all, and starts
   // over an hour later.
   for (const run of [1, 2]) {
     for (const errors of [1, 2, 3]) {
-      await service.advanceClock(run > 1 && errors === 1 ? HOUR : 61_000);
+      const first = run === 1 ? 5 * 60_000 : HOUR;
+      await service.advanceClock(errors === 1 ? first : 61_000);
       await service.logged(new RegExp(`"backup":.*"errors":${String(errors)}`, 'u'), run);
     }
     await checked(service, 61_000, run);
@@ -125,9 +129,9 @@ serviceTest('gives up a backup whose bucket hangs, and goes on checking', async 
 
 serviceTest('goes on checking while Storage never answers about the second copy', async (context) => {
   const { uri } = changingSite(context, 'news.example.com');
-  expectCall(context.binding('BACKUP_COPIES')).willRepeatedly(blackhole());
   fakeTaskInbox(context.mock);
-  const service = await context.start({ timeScale: 0.02 });
+  const service = await start(context, 0.02);
+  expectCall(context.binding('BACKUP_COPIES')).willRepeatedly(blackhole());
   await createWatch(service, 'news', uri);
   await checked(service, 2000, 1);
   await checked(service, HOUR, 2);
@@ -143,6 +147,7 @@ serviceTest('serves the page without the switcher while Home is silent', async (
 
 /** One change of a watched page, which its reader is told about. */
 async function change(service: RunningService): Promise<void> {
+  await emptyStore(service);
   await createWatch(service, 'news', 'https://news.example.com/');
   await checked(service, 2000, 1);
   await checked(service, HOUR, 2);
@@ -157,10 +162,11 @@ programsFaults(
   'WatchApi',
   WatchUiService,
   {
+    ready: emptyStore,
     read: (api) => api.listWatches({}),
     change: (api) => api.createWatch(newWatch('news', 'https://news.example.com/')),
   },
   others,
 );
 loginFaults('/api/v1/watches');
-statusFaults('watch', []);
+statusFaults('watch', [], (test) => fakeBackupCopies(test.binding('BACKUP_COPIES')), emptyStore);

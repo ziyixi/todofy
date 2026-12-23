@@ -1,11 +1,11 @@
 /**
  * The restore of a daily backup (backup.ts; ../../docs/backup.md "Restore") into this object, from its own BACKUPS
  * bucket: the apps' shared engine (@ziyixi/backup-kit `sqlRestore`), which puts the page texts and pictures back first
- * and then loads the rows, with Watch's fresh start. The owner starts it with BackupService's RestoreBackup
- * (common.backup.v1, api.ts), behind the Worker's Access, Origin and CSRF checks (never the private service binding), and
- * only into a store with no watch and nothing a watch made. Until it is done every other write is refused
- * (RESTORE_RUNNING), Ops answers no operation run (`unavailable`), and neither the scheduler nor the backup runs; then
- * the store backs itself up at once.
+ * and then loads the rows, with Watch's fresh start. A store with no watch and nothing a watch made restores the newest
+ * one by itself (`storeHost`, state.ts); the owner may name another with BackupService's RestoreBackup (common.backup.v1),
+ * behind the Worker's Access, Origin and CSRF checks (never the private service binding). Until that is settled every
+ * other write is refused (RESTORE_RUNNING), Ops answers no operation run (`unavailable`), and neither the scheduler nor
+ * the backup runs; then the store backs itself up at once.
  *
  * The monthly drill is the same restore of the newest complete backup into the scratch object DRILL_OBJECT, emptied at
  * its end. It writes nothing into the evidence bucket: it reads and checks every copy.

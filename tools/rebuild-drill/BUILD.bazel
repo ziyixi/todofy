@@ -45,6 +45,7 @@ ts_source_library(
     testonly = True,
     srcs = SOURCES,
     deps = [
+        "//mailsort/worker/test:fake_gmail",
         "//proto/api/ui/v1:ts",
         "//proto/books/convert/v1:ts",
         "//proto/books/ui/v1:ts",
@@ -52,6 +53,7 @@ ts_source_library(
         "//proto/kvstore/v1:ts",
         "//proto/links/ui/v1:ts",
         "//proto/mailhero/ui/v2:ts",
+        "//proto/mailsort/ui/v2:ts",
         "//proto/money/feed/v1:ts",
         "//proto/money/ui/v1:ts",
         "//proto/piano/ui/v1:ts",
@@ -63,6 +65,7 @@ ts_source_library(
         "//proto/ts:protobuf",
         "//recall/shared:url",
         "//recall/worker/test:fake_dropbox",
+        "//proto/watch/ui/v1:ts",
         "//storage/worker/test:fake_dropbox",
         "//tools/service-kit/testing:lib",
     ],

@@ -19,7 +19,9 @@ const review = { name, action: ReconcileAction.DISMISS, requestId: '00000000-000
 async function ledger(account: Cloud) {
   const rows = await account.tables(CORE);
   return Object.fromEntries(
-    [...rows].filter(([table]) => table.startsWith('DB ')).map(([table, entries]) => [table, entries.toSorted()]),
+    [...rows]
+      .filter(([table]) => table.startsWith('DB ') && table !== 'DB daily_metrics')
+      .map(([table, entries]) => [table, entries.toSorted()]),
   );
 }
 let before: Awaited<ReturnType<typeof ledger>>;
@@ -63,11 +65,18 @@ export const todofy: AppRebuild = {
     expect(await account.call(target, 'ingest', next, streamed(body.replace(id, next)))).toMatchObject({ status: 204 });
     expect((await ui(account).getMailEvent({ name: 'mailEvents/' + next })).name).toBe('mailEvents/' + next);
   },
-  // The object reconstructs its timers and cursors. Every D1 row is compared above.
-  lost: {
+  // The object reconstructs its timers and cursors. Every source D1 table is compared above; a midnight
+  // metrics rollup flushed after the 10:00 UTC backup is rebuilt from the restored transitions.
+  lost: (had) => ({
     'TodofyCore control': 'the new alarm schedules its own report and maintenance ticks',
     'TodofyCore metric_flush': 'the metrics walker resumes by scanning the restored transitions',
     'TodofyCore ops_job_runs': 'the guard records when optional background work ran in this account',
     'TodofyCore notes_archive_state': 'the next archive check is scheduled on this account',
-  },
+    ...((had.get('DB daily_metrics')?.length ?? 0) > 0
+      ? {
+          'DB daily_metrics':
+            'a midnight metrics rollup flushed after the 10:00 UTC backup is rebuilt from transitions',
+        }
+      : {}),
+  }),
 };

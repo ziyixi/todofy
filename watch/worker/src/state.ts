@@ -8,9 +8,10 @@
  * code and re-armed after ALARM_ERROR_RETRY_MS. Every API call arms an alarm when none is set (a fallback for a lost
  * one), and writes that need a check soon bring it forward.
  *
- * Backup and restore (../../docs/backup.md): while a restore runs (restore.ts) or a backup job copies the store
- * (backup.ts), each alarm runs one of its steps instead of a pass, and every owner write is refused (RESTORE_RUNNING,
- * BACKUP_RUNNING), so the copy is one consistent point and a restore's rows are never mixed with new ones. Otherwise a
+ * Backup and restore (../../docs/backup.md): an empty store looks for its backup before it does anything else, and
+ * restores the newest one (@ziyixi/backup-kit `storeHost`, restore.ts). Until that is settled, or while a backup job
+ * copies the store (backup.ts), each alarm runs one of its steps instead of a pass, and every owner write is refused
+ * (RESTORE_RUNNING, BACKUP_RUNNING), so the copy is one consistent point and a restore's rows are never mixed with new ones. Otherwise a
  * step of the newest backup's second copy into Dropbox takes an alarm when one is due. Home's backup_now
  * (ops.catalog.v1, op-runs.ts) starts the same job for its run. An object the Worker no longer addresses (WATCH_OBJECT
  * moved to a new, empty object for a restore) keeps its data and stops: its alarm is not armed again.
@@ -21,10 +22,10 @@
  * `takeRowMeter` through the binding (never reachable over HTTP).
  */
 import { DurableObject } from 'cloudflare:workers';
-import { HttpTranscoder, type TranscoderOptions } from '@ziyixi/proto/http-transcoder';
+import { HttpTranscoder, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { backupHandlers, handlers, type ApiContext } from './api.ts';
+import { handlers, type ApiContext } from './api.ts';
 import {
   DRILL_OBJECT,
   drillDue,
@@ -32,11 +33,11 @@ import {
   type DrillState,
   drillTick,
   dropTables,
-  restoreView,
   type SqlRestore,
   startDrill,
 } from '@ziyixi/backup-kit';
-import { type BackupHost, backupHost } from '@ziyixi/backup-kit/host';
+import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
+import { type BackupCall, storeBackupHandlers } from '@ziyixi/backup-kit/store-api';
 import { watchBackup } from './backup.ts';
 import { puppeteerRenderer, type BrowserRenderer } from './browser.ts';
 import { capture } from './capture.ts';
@@ -55,7 +56,6 @@ import type { FetchFn } from './fetcher.ts';
 import { NO_JUDGE } from './judge.ts';
 import {
   ALARM_ERROR_RETRY_MS,
-  ALARM_IDLE_MS,
   BUCKET_WAIT_MS,
   FETCH_MAX_BYTES,
   FETCH_TIMEOUT_MS,
@@ -84,11 +84,11 @@ import { ownerResponse } from '@ziyixi/worker-kit/status';
  * Public requests were authenticated by http.ts; the private feed additionally requires WatchApi, and a restore is the
  * owner's alone (never the private binding's).
  */
-function authorize(_request: Request, route: { method: { localName: string } }, ctx: ApiContext): void {
+function authorize(_request: Request, route: { method: { localName: string } }, ctx: { privateApi: boolean }): void {
   if (route.method.localName === 'pollWatchEvents' && !ctx.privateApi) {
     throw new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', 'The Watch event feed requires a private service binding');
   }
-  if (route.method.localName === 'restoreBackup' && ctx.privateApi === true) {
+  if (route.method.localName === 'restoreBackup' && ctx.privateApi) {
     throw new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', "A restore is the owner's alone");
   }
 }
@@ -101,7 +101,7 @@ export type StepResult =
   AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' | 'restore_drill' };
 
 /** Both services' options: one host, one set of gates and one copy of every reason. */
-const API_OPTIONS: TranscoderOptions<ApiContext> = {
+const API_OPTIONS = {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,
   authorize,
@@ -110,7 +110,11 @@ const API_OPTIONS: TranscoderOptions<ApiContext> = {
 };
 const api = new HttpTranscoder(WatchUiService, handlers, API_OPTIONS);
 /** WatchState's own backup: common.backup.v1's BackupService (proto/README.md), beside the owner API. */
-const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
+const backupApi = new HttpTranscoder<ShapeOf<typeof BackupService>, BackupCall & { readonly privateApi: boolean }>(
+  BackupService,
+  storeBackupHandlers(watchError),
+  API_OPTIONS,
+);
 
 /** The bindings, with a limit on every call of the evidence bucket; the backup's has its own (@ziyixi/backup-kit). */
 function limitedEvidence({ EVIDENCE_STORE, ...env }: Env): Env {
@@ -123,8 +127,8 @@ function limitedEvidence({ EVIDENCE_STORE, ...env }: Env): Env {
 export class WatchState extends DurableObject<Env> {
   private readonly store: Store;
   private readonly cache: PreviewCache;
-  /** The daily backup, its second copy and ops.catalog.v1's run ledger (op-runs.ts). */
-  private readonly backup: BackupHost;
+  /** The daily backup, its second copy, the restore of an empty store and ops.catalog.v1's run ledger (op-runs.ts). */
+  private readonly backup: StoreHost;
   private readonly restore: SqlRestore;
   /** One request at a time per host, for the alarm and the owner API alike. */
   private readonly hosts = new HostLocks();
@@ -139,8 +143,9 @@ export class WatchState extends DurableObject<Env> {
     this.cache = new PreviewCache(this.store);
     const job = watchBackup(this.env.EVIDENCE_STORE);
     this.restore = watchRestore(job);
-    this.backup = backupHost(ctx.storage, {
+    this.backup = storeHost(ctx.storage, {
       job,
+      restore: this.restore,
       bucket: this.env.BACKUPS,
       copies: this.env.BACKUP_COPIES,
       operations: OPERATION_TABLE,
@@ -179,19 +184,14 @@ export class WatchState extends DurableObject<Env> {
 
   private transact = <T>(fn: () => T): T => this.ctx.storage.transactionSync(fn);
 
-  /** A restore that has not finished, failed included, or a drill's scratch. */
-  private restoring(): boolean {
-    return this.restore.restoreUnfinished(this.ctx.storage);
-  }
-
   /** A backup job copies the store. */
   private copying(): boolean {
     return this.backup.report().backup?.status === 'running';
   }
 
-  /** Why an owner write must wait now (a restore not finished, a backup copying the store), or null. */
+  /** Why an owner write must wait now (the store not settled, a backup copying it), or null. */
   private writeBlock(): 'RESTORE_RUNNING' | 'BACKUP_RUNNING' | null {
-    if (this.restoring()) return 'RESTORE_RUNNING';
+    if (this.backup.settling()) return 'RESTORE_RUNNING';
     return this.copying() ? 'BACKUP_RUNNING' : null;
   }
 
@@ -269,9 +269,10 @@ export class WatchState extends DurableObject<Env> {
     return drillDue(drillRecord(this.ctx.storage.kv), now);
   }
 
-  /** When a step of the backup, its second copy or the restore drill is due: never while a restore is unfinished. */
+  /** When a step of a restore, the backup or its second copy is due, or the restore drill's call to its scratch. */
   private backupDue(now: number): number {
-    return this.restoring() ? Infinity : Math.min(this.backup.due(), this.drillDue(now));
+    const due = this.backup.due(now);
+    return this.backup.settling() ? due : Math.min(due, this.drillDue(now));
   }
 
   /** The store's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read the running one back. */
@@ -330,8 +331,8 @@ export class WatchState extends DurableObject<Env> {
   }
 
   /**
-   * One step at `now`, then the next alarm (one at a time): a restore's step while one runs (nothing else while one
-   * failed), else a backup's step while a job runs or is due, else a scheduler pass.
+   * One step at `now`, then the next alarm (one at a time): a restore's step until the store is settled, else a backup's
+   * step while a job runs or is due, else a scheduler pass.
    */
   async step(now: number): Promise<StepResult> {
     // The restore drill's scratch runs only its drill's restore steps.
@@ -356,15 +357,14 @@ export class WatchState extends DurableObject<Env> {
 
   /** What a step at `now` does: a piece of a restore, a backup or a drill, or a scheduler pass. */
   private async work(now: number): Promise<StepResult> {
-    if (this.restoring()) {
-      const next = await this.restore.restoreStep(this.ctx.storage, this.env.BACKUPS, now);
-      // A failed restore: writes, checks and backups wait for a repeated RestoreBackup.
-      return { next: next ?? now + (this.restoring() ? ALARM_IDLE_MS : WAKE_MS), job: 'restore' };
+    if (this.backup.settling()) {
+      if (this.backup.due(now) <= now) await this.backup.step(now);
+      return { next: this.backup.settling() ? this.backup.due(now) : now + WAKE_MS, job: 'restore' };
     }
-    if (this.copying() || this.backup.due() <= now) {
+    if (this.copying() || this.backup.due(now) <= now) {
       await this.backup.step(now);
       // While a job copies the store no pass runs; after a step of anything else the next alarm comes soon.
-      return { next: this.copying() ? this.backup.due() : now + WAKE_MS, job: 'backup' };
+      return { next: this.copying() ? this.backup.due(now) : now + WAKE_MS, job: 'backup' };
     }
     if (this.drillDue(now) <= now) {
       // The monthly restore drill's call to its scratch; the next alarm comes soon, as after a copy.
@@ -469,7 +469,7 @@ export class WatchState extends DurableObject<Env> {
   /** setGuard(): shed or normal (ops-status.ts); the next alarm pass applies it. */
   opsSetGuard(input: unknown): GuardOutcome {
     // A restore counts its rows against the manifest, the guard's meta row too: Home's write waits (Ops: unavailable).
-    if (this.restoring()) throw new Error('unavailable');
+    if (this.backup.settling()) throw new Error('unavailable');
     return this.transact(() => setGuard(this.store, input, this.now()));
   }
 
@@ -478,11 +478,11 @@ export class WatchState extends DurableObject<Env> {
    * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. A pause_checks
    * run brings it forward too: the alarm a pass armed while a pause held waits for that pause's end (or the idle cap), so
    * a run that ends or shortens it would otherwise leave the scheduled checks waiting; the next pass arms the alarm from
-   * the pause now in force. While a restore is unfinished it answers `unavailable` before the ledger is read or written:
-   * `op_runs` is a table the restore fills and then counts against the backup's manifest.
+   * the pause now in force. Until the store is settled it answers `unavailable` before the ledger is read or written:
+   * `op_runs` is a table a restore fills and then counts against the backup's manifest.
    */
   async opsRunOp(input: unknown): Promise<OpRunOutcome> {
-    if (this.restoring()) return { error: 'unavailable' };
+    if (this.backup.settling()) return { error: 'unavailable' };
     const outcome = this.backup.runOp(input, this.now());
     if (!('ok' in outcome)) return outcome;
     const run = outcome.ok;
@@ -491,10 +491,12 @@ export class WatchState extends DurableObject<Env> {
     return outcome;
   }
 
-  /** ops.catalog.v1 getOpRun(runId): `not_found` when this store has no such run; `unavailable` during a restore, as runOp
-   * (a read may record a lost run's end). */
+  /**
+   * ops.catalog.v1 getOpRun(runId): `not_found` when this store has no such run; `unavailable` until the store is
+   * settled, as runOp (a read may record a lost run's end).
+   */
   opsGetOpRun(runId: unknown): OpRunOutcome {
-    if (this.restoring()) return { error: 'unavailable' };
+    if (this.backup.settling()) return { error: 'unavailable' };
     return this.backup.getOpRun(runId, this.now());
   }
 
@@ -508,32 +510,29 @@ export class WatchState extends DurableObject<Env> {
       const block = this.writeBlock();
       if (block !== null) throw watchError(block);
     };
+    const privateApi = request.headers.get(PRIVATE_API_HEADER) === 'true';
     const ctx: ApiContext = {
-      privateApi: request.headers.get(PRIVATE_API_HEADER) === 'true',
+      privateApi,
       evidenceStore: this.env.EVIDENCE_STORE,
       store: this.store,
       now,
       configEnv: { selectorOk: supportedSelector, browserEnabled: this.env.BROWSER !== undefined },
       build: buildSha(this.env),
-      // Every owner write: refused while a restore is not finished or a backup copies the store.
+      // Every owner write: refused until the store is settled, and while a backup copies it.
       transact: (fn) =>
         this.transact(() => {
           writable();
           return fn();
         }),
       writable,
-      backup: () => this.backup.report(),
-      restored: () => {
-        const state = this.restore.restoreState(this.ctx.storage);
-        return state === undefined ? null : restoreView(state, this.restore.restoreProgress(state));
-      },
-      restore: (backup) => this.restore.startRestore(this.ctx.storage, this.env.BACKUPS, backup, now),
+      backup: () => this.backup.status(now),
       wake: () => this.wake(),
       alarmAt: () => this.ctx.storage.getAlarm(),
       preview: (config, refresh, comparison) => preview(this.fetchDeps(), this.cache, config, refresh, comparison),
       capture: (config, refresh, watch) => capture(this.fetchDeps(), config, refresh, watch),
     };
-    const result = (await backupApi.handle(request, ctx, requestId)) ?? (await api.handle(request, ctx, requestId));
+    const call = { env: { backup: this.backup, arm: () => this.wake() }, now, privateApi };
+    const result = (await backupApi.handle(request, call, requestId)) ?? (await api.handle(request, ctx, requestId));
     return ownerResponse(result, api, REASONS.NOT_FOUND, requestId, request.method === 'HEAD');
   }
 

@@ -1,10 +1,10 @@
 /**
  * The restore of a daily backup (backup.ts; ../../docs/backup.md "Restore") into this object, from its own BACKUPS
- * bucket: the apps' shared engine (@ziyixi/backup-kit `sqlRestore`) with Mailsort's fresh start. The owner starts it with
- * BackupService's RestoreBackup (common.backup.v1, api.ts), behind the Worker's Access, Origin and CSRF checks, and only
- * into a store that holds none of the owner's records. Until it is done every other mutation is refused
- * (RESTORE_RUNNING), Ops answers no operation run (`unavailable`), and neither the pipeline nor the backup runs; then the
- * store backs itself up at once.
+ * bucket: the apps' shared engine (@ziyixi/backup-kit `sqlRestore`) with Mailsort's fresh start. A store that holds none
+ * of the owner's records restores the newest one by itself (`storeHost`, state.ts); the owner may name another with
+ * BackupService's RestoreBackup (common.backup.v1), behind the Worker's Access, Origin and CSRF checks. Until that is
+ * settled every other mutation is refused (RESTORE_RUNNING), Ops answers no operation run (`unavailable`), and neither
+ * the pipeline nor the backup runs; then the store backs itself up at once.
  *
  * The monthly drill is the same restore of the newest complete backup into the scratch object DRILL_OBJECT, emptied at
  * its end: the scratch never runs the pipeline or a backup.
@@ -28,10 +28,7 @@ function freshStart(sql: SqlStorage): void {
   store.deleteMeta('history_cursor');
 }
 
-const restore = sqlRestore(backupJob, { finish: freshStart });
-
-/** restoreUnfinished: a restore that has not finished, failed included, or a drill's scratch. */
-export const { restoreProgress, restoreState, restoreStep, restoreUnfinished, startRestore } = restore;
+export const restore = sqlRestore(backupJob, { finish: freshStart });
 
 /** In the drill's scratch: starts (or resumes) a drill of the newest complete backup; null, or the start's refusal. */
 export function startStoreDrill(

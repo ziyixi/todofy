@@ -36,6 +36,7 @@ export function statusFaults(
   app: string,
   reads: readonly string[],
   others: (test: ServiceTestContext) => void = () => undefined,
+  ready?: (service: RunningService) => Promise<void>,
 ): void {
   serviceTest('tells Home how it is, and refuses a guard it does not understand', async (test) => {
     others(test);
@@ -43,6 +44,7 @@ export function statusFaults(
     const answer = await status(service);
     expect(answer).toMatchObject({ version: 'ops-v1', app });
     expect(answer.health).not.toBe(Health.DOWN);
+    await ready?.(service);
     await expect(service.call({ entrypoint: 'Ops' }, 'setGuard', { level: 'nonsense' })).rejects.toThrow(
       /invalid_input/u,
     );

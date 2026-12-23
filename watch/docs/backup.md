@@ -2,8 +2,8 @@
 
 `WatchState` (the object `watch-v1`) holds the only copy of every watch, snapshot, change, event and task request, and
 the private bucket `watch-evidence` holds the page texts and screenshots its snapshots name. The object backs both up
-every day into its own private bucket `watch-backups` (binding `BACKUPS`), and restores a backup into an empty object
-when the owner asks. Nothing outside the object reads that bucket; a [second copy](#second-copy) goes to Dropbox.
+every day into its own private bucket `watch-backups` (binding `BACKUPS`), and automatically restores the latest complete backup
+into an empty object. Nothing outside the object reads that bucket; a [second copy](#second-copy) goes to Dropbox.
 
 ## What a backup holds
 
@@ -123,8 +123,13 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 ## Restore
 
-The restore runs inside `WatchState` (`worker/src/restore.ts`, the kit's `sqlRestore`): it reads a named backup from its own
-`BACKUPS` bucket and works only on an EMPTY store (no watch, snapshot, change, event, task request or evidence index;
+The store pulls a missing copy through Storage. If a backup arrives after the new account has started
+writing, inspect the conflict before choosing. Only an explicit owner request naming that late backup
+can replace those rows. The store backs up the new rows first. Interrupted loads resume at a checked part,
+and an exhausted attempt is retried after an hour.
+
+The restore runs inside `WatchState` (`worker/src/restore.ts`, the kit's `sqlRestore`): it reads from its own
+`BACKUPS` bucket. Automatic recovery requires an empty store (no watch, snapshot, change, event, task request or evidence index;
 otherwise `STORE_NOT_EMPTY`). It runs in bounded alarm steps a second apart:
 
 1. it copies every file of the manifest back into `watch-evidence`, its copy's size and SHA-256 checked first; one the bucket
@@ -171,7 +176,7 @@ path today: a recent mistake is restored from the daily backup like anything els
 1. If the old object still runs, nothing needs stopping by hand: the new object takes over at the deploy, and the old
    one stops at its next alarm.
 2. Make the store empty (above) and open `https://watch.ziyixi.science/status` signed in. On an empty store the page
-   offers 从备份恢复: leave the name empty for the newest backup (`latest.json`), or type one
+   shows recovery progress. The newest complete backup loads automatically. To choose another, name it
    (`backups/2026-10-28T112300Z/`; the R2 dashboard or `download` lists them). The API call is the same:
    `POST /api/v1/backupStatus:restoreBackup` (BackupService's RestoreBackup) with `{"backup": ""}`, behind Access, the
    exact Origin and `X-CSRF-Token: 1` like every owner write. The private `WatchApi` binding may not call it. Its
