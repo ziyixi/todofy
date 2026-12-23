@@ -136,7 +136,7 @@ rpcs = ["DeleteTask"]
 
 [[feature]]
 id = "task.undo"
-title = "Undo a delete, completion or change, also from Plan and Focus and after the page changed"
+title = "Undo a delete, change or completion, withdrawing only that completion from history, also from Plan and Focus"
 rpcs = ["UndeleteTask"]
 
 [[feature]]
@@ -237,7 +237,7 @@ title = "Select several tasks"
 
 [[feature]]
 id = "task.bulk"
-title = "Bulk complete, date, deadline, priority, label, move, duplicate, delete"
+title = "Bulk complete, date, deadline, priority, label, move, duplicate, delete. Skip missing tasks and complete only open ones"
 
 [[feature]]
 id = "task.swipe"

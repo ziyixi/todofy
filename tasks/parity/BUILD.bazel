@@ -108,6 +108,7 @@ py_test(
     data = [
         "fixtures/undo-plan.json",
         "//contracts/task-lifecycle-v2:cases",
+        "//contracts/task-lifecycle-v3:cases",
     ],
     legacy_create_init = False,
     main = "check_undo_plan.py",
