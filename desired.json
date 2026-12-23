@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "39d3c67070caff33d954d9b300833a06cef3ebb7",
-      "observed": "a7b290ff72ab38a1a9690478b8b57d3586cdaa64",
-      "state": "due"
+      "observed": "39d3c67070caff33d954d9b300833a06cef3ebb7",
+      "state": "converged"
     },
     "books": {
       "desired": "c4c41a2c63db454067f087a6c46a9cfbbd877a94",
@@ -23,8 +23,8 @@
     },
     "dashboard": {
       "desired": "39d3c67070caff33d954d9b300833a06cef3ebb7",
-      "observed": "a7b290ff72ab38a1a9690478b8b57d3586cdaa64",
-      "state": "due"
+      "observed": "39d3c67070caff33d954d9b300833a06cef3ebb7",
+      "state": "converged"
     },
     "fleet": {
       "desired": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
@@ -68,18 +68,18 @@
     },
     "newsletter": {
       "desired": "39d3c67070caff33d954d9b300833a06cef3ebb7",
-      "observed": "2edb088c7254ff6e49d49fe04d8e62785de3aa41",
-      "state": "due"
+      "observed": "39d3c67070caff33d954d9b300833a06cef3ebb7",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "39d3c67070caff33d954d9b300833a06cef3ebb7",
-      "observed": "b5b673ac95ce857a0f1e21784314c599b81f3782",
-      "state": "due"
+      "observed": "39d3c67070caff33d954d9b300833a06cef3ebb7",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "39d3c67070caff33d954d9b300833a06cef3ebb7",
-      "observed": "a7b290ff72ab38a1a9690478b8b57d3586cdaa64",
-      "state": "due"
+      "observed": "39d3c67070caff33d954d9b300833a06cef3ebb7",
+      "state": "converged"
     },
     "piano": {
       "desired": "b8a0c1d041669aa267d796272c189eb0025ff107",
@@ -133,8 +133,8 @@
     },
     "watch": {
       "desired": "39d3c67070caff33d954d9b300833a06cef3ebb7",
-      "observed": "c4c41a2c63db454067f087a6c46a9cfbbd877a94",
-      "state": "due"
+      "observed": "39d3c67070caff33d954d9b300833a06cef3ebb7",
+      "state": "converged"
     },
     "website": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
@@ -157,7 +157,7 @@
     "tree": "5b79c75618468092c4d5f63b0f89738e3b382001"
   },
   "holds": [],
-  "run": 51304279045,
+  "run": 51304481845,
   "units": {
     "api": {
       "kind": "worker",
