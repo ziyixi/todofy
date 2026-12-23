@@ -667,7 +667,7 @@ describe('pinned host components', () => {
 });
 
 describe('Codex gateway process projection', () => {
-  function gatewayReport(health: string = 'healthy') {
+  function gatewayReport(health: string = 'healthy', process = 'running') {
     const source = fixture.runtime.workloads[0];
     if (!source) throw new Error('missing synthetic runtime');
     const key = 'codex-gateway';
@@ -677,10 +677,12 @@ describe('Codex gateway process projection', () => {
       workload_key: key,
       admission_state: 'unsupported',
       health_state: health,
+      process_state: process,
       release: {
         ...source.release,
         desired: { ...source.release.desired, workload_key: key },
-        actual: { ...source.release.actual, workload_key: key },
+        actual: process === 'running' ? { ...source.release.actual, workload_key: key } : null,
+        state: process === 'running' ? source.release.state : 'unknown',
       },
     };
     return parseReport(
@@ -694,6 +696,14 @@ describe('Codex gateway process projection', () => {
       NOW,
     );
   }
+
+  it.each(['unknown', 'starting'])('keeps a responding gateway in deployment while its process is %s', (process) => {
+    const codes = (health: string) =>
+      snapshot('codex-gateway', gatewayReport(health, process)).signals.map(({ code }) => code);
+    expect(codes('healthy')).toEqual(['deployment_pending']);
+    expect(codes('degraded')).toEqual(['codex_login_invalid', 'deployment_pending']);
+    expect(codes('unknown')).toContain('codex_gateway_unavailable');
+  });
 
   it('reports its verified process while Newsletter is paused', () => {
     expect(snapshot('codex-gateway', gatewayReport())).toMatchObject({

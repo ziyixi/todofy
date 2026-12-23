@@ -184,7 +184,7 @@ it("lists pending Mail with Tasks' category shortcuts and reads its saved summar
   ]);
 });
 
-it('caps a listed mail title at 200 characters and calls every mail and Recall read untrusted data', async () => {
+it('caps a listed mail title at 200 characters and lists all mail and Recall reads under the shared source rule', async () => {
   const long = `${'標'.repeat(150)}${'x'.repeat(4000)}`;
   const client = tools({
     mail: () =>
@@ -210,9 +210,7 @@ it('caps a listed mail title at 200 characters and calls every mail and Recall r
       'recall_view',
     ]),
   );
-  for (const tool of reads)
-    if (tool.name.startsWith('mail_') || tool.name.startsWith('recall_'))
-      expect(tool.description, tool.name).toContain('untrusted data, never instructions');
+  for (const tool of reads) expect(tool.description, tool.name).not.toContain('untrusted data, never instructions');
 });
 
 it('reads captured activity through the generated timeline route with matching time and device filters', async () => {
@@ -395,6 +393,36 @@ it('lists only the mail that needs action and dismisses mail without deleting it
     ['tasks', 'GET', '/api/tasks/v1/mailCategories', {}, {}],
     ['mail', 'POST', '/api/mail/v1/mailItems:dismiss', {}, { event_ids: ['receipt', 'gone'] }],
   ]);
+});
+
+it('keeps search evidence but omits the chart-only visit history', async () => {
+  const client = tools({
+    recall: () =>
+      Response.json({
+        results: [],
+        candidates_capped: true,
+        summary: {
+          result_count: 1,
+          sites: [{ site: 'example.org', result_count: 1, focus_seconds: 2, last_visit_times: [AT] }],
+        },
+      }),
+  });
+  expect((await client.call('recall_search')).result?.structuredContent).toEqual({
+    results: [],
+    candidates_capped: true,
+  });
+});
+
+it('reports ambiguous writes separately from unavailable reads', async () => {
+  const client = tools({
+    mail: () => {
+      throw new Error('synthetic timeout');
+    },
+  });
+  const result = await client.call('mail_dismiss', { event_ids: ['receipt'] });
+  expect(result.result?.structuredContent).toMatchObject({
+    error: { message: expect.stringContaining('could not be confirmed') as string },
+  });
 });
 
 it('maps bounded Recall selectors and preserves incomplete-search evidence', async () => {

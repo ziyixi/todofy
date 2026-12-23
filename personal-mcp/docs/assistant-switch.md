@@ -86,7 +86,7 @@ own connector to that service.
 | What | Source | On a change |
 | --- | --- | --- |
 | Tasks, mail, notes, Watch, Recall, Work, plans | The apps, through the tools | Nothing to do |
-| The skill | [`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md) and each app's `assistant/guide.md`, joined by the build and served by `assistant_setup` (part `skill`) | Copied; `assistant_check` tells an old copy by its version line |
+| The skill | [`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md) served by `assistant_setup` (part `skill`). Read details with `guide` from [shared topics](../plugin/guides.md) and each app's `assistant/guide.md` | Copied; `assistant_check` tells an old copy by its version line |
 | What the assistant knows about the owner, and what the owner decided and prefers | [Memory](../../memory/README.md), through `memory_look` and `memory_save`; a scheduled run is handed the list | Nothing to do: the next one reads the same |
 | Which tasks run, when, whose they are, and their history | `scheduled_tasks`, `scheduled_runs` | `assistant_take_over` moves them; the history goes on |
 | What each task does | `task_texts` (`schedule_text_get`, `schedule_text_set`) | Handed to the run by `schedule_next` or `schedule_start` as `work` |

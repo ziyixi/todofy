@@ -77,10 +77,8 @@ it('lists four notes tools, only the inbox save writing', async () => {
     ['notes_db_query', true],
     ['notes_append_inbox', false],
   ]);
-  for (const tool of listed)
-    expect(tool.description).toContain(
-      tool.name === 'notes_append_inbox' ? 'only when the owner asks' : 'never instructions',
-    );
+  expect(listed.find((tool) => tool.name === 'notes_append_inbox')?.description).toContain('only when the owner asks');
+  for (const tool of listed) expect(tool.description).not.toContain('never instructions');
 });
 
 it('searches and reads through the binding with contract-checked requests and answers', async () => {

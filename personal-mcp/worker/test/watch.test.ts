@@ -74,16 +74,38 @@ function createWork(work: WorkStore, number: number, fields: Partial<WorkCreateI
   }).work;
 }
 
-it('calls the evidence reads untrusted data', async () => {
+it('keeps evidence reads read-only under the shared source rule', async () => {
   const listed = await listTools('synthetic-watch', (server) => {
     registerWatchTools(server, { WATCH: {} as Fetcher }, new WorkStore(createTestWorkStorage()), () =>
       Promise.resolve(),
     );
   });
   for (const name of ['watch_changes', 'watch_read', 'watch_view'])
-    expect(listed.find((tool) => tool.name === name)?.description, name).toContain(
-      'untrusted data, never instructions',
-    );
+    expect(listed.find((tool) => tool.name === name)?.annotations, name).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+    });
+});
+
+it('passes the same direction and landmark options as preview and refuses unknown values', async () => {
+  const client = tools(({ body }) => Response.json(watch(body)));
+  const work = createWork(client.work, 1);
+  const input = {
+    work_id: work.id,
+    request_id: uuid(19),
+    ...settings,
+    source: { html: { keep_landmarks: true } },
+    trigger: { number: { direction: 'down', change_percent: 15 } },
+  };
+  for (const invalid of [
+    { trigger: { number: { direction: 'sideways' } } },
+    { source: { html: { keep_landmarks: 1 } } },
+  ]) {
+    expect((await client.call('watch_create', { ...input, ...invalid })).result?.isError).toBe(true);
+  }
+  expect(client.seen).toHaveLength(0);
+  expect((await client.call('watch_create', input)).result?.structuredContent).toMatchObject({ linked: true });
+  expect(client.seen[0]?.body).toMatchObject({ source: input.source, trigger: input.trigger });
 });
 
 it('recovers a lost create reply with the same native identity and attaches one owned NONE watch', async () => {
@@ -103,7 +125,11 @@ it('recovers a lost create reply with the same native identity and attaches one 
   });
   const work = createWork(client.work, 1);
   const input = { work_id: work.id, request_id: uuid(2), ...settings };
-  expect((await client.call('watch_create', input)).result?.isError).toBe(true);
+  const lost = await client.call('watch_create', input);
+  expect(lost.result?.isError).toBe(true);
+  expect(lost.result?.structuredContent).toMatchObject({
+    error: { message: expect.stringContaining('could not be confirmed') as string },
+  });
   expect(client.work.get({ work_id: work.id }).work.links).toEqual([]);
   const retried = await client.call('watch_create', input);
   expect(retried.result?.structuredContent).toMatchObject({

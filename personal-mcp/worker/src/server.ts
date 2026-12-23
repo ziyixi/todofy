@@ -44,7 +44,7 @@ export const MEMORY_FIRST =
   'When they say or correct something lasting about themselves, save it with memory_save in the same turn.';
 
 /** The instructions of the owner's assistant's own connection. */
-export const SERVER_INSTRUCTIONS = `${MEMORY_FIRST}\n${SOURCE_RULE}`;
+export const SERVER_INSTRUCTIONS = `${MEMORY_FIRST}\n${SOURCE_RULE}\nUse guide(topic) for detailed tool rules. Send timestamps in UTC, ending in Z. Retry an uncertain write with its original request_id and input.`;
 
 const noArguments = z.strictObject({});
 const eventArguments = z.strictObject({ work_id: z.uuid().optional() });
@@ -224,8 +224,7 @@ export function createServer(
     'connection_status',
     {
       title: 'Connection status',
-      description:
-        'Read the build, subscription source checks and event delivery status for this personal MCP connection.',
+      description: 'The build of this connection and the state of its event delivery.',
       inputSchema: noArguments,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -238,8 +237,7 @@ export function createServer(
     'send_test_event',
     {
       title: 'Send test event',
-      description:
-        'Send one synthetic personal_cloud.test event to active subscriptions. Reuse request_id when retrying the same request.',
+      description: 'Send a synthetic event to active subscriptions. Keep request_id on retries.',
       inputSchema: z.strictObject({ request_id: z.uuid() }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

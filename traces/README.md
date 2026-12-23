@@ -26,6 +26,8 @@ traces of that time are missing.
 
 An alarm, a queue or a retry starts a new trace. The steps an app names carry its own opaque IDs (a mail, an event, a
 batch), and traces that share one are shown as one piece of work.
+If the request itself failed but no named step in its service reports that failure, the detail keeps the failed
+request and its child steps together.
 
 ## Layout
 

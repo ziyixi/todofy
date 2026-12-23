@@ -9,12 +9,9 @@ import {
   workReportSchema,
 } from './work-model.ts';
 import type { WorkStore } from './work-store.ts';
-import { UNTRUSTED } from './source-tools.ts';
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { ...readOnly, readOnlyHint: false };
-const WATCH_SOURCE =
-  'sources.watch tells how current the linked Watches are: with an error_code or caught_up false, changes may still wait, so read again before saying nothing changed.';
 
 async function answer(
   action: () => Record<string, unknown> | Promise<Record<string, unknown>>,
@@ -42,7 +39,8 @@ export function registerWorkTools(
     'work_context',
     {
       title: 'Read work context',
-      description: `Recover what to do after starting or resuming a conversation. Returns a small page of open work, prioritizing unhandled reports, due follow-ups and waiting work. review_at alone does not create a native schedule. ${WATCH_SOURCE} ${UNTRUSTED}`,
+      description:
+        'What to pick up at the start of a conversation: open work, unhandled reports first. sources.watch tells how current the linked watches are.',
       inputSchema: workContextSchema,
       annotations: readOnly,
     },
@@ -57,8 +55,7 @@ export function registerWorkTools(
     'work_list',
     {
       title: 'List work records',
-      description:
-        'Read one page of work summaries, optionally filtered by native reference. Default state is open. Preserve selectors when following next_page_token.',
+      description: 'A page of work summaries, by state (default open) or by what they link to.',
       inputSchema: workListSchema,
       annotations: readOnly,
     },
@@ -69,7 +66,8 @@ export function registerWorkTools(
     'work_get',
     {
       title: 'Read work and reports',
-      description: `Read the full checkpoint, native references, recent history and the oldest unhandled reports. Page both histories as needed. handled_through_candidate identifies the reports returned so far; reading alone does not acknowledge them. ${WATCH_SOURCE} ${UNTRUSTED}`,
+      description:
+        'One work in full: checkpoint, links, history and the oldest unhandled reports. Reading does not mark them handled. sources.watch tells how current the linked watches are.',
       inputSchema: workGetSchema,
       annotations: readOnly,
     },
@@ -85,7 +83,7 @@ export function registerWorkTools(
     {
       title: 'Create work memory',
       description:
-        'Remember an owner-authorized objective, scope, completion criteria and next step. Keep full documents and execution output in native sources. Links default to references; owned is only for dedicated resources created for this work. Reuse request_id and identical input after an uncertain response.',
+        'Remember a job that goes on after this conversation and that the owner gave you: goal, scope, when it is done, next step.',
       inputSchema: workCreateSchema,
       annotations: write,
     },
@@ -101,7 +99,7 @@ export function registerWorkTools(
     {
       title: 'Save work checkpoint',
       description:
-        'Silently save the next step and optional key fact or decision using the current etag. Acknowledge only reports actually handled, through handled_through_report_seq. This does not stop native resources or complete Tasks. Finish only after owned resources are confirmed stopped or completed. Reuse request_id and input for an exact retry.',
+        'Save where a work stands, silently: what changed, one key fact or decision (entry), and the reports you handled. Finish it only after everything it owns is confirmed stopped or completed.',
       inputSchema: workCheckpointSchema,
       annotations: write,
     },
@@ -117,7 +115,7 @@ export function registerWorkTools(
     {
       title: 'Report external work progress',
       description:
-        'Report a relevant observation, question, blocker or result from an attached native source. Use a stable report_id for retries; conflicting payloads are rejected. This may notify the responsible assistant, and never marks work done. Use work_checkpoint for the assistant’s own notes to avoid notification loops.',
+        "Report what a linked source showed: progress, a question, a blocker or a result. It may notify the assistant. For the assistant's own notes use work_checkpoint. Keep report_id when you retry.",
       inputSchema: workReportSchema,
       annotations: write,
     },
@@ -128,8 +126,7 @@ export function registerWorkTools(
     'work_export',
     {
       title: 'Export work memory',
-      description:
-        'Read a paginated export of work records and meaningful entries, optionally for one work_id. Follow next_page_token through both sections. It excludes callback credentials, subscriptions and internal receipt fingerprints.',
+      description: 'All work records and entries for a handover, or those of one work_id.',
       inputSchema: workExportSchema,
       annotations: readOnly,
     },

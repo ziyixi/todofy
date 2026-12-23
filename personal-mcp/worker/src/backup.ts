@@ -71,8 +71,8 @@ export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
 export const PUSH_TABLES: readonly string[] = ['subscriptions', 'deliveries'];
 /** Tables a new store no longer has, which older backups and the store they were in still hold: a restore leaves them out. */
 export const RETIRED_TABLES: readonly string[] = ['agreements', 'agreement_versions', 'agreement_reviews'];
-/** Which clients reached which connection (assistants.ts): each one's next call writes it again. */
-export const SEEN_TABLES: readonly string[] = ['assistant_clients'];
+/** Client sightings and daily tool counters (assistants.ts) describe this connection, not owner records. */
+export const SEEN_TABLES: readonly string[] = ['assistant_clients', 'assistant_tool_counts'];
 const EXCLUDED_TABLES: readonly string[] = [...DERIVED_TABLES, ...PUSH_TABLES, ...SEEN_TABLES];
 /**
  * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): an operation run that was refused

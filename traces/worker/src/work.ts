@@ -32,21 +32,23 @@ function descend(root: Span, below: ReadonlyMap<string, readonly Span[]>): Step 
   return { root, spans };
 }
 
-/** The outermost marked spans of each trace, or a trace's own root when nothing in it is marked. */
+/** Keep the failed root that the request list shows when no named step in its service failed. */
 export function steps(spans: readonly Span[]): Step[] {
   const found: Step[] = [];
   for (const trace of Map.groupBy(spans, (span) => span.trace).values()) {
     const ids = new Map(trace.map((span) => [span.id, span]));
+    const failedServices = new Set(trace.filter((s) => s.failed && s.step !== '').map((s) => s.service));
+    const visible = (s: Span) => s.step !== '' || (s.parent === '' && s.failed && !failedServices.has(s.service));
     // Bounded by the trace's own size: IDs come from outside, so a span could name itself as its ancestor.
     const inside = (span: Span): boolean => {
       let parent = ids.get(span.parent);
       for (let left = trace.length; parent !== undefined && left > 0; left -= 1) {
-        if (parent.step !== '') return true;
+        if (visible(parent)) return true;
         parent = ids.get(parent.parent);
       }
       return false;
     };
-    const marked = trace.filter((span) => span.step !== '' && !inside(span));
+    const marked = trace.filter((span) => visible(span) && !inside(span));
     const roots = marked.length > 0 ? marked : trace.filter((span) => !ids.has(span.parent));
     const below = children(trace);
     found.push(...roots.map((root) => descend(root, below)));
