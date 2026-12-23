@@ -93,13 +93,15 @@ const PAID_MONTHLY = Object.entries(PAID_ALLOWANCES)
 
 /**
  * The account's usage (digest.ts): a row high on either plan, projected high on Paid's monthly rows, a Durable Object
- * namespace's share of Free's duration, a history line's anomaly, a monthly line's forecast running out, and the error
- * rate of Workers without an entry (evaluate.ts).
+ * namespace's share of Free's duration, stores over their declared size (store-limits.ts), a history line's anomaly, a
+ * monthly line's forecast running out, and the error rate of Workers without an entry (evaluate.ts).
  */
 const CLOUDFLARE_CODES = [
   ...ROWS.map(([id]) => `${id}_high`),
   ...PAID_MONTHLY.map((id) => `${id}_projected_high`),
   'do_namespace_duration_high',
+  'd1_store_over_limit',
+  'r2_store_over_limit',
   ...HISTORY_LINES.map((line) => `${line}_anomaly`),
   ...HISTORY_LINES.filter((line) => MONTHLY.has(line)).map((line) => `${line}_exhaustion`),
   'error_rate',
