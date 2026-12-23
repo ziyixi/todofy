@@ -15,6 +15,11 @@ Adjust focus changes that result's current `focus_start_month`, `focus_end_month
 that current planning intention while keeping the KR, milestones and dated progress. This is not a separate
 period hierarchy or automatic rollover process.
 
+If another client changes an objective, key result, focus or progress note while it is being edited, the first
+Save reports the conflict. Both clients read the current version, keep locally changed fields and show the latest
+values in untouched fields. Review the draft and press Save again to write it over the new etag. A change made
+meanwhile requires another review. Closing keeps the draft in memory. Cancel discards it.
+
 In Plan, the link beside a Work/Personal Bet selects its KR. Text editing and Keep preserve the association;
 explicitly choosing No goal clears it. The Task editor has the same optional picker. Tasks and Subtasks choose
 their own association; a Step inherits its direct parent's KR and shows a link to it. Creating a task from Goals
@@ -46,7 +51,7 @@ The owner host keeps its existing Access, Origin and CSRF checks. TasksApi bindi
 ## Performance
 
 Goals is a separate lazy UI chunk. Its small annual catalog is cached only in memory and invalidated on Goal edits
-or explicit refresh. The picker loads it on opening; a normal task list or Plan/Focus visit does not fetch it.
+or when the page refreshes, including on return. The picker loads it on opening; a normal task list or Plan/Focus visit does not fetch it.
 Existing task/Step labels use short joined references. Selected Goal notes, related Tasks and expanded Steps are
 read only when needed, and manual Refresh updates them together. A pending read cannot overwrite a confirmed Goal
 write. Drafts and popup geometry stay in place while asynchronous or cached data arrives.

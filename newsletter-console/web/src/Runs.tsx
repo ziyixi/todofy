@@ -9,7 +9,7 @@ import { Button } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import { read, runQuery } from './api.ts';
+import { read, runQuery, REFETCH_MS } from './api.ts';
 import { count, duration, idOf, issueDate, seconds, short, trigger } from './format.ts';
 import { dayMark } from './outcome.ts';
 import { issueHref, openWindow, readTime, runHref, runsHref, type RunsPlace } from './route.ts';
@@ -140,7 +140,7 @@ const openRunAt = (time: string | undefined) => (run: Run) =>
   openWindow(runsHref({ ...(time === undefined ? {} : { time }), open: idOf(run.name) }));
 
 export function RunsPage({ time, open, overview }: RunsPlace & { overview: Overview }) {
-  const list = useQuery({ queryKey: ['runs'], queryFn: read.runs });
+  const list = useQuery({ queryKey: ['runs'], queryFn: read.runs, refetchInterval: REFETCH_MS });
   const runs = list.data?.runs ?? NO_RUNS;
   const range = time ?? USUAL;
   const now = Date.parse(overview.generate_time ?? '');

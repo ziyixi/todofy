@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
 import { SAMPLE_ROWS } from './test/sample.ts';
+import { detailKey, restoredDetail, type View } from './model/views.ts';
+import { monthOf } from './model/months.ts';
 import { answerRows, ledgerAnswer, NOW, serve, show } from './test/world.tsx';
 
 beforeEach(() => {
@@ -58,6 +60,20 @@ describe('the page', () => {
     expect(screen.getByRole('heading', { name: /^比上个月多花 \$/ })).toBeVisible();
   });
 
+  it('keeps an explicit comparison in the month link across a reload without a new entry', async () => {
+    const { unmount } = await opened();
+    const before = history.length;
+    fireEvent.click(button(/^8 月，收入/));
+    fireEvent.click(button('上个月'));
+    expect(location.hash).toBe('#2026-08/2026-08?compare=before');
+    expect(history.length).toBe(before);
+    unmount();
+    show();
+    expect(await screen.findByRole('heading', { name: /^比上个月多花 \$/ })).toBeVisible();
+    fireEvent.click(button('去年同期'));
+    expect(location.hash).toBe('#2026-08/2026-08?compare=year');
+  });
+
   it('reads the year before when asked for it, and has nothing to compare it with', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: '‹ 早一年' }));
@@ -82,6 +98,79 @@ describe('the page', () => {
     show();
     expect(await screen.findByRole('heading', { name: '12 月（到 21 日），钱从哪来、去了哪' })).toBeVisible();
     await waitFor(() => expect(screen.queryByRole('heading', { name: /净资产/ })).toBeNull());
+  });
+
+  it('Back closes a named detail on the same month URL without recording the name', async () => {
+    await open();
+    fireEvent.click(button(/^8 月，收入/));
+    const address = location.href;
+    const before = history.length;
+    fireEvent.click(button(/^吃，\$/));
+    expect(detail().getByRole('heading', { level: 2, name: '吃' })).toBeVisible();
+    expect(location.href).toBe(address);
+    expect(history.length).toBe(before + 1);
+    expect(JSON.stringify(history.state)).not.toContain('吃');
+    history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(location.href).toBe(address);
+    expect(flowTitle('8 月')).toBeVisible();
+  });
+
+  it('Forward restores a stable aggregate in the same entry, then Back still closes it', async () => {
+    await open();
+    const address = location.href;
+    fireEvent.click(button(/^存下来，/));
+    const entries = history.length;
+    expect(detail().getByRole('heading', { level: 2, name: '存下来的钱' })).toBeVisible();
+    history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    history.forward();
+    await screen.findByRole('dialog');
+    expect(detail().getByRole('heading', { level: 2, name: '存下来的钱' })).toBeVisible();
+    expect(location.href).toBe(address);
+    expect(history.length).toBe(entries);
+    history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(location.href).toBe(address);
+  });
+
+  it('reloads the aggregate from the current entry and clears it on Close', async () => {
+    history.replaceState({ moneyDetail: 'saved' }, '', '#2026-08/2026-08?compare=before');
+    serve();
+    show();
+    await screen.findByRole('dialog');
+    expect(detail().getByRole('heading', { level: 2, name: '存下来的钱' })).toBeVisible();
+    fireEvent.click(detail().getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(flowTitle('8 月')).toBeVisible();
+    expect(screen.getByRole('heading', { name: /^比上个月多花 \$/ })).toBeVisible();
+    expect(history.state).toMatchObject({ moneyDetail: null });
+  });
+
+  it('never records a named window and only restores known aggregates in range', () => {
+    const month = monthOf('2026-08');
+    const months = { from: month - 1, to: month };
+    const name = '示例';
+    const named: View[] = [
+      { view: 'source', name, of: [name] },
+      { view: 'merchant', name },
+      { view: 'group', name },
+      { view: 'category', name, group: name },
+      { view: 'account', name },
+      { view: 'place', name },
+      { view: 'spent', month, group: name },
+      { view: 'change', group: name },
+    ];
+    for (const view of named) expect(detailKey(view)).toBeNull();
+    for (const key of [null, name, { view: 'merchant', name }, month - 2, month + 1, month - 0.5])
+      expect(restoredDetail({ moneyDetail: key }, months)).toEqual([]);
+    const aggregates: View[] = [
+      { view: 'saved' },
+      { view: 'all' },
+      { view: 'worth', month },
+      { view: 'change', group: null },
+    ];
+    for (const view of aggregates) expect(restoredDetail({ moneyDetail: detailKey(view) }, months)).toEqual([view]);
   });
 
   it('goes deeper inside one window and comes back', async () => {
@@ -186,6 +275,18 @@ describe('a choice of months', () => {
     location.hash = '#2019-08/2019-09';
     await open();
     expect(flowTitle('今年到现在')).toBeVisible();
+  });
+
+  it('follows a visited comparison link and discards unsupported choices', async () => {
+    await open();
+    history.pushState(null, '', '#2026-08/2026-08?compare=before');
+    fireEvent(window, new PopStateEvent('popstate'));
+    expect(flowTitle('8 月')).toBeVisible();
+    expect(screen.getByRole('heading', { name: /^比上个月多花 \$/ })).toBeVisible();
+    history.pushState(null, '', '#2026-08/2026-08?compare=unknown');
+    fireEvent(window, new PopStateEvent('popstate'));
+    expect(location.hash).toBe('#2026-08/2026-08');
+    expect(screen.getByRole('heading', { name: /^比去年同期多花 \$/ })).toBeVisible();
   });
 
   it('offers one button for the same months: in March the year is the last three', async () => {

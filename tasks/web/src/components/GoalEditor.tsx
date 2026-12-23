@@ -2,6 +2,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api } from '../api';
+import { clearGoalCatalogCache } from '../goals-client';
 import { laidMilestones, type MilestoneDraft } from '../goal-milestones';
 import { useGoalForm } from '../useGoalForm';
 import { Dialog } from './Dialog';
@@ -270,7 +271,19 @@ export function GoalEditor(props: EditorProps) {
   const item = kind === 'objective' ? objective : keyResult;
   const { draft, change, busy, error, save, close, cancel } = useGoalForm<GoalDraft, SavedGoal>({
     id: `${kind}/${item?.id ?? year}`,
-    start: () => initialDraft(props),
+    start: (current) =>
+      initialDraft({
+        ...props,
+        ...(kind === 'objective'
+          ? { objective: current as Objective | undefined }
+          : { keyResult: current as KeyResult | undefined }),
+      }),
+    reload: async (current) => {
+      clearGoalCatalogCache();
+      if ('objectiveId' in current) return api.getKeyResult({ name: current.name });
+      const catalog = await api.getGoalCatalog({ name: 'goalCatalog', year: current.year });
+      return catalog.objectives.find((value) => value.id === current.id);
+    },
     original: item,
     lists: (start, typed, now) => ({ milestones: laidMilestones(start.milestones, typed.milestones, now.milestones) }),
     send: async (form, original, requestId) => {
@@ -369,12 +382,13 @@ export function GoalFocusEditor({
 }) {
   const { draft, change, busy, error, save, close, cancel } = useGoalForm<FocusDraft, KeyResult>({
     id: `focus/${keyResult.id}`,
-    start: () => ({
-      start: keyResult.focusStartMonth,
-      end: keyResult.focusEndMonth,
-      text: keyResult.focusText,
+    start: (current = keyResult) => ({
+      start: current.focusStartMonth,
+      end: current.focusEndMonth,
+      text: current.focusText,
     }),
     original: keyResult,
+    reload: (current) => api.getKeyResult({ name: current.name }),
     // A focus is both months and its text, or nothing (the text box asks for itself).
     check: ({ start, end, text }) =>
       (start || end || text) && (!start || !end)

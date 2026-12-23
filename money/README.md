@@ -8,6 +8,9 @@ does not:
    rest split into how often and how much each time;
 3. how net worth changed, split into the owner's own savings and the rest (mostly the market).
 
+The month link keeps an explicit comparison across reloads. Back closes a detail window on the same page.
+[Navigation](docs/design.md#page) describes which summaries the browser can reopen without keeping private data.
+
 The app fetches nothing. Once a day the assistant, which can read the finance app, hands the last days over through the
 Personal MCP service; the app adds them up itself and keeps them only when they agree with the source's own totals.
 Older history comes once from the owner's export file, on the page.

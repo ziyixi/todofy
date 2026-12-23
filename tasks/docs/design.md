@@ -92,6 +92,13 @@ A list seen before shows its last rows at once while it is read again: the first
 memory, never on disk, and a write changes a task in all of them. A return to a list makes the one read it always made.
 Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
 
+A return after a minute refreshes the visible page, including Mail, Goals and GTD. A failed list or catalog read
+or a change of account day also refreshes after a short absence. The web app refreshes on the browser's online
+event. A shell reopened offline can still report online and miss that event. While the initial catalog read
+cannot reach Tasks, the visible page checks again at the same minute interval if the browser reports online.
+It stops once the catalog arrives. One Retry covers both a list and its catalog when both failed.
+Back closes an in-page dialog through its Close action, including the draft handling, before leaving the page.
+
 Search takes words in any order: each must be in the title, the description, the project's name or a label's, and tasks
 that hold every word themselves come before those found by their project or label. A search that finds no open task says how many completed ones match, and a click
 shows them for that search only. The filter editor lists example queries and counts what a query finds (its first page,
@@ -388,8 +395,10 @@ task. A mail an older Todofy linked to an open task moves that task to the Inbox
 does not delete a linked task. The full stored summary is available through `/?mail=<eventId>#/mail`, including
 after filing; a long Task description links back to it rather than discarding the tail.
 
-The Mail page reads only its bounded mail page, the categories and summaries expanded by the owner. It does not load
-Plan, Focus or a task-project snapshot to discover mail. The optional category shortcuts (at most four, a label and a
+The Mail page reads the pages already opened, the categories and the summaries expanded by the owner. A return
+keeps the open mail and the scroll position. Filing and deletion report their result in the window's notice.
+A conversion offers Open for the resulting task. A failed deletion stays in the confirmation on the web, and
+a failed page read appears beside Load more. Mail does not load Plan, Focus or a task-project snapshot to discover mail. The optional category shortcuts (at most four, a label and a
 priority each, `mail_settings`) are ordinary Tasks labels, separate from planning flags.
 
 The `TaskJobs` Durable Object (`jobs.ts`, `schedule.ts`) arms its own Alarm; Home's Ops status re-arms a lost one.

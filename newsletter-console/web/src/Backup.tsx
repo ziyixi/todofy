@@ -7,7 +7,7 @@ import { columns, matrix } from '@ziyixi/ui-charts';
 import { Board, Chart, Detail, Facts, Legend, Panel, Records, StateMark } from '@ziyixi/ui-charts/react';
 import { useMemo } from 'react';
 import type { ArchivedIssue, ArchiveStatus } from '@ziyixi/proto/newsletter/ui/v1/archive_status_wire';
-import { read } from './api.ts';
+import { read, REFETCH_MS } from './api.ts';
 import {
   archiveFacts,
   copyWords,
@@ -136,7 +136,7 @@ function Archive({ status, day }: { status: ArchiveStatus; day: string | undefin
 }
 
 export function BackupPage({ day }: { day: string | undefined }) {
-  const status = useQuery({ queryKey: ['archiveStatus'], queryFn: read.archiveStatus });
+  const status = useQuery({ queryKey: ['archiveStatus'], queryFn: read.archiveStatus, refetchInterval: REFETCH_MS });
   if (status.data !== undefined) return <Archive status={status.data} day={day} />;
   return (
     <p className={status.isPending ? 'muted' : 'notice'}>

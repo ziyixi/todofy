@@ -107,3 +107,16 @@ describe('今天 (OverviewPage)', () => {
     });
   });
 });
+
+it('describes an unfinished funnel without announcing its final count', async () => {
+  const recent = fixture<{ runs: Record<string, unknown>[] }>('recent-days');
+  const latest = { ...recent.runs[0], state: 'running', stories: [] };
+  serve(
+    world({
+      [RECENT_DAYS]: { runs: [latest, ...recent.runs.slice(1)] },
+      '/api/v1/overview': { ...fixture<Record<string, unknown>>('overview'), latest_run: latest },
+    }),
+  );
+  show('#/');
+  expect(await screen.findByRole('region', { name: '线索怎么变成一期' })).toBeVisible();
+});

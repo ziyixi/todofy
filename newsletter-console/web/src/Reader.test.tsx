@@ -49,6 +49,8 @@ describe('阅读: the edition from its structured body', () => {
     expect(cites[0]).toHaveAttribute('title', '合成报告：港口吞吐');
     fireEvent.click(cites[0]!);
     expect(document.activeElement).toBe(document.getElementById('ref-1'));
+    fireEvent.click(body.getByRole('button', { name: '回到正文' }));
+    expect(document.activeElement).toBe(cites[0]);
     expect(window.location.hash).toBe(`#/issues/${ID}`);
     const references = within(body.getByRole('region', { name: '来源与核对' })).getAllByRole('listitem');
     expect(references.map((item) => item.querySelector('.ref-number')?.textContent)).toEqual([
@@ -58,6 +60,24 @@ describe('阅读: the edition from its structured body', () => {
       '[4]',
     ]);
     expect(references[0]).toHaveTextContent('example.org · 摘要 · 2026-10-26');
+  });
+
+  it('gives a standard issue its headline while retaining a material introduction', async () => {
+    const edition = {
+      ...fixture<Record<string, unknown>>('edition'),
+      title: '每日简报',
+      topics: ['本期主题'],
+      introduction: '从已核实的信息开始，重要的进展持续跟进。',
+    };
+    serve(world({ [`/api/v1/${EDITION}`]: edition }));
+    show(`#/issues/${ID}`);
+    const body = await article();
+    expect(body.getByRole('heading', { level: 2, name: '本期主题' })).toBeVisible();
+    expect(body.queryByText(edition.introduction)).toBeNull();
+    cleanup();
+    serve(world({ [`/api/v1/${EDITION}`]: { ...edition, introduction: '另有一项待核对。' } }));
+    show(`#/issues/${ID}`);
+    expect((await article()).getByText('另有一项待核对。')).toBeVisible();
   });
 
   it('links only http and https references, outside any frame, without a referrer or opener', async () => {

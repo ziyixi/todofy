@@ -81,7 +81,7 @@ struct GtdPage: View {
             .pageColumn(1200)
         }
         .background(Palette.surface)
-        .task(id: "\(range.0)/\(range.1)/\(area)") { await read() }
+        .task(id: "\(range.0)/\(range.1)/\(area)/\(app.returnRevision)") { await read() }
     }
 
     /// The period's dates with Previous, Next and Today; the week or month, and the area.
@@ -128,12 +128,14 @@ struct GtdPage: View {
 
     private func read() async {
         loading = true
-        defer { loading = false }
+        defer { if !Task.isCancelled { loading = false } }
         do {
-            report = try await app.api.getGtdReport(.with { $0.name = "gtdReport"; $0.startDay = range.0; $0.endDay = range.1; $0.area = area })
+            let current = try await app.api.getGtdReport(.with { $0.name = "gtdReport"; $0.startDay = range.0; $0.endDay = range.1; $0.area = area })
+            guard !Task.isCancelled else { return }
+            report = current
             error = ""
         } catch {
-            self.error = describeError(error)
+            if !Task.isCancelled { self.error = describeError(error) }
         }
     }
 

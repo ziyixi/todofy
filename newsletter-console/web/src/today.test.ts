@@ -205,3 +205,25 @@ describe('the last 14 days', () => {
     expect(open).toHaveBeenLastCalledWith({ kind: 'day', id: '2026-10-28' });
   });
 });
+
+it('uses a neutral series for written and unconfirmed issues', () => {
+  const drawn = minutesOf(
+    (['not_requested', 'unknown', 'rejected'] as const).map((delivery_state) => ({
+      date: '2026-10-29',
+      run: newest,
+      status: { run: newest.name, run_state: 'ready', delivery_state, edition: newest.edition },
+    })),
+    open,
+  );
+  expect(drawn.series.find((s) => s.colour === 1)?.values).toEqual([null, null, null]);
+  expect(drawn.series.find((s) => s.colour === 'danger')?.values).toEqual([null, null, null]);
+  expect(drawn.series.find((s) => s.colour === 'neutral')?.values).toEqual([30, 30, 30]);
+});
+it('keeps pending writing and delivery distinct from a stopped edition', () => {
+  for (const state of ['running', 'queued'] as const) {
+    const ongoing: Run = { ...blocked, state, nodes: [{ node_id: 'write', type: 'story_brief', state: 'pending' }] };
+    const steps = stepsOf(ongoing, undefined, open);
+    expect(steps.find((s) => s.name === '写作')?.text).toBe(state === 'queued' ? '等待开始' : '还没到这一步');
+    expect(steps.find((s) => s.name === '发出')?.text).toBe(state === 'queued' ? '排队中' : '运行中');
+  }
+});
