@@ -91,6 +91,18 @@ describe('closeOnBack', () => {
     expect(address()).toBe('#/before');
   });
 
+  it('goes where a button in the window leads, and closes a window that stays there with the next Back', async () => {
+    const window_ = openWindow();
+    window.location.hash = '#/next';
+    await settled();
+    expect([window_.open, address()]).toEqual([true, '#/next']);
+    expect(routed).toHaveBeenCalledTimes(1);
+    await back();
+    expect([window_.open, address()]).toEqual([false, '#/next']);
+    await back();
+    expect([address(), window.history.state]).toEqual(['#/page', { kept: 1 }]);
+  });
+
   it('leaves a window with its own address to the page', async () => {
     const before = window.history.length;
     const window_ = openWindow('#/page/thing');

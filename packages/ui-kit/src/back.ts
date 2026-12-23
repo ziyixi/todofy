@@ -9,8 +9,8 @@ const SETTLE_MS = 50;
 
 interface Held {
   readonly close: () => void;
-  /** The address it was opened at. */
-  readonly href: string;
+  /** The address of the page under it: where Back over its entry comes to. */
+  under: string;
 }
 
 const held: Held[] = [];
@@ -37,8 +37,10 @@ function settle(): void {
     returning = window.location.href;
     window.history.go(-over);
   }
-  for (let count = marked() + 1; count <= held.length; count += 1)
-    window.history.pushState({ ...(window.history.state as object | null), [MARK]: count }, '');
+  for (const own of held.slice(marked())) {
+    own.under = window.location.href;
+    window.history.pushState({ ...(window.history.state as object | null), [MARK]: marked() + 1 }, '');
+  }
 }
 
 function settleSoon(): void {
@@ -56,17 +58,20 @@ function moved(event: PopStateEvent): void {
     return;
   }
   const leaving = held.slice(marked());
-  if (leaving[0]?.href === window.location.href) event.stopImmediatePropagation();
-  for (const { close } of leaving.reverse()) close();
-  // A window that asks before it closes, or does not close, is still there and gets its entry again. An entry of a window
-  // that closed when the page was left (a link in it) is passed over.
+  if (leaving[0]?.under === window.location.href) {
+    event.stopImmediatePropagation();
+    for (const { close } of leaving.reverse()) close();
+  }
+  // Another address was gone to, by a link or a button in the window: closing it here could take the page back from there.
+  // The page draws the new place and closes the window or keeps it. A window that is still there gets its entry again, also
+  // one that asks before it closes. An entry of a window that closed when the page was left is passed over.
   settleSoon();
 }
 
 /** Lets Back call `close` of a window that opens now; answers what to call once it has closed, however that came. */
 export function closeOnBack(close: () => void): () => void {
   if (pressedAt !== window.location.href) return () => {};
-  const own: Held = { close, href: pressedAt };
+  const own: Held = { close, under: pressedAt };
   held.push(own);
   settle();
   return () => {
