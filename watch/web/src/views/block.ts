@@ -116,7 +116,7 @@ export function blockSettings(
   settings: HTMLElement,
   [watch, block]: readonly [Watch, BlockSource],
   { reload, onUnignore }: FormOptions & { readonly reload: (saved: boolean) => Promise<void> },
-): { readonly take: (watch: Watch) => boolean } {
+): { readonly edited: boolean; readonly take: (watch: Watch) => boolean } {
   let stored = watch;
   let edited = false;
   const kind = kindOf(block);
@@ -193,6 +193,9 @@ export function blockSettings(
     ),
   );
   return {
+    get edited() {
+      return edited;
+    },
     take: (latest) => {
       // Settings changed elsewhere meanwhile are not taken: saving is refused then, and loads them.
       if (edited && sameBlock(stored, latest)) stored = latest;

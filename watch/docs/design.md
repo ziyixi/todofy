@@ -499,6 +499,13 @@ The page and its files open from the device ([offline-shell](../../packages/offl
 API is kept there. The header is the 阅读 suite's bar (`@ziyixi/ui-shell`): under its 网页监视 tab the pages 变化, 监视 and 运行,
 and 添加 as the page's action on the right.
 
+On return to the tab, the shared `onShownAgain` refreshes a view after five minutes or on a new local day.
+The add flows and unsaved settings, including those of a picked block, stay untouched. An open dialog stays in place.
+Back closes a detail opened on the current page. The shared toast shows Undo inside that dialog.
+The overview counts automatically paused watches among unreadable pages. The reading step names how many stopped.
+Manual pauses stay separate. The list keeps its filter in `/watches?q=…`, replacing the current entry while typing.
+The page saves the scroll position with that entry before leaving and restores it after the filtered rows load.
+
 - `/`: what happened, as the shared charts (`@ziyixi/ui-charts`), in one screen. A line of facts; the five steps of a
   check (检查, 读取, 比较, 过滤, 通知) with today's numbers; which page changed on which of 28 days (two weeks on a phone), a
   failed day a diamond; the latest changes; changes and noise a day; how long a read takes by method. A click opens one

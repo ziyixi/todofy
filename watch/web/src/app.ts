@@ -14,7 +14,7 @@
  * Mobile first, plain DOM (no framework), and nothing but the page's own API.
  */
 import { mountSuiteBar } from '@ziyixi/ui-shell';
-import { confirmDialog, type ConfirmOptions, el, emptyState, toastRegion } from '@ziyixi/ui-dom';
+import { confirmDialog, type ConfirmOptions, el, emptyState, onShownAgain, toastRegion } from '@ziyixi/ui-dom';
 import { renderAdd } from './views/add.ts';
 import { renderDetail } from './views/detail.ts';
 import { renderHealth } from './views/health.ts';
@@ -44,7 +44,8 @@ export interface ViewContext {
   readonly go: (path: string) => void;
 }
 
-type View = (ctx: ViewContext, ...params: string[]) => Promise<void>;
+/** A view can refresh its data in place when it needs to keep form state. */
+type View = (ctx: ViewContext, ...params: string[]) => Promise<void | (() => void)>;
 
 const ROUTES: readonly (readonly [RegExp, View])[] = [
   [/^\/$/, renderInbox],
@@ -71,7 +72,14 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     return node;
   };
 
+  let stopRefresh: (() => void) | undefined;
+  let revision = 0;
+  const rememberList = () => {
+    if (window.location.pathname === '/watches') window.history.replaceState({ scrollY: window.scrollY }, '');
+  };
   const render = async (): Promise<void> => {
+    stopRefresh?.();
+    const current = ++revision;
     const path = window.location.pathname;
     bar.paint();
     // 添加 is a link drawn as the kit's primary button.
@@ -87,15 +95,25 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
       return;
     }
     const [match, view] = route;
-    await view(ctx, ...(match?.slice(1) ?? []));
+    const refresh = await view(ctx, ...(match?.slice(1) ?? []));
+    if (current !== revision || view === renderAdd || view === renderWhole) return;
+    stopRefresh = onShownAgain(() => {
+      if (!main.isConnected || document.querySelector('dialog[open]')) return;
+      if (refresh) refresh();
+      else {
+        rememberList();
+        void render();
+      }
+    }, host.now);
   };
   const go = (path: string) => {
+    rememberList();
     window.history.pushState(null, '', path);
     void render();
   };
   const ctx: ViewContext = { main, host, go };
   window.addEventListener('popstate', () => {
-    void render();
+    if (main.isConnected) void render();
   });
   return render();
 }
