@@ -5,6 +5,8 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
 
 1. **The old account** lives a day. Each app gets invented data through its own interfaces, backs itself up, and Storage
    puts the second copies into a fake Dropbox.
+   Before recording the old account, the bookshelf finishes its due file cleanup. The drill checks that only
+   the current conversion's four files remain. Cleanup rows still take part in the comparison.
 2. **The account ends.** Its databases, buckets and objects are deleted. The code and Dropbox are left.
 3. **The new account** starts empty: the releases first, three hours later the owner connects Dropbox. From then on the
    drill does what [the runbook](../../docs/rebuild.md) tells a person, each step once, until every app serves again.
