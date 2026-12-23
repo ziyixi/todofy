@@ -1,0 +1,158 @@
+// A flow as its file says it, and how it stands.
+
+syntax = "proto3";
+
+package flows.ui.v1;
+
+import "common/effect/v1/effect.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "FlowProto";
+option java_package = "science.ziyixi.flows.ui.v1";
+
+// A flow: a few steps between the owner's apps, written in one file of the repository (flows/definitions). Nothing but
+// `paused` is kept beside the file.
+message Flow {
+  option (google.api.resource) = {
+    type: "flows.ziyixi.science/Flow"
+    pattern: "flows/{flow}"
+    singular: "flow"
+    plural: "flows"
+  };
+
+  // flows/{flow}: the file's name.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // What the owner calls it.
+  string title = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // One line on what it does.
+  string description = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How a run starts.
+  FlowStart start = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What whoever starts it gives; none for a flow that starts by itself.
+  repeated FlowInput inputs = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How much it may do.
+  FlowLimits limits = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its steps, in the order they run; those of a branch follow the step that chooses it.
+  repeated FlowStep steps = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Which step follows which.
+  repeated FlowEdge edges = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The file's text.
+  string definition = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // No run starts (PauseFlow); the runs under way go on.
+  bool paused = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The runs that did not end yet.
+  int32 active_run_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When its newest run started, among the runs kept; unset for none.
+  google.protobuf.Timestamp last_run_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The list price of its models this calendar month (UTC), in dollars.
+  double month_cost_usd = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// How a run starts.
+message FlowStart {
+  // The assistant may start it (ListStarters names it); when, in the words the assistant reads. Empty: it may not.
+  string assistant_hint = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The method that is asked what is new, `watch.ListChanges`; one run starts for each thing it has not seen. Empty for
+  // a flow that is started by hand.
+  string method = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The app the method belongs to.
+  string app = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What starts it, in the owner's words.
+  string title = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How often it asks, in minutes.
+  int32 interval_minutes = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it last had an answer.
+  google.protobuf.Timestamp last_answer_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why the last question had no answer, a code such as `timeout`; empty when it had one.
+  string failure = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One thing whoever starts a run gives.
+message FlowInput {
+  // What it is called in the call.
+  string input = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it is, for whoever gives it.
+  string title = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // `link` (an https address), `text` or `day` (YYYY-MM-DD).
+  string kind = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // It may be left out.
+  bool optional = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// How much a flow may do.
+message FlowLimits {
+  // Runs that may start on one day (UTC).
+  int32 runs_per_day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Dollars its models may cost in one calendar month (UTC), at list price; its steps then go on without a model.
+  double model_usd_per_month = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One step.
+message FlowStep {
+  // What a step does.
+  enum Kind {
+    // Never sent.
+    KIND_UNSPECIFIED = 0;
+    // Calls a method of an app.
+    KIND_CALL = 1;
+    // Calls a method that reads, again and again until its answer is what the step waits for.
+    KIND_WAIT = 2;
+    // Asks a model.
+    KIND_ASK = 3;
+    // Goes one of several ways.
+    KIND_SWITCH = 4;
+    // Writes down a line and tells nobody.
+    KIND_RECORD = 5;
+  }
+
+  // Its name in the file.
+  string step = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it does.
+  Kind kind = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it does, in the owner's words.
+  string title = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The app it calls; empty for a model and for the flow itself.
+  string app = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The method it calls, `books.CreateBook`, or the AI feature it asks, `flows.paper-summary`.
+  string method = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it gives, field by field, as the file writes it.
+  repeated StepField fields = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What the call does to the app's data.
+  common.effect.v1.Effect effect = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One field a step gives.
+message StepField {
+  // The field, `source_uri`.
+  string field = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // As the file writes it, `${inputs.link}`.
+  string value = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A step that follows another.
+message FlowEdge {
+  // The step before; empty for the start.
+  string source_step = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The step after it.
+  string target_step = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When a run goes this way, in the owner's words; empty when it always does.
+  string label = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A flow the assistant may start: what it has to know to choose it and to start it.
+message Starter {
+  // flows/{flow}.
+  string flow = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "flows.ziyixi.science/Flow"
+  ];
+  // What the owner calls it.
+  string title = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When to start it.
+  string hint = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What StartRun's `inputs` holds.
+  repeated FlowInput inputs = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

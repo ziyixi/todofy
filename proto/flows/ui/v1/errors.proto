@@ -1,0 +1,35 @@
+// The errors of the app `flows` (AIP-193).
+//
+// Every error is a google.rpc.Status in Google's HTTP JSON form, written by the shared transcoder
+// (proto/ts/http-transcoder.ts), with an ErrorInfo whose domain is "flows.ziyixi.science", a zh-CN LocalizedMessage and
+// a RequestInfo.
+//
+// A reader branches on ErrorInfo.reason only: a value name without its prefix, of ErrorReason below or of
+// common.errors.v1.CommonReason (the reasons every API shares).
+
+syntax = "proto3";
+
+package flows.ui.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ErrorsProto";
+option java_package = "science.ziyixi.flows.ui.v1";
+
+// The app's own reasons: ErrorInfo.reason is the value's name without `ERROR_REASON_`. The HTTP status follows the
+// google.rpc.Code listed for each value (the AIP-193 mapping).
+enum ErrorReason {
+  // Never sent.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // INVALID_ARGUMENT (400): an input the flow needs is missing, one it does not know was given, or one has not the form
+  // the flow asks for; the message names it and says what it takes.
+  ERROR_REASON_INVALID_INPUT = 1;
+  // FAILED_PRECONDITION (400): the flow starts by itself only, and nobody else starts it.
+  ERROR_REASON_NOT_STARTABLE = 2;
+  // FAILED_PRECONDITION (400): the flow is paused.
+  ERROR_REASON_FLOW_PAUSED = 3;
+  // RESOURCE_EXHAUSTED (429): the flow made as many runs today as its file allows.
+  ERROR_REASON_DAILY_LIMIT = 4;
+  // FAILED_PRECONDITION (400): the run did not fail, or what it had read is no longer kept, so there is nothing to go on
+  // with: start another run.
+  ERROR_REASON_NOT_RETRYABLE = 5;
+}
