@@ -43,7 +43,3 @@ export const USE_DAYS_MAX = 401;
 export const UNREAD_DAYS = 3;
 /** The largest request body. */
 export const MAX_BODY_BYTES = 64 * 1024;
-/** The backup's steps come at least this far apart. */
-export const ALARM_STEP_MS = 1000;
-/** After a step that failed. */
-export const ALARM_RETRY_MS = 60_000;
