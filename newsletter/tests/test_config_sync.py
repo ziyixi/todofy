@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import contextlib
 import errno
 import json
@@ -152,6 +153,27 @@ def test_transport_failure_preserves_baseline(seeded: config_sync.ConfigSync):
         "ziyixi/newsletter", httpx.MockTransport(handle)
     )
     assert seeded.once()["error"] == "CONFIG_GITHUB_NETWORK_ERROR"
+    assert content_config.load_active(seeded.root)["revision"] == FIRST
+
+
+def test_a_download_that_drips_ends(
+    seeded: config_sync.ConfigSync, monkeypatch
+):
+    clock = iter(range(0, 10_000, 50))
+    monkeypatch.setattr(config_sync.time, "monotonic", lambda: next(clock))
+    pieces: list[bytes] = []
+
+    def drip() -> Iterator[bytes]:
+        while len(pieces) < 100:
+            pieces.append(b" ")
+            yield pieces[-1]
+
+    seeded.source = config_sync.GitHubSource(
+        "ziyixi/newsletter",
+        httpx.MockTransport(lambda _: httpx.Response(200, content=drip())),
+    )
+    assert seeded.once()["error"] == "CONFIG_GITHUB_NETWORK_ERROR"
+    assert len(pieces) == 3
     assert content_config.load_active(seeded.root)["revision"] == FIRST
 
 

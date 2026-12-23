@@ -6,12 +6,13 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from compare import unsettled
+from compare import compare, never_released
 from evidence import write_evidence
 from observe import observe
 from release_identity import UNITS
 from synthetic import DIGEST, OLD, SOURCE, Answers, node, status, target, workload
 from transport import ReleaseFailure
+from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
 ARTIFACT = "sha256:" + "d" * 64
 
@@ -63,18 +64,39 @@ class Observe(unittest.TestCase):
 
 class Compare(unittest.TestCase):
     def test_every_service_must_run_its_own_release(self):
-        self.assertEqual(unsettled(status(Answers(node()))), [])
+        self.assertEqual(compare(status(Answers(node()))), ([], []))
         others = [workload(unit) for unit in UNITS if unit != "kv-store"]
         starting = replace(workload(), process_state="starting")
         for answer in (node(*others), node(*others, starting)):
-            self.assertEqual(unsettled(status(Answers(answer)), timeout=120), ["kv-store"])
+            self.assertEqual(compare(status(Answers(answer)), timeout=120), (["kv-store"], []))
 
     def test_a_service_being_replaced_gets_its_time(self):
         others = [workload(unit) for unit in UNITS if unit != "newsletter"]
         stopping = node(*others, replace(workload("newsletter"), process_state="starting"))
         answers = Answers(stopping, stopping, node())
-        self.assertEqual(unsettled(status(answers)), [])
+        self.assertEqual(compare(status(answers)), ([], []))
         self.assertEqual(answers.calls, 3)
+
+    def test_a_new_service_before_its_first_release_is_not_waited_for(self):
+        records = {unit: {"kind": "vps", "source": "a" * 40} for unit in UNITS}
+        self.assertEqual(never_released({"units": records}), set())
+        waiting = {"state": "none", "unverified": {"source": "a" * 40, "state": "failure"}}
+        self.assertEqual(never_released({"units": records | {"kv-store": waiting}}), {"kv-store"})
+        del records["kv-store"]
+        new = never_released({"units": records})
+        self.assertEqual(new, {"kv-store"})
+
+        others = [workload(unit) for unit in UNITS if unit != "kv-store"]
+        missing = replace(workload(), process_state="missing", release=pb.ReleaseStatus(state="missing"))
+        for answer in (node(*others), node(*others, missing)):
+            answers = Answers(answer)
+            self.assertEqual(compare(status(answers), new), ([], ["kv-store"]))
+            self.assertEqual(answers.calls, 1)
+        # Once its Pod is on its way it gets the time of any other, and a service on record is waited for as ever.
+        starting = node(*others, replace(workload(), process_state="starting"))
+        self.assertEqual(compare(status(Answers(starting, node())), new), ([], []))
+        self.assertEqual(compare(status(Answers(starting)), new, timeout=120), (["kv-store"], []))
+        self.assertEqual(compare(status(Answers(node(*others, missing))), timeout=120), (["kv-store"], []))
 
 
 if __name__ == "__main__":

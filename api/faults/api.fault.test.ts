@@ -10,6 +10,7 @@ import {
   reply,
   replyHttp,
   serviceTest,
+  trickle,
   waitFor,
   type RunningService,
   type ServiceTestContext,
@@ -77,6 +78,15 @@ entryTest(
     expect((await change(service, key, WATCHES)).status).toBe(503);
   },
 );
+
+entryTest('gives up on an app whose answer trickles in, and asks it again', async ({ binding, start }) => {
+  const watch = binding('PROGRAMS_WATCH');
+  expectCall(watch).willOnce(trickle()).willOnce(replyHttp(200));
+  const service = await start({ timeScale: 0.01 });
+  const key = await program(service);
+  expect((await change(service, key, WATCHES)).status).toBe(503);
+  expect((await change(service, key, WATCHES)).status).toBe(200);
+});
 
 entryTest('asks an app again whose answer was lost with the machine', async ({ binding, start }) => {
   const watch = binding('PROGRAMS_WATCH');

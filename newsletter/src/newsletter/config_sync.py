@@ -27,6 +27,8 @@ import newsletter.content_config as content_config
 import newsletter.files as files
 
 MAX_BUNDLE_BYTES = 2_000_000
+# One download in all: httpx's own timeout counts anew from every piece.
+DOWNLOAD_SECONDS = 120
 REPOSITORY = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z"
 )
@@ -135,6 +137,7 @@ class GitHubSource:
     ) -> bytes:
         # Public configuration requires no credential. Only the fixed TLS
         # origin is read; redirects and download_url values are never followed.
+        deadline = time.monotonic() + DOWNLOAD_SECONDS
         try:
             with (
                 httpx.Client(
@@ -167,6 +170,8 @@ class GitHubSource:
                     result.extend(chunk)
                     if len(result) > limit:
                         raise SyncError("CONFIG_DOWNLOAD_TOO_LARGE")
+                    if time.monotonic() > deadline:
+                        raise SyncError("CONFIG_GITHUB_NETWORK_ERROR")
                 return bytes(result)
         except httpx.HTTPError:
             raise SyncError("CONFIG_GITHUB_NETWORK_ERROR") from None
