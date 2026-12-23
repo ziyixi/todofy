@@ -5,7 +5,7 @@
  */
 import { bars, matrix, monthDay, timeline, type Share, type Step } from '@ziyixi/ui-charts';
 import { Board, Chart, Facts, Figure, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
-import { Segmented } from '@ziyixi/ui-kit';
+import { Segmented, Select } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
 import type { ReadSchedulesResponse, ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { useSchedules } from '../api/queries';
@@ -25,6 +25,7 @@ import {
   reasonOf,
   sinceDone,
   slotsBetween,
+  taskLabel,
   span,
   whenNext,
   type Kind,
@@ -124,7 +125,7 @@ function DaysPanel({ tasks, now, open }: { tasks: readonly ScheduledTask[]; now:
       every: 3,
       rowHeight: 30,
       rows: tasks.map((task) => ({
-        name: task.name,
+        name: taskLabel(task),
         cells: days.map((day) => dayCell(task, day)),
         pickName: () => open({ task: task.task }),
       })),
@@ -167,10 +168,10 @@ function CountPanel({ registry, now, open }: { registry: ReadSchedulesResponse; 
 function sinceShare(task: ScheduledTask, now: number, open: Open): Share {
   const pick = () => open({ task: task.task });
   const { since, most } = sinceDone(task, now);
-  if (since === null) return { name: task.name, value: 0, text: '还没有记录', fill: 0, colour: 'neutral', pick };
+  if (since === null) return { name: taskLabel(task), value: 0, text: '还没有记录', fill: 0, colour: 'neutral', pick };
   const fill = most === null || most <= 0 ? 0 : since / most;
   return {
-    name: task.name,
+    name: taskLabel(task),
     value: fill,
     fill,
     text: span(since),
@@ -262,6 +263,40 @@ function SchedulesPage({ registry }: { registry: ReadSchedulesResponse }) {
   );
 }
 
+const UNLABELLED = '未标明频道';
+
+function ByChannel({ registry }: { registry: ReadSchedulesResponse }) {
+  const [picked, pick] = useState('');
+  const channels = [...new Set(registry.tasks.map((task) => task.channel ?? UNLABELLED))].sort();
+  // A refresh can retire the last task in the selected channel.
+  const active = channels.includes(picked) ? picked : '';
+  const shown = useMemo(
+    () =>
+      active === ''
+        ? registry
+        : {
+            ...registry,
+            tasks: registry.tasks.filter((task) => (task.channel ?? UNLABELLED) === active),
+          },
+    [registry, active],
+  );
+  return (
+    <>
+      {channels.some((name) => name !== UNLABELLED) ? (
+        <Select<string>
+          label="频道"
+          showLabel
+          value={active}
+          options={[{ value: '', label: '全部' }, ...channels.map((name) => ({ value: name, label: name }))]}
+          onChange={pick}
+          size="s"
+        />
+      ) : null}
+      <SchedulesPage registry={shown} />
+    </>
+  );
+}
+
 export function SchedulesView({ now }: { now: Date }) {
   const query = useSchedules();
   const registry = query.data?.registry;
@@ -274,7 +309,7 @@ export function SchedulesView({ now }: { now: Date }) {
         <Empty>还没有登记任何定时任务。</Empty>
       ) : (
         <div>
-          <SchedulesPage registry={registry} />
+          <ByChannel registry={registry} />
         </div>
       )}
     </>
