@@ -1,6 +1,7 @@
 # Service boundaries
 
-One repository manages Cloudflare applications, a static website, browser extensions and the VPS's k3s workloads.
+One repository manages Cloudflare applications, a static website, browser extensions, the Tasks Mac app and the VPS's
+k3s workloads.
 The [service catalog](service-catalog.md) owns inventory/presentation, including the runtime operations each application
 declares for Home; application configs and code own behavior, and each application's own test holds its declared
 operations equal to its code.
@@ -23,6 +24,8 @@ flowchart LR
   Recall -->|confirmed archive| Dropbox
   Todofy --> Router[Model Router]
   Mailsort --> Router
+  Books --> Router
+  Convert[Books converter on VPS] -->|asks for work| Books
   Newsletter --> Router
   Router --> OpenAI[OpenAI API]
   Router --> Claude[Claude API]
@@ -30,18 +33,20 @@ flowchart LR
   Router --> WorkersAI[Workers AI]
   Router --> Codex[Subscribed Codex gateway on VPS]
   Assistant[Personal assistant, any vendor] <-->|OAuth MCP| MCP[Personal MCP]
+  Programs[Programs, a key each] -->|HTTPS or MCP| Entry["程序入口: the apps that declare it"]
   MCP -->|private app APIs| Tasks
   MCP --> Recall
   MCP --> Watch
   MCP -->|days of the ledger| Money[Money]
+  MCP --> Books
   MCP --> Home
   Notion -->|validated content snapshot| Website[Static website]
   Relay[Website relay] -->|daily / owner dispatch| Actions[GitHub Actions]
-  Actions -->|typed release API| Platform[Platform runtime]
-  Platform --> Newsletter
+  Actions -->|attested manifests| Flux[Flux on the VPS]
+  Flux --> Newsletter & Codex & Convert & Platform[Platform runtime] & KV[KV store]
   Observer[Observer] -->|bounded signed report| Fleet
   Fleet -->|status projections| Home
-  Workers[Every Worker and VPS service] -->|spans, OTLP| Traces
+  Services[Every VPS service] -->|spans, OTLP| Traces
   Traces -->|request timelines| Home
 ```
 
@@ -56,7 +61,7 @@ Cross-app traffic uses declared proto APIs/events/service bindings. Only these d
 | --- | --- |
 | `proto/` | IDL, generated types, wire codecs, HTTP transcoder/client |
 | `contracts/` | Consumer semantics, generated schemas, dependency-free rules and frozen compatibility fixtures |
-| `packages/` | Shared auth, the owner-app front door with its Status responses and metered Durable Object store, planning UI, dates, model clients, backup copies and the ops run ledger, compiled into actual users |
+| `packages/` | Shared auth, the owner-app front door with its Status responses and metered Durable Object store, the UI kit and offline shell, planning UI, dates, model clients, backup copies, jobs, tracing, the ops run ledger and the Go service framework, compiled into actual users |
 | `tools/` | Build, test, configuration and operator tooling; never imported by shipped app source |
 
 When a second app needs the same code, it moves into `packages/` (runtime) or `tools/` (tests, build, deploy) instead
@@ -90,8 +95,8 @@ column/event/resource identities remain stable even when their display or curren
 ## Tasks and planning
 
 Tasks owns task/project/label/filter content, history, planning facts/dependencies, Plan, Goals, Focus, timers and GTD.
-Its desktop PWA reads generated APIs and bounded pages, with details loaded on demand. No code reads or
-writes Todoist.
+Its PWA and Mac app read generated APIs and bounded pages, with details loaded on demand. No code reads or writes
+Todoist.
 
 Todofy keeps mail/summary data. Tasks reads its private Mail entry and creates a task only on explicit conversion.
 An app sends the owner a reminder through create-only TaskInbox under its own name (`packages/notify-kit`; Watch).
@@ -132,7 +137,7 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 
 | Application | Authority and important boundary |
 | --- | --- |
-| Mail Hero | One-address ingress, private R2 mail, D1 lifecycle and DO alarms. Retries preserve frozen event bytes/identity/target. Native daily backup; no VPS collector. |
+| Mail Hero | One-address ingress, private R2 mail, D1 lifecycle and DO alarms. Retries preserve frozen event bytes/identity/target. Native daily backup. |
 | Todofy | Thin TS gateway and private TS DO, the ledger's only writer. Model Router calls, retained summaries and machine reports; no task creation. Daily D1 backups, the newest also in Dropbox through `BackupObjects` over JS RPC. |
 | Tasks | Native task/planning store and PWA, bounded private APIs, TaskJobs scheduling and its own backup. |
 | Links | Public/private short links and owner launcher. Anonymous resolve is one primary-key read, zero writes/logs, 302/no-store; no enumeration. Independent backup Alarm. |
@@ -145,13 +150,14 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | 程序入口 (`api`) | What the owner does on a page, for programs: the methods of every app that declares it, called over service bindings with the app's own checks. Holds each program's key as a digest, what it may do and a record of its calls without their content; no app's data or rules. Its few addresses outside Access answer to a key alone. |
 | Money | The owner's ledger in one SQLite DO, handed over by the assistant through Personal MCP a range of days at a time and kept only when the source's totals agree. Fetches nothing; Home sees states and backup times, no number about money. Own daily backup. |
 | Storage | Shared HTTP object access to a separate Dropbox App folder. Application credentials select a fixed namespace; content streams and conditional writes preserve independent consumers. Dropbox authorization belongs only to Storage. Existing Recall archives remain independent. Objects leave only through a deletion manifest, by rule and only in a namespace under rolling retention (Storage's own plan or the owning app's; no Home approval), into a 14-day namespace trash; never by age. Apps keep the second copy of their newest backup there through the create-only `BackupObjects` binding, each in the namespace its props name, which starts at tier A. |
-| Model Router | Unified model API, supplier connections, usage/estimates, D1 metadata and retained private R2 bodies. Apps retain their prompts, budgets and workflows. |
+| Model Router | Unified model API, supplier connections, the owner's monthly caps for each caller and supplier, usage/estimates, D1 metadata and retained private R2 bodies. Apps retain their prompts, their own run budgets and workflows. |
 | Personal MCP | Work continuation, private app tools and event subscriptions in one DO. Bounded references/deliveries, no source-content database or server model. A scheduled run's start carries the memory's list, and goes on without it when the memory does not answer. Callback acceptance is not the assistant's completion. One assistant is in charge at a time, and [any of them can take over](../personal-mcp/docs/assistant-switch.md). |
 | Newsletter | Independent persistent VPS workflow, own SQLite and frozen send ledger; copies go to the owner's notes. Models through Router, external legacy engine proto remains locked. |
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
+| Codex gateway | The subscription login on the VPS, reached by the Router with its own Access identity. Structured inference with an optional web search; no API key, model fallback, shell or other tools, and no retry of a turn. |
 | Platform | Typed status API of the VPS services (what runs, from which commit, built and started for which release). It changes no cluster object; [Flux](../platform/flux/README.md) applies releases. |
 | KV store | Shared VPS SQLite key-value, content-addressed blob and FTS5 service. Each Bearer token maps to one namespace; the public listener checks its own Access service token first, the in-cluster one serves jobs. Create-only deduplicated backups through Storage (`kv-copies`). |
-| Traces | The spans every service sends, kept in one SQLite DO for two weeks and as one archived file a day for a year. An allow-list keeps names, times, states and opaque IDs, never a URL, a query or content. No caller waits for it. |
+| Traces | The spans the VPS services send (the Workers' export is [still off](../traces/README.md#how-a-span-gets-here)), kept in one SQLite DO for two weeks and as one archived file a day for a year. An allow-list keeps names, times, states and opaque IDs, never a URL, a query or content. No caller waits for it. |
 | Fleet | Read-only owner view of bounded signed observations, histories and release provenance; never proxies deployment commands. |
 
 Application READMEs link the actual contracts, security rules, backup/restore and verification records.
@@ -168,7 +174,7 @@ follows the source/build closure, independently of unrelated application commits
 
 The committed config owns the complete Custom Domain set; `www` is canonical and the apex serves the same static
 site. The dedicated certificate boundary is explained in [Website architecture](../website/docs/architecture.md).
-The retired apex Worker does not return. Root MX/TXT/DKIM remain outside unrelated website changes.
+Root MX/TXT/DKIM remain outside unrelated website changes.
 
 ## Configuration and deployment ownership
 

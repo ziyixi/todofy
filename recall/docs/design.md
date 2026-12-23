@@ -29,7 +29,7 @@ their site, while no-text sites keep scrubbed URL/title without capture. Passwor
 The browser cleans before upload and the Worker applies the same policy again. Owner-specific private site lists stay
 in settings. Titles and text render through `textContent`; highlighted terms use `<mark>`, never saved HTML.
 Logs, errors, diagnostics and ops-v1 carry IDs, counts and fixed codes, without URLs, hosts, titles, text or tokens.
-Invocation logs remain off. Spans go to our own trace store alone, which drops every URL
+Invocation logs remain off. Spans may go to our own trace store alone, which drops every URL
 ([traces](../../traces/README.md)). Screenshot pixels are not redacted by the text scrubber.
 
 ### 2.1 Authentication
@@ -41,14 +41,19 @@ Invocation logs remain off. Spans go to our own trace store alone, which drops e
 | Feed reader | `GET /api/machine/v1/changes`, `GET /api/machine/v1/blobs/<path>` | Export bearer token, read only; served only while `EXPORT_ROUTES` is `on` |
 | Dropbox browser callback | `GET /api/dropbox/callback` | Access owner plus the initiating connection's one-time state |
 
-Access Bypass covers exactly the three machine destinations above, with a wildcard only for blob paths. Before any
-object call, the Worker matches method/path, bounds compressed input at 1 MiB and compares bearer SHA-256 digests in
-constant time. Other paths/methods, invalid credentials and missing configuration return their explicit HTTP errors.
-Machine credentials do not authorize owner APIs; Access does not replace machine credentials. Blob reads reach R2
-directly and consult the object only on a missing key. No consumer reads the feed today, so the two export routes are
-off: unless the Worker var `EXPORT_ROUTES` is `on` (it is not set in `wrangler.toml`), they answer 404 like any unknown
-path before any token check, `RegenerateMachineToken` refuses the export token (`NOT_FOUND`), and 设置 shows an existing
-export token only so it can be renamed or stopped. Turning them on is a reviewed config change with its consumer.
+The Access Bypass covers only the upload route (`infra/access.tf`, `recall_machine`). Before any object call, the Worker
+matches method/path, bounds compressed input at 1 MiB and compares bearer SHA-256 digests in constant time. Other
+paths/methods, invalid credentials and missing configuration return their explicit HTTP errors. Machine credentials do
+not authorize owner APIs; Access does not replace machine credentials. Blob reads reach R2 directly and consult the
+object only on a missing key. No consumer reads the feed today, so the two export routes are off: unless the Worker var
+`EXPORT_ROUTES` is `on` (it is not set in `wrangler.toml`), they answer 404 like any unknown path before any token
+check, `RegenerateMachineToken` refuses the export token (`NOT_FOUND`), and 设置 shows an existing export token only so it
+can be renamed or stopped. Turning them on is a reviewed change of the var and the Bypass, with its consumer.
+
+Two private entrypoints answer other Workers of the account over service bindings, without a public route: `RecallApi`
+gives Personal MCP reads only (search, one page, its documents, and the visits of one page or of all), and
+`RecallUiApi` gives the [program entry](../../api/README.md) what the page can do except the credentials and the
+Dropbox connection.
 
 ### 2.2 Tokens: made in 设置, shown once, kept as digests
 
@@ -58,10 +63,10 @@ and are made only while the export routes are on (§2.1).
 Named upload credentials can be disabled independently. Rename changes only the label and preserves identity,
 digest, timestamps and grace period; credential labels do not bind devices.
 
-Regeneration keeps the previous token for 24 hours. `revoke_previous` invalidates it immediately; 停用 removes the
-credential. Worker memory caches digests for one minute and rechecks refused tokens at most every ten seconds per
-isolate. Existing Worker-secret digests remain accepted and deployments preserve them. Never put tokens in logs,
-commands, chat or committed files.
+Only the shared upload token and the export token can be regenerated: the previous token works for 24 hours more, or
+stops immediately with `revoke_previous`. 停用 removes the credential. Worker memory caches digests for one minute and
+rechecks refused tokens at most every ten seconds per isolate. Existing Worker-secret digests remain accepted and
+deployments preserve them. Never put tokens in logs, commands, chat or committed files.
 
 ### 2.3 Deletion and retention
 
@@ -86,8 +91,8 @@ errors and consumers are bounded. These bookkeeping limits do not authorize dele
 
 ### 3.1 Files and permissions
 
-The Chrome manifest is MV3, minimum Chrome 120, `incognito: not_allowed`, with no static content scripts or remote
-code. It uses tabs, webNavigation, idle, alarms, storage, unlimitedStorage and scripting, with HTTP(S) host access.
+The Chrome manifest is MV3, minimum Chrome 120, `incognito: not_allowed`, with no static content scripts or remote code.
+It uses tabs, webNavigation, idle, alarms, storage, unlimitedStorage and scripting, with host access to `<all_urls>`.
 The committed public key fixes extension ID `kpehdcbafdhgghclgaeigokjoceemfhj`; no private key is needed for unpacked
 installation. The Orion ZIP uses the same capture core with a nonpersistent MV2 background page.
 
@@ -245,7 +250,7 @@ A missing key is not automatically treated as a valid deletion (§7).
 
 ### 5.3 Budgets
 
-Workers Free limits are shared across the account. Recall's own source-enforced budgets are:
+Account usage is shared across the apps. Recall's own source-enforced budgets are:
 
 | Resource | Bound |
 | --- | --- |
@@ -255,7 +260,7 @@ Workers Free limits are shared across the account. Recall's own source-enforced 
 | Feed reads | Stop at 1,000,000 daily rows with Retry-After |
 | Search reads | Stop at 1,500,000 daily rows with SEARCH_OVER_BUDGET |
 | Indexed text | At most first 32 KiB/page; demote oldest text beyond 500 MiB or 850 MiB database |
-| Object storage budget | 900 MiB, warning at 850 MiB |
+| Database size | 900 MiB, warning at 850 MiB |
 | Archive pass | At most 40 subrequests, five minutes, 10,000 scanned changes/table and 20,000 rendered changes |
 | Retention step | At most 100 snapshots from 1,000 oldest candidates |
 | Purge step | At most 500 rows |
@@ -286,8 +291,8 @@ existing prefix behavior and UI explanation. Changing segmentation requires an i
 
 ### 6.2 The query language
 
-The UI converts operators to typed `SearchPagesRequest` fields. The server reads at most ten query terms of at most
-200 characters, escapes quotes and never parses UI operators.
+The UI converts operators to typed `SearchPagesRequest` fields. The server refuses a query of more than 200
+characters or ten terms, escapes quotes and never parses UI operators.
 
 | Operator | Meaning |
 | --- | --- |
@@ -388,13 +393,16 @@ which reads that hour's visits or one site's pages; `/?site=<host>` opens the pa
 
 The UI's responsive layout and focus/keyboard behavior are checked with synthetic content. Search chips preserve
 editable invalid input, highlight text safely and report coverage/budget caps. Snapshot details retain metadata when
-content is unavailable and distinguish hot/archived sources. Mobile and diagnostics follow the [mobile runbook](mobile.md).
+content is unavailable and distinguish hot/archived sources. The page and its files open from the device through the
+[offline shell](../../packages/offline-shell/README.md); no answer of the API is kept there. Mobile and diagnostics
+follow the [mobile runbook](mobile.md).
 
 ## 9. Operations
 
 Home reads ops-v1 codes/counts through the private binding: no device, stale desktop device, no captures, rejected
-items, archive connection/lag, storage and row budget. Phone inactivity or an unchanged/no-text capture is not a false
-capture warning. `unsupported_item` waits in the extension and is not counted as lost.
+items, archive connection/lag, the restore drill (§7.2), a pause, storage and row budget. Phone inactivity or an
+unchanged/no-text capture is not a false capture warning. `unsupported_item` waits in the extension and is not counted
+as lost.
 
 The same entrypoint answers ops.catalog.v1 (capability `op_catalog`) with two operations. The first is
 `archive_sync_now` (T1, no target or until, once per UTC day for any caller). It brings the alarm forward so the archive's next pass begins

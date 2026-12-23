@@ -12,7 +12,8 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
   from the source's (`worker/src/ledger.ts`), so a repeated call changes nothing and needs no matching of duplicates.
   Never accept part of a call, and never turn a refusal into a warning.
 - **`LedgerFeed` only writes.** It answers counts and missing days, never a transaction, and takes calls only from the
-  `personal-mcp` binding (`props.source`). Reading is the owner API behind Access.
+  `personal-mcp` binding (`props.source`). Reading is the owner API: behind Access for the page, and through `MoneyUiApi`
+  for the programs the owner gave a key ([api](../api/README.md)).
 - **Private data.** Amounts, merchants, accounts and categories never go into a log line, an error, the Ops status, a
   test, a fixture, a mock, a commit or this repository's documents. Tests use invented names and round numbers. Home
   sees states and the backup's times, never a number about money.
