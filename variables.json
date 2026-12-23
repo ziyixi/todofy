@@ -80,11 +80,6 @@
       "scope": "repository",
       "state": "match",
       "value": ""
-    },
-    "WEBSITE_LEGACY_REPOSITORY": {
-      "scope": "repository",
-      "state": "match",
-      "value": ""
     }
   }
 }
