@@ -14,10 +14,10 @@ interface Kept {
 
 /**
  * `device`: this device's name. `synced`: when it last heard everything. `shelf`: Shelf.uid. `told`: see `tellOnce`.
- * `reading`: see `begins`.
+ * `reading`: see `begins`. `pencil`: see `wrote`.
  */
 interface Fact {
-  readonly id: 'device' | 'synced' | 'shelf' | 'told' | 'reading';
+  readonly id: 'device' | 'synced' | 'shelf' | 'told' | 'reading' | 'pencil';
   readonly value: string | number;
 }
 
@@ -42,6 +42,8 @@ export class Store {
   onChange: (piece: Piece, by: By) => void = () => undefined;
   /** `failing` is another now. */
   onFailing: () => void = () => undefined;
+  /** Whether a pencil ever touched a score on this device. */
+  pencil = false;
   /** Whether the owner was told how the score is turned. */
   private told = false;
   private readonly pieces = new Map<string, Piece>();
@@ -89,6 +91,7 @@ export class Store {
     this.synced = Number(known.get('synced') ?? 0);
     this.shelf = String(known.get('shelf') ?? '');
     this.told = known.has('told');
+    this.pencil = known.has('pencil');
     const reading = JSON.parse(String(known.get('reading') ?? '[]')) as [string, number][];
     for (const [id, times] of reading) this.reading.set(id, times);
   }
@@ -104,6 +107,13 @@ export class Store {
     this.told = true;
     this.fact('told', 1);
     return true;
+  }
+
+  /** A pencil touched a score: whoever holds this device knows what it is for. */
+  wrote(): void {
+    if (this.pencil) return;
+    this.pencil = true;
+    this.fact('pencil', 1);
   }
 
   /** The next page of a piece is read from now on. Answers how often it was begun and the app was gone before its end. */

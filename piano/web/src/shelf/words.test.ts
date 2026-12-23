@@ -21,7 +21,8 @@ it('says what a piece is and how it was practised', () => {
   const piece = pieceOf('waltz', { added: now - 3 * day, opened: now - day });
   expect(read(piece, work(), true, now)).toBe('9 小节 · 还没练 · 3 天前放进来');
   // Opened today and only looked at: that is not practising.
-  const played = { ...piece, opened: now, mine: { bars: [], days: { '2026-12-21': 600, '2026-12-22': 0 } } };
+  expect(read({ ...piece, mine: { bars: [], days: { '2026-12-22': 5 } } }, work(), true, now)).toContain('还没练');
+  const played = { ...piece, opened: now, mine: { bars: [], days: { '2026-12-21': 600, '2026-12-22': 5 } } };
   expect(read(played, work(), true, now)).toBe('9 小节 · 练了 10 分钟 · 昨天练过');
   expect(read(played, work({ rising: new Map([['waltz', 0.456]]) }), true, now)).toBe(
     '9 小节 · 练了 10 分钟 · 昨天练过 · 正在传到云端，46%',
