@@ -162,6 +162,75 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 
 Application READMEs link the actual contracts, security rules, backup/restore and verification records.
 
+## Application boundaries
+
+Follow these constraints when working in an application. The [agent index](../AGENTS.md) links each application's
+instructions. Run application commands from its own directory. Keep configuration in its owning files.
+
+- [Mail Hero](../mail-hero/docs/cloudflare-setup.md) and [Home](#home) share the bounded-read, synthetic-data and
+  privacy requirements. Never clear pending deliveries to free space. Verify [Todofy's gateway](../todofy/docs/gateway-contract.md)
+  and [delivery](../todofy/docs/ci-cd.md) separately from takeover. Follow the [development notes](../todofy/docs/dev-notes.md).
+- [Home](../dashboard/docs/design.md) reads no other app's code or storage. Keep status, refresh and drift calls within
+  the [budgets](../dashboard/docs/limits.md). See the [current views](../dashboard/docs/design-v2.md) and
+  [setup](../dashboard/docs/setup.md).
+- [Links](../links/docs/design.md) redirects anonymous visitors with one indexed read and no writes or key/target
+  logging. [Watch](../watch/docs/design.md) checks every redirect, tests against synthetic sites, keeps content out
+  of notifications and retries the frozen intent idempotently.
+- [Mailsort](../mailsort/docs/design.md) uses only the closed Gmail operation list in `gmail.ts`. It never marks
+  mail read or deletes mail. An explicitly authorized one-time classification setup may remove old self-owned
+  labels. Only the owner writes Gmail authorization locally. Deploy leaves it alone. Use synthetic messages and
+  loopback substitutes and keep content out of logs.
+- [Recall](../recall/docs/design.md) uses synthetic pages. Never log titles, page text or URLs. Each of the three
+  machine routes has its own token digest. The owner generates tokens in settings and sees each once. Recall
+  only adds to its Dropbox archive and owns the layout and change feed in `recall-archive-v1`. Evict bodies and
+  screenshots from Cloudflare only outside the retention window and after the archive confirms them.
+- [Model Router](../model-router/docs/design.md) owns the supplier protocols with its execution layer. Clients use the
+  root proto. Keep one shared key per API provider (Claude, Gemini and OpenAI) in Router secrets, off GitHub, clients
+  and VPS. Preserve the VPS subscription login for Codex and the binding for Workers AI. See
+  [deployment](../model-router/docs/deployment.md).
+- The [website](../website/docs/architecture.md) serves visitors only static content. Keep content out of Git and
+  preserve the [release identity, gates, verification and rollback](../website/docs/release.md).
+- [Newsletter](../newsletter/README.md) is the sole daily brief. Brief retired on 2026-10-28 and its source collection
+  moved into Newsletter's researcher. Keep the engine's own VPS image, state directory and drain. Repository Actions
+  publish `ghcr.io/ziyixi/todofy-newsletter`. Deploy verifies the digest for Flux. Check upgrade and delivery separately.
+  Do not add monorepo Write access to the former package.
+- [Storage](../storage/README.md) alone holds Dropbox authorization. Clients have only their own namespace permissions.
+  Preserve existing files and the independent Recall archive. A VPS cache cannot confirm remote durability.
+  A deletion needs a manifest and 14 days in that namespace's trash. Age alone never authorizes deletion.
+
+The owner's 2026-12-14 decision supersedes the narrower December 10 and 13 lists. `BACKUP_ROLLING_RETENTION` covers
+every public second copy, `kv-copies`, `vps-copies` and `code-copies`. Storage writes the manifest for standard layouts.
+Keep the seven newest complete backups and the monthly drill's proven version. Only older versions beyond the two-day
+grace are eligible. For code backups keep every file that any retained run manifest references. Mail Hero and KV store
+write their own manifests with the same retention and checks. For backups in an application's own namespace, the owner
+must enable cleanup there in Storage first. Then the application can list only files in the backup pointer's directory
+under the same rules. Other namespaces stay untouched. Cleanup needs no per-batch approval. Only the owner in Home can
+initiate `restore_trash`.
+
+## Operations and API boundaries
+
+- Personal MCP has separate Access audiences for `/ops` and `/ops-owner`. Their tokens cannot substitute for one another.
+  Both forward only to Home's `OpsAgentApi`. Home calls each app's own Ops entrypoint through same-account service
+  bindings. Keep the default fetch, email and scheduled paths unchanged and add no public Ops HTTP route. Home starts
+  no operation on VPS apps.
+- The owner or listed Access service tokens can use `/ops` for unattended rounds and fixes. Rounds run only the T1
+  operations the owner's policy offers for the item and can propose T2. Fix runs can read and write only fixes the
+  owner approved or Home approved under that policy. Security and guarded paths always need the owner in Home.
+  A non-security item awaiting the owner that Home cannot approve may only be set aside as explained, without code
+  changes. The owner may revoke this standing authority in agent mode. `/ops-owner` requires the owner and accepts
+  only tightening instructions and approvals bound to a fingerprint and a single-use token. Only Home can grant access.
+- Bound the response and omit business content. Shedding expires automatically and leaves intake, parsing, delivery,
+  retries and processing running. A pause that stops delivery, processing, checks or collection requires T2 and an
+  expiry within the declared `app.toml` maximum. End it when its expiry is at or before the application's clock.
+  Mode changes stay within deployment limits. Canaries create no tasks, summaries, reminders or real metrics.
+  Todofy calls the current mail model through Router and records a synthetic result.
+- Newsletter keeps its external `ziyixi-protos`, wire JSON and machine HTTP model. Its internal drain API uses its
+  versioned JSON contract. Repository membership grants no permission to rewrite the runtime or migrate every API.
+  The independent console listener answers only the root proto's
+  [read-only owner API](../contracts/newsletter-ui-v1/README.md).
+- The [previous UI compatibility window](history.md#owner-api-compatibility) closed on 2026-12-11. Keep any future
+  compatibility replies until the agreed end and tell stale clients to refresh.
+
 ## Website
 
 Visitors receive static assets; no visitor path calls Notion. The [relay](../website-relay/README.md) owns the daily clock and Home's manual sync
