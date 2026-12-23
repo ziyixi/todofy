@@ -905,3 +905,28 @@ test(
     }
   },
 );
+
+test(
+  'a snapshot whose lease expires before prepareNativeManifest or commitNativeVerified does not latch manual_required',
+  { timeout: 120000 },
+  async () => {
+    for (const phase of ['copy', 'commit']) {
+      const h = await harness();
+      try {
+        if (phase === 'copy')
+          await (await h.bucket('MAIL_STORE')).put('raw/tick-budget.bin', new Uint8Array(8 * 1024 * 1024));
+        else await seed(h);
+        await advance(h, (value) => value.native.phase === phase);
+        await h.call('/test/expire', {});
+        const state = await untilFailed(h);
+        assert.deepEqual(
+          [state.native.error, state.native.manual_required],
+          ['native_backup_lease_expired', false],
+          `lease expiry at phase ${phase} must remain retryable`,
+        );
+      } finally {
+        await h.close();
+      }
+    }
+  },
+);
