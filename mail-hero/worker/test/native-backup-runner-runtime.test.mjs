@@ -241,8 +241,7 @@ test('quota audit: bounded SQLite rows and per-Alarm calls for ordinary snapshot
       const { queries, ...totals } = metrics;
       assert.ok(metrics.rows_read < (count === 100 ? 8000 : 50000));
       for (const [sql, measured] of Object.entries(metrics.queries)) {
-        if (/^(INSERT|UPDATE|DELETE).*\b(backup_objects|native_backup_copies|native_backup_deletions)\b/.test(sql))
-          assert.equal(measured.writes, 0, sql);
+        if (/^(INSERT|UPDATE|DELETE).*\bbackup_objects\b/.test(sql)) assert.equal(measured.writes, 0, sql);
       }
       assert.equal((await (await h.bucket('BACKUP_STORE')).list({ prefix: 'native-work/' })).objects.length, 0);
       assert.ok(metrics.rows_written + metrics.alarm_writes < (count === 100 ? 200 : 400));

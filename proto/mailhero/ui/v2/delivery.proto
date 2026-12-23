@@ -151,8 +151,7 @@ message DeliveryAttempt {
   Outcome outcome = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Why it failed, as a code (`http_503`, `timeout`, `result_unknown`, ...); empty on success.
   string error_code = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The start of the consumer's answer as text (at most 1 KiB), shown as plain text; empty once the message's content
-  // was deleted.
+  // Always empty: nothing of the consumer's answer but its status is kept.
   string response_preview = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 

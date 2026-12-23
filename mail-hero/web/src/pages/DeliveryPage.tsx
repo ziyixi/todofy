@@ -294,7 +294,6 @@ function AttemptTimeline({ attempts }: { attempts: readonly DeliveryAttempt[] })
                     {attempt.durationMs > 0 && <span>{attempt.durationMs} ms</span>}
                     {attempt.errorCode && <span>{attempt.errorCode}</span>}
                   </div>
-                  {attempt.responsePreview && <pre className="response-preview">{attempt.responsePreview}</pre>}
                 </div>
               </div>
             );

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import { create } from '@ziyixi/proto/protobuf';
-import { decodePageToken, encodePageToken } from '@ziyixi/proto/page-token';
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import {
   AnnotateMessagesResponseSchema,
@@ -140,14 +139,15 @@ describe('the time it reads', () => {
     const visit = (route: string) => {
       const fake = inbox(route);
       fake.answer.listMessages = ({ filter, pageToken }) => {
-        if (pageToken !== '') decodePageToken(pageToken, { filter });
+        const next = `after synthetic-c in ${filter}`;
+        if (pageToken !== '' && pageToken !== next) throw new Error('another filter');
         return create(ListMessagesResponseSchema, {
           messages: [
             pageToken === ''
               ? message({ name: 'messages/0', subject: 'Synthetic newest' })
               : message({ name: 'messages/1', subject: 'Synthetic older' }),
           ],
-          nextPageToken: encodePageToken(['c'], { filter }),
+          nextPageToken: next,
         });
       };
       return fake;

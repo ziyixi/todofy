@@ -4781,7 +4781,6 @@
             "http_status": 503,
             "duration_ms": 1240,
             "outcome": "retryable",
-            "response_preview": "upstream is restarting",
             "error_code": "http_503"
           },
           {
@@ -4791,7 +4790,6 @@
             "http_status": 503,
             "duration_ms": 890,
             "outcome": "retryable",
-            "response_preview": "upstream is restarting",
             "error_code": "http_503"
           },
           {
@@ -4801,7 +4799,6 @@
             "http_status": 0,
             "duration_ms": 20000,
             "outcome": "retryable",
-            "response_preview": "",
             "error_code": "timeout"
           }
         ]
