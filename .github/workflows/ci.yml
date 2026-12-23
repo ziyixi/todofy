@@ -309,6 +309,16 @@ jobs:
         env:
           BASE: ${{ steps.baseline.outputs.base }}
         run: bazel run //proto:breaking "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
+      - name: Check the budget reader against the base configuration
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main' && steps.settings.outputs.targets == ''
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+        run: |
+          if [ -n "$BASE" ] && ! git diff --quiet "$BASE" HEAD -- model-router/worker/src/budget.ts; then
+            ROUTER_BASE_BUDGET=$(git show "$BASE:model-router/settings/budget.json")
+            export ROUTER_BASE_BUDGET
+            bazel test --test_env=ROUTER_BASE_BUDGET //model-router/worker/test:settings_test
+          fi
       # The platform namespace's admission policy must admit the workloads of the base this tree is released over
       # (platform/checks/admission_history.py). Full scope skips it as above. A branch that changes neither the
       # policy nor a manifest compares nothing new; main always runs it, and an empty base (a manual run) means HEAD~1.
@@ -637,6 +647,11 @@ jobs:
         uses: ./.github/actions/build-image
         with:
           service: ${{ matrix.app }}
+      - name: Check the candidate against the published configuration
+        if: matrix.kind == 'image' && matrix.app == 'newsletter'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bazel run //newsletter/scripts:publish_content_config -- in-force --image "newsletter-ci:$GITHUB_SHA"
       - name: Build Recall's independent extension archive
         if: matrix.kind == 'extension'
         env:
