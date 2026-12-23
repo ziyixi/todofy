@@ -79,20 +79,20 @@
     },
     "mail-hero": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51325647810",
-      "source": "6419a69a9f4ab20240e55609b6b7dd477b5f1e51",
-      "verified_at": "2026-12-23T11:54:55Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51332627846",
+      "source": "8dec94f92d94f8584167284d9428968ced30782f",
+      "verified_at": "2026-12-23T12:35:27Z",
       "versions": {
-        "mail-hero": "4c0a5cc1-7195-44d6-b51a-82a62b2104f0"
+        "mail-hero": "2fdba0c9-826b-48f4-9406-1066533d8626"
       }
     },
     "mailsort": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51316281550",
-      "source": "d1cef310779d8b0d9b9d95e352e2c159894a7b30",
-      "verified_at": "2026-12-23T11:09:42Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51332627846",
+      "source": "8dec94f92d94f8584167284d9428968ced30782f",
+      "verified_at": "2026-12-23T12:34:32Z",
       "versions": {
-        "mailsort": "79680ce5-42e8-47fb-b15d-91174190d11e"
+        "mailsort": "cbfaa522-c7c2-45fc-9e06-80ef99d80bca"
       }
     },
     "memory": {
@@ -190,6 +190,12 @@
       "released_source": "4ce69f770cf81dce1bc4e1f660a6cfe6a642bb32",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51332627514",
       "source": "8dec94f92d94f8584167284d9428968ced30782f",
+      "unverified": {
+        "created_at": "2026-12-23T12:35:48Z",
+        "run_id": 51333681463,
+        "source": "f35b2c6dfa8db963414c0bc34b0a255d6e48ac14",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-23T12:33:25Z"
     },
     "recall": {
@@ -249,11 +255,11 @@
     },
     "watch": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51316281550",
-      "source": "d1cef310779d8b0d9b9d95e352e2c159894a7b30",
-      "verified_at": "2026-12-23T11:09:38Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51332627846",
+      "source": "8dec94f92d94f8584167284d9428968ced30782f",
+      "verified_at": "2026-12-23T12:35:26Z",
       "versions": {
-        "watch": "3c969338-6d37-47ec-8f49-10de8b049fca"
+        "watch": "fa0a98a6-d5d7-4522-b8cd-8eb6b0c2f3e4"
       }
     },
     "website": {
