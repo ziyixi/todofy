@@ -5,7 +5,7 @@
  */
 import { MeteredStore } from '@ziyixi/worker-kit/store';
 import type { StoredGrant } from './grants.ts';
-import { ANSWERS_KEPT_MS, CALLS_KEPT_MS, CALLS_MAX, DAY_MS } from './limits.ts';
+import { ANSWERS_KEPT_MS, CALLS_KEPT_MS, CALLS_MAX, DAY_MS, FULL_DATABASE_BYTES } from './limits.ts';
 
 const FIRST: readonly string[] = [
   // `granted` is a StoredGrant as JSON; `digest` the SHA-256 of the key.
@@ -184,7 +184,9 @@ export class Store extends MeteredStore {
     this.putRow('answers', { program, key, ...call, status: 0, type: '', body: '' });
   }
 
+  /** In a full database the row stays as it is: the number is known, and how the call ended is not. */
   keepAnswer(call: number, { status, type, body }: Pick<AnswerRow, 'status' | 'type' | 'body'>): void {
+    if (this.sql.databaseSize > FULL_DATABASE_BYTES) return;
     this.run(`UPDATE answers SET status = ?, type = ?, body = ? WHERE call = ?`, status, type, body, call);
   }
 
@@ -195,10 +197,10 @@ export class Store extends MeteredStore {
 
   // ---- cleaning up ---------------------------------------------------------------------------------------------------
 
+  /** Not their answers: those keep a call from being made twice, for as long as it was promised. */
   private forgetUntil(id: number): void {
     if (id <= 0) return;
     this.run(`DELETE FROM calls WHERE id <= ?`, id);
-    this.run(`DELETE FROM answers WHERE call <= ?`, id);
   }
 
   /** Deletes what is older than it is kept. */

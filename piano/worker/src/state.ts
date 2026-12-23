@@ -31,8 +31,8 @@ const answer = objectApi<ApiState>(
   API,
   ownerApi(BackupService, backupHandlers),
   ownerApi(PianoUiService, handlers, {
-    ready({ env }) {
-      if (env.backup.settling()) throw pianoError('RESTORE_RUNNING');
+    ready({ env, now }) {
+      if (env.backup.expecting(now)) throw pianoError('RESTORE_RUNNING');
     },
   }),
 );
@@ -103,7 +103,7 @@ export class PianoState extends DurableObject<Env> {
   }
 
   private refusal(id: string): Reason | null {
-    if (this.api.backup.settling()) return 'RESTORE_RUNNING';
+    if (this.api.backup.expecting(Date.now())) return 'RESTORE_RUNNING';
     return this.api.store.piece(id) === undefined ? 'NOT_FOUND' : null;
   }
 

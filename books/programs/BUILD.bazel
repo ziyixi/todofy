@@ -1,9 +1,17 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = [
-    "//proto/books/ui/v1",
-    "//proto/common/backup/v1",
-])
+programs_api(
+    alone = {
+        "ConvertBook": "把一本书重新转换一遍；扫描的书要请模型认字，会花钱",
+        "CreateBook": "往书架上加一本书；扫描的书要请模型认字，会花钱",
+        "DeleteMark": "删掉一条划线或批注",
+        "FinishUpload": "传完文件，开始转换这本书；扫描的书要请模型认字，会花钱",
+    },
+    protos = [
+        "//proto/books/ui/v1",
+        "//proto/common/backup/v1",
+    ],
+)
 
 source_audit_files(patterns = ["**"])

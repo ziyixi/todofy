@@ -15,7 +15,12 @@ every method its page calls can then be called by a program the owner gave a key
    ```
 
    A page that also asks another app through its own Worker, as Tasks does for the mails, names that app's package with
-   the methods the Worker passes on: `only = {"//proto/todofy/mail/v1": ["ListMailItems", …]}`.
+   the methods the Worker passes on: `only = {"//proto/todofy/mail/v1": ["ListMailItems", …]}`. A method that the app
+   refuses whoever calls its entrypoint stands in `leave_out`.
+
+   What deletes, spends, sends or operates is given one method at a time, on a page whose reader does not know the
+   method's name: `alone = {"DeleteWatch": "永久删除一个监视，连同它的快照和变化记录"}` says what each of them does, in one line
+   of Chinese.
 
 2. In `<app>/app.toml`, which entrypoint answers the calls and with what access:
 
@@ -46,6 +51,7 @@ It is open once the app and `api` are released, to nobody: the owner gives a pro
 | It refuses | Because |
 | --- | --- |
 | A method that changes something and has no effect | A key is given by what a method does |
+| A method that is given on its own and has no line in `alone` | The owner ticks it by that line |
 | A page that imports a service `programs_api` does not name | Whatever a person can do on the page a program can do too |
 | A page that asks one of its own addresses that is no method of a proto | The same. An upload or a download is a method too: a service of its own with [`common.file.v1.File`](../../proto/common/file/v1/file.proto) in the file's place, and the function that answers the page's request given to `apiEntrypoint` as `owner` ([Books](../../books/worker/src/index.ts)) |
 | A changing method when `access = "read"` | The entrypoint would refuse it after the owner gave it |

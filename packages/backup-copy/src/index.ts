@@ -41,4 +41,14 @@ export {
   type CopyStatus,
   type CopyWarning,
 } from './status.ts';
-export { copyDue, pullDue, pullHolds, PULL_KEY, pullWaits, runCopy, runPull, type PullState } from './pull.ts';
+export {
+  copyDue,
+  pullDue,
+  pullHolds,
+  PULL_KEY,
+  pullWaits,
+  runCopy,
+  runPull,
+  SOON_RETRY_MS,
+  type PullState,
+} from './pull.ts';

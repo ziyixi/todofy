@@ -140,7 +140,8 @@ fetch the files that come from a web address, read a new revision into the searc
 more: converted ones at once, the owner's own file 35 days later, when no kept backup names it.
 
 A new object does not know whether it lost its data. Until it has looked for a backup in its bucket and, through Storage,
-in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing for an hour does not keep the shelf closed.
+in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing for an hour does not keep the shelf closed: it
+opens empty, and a copy that is found later is still restored while it is ([backup.md](backup.md#restore)).
 
 ## Limits
 
@@ -184,6 +185,6 @@ A page may be older than the Worker that answers it, by the time one device was 
 | Code | Means |
 | --- | --- |
 | `access_not_configured` | No Access application yet: nobody can open the shelf |
-| `maintenance_mode` | A restore is unfinished |
+| `maintenance_mode` | A restore is unfinished; with `store_not_empty`: an older backup came after the first new rows ([backup.md](backup.md#restore)) |
 | `conversion_stuck` | Books wait and the converter has not shown itself for two hours, or nobody could read a scanned book's pages for so long. Waiting behind a book that is being converted is none |
 | `backup_*`, `second_copy_*` | The daily backup or its copy is late, failed or missing |

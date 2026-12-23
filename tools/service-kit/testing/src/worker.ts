@@ -45,6 +45,7 @@ interface WranglerOptions {
   >;
   readonly serviceBindings: Readonly<Record<string, { readonly name: string; readonly entrypoint?: string }>>;
   readonly assets?: { readonly binding?: string };
+  readonly crons: readonly string[];
   /** The same configuration as a wrangler.json that workerd serves by itself (./self-hosted.ts). */
   readonly selfHosted: SelfHostedConfig;
 }
@@ -153,6 +154,13 @@ function exportsOf(source: string): string[] {
           .at(-1) ?? '',
     )
     .filter((name) => name !== '');
+}
+
+/** The entrypoints another Worker can bind: every export but the default one and the Durable Objects. */
+export async function entrypointsOf(launch: WorkerLaunch): Promise<string[]> {
+  const objects = Object.values(readWranglerOptions(launch).durableObjects).map(({ className }) => className);
+  const names = exportsOf(await readFile(join(launch.bundle, 'index.js'), 'utf8'));
+  return names.filter((name) => name !== 'default' && !objects.includes(name));
 }
 
 /** The Worker's modules: the shim, the bundle as it is, and an entry that wraps each export of the bundle. */
@@ -378,7 +386,7 @@ export class WorkerService implements WorkerProgram {
   /** One of the app's Workers. */
   async #worker(launch: WorkerLaunch): Promise<V4WorkerOptions> {
     const { mocks, standIns } = this.#parts;
-    const { assets, bindings, durableObjects, serviceBindings, ...options } = readWranglerOptions(launch);
+    const { assets, bindings, crons: _, durableObjects, serviceBindings, ...options } = readWranglerOptions(launch);
     const modules = await modulesOf(launch.bundle);
     const web = launch.web !== undefined && existsSync(launch.web) ? launch.web : undefined;
     return {
@@ -416,10 +424,8 @@ export class WorkerService implements WorkerProgram {
 
   async #workers(): Promise<V4WorkerOptions[]> {
     const { launch, standIns } = this.#parts;
-    const { compatibilityDate, durableObjects } = readWranglerOptions(launch);
-    const entrypoints = exportsOf(await readFile(join(launch.bundle, 'index.js'), 'utf8')).filter(
-      (name) => name !== 'default' && !Object.values(durableObjects).some(({ className }) => className === name),
-    );
+    const { compatibilityDate } = readWranglerOptions(launch);
+    const entrypoints = await entrypointsOf(launch);
     const services = await Promise.all(this.#launches.map((each) => this.#worker(each)));
     const objects = this.#launches.flatMap((each) =>
       Object.entries(readWranglerOptions(each).durableObjects).map(

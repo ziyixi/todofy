@@ -80,6 +80,7 @@ access = "read-write"
 personal = true
 [plugins.second_copy]
 [plugins.status]
+[plugins.tracing]
 
 # What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 08:11 UTC is clear of the other apps'
 # daily backups.

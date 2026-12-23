@@ -29,10 +29,16 @@ describe('the words of a saved reading', () => {
     expect(wordsOf('-')).toBe('-');
   });
 
-  it('reads a long hostile text at once', () => {
-    const started = performance.now();
-    for (const piece of ['[', '](https://', '](https://a(', '![', '((((', '](https://a(b)'])
-      wordsOf(piece.repeat(200_000 / piece.length));
-    expect(performance.now() - started).toBeLessThan(2000);
+  // Growth, not a time: a busy machine slows both readings alike. A text four times as long costs about four times as
+  // much; were an address of any length read on, it would cost more than ten times as much.
+  it('reads a hostile text in time that grows with its length alone', () => {
+    const hostile = ['[', '](https://', '](https://a(', '![', '((((', '](https://a(b)'];
+    const cost = (length: number) => {
+      const started = process.threadCpuUsage();
+      for (const piece of hostile) wordsOf(piece.repeat(length / piece.length));
+      return process.threadCpuUsage(started).user;
+    };
+    const short = cost(50_000);
+    expect(cost(200_000) / short).toBeLessThan(8);
   });
 });

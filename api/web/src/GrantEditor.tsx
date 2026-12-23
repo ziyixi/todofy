@@ -1,13 +1,15 @@
-import type { Directory, DirectoryApp } from '@ziyixi/proto/api/ui/v1/program_pb';
+import type { Directory, DirectoryApp, DirectoryMethod } from '@ziyixi/proto/api/ui/v1/program_pb';
 import { Checkbox, Segmented, Tag } from '@ziyixi/ui-kit';
+import { useState } from 'react';
 import {
   countsOf,
   danger,
   dangerous,
   levelOf,
   shortName,
+  someOf,
   withLevel,
-  withMethod,
+  withMethods,
   type Granted,
   type Level,
 } from './grants.ts';
@@ -23,9 +25,33 @@ interface EditorProps {
   onChange: (grant: Granted) => void;
 }
 
+interface OneProps extends EditorProps {
+  /** The methods one box opens. */
+  methods: readonly DirectoryMethod[];
+  says: string;
+  /** The methods' own names, for who writes the program. */
+  names: string;
+}
+
+function One({ methods, says, names, grant, onChange }: OneProps) {
+  return (
+    <Checkbox
+      checked={methods.every(({ method }) => grant.methods.includes(method))}
+      onChange={(wanted) => onChange(withMethods(grant, methods, wanted))}
+    >
+      <span className="grant-one">
+        {says}
+        <span className="quiet">{names}</span>
+      </span>
+    </Checkbox>
+  );
+}
+
 function AppRow({ app, grant, onChange }: EditorProps & { app: DirectoryApp }) {
   const { reads, changes, pageOnly } = countsOf(app);
   const alone = dangerous(app);
+  // What the program came with, so that the box stays when it is unticked.
+  const [some] = useState(() => someOf(app, grant));
   const counts = [`看 ${String(reads)} 项`, `改 ${String(changes)} 项`];
   if (pageOnly > 0) counts.push(`${String(pageOnly)} 项只能在网页上做`);
   return (
@@ -43,18 +69,26 @@ function AppRow({ app, grant, onChange }: EditorProps & { app: DirectoryApp }) {
           onChange={(level) => onChange(withLevel(grant, app.app, level))}
         />
       </div>
-      {alone.length === 0 ? null : (
+      {alone.length + some.length === 0 ? null : (
         <div className="grant-alone">
+          {some.length === 0 ? null : (
+            <One
+              methods={some}
+              says={`不开整个应用，单独开的 ${String(some.length)} 项`}
+              names={some.map(({ method }) => shortName(method)).join('、')}
+              grant={grant}
+              onChange={onChange}
+            />
+          )}
           {alone.map((method) => (
-            <Checkbox
+            <One
               key={method.method}
-              checked={grant.methods.includes(method.method)}
-              onChange={(wanted) => onChange(withMethod(grant, method.method, wanted))}
-            >
-              <span title={method.summary}>
-                {danger(method)}：{shortName(method.method)}
-              </span>
-            </Checkbox>
+              methods={[method]}
+              says={method.explanation}
+              names={`${danger(method) ?? ''} · ${shortName(method.method)}`}
+              grant={grant}
+              onChange={onChange}
+            />
           ))}
         </div>
       )}

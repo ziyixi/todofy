@@ -10,11 +10,8 @@ Check: owner: none; an agent looks at Home's backup items for api after four day
 
 - 2026-12-22: released, and a call without a key is refused. Its bucket, its login application, the bypass for the
   programs' addresses and its store are on record.
-
-## Remaining
-
-1. On the live page: make a program that may read, call `/directory` and one method with its key, ask `/mcp` for its
-   tools, stop it, and see the next call refused.
+- 2026-12-22, on the live page: a program that may read was made, `/directory`, one method of two apps and `/mcp` answered
+  its key, a change was refused, and after it was stopped its next call was refused too. The program is deleted.
 
 ## After release
 

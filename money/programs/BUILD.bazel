@@ -1,6 +1,11 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = ["//proto/money/ui/v1", "//proto/common/backup/v1"])
+programs_api(
+    alone = {
+        "ImportLedger": "用导出的账单换掉那几天原有的全部交易",
+    },
+    protos = ["//proto/money/ui/v1", "//proto/common/backup/v1"],
+)
 
 source_audit_files(patterns = ["**"])
