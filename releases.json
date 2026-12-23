@@ -41,11 +41,11 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51308573512",
-      "source": "37abff62680916396867a83786c921b9c2b5dd97",
-      "verified_at": "2026-12-23T10:40:37Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51312185897",
+      "source": "ea5aa01a1329f0b7ff8859f89059dbf8397af548",
+      "verified_at": "2026-12-23T10:44:28Z",
       "versions": {
-        "home": "c6540654-dfa5-42d9-b5f6-39e0a595b176"
+        "home": "6a4966fc-0ada-48d9-b8e9-990d7aaeaa45"
       }
     },
     "fleet": {
