@@ -31,6 +31,11 @@
       "observed": "87528e374dbadb2e92c22b312f66090dd30a96d4",
       "state": "converged"
     },
+    "flows": {
+      "desired": null,
+      "observed": null,
+      "state": "unknown"
+    },
     "kv-store": {
       "desired": "17b1a6c04345b6374ee1af9f95f70391f657032a",
       "observed": "17b1a6c04345b6374ee1af9f95f70391f657032a",
@@ -93,8 +98,8 @@
     },
     "private": {
       "desired": "ac238a1a4e6abaaf79731d4aa9f369babb52a47d",
-      "observed": "88fcc27903fb956dd1ea420dc6cca8634cb090e3",
-      "state": "due"
+      "observed": "ac238a1a4e6abaaf79731d4aa9f369babb52a47d",
+      "state": "converged"
     },
     "recall": {
       "desired": "87528e374dbadb2e92c22b312f66090dd30a96d4",
@@ -157,7 +162,6 @@
     "tree": "a47e6583db6f7f5659ca9fce1e3c67d309c04233"
   },
   "holds": [],
-  "run": 51423162197,
   "units": {
     "api": {
       "kind": "worker",
