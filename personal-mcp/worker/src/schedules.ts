@@ -116,6 +116,8 @@ type RunRow = {
   offered_at: number | null;
 };
 export type RunState = 'waiting' | 'owed' | 'running' | 'done' | 'failed' | 'unfinished' | 'missed';
+/** A run that is still to be done, or being done. */
+const OPEN: ReadonlySet<RunState> = new Set(['waiting', 'owed', 'running']);
 
 export interface OwedRun {
   task: string;
@@ -564,14 +566,21 @@ export class ScheduleStore {
     );
   }
 
+  /**
+   * Starts the run that is due by the task's time, else the newest one while it is still open: a run of the time the
+   * task had before a change is owed like any other. With neither, it is an extra run and nothing is recorded.
+   */
   private begin(row: TaskRow, now: number): { due_at: number | null; go: boolean; reason: StartAnswer['reason'] } {
-    const due = lastDue(scheduleOf(row), now + EARLY_MS);
-    if (due === null || row.enabled === 0) return { due_at: null, go: true, reason: 'extra' };
-    if (row.watched_since === null) this.watch(row, due, now);
-    this.settle(row, Math.max(now, due));
-    const run = this.runs(row.task, due)[0];
-    if (run === undefined) return { due_at: null, go: true, reason: 'extra' };
+    const extra = { due_at: null, go: true, reason: 'extra' } as const;
+    if (row.enabled === 0) return extra;
+    const last = lastDue(scheduleOf(row), now + EARLY_MS);
+    if (last !== null && row.watched_since === null) this.watch(row, last, now);
+    this.settle(row, Math.max(now, last ?? now));
+    const run = this.newest(row.task);
+    if (run === undefined) return extra;
+    const due = run.due_at;
     const state = stateOf(run, row.make_up, now);
+    if ((last === null || due < last) && !OPEN.has(state)) return extra;
     if (state === 'done') return { due_at: due, go: false, reason: 'done' };
     if (state === 'running') return { due_at: due, go: now - (run.started_at ?? 0) < REPLAY_MS, reason: 'running' };
     if (now >= run.valid_until || run.starts >= STARTS_MAX) return { due_at: due, go: false, reason: 'too_late' };

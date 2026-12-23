@@ -19,7 +19,9 @@ struct PlanPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                if !model.error.isEmpty { Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+                if !model.error.isEmpty {
+                    Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger).pageError()
+                }
                 if model.loading, model.tasks.isEmpty { KitLoading(text: "Loading Plan…") }
                 WeeklyBets(counts: counts)
                 toolbar

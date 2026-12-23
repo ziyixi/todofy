@@ -9,6 +9,27 @@ struct GoalEditorRequest: Identifiable {
     var year: Int
     var objective: TasksApi.Objective?
     var keyResult: TasksApi.KeyResult?
+
+    /// Which form it is and of which goal: what was typed in it is kept under this.
+    var key: String {
+        switch kind {
+        case .objective: return "objective/\(objective?.id ?? String(year))"
+        case .keyResult: return "keyResult/\(keyResult?.id ?? String(year))"
+        case .focus: return "focus/\(keyResult?.id ?? "")"
+        }
+    }
+}
+
+/// The Goals dialogs that were closed before Save or Cancel, by form and goal: no way out loses what was typed.
+@MainActor
+final class KeptGoalForms {
+    static let shared = KeptGoalForms()
+
+    var objectives: [String: KeptForm<TasksApi.Objective, TasksApi.Objective>] = [:]
+    var results: [String: KeptForm<TasksApi.KeyResult, TasksApi.KeyResult>] = [:]
+    var notes: [String: KeptForm<GoalNoteForm, TasksApi.GoalProgress>] = [:]
+
+    var isEmpty: Bool { objectives.isEmpty && results.isEmpty && notes.isEmpty }
 }
 
 // feature: goals.edit
@@ -26,27 +47,38 @@ struct GoalEditorPanel: View {
     @State private var milestones: [TasksApi.KeyResultMilestone]
     @State private var error = ""
     @State private var busy = false
-    @State private var retriedObjective = RetriedWrite<TasksApi.Objective, TasksApi.Objective>()
-    @State private var retriedResult = RetriedWrite<TasksApi.KeyResult, TasksApi.KeyResult>()
+    @State private var retriedObjective: RetriedWrite<TasksApi.Objective, TasksApi.Objective>
+    @State private var retriedResult: RetriedWrite<TasksApi.KeyResult, TasksApi.KeyResult>
+    /// What the form shows before anything is changed.
+    private let startObjective: TasksApi.Objective
+    private let startResult: TasksApi.KeyResult
 
-    /// The drafts start from the request as the panel is made, not in onAppear: the number and select fields inside
-    /// take their first value before an onAppear runs (rule MAC-APPEAR-STATE).
+    /// The drafts start from the request, with what was typed before under it, as the panel is made, not in onAppear:
+    /// the number and select fields inside take their first value before an onAppear runs (rule MAC-APPEAR-STATE).
     init(request: GoalEditorRequest, objectives: [TasksApi.Objective], saved: @escaping () async -> Void) {
         self.request = request
         self.objectives = objectives
         self.saved = saved
+        let objective = request.objective ?? .with { $0.year = request.year }
         let result = request.keyResult ?? .with {
             $0.year = request.year
             $0.kind = "outcome"
             $0.objectiveId = request.objective?.id ?? objectives.first?.id ?? ""
         }
-        _objective = State(initialValue: request.objective ?? .with { $0.year = request.year })
-        _result = State(initialValue: result)
-        _milestones = State(initialValue: result.milestones)
+        startObjective = objective
+        startResult = result
+        let keptObjective = KeptGoalForms.shared.objectives[request.key]
+        let keptResult = KeptGoalForms.shared.results[request.key]
+        let shown = keptResult?.over(result) ?? result
+        _objective = State(initialValue: keptObjective?.over(objective) ?? objective)
+        _result = State(initialValue: shown)
+        _milestones = State(initialValue: shown.milestones)
+        _retriedObjective = State(initialValue: RetriedWrite(lost: keptObjective?.lost))
+        _retriedResult = State(initialValue: RetriedWrite(lost: keptResult?.lost))
     }
 
     var body: some View {
-        KitDialogFrame(title: heading, width: 540, close: { Overlays.shared.dismissSheet() }) {
+        KitDialogFrame(title: heading, width: 540, close: { Overlays.shared.closeSheet() }) {
             VStack(alignment: .leading, spacing: 14) {
                 switch request.kind {
                 case .objective: objectiveFields
@@ -56,7 +88,11 @@ struct GoalEditorPanel: View {
                 if !error.isEmpty { Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger) }
                 HStack(spacing: 9) {
                     Spacer()
-                    Button("Cancel") { Overlays.shared.dismissSheet() }.buttonStyle(.kit(.secondary)).disabled(busy)
+                    Button("Cancel") {
+                        forget()
+                        Overlays.shared.dismissSheet()
+                    }
+                    .buttonStyle(.kit(.secondary)).disabled(busy)
                     Button(busy ? "Saving…" : "Save") { Task { await save() } }
                         .buttonStyle(.kit(.primary))
                         .disabled(busy || !valid)
@@ -66,6 +102,31 @@ struct GoalEditorPanel: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
+        .onChange(of: objective) { _, _ in keep() }
+        .onChange(of: resultForm) { _, _ in keep() }
+        .onChange(of: busy) { _, now in Overlays.shared.sheetBusy = now }
+    }
+
+    /// The key result as the form holds it.
+    private var resultForm: TasksApi.KeyResult {
+        var form = result
+        form.milestones = milestones
+        return form
+    }
+
+    private func keep() {
+        if request.kind == .objective {
+            let kept = KeptForm(start: startObjective, form: objective, lost: retriedObjective.lost)
+            KeptGoalForms.shared.objectives[request.key] = kept.worthKeeping ? kept : nil
+        } else {
+            let kept = KeptForm(start: startResult, form: resultForm, lost: retriedResult.lost)
+            KeptGoalForms.shared.results[request.key] = kept.worthKeeping ? kept : nil
+        }
+    }
+
+    private func forget() {
+        KeptGoalForms.shared.objectives[request.key] = nil
+        KeptGoalForms.shared.results[request.key] = nil
     }
 
     @ViewBuilder
@@ -201,20 +262,21 @@ struct GoalEditorPanel: View {
                     try await writeObjective(form, over: original, requestId: requestId)
                 }
             case .keyResult:
-                result.milestones = milestones
-                _ = try await retriedResult.write(result, over: request.keyResult) { form, original, requestId in
+                _ = try await retriedResult.write(resultForm, over: request.keyResult) { form, original, requestId in
                     try await writeResult(form, over: original, requestId: requestId)
                 }
             case .focus:
                 guard let current = request.keyResult else { return }
-                _ = try await retriedResult.write(result, over: current) { form, original, requestId in
+                _ = try await retriedResult.write(resultForm, over: current) { form, original, requestId in
                     try await writeFocus(form, over: original ?? current, requestId: requestId)
                 }
             }
+            forget()
             Overlays.shared.dismissSheet()
             await saved()
         } catch {
             self.error = describeError(error)
+            keep()
         }
     }
 
@@ -273,73 +335,89 @@ struct GoalEditorPanel: View {
 /// Record or edit a progress note (the web's ProgressEditor), as its dialog over the window: Progress note, Evidence
 /// link (optional), Cancel and Save progress. Only the note and its evidence are written.
 struct ProgressEditorPanel: View {
-    private struct Draft: Equatable, Sendable {
-        var note: String
-        var evidenceUrl: String
-    }
-
     @Environment(AppModel.self) private var app
     let keyResultId: String
     let entry: TasksApi.GoalProgress?
     let saved: (TasksApi.GoalProgress) -> Void
-    @State private var note: String
-    @State private var evidence: String
+    @State private var form: GoalNoteForm
     @State private var busy = false
     @State private var error = ""
-    @State private var retried = RetriedWrite<Draft, TasksApi.GoalProgress>()
+    @State private var retried: RetriedWrite<GoalNoteForm, TasksApi.GoalProgress>
+    /// Which note it is, or which goal's new one: what was typed is kept under this.
+    private let key: String
+    private let start: GoalNoteForm
 
     init(keyResultId: String, entry: TasksApi.GoalProgress?, saved: @escaping (TasksApi.GoalProgress) -> Void) {
         self.keyResultId = keyResultId
         self.entry = entry
         self.saved = saved
-        _note = State(initialValue: entry?.note ?? "")
-        _evidence = State(initialValue: entry?.evidenceUrl ?? "")
+        let key = entry.map { "note/" + $0.name } ?? "progress/" + keyResultId
+        let start = GoalNoteForm(note: entry?.note ?? "", evidenceUrl: entry?.evidenceUrl ?? "")
+        self.key = key
+        self.start = start
+        let kept = KeptGoalForms.shared.notes[key]
+        _form = State(initialValue: kept?.over(start) ?? start)
+        _retried = State(initialValue: RetriedWrite(lost: kept?.lost))
     }
 
     var body: some View {
-        KitDialogFrame(title: entry == nil ? "Record progress" : "Edit progress", width: 540, close: { Overlays.shared.dismissSheet() }) {
+        KitDialogFrame(title: entry == nil ? "Record progress" : "Edit progress", width: 540, close: { Overlays.shared.closeSheet() }) {
             VStack(alignment: .leading, spacing: 14) {
                 KitFormField(label: "Progress note", weight: .regular) {
                     // Five rows, as the web's textarea (rows=5) draws them.
-                    KitTextField(prompt: "", text: $note, axis: .vertical, lines: 5...5, height: 116, autofocus: true)
+                    KitTextField(prompt: "", text: $form.note, axis: .vertical, lines: 5...5, height: 116, autofocus: true)
                 }
                 KitFormField(label: "Evidence link (optional)", weight: .regular) {
-                    KitTextField(prompt: "https://", text: $evidence, height: 36)
+                    KitTextField(prompt: "https://", text: $form.evidenceUrl, height: 36)
                 }
                 if !error.isEmpty { Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger) }
                 HStack(spacing: 9) {
                     Spacer()
-                    Button("Cancel") { Overlays.shared.dismissSheet() }.buttonStyle(.kit(.secondary)).disabled(busy)
+                    Button("Cancel") {
+                        KeptGoalForms.shared.notes[key] = nil
+                        Overlays.shared.dismissSheet()
+                    }
+                    .buttonStyle(.kit(.secondary)).disabled(busy)
                     Button(busy ? "Saving…" : "Save progress") { Task { await save() } }
                         .buttonStyle(.kit(.primary))
-                        .disabled(busy || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(busy || form.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.top, 15)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
+        .onChange(of: form) { _, _ in keep() }
+        .onChange(of: busy) { _, now in Overlays.shared.sheetBusy = now }
+    }
+
+    private func keep() {
+        let kept = KeptForm(start: start, form: form, lost: retried.lost)
+        KeptGoalForms.shared.notes[key] = kept.worthKeeping ? kept : nil
     }
 
     private func save() async {
         busy = true
         error = ""
         defer { busy = false }
-        let form = Draft(note: note.trimmingCharacters(in: .whitespacesAndNewlines), evidenceUrl: evidence)
+        var sent = form
+        sent.note = form.note.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let result = try await retried.write(form, over: entry) { form, original, requestId in
+            let result = try await retried.write(sent, over: entry) { form, original, requestId in
                 try await write(form, over: original, requestId: requestId)
             }
             saved(result)
+            KeptGoalForms.shared.notes[key] = nil
             Overlays.shared.dismissSheet()
         } catch {
             self.error = describeError(error)
+            keep()
         }
     }
 
     /// Records the note, or writes it over `original`: the one that was opened, or that a try with a lost answer turned
     /// out to have recorded.
-    private func write(_ form: Draft, over original: TasksApi.GoalProgress?, requestId: String) async throws -> TasksApi.GoalProgress {
+    private func write(_ form: GoalNoteForm, over original: TasksApi.GoalProgress?, requestId: String) async throws -> TasksApi.GoalProgress {
         guard let original else {
             return try await app.api.createGoalProgress(.with {
                 $0.requestId = requestId

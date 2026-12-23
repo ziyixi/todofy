@@ -3,51 +3,57 @@ import { Maximize2 } from 'lucide-react';
 import { api, describeError, type Catalog, type Task, type TaskDraft } from '../api';
 import { scheduledDate, scheduledTime } from '../task-schedule';
 import { typedSchedule } from '../task-date-actions';
+import { taskDraft } from '../task-draft';
+import { writeMerged } from '../task-merge';
 import { isSchedulable, standaloneChanges, type planningChanges } from '../task-planning';
+import { useFormState, useTypedDates, type TypedDates } from '../useTypedDates';
 import { useTypedTime } from '../useTypedTime';
+import { useOnLeave, useUnloadQuestion } from '../useUnsaved';
 import { LabelPicker } from './LabelPicker';
 import { PriorityPicker } from './PriorityPicker';
 import { ProjectPicker } from './ProjectPicker';
 import { SchedulePicker } from './SchedulePicker';
 import './task-quick-edit.css';
 
-/** The fields the quick editor writes back: the whole editable task, as the details editor sends it. */
-export function draftOf(task: Task): TaskDraft {
-  return {
-    title: task.title,
-    description: task.description,
-    projectId: task.projectId,
-    sectionId: task.sectionId,
-    parentId: task.parentId,
-    labelIds: [...task.labelIds],
-    priority: task.priority,
-    dueDate: task.dueDate,
-    dueDatetime: task.dueDatetime,
-    dueTimezone: task.dueTimezone,
-    deadline: task.deadline,
-    durationMinutes: task.durationMinutes,
-    recurrence: task.recurrence,
-    kind: task.kind,
-    effort: task.effort,
-    keyResultId: task.keyResultId,
-  };
-}
-
 type Property = 'date' | 'deadline' | 'priority' | 'labels' | 'project';
+/** One write of the edited task, after which the list is read again. */
+type SaveQuickEdit = (draft: TaskDraft, original: Task, planning?: ReturnType<typeof planningChanges>) => Promise<Task>;
+interface Props {
+  task: Task;
+  catalog: Catalog;
+  onSave: SaveQuickEdit;
+  onClose: () => void;
+  onOpenDetails: () => void;
+  /** The row went before its changes could be saved: says why. */
+  onLost: (message: string) => void;
+}
 type Patch = (values: Partial<TaskDraft>) => void;
 type OpenChange = (property: Property) => (next: boolean) => void;
 
+/** The task as it was read, with the fields that were changed here over it. */
+function withEdits(read: Task, draft: TaskDraft, touched: ReadonlySet<keyof TaskDraft>): TaskDraft {
+  const fresh = taskDraft(read);
+  for (const key of touched) (fresh as Record<string, unknown>)[key] = draft[key];
+  return fresh;
+}
+
 /**
- * The quick editor's draft. The row is read once (GetTask) for the full description and a fresh etag; what the
- * owner already changed stays, and everything else comes from the fresh read.
+ * The quick editor's draft and its save. The row is read once (GetTask) for the full description and a fresh etag; what
+ * the owner already changed stays, and everything else comes from the fresh read. Cancel gives the changes up; Details
+ * saves them first, and so does the editor when it goes with its row, as on a change of page.
  */
-function useQuickEditDraft(task: Task) {
+function useQuickEditDraft(props: Props) {
+  const { task, onSave, onLost } = props;
   const [original, setOriginal] = useState<Task>();
-  const [draft, setDraft] = useState<TaskDraft>(() => draftOf(task));
+  const [draft, setDraft, latestDraft] = useFormState<TaskDraft>(() => taskDraft(task));
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   /** Made Standalone to keep a typed time. */
   const [standalone, setStandalone] = useState(false);
+  const dates = useTypedDates();
   const touched = useRef(new Set<keyof TaskDraft>());
+  /** Saved or given up. */
+  const done = useRef(false);
   useEffect(() => {
     let active = true;
     void api
@@ -55,12 +61,7 @@ function useQuickEditDraft(task: Task) {
       .then((full) => {
         if (!active) return;
         setOriginal(full);
-        // What the owner already changed stays; everything else comes from the fresh read.
-        setDraft((current) => {
-          const fresh = draftOf(full);
-          for (const key of touched.current) (fresh as Record<string, unknown>)[key] = current[key];
-          return fresh;
-        });
+        setDraft((current) => withEdits(full, current, touched.current));
       })
       .catch((reason: unknown) => {
         if (active) setError(describeError(reason));
@@ -68,15 +69,74 @@ function useQuickEditDraft(task: Task) {
     return () => {
       active = false;
     };
-  }, [task.name]);
+  }, [task.name, setDraft]);
   function patch(values: Partial<TaskDraft>) {
     for (const key of Object.keys(values) as (keyof TaskDraft)[]) touched.current.add(key);
     setDraft((current) => ({ ...current, ...values }));
   }
-  /** What the save adds for a task made Standalone here, unless its time was taken out again. */
-  const planning = original && standalone && draft.dueDatetime ? standaloneChanges(original) : undefined;
-  const keeps = standalone || isSchedulable(original ?? task);
-  return { original, draft, error, setError, patch, keeps, setStandalone, planning };
+  /** One save over the task as it was read, or as it is now when it changed elsewhere since. */
+  async function write() {
+    if (!touched.current.size) return;
+    const base = original ?? (await api.getTask({ name: task.name }));
+    const edited = withEdits(base, latestDraft(), touched.current);
+    await writeMerged(
+      { draft: { ...edited, title: edited.title.trim() || base.title } },
+      base,
+      // A task made Standalone here is saved so, unless its time was taken out again.
+      (form, over) =>
+        onSave(form.draft, over, standalone && form.draft.dueDatetime ? standaloneChanges(over) : undefined),
+      (now, form) => {
+        setOriginal(now);
+        setDraft(form.draft);
+      },
+    );
+  }
+  const lost = (why: string) => onLost(`“${task.title}” was not saved: ${why}`);
+  async function leave() {
+    if (done.current || saving) return;
+    const taken = !dates.typed() || (await dates.take());
+    await write().then(
+      () => {
+        if (!taken) lost('its typed date could not be read.');
+      },
+      (reason: unknown) => lost(describeError(reason)),
+    );
+  }
+  const gone = useOnLeave(() => void leave());
+  async function save(proceed: () => void) {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      if (dates.typed() && !(await dates.take())) return;
+      await write();
+      done.current = true;
+      proceed();
+    } catch (reason) {
+      if (gone.current) lost(describeError(reason));
+      else setError(describeError(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+  useUnloadQuestion(() => !done.current && touched.current.size > 0);
+  function giveUp() {
+    done.current = true;
+    props.onClose();
+  }
+  return {
+    ready: Boolean(original),
+    draft,
+    error,
+    setError,
+    patch,
+    keeps: standalone || isSchedulable(original ?? task),
+    onStandalone: () => setStandalone(true),
+    dates,
+    saving,
+    save,
+    giveUp,
+  };
 }
 
 /** Date (typed or picked), deadline, priority and labels. */
@@ -86,6 +146,7 @@ function QuickEditChips({
   catalog,
   draft,
   patch,
+  dates,
   busy,
   open,
   change,
@@ -97,6 +158,7 @@ function QuickEditChips({
   catalog: Catalog;
   draft: TaskDraft;
   patch: Patch;
+  dates: TypedDates;
   busy: boolean;
   open: Property | null;
   change: OpenChange;
@@ -130,10 +192,12 @@ function QuickEditChips({
           patch(values);
           setDropped(dropped);
           // The picker stays while it says that the time is not kept.
-          if (dropped) return;
+          if (dropped) return false;
           setDateText('');
           close();
+          return true;
         }}
+        takeTyped={dates.date}
         typedTime={typedTime}
         time={scheduledTime(draft.dueDatetime, zone)}
         recurrence={draft.recurrence}
@@ -145,6 +209,7 @@ function QuickEditChips({
         value={draft.deadline}
         disabled={busy}
         timeZone={catalog.timeZone}
+        takeTyped={dates.deadline}
         onChange={(deadline) => patch({ deadline })}
       />
       <PriorityPicker
@@ -230,45 +295,21 @@ function QuickEditFooter({
  * a fresh etag; until it arrives the description is disabled at its final height, so nothing jumps. Enter in the
  * name saves, Escape cancels, Ctrl/Cmd+Enter saves from the description. Everything else stays in task details.
  */
-export function TaskQuickEdit({
-  task,
-  catalog,
-  onSave,
-  onClose,
-  onOpenDetails,
-}: {
-  task: Task;
-  catalog: Catalog;
-  onSave: (draft: TaskDraft, original: Task, planning?: ReturnType<typeof planningChanges>) => Promise<unknown>;
-  onClose: () => void;
-  onOpenDetails: () => void;
-}) {
-  const { original, draft, error, setError, patch, keeps, setStandalone, planning } = useQuickEditDraft(task);
+export function TaskQuickEdit(props: Props) {
+  const { task, catalog } = props;
+  const editor = useQuickEditDraft(props);
+  const { ready, draft, error, setError, patch, saving, save, giveUp } = editor;
   const [open, setOpen] = useState<Property | null>(null);
-  const [saving, setSaving] = useState(false);
   const title = useRef<HTMLInputElement>(null);
-  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     title.current?.focus();
     title.current?.select();
   }, []);
-  const busy = saving || !original;
-  async function save() {
-    if (!original || saving) return;
-    if (!draft.title.trim()) {
-      setError('Add a task name.');
-      title.current?.focus();
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      await onSave({ ...draft, title: draft.title.trim() }, original, planning);
-      onClose();
-    } catch (reason) {
-      setError(describeError(reason));
-      setSaving(false);
-    }
+  const busy = saving || !ready;
+  function submit() {
+    if (draft.title.trim()) return void save(props.onClose);
+    setError('Add a task name.');
+    title.current?.focus();
   }
   function onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -277,14 +318,14 @@ export function TaskQuickEdit({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      giveUp();
     } else if (
       event.key === 'Enter' &&
       (event.metaKey || event.ctrlKey || (event.target as HTMLElement).tagName === 'INPUT')
     ) {
       event.preventDefault();
       event.stopPropagation();
-      void save();
+      submit();
     }
   }
   const change: OpenChange = (property) => (next) =>
@@ -292,11 +333,10 @@ export function TaskQuickEdit({
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape and Enter reach the editor from any of its fields and buttons; the group itself takes no focus.
     <div
-      ref={root}
       className="task-quick-edit"
       role="group"
       aria-label={`Edit ${task.title}`}
-      aria-busy={!original || saving}
+      aria-busy={busy}
       onKeyDown={onKeyDown}
     >
       <input
@@ -305,25 +345,25 @@ export function TaskQuickEdit({
         aria-label="Task name"
         placeholder="Task name"
         value={draft.title}
-        maxLength={500}
         disabled={saving}
         onChange={(event) => patch({ title: event.target.value })}
       />
       <textarea
         className="quick-edit-description"
         aria-label="Description"
-        placeholder={original ? 'Description' : 'Loading description…'}
-        value={original ? draft.description : ''}
+        placeholder={ready ? 'Description' : 'Loading description…'}
+        value={ready ? draft.description : ''}
         rows={2}
         disabled={busy}
         onChange={(event) => patch({ description: event.target.value })}
       />
       <QuickEditChips
-        keeps={keeps}
-        onStandalone={() => setStandalone(true)}
+        keeps={editor.keeps}
+        onStandalone={editor.onStandalone}
         catalog={catalog}
         draft={draft}
         patch={patch}
+        dates={editor.dates}
         busy={busy}
         open={open}
         change={change}
@@ -342,9 +382,9 @@ export function TaskQuickEdit({
         saving={saving}
         open={open}
         change={change}
-        onOpenDetails={onOpenDetails}
-        onClose={onClose}
-        onSave={() => void save()}
+        onOpenDetails={() => void save(props.onOpenDetails)}
+        onClose={giveUp}
+        onSave={submit}
       />
     </div>
   );

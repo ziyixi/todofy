@@ -27,7 +27,7 @@ test('the top level is the production Worker: no environments, no keep_vars, no 
   // `enabled` is the logs alone: they stay off, and the spans go nowhere until the account has our own store's
   // destination.
   assert.deepEqual(config.observability, { enabled: false, traces: { enabled: false } });
-  assert.equal('limits' in config, false, 'Workers Free: no paid cpu_ms setting');
+  assert.equal('limits' in config, false, 'the default CPU limit is enough: no cpu_ms setting');
   assert.equal('triggers' in config, false, 'the Durable Object alarm schedules all work');
   assert.deepEqual(
     Object.keys(config.vars).filter((name) => name.startsWith('DEV_')),

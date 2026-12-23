@@ -27,3 +27,11 @@ export function shiftDate(value: string, days: number): string {
   date.setDate(date.getDate() + days);
   return todayDate(date);
 }
+/** This weekend, in the row menu and the date panel: the coming Saturday, or today on one (Mac Vocabulary). */
+export function thisWeekend(today: string): string {
+  return shiftDate(today, 6 - new Date(`${today}T12:00:00`).getDay());
+}
+/** Next week, in both: the coming Sunday, never today (Mac Vocabulary). */
+export function nextWeek(today: string): string {
+  return shiftDate(today, 7 - new Date(`${today}T12:00:00`).getDay());
+}

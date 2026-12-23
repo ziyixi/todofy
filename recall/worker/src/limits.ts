@@ -1,8 +1,7 @@
 /**
- * Every bound of the Worker "recall" in one place (../../docs/design.md §4-§6). Workers Free: 10 ms of CPU per Worker
- * request and 30 s per Durable Object invocation; 100,000 Durable Object rows written and 5 million read a day, shared
- * by every app of the account (recall holds itself to DAILY_ROW_BUDGET and DAILY_READ_BUDGET of them). The value rules of recall.ui.v1 that the IDL cannot state are here too (its service
- * header names this file).
+ * Every bound of the Worker "recall" in one place (../../docs/design.md §4-§6): its own limits of cost and safety, well
+ * inside what the account includes. The value rules of recall.ui.v1 that the IDL cannot state are here too (its
+ * service header names this file).
  */
 
 export const SECOND = 1000;
@@ -20,7 +19,7 @@ export const BATCH_MAX_WIRE_BYTES = MIB;
 export const BATCH_MAX_JSON_BYTES = 4 * MIB;
 /** A bearer token longer than this is refused before it is hashed. */
 export const TOKEN_MAX_CHARS = 256;
-/** The change feed's page size: its default and its maximum (contracts/recall-archive-v1 §1). */
+/** The change feed's page size: its default and its maximum (contracts/recall-archive-v1 §3). */
 export const FEED_DEFAULT_LIMIT = 200;
 export const FEED_MAX_LIMIT = 500;
 /** Archive consumers recorded at most (the one unseen longest goes first). */
@@ -45,8 +44,8 @@ export const ARCHIVE_INTERVAL_MS = HOUR;
 /** Changes of each table one pass reads (their seq and commit time only) to find the days they touched. */
 export const ARCHIVE_SCAN_ROWS = 10_000;
 /**
- * Subrequests one pass may make: R2 reads and Dropbox calls (Workers Free allows 50 per invocation; the purge and the
- * retention step in the same alarm take one or two each).
+ * Subrequests one pass may make: R2 reads and Dropbox calls (the purge and the retention step in the same alarm take
+ * one or two each besides).
  */
 export const ARCHIVE_SUBREQUESTS = 40;
 /** A pass starts no new day after rendering this many changes (CPU), nor any call after this long (wall time). */
@@ -88,8 +87,9 @@ export const DROPBOX_CONNECT_MS = 15 * MINUTE;
 // ---- the bucket (state.ts) ----------------------------------------------------------------------------------------
 
 /**
- * How long RecallState waits for one R2 call. Uploads and alarm passes run one at a time, so one that never answers would
- * hold them all; a failed one is tried again. Shorter than the extension's wait for an upload's answer (25 s).
+ * How long RecallState waits for one R2 call, an object's bytes included. Uploads and alarm passes run one at a time,
+ * so one that never answers would hold them all; a failed one is tried again. Shorter than the extension's wait for an
+ * upload's answer (25 s).
  */
 export const BUCKET_WAIT_MS = 15 * SECOND;
 
@@ -105,14 +105,14 @@ export const CLOCK_SKEW_RECORDED_MS = 2 * MINUTE;
 export const VERSION_PART_MAX = 65_535;
 /**
  * The daily write budget: rows the object wrote today (UTC), past which uploads are answered 429 until the next UTC
- * day (plus up to OVER_BUDGET_JITTER_MS). A fifth of the account's 100,000; the owner's own mutations still pass.
+ * day (plus up to OVER_BUDGET_JITTER_MS). The owner's own mutations still pass.
  */
 export const DAILY_ROW_BUDGET = 20_000;
 export const OVER_BUDGET_JITTER_MS = 10 * MINUTE;
 /**
  * The daily read budget: rows the object read today (UTC), counted as it counts rows written. Past FEED_READ_LIMIT the
  * change feed answers 429 until the next UTC day (an archive catching up waits, leaving the rest to the owner's
- * searches); past DAILY_READ_BUDGET searches are SEARCH_OVER_BUDGET. Under a third of the account's 5 million.
+ * searches); past DAILY_READ_BUDGET searches are SEARCH_OVER_BUDGET.
  */
 export const DAILY_READ_BUDGET = 1_500_000;
 export const FEED_READ_LIMIT = 1_000_000;

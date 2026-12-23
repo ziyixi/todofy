@@ -19,8 +19,8 @@ const actions = {
 <div className="planning-ui">
   <PlanningApp
     actions={actions} view="plan" language="en"
-    onOpenTask={openTask} onOpenMail={openMail} onOpenGtd={openGtd} onSettings={openSettings}
-    onViewChange={changeView}
+    onOpenTask={openTask} onOpenMail={openMail} onOpenGtd={openGtd} onViewChange={changeView}
+    describeError={describeError}
   />
 </div>
 ```
@@ -38,8 +38,10 @@ host keep the app mounted behind its other pages, where it renders only the runn
 Focus mini timer (a Document Picture-in-Picture window) and keeps them working. `idlePause`/`onIdlePause` are the
 host's per-device Pause when away setting: where the browser has the Idle Detection API, a running count-up
 pauses in Tasks at the moment the owner left, and on return Focus asks whether to count that time
-(`src/idle-pause.ts`, `src/useIdlePause.ts`). `focusDay` opens a date selected in Tasks GTD; daily navigation
-then stays local.
+(`src/idle-pause.ts`, `src/useIdlePause.ts`). `timerSeconds`/`onTimerSeconds` are the
+timer length chosen last on the device, kept by the host as well. `describeError` words a failed read or write; a host
+write that throws `PlanningError` has its message shown as it is. `focusDay` opens a date selected in Tasks GTD; daily
+navigation then stays local.
 
 The package keeps the write ordering, confirmed timer state and pending-card rendering. It does not
 synchronize task stores or own server state. CSS is compiled into Tasks and scoped to planning classes and

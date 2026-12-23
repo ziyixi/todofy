@@ -216,6 +216,19 @@ extension View {
         modifier(PageColumn(width: width))
     }
 
+    /// What failed, in a page's flow under its header. While the page scrolls it stays at the top of the window, as
+    /// the web's: the change it answers may be far below.
+    func pageError(bottom: CGFloat = 0) -> some View {
+        padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Palette.dangerBg))
+            .padding(.bottom, bottom)
+            .visualEffect { content, proxy in
+                content.offset(y: max(0, 8 - proxy.frame(in: .scrollView).minY))
+            }
+            .zIndex(6)
+    }
+
     /// The card surface of dialogs and boards.
     func card() -> some View {
         background(RoundedRectangle(cornerRadius: Metrics.radiusM).fill(Palette.surface))

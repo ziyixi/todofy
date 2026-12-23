@@ -10,7 +10,7 @@ import { fromWire } from '@ziyixi/proto/wire-json';
 import { SnapshotSchema, SnapshotImageSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
 import { WatchUiService, WatchEvent_Kind } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { Watch_NotifyPolicy, WatchHealth_Outcome } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { NumberTrigger_Direction, Watch_NotifyPolicy, WatchHealth_Outcome } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { page } from '../fake-sites.ts';
 import { HOUR, MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
 
@@ -558,6 +558,53 @@ describe('normal Watch pipeline evidence feed', () => {
     expect(captured.imageAvailable).toBe(false);
     expect(captured.imageError).toBe('not_recorded');
     await client.pauseWatch({ name: first.name, requestId: op() });
+  });
+
+  it('shows a number that fell with the lines and the page of the check its value before is from', async () => {
+    const client = createHttpClient(WatchUiService, (call) =>
+      h.serviceFetch(call.url, {
+        method: call.httpMethod,
+        ...(call.body === undefined ? {} : { body: call.body, headers: { 'content-type': 'application/json' } }),
+      }),
+    );
+    const uri = 'https://fallen-rent.example.com/page';
+    const name = 'watches/fallen-rent';
+    const at = T0 + 10 * HOUR;
+    /** The latest snapshot once the page said that rent. */
+    const read = async (rent: string, hours: number) => {
+      h.sites.html(uri, page('Synthetic flat', `<h1>Synthetic flat</h1><p>The rent is ${rent} yuan.</p>`));
+      await h.clock(at + hours * HOUR);
+      await h.run(at + hours * HOUR);
+      return (await client.getWatch({ name })).latestSnapshot;
+    };
+    await h.clock(at);
+    h.sites.html(uri, page('Synthetic flat', '<h1>Synthetic flat</h1><p>The rent is 3750 yuan.</p>'));
+    await client.createWatch({
+      requestId: op(),
+      watchId: 'fallen-rent',
+      watch: {
+        displayName: 'Synthetic flat',
+        uri,
+        notifyPolicy: Watch_NotifyPolicy.NONE,
+        checkIntervalMinutes: 60,
+        source: { html: { includeSelectors: ['main'] } },
+        trigger: { number: { direction: NumberTrigger_Direction.DOWN } },
+        stability: { skipConfirmation: true },
+      },
+    });
+    await read('3750', 0);
+    const risen = await read('3900', 2);
+    const fallen = await read('3850', 4);
+    const [change] = (await client.listChanges({ parent: name })).changes;
+    expect(change).toMatchObject({
+      state: Change_State.CONFIRMED,
+      previousValue: '3900',
+      currentValue: '3850',
+      beforeSnapshot: risen,
+      afterSnapshot: fallen,
+    });
+    expect(change?.diffLines.map(({ text }) => text)).toEqual(['The rent is 3900 yuan.', 'The rent is 3850 yuan.']);
+    await client.pauseWatch({ name, requestId: op() });
   });
 
   it('keeps a capture and its cleanup bounded with 1,000 other-watch evidence rows present', async () => {

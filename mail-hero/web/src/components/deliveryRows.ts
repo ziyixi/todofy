@@ -20,6 +20,10 @@ export const deliveryWords = (delivery: Delivery) => deliveryLabel(enumName(Deli
 export const deliveryTarget = ({ endpointDisplayName, endpoint }: Delivery) =>
   endpointDisplayName || (endpoint === '' ? '已删除的目标' : idOf(endpoint));
 
+/** When it is tried again; null while it is held, for the stored time then promises nothing. */
+export const nextAttempt = ({ effectiveState, nextAttemptTime }: Delivery) =>
+  effectiveState === Delivery_State.PAUSED ? null : timeOf(nextAttemptTime);
+
 /** From when it was made until its target took it over, in ms; null while it is not delivered. */
 export function deliveryTook({ createTime, deliverTime }: Delivery): number | null {
   const [made, delivered] = [timeOf(createTime), timeOf(deliverTime)];

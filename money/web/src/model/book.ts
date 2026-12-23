@@ -5,7 +5,7 @@
 import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import type { Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import type { Colour } from '@ziyixi/ui-charts';
-import { monthOf, within, type MonthRange } from './months.ts';
+import { monthOf, within, type DayRange, type MonthRange } from './months.ts';
 
 export type RowKind = 'spending' | 'income' | 'transfer';
 
@@ -40,10 +40,12 @@ export interface Book {
   /** The ledger's first and last day. */
   readonly start: string;
   readonly end: string;
+  /** The days between them that it was never given. */
+  readonly missing: readonly DayRange[];
   /** How many rows the finance app leaves out of its totals. */
   readonly excluded: number;
-  /** How many spending rows have no category. */
-  readonly unsorted: number;
+  /** The spending rows without a category. */
+  readonly unsorted: readonly Row[];
 }
 
 export const UNSORTED = '没有分类';
@@ -126,6 +128,7 @@ export interface BookOptions {
   /** The ledger's first and last day. */
   readonly start: string;
   readonly end: string;
+  readonly missing: readonly DayRange[];
   /** Categories that come first, in this order: an earlier year keeps the colours of the newest one. */
   readonly first?: readonly string[];
 }
@@ -147,7 +150,7 @@ export function makeBook(entries: readonly Entry[], { first = [], ...days }: Boo
     groups,
     ...days,
     excluded: entries.length - counted.length,
-    unsorted: spent.filter((row) => row.category === UNSORTED).length,
+    unsorted: spent.filter((row) => row.category === UNSORTED),
   };
 }
 

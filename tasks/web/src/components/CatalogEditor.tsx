@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Catalog, type CatalogItem, type CatalogKind } from '../api';
+import { activeProjects } from '../archived';
 import { FILTER_EXAMPLES, filterMatchesLabel } from '../task-rows';
 import { useLatestRead } from '../useLatestRead';
 import { ConfirmCard } from './ConfirmCard';
@@ -115,7 +116,7 @@ function deleteCatalogItem(kind: CatalogKind, input: { name: string; etag: strin
   return api.deleteSavedFilter(input);
 }
 
-/** A project's parent (any other active project) and, once it exists, whether it is archived. */
+/** A project's parent (the one it has, or any other active project) and, once it exists, whether it is archived. */
 function ProjectFields({
   item,
   catalog,
@@ -127,6 +128,7 @@ function ProjectFields({
   fields: CatalogFields;
   setField: SetField;
 }) {
+  const active = new Set(activeProjects(catalog.projects));
   return (
     <>
       <div className="catalog-field">
@@ -137,7 +139,7 @@ function ProjectFields({
           options={[
             { value: '', label: 'No parent' },
             ...catalog.projects
-              .filter((project) => project.id !== item?.id && !project.archived)
+              .filter((project) => project.id === fields.parentId || (active.has(project) && project.id !== item?.id))
               .map((project) => ({ value: project.id, label: project.title })),
           ]}
           onChange={(parentId) => setField('parentId', parentId)}
@@ -171,9 +173,7 @@ function SectionProject({
         showLabel
         value={fields.ownerProjectId || null}
         placeholder="Select project"
-        options={catalog.projects
-          .filter((project) => !project.archived)
-          .map((project) => ({ value: project.id, label: project.title }))}
+        options={activeProjects(catalog.projects).map((project) => ({ value: project.id, label: project.title }))}
         onChange={(ownerProjectId) => setField('ownerProjectId', ownerProjectId)}
       />
     </div>

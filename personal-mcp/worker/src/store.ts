@@ -170,7 +170,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.assistants = new AssistantStore(ctx.storage);
     this.texts = new TaskTextStore(ctx.storage);
     this.trials = new TrialStore(ctx.storage);
-    this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
+    this.workWatches = new WorkWatchSource(ctx.storage, this.work, this.env);
     this.backup = backupHost(ctx.storage, {
       job: backupJob,
       bucket: this.env.BACKUPS,

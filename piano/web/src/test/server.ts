@@ -41,6 +41,9 @@ export class Server {
   state: 'there' | 'offline' | 'signed out' | 'refused' = 'there';
   /** How many devices may count for one piece. */
   devices = 50;
+  /** How many lines and passages the notes of one piece hold. */
+  lines = 5000;
+  passages = 200;
   /** The store's name: another one after every restore. */
   private uid = 'store-1';
   private clock = 0;
@@ -180,6 +183,15 @@ export class Server {
     const count = request.practiceCount;
     if (count !== undefined && !row.counts.has(count.device) && row.counts.size >= this.devices)
       refuse(400, 'COUNTS_FULL');
+    const full = (kept: ReadonlyMap<string, unknown>, sent: string[], gone: string[], most: number): boolean =>
+      sent.length > 0 && [...new Set([...kept.keys(), ...sent])].filter((id) => !gone.includes(id)).length > most;
+    const passages = request.passages.map(({ passageId }) => passageId);
+    const lines = request.strokes.map(({ strokeId }) => strokeId);
+    if (
+      full(row.passages, passages, request.removedPassageIds, this.passages) ||
+      full(row.strokes, lines, request.removedStrokeIds, this.lines)
+    )
+      refuse(400, 'NOTES_FULL');
     for (const passage of request.passages) this.passage(row, passage);
     for (const id of request.removedPassageIds) row.passages.delete(id);
     for (const stroke of request.strokes)

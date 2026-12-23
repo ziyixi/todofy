@@ -90,7 +90,7 @@ describe('the ops-v1 status', () => {
       backup: { ...backup, status: 'failed', last_backup_at: NOW - 4 * day },
       copy: { ...copy, backup_at: NOW - 4 * day },
     });
-    expect(late.modes).toMatchObject({ maintenance: true });
+    expect(late).toMatchObject({ health: 'down', modes: { maintenance: true } });
     expect(late.signals.map(({ code }) => code)).toEqual([
       'backup_stale',
       'maintenance_mode',

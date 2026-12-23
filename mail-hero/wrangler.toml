@@ -2,7 +2,7 @@
 # never add [env.*] sections or keep_vars. Every static value is committed here (the repository is public:
 # nothing personal and no secret belongs in this file).
 #
-# Deployed only by CI ("Mail Hero deploy" in .github/workflows/ci.yml) through deploy/deploy-vars.mjs, which
+# Deployed only by Deploy (the job mail-hero-deploy in .github/workflows/deploy.yml) through deploy/deploy-vars.mjs, which
 # validates and appends the values that are never committed:
 #   RECEIVE_ADDRESS, ACCESS_OWNER, ACCESS_OWNER_ALIASES   personal (GitHub environment secrets): Worker secrets,
 #                                                         through --secrets-file in the same deploy
@@ -57,7 +57,7 @@ migrations_dir = "migrations"
 binding = "MAIL_STORE"
 bucket_name = "mail-hero-store"
 
-# The private backup bucket (AGENTS.md §7). Removing this binding removes the backup API on the next deploy.
+# The private backup bucket (docs/native-backup.md). Removing this binding removes the backup API on the next deploy.
 [[r2_buckets]]
 binding = "BACKUP_STORE"
 bucket_name = "mail-hero-backups"
@@ -67,7 +67,7 @@ name = "COORDINATOR"
 class_name = "MailCoordinator"
 
 # The second copy of the newest snapshot (docs/native-backup.md「第二副本」), into Storage's namespace that these props
-# name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content. The namespace keeps the newest
+# name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only; its manifests are read back. The namespace keeps the newest
 # seven complete snapshots: Mail Hero retires older ones by manifest, which Storage takes from this namespace only
 # (its BACKUP_ROLLING_RETENTION), through its trash and grace period.
 [[services]]

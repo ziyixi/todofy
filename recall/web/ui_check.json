@@ -2665,7 +2665,7 @@
         }
       }
     },
-    "GET /api/v1/pages:search?start_time=2026-09-25T07%3A00%3A00Z&end_time=2026-10-09T07%3A00%3A00Z&site=docs.example.org&sort_order=recent": {
+    "GET /api/v1/pages:search?start_time=2026-09-25T07%3A00%3A00Z&end_time=2026-10-09T07%3A00%3A00Z&site=docs.example.org&sort_order=recent&exact_site=true": {
       "status": 200,
       "body": {
         "results": [

@@ -11,6 +11,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { elapsed, planningWeekStart } from './domain';
+import { failureText } from './failure';
 import { words } from './i18n';
 import { localDate } from './mail';
 import { applyConfirmed, REREAD_AFTER_MS, rereadsAfter, withNextWeek, withWeek } from './plan-updates';
@@ -91,6 +92,7 @@ function newLedger(snapshot: PlusSnapshot | undefined, background: boolean): Led
 export interface PlusDataOptions {
   actions: PlusActions;
   language: Language;
+  describeError: (failure: unknown) => string;
   snapshot?: PlusSnapshot;
   background: boolean;
   refreshRevision?: number;
@@ -103,8 +105,11 @@ export interface PlusDataOptions {
  * current and the one write queue. Reads never wait for writes or disable controls.
  */
 export function usePlusData(options: PlusDataOptions) {
-  const { actions, language, snapshot } = options;
-  const lastError = words(language).lastError;
+  const { actions, language, describeError, snapshot } = options;
+  const say = useCallback(
+    (failure: unknown) => failureText(failure, language, describeError),
+    [language, describeError],
+  );
   const [confirmed, setConfirmed] = useState<PlusData | undefined>(snapshot?.data);
   const ledgerRef = useRef(newLedger(snapshot, options.background));
   useLayoutEffect(() => {
@@ -126,7 +131,7 @@ export function usePlusData(options: PlusDataOptions) {
   const [error, setError] = useState('');
   // Confirmed completions stay visible but disabled until a re-read shows the result.
   const [completing, setCompleting] = useState<ReadonlySet<string>>(new Set());
-  const sinks = { setConfirmed, setError, setCompleting, lastError };
+  const sinks = { setConfirmed, setError, setCompleting, say };
   const reads = useReads(ledgerRef, { ...sinks, actions, onReady: options.onReady, stale: Boolean(snapshot) });
   const writes = useWriteQueue(ledgerRef, { ...sinks, setPending, language, revalidate: reads.revalidate });
   // A confirmed planning write on Saturday also changes next week's choices, which only ReadPlan lists.
@@ -166,7 +171,8 @@ interface Sinks {
   setConfirmed: Setter<PlusData | undefined>;
   setError: Setter<string>;
   setCompleting: Setter<ReadonlySet<string>>;
-  lastError: string;
+  /** What the page says of a failure. */
+  say: (failure: unknown) => string;
 }
 
 /** Full reads, timer reads and week reads, and whether one runs. */
@@ -174,7 +180,7 @@ function useReads(
   ledgerRef: RefObject<Ledger>,
   sinks: Sinks & { actions: PlusActions; onReady: PlusDataOptions['onReady']; stale: boolean },
 ) {
-  const { actions, onReady, setConfirmed, setError, setCompleting, lastError } = sinks;
+  const { actions, onReady, setConfirmed, setError, setCompleting, say } = sinks;
   // Shown data that needs a complete read before it is written: a remembered snapshot, which may predate a
   // completion or midnight.
   const [stale, setStale] = useState(sinks.stale);
@@ -223,7 +229,7 @@ function useReads(
         }
       }
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : lastError;
+      const message = say(failure);
       // A remembered board only bridges this visit's first read, as with a first load.
       if (ledgerRef.current.remembered) setConfirmed(undefined);
       // A failed write's error stays: it says what was not saved.
@@ -231,16 +237,16 @@ function useReads(
     } finally {
       setReading((count) => count - 1);
     }
-  }, [load, lastError, ledgerRef, setConfirmed, setError]);
-  const readTimer = useTimerRead(ledgerRef, { actions, setConfirmed, setError, lastError });
-  const changeWeek = useWeekChange(ledgerRef, { actions, setConfirmed, setError, lastError, setWeekLoading });
+  }, [load, say, ledgerRef, setConfirmed, setError]);
+  const readTimer = useTimerRead(ledgerRef, { actions, setConfirmed, setError, say });
+  const changeWeek = useWeekChange(ledgerRef, { actions, setConfirmed, setError, say, setWeekLoading });
   return { stale, setStale, weekLoading, reading, revalidate, readTimer, changeWeek };
 }
 
 /** One GetFocusTimer, shown unless a write or a full read started meanwhile. */
 function useTimerRead(
   ledgerRef: RefObject<Ledger>,
-  { actions, setConfirmed, setError, lastError }: Omit<Sinks, 'setCompleting'> & { actions: PlusActions },
+  { actions, setConfirmed, setError, say }: Omit<Sinks, 'setCompleting'> & { actions: PlusActions },
 ) {
   /** What the last timer read failed with, which the next one that succeeds takes back. */
   const failed = useRef('');
@@ -264,13 +270,13 @@ function useTimerRead(
       )
         setConfirmed((current) => current && applyConfirmed(current, timer));
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : lastError;
+      const message = say(failure);
       failed.current = message;
       if (ledgerRef.current.mounted) setError((current) => current || message);
     } finally {
       ledgerRef.current.timerReads.settled++;
     }
-  }, [actions, lastError, ledgerRef, setConfirmed, setError]);
+  }, [actions, say, ledgerRef, setConfirmed, setError]);
 }
 
 /** Shows another week: its queues replace the shown week's once read; Tasks' current week shows as empty. */
@@ -278,7 +284,7 @@ function useWeekChange(
   ledgerRef: RefObject<Ledger>,
   sinks: Omit<Sinks, 'setCompleting'> & { actions: PlusActions; setWeekLoading: Setter<boolean> },
 ) {
-  const { actions, setConfirmed, setError, lastError, setWeekLoading } = sinks;
+  const { actions, setConfirmed, setError, say, setWeekLoading } = sinks;
   return function changeWeek(week: string): Promise<void> {
     const request = ++ledgerRef.current.weekRequest;
     const settled = ledgerRef.current.writes.settled;
@@ -295,7 +301,7 @@ function useWeekChange(
       },
       (failure) => {
         if (ledgerRef.current.weekRequest !== request) return;
-        setError(failure instanceof Error ? failure.message : lastError);
+        setError(say(failure));
         setWeekLoading(false);
       },
     );
@@ -311,7 +317,7 @@ function useWriteQueue(
     revalidate: () => Promise<void>;
   },
 ) {
-  const { setConfirmed, setError, setPending, language, revalidate } = sinks;
+  const { setConfirmed, setError, setPending, language, say, revalidate } = sinks;
   // Confirm-first writes queued or running; they disable write controls.
   const [waiting, setWaiting] = useState(0);
   // The last write failed, rather than a read: the mini timer says so until the next write.
@@ -349,11 +355,7 @@ function useWriteQueue(
         if (quiet) return;
         setWriteFailed(true);
         setError(
-          [
-            change && text.restored,
-            failure instanceof Error ? failure.message : text.lastError,
-            dropped > 0 && `${text.notSent} ${dropped}`,
-          ]
+          [change && text.restored, say(failure), dropped > 0 && `${text.notSent} ${dropped}`]
             .filter(Boolean)
             .join(' '),
         );
@@ -379,7 +381,7 @@ function useWriteQueue(
       ledgerRef.current.queue = write;
       return write;
     },
-    [language, ledgerRef, revalidate, setConfirmed, setError, setPending],
+    [language, ledgerRef, revalidate, say, setConfirmed, setError, setPending],
   );
   return { run, waiting, writeFailed, written };
 }

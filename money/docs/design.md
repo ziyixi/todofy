@@ -34,8 +34,8 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   before (`changed_day_count`). The daily run gives the last two weeks again and again: many changed days mean a value
   copied wrongly, and the assistant reads them once more.
 
-A refusal is an Error with a code and nothing else; the app keeps the last code and its time until the next accepted
-call, and the page shows it.
+A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the two calls
+until the next accepted one of the same kind, and the page shows the newest.
 
 ## History
 
@@ -53,7 +53,7 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 | `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account and its last digits, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
 | `net_worth` | Assets and debts in cents, by day |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
-| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the last refusal |
+| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the last refusal of each kind |
 
 Account and merchant names are kept because the flow chart names where savings went. Of an account number the contract
 takes at most eight characters, meant for the last four, because several accounts can have one name. Digits at the end
@@ -89,34 +89,38 @@ at a time: the twelve on the month strip and the twelve before them to compare w
 The first screen holds everything at 1440 by 900: one line of facts, the flow, and under it three small charts in a row
 (the months, why more or less, the net worth). The rest is a click away, in one window at a time, its chart first. The
 line of facts ends with how the ledger itself stands, one sentence that names the first thing that is wrong; a click on
-it shows the five steps from the hand-over to the backup.
+it shows the five steps from the hand-over to the backup, and the payments without a category. Those are a warning only
+from 5% of the newest month's spending on, so that a few old ones do not hide how today's hand-over went.
 
-One choice of months drives everything: a click or a drag on the strip, a preset, or the months played one by one. Names
-and averages count only the months the ledger has.
+One choice of months drives everything: a click or a drag on the strip, a preset, or the months played one by one, until
+other months are chosen or a window is opened. The choice is in the page's address, so a reload keeps it. Names and
+averages count only the months the ledger has.
 
 - **Flow.** Income, what came in, where it was spent or saved, and the parts of that. Both sides are equal by
   construction: what no transfer explains stayed in the everyday account, or came out of it. The source mostly shows one
   side of a transfer, so its destination is the account its other side names when the ledger has it (the same amount
-  within five days), and otherwise what its own name says (`model/savings.ts`). A card payment is no saving, and
-  neither is pay that only passes through an account: an account that pays cards, or often pays for things, is an
-  everyday one, and what moves between everyday accounts and cards cancels out. A savings account counts by its net
-  change, with its interest and fees. Money taken out of one account and put into another runs past what came in,
-  straight to the savings, so what came in is the income and what goes on from it is the number the page says was saved;
-  only what was spent beyond the income comes in from the owner's own accounts. The chart
-  has one height, so it names the fourteen largest parts, five places savings went to and six accounts; the others share
-  one ribbon each, and nothing is left out of the sums.
+  within five days), and otherwise what its own name says (`model/savings.ts`). A card payment is no saving, and neither
+  is pay that only passes through an account: an account that pays cards, or often pays for things, is an everyday one,
+  and what moves between everyday accounts and cards cancels out. A savings account counts by its net change, with its
+  interest and fees. Money taken out of one account and put into another runs past what came in, straight to the
+  savings, so what came in is the income and what goes on from it is the number the page says was saved; only what was
+  spent beyond the income comes in from the owner's own accounts. A refund is taken off its category, and a category
+  that got back more than it cost comes in on the left. By account, a refund on another card than the purchase is taken
+  off the account that paid most of that category, so an account's own window, which counts what the account itself got
+  back, may say another number than its ribbon. The chart has one height, so it names the fourteen largest parts, five
+  places savings went to and six accounts; the others share one ribbon each, and nothing is left out of the sums.
 - **Why more or less.** The same months a year before, or the months right before; while the last month is running, the
   other stretch stops at the same day. A payment of $400 or more whose merchant does not come month after month stands
-  apart as a one-off. The rest is split by category, and a category into how often and how much each time: the change
-  in the number of payments at the average of both prices, and the remainder, which is the price. A ledger that does not
-  reach back a year is compared with the months before; one with nothing to compare shows where most of the money went.
+  apart as a one-off, and so does its refund. The rest is split by category, and a category into how often and how much
+  each time: the change in the number of payments at the average of both prices, and the remainder, which is the price.
+  A ledger that does not reach back a year is compared with the months before; one with nothing to compare shows where
+  most of the money went.
 - **Net worth.** Each month's change less what was saved (income less spending) is the rest. That is mostly the market,
-  and also money an employer pays straight into a pension, which never passes a bank. A month the ledger does not have
-  from its first day has no split, and without any net worth the chart is left out. A bank that does not answer the
-  finance app for a day takes its account out of the net worth until the next one. No month ends on such a day: values
-  that leave their level by 3% or more and are back on it within three days are passed over (`steady` in
-  `model/worth.ts`). Paydays and bills are taken off first, so they are never such a jump. The newest days can't be
-  judged yet.
+  and also money an employer pays straight into a pension, which never passes a bank. A month of which the ledger lacks
+  a day has no split, and without any net worth the chart is left out. A bank that does not answer the finance app for a
+  day takes its account out of the net worth until the next one. No month ends on such a day: values that leave their
+  level by 3% or more and are back on it within three days are passed over (`steady` in `model/worth.ts`). Paydays and
+  bills are taken off first, so they are never such a jump. The newest days can't be judged yet.
 
 What the finance app leaves out of its own totals is left out here and counted among the ledger's steps. Categories
 keep their colour and their place whatever is chosen; green always means saved.

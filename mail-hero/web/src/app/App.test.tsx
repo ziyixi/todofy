@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { SUITES } from '@ziyixi/ui-shell';
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { ActiveAlert_Severity, ActiveAlertSchema } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
@@ -22,6 +22,13 @@ function open(active: MessageInitShape<typeof ActiveAlertSchema>[]) {
   renderAt(<App />, '/synthetic-missing-page');
 }
 
+/** The strip over every page (the toasts' region is a status too). */
+const strip = () => document.querySelector('.alert-strip');
+async function banner() {
+  await waitFor(() => expect(strip()).not.toBeNull());
+  return strip()!;
+}
+
 it('shows active warning and critical alerts in a status banner with the matching links', async () => {
   open([
     {
@@ -32,27 +39,28 @@ it('shows active warning and critical alerts in a status banner with the matchin
     { code: 'policy_error', severity: ActiveAlert_Severity.WARNING, metrics: { count: 1 } },
     { code: 'synthetic_info', severity: ActiveAlert_Severity.INFO, metrics: {} },
   ]);
-  const banner = await screen.findByRole('status');
-  expect(banner.textContent).toContain('投递目标被阻断，自动投递已停止');
-  expect(banner.textContent).toContain('有邮件因策略读取失败只归档、未转发');
-  expect(banner.textContent).not.toContain('synthetic_info');
-  expect(banner.className).toContain('critical');
-  const links = Array.from(banner.querySelectorAll('a')).map((link) => link.getAttribute('href'));
+  const shown = await banner();
+  expect(shown.getAttribute('role')).toBe('status');
+  expect(shown.textContent).toContain('投递目标被阻断，自动投递已停止');
+  expect(shown.textContent).toContain('有邮件因策略读取失败只归档、未转发');
+  expect(shown.textContent).not.toContain('synthetic_info');
+  expect(shown.className).toContain('critical');
+  const links = Array.from(shown.querySelectorAll('a')).map((link) => link.getAttribute('href'));
   expect(links).toEqual(['/endpoints', '/settings']);
 });
 
 it('links a warning-only banner to settings without an endpoint link', async () => {
   open([{ code: 'delivery_failed', severity: ActiveAlert_Severity.WARNING, metrics: { count: 1 } }]);
-  const banner = await screen.findByRole('status');
-  expect(banner.textContent).toContain('有投递已停止，需要处理');
-  expect(banner.className).not.toContain('critical');
-  expect(Array.from(banner.querySelectorAll('a')).map((link) => link.getAttribute('href'))).toEqual(['/settings']);
+  const shown = await banner();
+  expect(shown.textContent).toContain('有投递已停止，需要处理');
+  expect(shown.className).not.toContain('critical');
+  expect(Array.from(shown.querySelectorAll('a')).map((link) => link.getAttribute('href'))).toEqual(['/settings']);
 });
 
 it('shows no banner when no alert needs attention', async () => {
   open([{ code: 'synthetic_info', severity: ActiveAlert_Severity.INFO, metrics: {} }]);
   await screen.findByText('已用 100 B');
-  expect(screen.queryByRole('status')).toBeNull();
+  expect(strip()).toBeNull();
 });
 
 it('shows the receive address and the effective pause from the settings', async () => {

@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import type { Task, TaskDraft } from '../api';
-import { describeError } from '../api';
+import { describeError, ReadAgain } from '../api';
 import { Dialog } from './Dialog';
 import { TaskDialogHeading, TaskDialogMore } from './TaskDialogHeader';
 import { ConfirmCard } from './ConfirmCard';
@@ -21,12 +21,14 @@ import { TaskPlanningFields } from './TaskPlanningFields';
 import { TaskDependencyFields } from './TaskDependencyFields';
 import { useTaskPlanning } from '../useTaskPlanning';
 import { draftTimezone, useTaskSave, type SaveProps, type Work } from '../useTaskSave';
-import { useChildDraft, type ChildDraft } from '../useChildDraft';
+import { useChildDraft } from '../useChildDraft';
 import { planningChanges, planningDraft, type PlanningDraft } from '../task-planning';
-import { newDraft, taskDraft } from '../task-draft';
+import { newDraft, taskDraft, worthKeeping } from '../task-draft';
 import { typedSchedule } from '../task-date-actions';
 import { scheduledDate, scheduledTime } from '../task-schedule';
+import { useFormState, useTypedDates } from '../useTypedDates';
 import { useTypedTime } from '../useTypedTime';
+import { useUnloadQuestion } from '../useUnsaved';
 import { GoalPicker } from './GoalPicker';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { PASTE_MAX, pastedTitles } from '../pasted-tasks';
@@ -54,6 +56,8 @@ interface TaskDialogProps extends SaveProps {
   /** More actions: a copy of the saved task, and its link on the clipboard. */
   onDuplicate?: (task: Task) => void;
   onCopyLink?: (task: Task) => void;
+  /** What one of these or Plan for today said, over the dialog. */
+  notice?: ReactNode;
   onComplete: (task: Task) => Promise<string | undefined>;
   /** Puts a step into today's Focus. */
   onDoToday: (task: Task) => void;
@@ -95,21 +99,18 @@ function useTaskSchedule({
     setDraft((current) => ({ ...current, ...clock }));
     onStandalone();
   });
-  const [dateText, setDateText] = useState('');
+  const [dateText, setText] = useState('');
+  function setDateText(text: string) {
+    setText(text);
+    setPreview('');
+  }
   async function previewDate() {
-    if (!dateText.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      const typed = await typedSchedule(dateText, timeZone, executable);
-      setDraft((current) => ({ ...current, ...typed.values }));
-      setDropped(typed.dropped);
-      setPreview(`Next: ${typed.values.dueDate}`);
-    } catch (reason) {
-      setError(describeError(reason));
-    } finally {
-      setBusy(false);
-    }
+    setPreview('');
+    const { values, dropped } = await typedSchedule(dateText, timeZone, executable);
+    setDraft((current) => ({ ...current, ...values }));
+    setDropped(dropped);
+    setPreview(`Next: ${values.dueDate}`);
+    return !dropped;
   }
   const placing = useRef(0);
   /** Hours and minutes can each send a time: the last one counts, whichever answer arrives last. */
@@ -149,8 +150,9 @@ function useTaskSchedule({
 }
 
 /**
- * Lines pasted into a new task's name wait for the owner's choice: one task per line, each with this form's other
- * values and its own request ID kept for a retry, or the lines joined into one name.
+ * Lines pasted into a new task's name wait for the owner's choice: one task per line, after one for a name that was
+ * typed before them, each with this form's other values and its own request ID kept for a retry, or the lines joined
+ * into one name.
  */
 function usePastedTitles({
   creating,
@@ -172,7 +174,10 @@ function usePastedTitles({
   onClose: () => void;
 }) {
   const { busy, setBusy, setError } = work;
-  const [pasted, setPasted] = useState<{ title: string; requestId: string }[]>();
+  const [lines, setLines] = useState<{ title: string; requestId: string }[]>();
+  const [nameId, setNameId] = useState('');
+  const name = draft.title.trim();
+  const pasted = lines && (name ? [{ title: name, requestId: nameId }, ...lines] : lines);
   function pasteTitles(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!creating || !onSaveMany) return;
     const titles = pastedTitles(event.clipboardData.getData('text/plain'));
@@ -183,7 +188,8 @@ function usePastedTitles({
       return;
     }
     setError('');
-    setPasted(titles.map((title) => ({ title, requestId: crypto.randomUUID() })));
+    setNameId(crypto.randomUUID());
+    setLines(titles.map((title) => ({ title, requestId: crypto.randomUUID() })));
   }
   async function addPasted() {
     if (!pasted || !onSaveMany || busy) return;
@@ -205,38 +211,38 @@ function usePastedTitles({
   }
   function pasteAsOne() {
     if (!pasted) return;
-    patch('title', [draft.title.trim(), ...pasted.map((line) => line.title)].filter(Boolean).join(' ').slice(0, 500));
-    setPasted(undefined);
+    patch('title', pasted.map((line) => line.title).join(' '));
+    setLines(undefined);
   }
-  return { pasted, pasteTitles, addPasted, pasteAsOne };
+  return { count: pasted?.length ?? 0, named: Boolean(name), pasteTitles, addPasted, pasteAsOne };
 }
 
 /** Complete (which saves the form's changes first) and Delete: each closes the dialog, or shows why it could not. */
 function useTaskEnd({
   currentTask,
   saving,
-  child,
   work,
   props,
 }: {
   currentTask: Task | undefined;
-  child: ChildDraft;
-  saving: Pick<ReturnType<typeof useTaskSave>, 'changed' | 'write'>;
+  saving: Pick<ReturnType<typeof useTaskSave>, 'typed' | 'takeTyped' | 'unsaved' | 'write' | 'readAgain'>;
   work: Work;
   props: Pick<TaskDialogProps, 'onComplete' | 'onDelete' | 'onClose'>;
 }) {
   const { busy, setBusy, setError } = work;
   const { onComplete, onDelete, onClose } = props;
   async function finish() {
-    if (!currentTask || busy || (child.typed && !(await child.addTyped()))) return;
-    const task = saving.changed ? (await saving.write())?.saved : currentTask;
+    if (!currentTask || busy || (saving.typed() && !(await saving.takeTyped()))) return;
+    const task = saving.unsaved() ? (await saving.write())?.saved : currentTask;
     if (!task) return;
     setBusy(true);
     setError('');
     try {
       const message = await onComplete(task);
-      if (message) setError(message);
-      else onClose();
+      if (!message) return onClose();
+      setError(message);
+      // It may have changed elsewhere: the next try goes over what it is now.
+      await saving.readAgain(task);
     } finally {
       setBusy(false);
     }
@@ -249,7 +255,7 @@ function useTaskEnd({
       await onDelete(currentTask);
       onClose();
     } catch (reason) {
-      setError(describeError(reason));
+      setError(reason instanceof ReadAgain ? await saving.readAgain(currentTask) : describeError(reason));
       setBusy(false);
     }
   }
@@ -261,7 +267,7 @@ function useTaskDialog(props: TaskDialogProps) {
   const { task, catalog, defaults, kept, onClose, onSaveMany } = props;
   const [currentTask, setCurrentTask] = useState(task);
   const [goalTitle, setGoalTitle] = useState(task?.keyResultTitle ?? props.goalTitle ?? kept?.goalTitle ?? '');
-  const [draft, setDraft] = useState<TaskDraft>(() =>
+  const [draft, setDraft, latestDraft] = useFormState<TaskDraft>(() =>
     task ? taskDraft(task) : newDraft({ ...kept?.draft, ...defaults }),
   );
   const planning = useTaskPlanning(task, kept?.planning);
@@ -271,6 +277,7 @@ function useTaskDialog(props: TaskDialogProps) {
   const [childrenChanged, setChildrenChanged] = useState(false);
   const work = { busy, setBusy, setError };
   const child = useChildDraft();
+  const dates = useTypedDates();
   const patch = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const saving = useTaskSave({
@@ -281,8 +288,10 @@ function useTaskDialog(props: TaskDialogProps) {
     setGoalTitle,
     draft,
     setDraft,
+    latestDraft,
     planning,
     work,
+    dates,
     child,
   });
   const isStep = draft.kind === 'step';
@@ -305,7 +314,7 @@ function useTaskDialog(props: TaskDialogProps) {
     patch,
     onClose,
   });
-  const { finish, remove } = useTaskEnd({ currentTask, saving, child, work, props });
+  const { finish, remove } = useTaskEnd({ currentTask, saving, work, props });
   return {
     currentTask,
     setCurrentTask,
@@ -325,6 +334,7 @@ function useTaskDialog(props: TaskDialogProps) {
     executable,
     ...saving,
     schedule,
+    dates,
     child,
     paste,
     finish,
@@ -376,7 +386,7 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
 
 /** A saved task's children (a Step has none) and its dependencies. */
 function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogState; props: TaskDialogProps }) {
-  const { isStep, child, busy, setBusy, setError, setCurrentTask, setChildrenChanged } = dialog;
+  const { isStep, child, busy, setBusy, setError, setCurrentTask, setChildrenChanged, readAgain } = dialog;
   const { catalog, onChildAdded, onOpen, onDelete, onComplete, onDoToday } = props;
   return (
     <>
@@ -407,6 +417,7 @@ function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogSt
           setCurrentTask(saved);
           onChildAdded();
         }}
+        onChangedElsewhere={() => readAgain(task)}
       />
     </>
   );
@@ -432,6 +443,7 @@ function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialo
       setDateText={schedule.setDateText}
       setPreview={schedule.setPreview}
       previewDate={schedule.previewDate}
+      dates={dialog.dates}
       setDate={schedule.setDate}
       setTime={schedule.setTime}
       finish={dialog.finish}
@@ -506,18 +518,24 @@ function DialogFooter({
 /** Asks whether pasted lines become one task each or one name. */
 function PasteConfirm({
   count,
+  named,
   busy,
   onPasteAsOne,
   onAdd,
 }: {
   count: number;
+  /** The first of them is the name typed before the paste. */
+  named: boolean;
   busy: boolean;
   onPasteAsOne: () => void;
   onAdd: () => void;
 }) {
   return (
     <div className="paste-confirm" role="alert">
-      <p>Add {count} tasks, one for each pasted line? Each gets this form&apos;s project, date, labels and priority.</p>
+      <p>
+        Add {count} tasks, one for {named && 'the name and '}each pasted line? Each gets this form&apos;s project, date,
+        labels and priority.
+      </p>
       <button type="button" className="secondary-button" disabled={busy} onClick={onPasteAsOne}>
         Paste as one
       </button>
@@ -593,6 +611,7 @@ export function TaskDialog(host: TaskDialogProps) {
     onOpen: (id) => void dialog.leave(() => host.onOpen(id)),
   };
   const { busy, error, displayTask, isStep, paste, draft } = dialog;
+  useUnloadQuestion(() => dialog.changed || (!task && worthKeeping(draft)));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { confirmButton, onKeyDown: confirmKeys } = useDeleteConfirmation(confirmDelete, busy, () =>
     setConfirmDelete(false),
@@ -643,9 +662,10 @@ export function TaskDialog(host: TaskDialogProps) {
         <DialogFields dialog={dialog} props={props} />
         <DialogFooter dialog={dialog} creating={!task} onAskDelete={askDelete} onClose={onClose} />
       </form>
-      {paste.pasted && (
+      {paste.count > 0 && (
         <PasteConfirm
-          count={paste.pasted.length}
+          count={paste.count}
+          named={paste.named}
           busy={busy}
           onPasteAsOne={paste.pasteAsOne}
           onAdd={() => void paste.addPasted()}
@@ -664,6 +684,7 @@ export function TaskDialog(host: TaskDialogProps) {
           onRemove={() => void dialog.remove()}
         />
       )}
+      {host.notice}
     </Dialog>
   );
 }

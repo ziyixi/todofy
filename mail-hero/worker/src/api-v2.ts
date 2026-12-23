@@ -488,6 +488,7 @@ const deliveryFilter = (filter: string): DeliveryFilter =>
     if (literals.length > 0) bad();
     const by = restrictionsBy(restrictions, {
       state: ['='],
+      waiting: ['='],
       message: ['='],
       create_time: ['>=', '<'],
       attempt_result: ['='],
@@ -495,6 +496,8 @@ const deliveryFilter = (filter: string): DeliveryFilter =>
     });
     const message = by.get('message =');
     if (message !== undefined && !message.quoted) bad();
+    const waiting = by.get('waiting =');
+    if (waiting !== undefined && (waiting.quoted || waiting.value !== 'true')) bad();
     const resultName = enumValue(by.get('attempt_result ='), RESULT_NAMES);
     const result = resultName === null ? null : (resultName.toUpperCase() as AttemptResultName);
     const from = by.get('attempt_finish_time >='),
@@ -503,6 +506,7 @@ const deliveryFilter = (filter: string): DeliveryFilter =>
     if ((result === null) !== (from === undefined) || (from === undefined) !== (to === undefined)) bad();
     return {
       state: enumValue(by.get('state ='), DELIVERY_STATES),
+      waiting: waiting !== undefined,
       messageID: message === undefined ? null : idOf(message.value, 'messages'),
       result,
       range: from === undefined || to === undefined ? null : deliveryRange(instantOf(from), instantOf(to)),

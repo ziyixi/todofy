@@ -41,6 +41,10 @@ it('opens a kept draft once, as it was closed, on the next Add task of any page'
   const kept = { draft: newDraft({ title: 'Synthetic draft', projectId: 'work' }) };
   act(() => result.current.keepDraft(kept));
   expect(setNotice).toHaveBeenCalledWith('Draft kept. Add task opens it again.');
+  // It is in memory only, so the browser asks before the page is left.
+  const leaving = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(leaving);
+  expect(leaving.defaultPrevented).toBe(true);
   await act(() => result.current.addTask());
   expect(result.current.editor).toEqual({ kept, defaults: {}, goalTitle: undefined });
   act(() => result.current.closeTaskEditor());

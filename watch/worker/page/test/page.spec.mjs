@@ -202,6 +202,49 @@ test('lists what shows, with its kind and the block around it', async ({ page })
   expect([few.blocks.length, few.truncated]).toEqual([2, true]);
 });
 
+test('knows a date as it is written in English, and not every word before a number', async ({ page }) => {
+  const dates = ['March 18, 2027', '18 March 2027', 'Mar 18', 'Wednesday, September 1st, 2027', 'From 3 May 2027'];
+  const others = ['Decor 12', 'May 2027', 'Marks 4', 'Seats from March 18 on row 12', 'On sale in May'];
+  await serve(page, [...dates, ...others].map((text) => `<p>${text}</p>`).join(''));
+  const call = await open(page);
+  const { blocks } = await call('list', { ...LIMITS, find: null });
+  expect(blocks.filter((block) => block.kind === 'date').map((block) => block.text)).toEqual(dates);
+});
+
+test('finds a date again whose month and weekday are others now', async ({ page }) => {
+  const written = (weekday, month, day) =>
+    `<h2>Visa</h2><dl><dt>Place</dt><dd>Main street office</dd><dt>Earliest</dt>
+     <dd id="day"><b>${weekday}</b>, ${month} ${day}, 2027</dd></dl>`;
+  await serve(page, written('Thursday', 'March', 18));
+  let call = await open(page);
+  const { blocks } = await call('list', { ...LIMITS, find: null });
+  const { print, selector } = blocks.find((block) => block.text === 'Thursday, March 18, 2027');
+  await serve(page, written('Monday', 'January', 4));
+  call = await open(page);
+  const { how, block } = await call('find', print, selector, 0);
+  expect([how, block?.text]).toEqual(['selector', 'Monday, January 4, 2027']);
+});
+
+// In a form a field's name comes before the form's own property: `form.id` is then the hidden field.
+for (const field of ['id', 'children', 'parentElement'])
+  test(`reads a page with a form that has a field named ${field}`, async ({ page }) => {
+    const shop = (name) =>
+      `<main><h1>Green teapot</h1><p>Price 39.00 EUR</p>
+       <form id="cart"><input type="hidden" name="${name}" value="4711"><p>Only 3 left in stock</p>
+       <button>Add to the cart</button></form><p>Ships from the workshop in two days</p></main>`;
+    await serve(page, shop('variant'));
+    const { blocks } = await (await open(page))('list', { ...LIMITS, find: null });
+    expect(blocks.map((block) => block.print.id)).toContain('cart');
+
+    await serve(page, shop(field));
+    const call = await open(page);
+    expect((await call('list', { ...LIMITS, find: null })).blocks).toEqual(blocks);
+    for (const { print, selector, text } of blocks) {
+      const { how, block } = await call('find', print, selector, 0);
+      expect([how, block?.text]).toEqual(['selector', text]);
+    }
+  });
+
 test('marks the block it finds, and what the block hides', async ({ page }) => {
   await serve(page, '<h2>Seats</h2><p id="seats">12 left <s style="display: none">of 40</s></p><p>Row A</p>');
   const call = await open(page);

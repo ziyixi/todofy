@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useId, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { LinkButton, Segmented, TimeField } from '@ziyixi/ui-kit';
 import {
@@ -14,10 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { api, describeError } from '../api';
-import { dateLabel, shiftDate, todayDate } from '../dates';
+import { dateLabel, nextWeek, shiftDate, thisWeekend, todayDate } from '../dates';
 import { repeatLabel } from '../recurrence-controls';
 import { DATE_ONLY, keepTimeLabel, typedTimeNote, type TypedTime } from '../task-date-actions';
 import { DATE_PANEL_TIMES } from '../ui-spec';
+import type { TakeTyped } from '../useTypedDates';
 import { DateCalendar } from './DateCalendar';
 import { RecurrencePicker } from './RecurrencePicker';
 import './property-pickers.css';
@@ -32,7 +33,10 @@ interface Props {
   onChange: (value: string) => Promise<void> | void;
   text?: string;
   onTextChange?: (value: string) => void;
-  onParse?: () => Promise<void>;
+  /** Takes the typed text; false when the panel stays to ask about a time that is not kept. */
+  onParse?: () => Promise<boolean>;
+  /** A form's: a typed date that was not applied is taken when the panel closes (Escape gives it up) or the form asks. */
+  takeTyped?: TakeTyped;
   preview?: string;
   /** The typed text has a time that is not kept: shown under the text, with what to do about it. */
   typedTime?: TypedTime;
@@ -46,9 +50,8 @@ interface Props {
   icon?: ReactNode;
 }
 
-/** Today, Tomorrow, This weekend (Saturday) and Next week (Monday), from the zone's today. */
+/** Today, Tomorrow, This weekend and Next week, from the zone's today. */
 function dateChoices(today: string) {
-  const weekday = new Date(`${today}T12:00:00`).getDay();
   return [
     { label: 'Today', date: today, Icon: Sun, color: 'var(--tasks-green)' },
     {
@@ -59,13 +62,13 @@ function dateChoices(today: string) {
     },
     {
       label: 'This weekend',
-      date: shiftDate(today, (6 - weekday + 7) % 7),
+      date: thisWeekend(today),
       Icon: Sofa,
       color: 'var(--tasks-blue)',
     },
     {
       label: 'Next week',
-      date: shiftDate(today, (7 - weekday) % 7 || 7),
+      date: nextWeek(today),
       Icon: CalendarArrowUp,
       color: 'var(--tasks-purple)',
     },
@@ -383,85 +386,24 @@ function ScheduleExtra({
 }
 
 /**
- * A typed deadline is previewed by the server and must be a single date; a typed task date goes to the host's own
- * parser (onParse).
+ * What the panel does with a typed and a chosen date, and why it could not. A typed deadline is previewed by the server
+ * and must be a single date; a typed task date goes to the host's own parser (onParse).
  */
-function useScheduleText({
-  isDeadline,
-  text,
-  onTextChange,
-  onParse,
-  timeZone,
-  choose,
-  setError,
-}: {
-  isDeadline: boolean;
-  text: string | undefined;
-  onTextChange: Props['onTextChange'];
-  onParse: Props['onParse'];
-  timeZone: string;
-  choose: (date: string) => Promise<void>;
-  setError: (message: string) => void;
-}) {
+function useSchedulePanel({ label, text, timeZone, onChange, onOpenChange, onTextChange, onParse, takeTyped }: Props) {
+  const [error, setError] = useState('');
   const [deadlineText, setDeadlineText] = useState('');
   const [parsing, setParsing] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const reading = useRef<Promise<boolean>>(undefined);
+  const isDeadline = label === 'Deadline';
   const inputText = isDeadline ? deadlineText : text || '';
+  const pending = Boolean(inputText.trim()) && !applied;
   function setText(value: string) {
     setError('');
+    setApplied(false);
     if (isDeadline) setDeadlineText(value);
     else onTextChange?.(value);
   }
-  async function parseText() {
-    if (!inputText.trim()) return;
-    setError('');
-    setParsing(true);
-    try {
-      if (onParse) {
-        await onParse();
-        return;
-      }
-      const result = await api.previewDate({ text: inputText, timeZone });
-      if (result.recurrence || result.dueDatetime) {
-        setError('A deadline uses a single date. Add a time or repeat rule under Date.');
-        return;
-      }
-      await choose(result.dueDate);
-    } catch (reason) {
-      setError(describeError(reason));
-    } finally {
-      setParsing(false);
-    }
-  }
-  return { inputText, parsing, setText, parseText };
-}
-
-// feature: task.field.schedule
-// ui: date.panel/month
-export function SchedulePicker({
-  label,
-  open,
-  onOpenChange,
-  value,
-  disabled,
-  timeZone,
-  onChange,
-  text,
-  onTextChange,
-  onParse,
-  preview,
-  typedTime,
-  time = '',
-  onTimeChange,
-  recurrence,
-  onRecurrenceChange,
-  anchor,
-  icon,
-}: Props) {
-  const [error, setError] = useState('');
-  const portal = useRef<HTMLElement | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const today = todayDate(new Date(), timeZone || undefined);
-  const isDeadline = label === 'Deadline';
   async function attempt(action: () => Promise<void> | void) {
     setError('');
     try {
@@ -470,20 +412,69 @@ export function SchedulePicker({
       setError(describeError(reason));
     }
   }
-  const choose = (date: string) =>
-    attempt(async () => {
-      await onChange(date);
+  async function take(date: string) {
+    await onChange(date);
+    // The chosen date counts, not what was typed before it.
+    setText('');
+    onOpenChange(false);
+  }
+  async function read() {
+    setError('');
+    setParsing(true);
+    try {
+      if (onParse) {
+        const taken = await onParse();
+        setApplied(true);
+        return taken;
+      }
+      const result = await api.previewDate({ text: inputText, timeZone });
+      if (result.recurrence || result.dueDatetime) {
+        setError('A deadline uses a single date. Add a time or repeat rule under Date.');
+        return false;
+      }
+      await take(result.dueDate);
+      return true;
+    } catch (reason) {
+      setError(describeError(reason));
+      return false;
+    } finally {
+      reading.current = undefined;
+      setParsing(false);
+    }
+  }
+  /** Reads the text and takes its date, once for all who ask meanwhile; false when it is not taken as it was typed. */
+  function parseText() {
+    if (!inputText.trim()) return Promise.resolve(true);
+    reading.current ??= read();
+    return reading.current;
+  }
+  async function takePending() {
+    const taken = await parseText();
+    if (!taken) onOpenChange(true);
+    return taken;
+  }
+  useImperativeHandle<TakeTyped['current'], TakeTyped['current']>(takeTyped, () => (pending ? takePending : null));
+  function changeOpen(next: boolean, { reason }: Popover.Root.ChangeEventDetails) {
+    if (next || !takeTyped || !pending) onOpenChange(next);
+    else if (reason === 'escape-key') {
+      setText('');
       onOpenChange(false);
-    });
-  const { inputText, parsing, setText, parseText } = useScheduleText({
-    isDeadline,
-    text,
-    onTextChange,
-    onParse,
-    timeZone,
-    choose,
-    setError,
-  });
+    } else void takePending().then((taken) => taken && onOpenChange(false));
+  }
+  const choose = (date: string) => void attempt(() => take(date));
+  return { error, inputText, parsing, setText, parseText, attempt, choose, changeOpen };
+}
+
+// feature: task.field.schedule
+// ui: date.panel/month
+export function SchedulePicker(props: Props) {
+  const { label, open, value, disabled, timeZone, preview, typedTime, anchor, icon } = props;
+  const { time = '', onTimeChange, recurrence, onRecurrenceChange } = props;
+  const { error, inputText, parsing, setText, parseText, attempt, choose, changeOpen } = useSchedulePanel(props);
+  const portal = useRef<HTMLElement | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const today = todayDate(new Date(), timeZone || undefined);
+  const isDeadline = label === 'Deadline';
   const busy = disabled || parsing;
   return (
     <div className="task-property">
@@ -494,7 +485,7 @@ export function SchedulePicker({
         </span>
       )}
       {/* surface: date.panel */}
-      <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Popover.Root open={open} onOpenChange={changeOpen}>
         {!anchor && (
           <ScheduleTrigger
             label={label}
@@ -510,7 +501,13 @@ export function SchedulePicker({
           />
         )}
         <Popover.Portal container={anchor?.closest('dialog') ?? portal}>
-          <Popover.Positioner anchor={anchor} align="start" sideOffset={5} className="property-positioner">
+          <Popover.Positioner
+            anchor={anchor}
+            align="start"
+            sideOffset={5}
+            positionMethod="fixed"
+            className="property-positioner"
+          >
             <Popover.Popup
               className="property-popup schedule-popup"
               initialFocus={input}
@@ -529,14 +526,8 @@ export function SchedulePicker({
                 onApply={() => void parseText()}
                 onChoose={(choice) => void attempt(choice)}
               />
-              <ScheduleChoices today={today} isDeadline={isDeadline} busy={busy} choose={(date) => void choose(date)} />
-              <DateCalendar
-                key={value || today}
-                value={value}
-                today={today}
-                disabled={busy}
-                onChange={(date) => void choose(date)}
-              />
+              <ScheduleChoices today={today} isDeadline={isDeadline} busy={busy} choose={choose} />
+              <DateCalendar key={value || today} value={value} today={today} disabled={busy} onChange={choose} />
               {!isDeadline && (
                 <ScheduleExtra
                   value={value}

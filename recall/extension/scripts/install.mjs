@@ -8,7 +8,7 @@
 // `gh attestation verify` confirms its build provenance: built by this repository's CI workflow from main on a
 // GitHub-hosted runner. --orion-out also downloads and verifies the release's Orion zip and copies it into that folder,
 // for the phone. --dev installs a local build without that check: this package's Bazel build (`npm run build`), a
-// build folder, the build's zip or the CI artifact recall-extension-<sha>.zip as downloaded.
+// build folder or the build's zip (CI's artifact recall-extensions-<sha> holds it as recall-extension-<sha>.zip).
 //
 // It never replaces files under the running extension: it unpacks into the sibling <target>.next, checks it (the
 // files, a valid version, the committed key, so the extension's ID and its IndexedDB stay the same), swaps it in with

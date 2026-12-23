@@ -19,7 +19,7 @@ export const DIALOG = {
   twoColumnsFrom: 700,
 } as const;
 
-export type TaskMenuDate = 'today' | 'tomorrow' | 'next-weekend' | 'next-week' | 'no-date' | 'more';
+export type TaskMenuDate = 'today' | 'tomorrow' | 'this-weekend' | 'next-week' | 'no-date' | 'more';
 export type TaskMenuItem =
   | 'edit'
   | 'open-details'
@@ -38,7 +38,7 @@ export type TaskMenuItem =
 export const TASK_MENU_DATES: readonly TaskMenuDate[] = [
   'today',
   'tomorrow',
-  'next-weekend',
+  'this-weekend',
   'next-week',
   'no-date',
   'more',

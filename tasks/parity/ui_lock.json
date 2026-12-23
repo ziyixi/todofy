@@ -1,27 +1,27 @@
 {
-  "catalog": {"web": "163e7728b285c461", "mac": "704443d70ea1036f"},
+  "catalog": {"web": "df0828d07d684883", "mac": "949b2a166759bb9c"},
 
-  "date.panel": {"web": "be1ba1c701bb5e34", "mac": "eac48c33452c9c80", "one_sided": "web: The web's time field sent a time after one digit and was off while it was placed, and its typed date took the Enter that ends an input method's composition; the Mac's HH:mm field keeps the typed text, and AppKit gives a composition's Return to the input method"},
+  "date.panel": {"web": "ab997e4771cca89c", "mac": "5366c0b2b62774a7"},
 
-  "focus": {"web": "1b22d84d7aedb1ae", "mac": "143f128b53737cac"},
+  "focus": {"web": "0b4236b9d64e90f4", "mac": "5c5f74c1064f900c"},
 
-  "goals": {"web": "f31a922e2f7425ff", "mac": "04d50fa8edb38214"},
+  "goals": {"web": "cc8f48f94e5e2cdb", "mac": "b2ace2e16912de5b"},
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "40d1c2a618d2ae29", "mac": "08639fb741b7060c", "one_sided": "web: The web's own: a message stands in the browser's top layer above an open dialog, and buttonsOnly is for a window that shows a new key once. The Mac app shows its messages in its own window and has no such window."},
+  "kit": {"web": "40d1c2a618d2ae29", "mac": "d18b5dfd8d368ff8", "one_sided": "mac: The Mac's dialog now stays open while its save runs, as the web's Dialog already does with busy. The web's own: a message stands in the browser's top layer above an open dialog, and buttonsOnly is for a window that shows a new key once."},
 
-  "lists": {"web": "3c4e3fbdb08f6a88", "mac": "a3db37f84d81906c"},
+  "lists": {"web": "ba501a12248ebede", "mac": "6a18f2e3c0bb7dc1"},
 
   "mail": {"web": "e7e8645a0db38a22", "mac": "38a0279b95c1a3c0", "one_sided": "web: A press inside the categories dialog let go on its backdrop is a click on a browser's <dialog> and closed it; the Mac's scrim takes only a click that begins on it"},
 
-  "plan": {"web": "37fcffaa3d51112b", "mac": "fe43ae608c10760d", "one_sided": "mac: The Mac's Plan now follows the current week, moves a dragged step from its card's own day and gives back bets and steps that were refused, as the web's already did; nothing is drawn differently"},
+  "plan": {"web": "fc3072bc45aed01c", "mac": "d2c4859bb7230687"},
 
-  "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
+  "settings": {"web": "af8750453ed653bd", "mac": "04688ce762f99700", "one_sided": "web: Only the web's dialog showed the browser's own text for a change that did not reach Tasks; the Mac's Settings already says it in Tasks' words"},
 
-  "shell": {"web": "c913edc183972a18", "mac": "48e70d81c47f3795", "one_sided": "web: The web's dark colours are gone; the Mac app's went in its own change (owner 2026-12-22)"},
+  "shell": {"web": "63fa01eaf49d1575", "mac": "43f24d9952461a4f"},
 
-  "task.details": {"web": "cc354319f5c5d50f", "mac": "f33c82acc1fa4a05", "one_sided": "web: Only a comment changed on the web; both clients are light only (owner 2026-12-22)"},
+  "task.details": {"web": "5e34a84b02bcfeb0", "mac": "8ac7fec3b3063b69"},
 
-  "task.menu": {"web": "bb13de46432bd32a", "mac": "b69ab16011a4b3bb"}
+  "task.menu": {"web": "e525dccddd1ac414", "mac": "9f236861fd3dcaec"}
 }

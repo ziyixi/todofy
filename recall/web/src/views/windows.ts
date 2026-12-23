@@ -1,5 +1,5 @@
 /**
- * What a click on 时间线's first screen opens (../../docs/design.md §8.4): one window, its chart first. An hour's sites
+ * What a click on 时间线's first screen opens (../../docs/design.md §8): one window, its chart first. An hour's sites
  * minute by minute, a day's 24 hours, a site's two weeks, each with the pages behind it. A pick inside a window changes
  * that window (`from`); a second one never opens. A page opens as itself (`/pages/<id>`), which closes the window.
  */
@@ -243,6 +243,7 @@ function sitePages({ ctx, history }: WindowData, site: string, day: string | nul
   void loadInto(box, 3, async (target) => {
     const { results, nextPageToken } = await api.searchPages({
       site,
+      exactSite: true,
       startTime: timestampFromMs(dayStart(after)),
       endTime: timestampFromMs(dayStart(before)),
       sortOrder: SortOrder.RECENT,
@@ -251,7 +252,7 @@ function sitePages({ ctx, history }: WindowData, site: string, day: string | nul
       fill(target, emptyState(day === null ? '这两周没有看过' : '这天没有看过'));
       return;
     }
-    const all = toUrl({ ...EMPTY_SEARCH, site, ...(day === null ? {} : { after, before }) });
+    const all = toUrl({ ...EMPTY_SEARCH, site, exactSite: true, ...(day === null ? {} : { after, before }) });
     fill(
       target,
       rows(

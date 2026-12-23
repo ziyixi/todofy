@@ -184,9 +184,9 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   and `notifications` (its TASKS binding is configured: the daily digest and urgent changes go to Tasks). mailsort:
   `maintenance` (always false), `mode_limited` (the deployment variable MODE is below live), `live`, `sorting_off`,
   `breaker` (legacy field, currently false; a `status_unavailable` status has only `maintenance` and `mode_limited`). recall:
-  `maintenance` (always false: it has no maintenance switch). Personal MCP and Storage: `maintenance` (true
-  while a restore of its store is unfinished; it then refuses every request). The links app and the
-  Newsletter console: `maintenance` (always false). A
+  `maintenance` (always false: it has no maintenance switch). Personal MCP, Storage, Money, Books, Piano, Programs and
+  Traces: `maintenance` (true while a restore of its store is unfinished; it then refuses every request, but Traces still
+  takes exports and answers Home). The links app and the Newsletter console: `maintenance` (always false). A
   `status_unavailable` status has only the deployment variables (`deployment-modes.json` lists them per app); the
   keys read from storage (Mail Hero `send_paused`, `forwarding`,
   `backup_active`; Todofy `backup_active`) are then simply absent from the map: `modes` is a

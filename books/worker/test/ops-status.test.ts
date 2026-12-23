@@ -59,6 +59,6 @@ describe('the ops-v1 status', () => {
       'maintenance_mode',
       'second_copy_stale',
     ]);
-    expect(status(facts).modes).toMatchObject({ maintenance: true });
+    expect(status(facts)).toMatchObject({ health: 'down', modes: { maintenance: true } });
   });
 });

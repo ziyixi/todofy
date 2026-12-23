@@ -35,6 +35,14 @@ describe('strip', () => {
     expect(names(host)[0]).toContain('存下 $2,000');
   });
 
+  it('says what a month cost with a refund larger than what was bought in its category', () => {
+    const trip = { name: '旅行', cents: -94_000, colour: 5 as const };
+    const refunded = months.map((each) => ({ ...each, total: each.total - 94_000, spent: [...each.spent, trip] }));
+    const host = paint(strip({ months: refunded, chosen: { from: january, to: january }, pick: vi.fn() }));
+    expect(names(host)[0]).toContain('花掉 $2,060');
+    expect(names(host)[0]).toContain('存下 $2,940');
+  });
+
   it('knows the month under the pointer, and the nearest one beside the strip', () => {
     expect([0, 60, 359, 720, 9_999].map((x) => monthAt(x, 720, 12))).toEqual([0, 0, 5, 11, 11]);
   });

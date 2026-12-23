@@ -67,7 +67,6 @@ export function retentionNamespaces(
     const given = new Set([...allowlist.values(), ...extra]);
     if (
       !Array.isArray(parsed) ||
-      parsed.length > MAX_CALLERS ||
       new Set(parsed).size !== parsed.length ||
       !parsed.every((namespace) => typeof namespace === 'string' && given.has(namespace))
     )

@@ -118,3 +118,26 @@ test('Escape cancels without writing, Details opens task details, and an expande
   expect(saved.title).toBe('Synthetic quick edit child renamed');
   expect(saved.parent_id).toBe(parent.id);
 });
+
+test('what is typed in the quick editor or a subtask line is saved when the page changes', async ({
+  page,
+  request,
+}) => {
+  const parent = await createResource(request, 'tasks', { title: 'Synthetic left parent' });
+  await createResource(request, 'tasks', { title: 'Synthetic left child', parent_id: parent.id });
+  await page.goto('/#/inbox');
+  const row = page.locator('.task-row').filter({ has: page.getByText(parent.title, { exact: true }) });
+  await row.getByRole('button', { name: `Expand subtasks for ${parent.title}` }).click();
+  const branch = page.getByRole('list', { name: `Subtasks of ${parent.title}` });
+  await branch.getByRole('button', { name: 'Add subtask', exact: true }).click();
+  await branch.getByRole('textbox', { name: `New subtask of ${parent.title}` }).fill('Synthetic typed child');
+  await row.click({ button: 'right', position: { x: 80, y: 12 } });
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('group', { name: `Edit ${parent.title}` });
+  await editor.getByRole('textbox', { name: 'Description' }).fill('Synthetic typed description');
+  await page.getByRole('link', { name: /^Upcoming/ }).click();
+  await expect(page).toHaveURL(/upcoming/);
+  await expect.poll(async () => (await readTask(request, parent.id)).description).toBe('Synthetic typed description');
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  await expect(branch.getByText('Synthetic typed child', { exact: true })).toBeVisible();
+});

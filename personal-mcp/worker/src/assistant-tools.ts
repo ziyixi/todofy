@@ -179,7 +179,10 @@ function setup(stores: AssistantRecordStores, hosts: ConnectionHosts, who: strin
   };
 }
 
-/** Hands `who` the tasks it has tried, or every one; the answer says which stay where they are, and why. */
+/**
+ * Hands `who` the tasks it has tried, or every one; the answer says which stay where they are, and why. The stopped
+ * tasks of the others go along: they need no trial while they do not run, and only their own assistant can start them.
+ */
 function takeOver(stores: AssistantRecordStores, who: string, everything: boolean, now: number) {
   const trials = stores.trials.of(who, now);
   const others = othersTasks(stores, who, now);
@@ -191,10 +194,17 @@ function takeOver(stores: AssistantRecordStores, who: string, everything: boolea
       -32602,
       'You have not finished a trial of any scheduled task yet, so none can be handed to you. Nothing was changed. all is for the owner taking everything back at once.',
     );
-  stores.schedules.hand(moving, who, now);
+  const stopped = stores.schedules
+    .registered(now)
+    .filter((task) => !task.enabled && task.assistant !== who)
+    .map(({ task }) => task);
+  const handed = [...moving, ...stopped];
+  stores.schedules.hand(handed, who, now);
+  stores.trials.forget(handed);
   return {
     ...stores.assistants.takeOver(who, now),
     moved: moving,
+    moved_stopped: stopped,
     stay: others
       .filter(({ task }) => !moving.includes(task))
       .map(({ task, name, assistant }) => ({ task, name, assistant, trial: trials.get(task) ?? null })),

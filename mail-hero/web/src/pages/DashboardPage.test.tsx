@@ -136,7 +136,7 @@ function open(stats: Stats | ((window: Window) => Stats | Promise<Stats>) = samp
   fake = installFakeServer({
     overview: overview({ messageCount: 2310, failedDeliveryCount: 2, parseFailedCount: 1 }),
     settings: settings({ currentEndpoint: `endpoints/${ENDPOINT_ID}` }),
-    endpoints: [endpoint({ blockedReason: 'http_401' })],
+    endpoints: [endpoint()],
   });
   fake.answer.summarizeDeliveryAttempts = async (request) =>
     answerOf(typeof stats === 'function' ? await stats(windowOf(request)) : stats);
@@ -167,14 +167,47 @@ it('shows the facts, the steps and the state of the target, each step linking to
     within(steps)
       .getByRole('link', { name: /解析.*1 封没解析成/ })
       .getAttribute('href'),
-  ).toBe('/inbox?parse_state=failed');
+  ).toBe('/inbox?parse_state=failed&range=all');
   expect(
     within(steps)
       .getByRole('link', { name: /投递.*2 封停着/ })
       .getAttribute('href'),
-  ).toBe('/deliveries?status=failed');
-  const target = await screen.findByText('新信投到这里，连不上（http_401）');
+  ).toBe('/deliveries?status=failed&range=all');
+  const target = await screen.findByText('新信投到这里，每分钟最多 2 次');
   expect(target.parentElement?.textContent).toContain('Synthetic consumer');
+});
+
+it('turns the sending step red when the target refuses the credential, and names that at the target too', async () => {
+  open();
+  fake.state.endpoints = [endpoint({ blockedReason: 'http_401' })];
+  await shown();
+  const steps = screen.getByRole('list', { name: '一封信送到目标的步骤' });
+  const step = await within(steps).findByRole('link', { name: /投递.*目标拒绝了凭据/ });
+  expect(step.getAttribute('href')).toBe('/endpoints');
+  expect(await screen.findByText('新信投到这里，目标拒绝了凭据')).toBeTruthy();
+});
+
+it('does not call sending well while mail waits and the last attempts came to nothing', async () => {
+  const none = { succeeded: 0, retried: 0, failed: 0, unknown: 0 };
+  open((window) => ({
+    ...sample,
+    ...window,
+    bucket: window.bucket === 'hour' ? 'hour' : 'day',
+    time_zone: zone,
+    buckets: [
+      { ...none, start: '2026-11-03T18:00:00.000Z', end: '2026-11-03T19:00:00.000Z', retried: 1 },
+      { ...none, start: '2026-11-03T19:00:00.000Z', end: '2026-11-03T20:00:00.000Z' },
+    ],
+  }));
+  fake.state.overview = overview({ messageCount: 1, pendingDeliveryCount: 1 });
+  const steps = await screen.findByRole('list', { name: '一封信送到目标的步骤' });
+  const step = await within(steps).findByRole('link', { name: /投递.*最近几次都没送到/ });
+  expect(step.getAttribute('href')).toBe('/deliveries?status=waiting&range=all');
+  expect(
+    within(steps)
+      .getByRole('link', { name: /排队.*1 封在等/ })
+      .getAttribute('href'),
+  ).toBe('/deliveries?status=waiting&range=all');
 });
 
 it('opens a day by hour, and drills down to exactly what the API counted', async () => {

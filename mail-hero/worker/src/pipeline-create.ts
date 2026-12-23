@@ -335,8 +335,8 @@ export type DeliveryRequest =
 const SAFE_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 /** Worker side of DeliveryRequest. Creating a delivery builds its event (createDelivery): it reads the message's
  * parsed record from R2 (up to MAX_PARSED_JSON_BYTES of JSON), truncates its text and writes the event with the wire
- * codec, which a Worker request cannot afford within Workers Free's 10 ms of CPU. The coordinator, a Durable Object
- * (30 s per invocation), creates it as its alarm does for automatic forwards; the request waits for the event ID.
+ * codec, more CPU than this app lets one of the owner's requests use. The coordinator, a Durable Object, creates it
+ * as its alarm does for automatic forwards; the request waits for the event ID.
  * Same result and errors as calling createDelivery here: an HttpError keeps its status, code and message, another
  * error its code when it is one of ours (SAFE_CODE). */
 export async function requestDelivery(env: Env, request: DeliveryRequest): Promise<string> {

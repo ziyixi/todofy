@@ -6,7 +6,7 @@ import { fakeActions, requestUrl } from './transport';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
 import { isoWeek, oldestUntouched, unscheduledCommitments, untouchedDays, WAITING_LABELS } from '../src/weekly-review';
 import { DEFAULT_PLAN_VIEW, mergePlanView, type PlanViewPatch, type PlanViewState } from '../src/plan-view-state';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import { choose, optionsOf } from './setup';
 import type { PlanningTask, PlusActions } from '../src/model';
 
@@ -53,7 +53,7 @@ function renderApp(actions: PlusActions, onPlanView?: (patch: PlanViewPatch) => 
       view="plan"
       language="en"
       onOpenTask={() => {}}
-      onSettings={() => {}}
+      describeError={describeError}
       onPlanView={onPlanView}
     />,
   );
@@ -523,7 +523,9 @@ it("writes this week's two Bets in Sunday's fifth line, after the rollover", asy
 it('completes the review task only when Finish review is clicked, outside Focus', async () => {
   const actions = createPrototype();
   const complete = vi.spyOn(actions, 'completeTask');
-  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} onSettings={() => {}} review={1} />);
+  render(
+    <App actions={actions} view="plan" language="en" onOpenTask={() => {}} describeError={describeError} review={1} />,
+  );
   const review = within(await screen.findByRole('region', { name: 'Weekly review' }));
   expect(complete).not.toHaveBeenCalled();
   fireEvent.click(await review.findByRole('button', { name: 'Finish review' }));

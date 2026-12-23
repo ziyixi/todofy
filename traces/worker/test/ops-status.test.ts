@@ -55,5 +55,6 @@ describe('the ops-v1 status', () => {
       ['backup_failed', 'warning'],
       ['second_copy_stale', 'warning'],
     ]);
+    expect(status({ restoring: true })).toMatchObject({ health: 'down', modes: { maintenance: true } });
   });
 });

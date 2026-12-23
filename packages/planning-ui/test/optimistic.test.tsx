@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import { predictMove, predictStage } from '../src/plan-updates';
 import type { DayPlan, PlanningTask, PlusActions, PlusData } from '../src/model';
 import { settle } from './setup';
@@ -82,7 +82,7 @@ function reorderArgs({ args }: { args: unknown[] }) {
   return [(tasks as PlanningTask[]).map((task) => task.id), ...rest];
 }
 async function mountPlan(actions: PlusActions) {
-  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} describeError={describeError} />);
   await screen.findByRole('region', { name: 'Committed' });
 }
 /** Drops, then lets the write queue start the next write. */
@@ -929,7 +929,7 @@ function focusStep(id: string) {
 it("reorders today's Focus queue at once, with one MoveFocusStep inside the day", async () => {
   const actions = createPrototype();
   const moves = hold(actions, 'moveTaskToDay');
-  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} describeError={describeError} />);
   await screen.findByRole('list', { name: "Today's steps" });
   expect(focusQueue()).toEqual(['copy', 'outline', 'receipt']);
   // Only another of the day's steps is a target, and the arrow keys step between them.

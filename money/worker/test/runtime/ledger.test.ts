@@ -207,6 +207,42 @@ describe('the net worth', () => {
   });
 });
 
+describe('a refused hand-over', () => {
+  const ledger = days(ago(9), ago(0), [spend('a', ago(1), 1000)]);
+  const worth = {
+    start_day: ago(9),
+    end_day: ago(0),
+    net_worth_days: [{ day: ago(1), assets_cents: 1, debts_cents: 0 }],
+  };
+  const refuseLedger = () => rejection(h.replace({ ...ledger, totals: { ...ledger.totals, transaction_count: 2 } }));
+  const refuseWorth = () => rejection(h.replaceNetWorth({ ...worth, net_worth_days: [] }));
+  const shown = async () => (await h.api.getLedger({ name: 'ledger' })).refusal?.code;
+
+  it('is shown until the net worth is accepted, when it was the net worth', async () => {
+    await refuseWorth();
+    await h.replace(ledger);
+    expect(await shown()).toBe(ErrorCode.INVALID_INPUT);
+    await h.replaceNetWorth(worth);
+    expect(await shown()).toBeUndefined();
+  });
+
+  it('is shown until the ledger is accepted, when it was the ledger', async () => {
+    await refuseLedger();
+    await h.replaceNetWorth(worth);
+    expect(await shown()).toBe(ErrorCode.COUNT_DIFFERS);
+    await h.replace(ledger);
+    expect(await shown()).toBeUndefined();
+  });
+
+  it('is the newest one when both were refused, and then the one that remains', async () => {
+    await refuseLedger();
+    await refuseWorth();
+    expect(await shown()).toBe(ErrorCode.INVALID_INPUT);
+    await h.replaceNetWorth(worth);
+    expect(await shown()).toBe(ErrorCode.COUNT_DIFFERS);
+  });
+});
+
 describe("the owner's ledger", () => {
   it('is empty, then says how far it reaches and when it was last given', async () => {
     const empty = await h.api.getLedger({ name: 'ledger' });

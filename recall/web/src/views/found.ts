@@ -1,5 +1,5 @@
 /**
- * What 查找 shows of a search (../../docs/design.md §8.5): its results, each one link with its site's badge, title,
+ * What 查找 shows of a search (../../docs/design.md §8): its results, each one link with its site's badge, title,
  * address, snippet and how long it was read; and beside them when these pages were read and on which sites. A column or
  * a site is one click from narrowing the search to it. Page titles, addresses and texts stand only as text.
  */
@@ -26,7 +26,7 @@ export interface Shown {
 }
 
 /** The searched days a click on a chart sets, or the site. */
-export type Narrow = Partial<Pick<SearchState, 'after' | 'before' | 'site'>>;
+export type Narrow = Partial<Pick<SearchState, 'after' | 'before' | 'site' | 'exactSite'>>;
 
 const OTHERS = '其他网站';
 const UNITS = { hour: '每小时', day: '每天', week: '每周', month: '每月' } as const;
@@ -85,7 +85,7 @@ function sitesPanel({ summary }: Shown, slots: ReadonlyMap<string, number>, narr
     text: `${count(resultCount)} 页`,
     sub: duration(focusSeconds),
     colour: colourOf(slots.get(site)),
-    ...(site === '' ? {} : { pick: () => narrow({ site }) }),
+    ...(site === '' ? {} : { pick: () => narrow({ site, exactSite: true }) }),
   }));
   return panel(
     { title: '在哪些网站', note: '点一个只看它' },

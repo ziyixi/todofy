@@ -26,7 +26,7 @@ public enum UiSpec {
     public static let bodyText = 14.0
 
     /// A task's menu: the date icons, then (after the priority flags) the items, `-` a divider.
-    public static let taskMenuDates = ["today", "tomorrow", "next-weekend", "next-week", "no-date", "more"]
+    public static let taskMenuDates = ["today", "tomorrow", "this-weekend", "next-week", "no-date", "more"]
     public static let taskMenuItems = [
         "edit", "open-details", "deadline", "do-today", "complete", "-", "move", "duplicate", "copy-link", "go-to-project",
         "-", "select", "-", "delete",
@@ -72,6 +72,14 @@ public enum UiSpec {
         if steps == 0 { return noArea ? "Area not set" : "No steps yet" }
         let count = "\(steps) \(steps == 1 ? "step" : "steps")"
         return planned == 0 ? count : "\(count) · \(planned) planned"
+    }
+
+    // ui: focus/hero
+    /// How full a session's ring is (the web's ringProgress): its share of the pomodoro's `target` seconds, else of the
+    /// step's estimate in `minutes`, else of an hour, which then starts over.
+    public static func ringProgress(elapsed: Int, target: Int, minutes: Int) -> Double {
+        let goal = target > 0 ? target : minutes * 60
+        return goal > 0 ? min(1, Double(elapsed) / Double(goal)) : Double(elapsed % 3600) / 3600
     }
 
     public enum Place: Sendable { case row, field }

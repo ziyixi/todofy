@@ -30,11 +30,16 @@ export type SuppressionCode = 'BELOW_THRESHOLD' | 'TRIGGER_NOT_MET' | 'FLICKER';
 /** Why a change was dropped: by the trigger, or as a small one (a judged page, evaluate-reads.ts). */
 export type Reason = SuppressionCode | SmallReason;
 
-/** What a trigger on one value says: whether it fired, in words, and the value before and now. */
+/** A text a change is shown against: the notified one, or the previous check's. */
+type Since = 'notified' | 'previous';
+
+/** What a trigger on one value says: whether it fired, in words (null: the value did not move), and the value before and now. */
 interface Verdict {
   readonly fired: boolean;
-  readonly summary: string;
+  readonly summary: string | null;
   readonly values: { readonly previous: string; readonly current: string };
+  /** Where the value before comes from. */
+  readonly since: Since;
 }
 
 export interface Evaluation {
@@ -48,6 +53,8 @@ export interface Evaluation {
   readonly added: number;
   readonly removed: number;
   readonly diff: DiffResult;
+  /** The text the diff starts at. */
+  readonly since: Since;
   /** The number, the date or the availability: the value compared with and the new one ('' when none). */
   readonly previous: string;
   readonly current: string;
@@ -166,12 +173,13 @@ function changeContext(before: Content, after: Content, diff: DiffResult) {
 }
 
 /** What every evaluation of two texts holds, whatever its trigger decides. */
-export function compared(kind: TriggerKind, before: Content, after: Content, diff: DiffResult) {
+export function compared(kind: TriggerKind, before: Content, after: Content, diff: DiffResult, since: Since) {
   return {
     kind,
     added: diff.added.length,
     removed: diff.removed.length,
     diff,
+    since,
     previous: '',
     current: '',
     ...changeContext(before, after, diff),
@@ -220,16 +228,17 @@ function numberSummary(
   return moved ? `数值变动超过 ${String(trigger.changePercent)}%` : null;
 }
 
-/** The number trigger on `current`: its verdict, summary (`unchanged` when nothing moved) and compared values. */
+/** The number trigger on `current`: its verdict, summary and compared values. */
 function numberVerdict(
   trigger: Extract<TriggerConfig, { kind: 'number' }>,
   baseline: Content,
   previous: Content,
   current: Content,
-  unchanged: string,
 ): Verdict {
-  if (current.number === null)
-    return { fired: false, summary: '没有读到数值', values: { previous: previous.number ?? '', current: '' } };
+  if (current.number === null) {
+    const values = { previous: previous.number ?? '', current: '' };
+    return { fired: false, summary: '没有读到数值', values, since: 'previous' };
+  }
   const value = Number(current.number);
   const before = previous.number === null ? null : Number(previous.number);
   const notified = baseline.number === null ? null : Number(baseline.number);
@@ -238,25 +247,22 @@ function numberVerdict(
   const sincePrevious = moves.rose || moves.fell || moves.went || !moves.moved;
   return {
     fired: summary !== null,
-    summary: summary ?? (before !== value ? '数值有变化，未达条件' : unchanged),
+    summary: summary ?? (before !== value ? '数值有变化，未达条件' : null),
     values: { previous: (sincePrevious ? previous.number : baseline.number) ?? '', current: current.number },
+    since: sincePrevious ? 'previous' : 'notified',
   };
 }
 
 /** The date trigger on the previous check's day and this one's (YYYY-MM-DD, so text order is time order). */
-function dateVerdict(
-  trigger: Extract<TriggerConfig, { kind: 'date' }>,
-  previous: Content,
-  current: Content,
-  unchanged: string,
-): Verdict {
+function dateVerdict(trigger: Extract<TriggerConfig, { kind: 'date' }>, previous: Content, current: Content): Verdict {
   const [before, day] = [previous.date, current.date];
-  const values = { previous: before ?? '', current: day ?? '' };
-  if (day === undefined) return { fired: false, summary: '没有读到日期', values };
+  const compare = { values: { previous: before ?? '', current: day ?? '' }, since: 'previous' } as const;
+  if (day === undefined) return { fired: false, summary: '没有读到日期', ...compare };
   const passed = trigger.before !== null && day < trigger.before && (before === undefined || before >= trigger.before);
-  if (passed) return { fired: true, summary: `日期早于 ${trigger.before} 了`, values };
-  if (trigger.earlier && before !== undefined && day < before) return { fired: true, summary: '日期提前了', values };
-  return { fired: false, summary: before === day ? unchanged : '日期有变化，未达条件', values };
+  if (passed) return { fired: true, summary: `日期早于 ${trigger.before} 了`, ...compare };
+  if (trigger.earlier && before !== undefined && day < before)
+    return { fired: true, summary: '日期提前了', ...compare };
+  return { fired: false, summary: before === day ? null : '日期有变化，未达条件', ...compare };
 }
 
 const NO_DIFF: DiffResult = { added: [], removed: [], ops: [], approximate: false };
@@ -267,54 +273,76 @@ function evaluatePicture(baseline: Content, current: Content): Evaluation {
   const share = current.changed === undefined ? '' : `（约 ${String(Math.max(1, Math.round(current.changed)))}%）`;
   const none = { ...baseline, lines: [] };
   return {
-    ...compared('picture', none, none, NO_DIFF),
+    ...compared('picture', none, none, NO_DIFF, 'notified'),
     fired: !same,
     reason: same ? 'BELOW_THRESHOLD' : null,
     summary: same ? '画面没有变化' : `画面变了${share}`,
   };
 }
 
-/**
- * The text a change's diff starts at: the notified one. An edge back at that very text (a second restock) starts at the
- * previous check's, or it would show nothing.
- */
-function shownFrom(trigger: TriggerConfig, baseline: Content, previous: Content, current: Content): Content {
-  const edge = trigger.kind !== 'any_change' && trigger.kind !== 'new_item';
-  return edge && sameLines(baseline.lines, current.lines) ? previous : baseline;
-}
-
 function availabilityVerdict(
   { onlyWhenAvailable }: Extract<TriggerConfig, { kind: 'availability' }>,
   previous: Content,
   current: Content,
-  unchanged: string,
 ): Verdict {
   const before = previous.availability ?? '';
   const now = current.availability ?? '';
-  const values = { previous: before, current: now };
-  if (before === now) return { fired: false, summary: unchanged, values };
+  const compare = { values: { previous: before, current: now }, since: 'previous' } as const;
+  if (before === now) return { fired: false, summary: null, ...compare };
   const available = AVAILABLE.has(now);
   if (onlyWhenAvailable && !(available && !AVAILABLE.has(before)))
-    return { fired: false, summary: '供货状态变了，未达条件', values };
-  return { fired: true, summary: available ? '可以购买了' : '供货状态变了', values };
+    return { fired: false, summary: '供货状态变了，未达条件', ...compare };
+  return { fired: true, summary: available ? '可以购买了' : '供货状态变了', ...compare };
+}
+
+type ValueTrigger = Extract<TriggerConfig, { kind: 'number' | 'date' | 'availability' }>;
+
+const readsValue = (trigger: TriggerConfig): trigger is ValueTrigger =>
+  trigger.kind === 'number' || trigger.kind === 'date' || trigger.kind === 'availability';
+
+function valueVerdict(trigger: ValueTrigger, baseline: Content, previous: Content, current: Content): Verdict {
+  switch (trigger.kind) {
+    case 'number':
+      return numberVerdict(trigger, baseline, previous, current);
+    case 'date':
+      return dateVerdict(trigger, previous, current);
+    case 'availability':
+      return availabilityVerdict(trigger, previous, current);
+  }
+}
+
+/**
+ * A trigger on one value. The lines it shows start where its value does, or the two would tell two stories; but at the
+ * notified text where the previous check read this very one (only the settings changed since).
+ */
+function evaluateValue(trigger: ValueTrigger, baseline: Content, previous: Content, current: Content): Evaluation {
+  const { fired, summary, values, since: from } = valueVerdict(trigger, baseline, previous, current);
+  const since = sameLines(previous.lines, current.lines) ? 'notified' : from;
+  const before = since === 'previous' ? previous : baseline;
+  const base = compared(trigger.kind, before, current, diffLines(before.lines, current.lines), since);
+  return {
+    ...base,
+    ...values,
+    fired,
+    reason: fired ? null : 'TRIGGER_NOT_MET',
+    summary: summary ?? counts(base.added, base.removed),
+  };
 }
 
 /** The trigger on `current`, against the notified `baseline` and the `previous` check's text. */
 export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Content, current: Content): Evaluation {
   if (trigger.kind === 'picture') return evaluatePicture(baseline, current);
-  const before = shownFrom(trigger, baseline, previous, current);
+  if (readsValue(trigger)) return evaluateValue(trigger, baseline, previous, current);
+  // A word that is back at the very text told before starts at the previous check's, or it would show nothing.
+  const edge = trigger.kind === 'text_appears' || trigger.kind === 'text_disappears';
+  const since = edge && sameLines(baseline.lines, current.lines) ? 'previous' : 'notified';
+  const before = since === 'previous' ? previous : baseline;
   const diff = diffLines(before.lines, current.lines);
   const added = diff.added.length;
   const removed = diff.removed.length;
-  const base = compared(trigger.kind, before, current, diff);
-  const result = (
-    fired: boolean,
-    reason: SuppressionCode,
-    summary: string,
-    values: { previous?: string; current?: string } = {},
-  ): Evaluation => ({
+  const base = compared(trigger.kind, before, current, diff, since);
+  const result = (fired: boolean, reason: SuppressionCode, summary: string): Evaluation => ({
     ...base,
-    ...values,
     fired,
     reason: fired ? null : reason,
     summary,
@@ -347,18 +375,6 @@ export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Co
         'TRIGGER_NOT_MET',
         fresh.size > 0 ? `新增 ${String(fresh.size)} 项` : counts(added, removed),
       );
-    }
-    case 'number': {
-      const verdict = numberVerdict(trigger, baseline, previous, current, counts(added, removed));
-      return result(verdict.fired, 'TRIGGER_NOT_MET', verdict.summary, verdict.values);
-    }
-    case 'date': {
-      const verdict = dateVerdict(trigger, previous, current, counts(added, removed));
-      return result(verdict.fired, 'TRIGGER_NOT_MET', verdict.summary, verdict.values);
-    }
-    case 'availability': {
-      const verdict = availabilityVerdict(trigger, previous, current, counts(added, removed));
-      return result(verdict.fired, 'TRIGGER_NOT_MET', verdict.summary, verdict.values);
     }
   }
 }

@@ -1,5 +1,6 @@
 /** Tool calls, deliveries and the daily backup while an app, the callback, R2 or Storage never answers. */
 import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import {
   blackhole,
   expect,
@@ -96,6 +97,26 @@ serviceTest('answers a tool in time while the answer of its app trickles in with
   const service = await context.start({ timeScale: 0.05 });
   expect(await tool(service, 'watch_list')).toMatchObject({ isError: true });
   expect(await watch.abandoned()).toBeGreaterThan(900);
+});
+
+serviceTest('answers a Work tool in time while the Watch it links hangs', async (context) => {
+  const { pollWatchEvents } = context.mock('watch', WatchUiService);
+  expectCall(pollWatchEvents).willRepeatedly(blackhole());
+  const service = await context.start({ timeScale: 0.05 });
+  const create = (links: { type: string; ref: string }[]) =>
+    tool(service, 'work_create', {
+      request_id: crypto.randomUUID(),
+      title: 'Synthetic work',
+      goal: 'Synthetic goal',
+      scope: 'Synthetic scope',
+      completion_criteria: 'Synthetic criteria',
+      next_action: 'Synthetic step',
+      links,
+    });
+  const linked = create([{ type: 'watch', ref: 'watches/w-1' }]);
+  await pollWatchEvents.called();
+  expect(await linked).toMatchObject({ isError: true });
+  expect(await create([])).not.toMatchObject({ isError: true });
 });
 
 serviceTest('delivers an event while the app another subscription checks hangs', async (context) => {

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/ziyixi/todofy/kv-store/go/engine"
@@ -44,8 +43,8 @@ func backupSteps(run *durable.Run, eng *engine.Engine, storage *gojobkit.Storage
 	if err != nil {
 		return nil, err
 	}
-	if info, err := os.Stat(file); err != nil || info.Size() != snapshot.Bytes {
-		return nil, durable.StartOver()
+	if err := checkSnapshot(eng, file, snapshot); err != nil {
+		return nil, err
 	}
 	parts := make([]snapshotPart, snapshot.Chunks)
 	for i := range parts {
@@ -67,7 +66,7 @@ func backupSteps(run *durable.Run, eng *engine.Engine, storage *gojobkit.Storage
 		return nil, err
 	}
 	if _, err := durable.Step(run, "commit", func(context.Context) (bool, error) {
-		return true, commitBase(eng, manifest.Key, snapshot.Seq, blobs)
+		return true, eng.CommitBaseMeta(manifest.Key, snapshot.Seq, blobs)
 	}); err != nil {
 		return nil, err
 	}
@@ -105,6 +104,32 @@ func takeSnapshot(eng *engine.Engine, file string, chunkBytes int, now time.Time
 	return takenSnapshot{Seq: seq, Bytes: info.Size(), Chunks: int(chunks), CreatedAt: float64(now.Unix())}, nil
 }
 
+// checkSnapshot starts over when an earlier look's snapshot is gone, or when the hourly job copied more since it was
+// taken. A restore takes the newest base and only the deltas made on it: this base would hide the writes copied in
+// between. No other copy runs beside this one (both jobs name the same `exclusive`), so one check a look is enough.
+func checkSnapshot(eng *engine.Engine, file string, snapshot takenSnapshot) error {
+	if info, err := os.Stat(file); err != nil || info.Size() != snapshot.Bytes {
+		return durable.StartOver()
+	}
+	_, flushed, err := eng.SeqPair()
+	if err != nil {
+		return err
+	}
+	last, err := eng.GetMeta("last_base_manifest", "")
+	if err != nil {
+		return err
+	}
+	key := baseManifestKey(snapshot)
+	if last != key && (flushed > snapshot.Seq || last > key) {
+		return durable.StartOver()
+	}
+	return nil
+}
+
+func baseManifestKey(snapshot takenSnapshot) string {
+	return "manifests/" + stampKey(snapshot.CreatedAt) + "-base.json"
+}
+
 // uploadChunk stores one chunk under its hash: sent again, it is the same object, and Storage keeps the first.
 func uploadChunk(storage *gojobkit.StorageObjects, file string, index int64, chunkBytes int) (snapshotPart, error) {
 	source, err := os.Open(file)
@@ -139,7 +164,7 @@ func writeBaseManifest(eng *engine.Engine, storage *gojobkit.StorageObjects, sna
 	for i, part := range parts {
 		chunkObjects[i] = manifestObject{Key: "objects/" + part.SHA256, Bytes: part.Bytes, SHA256: part.SHA256}
 	}
-	written := writtenManifest{Key: "manifests/" + stampKey(snapshot.CreatedAt) + "-base.json", Blobs: len(blobObjects)}
+	written := writtenManifest{Key: baseManifestKey(snapshot), Blobs: len(blobObjects)}
 	return written, storage.PutAlone(written.Key, marshalCompact(map[string]any{
 		"base_manifest":   nil,
 		"created_at":      stampISO(snapshot.CreatedAt),
@@ -150,21 +175,4 @@ func writeBaseManifest(eng *engine.Engine, storage *gojobkit.StorageObjects, sna
 		"snapshot_parts":  parts,
 		"snapshot_sha256": parts[0].SHA256,
 	}))
-}
-
-// commitBase makes the manifest the base of the next deltas, unless a newer base took its place since the snapshot:
-// going back to the older one would leave out what the newer one has already dropped from the changelog.
-func commitBase(eng *engine.Engine, manifestKey string, seq int64, blobs []string) error {
-	raw, err := eng.GetMeta("last_base_seq", "0")
-	if err != nil {
-		return err
-	}
-	newest, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil {
-		return err
-	}
-	if newest > seq {
-		return durable.StartOver()
-	}
-	return eng.CommitBaseMeta(manifestKey, seq, blobs)
 }

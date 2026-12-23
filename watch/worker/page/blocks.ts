@@ -1,5 +1,6 @@
 /** The blocks of a page an owner may pick: every element that shows a text or a picture of its own, and its kind. */
 import type { BlockKind, Rect } from '../src/page-types.ts';
+import { childrenOf } from './element.ts';
 import { memo } from './memo.ts';
 import { textOf } from './text.ts';
 
@@ -19,11 +20,28 @@ const MIN_AREA = 120;
 /** Two elements whose sides differ by less than this together are one block. */
 const SAME_RECT = 6;
 
-const DATE = /(?:19|20)\d{2}\s*[-/.年]\s*\d{1,2}(?!\d)|\d{1,2}\s*月\s*\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/;
-const DATE_PARTS = /周[一二三四五六日]|[\d\s年月日号,，:：./-]/g;
+/** The months and weekdays of English, whole words: "Decor 12" is no day. The Worker reads them too (extract/date.ts). */
+const MONTH =
+  '\\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?';
+const WEEKDAY = '\\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\\b';
+const DAY = '\\d{1,2}(?:st|nd|rd|th)?';
+const DATES = [
+  /(?:19|20)\d{2}\s*[-/.年]\s*\d{1,2}(?!\d)|\d{1,2}\s*月\s*\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/,
+  new RegExp(`${MONTH} ${DAY}(?!\\d)|(?<!\\d)${DAY} ${MONTH}`, 'i'),
+];
+const DATE_PARTS = new RegExp(
+  `${MONTH}|${WEEKDAY}|(?<=\\d)(?:st|nd|rd|th)\\b|周[一二三四五六日]|[\\d\\s年月日号,，:：./-]`,
+  'gi',
+);
+const DATE_MAX = 32;
+
+/** What a text says besides a day and a time. */
+export function besidesDate(text: string): string {
+  return text.replace(DATE_PARTS, '');
+}
 
 function isDate(text: string): boolean {
-  return text.length <= 24 && DATE.test(text) && text.replace(DATE_PARTS, '').length <= 5;
+  return text.length <= DATE_MAX && DATES.some((date) => date.test(text)) && besidesDate(text).length <= 5;
 }
 
 /** One number with a unit or a currency at most: not a phrase that holds one. */
@@ -72,7 +90,7 @@ export function blocks(): BlockElement[] {
     return kind === null ? parent : out.push({ e, rect, kind, parent }) - 1;
   };
   const walk = (parentElement: Element, parent: number | null): void => {
-    for (const e of parentElement.children) {
+    for (const e of childrenOf(parentElement)) {
       if (SKIPPED.has(e.tagName)) continue;
       const me = add(e, parent);
       if (e.tagName !== 'svg') walk(e, me);

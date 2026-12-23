@@ -119,7 +119,7 @@
         "fields": [
           ["item", "Today"],
           ["item", "Tomorrow"],
-          ["item", "Next weekend"],
+          ["item", "This weekend"],
           ["item", "Next week"],
           ["item", "No date"],
           ["item", "More dates…"],

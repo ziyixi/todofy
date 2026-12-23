@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { Catalog, Task } from '../api';
 import { describeError } from '../api';
-import { dateLabel, shiftDate, todayDate } from '../dates';
+import { dateLabel, nextWeek, shiftDate, thisWeekend, todayDate } from '../dates';
 import { TASK_MENU_DATES, TASK_MENU_ITEMS, type TaskMenuDate, type TaskMenuItem } from '../ui-spec';
 import { typedSchedule, type TypedSchedule } from '../task-date-actions';
 import { isSchedulable } from '../task-planning';
@@ -89,19 +89,18 @@ type Run = (operation: Promise<unknown>) => void;
 const DATE_ICONS: Record<TaskMenuDate, { label: string; icon: ReactNode }> = {
   today: { label: 'Today', icon: <Sun size={17} style={{ color: 'var(--tasks-green)' }} /> },
   tomorrow: { label: 'Tomorrow', icon: <Sunrise size={17} style={{ color: 'var(--tasks-violet)' }} /> },
-  'next-weekend': { label: 'Next weekend', icon: <Sofa size={17} style={{ color: 'var(--tasks-blue)' }} /> },
+  'this-weekend': { label: 'This weekend', icon: <Sofa size={17} style={{ color: 'var(--tasks-blue)' }} /> },
   'next-week': { label: 'Next week', icon: <CalendarArrowUp size={17} style={{ color: 'var(--tasks-purple)' }} /> },
   'no-date': { label: 'No date', icon: <Ban size={16} style={{ color: 'var(--subtle)' }} /> },
   more: { label: 'More dates…', icon: <Ellipsis size={17} style={{ color: 'var(--muted)' }} /> },
 };
 
-/** A shortcut's day: next week is the coming Sunday, next weekend the coming Saturday (Mac Vocabulary). */
+/** A shortcut's day. */
 function shortcutDate(choice: TaskMenuDate, today: string): string {
-  const weekday = new Date(`${today}T12:00:00`).getDay();
   if (choice === 'today') return today;
   if (choice === 'tomorrow') return shiftDate(today, 1);
-  if (choice === 'next-week') return shiftDate(today, (7 - weekday) % 7 || 7);
-  if (choice === 'next-weekend') return shiftDate(today, (6 - weekday + 7) % 7 || 7);
+  if (choice === 'this-weekend') return thisWeekend(today);
+  if (choice === 'next-week') return nextWeek(today);
   return '';
 }
 
@@ -409,6 +408,7 @@ export function TaskMenuChooser({
               const schedule = await typedSchedule(text, catalog.timeZone, isSchedulable(task));
               if (schedule.dropped) setTyped(schedule);
               else await saveTyped(schedule);
+              return !schedule.dropped;
             },
             typedTime: typed?.dropped && {
               time: typed.dropped.time,

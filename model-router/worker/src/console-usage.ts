@@ -200,7 +200,7 @@ export async function usageDetail(db: D1Database, query: GetUsageDetailRequest):
   const [costliest, failures, speed, features, hours] = await db.batch([
     db
       .prepare(
-        `SELECT *, ${CALLS} AS calls FROM requests WHERE ${chosen.where}
+        `SELECT *, CASE WHEN ${UNCOUNTED} THEN 0 ELSE ${CALLS} END AS calls FROM requests WHERE ${chosen.where}
           AND json_extract(${RESULT},'$.usage.billing_kind') = 'api'
           AND json_extract(${RESULT},'$.usage.estimated_cost_microusd') > 0
           ORDER BY json_extract(${RESULT},'$.usage.estimated_cost_microusd') DESC, started_ms DESC LIMIT ${String(COSTLIEST)}`,

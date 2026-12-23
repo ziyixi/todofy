@@ -6,6 +6,7 @@ import { columns, heat, ring, type Colour, type Drawing, type Fact, type State, 
 import { timeOf } from '../api/client';
 import { ATTEMPT_RESULTS, countAll, countOf, resultLabel } from './attemptResults';
 import { bucketLabel, granularityOf, localDate, localHour } from './attemptWindow';
+import { blockWords } from './blocks';
 import { shortWhen } from './letters';
 
 /** What the 投递 page says and draws, as plain values. */
@@ -129,35 +130,65 @@ export function deliveryFacts(
   ];
 }
 
+/** Whether sending goes wrong now: the last hour that had any attempts had none that got through. */
+export function lastAttemptsFailed(stats: SummarizeDeliveryAttemptsResponse | undefined): boolean {
+  const last = stats?.buckets.findLast(({ counts }) => countAll(counts) > 0);
+  return last !== undefined && countOf(last.counts, AttemptResult.SUCCEEDED) === 0;
+}
+
+/** What the overview's counts leave out: the target new mail goes to, and whether the last attempts all failed. */
+interface Sending {
+  readonly target: Endpoint | undefined;
+  readonly missed: boolean;
+}
+
+/** The deliveries that wait, whenever they were made: the overview counts them without a time. */
+const WAITING = '/deliveries?status=waiting&range=all';
+
+/** Mail for a blocked target, or one that answers 500, waits for its next attempt: it is in no count of failures. */
+function sendingStep({ failedDeliveryCount, pendingDeliveryCount }: Overview, { target, missed }: Sending): Step {
+  const name = '投递';
+  if (target?.blockedReason)
+    return { name, text: blockWords(target.blockedReason), state: 'danger', href: '/endpoints' };
+  if (failedDeliveryCount > 0)
+    return {
+      name,
+      text: `${failedDeliveryCount} 封停着`,
+      state: 'danger',
+      href: '/deliveries?status=failed&range=all',
+    };
+  if (target?.paused) return { name, text: '目标已暂停', state: 'warn', href: '/endpoints' };
+  if (missed && pendingDeliveryCount > 0) return { name, text: '最近几次都没送到', state: 'warn', href: WAITING };
+  return { name, text: '没有失败' };
+}
+
 /** A letter on its way to the webhook target, and how each step stands. */
-export function deliverySteps(overview: Overview | undefined, now: number): readonly Step[] {
+export function deliverySteps(
+  overview: Overview | undefined,
+  now: number,
+  sending: Sending = { target: undefined, missed: false },
+): readonly Step[] {
   if (overview === undefined)
     return ['收取', '解析', '排队', '投递', '备份'].map((name) => ({ name, text: '还不知道', state: 'unknown' }));
-  const {
-    messageCount,
-    parseFailedCount: unread,
-    pendingDeliveryCount: waiting,
-    failedDeliveryCount: failed,
-  } = overview;
+  const { messageCount, parseFailedCount: unread, pendingDeliveryCount: waiting } = overview;
   const backup = timeOf(overview.lastBackupTime);
   const queue = waiting > 0 ? `${waiting} 封在等` : '没有在等';
   return [
     { name: '收取', text: `${messageCount.toLocaleString('zh-CN')} 封` },
     unread > 0
-      ? { name: '解析', text: `${unread} 封没解析成`, state: 'warn', href: '/inbox?parse_state=failed' }
+      ? { name: '解析', text: `${unread} 封没解析成`, state: 'warn', href: '/inbox?parse_state=failed&range=all' }
       : { name: '解析', text: '都解析了' },
     overview.sendPaused
       ? { name: '排队', text: `已暂停，${queue}`, state: 'warn', href: '/settings' }
-      : { name: '排队', text: queue, ...(waiting > 0 ? { href: '/deliveries?status=pending' } : {}) },
-    failed > 0
-      ? { name: '投递', text: `${failed} 封停着`, state: 'danger', href: '/deliveries?status=failed' }
-      : { name: '投递', text: '没有失败' },
+      : { name: '排队', text: queue, ...(waiting > 0 ? { href: WAITING } : {}) },
+    sendingStep(overview, sending),
     backup === null
       ? { name: '备份', text: '还没有', state: 'idle' }
       : {
           name: '备份',
           text: shortWhen(backup, now),
-          state: now - Date.parse(backup) > 50 * 3_600_000 ? 'warn' : 'ok',
+          // As long as the Worker waits before its alert (backup_stale).
+          state: now - Date.parse(backup) >= 36 * 3_600_000 ? 'warn' : 'ok',
         },
   ];
 }
@@ -166,10 +197,8 @@ export function deliverySteps(overview: Overview | undefined, now: number): read
 export function endpointState(endpoint: Endpoint, now: number): { state: State; text: string } {
   if (endpoint.blockedReason) {
     const until = timeOf(endpoint.blockExpireTime);
-    return {
-      state: 'danger',
-      text: until === null ? `连不上（${endpoint.blockedReason}）` : `连不上，${shortWhen(until, now)} 再试`,
-    };
+    const why = blockWords(endpoint.blockedReason);
+    return { state: 'danger', text: until === null ? why : `${why}，${shortWhen(until, now)} 再试` };
   }
   if (endpoint.paused) return { state: 'warn', text: '已暂停' };
   return { state: 'ok', text: `每分钟最多 ${endpoint.ratePerMinute} 次` };

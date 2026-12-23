@@ -95,6 +95,17 @@ class SettingsLaneTest(unittest.TestCase):
                 self.refused("other_files")
                 self.git("reset", "-q", "--hard", "HEAD~1")
 
+    def test_a_fix_runs_branch_takes_the_usual_plan(self) -> None:
+        """The private fix-run gate judges a branch by its name or by a trailer on any of its commits."""
+        self.write("app/settings/value.json", "new\n")
+        self.commit()
+        for ref in ("refs/heads/claude/ops-fix-synthetic", "refs/heads/codex/ops-fix-synthetic"):
+            self.refused("fix_run", {**BRANCH, "GITHUB_REF": ref})
+        self.git("commit", "-q", "--amend", "-m", "Synthetic fixture\n\nOps-Fix-Item: synthetic")
+        self.write("app/settings/new.json", "new\n")
+        self.commit()
+        self.refused("fix_run")
+
     def test_a_link_an_executable_or_an_unknown_base_takes_the_usual_plan(self) -> None:
         (self.root / "app/settings/link.json").symlink_to("../code.py")
         self.commit()

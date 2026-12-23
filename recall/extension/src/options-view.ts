@@ -30,8 +30,8 @@ export function within(ms: number): string {
 
 function uploadRow({ now, tokenSet, upload }: Status): Row {
   const row = (value: string, warn: boolean): Row => ({ label: '状态', value, warn });
-  if (!tokenSet) return row('还没有令牌：先粘贴上传令牌并保存', true);
-  if (upload.tokenRefused) return row('令牌无效：recall 拒绝了它，请粘贴新的令牌', true);
+  if (!tokenSet) return row('还没有口令：先粘贴上传口令并保存', true);
+  if (upload.tokenRefused) return row('口令无效：recall 拒绝了它，请粘贴新的口令', true);
   const wait = upload.nextAttemptAt - now;
   if (upload.failingSince !== 0)
     return row(
@@ -166,6 +166,6 @@ export const DIAGNOSTIC_ERRORS: Readonly<Record<NonNullable<DiagnosticAnswer['er
 export const SAVE_ERRORS: Readonly<Record<Extract<SaveAnswer, { ok: false }>['error'], string>> = {
   server_invalid: '服务器只能是 https://recall.ziyixi.science（开发时可以用本机地址），不带路径',
   label_invalid: '设备名称要有 1 到 64 个字',
-  token_invalid: '这不是 recall 的上传令牌：它以 recall_ingest_ 开头',
+  token_invalid: '这不是 recall 的上传口令：它以 recall_ingest_ 开头',
   token_export: '这是读取变更 feed 用的导出口令：这里要粘贴插件口令（recall_ingest_ 开头）',
 };

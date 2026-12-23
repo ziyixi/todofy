@@ -3,7 +3,10 @@ load("//tools/service-kit:worker.bzl", "worker_faults")
 package(default_visibility = ["//personal-mcp:__subpackages__"])
 
 worker_faults(
-    protos = ["//proto/tasks/ui/v1:ts"],
+    protos = [
+        "//proto/tasks/ui/v1:ts",
+        "//proto/watch/ui/v1:ts",
+    ],
     vars = {
         "CALLBACK_HOSTS": "receiver.example.org",
         "EVENTS_FROZEN": "",

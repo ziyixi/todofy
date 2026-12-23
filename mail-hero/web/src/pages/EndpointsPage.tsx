@@ -21,6 +21,8 @@ import { Endpoint_AuthType, type Endpoint } from '@ziyixi/proto/mailhero/ui/v2/e
 import type { Overview } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import { api, ApiError, idOf, newRequestId, timeOf } from '../api/client';
 import { endpointsQuery, overviewQuery, settingsQuery } from '../api/queries';
+import { isRouteBlock } from '../components/blocks';
+import { useTell } from '../components/useTell';
 import { Button, Card, Empty, ErrorState, formatDate, Loading, Modal, PageHead, SectionTitle } from '../components/UI';
 
 function blockedReasonText(code: string): string {
@@ -33,9 +35,6 @@ function blockedReasonText(code: string): string {
 }
 // Mirrors the Worker: route-class blocks get at most 8 six-hour rechecks, then stay until the owner unblocks.
 const ROUTE_BLOCK_MAX_RECHECKS = 8;
-function isRouteBlock(code: string): boolean {
-  return code === 'http_404' || code === 'http_405' || /^http_3\d\d$/.test(code);
-}
 function recheckText(endpoint: Endpoint): string {
   const armed = endpoint.blockedRecheckCount;
   if (!endpoint.blockedReason || !isRouteBlock(endpoint.blockedReason)) return '';
@@ -160,27 +159,29 @@ function olderRevisionBlock(
   return !selected.blockedReason && !!blockedAlert && !blockedAlert.metrics['current_blocked'] && !clearedHere;
 }
 
-/** One action at a time: its dialog, then its notice or error and fresh queries. */
+/** One action at a time: its dialog with its error, or its error alone, then its notice and fresh queries. */
 function useActions() {
+  const tell = useTell();
   const queryClient = useQueryClient();
   const [modal, setModal] = useState<ModalKind | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [notice, setNotice] = useState('');
   async function perform<T>(work: () => Promise<T>, success: string | ((value: T) => string)) {
     setBusy(true);
     setActionError('');
     try {
       const result = await work();
       setModal(null);
-      setNotice(typeof success === 'function' ? success(result) : success);
+      tell(typeof success === 'function' ? success(result) : success);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['endpoints'] }),
         queryClient.invalidateQueries({ queryKey: ['settings'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : '操作失败，请重试');
+      const reason = error instanceof Error ? error.message : '操作失败，请重试';
+      if (modal === null) tell(reason, 'danger');
+      else setActionError(reason);
       // The Worker bumps the version itself (e.g. a Retry-After pause); reload it so a retry is not another 409.
       if (error instanceof ApiError && error.status === 409)
         await queryClient.invalidateQueries({ queryKey: ['endpoints'] });
@@ -188,7 +189,7 @@ function useActions() {
       setBusy(false);
     }
   }
-  return { modal, setModal, busy, actionError, setActionError, notice, setNotice, perform };
+  return { modal, setModal, busy, actionError, setActionError, perform };
 }
 
 export default function EndpointsPage() {
@@ -196,7 +197,7 @@ export default function EndpointsPage() {
   const settings = useQuery(settingsQuery);
   const overview = useQuery(overviewQuery);
   const [selectedId, setSelectedId] = useState('');
-  const { modal, setModal, busy, actionError, setActionError, notice, setNotice, perform } = useActions();
+  const { modal, setModal, busy, actionError, setActionError, perform } = useActions();
   const [draft, setDraft] = useState<EndpointDraft>(blank);
   const [requestId, setRequestId] = useState('');
   const [unblocked, setUnblocked] = useState<{ id: string; at: number } | null>(null);
@@ -208,7 +209,6 @@ export default function EndpointsPage() {
   if (!selectedId && firstItem) setSelectedId(idOf(firstItem.name));
   function open(kind: typeof modal, endpoint?: Endpoint) {
     setActionError('');
-    setNotice('');
     setRequestId(newRequestId());
     setDraft(endpoint ? draftOf(endpoint) : blank);
     if (endpoint) setSelectedId(idOf(endpoint.name));
@@ -263,7 +263,6 @@ export default function EndpointsPage() {
           </Button>
         }
       />
-      <Banners notice={notice} error={modal ? '' : actionError} />
       {endpoints.isPending ? (
         <Loading label="正在读取目标…" />
       ) : endpoints.isError ? (
@@ -304,24 +303,6 @@ export default function EndpointsPage() {
           close={() => setModal(null)}
           perform={perform}
         />
-      )}
-    </>
-  );
-}
-
-/** The last action's outcome: a notice when it worked, its error when it did not (a dialog shows its own). */
-function Banners({ notice, error }: { notice: string; error: string }) {
-  return (
-    <>
-      {notice && (
-        <div className="success-banner" role="status">
-          {notice}
-        </div>
-      )}
-      {error && (
-        <div className="inline-error" role="alert">
-          {error}
-        </div>
       )}
     </>
   );

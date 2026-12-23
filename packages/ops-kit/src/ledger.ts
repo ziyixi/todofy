@@ -6,9 +6,9 @@
  * refused with `run_id_reused`. Every lookup, prune and day count is on the primary key or an index; the two bound
  * counts (started, refused) scan the ledger, so a call reads at most about MAX_RUNS + MAX_REFUSED rows.
  *
- * The app keeps what is its own: the operations (one OpHost each) and when they may start, the transaction, and where
- * the table lives (OP_RUNS_SCHEMA, in its migrations). Synchronous throughout, so the whole decision runs inside one
- * storage transaction.
+ * Whoever makes the ledger (`backupHost` of @ziyixi/backup-kit, for an app with a backup) keeps the operations (one
+ * OpHost each) and when they may start, the transaction, and where the table lives (OP_RUNS_SCHEMA). Synchronous
+ * throughout, so the whole decision runs inside one storage transaction.
  */
 import { MAX_REFUSED, MAX_RUNS, REFUSED_RETENTION_MS, RUN_RETENTION_MS } from './operations.ts';
 import {
@@ -22,7 +22,7 @@ import {
   type RunOpInput,
 } from './wire.ts';
 
-/** The table and its two indexes; an app runs these in its own schema migration. */
+/** The table and its two indexes: `backupHost` creates them, Watch in its own migrations. */
 export const OP_RUNS_SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS op_runs (
     run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL, day TEXT NOT NULL, started_at INTEGER NOT NULL,

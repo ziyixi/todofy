@@ -18,10 +18,10 @@
  * Delivery is the shared outbox (@ziyixi/notify-kit): `take` adds each task to it in the transaction that marks its
  * events delivered (notify.ts), and `flush` sends what is due, the digest first, each task once whatever fails.
  */
-import { TaskOutbox, type NewTask, type TaskInbox } from '@ziyixi/notify-kit';
+import { outboxOps, TaskOutbox, type NewTask, type TaskInbox } from '@ziyixi/notify-kit';
 import type { InboxSubtask, TaskInboxService } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
 import type { TriggerKind } from './config.ts';
-import { utcDay } from './etiquette.ts';
+import { nextUtcMidnight, utcDay } from './etiquette.ts';
 import {
   AUTO_PAUSE_AFTER_MS,
   DAY,
@@ -308,4 +308,21 @@ export class TasksSink implements NotificationSink {
     const digest = this.digestDone(utcDay(now)) ? digestTime(now) + DAY : Math.max(digestTime(now), now);
     return retry === null ? digest : Math.min(retry, digest);
   }
+}
+
+/** What the health view says of the sink: today's tasks, the changes that wait for the digest, what Tasks did not take. */
+export function taskCounts(store: Store, now: number): { sent: number; waiting: number; unsent: number } {
+  const count = (query: string, ...params: number[]) => store.one<{ n: number }>(query, ...params)?.n ?? 0;
+  return {
+    sent: outboxOps(store, now).counters.intents_sent_today,
+    waiting: count(
+      `SELECT count(*) AS n FROM notifications
+       WHERE delivered_at IS NULL AND policy IN ('digest', 'urgent') AND kind = 'change_confirmed'`,
+    ),
+    unsent: count(
+      `SELECT count(*) AS n FROM intents
+       WHERE (state = 'open' AND attempts > 0) OR (state IN ('refused', 'expired') AND updated_at >= ?)`,
+      nextUtcMidnight(now) - DAY,
+    ),
+  };
 }

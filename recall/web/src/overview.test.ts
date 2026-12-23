@@ -6,7 +6,7 @@
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { expect, it } from 'vitest';
 import { FakeServer, NOW, page, pageId, settle, visit } from './test/fakeServer.ts';
-import { buttonNamed, open, type } from './test/helpers.ts';
+import { buttonNamed, open, press as pressKey, type } from './test/helpers.ts';
 
 const PHONE = { deviceId: '00000000-0000-4000-8000-0000000000bb', deviceLabel: 'iPhone' };
 
@@ -36,8 +36,8 @@ function opened(): HTMLElement {
 }
 
 /** A chart's mark by its name. */
-function mark(root: ParentNode, name: string): Element {
-  const found = [...root.querySelectorAll('.pc-chart [role="button"]')].find((node) =>
+function mark(root: ParentNode, name: string): SVGElement {
+  const found = [...root.querySelectorAll<SVGElement>('.pc-chart [role="button"]')].find((node) =>
     node.getAttribute('aria-label')?.startsWith(name),
   );
   if (found === undefined) throw new Error(`no mark ${name}`);
@@ -110,15 +110,39 @@ it('opens a day by device, and leaving for its page closes the window', async ()
   expect(root.querySelector('.overview')).toBeNull();
 });
 
+it('moves inside a chart and a window with ← →, and not to another day', async () => {
+  const root = await open(server(), '/');
+  mark(root, '10/9 周五 10 点').focus();
+  pressKey('ArrowLeft');
+  await settle();
+  expect(document.activeElement?.getAttribute('aria-label')).toContain('10/9 周五 9 点');
+  expect(window.location.pathname).toBe('/');
+  press(mark(root, '10/9 周五 9 点'));
+  await settle();
+  const window_ = opened();
+  mark(window_, '指南').focus();
+  pressKey('ArrowLeft');
+  window_.querySelector('a')?.focus();
+  pressKey('ArrowLeft');
+  await settle();
+  expect(opened()).toBe(window_);
+  expect(window.location.pathname).toBe('/');
+});
+
 it('opens a site from the address, with its pages and the way to all of them', async () => {
-  const root = await open(server(), '/?site=docs.example');
+  const fake = server();
+  // The window's time is that of docs.example itself; a subdomain is another site.
+  fake.pages.push(page('api', { site: 'api.docs.example', title: '接口' }));
+  fake.visits.push(visit('api', [['10:00', '10:20']], { site: 'api.docs.example', title: '接口' }));
+  const root = await open(fake, '/?site=docs.example');
+  expect(text(opened())).not.toContain('接口');
   const link = opened().querySelector('a');
   expect(text(link)).toContain('指南');
   expect(link?.getAttribute('href')).toBe(`/pages/${pageId('guide')}`);
   buttonNamed(opened(), '在查找里看全部').click();
   await settle();
   expect(dialogs()).toHaveLength(0);
-  expect(`${window.location.pathname}${window.location.search}`).toBe('/search?site=docs.example');
+  expect(`${window.location.pathname}${window.location.search}`).toBe('/search?site=docs.example&exact=1');
   expect(root.querySelector('.results')).not.toBeNull();
 });
 

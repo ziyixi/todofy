@@ -9,7 +9,10 @@ import {
   ended,
   explained,
   isShort,
+  readChoice,
   recordGroups,
+  requestsAddress,
+  shownBuckets,
   speedBars,
   timeOf,
   tokenBars,
@@ -62,6 +65,40 @@ describe('the time and the filters', () => {
   });
 });
 
+describe('the address', () => {
+  it('carries what was chosen, and nothing of a page as it begins', () => {
+    const { now: _, ...first } = defaultFilters(NOW);
+    expect(requestsAddress(first)).toBe('#/requests');
+    const choice = { range: '24h', app: 'private-app', model: 'openai/gpt-6.1-sol', state: 'unsuccessful' } as const;
+    const address = requestsAddress(choice, 'requests/synthetic');
+    expect(address).toMatch(/^#\/requests\/synthetic\?range=24h&app=private-app&model=[^/?]+&state=unsuccessful$/);
+    expect(readChoice(address.split('?')[1] ?? '')).toEqual(choice);
+  });
+
+  it('is read as far as it says something', () => {
+    const { now: _, ...first } = defaultFilters(NOW);
+    expect(readChoice('')).toEqual(first);
+    expect(readChoice('range=0d&state=synthetic&app=todofy')).toEqual({ ...first, app: 'todofy' });
+    expect(readChoice('range=2026-10-26T06_2026-10-26T18').range).toBe('2026-10-26T06_2026-10-26T18');
+  });
+});
+
+describe('the calls of the chosen time', () => {
+  const days = [bucket(iso(25)), bucket(iso(26), { request_count: 4 })];
+  const ranged = (range: string, more: Partial<Calls> = {}) =>
+    shownBuckets(calls(days, { filters: { ...defaultFilters(NOW), range }, ...more }))?.map(
+      ({ request_count: many }) => many,
+    );
+
+  it('are known by the day, and of hours only once those are read', () => {
+    expect(ranged('7d')).toEqual([10, 4]);
+    expect(ranged('2026-10-26_2026-10-26')).toEqual([4]);
+    expect(ranged('24h')).toBeUndefined();
+    expect(ranged('24h', { hours: [] })).toEqual([]);
+    expect(ranged('24h', { hours: [bucket(iso(26, 9), { request_count: 3 })] })).toEqual([3]);
+  });
+});
+
 describe('the columns', () => {
   const days = [bucket(iso(25)), bucket(iso(26), { app: 'mailsort', success_count: 10, failure_count: 0 })];
 
@@ -73,6 +110,15 @@ describe('the columns', () => {
       { name: '没有成功', colour: 'danger' },
       { name: '还在进行', colour: 'neutral' },
     ]);
+  });
+
+  it('have in the legend the parts they are drawn with, also the smallest ones together', () => {
+    const old = Array.from({ length: 7 }, (_, index) =>
+      bucket(new Date(2026, 8, 1).toISOString(), { model: `old-${String(index)}`, request_count: 1000 - index }),
+    );
+    const recent = ['new-a', 'new-b'].map((model) => bucket(iso(25), { model }));
+    const given = calls([...old, ...recent, bucket(iso(24), { model: 'old-0' })], { cut: 'model' });
+    expect(callLegend(given).map(({ name }) => name)).toEqual(['old-0', '其他']);
   });
 
   it('follow the filter of how they ended', () => {
@@ -123,6 +169,33 @@ describe('one line for each record', () => {
       ['这一小时 40 次', ['', '订阅']],
       ['一批 500 次', ['', '<$0.01']],
     ]);
+  });
+
+  it('says how many of a batch failed, and that an old hour was not counted', () => {
+    const failed = { state: 'failed', batch: true, call_count: 100, generation: { error: { reason: 'MODEL_BUSY' } } };
+    const hour = { name: 'requests/private-rollup-1793000000000-claude-haiku-5-5-succeeded' };
+    const rows = recordGroups(
+      [
+        at(26, 9, { ...failed, failed_call_count: 1 }),
+        at(26, 8, { ...failed, failed_call_count: 100 }),
+        at(26, 7, { generation: hour }),
+      ],
+      [],
+      calls([], { speeds: [{ app: 'todofy', slow_ms: 4000 }] }),
+    ).flatMap((group) => group.rows);
+    expect(rows.map(({ text }) => text)).toEqual([
+      '一批 100 次，其中 1 次没有成功，模型服务正忙',
+      '一批 100 次，模型服务正忙',
+      '这一小时，没记次数',
+    ]);
+    expect(rows[2]).toMatchObject({ figures: ['', ''] });
+    expect(rows[2]?.size).toBeUndefined();
+  });
+
+  it('opens over the choice the page stands on', () => {
+    const filters = { ...defaultFilters(NOW), app: 'todofy' };
+    const [group] = recordGroups([at(26, 9)], [], calls([], { filters }));
+    expect(group?.rows[0]?.href).toBe('#/requests/00000000-0000-4000-8000-000000000001?app=todofy');
   });
 });
 

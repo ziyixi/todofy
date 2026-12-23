@@ -159,11 +159,11 @@ describe("the options page's status", () => {
 
   it('warns about a missing or refused token, failing uploads and refused items', () => {
     expect(first({ ...base, tokenSet: false })).toMatchObject({
-      value: '还没有令牌：先粘贴上传令牌并保存',
+      value: '还没有口令：先粘贴上传口令并保存',
       warn: true,
     });
     expect(first({ ...base, upload: { ...base.upload, tokenRefused: true } })).toMatchObject({
-      value: '令牌无效：recall 拒绝了它，请粘贴新的令牌',
+      value: '口令无效：recall 拒绝了它，请粘贴新的口令',
       warn: true,
     });
     expect(

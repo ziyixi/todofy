@@ -121,6 +121,43 @@ describe('期刊', () => {
     expect(screen.queryByRole('button', { name: '再往前看' })).toBeNull();
   });
 
+  it.each([
+    ['the page itself asked for', 1],
+    ['「再往前看」 asked for', 6],
+  ])('says when an older month that %s cannot be read, and asks again when pressed', async (_, held) => {
+    const list = fixture<List>('editions');
+    // With six issues the page is full without the older month.
+    const newest = Array.from({ length: held }, (_item, index) => ({
+      ...list.editions[1],
+      name: `editions/n${String(index)}`,
+      issue_date: `2026-10-2${String(index)}`,
+    }));
+    const older = { ...list.editions[1], name: 'editions/s', issue_date: '2026-09-30' };
+    let down = true;
+    serve(world());
+    const answer = globalThis.fetch;
+    globalThis.fetch = ((input: string) => {
+      const url = new URL(input, 'https://news.example.test');
+      if (url.pathname !== EDITIONS) return answer(input);
+      if (url.searchParams.get('month') !== '2026-09')
+        return Promise.resolve(Response.json({ month: '2026-10', editions: newest, earlier_month: '2026-09' }));
+      return Promise.resolve(
+        down ? new Response('unavailable', { status: 503 }) : Response.json({ month: '2026-09', editions: [older] }),
+      );
+    }) as typeof fetch;
+    show('#/issues');
+    const more = await screen.findByRole('button', { name: '再往前看' });
+    if (held === 6) {
+      expect(screen.queryByText('更早的期刊暂时读不到。')).toBeNull();
+      fireEvent.click(more);
+    }
+    expect(await screen.findByText('更早的期刊暂时读不到。')).toBeVisible();
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: '再往前看' }));
+    expect(await day('9月30日 周三')).toBeDefined();
+    expect(screen.queryByText('更早的期刊暂时读不到。')).toBeNull();
+  });
+
   it('says that an issue may not have gone out, never that it did', async () => {
     const list = fixture<List>('editions');
     const editions = [{ ...list.editions[1], delivery: {} }];

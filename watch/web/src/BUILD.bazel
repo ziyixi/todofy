@@ -17,4 +17,5 @@ web_sources(
         "//proto/watch/ui/v1:ts",
     ],
     vitest = vitest.vitest_test,
+    deps = ["//watch/worker/src:web_types"],
 )

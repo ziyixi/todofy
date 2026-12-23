@@ -45,6 +45,7 @@ export function GroupDatePicker({
         const schedule = await typedSchedule(text, timeZone, false);
         if (schedule.dropped) setTyped(schedule);
         else await choose(schedule);
+        return !schedule.dropped;
       }}
       typedTime={typed?.dropped && { time: typed.dropped.time, onDateOnly: () => choose(typed) }}
     />

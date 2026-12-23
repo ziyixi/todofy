@@ -7,7 +7,7 @@ import { bars, board, chartBox, columns, facts, legend, monthDay, panel, steps, 
 import type { Step, TimelineLane, TimelineRun } from '@ziyixi/ui-charts';
 import { el, emptyState, kitButton, kitLink } from '@ziyixi/ui-dom';
 import { Change_State, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { Watch_NotifyPolicy, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import {
   averageSeconds,
@@ -76,14 +76,18 @@ function pace(watches: readonly Watch[]): string {
   return intervals.length === 1 ? first : `${first}到${intervals.at(-1) ?? ''}`;
 }
 
-/** Today's changes that go to Tasks: those of a watch that keeps to itself are only shown here. */
-function toTasks(data: OverviewData): number {
-  const today = data.history.days.length - 1;
-  return total(
-    data.watches
-      .filter((watch) => watch.notifyPolicy !== Watch_NotifyPolicy.NONE)
-      .map((watch) => daysOf(data.history, watchIdOf(watch.name))[today]?.changed ?? 0),
-  );
+/** What became of today's tasks: written, waiting for the daily digest, or not taken by Tasks. */
+function notifyStep({
+  sentTaskCount,
+  waitingChangeCount,
+  unsentTaskCount,
+}: ServiceStatus): Pick<Step, 'text' | 'state'> {
+  if (unsentTaskCount > 0) return { text: `${String(unsentTaskCount)} 条没进 Tasks`, state: 'warn' };
+  const parts = [
+    ...(sentTaskCount > 0 ? [`Tasks ${String(sentTaskCount)} 条`] : []),
+    ...(waitingChangeCount > 0 ? [`待发 ${String(waitingChangeCount)} 处`] : []),
+  ];
+  return { text: parts.join('，') || '今天没有' };
 }
 
 function stepStrip(data: OverviewData, windows: WindowData): HTMLElement {
@@ -91,7 +95,6 @@ function stepStrip(data: OverviewData, windows: WindowData): HTMLElement {
   const today = data.history.days.length - 1;
   const { changed, filtered } = dayTotals(data.history)[today] ?? NOTHING;
   const watched = service.activeWatchCount + service.brokenWatchCount;
-  const sent = toTasks(data);
   const some = (count: number, text: string) => (count === 0 ? '今天没有' : text);
   const openToday = () => openDay(windows, today);
   const items: Step[] = [
@@ -106,7 +109,7 @@ function stepStrip(data: OverviewData, windows: WindowData): HTMLElement {
     },
     { name: '比较', text: some(changed + filtered, `今天 ${String(changed + filtered)} 处不同`), pick: openToday },
     { name: '过滤', text: some(filtered, `${String(filtered)} 处是噪声`), pick: openToday },
-    { name: '通知', text: some(sent, `${String(sent)} 处，写进 Tasks`), pick: openToday },
+    { name: '通知', ...notifyStep(service), pick: openToday },
   ];
   return steps('一次检查经过的步骤', items);
 }

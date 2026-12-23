@@ -1,7 +1,7 @@
 /**
- * A day of the timeline from its visits (../../docs/design.md §8.4): the focus spans cut to the day, their union (a
+ * A day of the timeline from its visits (../../docs/design.md §8): the focus spans cut to the day, their union (a
  * span on two devices at once counts once), the focus of each local hour, the sessions (consecutive focus on one
- * site, gaps of up to five minutes merged) and the sites' colors (§8.2: a slot of --series-1 … --series-8 from a hash
+ * site, gaps of up to five minutes merged) and the sites' colors (a slot of --series-1 … --series-8 from a hash
  * of the host; on a day where two shown sites want the same slot, the more focused keeps it and the other borrows a
  * free one, and beyond eight sites the rest are muted, mailsort's groupSlots rule).
  */
