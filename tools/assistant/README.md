@@ -17,7 +17,7 @@ code is written for it, on either side.
 
 2. `<app>/assistant/tools.toml`, below.
 3. `<app>/assistant/guide.md`, only when using the tools well takes more than their descriptions say: one or more `## `
-   sections, in Chinese like the rest of the skill. The build adds them to the skill the assistant keeps.
+   sections, in Chinese like the rest of the skill. The build serves them under your app id via `guide(topic)`.
 4. In `<app>/app.toml`, which entrypoint the tools call and with what access; the entrypoint checks `props.access`:
 
    ```toml
@@ -51,7 +51,7 @@ required = ["watch.etag", "request_id"]
 | --- | --- |
 | `fields` | The fields of the request the assistant may give, dotted into a message. Every other field is refused before the app is asked. A message named whole is open with all it has, also what it gets later |
 | `required` | Fields it has to give although the proto calls them optional |
-| `untrusted = true` | The answer holds text the owner did not write: a page, a mail. The description then says it is data |
+| `untrusted = true` | The answer holds text the owner did not write: a page, a mail. Connection instructions treat it as data |
 | `own_records = true` | A call reads and writes the owner's own records alone and reaches no page and no other person (`openWorldHint` false), so an assistant need not ask the owner before each write that can be taken back |
 | `upfront = true` | The assistant has the tool from the start of a conversation, also where it looks other tools up only when it needs one (`_meta["anthropic/alwaysLoad"]`). Each such tool costs every conversation its text: only for one an assistant would not think to look for |
 
@@ -74,7 +74,8 @@ cut to size, give the app a method that answers that, and declare it.
 ## How it runs
 
 `defs.bzl` compiles each table to a `ToolTable` (`proto/assistant/tools/v1`), and joins all apps that have the plugin
-into the `Catalog` Personal MCP is built with: the tables, and the skill with every app's guide and its version. So a
-change of a table is live when Personal MCP is released, which the same merge does. `declared-tools.ts` serves the
+into the `Catalog` Personal MCP is built with. It versions only the core skill. The separate `assistant-guides.json`
+maps the shared topics from [guides.md](../../personal-mcp/plugin/guides.md) and each app id to their text. Duplicate
+topics fail the build. A changed guide is available on release and does not invalidate a saved core skill. `declared-tools.ts` serves the
 catalog, and names the assistant that calls to the app in the header `x-assistant`, for an app that keeps who wrote
 what. An app that does not answer fails its own tools with `<APP>_UNAVAILABLE` and no other.

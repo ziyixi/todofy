@@ -10,7 +10,6 @@
  */
 import { ProtocolError, type CallToolResult, type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { UNTRUSTED } from './source-tools.ts';
 
 export type AgentInboxStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 export type InboxRole = 'owner' | 'automation';
@@ -361,7 +360,8 @@ export function registerAgentInboxTools(server: McpServer, store: AgentInboxStor
     'inbox_add',
     {
       title: 'Add item to agent inbox',
-      description: `Record an out-of-scope suggestion, rule candidate, weekly rule proposal, or owner-action item for cross-agent coordination between scheduled runs and the assistant. Pass a stable dedupe_key so retries are idempotent. Never include secrets, private app names, or raw security details. ${UNTRUSTED}`,
+      description:
+        'Leave a suggestion, rule candidate or proposal, or owner action in the shared inbox. No secrets or private application names.',
       inputSchema: inboxAddSchema,
       annotations: WRITE,
     },
@@ -372,7 +372,8 @@ export function registerAgentInboxTools(server: McpServer, store: AgentInboxStor
     'inbox_list',
     {
       title: 'List agent inbox items',
-      description: `Read coordination items stored in agent_inbox (defaults to open items, newest first). Use when the owner asks for details on suggestions/rule proposals, when rules_audit triages weekly rule_candidate entries, or when Codex picks up owner-approved items. ${UNTRUSTED}`,
+      description:
+        'Suggestions, rule proposals and owner actions that scheduled runs left for the owner (agent_inbox), open ones by default.',
       inputSchema: inboxListSchema,
       annotations: READ_ONLY,
     },

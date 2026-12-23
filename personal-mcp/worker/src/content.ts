@@ -27,7 +27,7 @@ import {
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
 import { createTasksClient } from './tasks.ts';
-import { answer, bindingTransport, UNTRUSTED } from './source-tools.ts';
+import { answer, bindingTransport } from './source-tools.ts';
 import { registerRecallTools } from './recall.ts';
 export { createRecallClient } from './recall.ts';
 
@@ -97,7 +97,8 @@ function registerMailReads(server: McpServer, { mail, tasks }: ContentTools): vo
     'mail_list',
     {
       title: 'List pending Mail',
-      description: `Read one page of summarized mail awaiting an owner decision, with briefs, current etags and optional category shortcuts. needs_action is false when the brief says the mail asks nothing (receipts, confirmations, notices, promotions); such mail leaves the list by itself after 72 hours. needs_action_only=true lists only the rest. Reading never creates tasks. Follow next_page_token for more, with the same needs_action_only. ${UNTRUSTED}`,
+      description:
+        "Summaries of mail that waits for the owner's decision, with etags and category shortcuts. needs_action_only leaves out receipts, notices and promotions, which leave by themselves after 72 hours.",
       inputSchema: z.strictObject({
         page_size: z.number().int().min(1).max(50).default(25),
         page_token: z.string().max(256).default(''),
@@ -129,7 +130,7 @@ function registerMailReads(server: McpServer, { mail, tasks }: ContentTools): vo
     'mail_read',
     {
       title: 'Read Mail summary',
-      description: `Read one saved plain-text Mail summary. available=false means the summary is absent; it may have been deleted. Reading never creates a task. ${UNTRUSTED}`,
+      description: 'One saved mail summary in full. available false: it is gone.',
       inputSchema: z.strictObject({ event_id: mailId }),
       annotations: readOnly,
     },
@@ -152,7 +153,7 @@ function registerMailReads(server: McpServer, { mail, tasks }: ContentTools): vo
     {
       title: 'Collect Mail into Tasks Inbox',
       description:
-        'Create an Inbox task from a pending Mail summary only on explicit owner instruction. Use the current mail etag. A chosen category adds its label and priority. The pending entry is consumed; its summary stays readable. For an exact retry, reuse request_id, etag and all input fields.',
+        'Turn a mail that waits into an Inbox task, only when the owner says so. A category adds its label and priority. The summary stays readable.',
       inputSchema: z
         .strictObject({
           event_id: mailId,
@@ -183,7 +184,7 @@ function registerMailReads(server: McpServer, { mail, tasks }: ContentTools): vo
           });
           return { event_id: input.event_id, task: toWire(TaskSchema, task) };
         },
-        true,
+        'collect',
       ),
   );
 }
@@ -195,7 +196,7 @@ function registerMailDismiss(server: McpServer, { mail }: ContentTools): void {
     {
       title: 'Dismiss pending Mail',
       description:
-        'Take pending mail out of the Mail list without creating a task, only on explicit owner instruction (for example "clear the receipts"). Summaries stay readable with mail_read; nothing is deleted. Up to 50 event IDs from mail_list; kept_event_ids were no longer pending or unknown. Repeating is safe.',
+        'Dismiss up to 50 pending messages only when the owner asks. No task is created. Summaries stay available.',
       inputSchema: z.strictObject({
         event_ids: z
           .array(mailId)
@@ -206,8 +207,10 @@ function registerMailDismiss(server: McpServer, { mail }: ContentTools): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     (input) =>
-      answer('MAIL', async () =>
-        toWire(DismissMailItemsResponseSchema, await mail.dismissMailItems({ eventIds: input.event_ids })),
+      answer(
+        'MAIL',
+        async () => toWire(DismissMailItemsResponseSchema, await mail.dismissMailItems({ eventIds: input.event_ids })),
+        'write',
       ),
   );
 }
@@ -219,7 +222,7 @@ export function registerCloudReads(server: McpServer, env: Pick<ContentToolEnv, 
     {
       title: 'Read current cloud status',
       description:
-        'Read Home’s cached service states, freshness and current undismissed attention. This does not refresh providers, run a canary, dismiss attention or change a guard. Check source timestamps before treating the state as current.',
+        "Read Home's cached service status and open items. Check the times. This does not refresh any service.",
       inputSchema: z.strictObject({}),
       annotations: readOnly,
     },
@@ -231,7 +234,7 @@ export function registerCloudReads(server: McpServer, env: Pick<ContentToolEnv, 
     {
       title: 'Read one app’s cached status',
       description:
-        'Read one app’s last ops-v1 status as Home cached it: its counters, modes, active signals, guard and last backup, the numbers behind the level and one metric cloud_status shows. `app` is an entry id from cloud_status. `app` comes back null when Home reads no status for that id; `entries` lists the ids it does. This calls no app and refreshes nothing: check checked_at and status_at before treating the numbers as current.',
+        "One app's last status as Home cached it: counters, modes, signals, guard, last backup. app is an id from cloud_status. Null means Home reads none for it.",
       inputSchema: z.strictObject({ app: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/) }),
       annotations: readOnly,
     },

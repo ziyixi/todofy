@@ -227,10 +227,13 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       ['work_report', 'work_context', 'work_get'].includes(request.headers.get('Mcp-Name') ?? '')
     )
       await this.ctx.storage.setAlarm(Date.now() + 1000);
-    const handler = createMcpHandler(() => createServer(this, this.env.BUILD_SHA ?? 'development', this.env), {
-      legacy: 'reject',
-      responseMode: 'auto',
-    });
+    const handler = createMcpHandler(
+      () => this.assistants.observe(createServer(this, this.env.BUILD_SHA ?? 'development', this.env), 'main'),
+      {
+        legacy: 'reject',
+        responseMode: 'auto',
+      },
+    );
     try {
       const response = await handler.fetch(request);
       if (attempt) await this.recordSubscriptionResponse(attempt, response);
@@ -254,7 +257,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   /** Narrow MCP endpoint for unattended automation service tokens on the main host. */
   private async serveAutomation(request: Request): Promise<Response> {
-    const handler = createMcpHandler(() => createAutomationServer(this, this.env), {
+    const handler = createMcpHandler(() => this.assistants.observe(createAutomationServer(this, this.env), 'main'), {
       legacy: 'reject',
       responseMode: 'auto',
     });
@@ -267,10 +270,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   /**
    * An operations connection: its own tool registry (ops-server.ts), without the main connection's subscription
-   * diagnostics, Work alarm or tool-call bookkeeping.
+   * diagnostics or Work alarm. Each connection counts successful tool calls separately.
    */
   private async serveOps(request: Request, role: OpsRole): Promise<Response> {
-    const handler = createMcpHandler(() => createOpsServer(role, this.env, this), {
+    const handler = createMcpHandler(() => this.assistants.observe(createOpsServer(role, this.env, this), role), {
       legacy: 'reject',
       responseMode: 'auto',
     });
