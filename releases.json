@@ -2,12 +2,13 @@
   "format": "deploy-state-v1",
   "units": {
     "api": {
+      "attempt": 2,
       "kind": "worker",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51427671849",
       "source": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
-      "verified_at": "2026-12-23T20:21:09Z",
+      "verified_at": "2026-12-23T20:36:54Z",
       "versions": {
-        "api": "16d16976-0735-49df-8b11-e10abfa54f1f"
+        "api": "aae2aaf4-b3f6-43d0-acee-d6bfd9084bfb"
       }
     },
     "books": {
@@ -40,12 +41,13 @@
       "verified_at": "2026-12-23T04:46:31Z"
     },
     "dashboard": {
+      "attempt": 2,
       "kind": "worker",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51427671849",
       "source": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
-      "verified_at": "2026-12-23T20:22:18Z",
+      "verified_at": "2026-12-23T20:37:54Z",
       "versions": {
-        "home": "92d055d8-b2bc-4167-8d20-f94ab0331354"
+        "home": "f1f9b7fc-8f2e-44b5-960f-34424ee05201"
       }
     },
     "fleet": {
@@ -58,7 +60,13 @@
       }
     },
     "flows": {
-      "state": "none"
+      "kind": "worker",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51427671849",
+      "source": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
+      "verified_at": "2026-12-23T20:36:04Z",
+      "versions": {
+        "flows": "9e14bfb1-83a1-4901-af2e-81d0119a32b1"
+      }
     },
     "kv-store": {
       "images": {
@@ -144,12 +152,13 @@
       }
     },
     "personal-mcp": {
+      "attempt": 2,
       "kind": "worker",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51427671849",
       "source": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
-      "verified_at": "2026-12-23T20:20:57Z",
+      "verified_at": "2026-12-23T20:36:53Z",
       "versions": {
-        "personal-mcp": "75ea40fd-9794-41ca-aa8a-199c43f40047"
+        "personal-mcp": "166bde3a-e411-4642-bb6b-dc10a7d9be15"
       }
     },
     "piano": {
