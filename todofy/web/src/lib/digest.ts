@@ -13,6 +13,7 @@ import {
   reportStatuses,
   type LatestReports,
   type MetricDay,
+  type RecommendationReport,
   type ServiceStatus,
   type SummaryReport,
 } from '../api/types';
@@ -153,9 +154,21 @@ export function digestFacts(reports: LatestReports | undefined): Fact[] {
   ];
 }
 
-function reportState(summary: SummaryReport, now: number): State {
-  if (now - Date.parse(summary.computedAt) > REPORT_STALE_MS) return 'warn';
-  return reportStatuses.name(summary.status) === 'ok' ? 'ok' : 'warn';
+function isLate(report: SummaryReport | RecommendationReport, now: number): boolean {
+  return now - Date.parse(report.computedAt) > REPORT_STALE_MS;
+}
+
+/** A delayed report keeps its own generation day on the board and in the full text. */
+export function lateReportTitle(report: SummaryReport | undefined, now: number): string | undefined {
+  if (!report || !isLate(report, now)) return undefined;
+  return (
+    new Date(report.computedAt).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }) +
+    '的日报'
+  );
+}
+
+function reportState(report: SummaryReport | RecommendationReport, now: number): State {
+  return isLate(report, now) || reportStatuses.name(report.status) !== 'ok' ? 'warn' : 'ok';
 }
 
 /** 摘要: mail that failed first, then mail that waits, then how long a summary takes. */
@@ -190,6 +203,6 @@ export function digestSteps(
       : { name: '日报', text: formatTime(summary.computedAt), state: reportState(summary, now) },
     recommendation === undefined
       ? { name: '推荐', text: '还没有', state: 'idle' }
-      : { name: '推荐', text: `${recommendation.tasks.length} 件` },
+      : { name: '推荐', text: `${recommendation.tasks.length} 件`, state: reportState(recommendation, now) },
   ];
 }

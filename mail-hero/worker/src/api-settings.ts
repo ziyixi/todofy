@@ -6,7 +6,7 @@ import type { Env } from './types.ts';
 import { HttpError, signToken, verifyToken } from './security.ts';
 import { wake } from './pipeline.ts';
 import { lifecycleStorage, resolvedFloorSQL, resolvedTerminalSQL, safeTerminalSQL } from './lifecycle.ts';
-import { alertOverview, parseStatus, type AlertOverview } from './alerts.ts';
+import { alertOverview, parseStatus, unsettledMail, type AlertOverview } from './alerts.ts';
 import {
   bad,
   boolean,
@@ -407,13 +407,14 @@ export async function overview(env: Env): Promise<OverviewValue> {
   const scheduler = await schedulerStatus(env);
   const storage = await lifecycleStorage(env),
     alerts = await alertOverview(env);
-  // Trigger-maintained counters keep this O(1) however much history is stored.
-  const counters = await required<Omit<OverviewCounts, 'parse_failed'>>(
+  // The counters retain old failures after a resend. Only unsettled letters need the owner's attention.
+  const counters = await required<Omit<OverviewCounts, 'parse_failed' | 'failed'>>(
     env,
     `SELECT messages,deliveries_pending+deliveries_retry_wait+deliveries_sending pending,
-    deliveries_failed failed,deliveries_delivered delivered FROM app_counters WHERE id=1`,
+    deliveries_delivered delivered FROM app_counters WHERE id=1`,
   );
-  const counts = { ...counters, parse_failed: (await parseStatus(env)).failed };
+  const [parse, unsettled] = await Promise.all([parseStatus(env), unsettledMail(env)]);
+  const counts = { ...counters, parse_failed: parse.failed, failed: unsettled.delivery_failed };
   const warnings = overviewWarnings(env, settings, scheduler, counts);
   return {
     receive_address: env.RECEIVE_ADDRESS,
