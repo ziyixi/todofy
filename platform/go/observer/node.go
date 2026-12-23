@@ -256,7 +256,7 @@ func filesystem(path string) *telemetry.FilesystemUsage {
 	if syscall.Statfs(path, &stats) != nil {
 		return nil
 	}
-	unit := uint64(stats.Frsize)
+	unit := blockBytes(&stats)
 	size, used, available := stats.Blocks*unit, (stats.Blocks-stats.Bfree)*unit, stats.Bavail*unit
 	if size < 1 || size > maxExact || used+available > size {
 		return nil

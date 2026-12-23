@@ -193,7 +193,8 @@ A test speaks to a service with `fetch('/path')` or, typed, `client(NotesService
 login bypass. To test the login itself, `start({ host: 'https://notes.example.com', … })` sends every request to the
 Worker's public address, where the bypass does not hold. `service.restart()` starts the program again on the same data,
 `advanceClock(ms)` moves a Worker's clock with its alarms, those from before a restart too, and `maxFileBytes` fills a
-program's disk. `timeScale` shortens the service's own limits, so that a test of a silent dependency need not wait 25 s;
+program's disk by limiting each file in 512-byte blocks. On macOS the harness uses the system zsh in POSIX mode
+for the same units as on Linux. `timeScale` shortens the service's own limits, so that a test of a silent dependency need not wait 25 s;
 it changes no answer. The first second of every limit stays, because a busy machine misses 0.3 s for a dependency that
 does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. A Worker's limit moreover
 ends early only for a dependency that the test holds back, with `blackhole` or `delay`: while any other call is under way
