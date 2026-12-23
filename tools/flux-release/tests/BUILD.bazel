@@ -71,6 +71,7 @@ unittest_test(
     modules = ["test_observe"],
     deps = [
         ":synthetic",
+        "//proto/platform/runtime/v1:python",
         "//tools/flux-release:compare",
         "//tools/flux-release:evidence",
         "//tools/flux-release:observe",

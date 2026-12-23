@@ -122,8 +122,14 @@ export async function startHarness({
   const claudeReplies: { content: Record<string, unknown>[]; stop?: string }[] = [];
   // Message Batches: each request of an ended batch answers the next queued result (a default success of its model when
   // none is queued), and a batch's results stay the same on every later read; a check answers in progress while
-  // claudeBatch.running is above zero, counting it down.
-  const claudeBatch = { results: [] as Record<string, unknown>[], running: 0, created: 0, cancelled: [] as string[] };
+  // claudeBatch.running is above zero, counting it down. No call is answered before claudeBatch.held resolves.
+  const claudeBatch = {
+    results: [] as Record<string, unknown>[],
+    running: 0,
+    created: 0,
+    cancelled: [] as string[],
+    held: null as Promise<void> | null,
+  };
   const openaiBatch = {
     outputLines: [] as Record<string, unknown>[],
     errorLines: [] as Record<string, unknown>[],
@@ -537,6 +543,7 @@ export async function startHarness({
       return openai(url, request, data);
     }
     if (url.hostname === 'api.anthropic.com' && url.pathname.startsWith('/v1/messages/batches')) {
+      await claudeBatch.held;
       const answer = claudeBatches(url, request, data);
       if (answer !== null) return answer;
     }

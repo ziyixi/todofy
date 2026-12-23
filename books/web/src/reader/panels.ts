@@ -85,8 +85,9 @@ export class Panels {
     this.title.textContent = NAMES[name];
     this.shade.classList.toggle('clear', name === 'setting');
     this.panel.hidden = this.shade.hidden = false;
-    this.draw();
+    // Before it is drawn: the contents then move to where the reader is.
     this.body.scrollTop = 0;
+    this.draw();
   }
 
   /** Opens the search with words already in it. */

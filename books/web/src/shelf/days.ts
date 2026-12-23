@@ -2,7 +2,7 @@
 import { bars, chartBox, columns, monthDay, openDetail, type ColumnSeries } from '@ziyixi/ui-charts';
 import { emptyState } from '@ziyixi/ui-dom';
 import type { ReadingDay } from '@ziyixi/proto/books/ui/v1/reading_pb';
-import { dayOf } from '../reading.ts';
+import { dayOf } from '../outbox.ts';
 import { bookId } from '../text.ts';
 import { DAYS, type Library } from './library.ts';
 import { timeWords } from './words.ts';

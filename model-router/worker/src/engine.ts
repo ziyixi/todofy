@@ -256,6 +256,8 @@ async function bookAbandoned(store: Store): Promise<void> {
 
 /** How long a generation whose caller left may still wait for its answer, of the 30 seconds the runtime leaves it. */
 const LEFT_GRACE_MS = 20_000;
+/** Opening or closing a context of the Codex gateway, which itself gives up on opening one after 110 seconds. */
+const CONTEXT_CALL_MS = 120_000;
 
 /**
  * A generation's controller that aborts it LEFT_GRACE_MS after its caller left: an answer until then is recorded with
@@ -778,9 +780,12 @@ export class RouterEngine extends DurableObject<Env> {
    */
   async awaitTurn(name: string, app: string): Promise<Generation> {
     resourceId(name, 'conversations');
+    // Checked before a running check is joined: its answer is for the context's own caller only.
+    const context = await this.ctx.storage.get<Context>(name);
+    if (!context || context.app !== app) precondition('CONVERSATION_CLOSED', 'Create a new context.');
     const running = this.checks.get(name);
     if (running) return running;
-    const done = this.checkTurn(name, app);
+    const done = this.checkTurn(name, context);
     this.checks.set(name, done);
     try {
       return await done;
@@ -788,9 +793,8 @@ export class RouterEngine extends DurableObject<Env> {
       if (this.checks.get(name) === done) this.checks.delete(name);
     }
   }
-  private async checkTurn(name: string, app: string): Promise<Generation> {
-    const context = await this.ctx.storage.get<Context>(name);
-    if (!context || context.app !== app) precondition('CONVERSATION_CLOSED', 'Create a new context.');
+  private async checkTurn(name: string, context: Context): Promise<Generation> {
+    const { app } = context;
     if (!context.request.batch) precondition('CONVERSATION_NOT_BATCH', 'Only a batch context has submitted turns.');
     const pending = await this.ctx.storage.get<PendingTurn>(BATCH_PREFIX + name);
     if (!pending) precondition('TURN_NOT_FOUND', 'This context has no submitted turn.');
@@ -970,7 +974,7 @@ export class RouterEngine extends DurableObject<Env> {
     // A Claude context lives here alone: its first turn starts the history; only Codex holds an executor context.
     if (route.provider === 'codex')
       await relayed(
-        executorClient(this.env).createConversation({
+        executorClient(this.env, AbortSignal.timeout(CONTEXT_CALL_MS)).createConversation({
           ...req,
           outputSchemaJson: providerOutputSchema(req.outputSchemaJson),
         }),
@@ -985,7 +989,8 @@ export class RouterEngine extends DurableObject<Env> {
     const turn = this.turns.get(name);
     turn?.controller.abort();
     const codex = providerFor(context.request.model) === 'codex';
-    if (codex) await relayed(executorClient(this.env).closeConversation({ name }));
+    if (codex)
+      await relayed(executorClient(this.env, AbortSignal.timeout(CONTEXT_CALL_MS)).closeConversation({ name }));
     if (turn) await turn.done.catch(() => undefined);
     if (context.request.batch) await this.dropTurn(name, context, Code.CANCELLED);
     if (!codex) await this.env.REQUEST_BODIES.delete(historyKey(name));

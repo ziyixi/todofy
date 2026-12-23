@@ -26,7 +26,8 @@ such as its files, as it does for `ownerService`: the same function, whose conte
 is the credential and there is no page to prove.
 
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
-declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `limitedD1`
+declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one (`outbound`, and the
+`fetch` of a `limited` binding, the body of the answer too); `limitedD1`
 (`@ziyixi/worker-kit/d1`) is a database whose statements and batches all have the limit. `ownerApi` answers their
 `DependencyTimeout` as UNAVAILABLE.
 
@@ -106,11 +107,11 @@ to.
 
 ## Users
 
-The component library's site, the Newsletter console, Money, Mail Hero, Piano and Home (two services in one `api` list):
-`owner-service`. Mailsort, Watch, Recall and Money: the front
-door, the Status responses and the store (Watch and Money keep no recent errors). Links, Tasks and the service-only
-Workers answer different route shapes and keep their own front doors; their stores and error answers differ too, as does
-Home's store.
+`owner-service`: Home (two services in one `api` list), Mail Hero, Todofy's gateway, Money, Books, Piano, Programs, the
+Newsletter console and the component library's site. The front door directly: Mailsort, Watch and Recall. The store:
+Mailsort, Watch, Recall, Money, Books, Piano and Programs (only Mailsort and Recall keep recent errors). Links, Tasks,
+Fleet, Model Router, Storage, Personal MCP and the Workers without a page of the owner's answer different route shapes and
+keep their own front doors; their stores and error answers differ too, as does Home's store.
 
 ## Checks
 

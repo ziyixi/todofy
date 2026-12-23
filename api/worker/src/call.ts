@@ -6,7 +6,7 @@
 import { sha256Hex } from '@ziyixi/backup-kit';
 import { Effect } from '@ziyixi/proto/common/effect/v1/effect_pb';
 import { HTTP_STATUS } from '@ziyixi/proto/rpc-status';
-import { within } from '@ziyixi/worker-kit/dependency';
+import { limited, within } from '@ziyixi/worker-kit/dependency';
 import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { waitUntil } from 'cloudflare:workers';
 import type { Found } from './catalog.ts';
@@ -128,13 +128,18 @@ async function settle(env: Env, settlement: Settlement): Promise<void> {
   }
 }
 
-/** Asks the app; null when it did not answer in time or at all. */
+/**
+ * Asks the app; null when it did not answer in time or at all. All of the answer must come in time: reading one that does
+ * not fails. Only a file goes on to the program for as long as the program takes it.
+ */
 async function ask(env: Env, call: ProgramCall): Promise<Response | null> {
   const app = appOf(env, call.app.app);
   if (app === undefined) return null;
   try {
     const most = call.method.takesFile ? CALL_FILE_MS : CALL_MS;
-    return await within(call.app.app, most, app.fetch(await requestTo(call)));
+    const request = await requestTo(call);
+    if (call.method.answersFile) return await within(call.app.app, most, app.fetch(request));
+    return await limited(call.app.app, app, most).fetch(request);
   } catch {
     return null;
   }
@@ -160,7 +165,8 @@ export async function perform(env: Env, call: ProgramCall): Promise<Response> {
     waitUntil(settle(env, { ...ended, durationMs: Date.now() - started }));
     return response === null ? unavailable() : answerOf(status, response.body, response.headers);
   }
-  const body = response === null ? null : await response.arrayBuffer().catch(() => null);
+  // An answer that stops halfway is none: the program would wait for ever.
+  const body = response === null ? null : await within(call.app.app, CALL_MS, response.arrayBuffer()).catch(() => null);
   const type = response?.headers.get('content-type') ?? 'application/json';
   const kept =
     body === null || body.byteLength > ANSWER_BYTES ? null : { status, type, body: new TextDecoder().decode(body) };

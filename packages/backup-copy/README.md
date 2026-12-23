@@ -34,7 +34,9 @@ which the app keeps out of its own backups.
   catches up within hours, not with its next daily backup. A backup whose retention deleted it while a newer one
   exists is left for that one.
 - An object a source marks `shared` (Watch's evidence, Mail Hero's object files, which many backups name) is skipped
-  when the manifest of the last complete copy named it too, so each is copied once.
+  when the manifest of the last complete copy named it too, so each is copied once. When the check of that copy found
+  files gone, its manifest is not believed: the job reads each shared object's metadata (or lists the `listed` prefix)
+  and copies again what the namespace lacks.
 - An object may have a `target`, its key in the namespace when that is not its key in the bucket: Mail Hero's object
   files, which each snapshot holds under its own prefix and the namespace holds once under `objects/`. A source with a
   `listed` prefix lists that prefix of the namespace (BackupObjects `list`, `LIST_PAGE` objects a page,

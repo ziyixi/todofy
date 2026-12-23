@@ -6,6 +6,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { Env } from '../../src/env.ts';
 import {
+  deleteDevice,
   readDevices,
   remindersChanged,
   runReminders,
@@ -225,6 +226,26 @@ test('a task saved while a push is on its way is read again, not at the time cac
   } finally {
     await harness.db.prepare("DELETE FROM tasks WHERE id='racing'").run();
   }
+});
+
+test('a device saved or removed while a push is on its way stays saved or removed', async () => {
+  addDevice('removed');
+  addDevice('kept');
+  await runReminders(env(), kv, NOW);
+  const at = Date.parse('2026-10-21T14:30:00Z');
+  const push = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (!sent.length) {
+      addDevice('saved');
+      deleteDevice(kv, 'removed');
+    }
+    return push(url, init);
+  });
+  await runReminders(env(), kv, at);
+  expect(readDevices(kv).map(({ id, lastPushTime }) => [id, lastPushTime])).toEqual([
+    ['saved', null],
+    ['kept', at],
+  ]);
 });
 
 test("the morning summary counts Today's tasks once, at the set hour", async () => {

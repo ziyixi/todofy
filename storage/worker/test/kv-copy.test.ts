@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { KV_MANIFEST_FORMAT } from '../src/kv-backup.ts';
+import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import type { ListedFile } from '../src/copy-retention.ts';
+import { DRILL_KEY } from '../src/drill.ts';
+import { KV_APP, KV_MANIFEST_FORMAT } from '../src/kv-backup.ts';
 import {
   KV_COPY_KEEP,
   KV_COPY_ROOT,
@@ -11,11 +14,14 @@ import {
   kvCopyState,
   kvCopyStep,
   kvCopyWanted,
+  kvDropboxSource,
   planKvRetention,
   type KvCopyBucket,
   type KvCopySource,
   type KvSourceFile,
 } from '../src/kv-copy.ts';
+import { retryDelay } from '../src/vps-copy.ts';
+import { MemoryDropbox } from './retention-fakes.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
 const HOUR = 3_600_000;
@@ -106,12 +112,17 @@ function memoryBucket() {
       }
       map.set(key, data);
     },
-    list: ({ prefix = '' } = {}) => {
-      const objects = [...map.keys()]
-        .filter((key) => key.startsWith(prefix))
-        .sort()
-        .map((key) => ({ key }));
-      return Promise.resolve({ objects, delimitedPrefixes: [], truncated: false } as unknown as R2Objects);
+    // Four keys a page, so that every listing takes several.
+    list: ({ prefix = '', cursor = '' } = {}) => {
+      const left = [...map.keys()].filter((key) => key.startsWith(prefix) && key > cursor).sort();
+      const objects = left.slice(0, 4).map((key) => ({ key }));
+      const truncated = left.length > 4;
+      return Promise.resolve({
+        objects,
+        delimitedPrefixes: [],
+        truncated,
+        ...(truncated ? { cursor: objects.at(-1)?.key } : {}),
+      } as unknown as R2Objects);
     },
     delete: (keys) => {
       for (const key of typeof keys === 'string' ? [keys] : keys) map.delete(key);
@@ -220,7 +231,101 @@ describe('deduplicated R2 copy (kvCopyStep)', () => {
   });
 });
 
+describe("the KV store's manifests in Dropbox (kvDropboxSource)", () => {
+  const manifest = (day: number) => `manifests/2026-12-${String(day).padStart(2, '0')}T040000Z-base.json`;
+  const listed = (key: string): ListedFile => ({
+    key,
+    revision: 'rev1',
+    size_bytes: 1,
+    content_hash: sha256(bytes(key)),
+    modified_at: NOW,
+  });
+
+  it('are listed through every page; none is there before the first backup', async () => {
+    const dropbox = new MemoryDropbox();
+    const source = kvDropboxSource(dropbox);
+    expect(await source.listManifests()).toEqual([]);
+    for (let day = 1; day <= 5; day += 1) dropbox.add('kv-copies', listed(manifest(day)));
+    dropbox.page = 2;
+    expect((await source.listManifests()).map((file) => file.key)).toEqual([1, 2, 3, 4, 5].map(manifest));
+  });
+
+  it('are not taken as listed when Dropbox is out, a page is malformed or there are more pages than it reads', async () => {
+    const dropbox = new MemoryDropbox();
+    for (let day = 1; day <= 25; day += 1) dropbox.add('kv-copies', listed(manifest(day)));
+    dropbox.page = 1;
+    await expect(kvDropboxSource(dropbox).listManifests()).rejects.toThrow('TOO_MANY_OBJECTS');
+    dropbox.page = 20;
+    const json: MemoryDropbox['json'] = async (method, args) => {
+      const answer = await dropbox.json(method, args);
+      return method === 'files/list_folder/continue' ? { ...answer, entries: undefined } : answer;
+    };
+    await expect(kvDropboxSource({ json, download: dropbox.download }).listManifests()).rejects.toThrow(
+      'PROVIDER_RESPONSE_INVALID',
+    );
+    // The copy tries again soon, and not a day later as after a listing that shows nothing new.
+    dropbox.fail = new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Synthetic outage.');
+    const { kv } = memoryKv();
+    const { bucket } = memoryBucket();
+    kvCopyWanted(kv, NOW);
+    await kvCopyStep({ kv, source: kvDropboxSource(dropbox), bucket }, NOW);
+    expect(kvCopyState(kv)).toMatchObject({ errors: 1, at: null, due: NOW + retryDelay(1) });
+  });
+});
+
 describe('retention and cloud-side Dropbox cleanup planner', () => {
+  /** A manifest of `name`'s own object, `objects/<hash of name>`, and that object. */
+  const store = async (bucket: KvCopyBucket, key: string, base?: string) => {
+    const hash = sha256(bytes(key));
+    await bucket.put(`${KV_COPY_ROOT}objects/${hash}`, key);
+    const body = {
+      format: KV_MANIFEST_FORMAT,
+      kind: base === undefined ? 'base' : 'delta',
+      created_at: '2026-12-01T04:00:00Z',
+      ...(base === undefined ? {} : { base_manifest: base }),
+      objects: [{ key: `objects/${hash}`, sha256: hash, bytes: key.length }],
+    };
+    await bucket.put(KV_COPY_ROOT + key, JSON.stringify(body));
+    return [key, `objects/${hash}`];
+  };
+  const base = (day: number) => `manifests/2026-12-${String(day).padStart(2, '0')}T040000Z-base.json`;
+  const delta = (day: number) => base(day).replace('040000Z-base', '050000Z-delta');
+
+  it('keeps the deltas since the oldest kept base with their objects, and what it does not know', async () => {
+    const { map, bucket } = memoryBucket();
+    const has = (keys: string[]) => keys.map((key) => map.has(KV_COPY_ROOT + key));
+    const days = Array.from({ length: KV_COPY_KEEP + 2 }, (_, index) => index + 1);
+    const bases = await Promise.all(days.map((day) => store(bucket, base(day))));
+    const deltas = await Promise.all(days.map((day) => store(bucket, delta(day), base(day))));
+    // Manifests cut in the middle, an older one and one newer than the newest base; and names no backup writes.
+    const cut = [base(2).replace('04', '06'), delta(28)];
+    const foreign = ['objects/README', 'manifests/notes.txt'];
+    for (const key of [...cut, ...foreign]) await bucket.put(KV_COPY_ROOT + key, '{"format":');
+    expect(await kvCopyRetention(bucket)).toEqual([base(1), base(2), cut[0]]);
+    for (const [index, keys] of [...bases, ...deltas].entries())
+      expect(has(keys)).toEqual(index % days.length < 2 ? [false, false] : [true, true]);
+    expect(has([...cut, ...foreign])).toEqual([false, true, true, true]);
+  });
+
+  it('keeps the drill-proven base when the copy of a newer one retires the others', async () => {
+    const { kv } = memoryKv();
+    const { map, bucket } = memoryBucket();
+    const { files, source } = memorySource();
+    for (let day = 1; day <= KV_COPY_KEEP + 1; day += 1) await store(bucket, base(day));
+    const result = { at: NOW, ok: true, reason: null, backup: base(1) };
+    kv.put(DRILL_KEY, { since: NOW, job: null, apps: { [KV_APP]: result } });
+    files.set(
+      base(20),
+      bytes(JSON.stringify({ format: KV_MANIFEST_FORMAT, kind: 'base', created_at: '2026-12-20', objects: [] })),
+    );
+    kvCopyWanted(kv, NOW);
+    await kvCopyStep({ kv, source, bucket }, NOW);
+    expect(kvCopyState(kv)?.copied).toBe(base(20));
+    const left = [...map.keys()].filter((key) => key.endsWith('-base.json')).sort();
+    // The newest seven are day 20 and days 3 to 8.
+    expect(left).toEqual([1, 3, 4, 5, 6, 7, 8, 20].map((day) => KV_COPY_ROOT + base(day)));
+  });
+
   it('keeps newest KV_COPY_KEEP bases, pinned base, active deltas, and union of referenced objects', async () => {
     const { map, bucket } = memoryBucket();
     const sharedHash = '1'.repeat(64);

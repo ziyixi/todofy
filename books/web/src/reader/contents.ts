@@ -56,10 +56,8 @@ function tree(context: PanelContext): HTMLElement {
   const line = (section: Section): HTMLElement => {
     const page = printed(text, section.page);
     const ring = el('i', { class: 'ring', 'aria-hidden': 'true' });
-    ring.style.setProperty(
-      '--read',
-      `${String(Math.round(covered(reader.reading.spans, section.from, section.to) * 100))}%`,
-    );
+    // A plain number: the style makes the percentage.
+    ring.style.setProperty('--read', String(Math.round(covered(reader.reading.spans, section.from, section.to) * 100)));
     const go = button(el('span', {}, section.title), () => leave(() => reader.goBlock(section.block)), {
       class: 'toc-go',
       'aria-current': section === here && 'location',

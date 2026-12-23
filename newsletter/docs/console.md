@@ -12,7 +12,7 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 ## 监听与身份
 
 - `NEWSLETTER_CONSOLE_PORT`（默认 0 = 关闭；1024–65535，且不能等于主端口）开启同一进程里的第二个监听，生产清单设为 8081，
-  由数据面 K3s Tunnel 经集群内 `Service/newsletter:8081` 访问。这个值只由清单设置，私有 Secret 不能改（`tools/vps-bootstrap/prepare.py` 的 `CONTROLLED`）。
+  由集群的 Tunnel 经集群内 `Service/newsletter:8081` 访问。这个值只由清单设置，私有 Secret 不能改（`tools/vps-bootstrap/prepare.py` 的 `CONTROLLED`）。
 - 路由正好是生成的 `HTTP_BINDINGS`，每个 `/api/v1/` 换成 `/api/newsletter/v1/`，只有 GET；没有 `/healthz`、文档或任何
   引擎接口，主端口也没有这些路由。
 - 每个请求先核对恰好一个 `Cf-Access-Jwt-Assertion`，再解码或读取：RS256 与密钥 ID、团队 Access 证书、精确的 issuer 与
@@ -29,7 +29,7 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 
 每个回答是一个短的只读快照：独立连接、`mode=ro`、`query_only`、不信任 schema、只允许读取的 authorizer，一个读事务后关闭；
 在工作线程里运行，同时最多两个。它不取 `service.lock`/`store.lock`，不登记部署活动，也不写任何表（连监控快照记录的
-`monitoring_unknowns` 也不写），所以 drain、frozen 期间照常回答；Pod 重建期间不可用。查询都有上限且按键读取：一个月的
+`monitoring_unknowns` 也不写），所以停止前的排空期间照常回答；Pod 重建期间不可用。查询都有上限且按键读取：一个月的
 期刊（最多 64）、最近 14 天每天一次的运行、一次运行的调用（最多 200），冻结输入只取需要的 JSON 标量。`ListRuns` 和
 `SummarizeModelUsage` 覆盖全部历史（控制台把它们画在一条时间轴上），由 `console_history.py` 用几条聚合查询一次读完，
 只有没写成的运行才逐个读节点来说明原因。
@@ -60,8 +60,7 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 
 - `tests/support/console_world.py` 用引擎自己的建表和固定时间写出一个合成世界（10-27 已投递、10-28 选题超出冻结预算后
   无可发布内容、修订、样张，以及一份存档可能有的全部状态），没有任何生产数据。
-- `contracts/newsletter-ui-v1/fixtures/` 是读接口对这个世界的 golden 回答。`bazel test //newsletter/tests:console_test`
+- `contracts/newsletter-ui-v1/fixtures/` 是读接口对这个世界的 golden 回答。`bazel test //newsletter/tests:engine_test`
   校验，fixture 重写只用于有意的合同更新；`proto/test/newsletter-ui.test.ts` 用 TypeScript 编解码器逐字节往返。
-- `test_console_access.py`、`test_console_read.py`、`test_console_readonly.py`、`test_console_listener.py`、
-  `test_console_views.py`、`test_console_api_surface.py`、`test_console_contract.py` 覆盖身份、读取规则、只读、监听生命周期、
-  纯规则、路由和字节；镜像 smoke 检查烘焙的策略，并确认无登录请求被拒绝、引擎路由不在控制台端口上。
+- `test_console_access.py`、`test_console_read.py`、`test_console_listener.py`、`test_console_views.py`、
+  `test_console_contract.py` 覆盖身份、读取规则与只读、路由与监听生命周期、纯规则和字节；镜像 smoke 检查烘焙的策略，并确认无登录请求被拒绝、引擎路由不在控制台端口上。

@@ -72,10 +72,7 @@ export interface DrillRecord {
   readonly retry_at?: number;
 }
 
-/**
- * What drillTick reads of the scratch's restore state: sqlRestore's own, or the view an app with a restore of its own
- * makes of its state (Mailsort's and Watch's restore.ts drillView).
- */
+/** What drillTick reads of the scratch's restore state. */
 export type DrillState = Pick<RestoreState, 'backup' | 'phase' | 'drill' | 'loaded' | 'error_code' | 'verification'>;
 
 /** The scratch's two calls; the app's class answers them only in the object named DRILL_OBJECT. */
@@ -166,10 +163,11 @@ export function provenBackup(record: DrillRecord | null): string | undefined {
   return record.last !== null && record.last.code === '' && record.last.backup !== '' ? record.last.backup : undefined;
 }
 
-/** A drill's code once the scratch's state ended: '' when it is done and every verification holds. */
+/** A drill's code once the scratch's state ended: '' when it is done, compared something and every check holds. */
 function endCode(state: DrillState): string {
   if (state.phase === 'failed') return state.error_code || 'restore_failed';
-  return (state.verification ?? []).every((check) => check.ok) ? '' : 'verification_failed';
+  const checks = state.verification ?? [];
+  return checks.length > 0 && checks.every((check) => check.ok) ? '' : 'verification_failed';
 }
 
 /**

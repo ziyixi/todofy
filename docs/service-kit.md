@@ -69,11 +69,10 @@ that answers two proto services gives a list ([`dashboard/worker/src/http.ts`](.
 | [`links/web/BUILD.bazel`](../links/web/BUILD.bazel) | `web_package` ([`web.bzl`](../tools/bazel/web.bzl)): the page's bundle with its checks, type check and lint, from its `package.json` |
 | [`dashboard/web/src/BUILD.bazel`](../dashboard/web/src/BUILD.bazel) | `web_sources` ([`web.bzl`](../tools/service-kit/web.bzl)): the web UI's sources as one library, its tests as one target, which no release reads |
 
-A macro finds files by where they are, so a new source file needs no edit. The release bundle is the same file, byte for
-byte, as the hand-written build files gave. What a large app adds is one argument each: `worker_sources(web_types = …)`
-for the types its pages import from the Worker, `worker_app(tools = …)` for the programs its release job runs, and
-`worker_deploy` and `worker_faults(worker_name = …)` for a Worker whose name is not its directory's. Home uses them all
-([`dashboard/BUILD.bazel`](../dashboard/BUILD.bazel)).
+A macro finds files by where they are, so a new source file needs no edit. What a large app adds is one argument each:
+`worker_sources(web_types = …)` for the types its pages import from the Worker, `worker_app(tools = …)` for the programs
+its release job runs, and `worker_deploy` and `worker_faults(worker_name = …)` for a Worker whose name is not its
+directory's. Home uses them all ([`dashboard/BUILD.bazel`](../dashboard/BUILD.bazel)).
 
 An app whose work takes two Workers released together (Todofy: a gateway and a core without a public address) keeps the
 second in a directory of its own with the same files below it. Its `BUILD.bazel` calls `worker_part`
@@ -127,16 +126,17 @@ in the place of `service`. `host` picks one of an application's several addresse
 A Worker's code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)); a Go program gets
 them with `declared.<Name>.Open(key)`, and a backup its Storage client with `OpenObjects(key)`; a Python program states its own, and a test of its own holds them to the section
 ([the Newsletter's](../newsletter/tests/test_dependencies_declared.py)). The first two follow the same rules: only a
-GET, a HEAD and what the caller says may run twice is asked again, after 429, 5xx or no answer; the wait doubles from
-100 ms or is what `Retry-After` asks for; nothing outlives the deadline or the caller's own request. A binding that takes
-no signal (D1, R2, another Worker's entrypoint) is called through `within`; `limited` puts the same limit on every call
-of a binding, `limitedD1` on every statement and batch of a database. A Durable Object's alarm needs that most: while it
-waits for a binding that never answers, no other alarm of the object runs, so a queue it works through stands still
-without an error. A write that was given up on may be stored all the same: test the retry with
-`blackhole({ after: callReal() })`.
+GET, a HEAD and what the caller says may run twice is asked again, after 429, 5xx or no answer (a request a Go program
+hands to `Do` itself is, unless it sets `Once`); the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
+outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
+is called through `within`; `limited` puts the same limit on every call of a binding, `limitedD1` on every statement and
+batch of a database. A Durable Object's alarm needs that most: while it waits for a binding that never answers, no other
+alarm of the object runs, so a queue it works through stands still without an error. A write that was given up on may be
+stored all the same: test the retry with `blackhole({ after: callReal() })`.
 
 `tools/service-catalog/catalog.py --check` compares the section with `wrangler.toml`: a Worker that declares one
-dependency declares every service binding.
+dependency declares every service binding, except those the catalog writes for other apps' plugins (`ASSISTANT_*`,
+`PROGRAMS_*`).
 
 ## What fails the build
 
@@ -184,7 +184,8 @@ moment after it answered.
 | `blackhole()` | Takes the call and never answers |
 | `blackhole({ after })` | Does what that reply does, and its answer never comes: a write that was stored unheard |
 | `delay(ms, action)` | Answers late |
-| `garbage()`, `cutAfter(bytes)`, `resetConnection()` | Answers nonsense, half an answer, or drops the line |
+| `trickle(action)` | Answers at once, a byte at a time and without an end |
+| `garbage()`, `cutAfter(bytes, action)`, `resetConnection()` | Answers nonsense, half an answer, or drops the line |
 | `crash({ after })` | The service itself is killed while it waits |
 | `takeDown('storage')` in the test's context | Nothing listens there |
 
@@ -197,6 +198,11 @@ it changes no answer. The first second of every limit stays, because a busy mach
 does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. A Worker's limit moreover
 ends early only for a dependency that the test holds back, with `blackhole` or `delay`: while any other call is under way
 it goes on, at most to its full length, however slow the machine is.
+
+Test a call to the internet with `trickle` as well as with `blackhole`. A limit that ends with the headers, or that
+counts anew from one byte to the next (the timeouts of `httpx` and `urllib`), catches the silent host and waits for the
+trickling one for ever. In a Worker, `AbortSignal.timeout` handed to `fetch` covers the body too, and so do `limited` and
+`outbound` of `@ziyixi/worker-kit`; `within` around a `fetch` does not.
 
 A test must pass at any time of the day. `bazel test --test_env=SERVICE_TEST_TIME=23:58 //…/faults:fault_test` runs a
 Worker's tests as if it were that time (UTC) for the test and the service alike. Try the minutes around midnight and
@@ -263,7 +269,7 @@ A program on the VPS says in `app.toml` how it runs
 [deployment]
 args = ["serve"]
 before = ["restore"]                         # a command that runs first, on the same data
-ports = { http = 8080 }                      # the first one answers /healthz
+ports = { http = 8080 }                      # the first one is 8080 and answers /healthz
 stop_seconds = 60                            # how long it may take to finish what it is doing
 cpu = ["100m", "1"]                          # asked for, and the limit
 memory = ["256Mi", "1Gi"]
@@ -331,13 +337,17 @@ Deploy look for, and `container_test`, which runs the program's `identity` and `
 without a network.
 
 `python_service_image` ([python_image.bzl](../tools/service-kit/python_image.bzl)) does the same for a Python program: from
-its library, its entry point and what is special about it, such as fonts or a program inside a package. The same base,
-user, order of layers and `build-info.json` come with it. `container_test` runs the same two commands
+its library, its entry point and what is special about it, such as a directory it writes to or a program inside a
+package. The same base, user, order of layers and `build-info.json` come with it. `container_test` runs the same two commands
 (`books-convert`), or what the service gives it as `probe_sources`. An image made in another way is handed to `service_image`.
 
 `image` in `app.toml` is the package of the registry the image goes to: the service's own, or `ghcr.io/ziyixi/todofy-platform`,
 where its tags begin with its name. **A new service takes the platform's.** The registry makes every new package private,
 k3s pulls without a login, and only the owner can open a package, by hand in a browser; the platform's is open.
+
+**A new service needs one step by hand after its merge:** apply `platform/flux/releases` with Private administration
+([Flux](../platform/flux/README.md#installing-and-changing-it)). Until then Flux does not know the service, and its Deploy job
+waits until its time is up.
 
 A release never deletes by omission: an object that is no longer generated must be named with its reason in
 `platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).

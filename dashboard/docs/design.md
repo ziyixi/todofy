@@ -620,11 +620,11 @@ so its item is written at each tick while it lasts, and whoever reads the item a
 of error it was; the numbers are not part of the signature. A changed signature (the strip's own) takes a new etag,
 and a rise to critical records when, as does the return of a critical condition on an item that stayed open, so the next
 brief names it. A closed item opens again when its signature changed or its condition recovered in
-between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. A
+between; a harmless one when its signature changed or its verdict's validity ended. Its attempts stay; its plan goes
+with the verdict and the approval, because all three were about the last episode. A
 `workload_job_failed` that names a failed job the item's evidence did not (`jobJoined`) counts as such a change too: one
 item holds every failed job of an app, and a verdict on one job must not hide the next. The evidence's `joined` time
-(新任务失败于) says when a job last joined the others; an item that opens again for one loses its plan, which was about the
-others, and the item's page names the jobs that fail now. A fix run's explanation only covers the jobs its handout
+(新任务失败于) says when a job last joined the others, and the item's page names the jobs that fail now. A fix run's explanation only covers the jobs its handout
 named: when `joined` is later than the handout, the item opens again with the report (`reopenJoined`). Evidence without
 that time was written before 2026-12-22, when nothing told what a verdict on it had covered, so such an item opens once.
 A job that recovers, or whose failure only gives another reason, changes nothing.
@@ -703,7 +703,9 @@ numbers, timestamps and ids only, by ops-v1's formats.
 
 **Approval by the policy.** With the private policy's `fix_run.auto_approve`, Home approves a code change itself, so no
 code fix waits for the owner: the recommendation of a plan that is a code change touching no guarded path, on an item
-that is neither of the security class nor the self-test nor one a scheduled loop takes (below), while the agent mode is `allow_t1`, at most
+that is neither of the security class nor the self-test nor one its rule leaves to the owner (`ownerOnly`: a rule
+whose plan is `owner_only`, such as raising a spending stop; a fix run may still explain such an item) nor one a
+scheduled loop takes (below), while the agent mode is `allow_t1`, at most
 `attempts.max_per_item_rule` times per item within `attempts.window_days` (the round takes the scope from the item's
 `fix_scope`, §4.3, so an app directory holding a guarded file does not send the whole fix to the owner). It approves on escalation, and again at a fix
 run's `readFixes` inside its window for the items a run gave back; past the bound the item stays with the owner. The

@@ -7,7 +7,7 @@ email match, stays in [edge-auth](../edge-auth/README.md).
 ## What it holds
 
 - `AccessVerifier(issuer, audience, caller=..., client_digest=None)`: RS256 with a non-empty key ID, the team's certificates through
-  PyJWT's cached, rotating JWKS client (5 s timeout), the exact issuer (`https://<team>.cloudflareaccess.com`) and
+  PyJWT's cached, rotating JWKS client (`AccessKeys`: a download ends after 5 s in all), the exact issuer (`https://<team>.cloudflareaccess.com`) and
   audience (an application's 64-hex AUD tag), `exp`/`iat`/`nbf` with 60 s leeway, a 16 KiB cap, and the caller's
   shape:
   - `service`: an Access service token (`type=app`, a non-empty `common_name`, an empty `sub`); with `client_digest`

@@ -14,6 +14,7 @@ import {
   reply,
   replyError,
   serviceTest,
+  trickle,
   type RawReply,
   type RunningService,
   type ServiceTestContext,
@@ -49,7 +50,7 @@ const file = pdf(TEXT);
 const scanned = pdf(SCAN);
 const said = (body: Buffer | string = '{}') => reply<unknown, RawReply>({ body });
 const claimed = (lease: string, sizeBytes = file.length) =>
-  reply({ bookId: 'b-0123456789', lease, partCount: 1, sizeBytes });
+  reply({ bookId: 'b-0123456789', lease, partCount: 1, sizeBytes, pageAttempts: 2 });
 const readings = JSON.stringify({ blocks: [{ kind: 'text', text: LINE.repeat(4) }] });
 
 /** A shelf that gives out a scanned book, and the call that has its page read. */
@@ -143,6 +144,22 @@ serviceTest('sends again what did not arrive', async (context) => {
   const { input } = await books.finishBook.called(2);
   // Two of them twice.
   expect(put.calls.length).toBe(input.fileCount + 2);
+});
+
+serviceTest('asks anew for a part and a page whose answers trickle in without an end', async (context) => {
+  const { books, part, read } = scanShelf(context);
+  expectCall(books.claimBook).willOnce(claimed('lease-1', scanned.length));
+  expectCall(part)
+    .willOnce(trickle(said(scanned)))
+    .willOnce(said(scanned));
+  expectCall(read)
+    .willOnce(trickle(said(readings)))
+    .willOnce(said(readings));
+  expectCall(books.finishBook, { lease: 'lease-1', pageCount: 1 });
+  const service = await start(context);
+  await books.finishBook.called();
+  expect([await part.abandoned(), await read.abandoned()].every((ms) => ms > 1000)).toBe(true);
+  expect(await health(service)).toMatchObject({ status: 'ok' });
 });
 
 serviceTest("drops a book that is another's by now and takes the next", async (context) => {

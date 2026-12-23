@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import uuid
 
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 import ziyixi_tracing
@@ -22,21 +21,16 @@ async def send_edition(
     request: types.Payload,
     *,
     real_delivery: bool,
-    verification: bool = False,
-    predecessor: str | None = None,
 ) -> types.EditionRecord:
     """Send an approved frozen edition at most once for its reservation.
 
     Unknown provider outcomes remain durable and cannot be blindly retried.
-    Verification uses a separate ledger, never resets the daily send guard.
 
     Args:
         store: Sole owner of the open application database.
         mail: Selected mail provider; never constructed by this operation.
         request: Strict SendEditionRequest ProtoJSON including the exact hash.
         real_delivery: Whether fixture delivery must be rejected.
-        verification: Select the explicitly requested verification ledger.
-        predecessor: Exact previous verification ID, if extending that chain.
 
     Returns:
         The current frozen edition and its durable delivery outcome.
@@ -57,24 +51,15 @@ async def send_edition(
             raise newsletter_store.StoreError(
                 "conflict", "Fixtures cannot be published"
             )
-        _validate_predecessor(predecessor, verification)
-        if verification:
-            edition, first = store.reserve_verification_send(
-                value, previous_verification_id=predecessor
-            )
-        else:
-            edition, first = store.reserve_send(value)
+        edition, first = store.reserve_send(value)
         if not first:
             return edition
         try:
             async with asyncio.timeout(35):
-                prefix = (
-                    "newsletter-verification-"
-                    if verification
-                    else "newsletter-"
-                )
                 with ziyixi_tracing.step("edition.send", [edition_id]):
-                    result = await mail.send(edition, prefix + edition_id)
+                    result = await mail.send(
+                        edition, "newsletter-" + edition_id
+                    )
             return store.finish(edition_id, **result)
         except adapters.AdapterError as error:
             return store.finish(
@@ -98,20 +83,3 @@ async def send_edition(
                 error_code="delivery_unknown",
             )
             raise
-
-
-def _validate_predecessor(value: str | None, verification: bool) -> None:
-    if value is None:
-        return
-    if not verification:
-        raise newsletter_store.StoreError(
-            "invalid_argument", "Predecessor is only valid for verification"
-        )
-    try:
-        if str(uuid.UUID(value)) != value:
-            raise ValueError
-    except ValueError:
-        raise newsletter_store.StoreError(
-            "invalid_argument",
-            "Verification predecessor must be a canonical UUID",
-        ) from None

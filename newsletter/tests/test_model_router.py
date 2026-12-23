@@ -36,20 +36,17 @@ async def test_uncertain_create_keeps_durable_identity_until_remote_close(
         # Each opening tried keeps its own identity: any may have been lost
         # on the way back rather than refused.
         assert len(names) > 1
-        store.deployment.begin("release")
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            store.deployment.freeze("release")
+        assert store.deployment.status()["busy"]
 
     with contextlib.closing(storage.Store(database_path, "live")) as store:
         store.deployment.recover()
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            store.deployment.freeze("release")
+        assert store.deployment.status()["busy"]
         fake_router.close_error = None
         await store.deployment.confirm_closing(fake_router)
-        assert not store.deployment.freeze("release")["busy"]
+        assert not store.deployment.status()["busy"]
 
 
-async def test_pending_cleanup_cannot_release_drain(
+async def test_pending_cleanup_keeps_a_stop_waiting(
     tmp_path, fake_router, monkeypatch
 ):
     with contextlib.closing(
@@ -66,11 +63,10 @@ async def test_pending_cleanup_cannot_release_drain(
         monkeypatch.setattr(fake_router, "close_conversation", still_open)
         store.deployment.recover()
         await store.deployment.confirm_closing(fake_router)
-        store.deployment.begin("release")
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            store.deployment.freeze("release")
+        assert store.deployment.status()["busy"]
         # Its work died with the process, whatever became of the context.
         monkeypatch.undo()
         await store.deployment.confirm_closing(fake_router)
-        frozen = store.deployment.freeze("release")
-        assert frozen["unknown"]["interrupted_activities"] == 1
+        confirmed = store.deployment.status()
+        assert not confirmed["busy"]
+        assert confirmed["unknown"]["interrupted_activities"] == 1

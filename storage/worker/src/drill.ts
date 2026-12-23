@@ -34,7 +34,7 @@ import {
   SNAPSHOT_FORMAT,
   snapshotFiles,
 } from './drill-snapshot.ts';
-import type { Dropbox } from './dropbox.ts';
+import { inTime, type Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 import { KV_BASE_MANIFEST, KV_MANIFEST_FORMAT, parseKvManifest } from './kv-backup.ts';
 
@@ -104,7 +104,10 @@ export type DrillReason =
   | 'integrity_failed'
   | 'provider_error'
   | 'scratch_error';
-/** Reasons that say the drill could not run, not that the backup is wrong: no restore_drill_failed, only a retry. */
+/**
+ * Reasons that say the drill could not run, not that the backup is wrong: no restore_drill_failed, only a retry, and a
+ * finding of the drill before it stays.
+ */
 export const INCONCLUSIVE: ReadonlySet<DrillReason> = new Set<DrillReason>(['provider_error', 'scratch_error']);
 
 export interface PlanTable {
@@ -313,8 +316,15 @@ function validPart(
   );
 }
 
-/** A manifest's plan: a native snapshot's or kv-backup-v1's check-only files, or the shared shape's tables and files. */
+/** A manifest's plan; one that names nothing is refused, since it would pass every check. */
 export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  const plan = formatPlan(manifest, backup);
+  if (plan.tables.length === 0 && plan.parts.length === 0) throw new DrillFailure('manifest_invalid');
+  return plan;
+}
+
+/** A native snapshot's or kv-backup-v1's check-only files, or the shared shape's tables and files. */
+function formatPlan(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
   if (isRecord(manifest) && manifest.format === SNAPSHOT_FORMAT) return snapshotPlan(manifest, backup);
   if (isRecord(manifest) && manifest.format === KV_MANIFEST_FORMAT) return kvPlan(manifest, backup);
   const plan = tablesPlan(manifest, backup);
@@ -555,6 +565,13 @@ async function checkPart(body: ReadableStream<Uint8Array>, part: PlanPart): Prom
   await source.checked();
 }
 
+/** The reason and backup a drill leaves: one that could not run takes back nothing an earlier one found. */
+function finding(previous: DrillResult | undefined, reason: DrillReason | null, backup: string | null) {
+  const ran = reason === null || !INCONCLUSIVE.has(reason);
+  if (ran || !previous?.reason || INCONCLUSIVE.has(previous.reason)) return { reason, backup };
+  return { reason: previous.reason, backup: previous.backup };
+}
+
 function finished(
   state: DrillState,
   job: DrillJob,
@@ -568,11 +585,10 @@ function finished(
   state.apps[job.app] = {
     at: now,
     ok: reason === null,
-    reason,
+    ...finding(previous, reason, backup),
     first_at: previous?.first_at ?? previous?.at ?? now,
     ok_at: reason === null ? now : (previous?.ok_at ?? null),
     ok_backup: okBackup,
-    backup,
     tables: job.tables.length,
     rows: job.tables.reduce((sum, table) => sum + table.rows, 0),
     parts: job.next,
@@ -850,7 +866,7 @@ function drilledApp(state: DrillState, app: string): Drilled {
 /**
  * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
  * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings, which name their apps and
- * reasons (namedMetrics): restore_drill_failed (an app's newest drill found its backup wrong) and restore_drill_stale
+ * reasons (namedMetrics): restore_drill_failed (the newest drill that ran found its backup wrong) and restore_drill_stale
  * (an app without a passed drill for DRILL_STALE_MS, or a new one still without a backup after FIRST_BACKUP_MS: before
  * that its drill only waits, and nothing is reported). Storage's own drill (`own`, null before its first; absent while
  * it does not run) counts as the app SELF.
@@ -928,7 +944,7 @@ export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, names
       await download.response.body?.cancel();
       throw new Error('PROVIDER_RESPONSE_INVALID');
     }
-    return download.response.body ?? emptyBody();
+    return inTime(download) ?? emptyBody();
   };
   const read = async (key: string): Promise<Uint8Array | null> => {
     const body = await open(key);

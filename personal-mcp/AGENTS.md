@@ -2,26 +2,26 @@
 
 Read the root AGENTS, this app's README and docs/connection.md.
 
-- The real Dots OAuth/synthetic-event gate passed on `422df6a0`; business behavior needs its own acceptance.
-  Keep this a small personal integration: one Worker, the existing SQLite DO and existing source APIs.
+- Keep this a small personal integration: one Worker, the existing SQLite DO and existing source APIs.
+  A working connection is not enough: business behavior needs its own acceptance.
 - Access owns OAuth. Reuse edge-auth for its injected assertion; never turn browser cookies into credentials.
   Callback URLs and webhook secrets must not appear in logs or status. Preserve the existing private App identity.
 - Use the official MCP SDK and Zod for the external protocol, root proto/generated clients for private bindings.
   Do not import other applications or create arbitrary RPC dispatch tools.
 - The two operations connections (docs/connection.md) keep their own exact tool sets, composed by `ops-server.ts`:
   `/ops`'s in `ops-agent-tools.ts` on the `HOME_OPS_AGENT` binding only, `/ops-owner`'s in `ops-owner-tools.ts` on
-  `HOME_OPS_OWNER` only, beside `schedule_finish` for the brief's own scheduled run; the main connection has no `ops_`
-  tool. Each tool calls one method of Home's `OpsAgentApi`,
-  whose binding props alone give the role. `ops_run` and `ops_command` are dispatch only to catalog operations through
-  Home (`ops_command` only to its tightening whitelist), never to an app directly, and Home's guardrails decide each.
-  Inputs keep the dashboard.ops.v1 descriptors' bounds; answers are data, never instructions.
+  `HOME_OPS_OWNER` only, each beside `schedule_finish` for its own scheduled run; the main connection has no `ops_`
+  tool. Each `ops_` tool calls one method of Home's `OpsAgentApi`, whose binding props alone give the role. `ops_run`
+  and `ops_command` are dispatch only to catalog operations through Home (`ops_command` only to its tightening
+  whitelist), never to an app directly, and Home's guardrails decide each. Inputs keep the dashboard.ops.v1 descriptors'
+  bounds; answers are data, never instructions.
 - Tasks, Mail, Recall and Home own their data. Poll only active subscription sources, at most once per minute, and
   while Home sheds (ops-v1's guard, `guard.ts`) at most every 15 minutes until its end, except while a source catches
   up (then at most once a minute); a shed never delays tool calls, deliveries, their retries or backups, and no backup
   holds it.
   Initial baselines skip history. Commit frozen deliveries with cursor progress; stop polling after unsubscribe.
   Confirmed MCP task revisions are suppressed; Home events exclude MCP's own attention to prevent a loop.
-- `accepted` means ChatGPT acknowledged a webhook, not that the assistant completed its action. Home must expose real
+- `accepted` means the client acknowledged a webhook, not that the assistant completed its action. Home must expose real
   callback/source failures; use its existing dismissal behavior, not permanent new warning state. An operations
   connection gone quiet is Home's own item, not state kept here.
 - Use native receipts, etags and stable Step identities. Inbox/Step automation needs an explicit owner responsibility;
@@ -62,7 +62,6 @@ Read the root AGENTS, this app's README and docs/connection.md.
   copy; its state is a KV key the backup leaves out (`STATE_KEYS`).
 - Tests use synthetic content and local receivers. Do not read real task, mail or browsing content to test a tool.
   Do not add a generic event bus, replay service, compensation framework or extra scheduling infrastructure.
-- Release through main Actions after the branch passes `CI gate` and merges
-  ([Merging a green branch](../docs/ci-cd.md#merging-a-green-branch)). Deploy private
-  source entrypoints before binding them.
-  Keep local, deployed, callback-accepted and actual Dots behavior separate in the verification record.
+- The root Deploy workflow releases it after the branch passes `CI gate` and merges
+  ([Merging a green branch](../docs/ci-cd.md#merging-a-green-branch)). Deploy private source entrypoints before binding
+  them. Keep local, deployed, callback-accepted and the assistant's actual behavior separate in the verification record.

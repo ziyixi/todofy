@@ -5,18 +5,20 @@ settings, the request counters and recent failures, the newest object scan, the 
 total, and the operation runs Home started. It backs itself up every day into its own private R2 bucket
 `storage-backups` (binding `STORAGE_BACKUPS`), and a restore loads a backup into a new, empty StorageState from inside
 the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job itself
-is `packages/backup-kit`'s `sqlBackup`, which Home and Personal MCP run too, and `worker/src/backup.ts` holds what is
-Storage's (format, filtered rows, schedule). File data lives in Dropbox and is not part of this backup.
+is `sqlBackup` of the apps' shared [`packages/backup-kit`](../../packages/backup-kit/README.md), and
+`worker/src/backup.ts` holds what is Storage's (format, filtered rows, schedule). File data lives in Dropbox and is not
+part of this backup.
 
 ## What the daily backup holds
 
 StorageState's Alarm runs the backup (`worker/src/backup.ts`) daily at 06:13 UTC (its `[[jobs]]` row in
-`app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and after a restore. The same Alarm runs a restore, the
-owner's or an operation's object scan, a manifest cleanup's steps and the monthly [restore drills](restore-drill.md)
-(`worker/src/schedule.ts`): every invocation runs only the job due first and arms the Alarm for the next, so a backup
-step never adds its R2 calls to a scan run's subrequests and none starves another. A lost Alarm comes back with the
-object's next request, and one set later than a job already due is moved up. There is no cron, no secret and no binding to another
-app; "Infra apply" creates the bucket (`infra/storage.tf`).
+`app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and after a restore. The
+same Alarm runs every other job of `worker/src/schedule.ts`: a restore, the object scan, the retention plans and a
+manifest cleanup's steps, the second copies of the VPS's and the KV store's backups, and the monthly
+[restore drills](restore-drill.md). Every invocation runs only the job due first and arms the Alarm for the next, so a
+backup step never adds its R2 calls to a scan run's subrequests and none starves another. A lost Alarm comes back with
+the object's next request, and one set later than a job already due is moved up. There is no cron, no secret and no
+binding to another app; "Infra apply" creates the bucket (`infra/storage.tf`).
 
 - **Every table, but no secret.** `cleanup_batches`, `cleanup_entries`, `clients`, `metadata`, `namespace_days`, `namespaces`,
   `op_runs`, `recent_failures`, `usage_daily` and `write_days`, in primary-key order. A table added later is backed up without a change to the
@@ -24,8 +26,8 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today), and `SECRET_METADATA_KEYS` the
   metadata rows it leaves out: the Dropbox connection with its refresh token, a pending authorization and the
   cursor-signing key. Left out as well: SQLite's own tables and Cloudflare's `_cf_*` tables, among them the KV, which
-  holds only the backup's, a restore's and the scan scheduler's own state. The Alarm is not data: a restored store sets
-  its own.
+  holds only the Alarm jobs' own state, the times of the VPS, KV and code backups, and the count of refused keys. The
+  Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array of the row's columns per line; a blob as
   `{"blob": "<base64>"}`), then `backups/<job start>/manifest.json` (format `storage-backup-v1`: the schema version,
@@ -39,8 +41,9 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   backup is one consistent snapshot; a larger store reads the next rows of its biggest tables, as they are then, in
   later steps. A cursor moves only after its part is stored, so a failed step repeats from there. Three failed steps in
   a row fail the try; the next one starts over an hour later, until the next day's backup takes its place.
-- **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
-  prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
+- **Retention in code.** After each new backup the newest 30 complete backups stay, and the one Storage's own newest
+  passed [drill](restore-drill.md#storages-own-backup) proved; older ones, and every incomplete prefix older than the new
+  one, are deleted, with one listing and a few deletes. A store without rows (a new object
   waiting for its restore, which holds only its own cursor-signing key and perhaps rows that are no data,
   [below](#restore)) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
 - **Ops.** Storage's Ops entrypoint reports `backup_stale` (critical: no complete backup for 3 days, counted from the
@@ -49,8 +52,9 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   every app with its own backup serves on its host) answers the job, the last complete backup and the last restore; the
   overview carries the same status as `backup`, and the console shows the job beside the Dropbox connection.
 
-The bucket holds key hashes, labels, namespaces, counts and times: no file content, no provider token. Keep it private
-and keep downloads outside the repository.
+These backups hold key hashes, labels, namespaces, counts and times: no file content, no provider token. The bucket also
+holds the [second copies](vps-backup.md#the-second-copy) of the VPS's and the KV store's backups (`vps-copies/`,
+`kv-copies/`), which are private data. Keep it private and keep downloads outside the repository.
 
 ## Restore
 
@@ -105,7 +109,7 @@ format, schema version, table, primary key or column this release does not have)
    Every `restore.tables` entry has `restored_row_count` equal to `expected_row_count`. On `failed`, `error_code` says
    why (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 2 to resume it. A
    failed `verification_failed` cannot resume: start again from step 1 with another new name.
-4. In the console, connect Dropbox again (the restored App key is filled in), then start 扫描对象 so the namespace
+4. In the console, connect Dropbox again (the restored App key is filled in), then start 重新核对 so the namespace
    totals match what Dropbox holds now. Check that the next backup of the restored store appears.
 
 ### After a restore

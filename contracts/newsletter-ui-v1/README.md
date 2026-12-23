@@ -11,7 +11,7 @@ Status: Newsletter answers every method on its console listener
 console Worker ([`newsletter-console/`](../../newsletter-console/README.md), on `news.<zone>`) routes it behind the
 owner's Access login and forwards every read to that listener; its UI shows the overview, the issues (each readable
 as rendered from its body, as the frozen email and as plain text), the runs, the sources, the model usage and the
-archive. Bazel dependencies connect the IDL to both the paired VPS release and the console.
+archive. Bazel dependencies connect the IDL to both Newsletter's image and the console.
 
 | Side | What it does |
 | --- | --- |
@@ -25,8 +25,8 @@ Newsletter's SQLite database is authoritative for every answer. The documents in
 its consumer (`newsletter/src/newsletter/notes_archive.py`) sends each issue and material after the fact, and nothing is
 read back, so an edit made in the notes does not return. The archive's state in these answers is what the consumer
 recorded when a copy was acknowledged or failed; answering never calls the notes application. The console takes
-no lock of the engine and registers no deployment activity, so its reads stay available while a release has frozen the
-engine's work.
+no lock of the engine and registers no deployment activity, so its reads stay available while a stop has closed the
+engine's admission.
 
 ## Transport and authentication
 
@@ -104,7 +104,8 @@ that login expires.
 
 - **Budgets.** A node's budget is always the one its run froze when it started (`params.timeout_seconds` of the run's
   frozen graph), never today's configuration. It bounds each attempt: a mapped node's items (directions, stories) run
-  one after another, each under the whole budget, so a client compares the longest item with it, never the node's span.
+  one after another, or up to 12 together in a batch run, each under the whole budget, so a client compares the longest
+  item with it, never the node's span.
 - **What stopped a run** (`RunFailure`). The earliest failed or unknown attempt of a node whose failure stops the run,
   else the first degraded node, else the run's own stop code. `timeout` is `NODE_BUDGET`; `interrupted` is
   `RUN_DEADLINE` when the attempt ended at or after the run's deadline, else `INTERRUPTED`; the run's

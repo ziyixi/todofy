@@ -98,8 +98,3 @@ why = "main releases to the VPS"
 scope = "repository"
 value = ""
 why = "no website bootstrap is approved"
-
-[variables.WEBSITE_LEGACY_REPOSITORY]
-scope = "repository"
-value = ""
-why = "the website's former repository is not read"

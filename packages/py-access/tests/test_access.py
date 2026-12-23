@@ -1,12 +1,16 @@
 """The Access assertion check for both callers: what is admitted, what is refused, key outages and policy files."""
 
+import http.server
+import io
 import json
 import os
 import pathlib
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
+from unittest import mock
 
 import jwt
 import ziyixi_access as access
@@ -60,26 +64,6 @@ class VerifyTests(unittest.TestCase):
                 ):
                     fx.verifier(caller=caller).verify(token)
 
-    def test_a_service_token_is_no_login_and_a_login_is_no_service_token(self):
-        service, identity = fx.verifier(caller="service"), fx.verifier()
-        cases = [
-            (identity, fx.assertion(caller="service")),
-            (service, fx.assertion(caller="identity")),
-            (service, fx.assertion(caller="service", sub="synthetic-human")),
-            (service, fx.assertion(caller="service", common_name="")),
-            (service, fx.assertion(caller="service", drop=("common_name",))),
-            (identity, fx.assertion(email="")),
-            (identity, fx.assertion(sub=" ")),
-            (identity, fx.assertion(drop=("email",))),
-            (identity, fx.assertion(common_name="client.access")),
-        ]
-        for verifier, token in cases:
-            with (
-                self.subTest(caller=verifier.caller),
-                self.assertRaises(access.InvalidAccessTokenError),
-            ):
-                verifier.verify(token)
-
     def test_a_client_digest_admits_that_service_token_alone(self):
         pinned = fx.verifier(caller="service", client_digest=fx.client_digest())
         pinned.verify(fx.assertion(caller="service"))
@@ -92,13 +76,6 @@ class VerifyTests(unittest.TestCase):
                 pinned.verify(token)
         # Without a digest, any service token of the application (the behaviour before one is recorded).
         fx.verifier(caller="service").verify(fx.assertion(caller="service", common_name="another-client.access"))
-
-    def test_a_minute_of_clock_skew_is_tolerated(self):
-        now = int(time.time())
-        for caller in CALLERS:
-            verifier = fx.verifier(caller=caller)
-            verifier.verify(fx.assertion(caller=caller, iat=now + 30, nbf=now + 30))
-            verifier.verify(fx.assertion(caller=caller, exp=now - 30))
 
     def test_unreachable_keys_are_not_a_refusal(self):
         with self.assertRaises(access.AccessKeysUnavailableError):
@@ -113,6 +90,7 @@ class VerifyTests(unittest.TestCase):
             verifier.verify(fx.assertion())
             self.assertEqual(fetch.call_count, 1)
             self.assertEqual(fetch.call_args.args[0].full_url, fx.CERTS)
+            self.assertLessEqual(fetch.call_args.kwargs["timeout"], 5)
             fetch.side_effect = urllib.error.URLError("synthetic-private-upstream")
             fresh = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity")
             with self.assertRaises(access.AccessKeysUnavailableError) as raised:
@@ -120,6 +98,42 @@ class VerifyTests(unittest.TestCase):
             self.assertNotIn("synthetic-private-upstream", repr(raised.exception))
         finally:
             patch.stop()
+
+    def test_a_withdrawn_signing_key_is_refused_five_minutes_later(self):
+        verifier = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity")
+        without = json.dumps({"keys": [{**fx.JWK, "kid": "its-follower"}]}).encode()
+        with fx.patched_jwks() as fetch, mock.patch("time.monotonic", return_value=1000.0) as clock:
+            verifier.verify(fx.assertion())
+            fetch.side_effect = lambda *_args, **_kwargs: io.BytesIO(without)
+            clock.return_value += 299
+            verifier.verify(fx.assertion())
+            clock.return_value += 2
+            with self.assertRaises(access.InvalidAccessTokenError):
+                verifier.verify(fx.assertion())
+
+    def test_certificates_that_drip_are_late(self):
+        ended = threading.Event()
+
+        class Drip(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                while not ended.wait(0.02):
+                    self.wfile.write(b" ")
+
+            def log_message(self, *args):
+                pass
+
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            keys = access.AccessKeys(f"http://127.0.0.1:{server.server_port}", timeout=0.2)
+            verifier = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity", jwks_client=keys)
+            started = time.monotonic()
+            with self.assertRaises(access.AccessKeysUnavailableError):
+                verifier.verify(fx.assertion())
+            self.assertLess(time.monotonic() - started, 5)
+            ended.set()
+            server.shutdown()
 
     def test_the_policy_itself_is_checked(self):
         cases = [

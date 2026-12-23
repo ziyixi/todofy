@@ -30,6 +30,7 @@ const COPY: ErrorCopy = {
 export const api = withApiErrors(createHttpClient(BooksUiService, network.lasting(sameOriginSend())), COPY);
 export const backups = withApiErrors(createHttpClient(BackupService, sameOriginSend()), COPY);
 
-/** Whether a call may do better later: no network, or a service that cannot answer now. */
-export const passing = (error: unknown): boolean =>
-  !(error instanceof ApiError) || error.transient || error.status === 429 || error.reason === 'RESTORE_RUNNING';
+/** Whether no call would do better now: no network, a login that ran out, or a service that cannot answer for a while. */
+export const unreachable = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  (error.transient || [401, 403, 429].includes(error.status) || error.reason === 'RESTORE_RUNNING');

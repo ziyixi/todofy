@@ -3,6 +3,7 @@ package sync
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -333,6 +334,24 @@ func TestRollingCleanupGraceAndBoundedDrain(t *testing.T) {
 	}
 }
 
+// Storage keeps the first bytes it gets under a hash, so a damaged value stored once could never be restored.
+func TestADamagedValueIsNeverBackedUp(t *testing.T) {
+	_, storage := newSyncFixture(t)
+	eng, err := engine.Open(filepath.Join(t.TempDir(), "data"), engine.Options{})
+	mustOK(t, "open", err)
+	defer eng.Close()
+	value := bytes.Repeat([]byte("large value "), 8000)
+	sha := sha256Hex(value)
+	_, err = eng.PutBlob(sha, value, "alpha", false)
+	mustOK(t, "put", err)
+	mustOK(t, "damage", os.WriteFile(filepath.Join(eng.BlobsDir, sha[:2], sha), value[:100], 0o600))
+	_, _, err = uploadMissingBlobs(eng, storage, []string{sha}, map[string]bool{})
+	var refused *engine.KvError
+	if !errors.As(err, &refused) || refused.Reason != "KV_BACKUP_BLOB_UNAVAILABLE" {
+		t.Fatalf("a damaged value was backed up: %v", err)
+	}
+}
+
 func putKeys(t *testing.T, eng *engine.Engine, keys ...string) {
 	t.Helper()
 	for _, key := range keys {
@@ -405,6 +424,19 @@ func TestInterruptedRestoreStartsOver(t *testing.T) {
 		}
 		if res, err := RestoreFromStorage(dataDir, storage, false); err != nil || res["status"] != "already_present" {
 			t.Fatalf("a finished restore must be kept: %+v %v", res, err)
+		}
+	}
+}
+
+func TestARestoreFailsOnADeltaItCannotRead(t *testing.T) {
+	fake, storage := newSyncFixture(t)
+	_, deltas := uploadBaseAndDeltas(t, fake, storage)
+	whole := fake.objects[deltas[0]]
+	for name, damaged := range map[string][]byte{"cut short": whole[:len(whole)/2], "of no known format": []byte(`{"format":"other"}`)} {
+		fake.objects[deltas[0]] = damaged
+		dataDir := filepath.Join(t.TempDir(), "volume")
+		if res, err := RestoreFromStorage(dataDir, storage, false); err == nil {
+			t.Errorf("a delta %s: the restore must not call itself complete without its writes: %+v", name, res)
 		}
 	}
 }

@@ -126,7 +126,7 @@ Newsletter 先登记一个随机 context name，再发送平铺的创建参数�
 turn 不续期。同一个 context 顺序执行，仍能补问一次，并取得实际 search/open observations。没有查询会话、
 供应商通用聊天历史或跨重启恢复。Router 的短期归属与截止时间放在现有 DO storage。
 
-Codex context 的 SDK thread 留在 VPS。关闭会等待执行清理；失败时 Newsletter 继续保留自己已有的排空记录。
+Codex context 的 SDK thread 留在 VPS。开启和关闭各至多等网关 120 秒，网关不回答或回答迟迟不完时返回可重试的 `UNAVAILABLE`。关闭会等待执行清理；失败时 Newsletter 继续保留自己已有的排空记录。
 到期时网关按同一截止时间自行关闭 SDK context，Router 只删除自己的归属记录，不再调用 VPS。私有 SSE heartbeat
 仅用于保持 Tunnel 请求存活，应用收到最终 JSON。
 
@@ -253,7 +253,8 @@ D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=
 
 Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
 `anthropic_spend_80`（warning）在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`（warning）
-列出已到停止线的供应商；`caller_spend_limit`（warning）数本月记录估价已到 `budget.json` 月度上限的调用方；`provider_auth_failed`（critical）在某家 API 一天内、
+列出已到停止线的供应商；`caller_spend_limit`（warning）列出本月记录估价已到 `budget.json` 月度上限的调用方：`count` 是几个，
+每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几；`provider_auth_failed`（critical）在某家 API 一天内、
 上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short`（warning）在 Newsletter 机器令牌
 （含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused`（warning）在最新推上来的预算没被采用时出现，
 Router 继续用上一份，Home 再问一次 `listSettings`，把是哪个版本、为什么写进事项。

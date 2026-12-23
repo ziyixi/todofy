@@ -87,10 +87,13 @@ afterEach(() => {
 function open(change: Partial<Piece> = {}): { readonly kept: () => Piece; readonly reader: Reader } {
   let piece = pieceOf('waltz', change);
   let told = false;
+  let pencil = false;
   const reader = new Reader(piece, source, {
     change: (how) => (piece = how(piece)),
     close: nothing,
     tellOnce: () => !told && (told = true),
+    pencil: () => pencil,
+    wrote: () => (pencil = true),
   });
   opened.push(reader);
   document.body.replaceChildren(reader.root, toastRegion());
@@ -216,6 +219,62 @@ describe('a passage', () => {
     // Four beats before it begins, then two bars of four.
     vi.advanceTimersByTime(12_500);
     expect(kept().passages).toMatchObject([{ id: 'passage-1', rounds: 13 }]);
+  });
+});
+
+describe('the time', () => {
+  /** Two lines on each of four pages: something is left to turn on every one. */
+  const long: Partial<Piece> = { pages: Array.from({ length: 4 }, () => pageOf([0.2, 0.6])) };
+  const counted = ({ mine }: Piece): number[] => mine.bars.map((seconds) => Math.round(seconds));
+
+  it('counts to its end for a piece that is on the screen as a whole, and for all its bars', () => {
+    const { kept, reader } = open();
+    vi.advanceTimersByTime(20 * 60_000);
+    reader.close();
+    expect(minutes(kept())).toBeCloseTo(20, 1);
+    expect(new Set(counted(kept()))).toEqual(new Set([133]));
+    expect(kept().mine.bars).toHaveLength(9);
+  });
+
+  it('ends after four minutes where somebody who plays has to turn', () => {
+    const { kept, reader } = open(long);
+    vi.advanceTimersByTime(20 * 60_000);
+    reader.close();
+    expect(minutes(kept())).toBeCloseTo(4, 1);
+  });
+
+  it('goes to the half that is turned from, also where both are on the screen', () => {
+    const { kept } = open();
+    vi.advanceTimersByTime(60_000);
+    pedal();
+    const [first = 0] = counted(kept());
+    expect(first).toBeGreaterThan(0);
+    expect(kept().mine.bars.length).toBeLessThan(9);
+  });
+
+  it('counts a visit from its beginning, and one that only looked at the piece not at all', () => {
+    const { kept, reader } = open(long);
+    vi.advanceTimersByTime(10_000);
+    pedal();
+    vi.advanceTimersByTime(10_000);
+    pedal();
+    expect(minutes(kept())).toBe(0);
+    vi.advanceTimersByTime(20_000);
+    pedal();
+    expect(minutes(kept()) * 60).toBeCloseTo(40, 0);
+    expect(counted(kept()).filter((seconds) => seconds > 0).length).toBeGreaterThan(6);
+    // Long enough by now: what follows counts at once.
+    vi.advanceTimersByTime(5000);
+    reader.close();
+    expect(minutes(kept()) * 60).toBeCloseTo(45, 0);
+    const glance = open(long);
+    vi.advanceTimersByTime(20_000);
+    leave('hidden');
+    vi.setSystemTime(Date.now() + 86_400_000);
+    leave('visible');
+    vi.advanceTimersByTime(20_000);
+    glance.reader.close();
+    expect(glance.kept().mine).toEqual({ bars: [], days: {} });
   });
 });
 
@@ -443,6 +502,20 @@ describe('the pencil', () => {
     pedal();
     touch(300, 100, 'pen');
     expect(kept().strokes).toHaveLength(3);
+  });
+
+  it('is asked for on a device that never saw one, whatever is written on the piece', () => {
+    open({ strokes: [strokeOf('from-the-ipad')] });
+    const said = (): boolean =>
+      document.querySelector('.foot')?.textContent.includes('只有 Apple Pencil 能写') === true;
+    press('写字');
+    expect(said()).toBe(true);
+    touch(300, 100, 'pen');
+    expect([buttons(), said()]).toEqual(['pen', false]);
+    press('好了');
+    callButtons();
+    press('写字');
+    expect(said()).toBe(false);
   });
 
   it('shows how to undo a line, until its buttons are put away', () => {

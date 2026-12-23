@@ -6,36 +6,17 @@ package(default_visibility = ["//tasks:__subpackages__"])
 
 js_library(
     name = "backup_restore",
-    srcs = [
-        "backup-restore.ts",
-        "todoist-export.mjs",
-    ],
+    srcs = ["backup-restore.ts"],
     visibility = ["//tasks:__subpackages__"],
     deps = ["//tools/backup-restore:lib"],
-)
-
-js_library(
-    name = "todoist_export",
-    srcs = ["todoist-export.mjs"],
 )
 
 js_library(
     name = "goals_import",
     srcs = ["prepare-goals-import.ts"],
     deps = [
-        ":todoist_export",
         "//tasks/worker/src:lib",
-    ],
-)
-
-js_library(
-    name = "import_model",
-    srcs = ["import-model.ts"],
-    deps = [
-        "//packages/task-dates:lib",
-        "//tasks/shared:build",
-        "//tasks/shared:colors",
-        "//tasks/worker/src:lib",
+        "//tools/backup-restore:lib",
     ],
 )
 
@@ -61,40 +42,12 @@ js_test(
 )
 
 js_test(
-    name = "import_snapshot_test",
-    size = "large",
-    args = [
-        "$(rootpath //tools/bazel:tsx)",
-        "--test",
-        "--no-preserve-symlinks-main",
-        "tasks/tools/test/import-snapshot.test.mjs",
-    ],
-    data = [
-        "test/import-snapshot.test.mjs",
-        ":import_model",
-        "//tools/bazel:tsx",
-    ] + _D1_DATA,
-    entry_point = "test/run-tsx.mjs",
-    patch_node_fs = False,
-    tags = ["workerd"],
-)
-
-js_test(
     name = "backup_restore_test",
     data = [
         ":backup_restore",
         "//tasks:config",
     ],
     entry_point = "test/backup-restore.test.mjs",
-    node_options = ["--test"],
-    patch_node_fs = False,
-    preserve_symlinks_main = False,
-)
-
-js_test(
-    name = "todoist_export_test",
-    data = [":todoist_export"],
-    entry_point = "test/todoist-export.test.mjs",
     node_options = ["--test"],
     patch_node_fs = False,
     preserve_symlinks_main = False,

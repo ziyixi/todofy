@@ -98,3 +98,23 @@ def copied(
         store.db.execute(
             "UPDATE packets SET projection=? WHERE id=?", (state, packet_id)
         )
+
+
+def restarted(
+    store: newsletter_store.Store, *receipts: tuple[str, str]
+) -> None:
+    """Store (parent, child) receipts as the retired story restart did.
+
+    Only a database in which an older engine restarted stories has the table.
+    """
+    with store.transaction():
+        store.db.execute(
+            "CREATE TABLE workflow_story_replays "
+            "(parent_run_id TEXT PRIMARY KEY, child_run_id TEXT "
+            "UNIQUE NOT NULL, request_key TEXT UNIQUE NOT NULL, "
+            "body TEXT NOT NULL, digest TEXT NOT NULL)"
+        )
+        store.db.executemany(
+            "INSERT INTO workflow_story_replays VALUES(?,?,?,'{}','')",
+            [(parent, child, "restart-" + child) for parent, child in receipts],
+        )

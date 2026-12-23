@@ -24,7 +24,8 @@
  * A job's first step first checks the newest complete copy is still whole: its manifest is in the namespace, and so
  * are up to CHECK_OBJECTS of the objects it names (spread over its list, from the bucket's manifest while the bucket
  * holds it), each with its size. What is not counts in `missing` (second_copy_missing) until a later check finds none;
- * a check whose call failed changes nothing.
+ * a check whose call failed changes nothing. After a check that found some gone, that copy's manifest is no word for the
+ * `shared` objects any more: the job looks for each (or lists them) and copies again what the namespace lacks.
  *
  * A job that ended failed is tried again from where it stopped FAILED_RETRY_MS later, at most MAX_FAILED_JOBS times
  * for that backup; after that the copy waits for a newer one, unless what failed may pass without one (OUTAGES: Storage
@@ -492,8 +493,9 @@ async function copyStep(
   const sharedAhead = listed.some((entry, at) => at >= job.offset && entry.shared === true);
   // What the namespace holds already: the job's listing once it made one, else the last complete copy's manifest.
   const listing = job.listing?.done === true ? bitsOf(job.listing.present, listed.length) : null;
+  const damaged = state.copied !== null && state.missing?.prefix === state.copied.prefix;
   const before =
-    listing === null && state.copied !== null && sharedAhead
+    listing === null && state.copied !== null && !damaged && sharedAhead
       ? await sharedBefore(deps.source, bucket, state.copied.prefix)
       : null;
   if (listing === null && before === null && sharedAhead && deps.source.listed !== undefined) {
@@ -503,7 +505,7 @@ async function copyStep(
   }
   const copiedBefore = (entry: SourceObject, at: number): boolean =>
     listing !== null ? hasBit(listing, at) : before?.has(entry.target ?? entry.key) === true;
-  return copyPlanned({ job, plan, copiedBefore, bucket, copies: deps.copies });
+  return copyPlanned({ job, plan, copiedBefore, lookFirst: damaged, bucket, copies: deps.copies });
 }
 
 /** Copies the plan's objects from the job's offset, up to one step's calls and bytes: 'more', 'done' or a failure code. */
@@ -511,10 +513,12 @@ async function copyPlanned(step: {
   readonly job: CopyJob;
   readonly plan: readonly SourceObject[];
   readonly copiedBefore: (entry: SourceObject, at: number) => boolean;
+  /** Most `shared` objects are there but none is known to be: their metadata is read before a create. */
+  readonly lookFirst: boolean;
   readonly bucket: R2Bucket;
   readonly copies: BackupObjects;
 }): Promise<string> {
-  const { job, plan, copiedBefore, bucket, copies } = step;
+  const { job, plan, copiedBefore, lookFirst, bucket, copies } = step;
   let calls = 0;
   let bytes = 0;
   for (let entry = plan[job.offset]; entry !== undefined; entry = plan[job.offset]) {
@@ -526,7 +530,8 @@ async function copyPlanned(step: {
     if (calls >= OBJECTS_PER_STEP || (calls > 0 && bytes + entry.bytes > STEP_BYTES)) return 'more';
     calls += 1;
     bytes += entry.bytes;
-    const outcome = await copyObject(bucket, copies, entry, job.stat_first);
+    const statFirst = job.stat_first || (lookFirst && entry.shared === true);
+    const outcome = await copyObject(bucket, copies, entry, statFirst);
     if (outcome === 'created') job.created += 1;
     else if (outcome === 'existing') job.existing += 1;
     else return outcome;

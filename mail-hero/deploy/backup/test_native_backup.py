@@ -1,6 +1,10 @@
+import contextlib
 import copy
+import io
 import json
+import os
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -183,6 +187,43 @@ class NativeBackupTests(unittest.TestCase):
         inventory = json.loads((self.root / "restored/r2-objects.json").read_bytes())["objects"]
         payload = next(item for item in inventory if item["key"] == f"payload/{EVENT}.json")
         self.assertEqual((self.root / "restored" / payload["path"]).read_bytes(), self.fixture.source.payload)
+
+    def run_main(self, *arguments):
+        """The exit code and what the command printed on standard output and error."""
+        secrets = {"BACKUP_TOKEN": "synthetic", "CF_ACCESS_CLIENT_ID": "id", "CF_ACCESS_CLIENT_SECRET": "secret"}
+
+        def client(*given):
+            self.assertEqual(given, ("https://mail.example.test", "synthetic", "id", "secret"))
+            return self.fixture
+
+        output, errors = io.StringIO(), io.StringIO()
+        with (
+            patch.object(sys, "argv", ["native_backup.py", *map(str, arguments)]),
+            patch.dict(os.environ, secrets),
+            patch.object(legacy, "Client", client),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
+        ):
+            code = native.main()
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_the_command_lists_downloads_and_restores_and_ends_with_a_code_when_it_fails(self):
+        origin = ("--origin", "https://mail.example.test")
+        code, output, _ = self.run_main("list", *origin)
+        self.assertEqual((code, [item["backup_id"] for item in json.loads(output)["backups"]]), (0, [BACKUP]))
+        bundle = self.root / "bundle"
+        code, output, _ = self.run_main("download", *origin, "--backup-id", BACKUP, "--destination", bundle)
+        self.assertEqual(code, 0)
+        restore = ("restore", "--bundle", bundle, "--receipt-sha256", json.loads(output)["receipt_sha256"])
+        code, output, _ = self.run_main(*restore, "--destination", self.root / "restored")
+        self.assertEqual((code, json.loads(output)["activation_allowed"]), (0, False))
+        code, output, errors = self.run_main(*restore, "--destination", self.root / "restored")
+        self.assertEqual((code, output, json.loads(errors)), (1, "", {"error": "native_destination_must_be_new"}))
+        # A failure nobody foresaw may quote a mail: only a fixed code is printed.
+        with patch.object(native, "restore", side_effect=ValueError("Synthetic body")):
+            code, output, errors = self.run_main(*restore, "--destination", self.root / "again")
+        self.assertEqual((code, output), (1, ""))
+        self.assertEqual(json.loads(errors), {"error": "native_backup_local_validation_failed"})
 
     def test_latest_deletion_journal_applied_and_activation_remains_disabled(self):
         path, checksum = self.fetch()

@@ -49,6 +49,7 @@ import {
   INCIDENTS,
   ITEM_FILTERS,
   ITEM_STATE,
+  namedMetrics,
   optionLabel,
   PLAN_TYPE,
   refusalText,
@@ -348,7 +349,7 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
           <Decisions item={item} id={id} now={now} />
         </Column>
         <Column>
-          <Evidence item={item} now={now} />
+          <Evidence item={item} reg={reg} now={now} />
           <Runs item={item} reg={reg} now={now} />
           <History item={item} now={now} />
         </Column>
@@ -576,7 +577,7 @@ const TIME_LABELS: Readonly<Record<string, string>> = {
   recovered: '恢复于',
 };
 
-function Evidence({ item, now }: { item: OpsItem; now: Date }) {
+function Evidence({ item, reg, now }: { item: OpsItem; reg: Reg; now: Date }) {
   const { codes, metrics, times, ids } = item.evidence;
   // canary_skipped's reason is its metric's key (contracts/ops-v1 README "Daily canary": {"no_endpoint": 1}).
   const skipped = item.code === 'canary_skipped' ? Object.keys(metrics) : [];
@@ -584,7 +585,8 @@ function Evidence({ item, now }: { item: OpsItem; now: Date }) {
   const reasons = [...codes.filter((code) => code !== item.code).map(reasonLabel), ...skipped.map(canaryCodeLabel)];
   // A metric, time or id without a Chinese name is never a row of its own: its key and value go under 原始计数.
   const jobs = failedJobs(item.code, metrics);
-  const named = new Set([...skipped, ...jobs.map((job) => job.metric)]);
+  const spoken = namedMetrics(item.code, metrics, (app) => nameOf(reg, app));
+  const named = new Set([...skipped, ...[...jobs, ...spoken].map((row) => row.metric)]);
   const metricRows = Object.entries(metrics).filter(([name]) => !named.has(name));
   const raw = metricRows.filter(([name]) => !isKnownCounter(name));
   const rawTimes = Object.entries(times).filter(([name]) => !Object.hasOwn(TIME_LABELS, name));
@@ -609,6 +611,11 @@ function Evidence({ item, now }: { item: OpsItem; now: Date }) {
           <Fact key={`j-${job.metric}`} label="失败的任务">
             <code>{job.name}</code>
             {job.why === null ? null : `：${job.why}`}
+          </Fact>
+        ))}
+        {spoken.map((row) => (
+          <Fact key={`n-${row.metric}`} label={row.label}>
+            {row.value}
           </Fact>
         ))}
         {metricRows

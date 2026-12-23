@@ -10,6 +10,7 @@ import (
 	"time"
 
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	kvstorev1 "github.com/ziyixi/todofy/proto/kvstore/v1"
 )
 
 // scripted answers each attempt with the next answer and remembers what was sent.
@@ -65,17 +66,32 @@ func TestDependencyRepeatsUntilARealAnswer(t *testing.T) {
 
 func TestDependencySendsOnceWhatMayNotRepeat(t *testing.T) {
 	upstream := &scripted{answers: []gojobkit.Response{{Status: 503}}}
-	_, err := open(t, limits, upstream).Do(context.Background(), Request{Method: http.MethodPost, Path: "/x", Once: true})
+	dependency := open(t, DependencySpec{Attempt: time.Second, Deadline: 5 * time.Second, Attempts: 2}, upstream)
+	_, err := dependency.Do(context.Background(), Request{Method: http.MethodPost, Path: "/x", Once: true})
 	if reasonOf(err) != "UNAVAILABLE STORAGE_UNAVAILABLE" || len(upstream.sent) != 1 {
 		t.Errorf("%d attempts, error %v", len(upstream.sent), err)
+	}
+	for mayRepeat, attempts := range map[bool]int{false: 1, true: 2} {
+		upstream.sent = nil
+		err := dependency.Call(context.Background(), "/x", mayRepeat, new(kvstorev1.BatchGetRequest), new(kvstorev1.BatchGetRequest))
+		if reasonOf(err) != "UNAVAILABLE STORAGE_UNAVAILABLE" || len(upstream.sent) != attempts {
+			t.Errorf("may repeat %t: %d attempts, error %v", mayRepeat, len(upstream.sent), err)
+		}
 	}
 }
 
 func TestDependencyGivesUpAtItsDeadline(t *testing.T) {
-	for name, headers := range map[string]map[string]string{"backoff": nil, "retry-after": {"retry-after": "60"}} {
+	for name, c := range map[string]struct {
+		deadline time.Duration
+		headers  map[string]string
+	}{
+		"backoff": {50 * time.Millisecond, nil},
+		// The next attempt would have time, but not after the wait that was asked for.
+		"retry-after": {5 * time.Second, map[string]string{"retry-after": "60"}},
+	} {
 		t.Run(name, func(t *testing.T) {
-			upstream := &scripted{answers: []gojobkit.Response{{Status: 429, Headers: headers}}}
-			spec := DependencySpec{Attempt: time.Second, Deadline: 50 * time.Millisecond, Attempts: 9}
+			upstream := &scripted{answers: []gojobkit.Response{{Status: 429, Headers: c.headers}}}
+			spec := DependencySpec{Attempt: time.Second, Deadline: c.deadline, Attempts: 9}
 			_, err := open(t, spec, upstream).Do(context.Background(), Request{Method: http.MethodGet, Path: "/x"})
 			if reasonOf(err) != "UNAVAILABLE STORAGE_UNAVAILABLE" || len(upstream.sent) != 1 {
 				t.Errorf("%d attempts, error %v", len(upstream.sent), err)

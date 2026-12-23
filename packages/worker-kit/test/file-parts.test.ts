@@ -105,8 +105,11 @@ describe('a part', () => {
     await send({ ...OWN, 'x-csrf-token': '' });
     await send({ ...OWN, [PART_SHA256_HEADER]: 'A'.repeat(64) });
     await send({ ...OWN, 'content-length': '5' });
+    const { 'content-length': _, ...unmeasured } = OWN;
+    await send(unmeasured);
     await send(OWN, { refused: 'WRONG_STATE' });
-    expect(refusals).toEqual(['CSRF_FAILED', 'CSRF_FAILED', 'BAD_REQUEST', 'BAD_REQUEST', 'WRONG_STATE']);
+    const expected = ['CSRF_FAILED', 'CSRF_FAILED', 'BAD_REQUEST', 'BAD_REQUEST', 'BAD_REQUEST', 'WRONG_STATE'];
+    expect(refusals).toEqual(expected);
     expect(stored).toEqual([]);
   });
 
@@ -165,17 +168,27 @@ describe('the parts of a file', () => {
     await expect(new Response(await pouredParts(failing, ['f/000', 'f/001'], 7)).text()).rejects.toThrow();
   });
 
-  it('leave a page of objects at a time', async () => {
+  it('leave a page of objects at a time, and nothing beside them', async () => {
     const deleted: unknown[] = [];
+    const asked: unknown[] = [];
     const pages = [
       { objects: [{ key: 'f/000' }, { key: 'f/001' }], truncated: true },
       { objects: [], truncated: false },
     ];
     const listed = {
-      list: () => Promise.resolve(pages.shift()),
+      list: (options: unknown) => {
+        asked.push(options);
+        return Promise.resolve(pages.shift());
+      },
       delete: (keys: unknown) => Promise.resolve(void deleted.push(keys)),
     } as unknown as R2Bucket;
     expect([await deleteUnder(listed, 'f/'), await deleteUnder(listed, 'f/')]).toEqual([false, true]);
     expect(deleted).toEqual([['f/000', 'f/001']]);
+    expect(asked).toEqual([{ prefix: 'f/' }, { prefix: 'f/' }]);
+    const failing = {
+      list: () => Promise.resolve({ objects: [{ key: 'f/000' }], truncated: false }),
+      delete: () => Promise.reject(new Error('bucket')),
+    } as unknown as R2Bucket;
+    await expect(deleteUnder(failing, 'f/')).rejects.toThrow('bucket');
   });
 });

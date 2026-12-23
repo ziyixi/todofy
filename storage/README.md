@@ -111,6 +111,13 @@ the provider's 206, Content-Range and 416 semantics. An upstream 200 remains 200
 ETag carries the quoted Dropbox revision. Content hashes follow Dropbox's 4 MiB block-hash algorithm;
 they are not plain SHA256. An optional `X-Storage-Content-Hash` upload header asks Dropbox to verify that hash.
 
+### Time limits
+
+Dropbox has 30 seconds for every answer, the whole of it: one that begins and then drips or breaks off ends in a
+retryable 503 like an outage, the token that every call waits for included. The bytes of a file Storage reads for itself
+(copies, drills, manifests) or hands an app over `BackupObjects` have 30 seconds and 10 more for each megabyte. A GET's
+bytes go straight to the client, which keeps its own limit.
+
 ### Write queue
 
 Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
@@ -336,9 +343,9 @@ none while an object scan runs:
    and hash (`entry_changed`). A failure here ends the run with nothing moved.
 3. It moves the entries into `.storage-trash/<manifest id>/<key>` in the same namespace, with Dropbox moves that never
    autorename or overwrite, checking the roots again at every step and each moved object's size and hash against its
-   entry (a move cannot require a revision). If a root or an entry changed meanwhile, it moves the entries back and
-   fails the run with that code; an entry a lost move answer left in the trash while its key was written again stays
-   there, held.
+   entry (a move cannot require a revision). If a root or an entry changed meanwhile, it moves the entries back, one
+   whose move answer was lost too, and fails the run with that code; an entry a lost move answer left in the trash
+   while its key was written again stays there, held.
 4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. Until then Home's
    ops.catalog.v1 operation `restore_trash` (T2, target `<namespace>:<manifest id>`, refused with `owner_home_only`
    unless `via` is `owner_home`, the owner on Home's own page) moves it back; an entry whose key is taken again stays in

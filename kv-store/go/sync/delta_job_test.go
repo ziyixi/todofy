@@ -62,6 +62,43 @@ func TestDeltaKilledAtAnyRequestIsFinishedByTheNextLook(t *testing.T) {
 	}
 }
 
+// The service goes on writing while a copy is under way: what the copy does not hold must be in the next one.
+func TestAWriteDuringACopyIsInTheNextOne(t *testing.T) {
+	later := func(t *testing.T, dir string) {
+		t.Helper()
+		eng, err := engine.Open(dir, engine.Options{})
+		mustOK(t, "open", err)
+		defer eng.Close()
+		putRow(t, eng, "later", []byte("written during the copy"))
+	}
+	whole := newJobStorage(t)
+	whole.look(t, flushJob, copiedStore(t, whole), "2026-12-22T12:17:00Z", 0)
+	for _, copied := range []struct {
+		job    string
+		fill   func(t *testing.T, s *jobStorage) string
+		killAt int
+	}{
+		{backupJob, func(t *testing.T, _ *jobStorage) string { t.Helper(); dir := t.TempDir(); jobData(t, dir); return dir }, 3},
+		{flushJob, copiedStore, whole.requests}, // its manifest, after its last page
+	} {
+		t.Run(copied.job, func(t *testing.T) {
+			s := newJobStorage(t)
+			dir := copied.fill(t, s)
+			s.look(t, copied.job, dir, "2026-12-22T12:17:00Z", copied.killAt)
+			later(t, dir)
+			if _, line := s.look(t, copied.job, dir, "2026-12-22T12:47:00Z", 0); line["state"] != durable.StateDone {
+				t.Fatalf("the copy: %v", line)
+			}
+			if _, line := s.look(t, flushJob, dir, "2026-12-22T13:17:00Z", 0); line["ops"] != 1.0 {
+				t.Fatalf("the next copy: %v", line)
+			}
+			if rows := s.restoredRows(t); rows != 22 {
+				t.Fatalf("restored %d rows: the later one is lost", rows)
+			}
+		})
+	}
+}
+
 // What a cut-off delta had planned is in the base that was made since; going on would put its rows on the wrong base.
 func TestDeltaStartsOverOnANewBase(t *testing.T) {
 	s := newJobStorage(t)

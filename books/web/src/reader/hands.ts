@@ -19,6 +19,8 @@ interface Press {
   readonly spent: boolean;
   /** It started in a table that scrolls by itself. */
   readonly own: boolean;
+  /** It is a finger that pulls the page along. */
+  pulled: boolean;
 }
 
 /** A picture on the whole window, as large as it is. */
@@ -72,13 +74,13 @@ function press(reader: Reader, marks: Marks, event: PointerEvent, bars: () => vo
 }
 
 /** A finger pulls the page along and lets it go into the next one; a long press still selects words. */
-function pulling(reader: Reader, marks: Marks, started: () => Press | null, signal: AbortSignal): () => boolean {
+function pulling(reader: Reader, marks: Marks, now: { press: Press | null }, signal: AbortSignal): void {
   const { stage } = reader.frame;
-  let pulled = false;
   const release = (event: TouchEvent): void => {
-    const start = started();
+    const start = now.press;
+    now.press = null;
     marks.held = false;
-    if (!pulled || start === null) return;
+    if (start?.pulled !== true) return;
     const gone = (event.changedTouches[0]?.clientX ?? start.x) - start.x;
     const quick = Math.abs(gone) / Math.max(1, performance.now() - start.at) > 0.35;
     const enough = Math.abs(gone) > stage.clientWidth * 0.22 || (quick && Math.abs(gone) > 24);
@@ -89,13 +91,13 @@ function pulling(reader: Reader, marks: Marks, started: () => Press | null, sign
   stage.addEventListener(
     'touchmove',
     (event) => {
-      const start = started();
+      const start = now.press;
       const touch = event.touches[0];
       if (start === null || touch === undefined || start.own || event.touches.length > 1) return;
       if (marks.selected() !== null) return;
       const [dx, dy] = [touch.clientX - start.x, touch.clientY - start.y];
-      if (!pulled && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) pulled = true;
-      if (!pulled) return;
+      if (!start.pulled && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) start.pulled = true;
+      if (!start.pulled) return;
       event.preventDefault();
       reader.pull(dx);
     },
@@ -103,15 +105,13 @@ function pulling(reader: Reader, marks: Marks, started: () => Press | null, sign
   );
   stage.addEventListener('touchend', release, { signal });
   stage.addEventListener('touchcancel', release, { signal });
-  stage.addEventListener('touchstart', () => (pulled = false), { passive: true, signal });
-  return () => pulled;
 }
 
 export function hands(reader: Reader, marks: Marks, bars: () => void): void {
   const { stage, leaves } = reader.frame;
   const signal = reader.closed;
-  let start: Press | null = null;
-  const wasPulled = pulling(reader, marks, () => start, signal);
+  const now: { press: Press | null } = { press: null };
+  pulling(reader, marks, now, signal);
 
   stage.addEventListener(
     'pointerdown',
@@ -119,12 +119,13 @@ export function hands(reader: Reader, marks: Marks, bars: () => void): void {
       if (event.button !== 0 || !(event.target instanceof Element) || event.target.closest('button') !== null) return;
       marks.held = true;
       const box = event.target.closest('.slide');
-      start = {
+      now.press = {
         x: event.clientX,
         y: event.clientY,
         at: performance.now(),
         spent: popBusy() || marks.selected() !== null,
         own: box !== null && box.scrollWidth > box.clientWidth,
+        pulled: false,
       };
     },
     { signal },
@@ -133,9 +134,10 @@ export function hands(reader: Reader, marks: Marks, bars: () => void): void {
     'pointerup',
     (event) => {
       marks.held = false;
-      const from = start;
-      if (from === null || wasPulled()) return;
-      start = null;
+      const from = now.press;
+      // The end of the touch, which comes after this, lets the page go.
+      if (from === null || from.pulled) return;
+      now.press = null;
       const still = Math.hypot(event.clientX - from.x, event.clientY - from.y) < PRESS_PX;
       if (marks.selected() !== null) marks.offerSoon();
       else if (still && performance.now() - from.at < PRESS_MS && !from.spent) press(reader, marks, event, bars);

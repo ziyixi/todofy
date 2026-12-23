@@ -156,7 +156,10 @@ export const books: AppRebuild = {
     const { books: all, items } = await shelf(account);
     const book = (id: string) => all.find(({ name }) => name === `books/${id}`);
     expect(Object.fromEntries(all.map(({ name, title }) => [name.slice('books/'.length), title]))).toEqual(TITLES);
-    expect(items[0]?.folder).toMatchObject({ title: '书架 1', books: [`books/${WAITING}`, `books/${LOCKED}`] });
+    expect(items).toMatchObject([
+      { folder: { title: '书架 1', books: [`books/${WAITING}`, `books/${LOCKED}`] } },
+      ...[LONG, AWAY, HALF].map((id) => ({ book: `books/${id}` })),
+    ]);
     expect(book(HALF)).toMatchObject({ state: State.UPLOADING, uploadedParts: [] });
     expect(book(AWAY)).toMatchObject({ state: State.FAILED, failure: Failure.NOT_FETCHED });
     expect(book(BINNED)?.deleteTime).toBeDefined();
@@ -182,6 +185,7 @@ export const books: AppRebuild = {
   },
   lost: {
     'BooksState books': 'each book is converted again: its state, its revisions and when it changed are new',
+    'BooksState meta': 'when the converter last asked: it asks again; the arrangement beside it is checked above',
     'BooksState jobs': 'what waits for the converter: after a restore every book does',
     'BooksState parts': 'a file that was on its way: its page sends it again from the first part',
     BACKUPS: 'the part of that file: no backup names it',

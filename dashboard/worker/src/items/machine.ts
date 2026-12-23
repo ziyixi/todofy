@@ -51,8 +51,7 @@ export type ItemEvent =
   | { readonly kind: 'close'; readonly reason: string }
   /** `risen`: the shelved condition became critical, or another job failed, which ends the shelving before its time. */
   | { readonly kind: 'unshelve'; readonly risen?: true }
-  // `joined`: another job failed than those the item's plan was about (project.ts jobJoined), so the plan goes too.
-  | { readonly kind: 'reopen'; readonly joined?: boolean }
+  | { readonly kind: 'reopen' }
   | { readonly kind: 'recovered' };
 export type EventKind = ItemEvent['kind'];
 
@@ -246,16 +245,17 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
     case 'unshelve':
       return unshelve(item, event.risen === true, base);
     case 'reopen':
+      // A new episode: its plan goes with its verdict, since both judged a condition that ended or changed.
       return {
         ok: true,
         changes: {
           ...base,
           opened_at: now,
+          plan: null,
           approved: null,
           harmless_until: null,
           shelved_until: null,
           reason: null,
-          ...(event.joined === true ? { plan: null } : {}),
         },
       };
     case 'recovered':

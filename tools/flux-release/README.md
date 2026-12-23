@@ -1,7 +1,7 @@
 # Flux releases
 
-How Deploy releases a VPS service through [Flux](../../platform/flux/README.md): the Newsletter engine, the Platform
-runtime, the Codex gateway and the KV store.
+How Deploy releases a VPS service, an app whose `app.toml` says `target = "vps"`, through
+[Flux](../../platform/flux/README.md).
 
 [`deploy-flux`](../../.github/actions/deploy-flux/action.yml) runs one release, in this order:
 
@@ -23,12 +23,13 @@ A release that does not get ready fails step 4; Flux keeps trying, the next Depl
 its backoff, and a revert on `main` goes back.
 
 After a green `main` and once a day, Personal cloud reconcile runs `compare.py`: it names a service whose running Pod is
-not the release its own objects name. Flux puts such a service back by itself, so nothing here repairs it.
+not the release its own objects name. Flux puts such a service back by itself, so nothing here repairs it. It gives a
+service that is being replaced up to 35 minutes, but does not wait for one that is not there and has no release on record
+(`releases.json` of the [deploy-state](../deploy-state/README.md) branch): a new service's first release may need what
+Infra auto apply creates only after this comparison. It is printed as `VPS_WORKLOAD_UNRELEASED` and is no drift.
 
-To add a service: `[deployment]` in its `app.toml`, which its manifests and its Flux release are written from
-([Releasing to the VPS](../../docs/service-kit.md#releasing-to-the-vps)), its line in
-[`releases/kustomization.yaml`](../../platform/flux/releases/kustomization.yaml), its name in `release_identity.py`
-`UNITS`, and a Deploy job that uses the action.
+To add a service: `[deployment]` in its `app.toml`, which its manifests, its Flux release and its CI and Deploy jobs are
+written from ([Releasing to the VPS](../../docs/service-kit.md#releasing-to-the-vps)).
 
 ```sh
 bazel test //tools/flux-release:check

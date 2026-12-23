@@ -45,14 +45,14 @@ drill-proven one and every file a kept run's manifest names
 
 ## The manifest
 
-`format` is `code-backup-v1`; `created_at` is the run's time. `repositories` maps each name to:
+`format` is `code-backup-v1`; `created` is the run's time. `repositories` lists each one with:
 
-- `refs`: every ref and the object it points at; `head`: the default branch.
-- `bundles`: one or two (the full one, then the incremental one), each `{kind, created_at, sha256, bytes, parts}` with
-  parts of `{key, sha256, bytes}`.
-- `records` (this repository only): `{key, sha256, bytes}` of `github.json.gz`.
-- `assets` (this repository only): `{tag, name, key, sha256, bytes}` for each release asset.
-- `objects`, `bytes`: the size `git count-objects` reports after the drill.
+- `name`; `refs`: every ref and the object it points at; `head`: the default branch.
+- `bundles`: one or two (the full one, then the incremental one), each `{kind, created, bytes, sha256, parts}` with
+  parts of `{key, bytes, sha256}` in their order.
+- `metadata` (this repository only): `{key, bytes, sha256}` of `github.json.gz`.
+
+`assets`, beside `repositories`, has `{repository, tag, name, key, bytes, sha256}` for each release asset.
 
 A repository that cannot be read, or whose upload Storage refuses, keeps the entry of the previous run, so the manifest
 always describes both and names only stored objects; the run then fails with that repository's code.

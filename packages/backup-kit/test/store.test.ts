@@ -238,6 +238,16 @@ it('says so when the copy that was there could not be fetched', async () => {
   expect(host.status(opened).restore).toMatchObject({ backup: PREFIX, state: 'failed', error_code: 'part_missing' });
 });
 
+it('never starts over empty while latest.json is broken: the bucket held a backup once', async () => {
+  const old = await backedUp();
+  const { host, values } = store(old);
+  await old.bucket.bucket.put(LATEST, '{"key"');
+  const refused = await run(host, NOW + DAY, () => values.has(SETTLED_KEY));
+  expect(host.settling()).toBe(true);
+  expect(storeReport(host.report(), refused).signals.map(({ code }) => code)).toContain('maintenance_mode');
+  expect(host.due(refused)).toBe(refused + RESTORE_AGAIN_MS);
+});
+
 it('tries a backup it cannot read, and a restore that failed, again an hour later', async () => {
   const old = await backedUp();
   const { host, notes, values } = store(old);
