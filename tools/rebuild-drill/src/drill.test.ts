@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { WorkerLaunch } from '../../service-kit/testing/src/worker.ts';
-import { newestBackup, type AppRebuild } from './account.ts';
+import { chosen, newestBackup, type AppRebuild } from './account.ts';
 import { Cloud } from './cloud.ts';
 import { Dropbox, DROPBOX_ORIGINS } from './dropbox.ts';
 import { Outside } from './outside.ts';
@@ -28,10 +28,6 @@ const OWNER_NEEDS = 3 * HOUR;
 /** Once Dropbox is connected everything is back within this much of the account's time. */
 const PATIENCE = 6 * HOUR;
 
-const chosen = (variable: string): ((name: string) => boolean) => {
-  const names = (process.env[variable] ?? '').split(',').filter((name) => name !== '');
-  return (name) => names.length === 0 || names.includes(name);
-};
 const only = chosen('REBUILD_ONLY');
 const workers = chosen('REBUILD_WORKERS');
 const launches = (process.env['REBUILD_LAUNCHES'] ?? '')
@@ -85,18 +81,21 @@ const say = (what: string): void => {
 const round = (value: number): number => Math.round(value * 10) / 10;
 
 /** The owner's click in the Storage console, and Dropbox's answer. */
-async function connectDropbox(account: Cloud): Promise<void> {
+async function connectDropbox(account: Cloud): Promise<() => Promise<void>> {
   const startedAt = account.now;
   const storage = account.client('storage', StorageUiService);
   const { authorizeUrl } = await storage.connectDropbox({ name: 'dropbox', appKey: 'syntheticappkey' });
   const state = new URL(authorizeUrl).searchParams.get('state') ?? '';
   const back = await account.fetch('storage', `/api/dropbox/callback?state=${state}&code=synthetic-code`);
   expect(back.status).toBe(303);
-  // Storage must share the account clock from its first request, before any simulated time advances.
-  const { connectTime } = await storage.getSettings({ name: 'settings' });
-  const connectedAt = connectTime && Number(connectTime.seconds) * 1000 + connectTime.nanos / 1e6;
-  expect(connectedAt).toBeGreaterThanOrEqual(startedAt);
-  expect(connectedAt).toBeLessThanOrEqual(account.now);
+  // Record the original interval now. A new account refuses settings reads while restoring its copy.
+  const finishedAt = account.now;
+  return async () => {
+    const { connectTime } = await storage.getSettings({ name: 'settings' });
+    const connectedAt = connectTime && Number(connectTime.seconds) * 1000 + connectTime.nanos / 1e6;
+    expect(connectedAt).toBeGreaterThanOrEqual(startedAt);
+    expect(connectedAt).toBeLessThanOrEqual(finishedAt);
+  };
 }
 
 /** Reads what every app holds and stops the account. */
@@ -115,7 +114,8 @@ async function oldAccount(): Promise<number> {
   const account = new Cloud({ ...common(REPORT_KEYS.old), folder: join(root, 'old') });
   old = account;
   await account.start();
-  await connectDropbox(account);
+  const checkConnection = await connectDropbox(account);
+  await checkConnection();
   // A copy's name has whole seconds.
   const filled = Math.floor(account.now / 1000) * 1000;
   for (const app of apps) await app.fill(account);
@@ -171,7 +171,7 @@ async function newAccount(startsAt: number): Promise<void> {
   await fresh.pass(OWNER_NEEDS - HOUR);
   for (const app of apps) await app.early?.(fresh);
   await fresh.pass(HOUR);
-  await connectDropbox(fresh);
+  const checkConnection = await connectDropbox(fresh);
   const connected = fresh.now;
   say('the new account runs, with Dropbox');
   const waiting = new Set(apps);
@@ -179,6 +179,7 @@ async function newAccount(startsAt: number): Promise<void> {
     await fresh.advance(turn % 10 === 0 ? 5 * MINUTE : 1000);
     for (const app of waiting) if (await follow(app, round((fresh.now - connected) / MINUTE))) waiting.delete(app);
   }
+  await checkConnection();
   // The apps' own work goes on for a while on what came back.
   await fresh.pass(2 * HOUR);
   const names = apps.filter((app) => !waiting.has(app)).map(({ name }) => name);

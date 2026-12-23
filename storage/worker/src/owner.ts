@@ -5,7 +5,7 @@ import { decodePageToken, encodePageToken, PageTokenError } from '@ziyixi/proto/
 import type { ServiceHandlers } from '@ziyixi/proto/http-transcoder';
 import { Code } from '@ziyixi/proto/rpc-status';
 import { fieldRules, formatMatches, fromWire, wireEnum } from '@ziyixi/proto/wire-json';
-import { backupStatusView, restoreView, RESTORE_REFUSALS } from '@ziyixi/backup-kit';
+import { RESTORE_REFUSALS, type BackupStatusView } from '@ziyixi/backup-kit';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { ClientSchema, Client_Access, SettingsSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
@@ -34,8 +34,8 @@ import {
   ListNamespaceDaysResponseSchema,
   type StorageUiService,
 } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
+import { OWN_NAMESPACE } from './backup-callers.ts';
 import { patternList, updateKeys } from './access.ts';
-import { backupStatus, type BackupStorage } from './backup.ts';
 import type { BatchRow, Cleanup, Phase } from './cleanup.ts';
 import type { CopyFacts } from './copies.ts';
 import type { Dropbox, ProviderError, Space } from './dropbox.ts';
@@ -45,7 +45,7 @@ import { FIXED_NAMESPACES } from './fixed-clients.ts';
 import { digest, namespace, randomText } from './keys.ts';
 import { copyMessage, dayMessages } from './owner-history.ts';
 import { MAX_QUOTA_BYTES, quotaState, type NamespaceRow, type Quota, type Tier } from './quota.ts';
-import { restoreProgress, restoreState, type StartedRestore } from './restore.ts';
+import type { StartedRestore } from './restore.ts';
 import { storedScan, type Scan, type Totals } from './scan.ts';
 import type { ClientRow, FailureRow, Store, UsageRow } from './store.ts';
 import { DAY_MS, OPERATIONS, OUTCOMES, utcDay } from './usage.ts';
@@ -70,8 +70,8 @@ export interface OwnerContext {
   readonly stateSizeBytes: () => number;
   /** Starts the object scan, or answers the running one; the Durable Object's alarm runs it. */
   readonly beginScan: () => Promise<Scan>;
-  /** The object's own storage and backup bucket, which GetBackupStatus reads. */
-  readonly backup: { readonly storage: BackupStorage; readonly bucket: R2Bucket | undefined };
+  /** What GetBackupStatus answers (own-backup.ts). */
+  readonly backup: () => BackupStatusView;
   /** Starts or resumes a restore (restore.ts) and arms the alarm that runs it. */
   readonly restoreBackup: (backup: string) => Promise<StartedRestore>;
 }
@@ -230,18 +230,9 @@ function quotaMessage(quota: Quota): MessageShape<typeof QuotaSchema> {
   });
 }
 
-/**
- * The object's own backup as BackupService answers it (common.backup.v1, @ziyixi/backup-kit status.ts): the daily job and
- * the last restore into this store; Storage keeps no second copy of itself.
- */
-function backupStatusMessage(context: OwnerContext): MessageShape<typeof BackupStatusSchema> {
-  const facts = backupStatus(context.backup.storage, context.backup.bucket).facts;
-  const restore = restoreState(context.backup.storage);
-  const view = backupStatusView(facts, {
-    restore: restore === undefined ? null : restoreView(restore, restoreProgress(restore)),
-  });
-  return fromWire(BackupStatusSchema, view).message;
-}
+/** The object's own backup as BackupService answers it (common.backup.v1). */
+const backupStatusMessage = (context: OwnerContext): MessageShape<typeof BackupStatusSchema> =>
+  fromWire(BackupStatusSchema, context.backup()).message;
 
 const BATCH_STATES: Readonly<Record<Phase, CleanupBatch_State>> = {
   reading: CleanupBatch_State.RUNNING,
@@ -369,6 +360,7 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     )
       badRequest();
     const clientNamespace = namespace(value.namespace);
+    if (clientNamespace === OWN_NAMESPACE) badRequest();
     const access = value.access;
     if (access !== Client_Access.READ_ONLY && access !== Client_Access.READ_WRITE && access !== Client_Access.APPEND)
       badRequest();

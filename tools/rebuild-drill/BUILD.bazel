@@ -61,6 +61,7 @@ ts_source_library(
         "//proto/storage/ui/v1:ts",
         "//proto/todofy/ui/v1:ts",
         "//proto/traces/query/v2:ts",
+        "//proto/ts:protobuf",
         "//recall/shared:url",
         "//recall/worker/test:fake_dropbox",
         "//proto/watch/ui/v1:ts",

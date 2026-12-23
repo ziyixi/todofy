@@ -38,6 +38,11 @@ use the local Storage Worker with new test credentials on the second account. Th
 and the code backup uses the simulated clock. The comparison adjusts machine timestamps for `SERVICE_TEST_TIME`.
 Reported ages include the time the simulation advances.
 
+Storage recovers its quota, tiers, historical usage and a trashed batch from its independent copy. The drill
+checks the original connection time after the new account can serve reads, rejects old application keys and
+exercises read-only, append and read/write access with new ones. Storage row samples stay out of the report.
+The local KV and host mirrors are counted separately when their source programs participate.
+
 Recall connects its own simulated Dropbox app folder on the same loopback hosts. It reads the archive directly.
 The drill compares all prior feed changes by digest, checks search in two languages, opens the text and picture,
 checks that a deleted page stays deleted and rejects a token revoked after the last archive. It preserves visits

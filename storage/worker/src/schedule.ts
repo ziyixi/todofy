@@ -1,25 +1,28 @@
 /**
- * StorageState's one Alarm runs several jobs (state.ts): a restore, the daily backup, the object scan (which repeats by
- * itself: scan.ts repeatDue), a manifest cleanup's steps (cleanup.ts), the monthly restore drills of the copies it
- * holds (drill.ts) and of its own backup (restore.ts, `own_drill`), the second copies of the VPS's and the KV store's
- * backups (vps-copy.ts, kv-copy.ts) and the rolling retention it plans for the apps' second copies (copy-retention.ts).
- * Each job keeps its own next due time; every invocation runs only the job due first, so one invocation never adds a
- * backup step's R2 calls to a scan run's 41 subrequests, and arms the Alarm for the earliest due time again.
- * A restore runs alone: while one is unfinished no other job is due.
+ * StorageState's one Alarm runs several jobs (state.ts): its own backup (own-backup.ts: the daily job, the second copy
+ * and, for an empty store, the way back), the object scan (which repeats by itself: scan.ts repeatDue), a manifest
+ * cleanup's steps (cleanup.ts), the monthly restore drills of the copies it holds (drill.ts) and of its own backup
+ * (restore.ts, `own_drill`), the second copies of the VPS's and the KV store's backups (vps-copy.ts, kv-copy.ts) and the
+ * rolling retention it plans for the apps' second copies (copy-retention.ts). Each job keeps its own next due time;
+ * every invocation runs only the job due first, so one invocation never adds a backup step's R2 calls to a scan run's 41
+ * subrequests, and arms the Alarm for the earliest due time again. While the store is shut (own-backup.ts) only the way
+ * back is ever due.
  */
-export const JOBS = [
-  'restore',
-  'backup',
-  'scan',
-  'cleanup',
-  'drill',
-  'own_drill',
-  'copy',
-  'kv_copy',
-  'retention',
-] as const;
+export const JOBS = ['backup', 'scan', 'cleanup', 'drill', 'own_drill', 'copy', 'kv_copy', 'retention'] as const;
 export type Job = (typeof JOBS)[number];
 export type Dues = Readonly<Record<Job, number>>;
+
+/** Only the backup job, due at `at`: what a shut store runs. */
+export const backupOnly = (at: number): Dues => ({
+  backup: at,
+  scan: Infinity,
+  cleanup: Infinity,
+  drill: Infinity,
+  own_drill: Infinity,
+  copy: Infinity,
+  kv_copy: Infinity,
+  retention: Infinity,
+});
 
 /** The job to run at `now`: the one due first (a tie in JOBS order), or null when none is due yet. */
 export function dueJob(dues: Dues, now: number): Job | null {
