@@ -180,6 +180,12 @@
       "released_source": "6f096df4249c119b1280d7aeae87325b679224c9",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51208908369",
       "source": "6f096df4249c119b1280d7aeae87325b679224c9",
+      "unverified": {
+        "created_at": "2026-12-23T00:57:35Z",
+        "run_id": 51213500248,
+        "source": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-23T00:54:56Z"
     },
     "recall": {
