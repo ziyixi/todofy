@@ -23,10 +23,25 @@ of fixes; each one has a test that failed before.
   address, an hour of a private caller opens.
 - Recall: a chart's bar opens the pages it counted, a refused addition keeps the chosen site list, the extension keeps its
   five minutes between uploads, and reading an object's bytes has the same time limit as asking for it.
+- KV store: a backup that was cut off and went on later no longer becomes the newest base when more was copied in between;
+  a restore would have left those writes out.
+- Jobs on the VPS: a run asked for by hand that waits in vain for another one stays owed, and the next look runs it.
+- Personal MCP: a scheduled task whose time was changed keeps its owed run; taking over from another assistant also moves
+  its stopped tasks and forgets old trials; a silent Watch no longer holds a Work tool.
+- Piano: one kind of note the server has no room for no longer keeps the others, or a deletion, on the device; a score
+  with too many pictures is refused before it is read.
+- Newsletter: a refused tool call or a closed conversation of the model ends one direction of research, not the run. Its
+  console opens the part with the model call a step names.
+- Model Router: a write that was given up on at the end of a call counts its cost, to the safe side.
+- Storage: the bound of the clean-up list follows the list of callers instead of a number of its own.
+- Every app: maintenance mode means "down" in one place, the shared status.
+- Exams: a refused question ends the exam, and what failed tries cost is counted.
+- Watch: what the picker keeps, sends and says about a condition is what the owner set; lost block pictures, filtered
+  changes and unsent tasks are named; a form's field called `id` no longer hides a block from the browser read.
 
 ## Remaining
 
-- More groups (Watch, Tasks, the briefing console and others) follow in the next pull request of the same branch.
+- Tasks and Home follow in the next pull request of the same branch.
 - Confirmed faults that nobody has begun are kept in one list outside the repository, named in the project's hand-over.
 
 ## Evidence
@@ -38,3 +53,4 @@ of fixes; each one has a test that failed before.
 
 - Mail Hero: a `ListDeliveries` filter `waiting = true` is new; the page needs the Worker of the same release.
 - The next release of a VPS service that cannot start should end after about five minutes, not forty.
+- Watch: a watch keeps its stored outcome until its next check.
