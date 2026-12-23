@@ -378,9 +378,11 @@ test('parse cleanup stays within D1 LIKE limit and never touches an adjacent mes
 });
 function coordinatorState() {
   const database = new DatabaseSync(':memory:');
+  const kept = new Map();
   let alarm = null;
   const state = {
     storage: {
+      kv: { get: (key) => kept.get(key), put: (key, value) => kept.set(key, value) },
       sql: {
         exec(query, ...values) {
           const statement = database.prepare(query);

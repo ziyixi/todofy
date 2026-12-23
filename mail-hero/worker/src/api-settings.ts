@@ -81,6 +81,7 @@ export type SchedulerStatus =
       oldest_at: string | null;
       next_alarm_at: string | null;
       capacity: Capacity | null;
+      restoring: boolean;
     }
   | {
       available: false;
@@ -126,6 +127,7 @@ export async function schedulerStatus(env: Env): Promise<SchedulerStatus> {
       oldest_at: timestamp(value.oldest),
       next_alarm_at: timestamp(value.next_alarm),
       capacity: capacityOf(value.capacity),
+      restoring: value.restoring === true,
     };
   } catch {
     return { available: false, pending: null, failed: null, oldest_at: null, next_alarm_at: null };
@@ -393,6 +395,7 @@ function overviewWarnings(env: Env, settings: SettingsView, scheduler: Scheduler
   if (env.MAINTENANCE_MODE === 'true') warnings.push('维护模式：暂停新收件、内容修改和后台处理。');
   if (!scheduler.available) warnings.push('暂时无法读取后台调度状态，请检查 Durable Object。');
   else {
+    if (scheduler.restoring) warnings.push('邮件正在从第二副本恢复。完成前暂停收件、投递和修改。');
     if (scheduler.failed_recent > 0)
       warnings.push(`后台最近一周有 ${scheduler.failed_recent} 条失败记录，请检查收件原件是否成功保存及调度诊断。`);
     if (scheduler.pending > 0 && !scheduler.next_alarm_at)
