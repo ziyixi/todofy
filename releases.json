@@ -21,13 +21,13 @@
     },
     "books-convert": {
       "images": {
-        "books-convert": "sha256:296798464727fa875e03b2bb957fd68095fb186c85ebb83039b7aa60ddd88313"
+        "books-convert": "sha256:4353c873db7fa06e9033f0e9ff065fdeb98bf606897902ab483d07ef40fdd22f"
       },
       "kind": "vps",
-      "release": "releases/35cd4522-efc8-47bf-b834-8815904ce7e0",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51273072831",
-      "source": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20",
-      "verified_at": "2026-12-23T07:13:21Z"
+      "release": "releases/4365e1b9-ac26-43cc-864f-9ae3cd945ce7",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51333681799",
+      "source": "f35b2c6dfa8db963414c0bc34b0a255d6e48ac14",
+      "verified_at": "2026-12-23T12:40:15Z"
     },
     "codex-gateway": {
       "images": {
