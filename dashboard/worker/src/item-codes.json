@@ -104,6 +104,7 @@
     "connection_renewal",
     "drift_unavailable",
     "guard_shed",
+    "maintenance_mode",
     "ops_cap_exhausted",
     "ops_out_of_window",
     "ops_policy_invalid",

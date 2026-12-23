@@ -161,15 +161,20 @@ without the restore's move past them (below). Restore the newest backup from bef
 
 ## Restore
 
+The store pulls a missing copy through Storage. If a backup arrives after the new account has started
+writing, inspect the conflict before choosing. Only an explicit owner request naming that late backup
+can replace those rows. The store backs up the new rows first. Interrupted loads resume at a checked part,
+and an exhausted attempt is retried after an hour.
+
 A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `sqlRestore` in
-[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own bucket, and only into an empty HomeState: no
-row in any table a backup holds (a passkey registered on the new store does not count, and stays). The owner starts it with one call; the Alarm then loads the backup in steps a second
+[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), automatically from its own bucket into an empty HomeState: no
+row in any table a backup holds (a passkey registered on the new store does not count, and stays). The Alarm loads the backup in steps a second
 apart, each up to 4 MiB of rows from at most 20 parts. Every part is read, checked against the manifest's SHA-256 and
 row count, inserted with its rowids, read back and compared, and the cursor moves, in one transaction: a failed step
 repeats the part without duplicates. Three failed steps in a row fail the restore; the same call resumes it.
 
 Until it is done, HomeState answers every other call `RESTORE_RUNNING`: the views, every owner write and the personal
-MCP's private read. Its ticks do nothing but arm a lost Alarm. The last step writes the verification (each table's rows
+MCP's private read. A tick arms the Alarm and still requests each app's status to wake it, without saving observations. The last step writes the verification (each table's rows
 against the manifest) to the status, keeps every AUTOINCREMENT sequence at least at the backup's, moves the attention
 sequence and the item numbers past the backup's (below), and lets the store back itself up at once.
 
@@ -189,15 +194,11 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
      for example `home-v2`, and release it through main Actions like any change. The Worker now reaches the new,
      empty object; the old one keeps its data and stops its Alarm the next time it fires.
    - **New account** (after a disaster): the rebuild's release creates the Worker and its namespace; "Infra apply"
-     creates the bucket. Copy the backup's objects into it (for example with `wrangler r2 object get` and `put`), the
-     parts first and `manifest.json` and `latest.json` last; or leave it to the [check above](#second-copy), which puts
-     the newest copy there within an hour of Storage's Dropbox connection. This Home has filled its store by then, and
-     `latest.json` names its own backup once it made one: release a new `HOME_OBJECT` name too, and name the copy's
-     `backups/<job start>/` in step 2.
-
-   Keep Home's pages closed until step 2: reading a view of an empty store records reminder occurrences, and the next
-   half-hour tick fills it. A `STORE_NOT_EMPTY` answer means that happened first: choose another name and release again.
-2. Right after that release, start the restore:
+     creates the bucket. Reconnect Storage. Home checks the bucket and the second copy before accepting
+     changes. When Storage is unconnected or restoring, Home waits up to a week. It cannot replace new data
+     automatically if a copy appears later.
+2. Follow the status of the automatic restore. Only to select a specific copy or resume a failed restore, use
+   the owner endpoint. Check the backup name first.
    ```sh
    cloudflared access login https://home.ziyixi.science
    cloudflared access curl https://home.ziyixi.science/api/v1/backupStatus:restoreBackup -X POST \

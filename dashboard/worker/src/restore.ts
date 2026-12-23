@@ -1,15 +1,16 @@
 /**
- * The restore of a backup (backup.ts; docs/backup.md) into this HomeState, from its own BACKUPS bucket: the apps'
- * shared engine (@ziyixi/backup-kit `sqlRestore`, by rowid, without the KV family) with Home's answers, view and fresh
- * start. The owner starts it with RestoreBackup (api.ts, behind Access, Origin and CSRF like every owner write), and
- * only into an empty store: a new object or a fresh namespace. Until it is done, HomeState refuses every other call
- * (RESTORE_RUNNING) and its tick does nothing.
+ * HomeState's whole backup (`homeBackup`) and the way back: the kit's store host (@ziyixi/backup-kit storeHost), which an
+ * empty HomeState with a backup restores itself by, and the kit's restore (`sqlRestore`, by rowid, without the KV
+ * family) with Home's fresh start. A new object asks its bucket for the newest backup, and first brings the newest copy
+ * back from Dropbox when the bucket is empty too (a new account); the owner may name another with RestoreBackup (api.ts).
+ * Until that is settled HomeState refuses every other call (RESTORE_RUNNING) and its tick writes nothing, for a week at
+ * most while Storage has no Dropbox to look in: one row would make the store one that a restore no longer fills.
  *
  * One bounded step per Alarm, a second apart: the next parts in the manifest's order, up to RESTORE_STEP_BYTES of rows
  * from at most RESTORE_STEP_PARTS parts. Each part is read from R2 and checked against the manifest's SHA-256 and row
  * count, then its rows go in with their rowids, are read back and compared byte for byte, and the cursor moves, all in
  * one transaction: a failed step repeats the part without duplicates. RESTORE_MAX_ERRORS failed steps in a row fail
- * the restore; the owner resumes it with the same call.
+ * the restore; the host resumes it an hour later, the owner at once with the same call.
  *
  * The last step verifies every table's rows against the manifest and writes that to the status. It keeps an
  * AUTOINCREMENT table's sequence at least at the backup's, and moves the attention sequence ATTENTION_SEQUENCE_GAP past
@@ -21,27 +22,22 @@
  * (`restored`): the lost store may have sent or ended it since, so it is never continued. Then the store backs itself up
  * at once.
  */
-import { copyStale } from '@ziyixi/backup-copy';
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import {
-  BACKUP_STALE_MS,
-  backupStatusView as statusView,
   DRILL_OBJECT,
   drillDue,
   drillRecord,
   drillTick,
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
-  restoreView,
-  secondCopyView,
   sqlRestore,
   startDrill,
-  verificationView,
   type DrillRecord,
   type RestoreState,
 } from '@ziyixi/backup-kit';
-import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
+import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
-import { backupJob, type BackupReport, type BackupStorage } from './backup.ts';
+import { backupJob, type BackupStorage } from './backup.ts';
 import { endRestoredRuns } from './guardrails/ledger.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
 
@@ -54,13 +50,8 @@ export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 export const ATTENTION_SEQUENCE_GAP = 1_000_000;
 /** Item numbers a restored store skips: far more items than Home opens between two backups, and still short to say. */
 export const ITEM_NUMBER_GAP = 10_000;
-/** What HomeState throws for every other call while a restore is unfinished (api.ts answers RESTORE_RUNNING). */
+/** What HomeState throws for every other call while its store waits for its backup (api.ts answers RESTORE_RUNNING). */
 export const RESTORE_RUNNING = 'restore_running';
-
-/** RestoreBackup's refusals; api.ts maps each to its reason. */
-export type RestoreRefusal =
-  'invalid_backup' | 'backup_not_found' | 'backup_unsupported' | 'store_not_empty' | 'restore_running';
-export type StartedRestore = { readonly ok: true } | { readonly ok: false; readonly code: RestoreRefusal };
 
 /** Home's fresh start, in the last step's transaction: the numbers that must not be handed out again, the lost runs. */
 function freshStart(sql: SqlStorage, _state: RestoreState, now: number): void {
@@ -97,24 +88,14 @@ function freshStart(sql: SqlStorage, _state: RestoreState, now: number): void {
 
 const restore = sqlRestore(backupJob, { finish: freshStart });
 
-/** restoreUnfinished: a restore that has not finished, failed included; HomeState refuses other calls until it is done. */
-export const { restoreState, restoreUnfinished, restoreDue, restoreStep } = restore;
+/** What the drill's scratch object runs by itself: a restore's steps, and the state the main object reads back. */
+export const { restoreState, restoreStep } = restore;
 
-/**
- * Starts (or resumes) the restore of `named`, a prefix like `backups/2026-11-28T054700Z/`, or of the newest complete
- * one (latest.json) when it is empty: only into an empty store, from a complete backup whose tables and columns this
- * release has. The caller arms the Alarm when it starts.
- */
-export async function startRestore(
+/** The whole backup, for HomeState's Alarm and its views: nothing without the bucket, no copy without BACKUP_COPIES. */
+export const homeBackup = (
   storage: BackupStorage,
-  bucket: R2Bucket | undefined,
-  named: string,
-  now: number,
-): Promise<StartedRestore> {
-  const started = await restore.startRestore(storage, bucket, named, now);
-  if (started.ok) return { ok: true };
-  return { ok: false, code: started.code === 'backup_unreadable' ? 'backup_unsupported' : started.code };
-}
+  { BACKUPS: bucket, BACKUP_COPIES: copies }: { BACKUPS?: R2Bucket; BACKUP_COPIES?: BackupObjects },
+): StoreHost => storeHost(storage, { job: backupJob, restore, bucket, copies });
 
 /**
  * The monthly restore drill (docs/backup.md "Restore drill"; @ziyixi/backup-kit drill.ts), in the scratch object
@@ -137,23 +118,4 @@ export function homeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefine
   const { configured, lastComplete } = backupJob.manualFacts(storage, bucket);
   if (!configured || lastComplete === null) return Infinity;
   return drillDue(drillRecord(storage.kv), now, build);
-}
-
-/**
- * GetBackupStatus (common.backup.v1 BackupService): what the backup's host reports at `now` (the daily job, the second
- * copy, the newest verification) and, unless `restore` is false (the backup overview), the last restore into this store,
- * as @ziyixi/backup-kit's status.ts writes them.
- */
-export function backupStatusView(
-  storage: BackupStorage,
-  { backup, verify, copy }: BackupReport,
-  now: number,
-  options: { readonly restore?: boolean } = {},
-): BackupStatus {
-  const state = options.restore === false ? undefined : restoreState(storage);
-  return statusView(backup, {
-    restore: state === undefined ? null : restoreView(state, restore.restoreProgress(state)),
-    second_copy: copy === null ? null : secondCopyView(copy, copyStale(copy, now, BACKUP_STALE_MS)),
-    verification: verificationView(verify),
-  });
 }

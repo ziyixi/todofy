@@ -6,14 +6,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_STEP_BYTES as STEP_BYTES, LATEST, MANIFEST } from '@ziyixi/backup-kit';
-import {
-  backupJob as job,
-  BACKUP_FORMAT,
-  CONTINUE_MS,
-  EXCLUDED_TABLES,
-  homeBackup,
-  SCHEMA_VERSION,
-} from '../src/backup.ts';
+import { backupJob as job, BACKUP_FORMAT, CONTINUE_MS, EXCLUDED_TABLES, SCHEMA_VERSION } from '../src/backup.ts';
+import { homeBackup } from '../src/restore.ts';
 import { SCHEMA } from '../src/state.ts';
 import {
   MemoryBucket,
@@ -100,7 +94,7 @@ describe('the daily job', () => {
     const unbound = homeBackup(store.storage, {});
     await unbound.step(SLOT);
     expect(unbound.report()).toMatchObject({ backup: null, verify: null, copy: { status: 'not_configured' } });
-    expect(unbound.due()).toBe(Infinity);
+    expect(unbound.due(SLOT)).toBe(Infinity);
     expect(store.kv.size).toBe(0);
     // The host keeps no ledger of its own here (src/op-queue.ts has Home's): no table of its appears in a backup.
     expect(job.storeTables(store.storage.sql).map((table) => table.name)).not.toContain('op_runs');
@@ -129,7 +123,7 @@ describe('the daily job', () => {
     // No backup state yet: due at once.
     const backup = homeBackup(store.storage, { BACKUPS: bucket.bucket });
     expect(backup.report().backup).toEqual({ status: 'never', last_backup_at: null, last_key: '', since: null });
-    expect(backup.due()).toBe(0);
+    expect(backup.due(SLOT)).toBe(0);
 
     const first = await step(store, bucket, SLOT);
     expect(first.due).toBe(SLOT + CONTINUE_MS);
