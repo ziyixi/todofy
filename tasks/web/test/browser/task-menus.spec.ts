@@ -34,7 +34,7 @@ test('right click and More share actions and contextual dates stay at the clicke
   expect(labels).toEqual([
     'Today',
     'Tomorrow',
-    'Next weekend',
+    'This weekend',
     'Next week',
     'No date',
     'More dates…',
@@ -106,7 +106,7 @@ test('right click and More share actions and contextual dates stay at the clicke
       exact: true,
     })
     .click();
-  await page.getByRole('menuitem', { name: 'Next weekend', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This weekend', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Task updated' })).toBeVisible();
   result = await request.get(`/api/tasks/v1/tasks/${task.id}`);
   saved = await jsonBody<WireTask>(result);

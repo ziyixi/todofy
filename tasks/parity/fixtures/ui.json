@@ -51,7 +51,7 @@
   },
   "taskMenu": {
     "about": "A task's menu, top to bottom: the date icons, the priority flags, then the items; - is a divider. Do today is left out of a completed task's menu.",
-    "dates": ["today", "tomorrow", "next-weekend", "next-week", "no-date", "more"],
+    "dates": ["today", "tomorrow", "this-weekend", "next-week", "no-date", "more"],
     "items": [
       "edit",
       "open-details",

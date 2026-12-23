@@ -56,7 +56,7 @@ struct TaskMenuPanel: View {
             HStack(spacing: 0) {
                 dateButton("sun.max", Palette.tasksGreen, "Today", today, due: due)
                 dateButton("sunrise", Palette.tasksViolet, "Tomorrow", TaskDates.shift(today, days: 1), due: due)
-                dateButton("sofa", Palette.tasksBlue, "Next weekend", Vocabulary.nextWeekend(today), due: due)
+                dateButton("sofa", Palette.tasksBlue, "This weekend", Vocabulary.thisWeekend(today), due: due)
                 dateButton("calendar.badge.plus", Palette.tasksPurple, "Next week", Vocabulary.nextWeek(today), due: due)
                 // ui: task.menu/dates
                 dateButton("nosign", Palette.subtle, "No date", "", due: due)

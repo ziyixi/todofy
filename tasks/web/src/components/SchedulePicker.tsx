@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, describeError } from '../api';
-import { dateLabel, shiftDate, todayDate } from '../dates';
+import { dateLabel, nextWeek, shiftDate, thisWeekend, todayDate } from '../dates';
 import { repeatLabel } from '../recurrence-controls';
 import { DATE_ONLY, keepTimeLabel, typedTimeNote, type TypedTime } from '../task-date-actions';
 import { DATE_PANEL_TIMES } from '../ui-spec';
@@ -50,9 +50,8 @@ interface Props {
   icon?: ReactNode;
 }
 
-/** Today, Tomorrow, This weekend (Saturday) and Next week (Monday), from the zone's today. */
+/** Today, Tomorrow, This weekend and Next week, from the zone's today. */
 function dateChoices(today: string) {
-  const weekday = new Date(`${today}T12:00:00`).getDay();
   return [
     { label: 'Today', date: today, Icon: Sun, color: 'var(--tasks-green)' },
     {
@@ -63,13 +62,13 @@ function dateChoices(today: string) {
     },
     {
       label: 'This weekend',
-      date: shiftDate(today, (6 - weekday + 7) % 7),
+      date: thisWeekend(today),
       Icon: Sofa,
       color: 'var(--tasks-blue)',
     },
     {
       label: 'Next week',
-      date: shiftDate(today, (7 - weekday) % 7 || 7),
+      date: nextWeek(today),
       Icon: CalendarArrowUp,
       color: 'var(--tasks-purple)',
     },
