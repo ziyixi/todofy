@@ -38,3 +38,9 @@ export function publicHost(env: Pick<Env, 'PUBLIC_HOST'>): string | null {
   const host = (env.PUBLIC_HOST ?? '').trim().toLowerCase();
   return /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(host) ? host : null;
 }
+
+/** The one LinksBackup object (backup-object.ts), or null when it is not bound (local dev). */
+export function backupObject(env: Env): DurableObjectStub<LinksBackup> | null {
+  const namespace = env.BACKUP_ALARM;
+  return namespace ? namespace.get(namespace.idFromName('backup-v1')) : null;
+}

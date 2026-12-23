@@ -194,7 +194,9 @@ it('reads by primary key with row filters, without the KV family or the manual t
     ['2026-11-02', 'b', 2],
   ]);
   expect(bucket.objects.get(prefix + MANIFEST)?.meta).toEqual({ httpMetadata: { contentType: 'application/json' } });
-  expect(bucket.lists[0]?.include).toBeUndefined();
+  const retention = bucket.lists.find(({ prefix }) => prefix === 'backups/');
+  expect(retention).toBeDefined();
+  expect(retention?.include).toBeUndefined();
   // A row the backup leaves out does not make the store hold data: a restore can still fill it.
   expect(backup.storeIsEmpty(storage.sql)).toBe(false);
   db.exec("DELETE FROM usage; DELETE FROM metadata WHERE key = 'kept'");
@@ -397,6 +399,30 @@ it('fails a try after three failed steps and starts over an hour later, until it
   ]);
 });
 
+it.each(['missing', 'size', 'digest'])('refuses to publish a backup with a %s part mismatch', async (change) => {
+  const { storage } = objectStorage(ROWID);
+  const backup = sqlBackup(rowidConfig);
+  const bucket = new Bucket();
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  const key = `${PREFIX}tables/items/00001.ndjson.gz`;
+  const part = bucket.objects.get(key);
+  if (!part) throw new Error('Synthetic part was not stored');
+  if (change === 'missing') bucket.objects.delete(key);
+  else if (change === 'size') part.data = part.data.slice(1);
+  else part.meta = { customMetadata: { sha256: '0'.repeat(64) } };
+  await runJob(backup, storage, bucket, NOW + BACKUP_CONTINUE_MS);
+  expect(bucket.objects.has(PREFIX + MANIFEST)).toBe(false);
+  expect(bucket.objects.has(LATEST)).toBe(false);
+  expect(backup.backupStatus(storage, bucket.bucket).facts?.status).toBe('failed');
+  expect(storage.kv.get<BackupState>(BACKUP_KEY)?.error_code).toBe(
+    change === 'missing' ? 'part_missing' : 'part_mismatch',
+  );
+  bucket.pageSize = 1;
+  await runJob(backup, storage, bucket, backup.backupStatus(storage, bucket.bucket).due);
+  expect(backup.backupStatus(storage, bucket.bucket).facts?.status).toBe('ok');
+  expect(bucket.objects.has(LATEST)).toBe(true);
+});
+
 it('is complete once its manifest and then latest.json are stored, and not before', async () => {
   const { storage } = objectStorage(ROWID);
   const backup = sqlBackup(rowidConfig);
@@ -432,7 +458,9 @@ it('stays complete when the cleanup after it fails, and says so', async () => {
   const backup = sqlBackup(rowidConfig);
   const bucket = new Bucket();
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-  bucket.list = () => Promise.reject(new RangeError('synthetic R2 failure'));
+  const list = bucket.list.bind(bucket);
+  bucket.list = (options) =>
+    options.prefix === PREFIX ? list(options) : Promise.reject(new RangeError('synthetic R2 failure'));
   await runJob(backup, storage, bucket);
   expect(backup.backupStatus(storage, bucket.bucket)).toMatchObject({
     facts: { status: 'ok', last_key: PREFIX },

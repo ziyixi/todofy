@@ -3,10 +3,12 @@
 import contextlib
 import io
 import json
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 from unittest import mock
 
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
@@ -63,6 +65,43 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(len(done), 2)
         events = [call.args[0]["event"] for call in log.call_args_list]
         self.assertEqual(events, ["shelf_away", "gave_up", "converted"], "a shelf that stays away is named once")
+
+    def test_a_restart_clears_only_abandoned_work(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            other = root / "book-personal"
+            (other / "book").mkdir(parents=True)
+            (other / "file.pdf").write_bytes(b"synthetic")
+            token = root / "tokens"
+            token.write_text("synthetic")
+            for n in range(3):
+                folder = root / f"book-aaaaaaa{n}"
+                (folder / "book").mkdir(parents=True)
+                (folder / "file.pdf").write_bytes(bytes(1_000_000))
+                (folder / ".books-convert").touch()
+            active = root / "book-aaaaaaaa"
+            (active / "book").mkdir(parents=True)
+            (active / "file.pdf").touch()
+            (active / ".books-convert").touch()
+            outside = root / "book-pointer1"
+            outside.symlink_to(other, target_is_directory=True)
+            with (
+                subject._in_use(active),
+                mock.patch("tempfile.gettempdir", return_value=tmp),
+                mock.patch.dict(
+                    subject.os.environ,
+                    {"BOOKS_TOKENS_FILE": str(token), "BOOKS_ORIGIN": "http://127.0.0.1", "PORT": "0"},
+                ),
+                mock.patch.object(subject, "health_server"),
+                mock.patch.object(subject, "serve"),
+                mock.patch.object(subject, "start"),
+                mock.patch.object(subject, "signal"),
+            ):
+                self.assertEqual(subject.run(), 0)
+            self.assertEqual(list(root.glob("book-aaaaaaa*")), [active])
+            self.assertTrue((active / "file.pdf").is_file())
+            self.assertEqual((other / "file.pdf").read_bytes(), b"synthetic")
+            self.assertTrue(outside.is_symlink())
 
     def test_it_does_not_start_without_a_token(self) -> None:
         # The key itself is of no use to it.

@@ -8,6 +8,8 @@ import {
   d1Backup,
   BACKUP_ERROR_RETRY_MS,
   BACKUP_KEEP,
+  BACKUP_KEY,
+  type BackupState,
   LATEST,
   MANIFEST,
   manifestParts,
@@ -72,6 +74,51 @@ it('reads every row once in key order, whatever the pages, and says what changed
   const rows = db.prepare("SELECT * FROM revisions WHERE key <> 'k99' ORDER BY key, revision").all();
   expect(stored).toEqual(rows.map((row) => Object.values(row)));
   expect(revisions?.rows).toBe(2501);
+});
+
+it('ends a silent D1 read after 30 seconds and retries the unfinished step', async () => {
+  const { d1, db, control } = database(TABLES);
+  db.exec("INSERT INTO links VALUES ('a', 'example', 1)");
+  const backup = backupOf(d1);
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  control.silent = /FROM links/u;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    let ended = false;
+    const work = backup.runBackup(storage, bucket.bucket, NOW).then(() => {
+      ended = true;
+    });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toBe(true);
+    await work;
+    expect(storage.kv.get<BackupState>(BACKUP_KEY)?.job?.errors).toBe(1);
+    expect(backup.backupStatus(storage, bucket.bucket).due).toBe(NOW + BACKUP_ERROR_RETRY_MS);
+  } finally {
+    vi.useRealTimers();
+  }
+  control.silent = null;
+  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
+  expect(bucket.lines(`${PREFIX}links/00001.ndjson.gz`)).toEqual([['a', 'example', 1]]);
+});
+
+it('keeps the previous latest pointer if the last D1 table loses its part before publication', async () => {
+  const { d1, db } = database(TABLES);
+  db.exec("INSERT INTO links VALUES ('a','example',1); INSERT INTO revisions VALUES ('a',1,'note')");
+  const backup = backupOf(d1);
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  const earlier = JSON.stringify({ key: 'backups/2026-11-27T052300Z/' });
+  await bucket.put(LATEST, earlier);
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  const key = PREFIX + 'revisions/00001.ndjson.gz';
+  expect(bucket.objects.delete(key)).toBe(true);
+  await runJob(backup, storage, bucket, NOW + 1000);
+  expect(storage.kv.get<BackupState>(BACKUP_KEY)?.error_code).toBe('part_missing');
+  expect(bucket.objects.has(PREFIX + MANIFEST)).toBe(false);
+  expect(bucket.text(LATEST)).toBe(earlier);
 });
 
 it('repeats a failed step from the parts stored, and reports a failure until a job succeeded', async () => {

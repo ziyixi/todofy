@@ -148,6 +148,7 @@ export class Bucket {
       delimitedPrefixes: options.delimiter === undefined ? [] : page,
       objects: (options.delimiter === undefined ? page : []).map((key) => ({
         key,
+        size: this.objects.get(key)?.data.byteLength,
         customMetadata: options.include?.includes('customMetadata')
           ? this.objects.get(key)?.meta?.customMetadata
           : undefined,
@@ -182,9 +183,10 @@ export function database(schema: string) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY, name TEXT);
     INSERT INTO d1_migrations(name) VALUES ('0001_init.sql'), ('0002_notes.sql'); ${schema}`);
-  const control = { fail: 0, queries: 0 };
+  const control = { fail: 0, queries: 0, silent: null as RegExp | null };
   const read = (query: string, values: unknown[]) => {
     control.queries += 1;
+    if (control.silent?.test(query)) return new Promise<never>(() => undefined);
     if (control.fail > 0) {
       control.fail -= 1;
       return Promise.reject(new Error('synthetic D1 failure'));

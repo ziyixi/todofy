@@ -17,6 +17,7 @@ vps_service(
     app = "//books-convert:app.toml",
     args = ["serve"],
     binary = ":converter",
+    data_dir = "TMPDIR",
     env = {"FLEET_REPORT_HMAC_KEY": "ab" * 32},
     ports = {"http": "PORT"},
     protos = [

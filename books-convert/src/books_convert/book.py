@@ -17,6 +17,7 @@ from books_convert.read import read_page
 from books_convert.stitch import head_levels, stitch
 from books_convert.styles import Joiner
 from books_convert.survey import Survey, survey
+from books_convert.upright import straighten
 from books_convert.write import Written, write
 
 
@@ -42,6 +43,7 @@ class Converted:
     lost_pages: list[int] = field(default_factory=list)
     title: str = ""
     author: str = ""
+    turned: dict[int, int] = field(default_factory=dict)
 
     @property
     def lost_share(self) -> float:
@@ -68,6 +70,7 @@ def convert(
 ) -> Converted:
     """Read the file page by page and write it as chapters."""
     doc = pymupdf.open(path)
+    turned = straighten(doc)
     seen, outline, joiner = survey(doc), outline_of(doc), Joiner()
     outlined = sum(map(len, outline.entries.values())) >= 3
     pictures: list[Picture] = []
@@ -92,7 +95,7 @@ def convert(
             progress(n + 1, len(chosen))
     book = stitch(blocks, seen, joiner)
     head_levels(book, outlined)
-    out = Converted(seen, write(book, seen.body, outlined=outlined), pictures, book)
+    out = Converted(seen, write(book, seen.body, outlined=outlined), pictures, book, turned=turned)
     _count(out, have, joiner.halves)
     meta = doc.metadata or {}
     out.title = plain(meta.get("title") or "").strip()

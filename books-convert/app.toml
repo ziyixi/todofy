@@ -47,8 +47,7 @@ attempts = 1
 [plugins.tracing]
 
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests, its Flux release and its release
-# jobs are made from this. The largest book measured (3,251 pages) took 0.5 GiB of memory and 0.5 GB of files; the
-# conversion itself runs in a process with a limit of 1.25 GiB (src/books_convert/apart.py).
+# jobs are made from this. The conversion subprocess has its own limit in src/books_convert/apart.py.
 [deployment]
 after = ["books"]
 args = ["serve"]

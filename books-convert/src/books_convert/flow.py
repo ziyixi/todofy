@@ -21,8 +21,8 @@ _CHAPTER = re.compile(r"^(chapter|part|appendix)?\s*([\dA-Z]{1,3}|[IVXLC]+)([.\d
 _FOOT = re.compile(r"^(?:<a [^>]*>)?<sup>(?:<i>|<a [^>]*>)*[\d*∗†‡§¶a-z]{1,3}(?:</i>|</a>)*</sup>(?:</a>)?\s*(?=\S)")
 _FOOT_NUMBER = re.compile(r"^(\d{1,3})(\.?)\s+(?=\S)")
 _END = re.compile(r"[.!?:;。！？：；…][\"'”’）)\]]*$")
-_LEADER = re.compile(r"(\.\s?){4,}\s*\w{0,6}$|…{2,}\s*\d+$")
-_PAGED = re.compile(r"[\s.·…]+([ivxlc]{1,6}|\d{1,4})\s*$", re.IGNORECASE)
+_CONTENTS_TITLE = re.compile(r"(?:table of )?contents|目\s*[录錄次]", re.IGNORECASE)
+_PAGED = re.compile(r"[\s.·…]+([ivxlcIVXLC]{1,6}|\d{1,4})\s*$")
 
 
 _ROMAN = {"i": 1, "v": 5, "x": 10}
@@ -452,11 +452,29 @@ def after_mark(text: str, mark: str) -> str:
     return re.sub(r"<(b|i|code|sup)></\1>\s*", "", rest).strip()
 
 
-def is_contents(lines: list[Line], outline: Outline) -> bool:
-    """A page of the printed table of contents: most of its lines end in dots and a page number, or are titles the
-    outline names too, each with its page."""
+def _folio(label: str) -> tuple[int, int]:
+    """Roman pages precede numbered pages, including when the numbering starts over at one."""
+    if label.isdigit():
+        return 1, int(label)
+    roman = {**_ROMAN, "l": 50, "c": 100}
+    worth = [roman[letter] for letter in label.lower()]
+    return 0, sum(-a if a < b else a for a, b in zip(worth, [*worth[1:], 0], strict=True))
+
+
+def contents_lines(lines: list[Line], outline: Outline) -> list[Line]:
+    """Only a sequence of printed entries belongs to the contents. Keep neighbouring prose."""
     if len(lines) < 5:
-        return False
-    led = sum(1 for li in lines if _LEADER.search(li.text))
-    named = sum(1 for li in lines if (m := _PAGED.search(li.text)) and outline.names(li.text[: m.start()]))
-    return max(led, named) >= 0.45 * len(lines)
+        return []
+    entries = []
+    numbers = []
+    for line in lines:
+        suffix = _PAGED.search(line.text)
+        if not suffix:
+            continue
+        dots = suffix[0]
+        if dots.count(".") >= 4 or dots.count("…") >= 2 or outline.names(line.text[: suffix.start()]):
+            entries.append(line)
+            numbers.append(_folio(suffix[1]))
+    if len(entries) < 0.45 * len(lines) or numbers != sorted(numbers) or len(set(numbers)) < 2:
+        return []
+    return entries + [line for line in lines if _CONTENTS_TITLE.fullmatch(line.text.strip())]

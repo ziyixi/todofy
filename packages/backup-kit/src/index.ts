@@ -52,6 +52,18 @@ export {
 } from './job.ts';
 export { d1Backup, type D1BackupConfig, type D1Files, type D1Page, type D1Table } from './d1.ts';
 export {
+  D1_RESTORE_AGAIN_MS,
+  d1Gate,
+  d1Restore,
+  RESTORE_TABLE,
+  type D1Look,
+  type D1Restore,
+  type D1RestoreConfig,
+  type D1RestoreRefusal,
+  type D1RestoreState,
+  type D1Section,
+} from './d1-restore.ts';
+export {
   rowLine,
   sqlBackup,
   type BackupState,

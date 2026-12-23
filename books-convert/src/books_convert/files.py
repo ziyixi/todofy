@@ -14,11 +14,11 @@ from PIL import Image
 from books_convert.book import Converted, Picture
 from books_convert.model import is_cjk
 from books_convert.styles import strip
+from books_convert.upright import turn
 
-# Bump when the same file would be written differently, so that a book can be converted again.
-FORMAT = 2
 _COVER = (480, 640)
 _WIDEST = 1800
+_WEBP_EDGE = 16383
 # How many pixels a whole page is wide, however small its paper.
 _ACROSS = 1240
 # Words that show a language, each common in one of them only.
@@ -70,7 +70,8 @@ def _crop(doc: pymupdf.Document, picture: Picture) -> bytes:
     box = pymupdf.Rect(picture.box) & page.rect
     if box.is_empty or box.width < 1 or box.height < 1:
         box = pymupdf.Rect(0, 0, 2, 2)
-    zoom = min(max(3.0, _ACROSS / max(page.rect.width, 1)), max(1.0, _WIDEST / box.width))
+    # A crop's fractional ends round outwards. Leave one pixel for that rounding.
+    zoom = min(max(3.0, _ACROSS / max(page.rect.width, 1)), _WIDEST / box.width, (_WEBP_EDGE - 1) / box.height)
     return _webp(page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=box, alpha=False), 82)
 
 
@@ -142,7 +143,6 @@ def manifest(book: Converted, pages: int, cover: tuple[int, int]) -> dict[str, o
         for k, c in enumerate(book.written.chapters)
     ]
     return {
-        "v": FORMAT,
         "title": title,
         "author": author_of(book),
         "lang": tongue,
@@ -165,6 +165,8 @@ def files(
 ) -> Iterator[File]:
     """Every file of a converted book. `book.json` comes last: a book that has it is whole."""
     doc = pymupdf.open(path)
+    for index, angle in book.turned.items():
+        turn(doc[index], angle)
     total, done = len(book.pictures) + len(doc), 0
     for k, chapter in enumerate(book.written.chapters):
         yield File(f"c{k:03d}.json", "application/json", _json(chapter.rows))
