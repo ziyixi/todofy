@@ -1,9 +1,9 @@
 /**
- * The assistant's two pages (src/assistant-records.ts, src/api.ts): what Personal MCP's AssistantRecords answers, read
+ * The assistant's page (src/assistant-records.ts, src/api.ts): what Personal MCP's AssistantRecords answers, read
  * with the contract's rules and passed on. The routes, Access and errors around them are http.test.ts's.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { AgreementsViewSchema, SchedulesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_pb';
+import { SchedulesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_pb';
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
 import type { Env } from '../src/env.ts';
 import { type ApiContext, handlers } from '../src/api.ts';
@@ -34,32 +34,6 @@ const TASK = {
   upcoming: ['2026-10-03T17:30:00.000Z'],
 };
 const SCHEDULES = { generated_at: '2026-10-02T18:00:00.000Z', last_sync_at: null, tasks: [TASK] };
-const AGREEMENTS = {
-  generated_at: '2026-10-02T18:00:00.000Z',
-  agreements: [
-    {
-      key: 'synthetic-tone',
-      title: 'Synthetic tone',
-      subject: 'Synthetic subject',
-      kind: 'preference',
-      state: 'in_force',
-      expires_on: null,
-      audiences: ['assistant'],
-      versions: [
-        {
-          text: 'A synthetic statement.',
-          quote: '',
-          decided_on: '2026-10-01',
-          recorded_at: '2026-10-01T18:00:00.000Z',
-          ended_at: null,
-          source: 'owner',
-        },
-      ],
-    },
-  ],
-  reviews: [],
-};
-
 /** A request's context whose Worker has `records` as its binding, and nothing else: HomeState is never asked. */
 function context(records: unknown): ApiContext {
   return {
@@ -80,16 +54,11 @@ describe("the assistant's records", () => {
   it('are one call to Personal MCP for each request, passed on as the IDL writes them', async () => {
     const records = {
       readSchedules: vi.fn(() => Promise.resolve(SCHEDULES)),
-      readAgreements: vi.fn(() => Promise.resolve(AGREEMENTS)),
     };
     const schedules = await bodyOf(handlers.getSchedulesView({ name: 'schedulesView' } as never, context(records)));
     expect(schedules).toEqual({ name: 'schedulesView', registry: SCHEDULES });
     expectWire(SchedulesViewSchema, schedules);
-    const agreements = await bodyOf(handlers.getAgreementsView({ name: 'agreementsView' } as never, context(records)));
-    expect(agreements).toEqual({ name: 'agreementsView', records: AGREEMENTS });
-    expectWire(AgreementsViewSchema, agreements);
     expect(records.readSchedules).toHaveBeenCalledTimes(1);
-    expect(records.readAgreements).toHaveBeenCalledTimes(1);
   });
 
   it('leave out what a newer Personal MCP adds, and keep a state this build does not know', async () => {
@@ -117,9 +86,8 @@ describe("the assistant's records", () => {
     }
   });
 
-  it('have one name each', async () => {
+  it('have one name', async () => {
     const other = { name: 'schedulesViews' } as never;
     await expect(handlers.getSchedulesView(other, context(undefined))).rejects.toMatchObject({ reason: 'NOT_FOUND' });
-    await expect(handlers.getAgreementsView(other, context(undefined))).rejects.toMatchObject({ reason: 'NOT_FOUND' });
   });
 });

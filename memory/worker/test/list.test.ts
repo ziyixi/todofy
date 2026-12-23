@@ -60,7 +60,7 @@ it('keeps its size: preferences and decisions stay, the oldest facts are counted
   ]);
 });
 
-it('says once a week what is double, stale or only inferred, and nothing about the rest', () => {
+it('says once a week what is double, stale or without the owner’s words, and nothing about the rest', () => {
   const same = { summary: '每周二晚上下单买菜，周四取', cues: '["买菜"]' };
   const text = tidyText(
     [

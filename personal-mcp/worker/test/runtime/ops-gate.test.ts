@@ -37,10 +37,6 @@ const MAIN_TOOLS = [
   ...assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name)),
   'action_notice_confirm',
   'action_notice_get',
-  'agreement_retire',
-  'agreement_set',
-  'agreements_list',
-  'agreements_review',
   'assistant_check',
   'assistant_setup',
   'assistant_take_over',
@@ -546,8 +542,6 @@ it("serves Home the assistant's records, with a round recorded from its check-in
   };
   const brief = { ...task, trigger_id: 'trig_brief', name: 'Synthetic brief', task: 'brief', evidence: 'ops_brief' };
   await callTool('main', owner, 'schedule_sync', { channel: 'chan_synthetic', tasks: [task, brief] });
-  const rule = { key: 'rule', title: 'Synthetic', subject: 'Synthetic', kind: 'decision', text: 'Synthetic rule.' };
-  await callTool('main', owner, 'agreement_set', rule);
   await callTool('ops_agent', await login(AUDIENCES.ops_agent), 'ops_checkin', { action: 'start' });
   // The brief's task starts and ends its run on the one connection it uses.
   const ownerOps = await login(AUDIENCES.ops_owner);
@@ -561,9 +555,6 @@ it("serves Home the assistant's records, with a round recorded from its check-in
       { task: 'brief', runs: [{ state: 'done' }] },
       { task: 'round', runs: [{ state: 'running' }] },
     ],
-  });
-  expect(await records('readAgreements')).toMatchObject({
-    agreements: [{ key: 'rule', state: 'in_force', versions: [{ text: 'Synthetic rule.' }] }],
   });
   // The same calls showed the server that this assistant reaches all three connections.
   const check = (await callTool('main', owner, 'assistant_check', {})).result?.structuredContent as {

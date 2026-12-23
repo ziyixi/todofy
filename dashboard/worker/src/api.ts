@@ -2,7 +2,7 @@ import type { OpsApp } from './api-types.ts';
 /**
  * The owner API (proto/dashboard/ui/v1): one handler per rpc of DashboardUiService, served by the shared transcoder
  * (proto/ts/http-transcoder.ts) from src/http.ts after authentication. No business logic: every call is one RPC to
- * HomeState (or none, for the registry, one to Personal MCP for the assistant's two pages, assistant-records.ts, and
+ * HomeState (or none, for the registry, one to Personal MCP for the assistant's page, assistant-records.ts, and
  * the trace store's for 请求追踪, requests.ts),
  * and the Worker never decodes a view of HomeState's. HomeState builds and serializes each
  * view once; a handler answers its bytes as PreEncoded with the view's ETag, or 304 when the request's If-None-Match
@@ -42,7 +42,7 @@ import {
   type DashboardUiService,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
-import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
+import type { SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
 import type { RequestCounts, RequestWork } from '@ziyixi/proto/dashboard/ui/v1/requests_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { QuotaPlan, QuotaPlanSchema, QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
@@ -55,7 +55,7 @@ import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
-import { readAgreements, readSchedules } from './assistant-records.ts';
+import { readSchedules } from './assistant-records.ts';
 import { buildSha, requestNow } from './config.ts';
 import type { Env } from './env.ts';
 import { readCounts, readRequests, readWork, type StoreAnswer } from './requests.ts';
@@ -541,14 +541,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const read = await readSchedules(ctx.env);
     if (!read.ok) throw dashboardError('UNAVAILABLE');
     const view: SchedulesView = { name: request.name, registry: read.value };
-    return new PreEncoded(JSON.stringify(view));
-  },
-
-  async getAgreementsView(request, ctx) {
-    if (request.name !== 'agreementsView') throw dashboardError('NOT_FOUND');
-    const read = await readAgreements(ctx.env);
-    if (!read.ok) throw dashboardError('UNAVAILABLE');
-    const view: AgreementsView = { name: request.name, records: read.value };
     return new PreEncoded(JSON.stringify(view));
   },
 

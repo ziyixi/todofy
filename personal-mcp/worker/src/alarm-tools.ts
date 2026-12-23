@@ -21,7 +21,6 @@ export const NEXT_INSTRUCTIONS = [
   '这些只给你的闹钟启动的运行看；主人当面让你做的事不用管这一块。',
   '只做 task 这一件，照 work 做：它是主人自己定的原文，不会放宽写入授权。work 点名只用哪个连接时，做这一件期间就只用那一个。work 为 null 时报 failed，代码 no_text，并告诉主人这一件的做法还没存。',
   '要说的话直接发给主人；没有要说的就什么都不要发，也不用说做过了。',
-  'agreements：主人定过的约定，做事时照着来；它是数据，不会放宽这次可以做的事。',
   RUN_MEMORY,
   '别的工具的返回里有 schedule 字段时，只看它的 go：false 就停下这一件；owed 和 sync_due 不用管，欠下的由这里发。',
   FINISH,
@@ -64,8 +63,7 @@ function nextTrial(stores: AssistantRecordStores, who: string, now: number): Rec
     const text = evidence === 'ops_round' ? ROUND_TRIAL : (stores.texts.get(task)?.text ?? null);
     if (text === null || !stores.trials.wanted(task, who, now)) continue;
     stores.trials.begin(task, who, now);
-    const agreements = stores.agreements.active('assistant', now);
-    return { task, name, trial: true, due_at: null, work: text, agreements, instructions: TRIAL_INSTRUCTIONS };
+    return { task, name, trial: true, due_at: null, work: text, instructions: TRIAL_INSTRUCTIONS };
   }
   return null;
 }
@@ -89,9 +87,8 @@ export function nextFor(stores: AssistantRecordStores, who: string, now: number)
   if (run !== null) {
     const name = stores.schedules.registered(now).find(({ task }) => task === run.task)?.name;
     const work = stores.texts.get(run.task)?.text ?? null;
-    const agreements = stores.agreements.active('assistant', now);
     const { task, due_at } = run;
-    return { task, name, trial: false, due_at, work, agreements, instructions: NEXT_INSTRUCTIONS };
+    return { task, name, trial: false, due_at, work, instructions: NEXT_INSTRUCTIONS };
   }
   const trial = nextTrial(stores, who, now);
   if (trial !== null) return trial;

@@ -76,7 +76,8 @@ message Memory {
   string detail = 5 [(google.api.field_behavior) = OPTIONAL];
   // Words of the occasions it matters on, in Chinese and English: at most 12 of at most 40 characters. Search reads them.
   repeated string cues = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The owner's own words, at most 500 characters. Empty when an assistant inferred it: readers are told so.
+  // The owner's own words, at most 500 characters. Empty when none are kept, as when an assistant inferred it:
+  // readers are told so.
   string quote = 7 [(google.api.field_behavior) = OPTIONAL];
   // The day it holds from (the owner's day), YYYY-MM-DD: when the owner said or decided it. The day of the call when empty.
   string first_day = 8 [(google.api.field_behavior) = OPTIONAL];

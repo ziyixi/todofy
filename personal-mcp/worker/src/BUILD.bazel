@@ -27,6 +27,7 @@ worker_sources(
         "//proto/dashboard/ops/v1:ts",
         "//proto/graph/query/v1:ts",
         "//proto/graph/review/v1:ts",
+        "//proto/memory/ui/v1:ts",
         "//proto/money/feed/v1:ts",
         "//proto/notes/v1:ts",
         "//proto/recall/ui/v1:ts",

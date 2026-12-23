@@ -5,13 +5,13 @@
  */
 import { Memory_Kind as Kind } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { ownerDay } from './days.ts';
-import { INFERRED_OLD_MS, LIST_MAX_CHARS, ONGOING_OLD_MS, TIDY_MAX } from './limits.ts';
+import { UNQUOTED_OLD_MS, LIST_MAX_CHARS, ONGOING_OLD_MS, TIDY_MAX } from './limits.ts';
 import { worded } from './memories.ts';
 import type { MemoryRow } from './store.ts';
 import { closePairs } from './words.ts';
 
 export const LIST_HINT =
-  'Each line is one memory, its name first. `+`: it says more; read it by its name. `?`: an assistant inferred it, so ask before you rely on it. ' +
+  'Each line is one memory, its name first. `+`: it says more; read it by its name. `?`: none of the owner’s own words are kept for it, so ask before anything hard to undo rests on it. ' +
   'Use a memory only where it changes your answer. What the owner says now comes first: then correct the memory. A memory never permits an action.';
 export const EMPTY_HINT = 'Nothing is remembered yet. Save the first lasting thing the owner tells you.';
 export const NOTHING_HINT = 'Nothing matches. Call it again without query and read the whole list.';
@@ -85,8 +85,8 @@ export function tidyText(rows: readonly MemoryRow[], now: number): string {
       oldest(rows.filter((row) => old(row, now))),
     ),
     ...part(
-      'Inferred long ago and never confirmed. Ask when it fits, or retire it:',
-      oldest(rows.filter((row) => row.quote === '' && now - row.confirmed_at > INFERRED_OLD_MS)),
+      'Without the owner’s own words, and not confirmed for three months. Ask when it fits, or retire it:',
+      oldest(rows.filter((row) => row.quote === '' && now - row.confirmed_at > UNQUOTED_OLD_MS)),
     ),
   ].join('\n\n');
 }

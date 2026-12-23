@@ -8,7 +8,7 @@ import { NOW, type Scenario } from './fixtures';
 import { jobOverview } from './jobs-fixtures';
 import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usageHistory } from './ops-fixtures';
 import { releaseHistory, systemOverview } from './overview-fixtures';
-import { agreementsView, schedulesView } from './records-fixtures';
+import { schedulesView } from './records-fixtures';
 import { releasesView } from './releases-fixtures';
 import { keptRequests, requestCounts, requestPage, requestWork } from './requests-fixtures';
 
@@ -87,7 +87,6 @@ export const PATHS = {
   requests: '/api/v1/requests',
   requestWorks: '/api/v1/requestWorks/',
   schedules: '/api/v1/schedulesView',
-  agreements: '/api/v1/agreementsView',
 } as const;
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -173,16 +172,12 @@ function historyAnswer(current: Scenario, path: string): Response | null {
   return null;
 }
 
-/** A scenario's answer to a GET of the assistant's schedules or the owner's agreements; null for another path. */
+/** A scenario's answer to a GET of the assistant's schedules; null for another path. */
 function assistantAnswer(current: Scenario, path: string): Response | null {
   if (path === PATHS.schedules)
     return current.schedules === null
       ? apiError(409, 'aborted', '读取失败')
       : json(current.schedules ?? schedulesView(NOW.valueOf()));
-  if (path === PATHS.agreements)
-    return current.agreements === null
-      ? apiError(409, 'aborted', '读取失败')
-      : json(current.agreements ?? agreementsView(NOW.valueOf()));
   return null;
 }
 

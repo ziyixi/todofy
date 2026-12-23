@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import type { ActiveAgreement } from '../src/agreements.ts';
 import { newsletterContext } from '../src/newsletter-context.ts';
+import { remembering } from './records.ts';
 
 const NOW = new Date('2031-03-12T13:30:00Z');
 
@@ -21,8 +21,18 @@ function backend(answer: () => Response) {
       return Promise.resolve(answer());
     },
   } as unknown as Fetcher;
-  return { env: { TASKS }, queries };
+  return { env: { TASKS, ...remembering(() => Response.json({})) }, queries };
 }
+
+const memory = (id: string, fields: Record<string, unknown> = {}) => ({
+  name: `memories/${id}`,
+  summary: `Synthetic ${id}`,
+  topic: 'Synthetic',
+  kind: 'preference',
+  first_day: '2031-03-01',
+  state: 'active',
+  ...fields,
+});
 
 it('lists the timed tasks and the real deadlines of the week and what is planned for today, by day and time', async () => {
   const { env, queries } = backend(() =>
@@ -41,15 +51,7 @@ it('lists the timed tasks and the real deadlines of the week and what is planned
       ],
     }),
   );
-  const settled: ActiveAgreement = {
-    key: 'reminder.synthetic',
-    kind: 'preference',
-    text: 'Synthetic preference',
-    decided_on: '2031-03-01',
-    expires_on: null,
-    mutes: ['account.todofy.'],
-  };
-  const context = await newsletterContext(env, () => [settled], NOW);
+  const context = await newsletterContext(env, NOW);
   expect(queries).toEqual(['next 15 days | (deadline after: 2031-03-11 & deadline before: 2031-03-27)']);
   expect(context).toEqual({
     version: 1,
@@ -67,16 +69,54 @@ it('lists the timed tasks and the real deadlines of the week and what is planned
         { key: 'todo.tasks.deadline', title: 'Synthetic deadline', kind: 'deadline', day: '2031-03-14', time: '' },
       ],
     },
-    agreements: [settled],
+    agreements: [],
     unavailable: [],
   });
 });
 
+it('hands over the memories meant for the newsletter, and of one that only silences reminders no word', async () => {
+  const { env } = backend(() => Response.json({}));
+  const pages = [
+    { memories: [memory('private'), memory('told', { newsletter: true })], next_page_token: 'second' },
+    {
+      memories: [
+        memory('quiet', { kind: 'decision', first_day: '2031-03-02', mutes: ['account.todofy.'] }),
+        memory('over', { newsletter: true, state: 'expired' }),
+        memory('back', { mutes: ['todo.tasks.'], state: 'retired' }),
+      ],
+    },
+  ];
+  const asked: string[] = [];
+  const bound = remembering((request) => {
+    asked.push(request.url);
+    return Response.json(pages[asked.length - 1]);
+  });
+  const { agreements, unavailable } = await newsletterContext({ ...env, ...bound }, NOW);
+  expect(agreements).toEqual([
+    {
+      key: 'quiet',
+      kind: 'decision',
+      text: '',
+      decided_on: '2031-03-02',
+      expires_on: null,
+      mutes: ['account.todofy.'],
+    },
+    { key: 'told', kind: 'preference', text: 'Synthetic told', decided_on: '2031-03-01', expires_on: null, mutes: [] },
+  ]);
+  expect(unavailable).toEqual([]);
+  expect(asked).toEqual([
+    'https://memory.internal/api/v1/memories',
+    'https://memory.internal/api/v1/memories?page_token=second',
+  ]);
+});
+
 it('names a source it cannot read and still answers the other', async () => {
   const down = backend(() => new Response('synthetic outage', { status: 503 }));
-  const context = await newsletterContext(down.env, () => [], NOW);
+  const context = await newsletterContext(down.env, NOW);
   expect([context.today.tasks, context.unavailable]).toEqual([[], ['today']]);
   const { env } = backend(() => Response.json({ tasks: [task('today', { deadline: '2031-03-12' })] }));
-  const partial = await newsletterContext(env, () => Promise.reject(new Error('synthetic')), NOW);
-  expect([partial.today.tasks.length, partial.agreements, partial.unavailable]).toEqual([1, [], ['agreements']]);
+  for (const broken of [remembering(() => new Response('', { status: 503 })), { ASSISTANT_MEMORY: undefined }]) {
+    const partial = await newsletterContext({ TASKS: env.TASKS, ...broken } as typeof env, NOW);
+    expect([partial.today.tasks.length, partial.agreements, partial.unavailable]).toEqual([1, [], ['agreements']]);
+  }
 });

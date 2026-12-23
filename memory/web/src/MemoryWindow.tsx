@@ -104,7 +104,7 @@ export function MemoryWindow({ memory, changes, now, onClose, onEdit }: WindowPr
       <div className="pc-detail-columns">
         <div>
           <h3>怎么来的</h3>
-          <p className="pc-detail-lead">{quote === '' ? '助理推断的，没有你的原话。' : `「${quote}」`}</p>
+          <p className="pc-detail-lead">{quote === '' ? '没有留下你的原话，可能是助理推断的。' : `「${quote}」`}</p>
           <DetailRows
             items={[
               ['从哪天起', dayWord(memory.firstDay, now)],

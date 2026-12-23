@@ -51,7 +51,6 @@ describe('api client', () => {
     installFetch(() => json(scenario.home));
     const asked = [
       api.home(),
-      api.agreementsView(),
       api.schedulesView(),
       api.opsInbox(),
       api.opsItem('item-1'),

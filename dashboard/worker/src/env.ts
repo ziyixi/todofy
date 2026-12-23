@@ -78,8 +78,8 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
    */
   readonly PERSONAL_MCP: Service<PersonalMcpOpsEntrypoint>;
   /**
-   * Personal MCP's AssistantRecords entrypoint: the assistant's schedule registry and the owner's agreements, read for
-   * their two pages alone (assistant-records.ts). Absent in tests without it: the pages say it is unavailable.
+   * Personal MCP's AssistantRecords entrypoint: the assistant's schedule registry, read for its page alone
+   * (assistant-records.ts). Absent in tests without it: the page says it is unavailable.
    */
   readonly ASSISTANT_RECORDS?: Service<AssistantRecordsEntrypoint>;
   /**

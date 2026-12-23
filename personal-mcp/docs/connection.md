@@ -95,8 +95,8 @@ newsletter weighs feedback only as a reader preference.
 or a real deadline, and those the owner only planned for today (`kind: planned`), in Los Angeles time, each with a
 stable key `<category>.<source>.<ID>` (`todo.tasks.<task ID>`). Overdue tasks and what is planned for later days are
 left to the Focus queue and the morning brief. The newsletter prints these
-titles with code and never shows them to a model. Its `agreements` are those the owner said the newsletter should go by
-([the assistant's records](assistant-records.md#agreements)). After a delivery `putEdition` also carries `reminders`, the keys the
+titles with code and never shows them to a model. Its `agreements` are the memories marked for the newsletter or silencing
+some of its reminders ([the memory](assistant-records.md#the-memory)). After a delivery `putEdition` also carries `reminders`, the keys the
 edition showed (a mail's source is `todofy`); `day_brief` marks the same tasks and mails `in_newsletter` that day, so
 the morning brief does not say them twice.
 
@@ -133,8 +133,7 @@ to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_
 ## The assistant's records
 
 `schedule_next`, `schedule_set`, `schedule_start`, `schedule_finish`, `schedule_sync` and `schedule_list` keep the
-registry of the assistant's own scheduled tasks, and `agreements_list`, `agreement_set`, `agreement_retire` and
-`agreements_review` the owner's agreements ([the assistant's records](assistant-records.md)). They are on the main
+registry of the assistant's own scheduled tasks ([the assistant's records](assistant-records.md)). They are on the main
 connection, and `schedule_finish` also on both operations connections, for the operations tasks; the automation callers
 have none of them.
 

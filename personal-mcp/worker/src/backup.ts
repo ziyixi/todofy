@@ -31,13 +31,14 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 8: each private app's periodic weekly reports `private_weekly_reports` (private-actions.ts).
  * 9: cross-agent coordination inbox `agent_inbox` (agent-inbox.ts).
  * 10: the assistant's schedule registry `scheduled_tasks`, `scheduled_runs` (schedules.ts), and the owner's agreements
- *     `agreements`, `agreement_versions`, `agreement_reviews` (agreements.ts).
+ *     `agreements`, `agreement_versions`, `agreement_reviews`.
  * 11: which assistant runs a scheduled task, `scheduled_tasks.assistant` (schedules.ts).
  * 12: which assistant is in charge, `assistant_terms` (assistants.ts), and what each scheduled task does, `task_texts`
  *     (task-texts.ts).
  * 13: which scheduled tasks an assistant has tried, `task_trials` (trials.ts).
+ * 14: without the agreements, which moved into the owner's memory (the app memory; RETIRED_TABLES).
  */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 export const RESTORE_KEY = 'restore';
 /** The last backup verification and the one running (@ziyixi/backup-kit). */
 export const VERIFY_KEY = 'verify';
@@ -68,6 +69,8 @@ export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
  * subscribes again after a restore (docs/backup.md).
  */
 export const PUSH_TABLES: readonly string[] = ['subscriptions', 'deliveries'];
+/** Tables a new store no longer has, which older backups and the store they were in still hold: a restore leaves them out. */
+export const RETIRED_TABLES: readonly string[] = ['agreements', 'agreement_versions', 'agreement_reviews'];
 /** Which clients reached which connection (assistants.ts): each one's next call writes it again. */
 export const SEEN_TABLES: readonly string[] = ['assistant_clients'];
 const EXCLUDED_TABLES: readonly string[] = [...DERIVED_TABLES, ...PUSH_TABLES, ...SEEN_TABLES];

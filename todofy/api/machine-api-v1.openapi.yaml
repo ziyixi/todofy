@@ -371,13 +371,14 @@ components:
                   time: {type: string, pattern: '^([0-2][0-9]:[0-5][0-9])?$', description: Empty for a deadline.}
         agreements:
           type: array
+          description: The owner's memories that are marked for the newsletter or silence some of its reminders.
           items:
             type: object
             required: [key, kind, text, decided_on, expires_on, mutes]
             properties:
               key: {type: string}
-              kind: {enum: [preference, decision, in_progress]}
-              text: {type: string}
+              kind: {enum: [fact, preference, decision, in_progress]}
+              text: {type: string, description: Empty when the memory is not marked for the newsletter.}
               decided_on: {type: string, format: date}
               expires_on: {type: [string, 'null'], format: date}
               mutes:

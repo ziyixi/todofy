@@ -112,7 +112,6 @@ export const SUITES: readonly Suite[] = [
         ['请求追踪', 'home', '/#/requests'],
         ['后台任务', 'home', '/#/jobs'],
         ['定时任务', 'home', '/#/schedules'],
-        ['约定', 'home', '/#/agreements'],
         ['事项', 'home', '/#/items'],
       ),
       tab('服务器', 'server', ['概览', 'fleet', '/#/'], ['资源', 'fleet', '/#/resources']),

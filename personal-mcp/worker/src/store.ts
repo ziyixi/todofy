@@ -43,7 +43,6 @@ import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-note
 import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
-import { type ActiveAgreement, AgreementStore } from './agreements.ts';
 import { AssistantStore, clientOf } from './assistants.ts';
 import { TaskTextStore } from './task-texts.ts';
 import { TrialStore } from './trials.ts';
@@ -99,7 +98,6 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly runReports: RunReportStore;
   readonly inbox: AgentInboxStore;
   readonly schedules: ScheduleStore;
-  readonly agreements: AgreementStore;
   readonly assistants: AssistantStore;
   readonly texts: TaskTextStore;
   readonly trials: TrialStore;
@@ -166,7 +164,6 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.runReports = new RunReportStore(ctx.storage);
     this.inbox = new AgentInboxStore(ctx.storage);
     this.schedules = new ScheduleStore(ctx.storage);
-    this.agreements = new AgreementStore(ctx.storage);
     this.assistants = new AssistantStore(ctx.storage);
     this.texts = new TaskTextStore(ctx.storage);
     this.trials = new TrialStore(ctx.storage);
@@ -370,12 +367,6 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     return { feedback: this.newsletter.activeFeedback() };
   }
 
-  /** What the owner said the newsletter should go by, in force now (NewsletterBridge's context). */
-  newsletterAgreements(): ActiveAgreement[] {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
-    return this.agreements.active('newsletter', Date.now());
-  }
-
   /** Reverse-bound source sync (PrivateActionBridge): refuses while a restore is unfinished. */
   syncPrivateAction(source: PrivateActionSource, input: unknown): PrivateActionSyncResult {
     if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
@@ -386,12 +377,6 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readSchedules(): records.ReadSchedulesResponse {
     if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
     return this.schedules.view(Date.now());
-  }
-
-  /** The owner's agreements for Home (AssistantRecords): refuses while a restore is unfinished. */
-  readAgreements(): records.ReadAgreementsResponse {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
-    return this.agreements.view(Date.now());
   }
 
   private async recordSubscriptionRequest(request: Request): Promise<SubscriptionRequest> {

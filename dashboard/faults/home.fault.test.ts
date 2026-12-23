@@ -151,7 +151,6 @@ serviceTest('says in time that the assistant’s records and the requests are aw
   await Promise.all(
     [
       home.getSchedulesView({ name: 'schedulesView' }),
-      home.getAgreementsView({ name: 'agreementsView' }),
       home.getRequestCounts({ name: 'requestCounts' }),
       home.listRequests({}),
     ].map((page) => expect(page).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } })),

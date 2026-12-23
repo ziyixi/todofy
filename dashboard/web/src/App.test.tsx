@@ -36,7 +36,6 @@ describe('page shell', () => {
       ['请求追踪', '/#/requests', null],
       ['后台任务', '/#/jobs', null],
       ['定时任务', '/#/schedules', null],
-      ['约定', '/#/agreements', null],
       ['事项', '/#/items', null],
     ]);
 
@@ -216,7 +215,7 @@ describe('page shell', () => {
     await screen.findByRole('region', { name: '整个系统现在怎么转' });
     const user = userEvent.setup();
     const order: string[] = [];
-    for (let n = 0; n < 17; n++) {
+    for (let n = 0; n < 16; n++) {
       await user.tab();
       const node = document.activeElement as HTMLElement;
       order.push(
@@ -242,7 +241,6 @@ describe('page shell', () => {
       '请求追踪',
       '后台任务',
       '定时任务',
-      '约定',
       '事项',
     ]);
   });

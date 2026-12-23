@@ -306,7 +306,7 @@ attempt_ms = 10000
 deadline_ms = 10000
 attempts = 1
 
-# Only the pages 定时任务 and 约定 read it, never a round.
+# Only the page 定时任务 reads it, never a round.
 [[dependencies]]
 id = "assistant_records"
 app = "personal-mcp"

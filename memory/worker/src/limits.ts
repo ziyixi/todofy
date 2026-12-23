@@ -32,8 +32,8 @@ export const TIDY_MAX = 8;
 export const DAY_MS = 86_400_000;
 /** Something under way that nothing confirmed for this long is shown as old. */
 export const ONGOING_OLD_MS = 30 * DAY_MS;
-/** Something inferred that nothing confirmed for this long is shown once a week. */
-export const INFERRED_OLD_MS = 90 * DAY_MS;
+/** Something without the owner's own words that nothing confirmed for this long is shown once a week. */
+export const UNQUOTED_OLD_MS = 90 * DAY_MS;
 
 /** The largest and the default page of ListMemories and ListMemoryRevisions. */
 export const PAGE_MAX = 200;

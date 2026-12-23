@@ -20,8 +20,8 @@ import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
-import { AgreementsViewSchema, SchedulesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_pb';
-import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
+import { SchedulesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_pb';
+import type { SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb';
 import {
@@ -233,7 +233,7 @@ async function send(call: HttpCall): Promise<Response> {
   return response;
 }
 
-/** States and counts, which the page opens with as it showed them last. Items, agreements and requests are always asked. */
+/** States and counts, which the page opens with as it showed them last. Items and requests are always asked. */
 const FIRST_SCREEN =
   /\/(?:registry|(?:home|ops|cloudflare|flows|releases)View|(?:system|backup)Overview|backupStatus|releaseHistory|usageHistory)$/;
 const keptSend = keeping(send, { only: [FIRST_SCREEN] });
@@ -407,11 +407,9 @@ export const api = {
   systemOverview: (): Promise<SystemOverview> =>
     wire(SystemOverviewSchema, () => client.getSystemOverview({ name: 'systemOverview' })),
 
-  // What the assistant keeps in Personal MCP (docs/design.md §6.1): its scheduled tasks, and the owner's agreements.
+  // What the assistant keeps in Personal MCP (docs/design.md §6.1): its scheduled tasks.
   schedulesView: (): Promise<SchedulesView> =>
     wire(SchedulesViewSchema, () => client.getSchedulesView({ name: 'schedulesView' })),
-  agreementsView: (): Promise<AgreementsView> =>
-    wire(AgreementsViewSchema, () => client.getAgreementsView({ name: 'agreementsView' })),
 
   // What the services ran, as the trace store keeps it (docs/design.md "Requests").
   requestCounts: (selector: RequestSelector): Promise<RequestCounts> =>

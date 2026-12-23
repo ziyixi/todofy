@@ -394,7 +394,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 | Job overview | GetJobOverview answers every scheduled job the applications declare ([docs/jobs.md](../../docs/jobs.md)), each with the record its application's last stored status held and Home's own: no app call; refused while a restore is unfinished |
-| The assistant's records | GetSchedulesView and GetAgreementsView: one call each to Personal MCP, no object call, nothing kept (§6.1) |
+| The assistant's records | GetSchedulesView: one call to Personal MCP, no object call, nothing kept (§6.1) |
 | Requests | GetRequestCounts, ListRequests and GetRequestWork (one call to the trace store each): no object call, nothing kept (§6.2) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
@@ -421,10 +421,10 @@ Worker without another codec pass. Tests strictly decode and re-encode real Work
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
-The UI has eleven hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求追踪 (§6.2), 定时任务 and 约定 (§6.1), 后台任务, 事项 and 备份 (§19),
+The UI has ten hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求追踪 (§6.2), 定时任务 (§6.1), 后台任务, 事项 and 备份 (§19),
 用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
 ([`packages/ui-shell`](../../packages/ui-shell/README.md)), whose other apps (服务器, 模型, 存储) each stay an app of
-their own: 总览, with 应用, 流程, 请求追踪, 后台任务, 定时任务, 约定 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
+their own: 总览, with 应用, 流程, 请求追踪, 后台任务, 定时任务 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
 The name in the bar is the shared app switcher, which opens every owner app. Home also answers that
 switcher's private rows for every owner page: its `ShellApps` entrypoint (`src/shell-apps.ts`, read-only, no props)
 makes them from the private catalogue's `switcher` places and their page entries (`src/shell-rows.ts`, checked as the
@@ -472,24 +472,23 @@ universal platform limit. Over-budget logging contains counts, never the respons
 
 ### 6.1 The assistant's records
 
-The owner's assistant keeps its schedule registry and the owner's agreements in Personal MCP
-([what they are](../../personal-mcp/docs/assistant-records.md)). Home shows both and owns neither:
+The owner's assistant keeps its schedule registry in Personal MCP
+([what it is](../../personal-mcp/docs/assistant-records.md)). Home shows it and does not own it:
 [`assistant-records.ts`](../worker/src/assistant-records.ts) reads the `AssistantRecords` entrypoint
-(`assistant.records.v1`, binding `ASSISTANT_RECORDS`) once for each GetSchedulesView or GetAgreementsView and answers
-what it said, read with the contract's rules. No tick reads them, HomeState and its backup hold none of it, and no item
-or alert comes from a missed run: the registry makes those up by itself. Without an answer the method is UNAVAILABLE.
+(`assistant.records.v1`, binding `ASSISTANT_RECORDS`) once for each GetSchedulesView and answers what it said, read with
+the contract's rules. No tick reads it, HomeState and its backup hold none of it, and no item or alert comes from a missed
+run: the registry makes those up by itself. Without an answer the method is UNAVAILABLE.
 
 Only the assistant's own scheduled tasks are in that registry. The applications' scheduled jobs are on 后台任务 (§19),
 workflows and crons stay with this Worker's own sources (§4), and none starts, checks or makes up another's.
 
-- **定时任务** (`#/schedules`): today's times or the last seven days on one axis, fourteen days by task, how often it ran,
-  how long each task has gone without being done against the longest it may, and why runs were late. A task opens its last
-  28 runs (minutes waited, minutes run) and its rule; a day opens every time of that day.
-- **约定** (`#/agreements`): from which day each wording counts, what the agreements are about, what changed, how often
-  they were read (each start of a task reads them), the weekly comparison and which run out. An agreement opens its
-  earlier wordings, the owner's words and who reads it. Nothing is edited here: the owner tells the assistant.
+**定时任务** (`#/schedules`) shows today's times or the last seven days on one axis, fourteen days by task, how often it ran,
+how long each task has gone without being done against the longest it may, and why runs were late. A task opens its last
+28 runs (minutes waited, minutes run) and its rule; a day opens every time of that day.
 
-Both judge by the time of the read, not the browser's clock. A task that never reported, and a day before its first
+What the owner decided and prefers is on the page of [Memory](../../memory/README.md), not here.
+
+The page judges by the time of the read, not the browser's clock. A task that never reported, and a day before its first
 report, is unknown: a gap, never a miss and never fine.
 
 ### 6.2 Requests
@@ -1210,7 +1209,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
 
 - **Every page's read** stands in the same words (`PageRead.tsx`): on its way, not read with 重试, or an older answer with
   自动更新失败 and from when it is. The age beside 刷新 is the shown page's own where Home's tick did not produce it (请求追踪,
-  定时任务, 约定).
+  定时任务).
 - **事项** (`#/items`), its first screen: the agent's health as facts (the assistant's last read of the brief, the last
   round, the agent mode, the policy when it is not approved) and, only while there are any, the guardrails' open
   incidents with their clearing; the way an item takes, as steps with how many stand at each (a dash while the inbox is

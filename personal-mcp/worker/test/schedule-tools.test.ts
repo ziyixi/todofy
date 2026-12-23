@@ -42,29 +42,21 @@ function setup(memory: object = {}) {
   return { records, call, read, state };
 }
 
-it('carries a run from its start to its end, with the agreements it goes by', async () => {
+it('carries a run from its start to its end', async () => {
   const { read, state } = setup();
   await read('schedule_sync', { channel: 'chan_synthetic', tasks: [dueNow('check', 'checkin')] });
-  await read('agreement_set', {
-    key: 'short-messages',
-    title: 'Synthetic length',
-    subject: 'Synthetic messages',
-    kind: 'preference',
-    text: 'Synthetic: at most two sentences.',
-  });
   const start = await read('schedule_start', { task: 'check' });
   expect(start).toMatchObject({
     task: 'check',
     channel: 'chan_synthetic',
     go: true,
     owed: [],
-    agreements: [{ key: 'short-messages', text: 'Synthetic: at most two sentences.' }],
     instructions: SCHEDULE_INSTRUCTIONS,
   });
   expect(await read('schedule_finish', { task: 'check', outcome: 'done' })).toMatchObject({ recorded: true });
   expect(state('check')).toBe('done');
-  // A second run of the same time is told to stop and is handed nothing to go by.
-  expect(await read('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: 'done', agreements: [] });
+  // A second run of the same time is told to stop.
+  expect(await read('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: 'done', work: null });
   expect(await read('schedule_list')).toMatchObject({ tasks: [{ task: 'check', runs: [{ state: 'done' }] }] });
 });
 
@@ -95,16 +87,6 @@ it('hands a run that starts the owner’s memory, and goes on when it cannot be 
   }
 });
 
-it('keeps the agreements through their own tools', async () => {
-  const { read } = setup();
-  const rule = { key: 'one', title: 'One', subject: 'Synthetic', kind: 'decision', text: 'Synthetic one.' };
-  await read('agreement_set', { ...rule, audiences: ['newsletter'] });
-  expect(await read('agreements_list')).toMatchObject({ agreements: [{ key: 'one', audiences: ['newsletter'] }] });
-  expect(await read('agreements_review', { compared: 1, added: 0, changed: 0 })).toMatchObject({ compared: 1 });
-  expect(await read('agreement_retire', { key: 'one' })).toMatchObject({ retired: true });
-  expect(await read('agreements_list')).toMatchObject({ agreements: [] });
-});
-
 it('refuses what the registry could not keep', async () => {
   const { call } = setup();
   const task = dueNow('check', 'checkin');
@@ -114,9 +96,6 @@ it('refuses what the registry could not keep', async () => {
     ['schedule_finish', { task: 'check', outcome: 'failed', code: 'With spaces' }],
     ['schedule_sync', { channel: 'chan synthetic', tasks: [] }],
     ['schedule_sync', { channel: 'chan', tasks: [{ ...task, prompt: 'Synthetic prompt' }] }],
-    ['agreement_set', { key: 'one', title: 'One', subject: 'S', kind: 'rule', text: 'Synthetic.' }],
-    ['agreement_set', { key: 'one', title: 'One', subject: 'S', kind: 'decision', text: 'x'.repeat(201) }],
-    ['agreement_retire', { key: 'one' }],
   ] as const) {
     const answer = await call(name, input);
     expect(answer.result?.isError || answer.error !== undefined, name).toBe(true);
@@ -129,8 +108,8 @@ it('marks only the reads as reads', async () => {
     registerAssistantRecordTools(server, records);
   });
   const reads = tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name);
-  expect(tools).toHaveLength(8);
-  expect(reads.sort()).toEqual(['agreements_list', 'schedule_list']);
+  expect(tools).toHaveLength(4);
+  expect(reads).toEqual(['schedule_list']);
 });
 
 it("records the ops round and the brief's task from the calls they make", async () => {

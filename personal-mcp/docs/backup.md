@@ -1,7 +1,7 @@
 # Backup and restore
 
 The `SubscriptionStore` object's SQLite holds the only copy of the Work memory, the assistant's schedule registry, the
-owner's agreements, the event subscriptions (callback URL and signing secret included), the source cursors, the frozen
+event subscriptions (callback URL and signing secret included), the source cursors, the frozen
 deliveries and the request receipts. The store backs itself up every day into its own private R2 bucket
 `personal-mcp-backups`, all but the push path (the subscriptions and their deliveries), and a restore loads a backup
 into a new, empty store from inside the object; a client subscribes again afterwards.
@@ -18,9 +18,9 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private action
   and newsletter tables, the scheduled runs' reports `run_reports`, the coordination inbox `agent_inbox`, the
-  assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`), which assistant is
-  in charge (`assistant_terms`) and the owner's agreements (`agreements`, `agreement_versions`, `agreement_reviews`),
-  with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`,
+  assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`) and which assistant is
+  in charge (`assistant_terms`), with each row's rowid (also `agreements`, `agreement_versions` and `agreement_reviews`
+  in the store that held them until December 2026: nothing reads them, and a restore leaves them out); and every KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`,
   `newsletter_reminders`). A table added later is backed up without a change to the backup. A refused operation run is a
   row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each callback URL
   and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see

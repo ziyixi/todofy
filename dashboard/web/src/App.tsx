@@ -11,7 +11,6 @@ import { Button, useNow } from './components/ui';
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format';
 import type { Reg } from './lib/registry';
 import { TAB_VIEW, useRoute, type Route } from './router';
-import { AgreementsView } from './views/AgreementsView';
 import { AppsView } from './views/AppsView';
 import { BackupsView } from './views/BackupsView';
 import { JobsView } from './views/JobsView';
@@ -197,7 +196,7 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
 }
 
 /**
- * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, 后台任务 the applications' and 发布
+ * 定时任务 reads the assistant's records by itself, 请求追踪 the trace store's, 后台任务 the applications' and 发布
  * the ledger, and start at their facts line; the others are Home's views.
  */
 function Page(props: TabContentProps) {
@@ -211,8 +210,6 @@ function Page(props: TabContentProps) {
       return <ReleasesView registry={registry} now={now} />;
     case 'schedules':
       return <SchedulesView now={now} />;
-    case 'agreements':
-      return <AgreementsView now={now} />;
     default:
       return <TabContent {...props} />;
   }
