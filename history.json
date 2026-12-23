@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-23T08:34:45Z", "merged_at": "2026-12-23T08:26:19Z", "source": "8abec039e896195a9348806ce060db16582d0502", "units": {"personal-mcp": "2026-12-23T08:37:18Z", "storage": "2026-12-23T08:36:22Z"}},
 {"checked_at": "2026-12-23T08:27:08Z", "merged_at": "2026-12-23T08:14:53Z", "source": "b5b673ac95ce857a0f1e21784314c599b81f3782", "units": {"api": "2026-12-23T08:29:44Z", "dashboard": "2026-12-23T08:31:24Z", "mailsort": "2026-12-23T08:28:56Z", "newsletter-console": "2026-12-23T08:28:56Z"}},
 {"checked_at": "2026-12-23T08:16:42Z", "merged_at": "2026-12-23T08:12:05Z", "source": "6ca0969549a4a48ed7679fe697c153aede2e2444", "units": {"c034e5e1c379cbd6": "2026-12-23T08:21:39Z"}},
 {"checked_at": "2026-12-23T08:11:31Z", "merged_at": "2026-12-23T08:05:58Z", "source": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483", "units": {"api": "2026-12-23T08:14:27Z", "dashboard": "2026-12-23T08:15:28Z", "fleet": "2026-12-23T08:13:31Z", "traces": "2026-12-23T08:13:26Z", "website-relay": "2026-12-23T08:13:27Z"}},
