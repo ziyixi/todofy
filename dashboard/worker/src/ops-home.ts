@@ -26,6 +26,7 @@ import {
   ListOpsItemsResponseSchema,
   OpsInboxSchema,
   OpsItemSchema,
+  RestoreStorageBatchResponseSchema,
   SetOpsSwitchResponseSchema,
   UndoOpsChangeResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
@@ -604,6 +605,23 @@ export class OpsHome {
     );
     return settled(outcome, (result) =>
       answer(SetOpsSwitchResponseSchema, { ops_switch: switchOf(result.switch) } satisfies W.SetOpsSwitchResponse),
+    );
+  }
+
+  /** A batch chosen on the Storage page, confirmed and signed on Home. */
+  async restoreStorageBatch(
+    batch: string,
+    proof: string | undefined,
+    requestId: string,
+    now: number,
+  ): Promise<HomeAnswer<W.RestoreStorageBatchResponse>> {
+    const outcome = await this.deps.guardrails.restoreStorageBatch(
+      'home',
+      { request_id: requestId, batch, ...(proof === undefined ? {} : { proof }) },
+      now,
+    );
+    return settled(outcome, ({ run_id }) =>
+      answer(RestoreStorageBatchResponseSchema, { run_id } satisfies W.RestoreStorageBatchResponse),
     );
   }
 

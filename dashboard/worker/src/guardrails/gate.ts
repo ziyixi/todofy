@@ -67,10 +67,10 @@ import { isId, isSelftest, ITEMS_MAX, parseItemId, SELFTEST_CODE, type Item, typ
 import { newEtag } from '../items/store.ts';
 import type { ActiveChange, HealthFacts } from '../items/brief.ts';
 import type { PolicyState } from '../ops-policy.ts';
-import type { PasskeyPurpose } from '../passkeys.ts';
+import { isStorageBatch, type PasskeyPurpose } from '../passkeys.ts';
 import { agentMissing, CAP_EXHAUSTED_CODE, OUT_OF_WINDOW_CODE } from './conditions.ts';
 import { effectEnd, type LedgerRow } from './ledger.ts';
-import { HOME_SOURCE, sourceOf } from './rules.ts';
+import { HOME_SOURCE, lookupOp, sourceOf } from './rules.ts';
 import { isSelftestScenario, selftestEvidence, type SelftestScenario } from './selftest.ts';
 import {
   INCIDENT_NAMES,
@@ -82,7 +82,7 @@ import {
   type SwitchName,
   type SwitchValue,
 } from './switches.ts';
-import { isSecret, sha256 } from './tokens.ts';
+import { isSecret, newId, sha256 } from './tokens.ts';
 import { CLEARED, observedAfter, runVerdict } from './verify.ts';
 
 export type {
@@ -216,6 +216,8 @@ export class Guardrails extends GuardOwner {
         );
       case 'clear_incident':
         return isIncidentName(purpose.incident) && this.switches.incidents()[purpose.incident] !== undefined;
+      case 'restore_trash':
+        return this.restoreOffered();
       case 'undo': {
         const change = this.ledger.get(purpose.change);
         return change !== null && this.ledger.holds(change, now) && this.undoable(change);
@@ -394,6 +396,53 @@ export class Guardrails extends GuardOwner {
           ? this.refuse({ ref, item: null, op: 'undo', now }, 'policy_unavailable')
           : this.undo(ref, input.request_id, changeId, now, proof);
       this.requests.remember(input.request_id, digest, 'exempt', outcome, now);
+      return outcome;
+    });
+  }
+
+  /** The owner may request this one operation on Home even without an open incident. */
+  private restoreOffered(): boolean {
+    const state = this.state();
+    if (state.status !== 'approved') return false;
+    const offered = lookupOp(state.policy, this.registry, 'storage', 'restore_trash');
+    return offered.ok && offered.op.def.tier === 'T2' && offered.op.def.target === 'manifest' &&
+      offered.op.def.via?.includes('owner_home') === true;
+  }
+
+  /** The run, the spent proof and the receipt for a lost answer commit together. */
+  async restoreStorageBatch(
+    via: Via,
+    input: { readonly request_id: string; readonly batch: string; readonly proof?: string },
+    now: number,
+  ): Promise<Outcome<{ run_id: string }>> {
+    if (via !== 'home') return refused('connection_not_allowed');
+    if (!isObject(input) || !isId(input.request_id) || !isStorageBatch(input.batch) ||
+      (input.proof !== undefined && typeof input.proof !== 'string')) return refused('invalid_input');
+    const op = 'restore_trash';
+    const { request_id, batch } = input;
+    const digest = await digestOf({ tool: op, batch });
+    const proof = await proofInput(input.proof);
+    const call: AuditCall = { ref: { via, request_id }, op, item: null, now };
+    return this.storage.transactionSync(() => {
+      const replay = this.requests.replay(request_id, digest);
+      if (replay.kind === 'replay') return replay.result as Outcome<{ run_id: string }>;
+      if (replay.kind === 'conflict') return refused('request_conflict');
+      const denied = this.restoreOffered()
+        ? this.proofDenied(proof, { kind: 'restore_trash', batch }, now)
+        : 'not_yet_available';
+      let outcome: Outcome<{ run_id: string }>;
+      if (denied !== null) outcome = this.refuse(call, denied);
+      else {
+        const run_id = newId('op');
+        this.ledger.record({
+          run_id, at: now, via, lease_id: null, request_id, item: null, rule_id: null, kind: 'run',
+          app: 'storage', op, tier: 'T2', undo: 'manual', target: batch, until: null, params: {},
+          undo_of: null, state: 'queued',
+        });
+        this.audit(call, { run_id }, 'ok');
+        outcome = { ok: true, run_id };
+      }
+      this.requests.remember(request_id, digest, 'exempt', outcome, now);
       return outcome;
     });
   }

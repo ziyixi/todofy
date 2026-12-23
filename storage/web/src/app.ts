@@ -95,9 +95,10 @@ function oneWindow(): OneWindow {
   let open: { at: string; title: string; readonly view: DetailWindow; readonly box: Element } | null = null;
   return {
     at: () => open?.at ?? '',
-    show: (at, { title, body }) => {
+    show: (at, { title, body, buttonsOnly = false }) => {
+      const heading = { title, buttonsOnly };
       if (open === null) {
-        const view = openDetail(title, ...body);
+        const view = openDetail(heading, ...body);
         // openDetail puts its dialog last on the page; closed by the owner, the address goes back to the page under it.
         const box = document.body.lastElementChild ?? document.body;
         open = { at, title, view, box };
@@ -110,9 +111,9 @@ function oneWindow(): OneWindow {
       if (open.at === at && open.title === title) {
         // The same thing, read again: it stays where it was scrolled to, with what was typed and not saved.
         const typed = typedIn(open.box);
-        open.view.update(title, ...body);
+        open.view.update(heading, ...body);
         typeAgain(open.box, typed);
-      } else open.view.show(title, ...body);
+      } else open.view.show(heading, ...body);
       Object.assign(open, { at, title });
     },
     close: () => open?.view.close(),
@@ -154,7 +155,10 @@ type Redraw = (failed: boolean) => Promise<void>;
  */
 export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void): Promise<void> {
   const main = el('main', {});
+  let keyVisible = false;
   const go = (path: string) => {
+    // The only active navigation button in the one-time key window is 完成.
+    if (path === 'keys') keyVisible = false;
     window.location.hash = path.replace(/^\/?#/, '');
   };
   const bar = mountSuiteBar({ app: 'storage', route: () => `/#${viewOf(hash())}`, go });
@@ -220,6 +224,7 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
 
   /** What became of a new key. Its window may have been closed in the meantime, but the key is shown only once. */
   function showKey(made: Detail): void {
+    keyVisible = made.buttonsOnly === true;
     detail.show(NEW_KEY, made);
     if (hash() !== NEW_KEY) go(NEW_KEY);
   }
@@ -240,6 +245,11 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
 
   let shown: View = viewOf(hash());
   window.addEventListener('hashchange', () => {
+    // These windows have their own address, so Back can change the hash directly.
+    if (keyVisible && hash() !== NEW_KEY) {
+      window.history.pushState(null, '', `#${NEW_KEY}`);
+      return;
+    }
     const view = viewOf(hash());
     if (view === shown) paintDetail();
     else paint();

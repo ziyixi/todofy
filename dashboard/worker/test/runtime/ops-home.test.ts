@@ -67,11 +67,11 @@ afterEach(async () => {
 let ids = 0;
 const request = (): string => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`;
 
-async function start(options: { queueProbe?: boolean } = {}): Promise<FlowHarness> {
+async function start(options: { queueProbe?: boolean; approved?: boolean } = {}): Promise<FlowHarness> {
   const home = await startFlows({
     ...options,
     opsAgent: true,
-    policy: await opsAgentPolicy('draft'),
+    policy: await opsAgentPolicy(options.approved ? 'approved' : 'draft'),
     bindings: {
       CANARY_ENABLED: 'false',
       DEV_NOW: T,
@@ -354,6 +354,7 @@ it("checks Origin and the CSRF header on every mutation of the inbox's pages bef
     '/api/v1/opsSwitches/agent_mode:set',
     '/api/v1/opsChanges/op-synthetic:undo',
     '/api/v1/opsIncidents/agent_cap:clear',
+    '/api/v1/opsInbox:restoreStorageBatch',
   ]) {
     const bare = await home.fetch(path, {
       method: 'POST',
@@ -371,6 +372,33 @@ it("checks Origin and the CSRF header on every mutation of the inbox's pages bef
   expect((await answer<OpsInbox>(await home.fetch('/api/v1/opsInbox'), OpsInboxSchema)).switches[0]).toMatchObject({
     stored: null,
   });
+});
+
+it('queues one restore through Home only after proving that exact batch', async () => {
+  const home = await start({ approved: true });
+  const authenticator = await registered(home);
+  const path = '/api/v1/opsInbox:restoreStorageBatch';
+  const batch = 'tasks-copies:sample-1';
+  const restore = (target: string, proof?: string, id = request()) =>
+    home.post(path, { batch: target, request_id: id, ...(proof === undefined ? {} : { proof }) });
+  expect((await home.post(path, { batch })).status).toBe(400);
+  expect((await restore('tasks-copies:../other')).status).toBe(400);
+  expect(await refusal(await restore(batch))).toMatchObject({ status: 403, reason: 'PASSKEY_REQUIRED' });
+  const other = await proofFor(home, authenticator, { kind: 'restore_trash', batch: 'tasks-copies:sample-2' });
+  expect(await refusal(await restore(batch, other))).toMatchObject({ status: 403, code: 'purpose_mismatch' });
+  const proof = await proofFor(home, authenticator, { kind: 'restore_trash', batch });
+  const id = request();
+  const first = await restore(batch, proof, id);
+  expect(first.status).toBe(200);
+  const run = await first.json();
+  expect(run).toMatchObject({ run_id: expect.any(String) });
+  expect(await (await restore(batch, proof, id)).json()).toEqual(run);
+  expect(await refusal(await restore('tasks-copies:sample-2', proof, id))).toMatchObject({ code: 'request_conflict' });
+  expect(await refusal(await restore(batch, proof))).toMatchObject({ code: 'proof_used' });
+  const record = await answer<AppRecord>(await home.fetch('/api/v1/appRecords/storage'), AppRecordSchema);
+  expect(record.operations.find(({ id: op }) => op === 'restore_trash')?.runs).toMatchObject([
+    { via: 'home', state: 'queued', item: null },
+  ]);
 });
 
 it("reads an app's record: Home's declared operations and items, never the self-test's; an unknown entry is NOT_FOUND", async () => {

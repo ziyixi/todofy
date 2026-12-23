@@ -4,8 +4,39 @@ import { describe, expect, it } from 'vitest';
 import type { AttentionItem, OpsStatus } from '../../../worker/src/api-types.ts';
 import { analyticsUnavailable, degradedApps, healthy, NOW, status, withCodex, type Scenario } from '../test/fixtures';
 import { appRecord, backupOverview, backupStatus, itemSummary } from '../test/ops-fixtures';
-import { freezeClock, json, openPart, renderApp, serve, PATHS } from '../test/harness';
+import { apiError, freezeClock, installAuthenticator, json, openPart, passkeyAnswer, renderApp, SECRET, serve, PATHS } from '../test/harness';
 import { levels, releaseHistory, systemOverview } from '../test/overview-fixtures';
+
+it('waits for the owner before asking for a proof and queuing the exact Storage batch', async () => {
+  installAuthenticator();
+  const path = '/api/v1/opsInbox:restoreStorageBatch';
+  const calls = serve(healthy(), (call) =>
+    call.path === path ? json({ run_id: 'op-synthetic' }) : passkeyAnswer(call) ?? apiError(404, 'not_found'),
+  );
+  const batch = 'tasks-copies:sample-1';
+  renderApp(`#/apps/storage/restore/${batch}`);
+  const question = await screen.findByRole('dialog', { name: '移回这批文件？' });
+  expect(question).toHaveTextContent('tasks-copies');
+  expect(question).toHaveTextContent('sample-1');
+  expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+  const user = userEvent.setup();
+  await user.click(within(question).getByRole('button', { name: '确认移回' }));
+  await waitFor(() => expect(question).toHaveTextContent('已排队'));
+  const assertion = calls.find((call) => call.path.endsWith(':startPasskeyAssertion'));
+  expect(JSON.parse(assertion?.body ?? '{}')).toEqual({ purpose: { kind: 'restore_trash', batch } });
+  const queued = calls.filter((call) => call.path === path);
+  expect(queued).toHaveLength(1);
+  expect(JSON.parse(queued[0]?.body ?? '{}')).toMatchObject({ batch, proof: SECRET, request_id: expect.any(String) });
+});
+
+it('can leave a restore link without a proof or a write', async () => {
+  const calls = serve(healthy());
+  renderApp('#/apps/storage/restore/tasks-copies:sample-1');
+  const question = await screen.findByRole('dialog', { name: '移回这批文件？' });
+  await userEvent.setup().click(within(question).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(question).not.toBeInTheDocument());
+  expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+});
 
 /** A reminder with its control (a name and an etag; `n` tells their synthetic ids apart), as the Worker's strip gives it. */
 function reminder(

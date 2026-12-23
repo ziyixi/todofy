@@ -53,6 +53,26 @@ describe('a new key', () => {
     expect(said()).toContain('密钥已创建。');
   });
 
+  it('keeps a key after Escape, a stray press, Back or a refresh until the owner finishes', async () => {
+    await form();
+    submit();
+    await done();
+    const box = inside();
+    expect(box.getAttribute('closedby')).toBe('none');
+    expect(box.querySelector('[aria-label="关闭"]')).toBeNull();
+    box.dispatchEvent(new Event('cancel', { cancelable: true }));
+    box.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    window.location.hash = 'keys';
+    await done();
+    press('刷新', document.body);
+    await done();
+    expect(words()).toContain('sto_');
+    press('完成', inside());
+    await done();
+    expect(dialog()).toBeNull();
+    expect(window.location.hash).toBe('#keys');
+  });
+
   it('that never arrived is said to be lost, and is revoked before another is made', async () => {
     const server = await form();
     server.loseAnswer = true;
@@ -237,12 +257,20 @@ describe('the windows of the steps', () => {
     expect(words()).toContain('有 1 个文件没能移回原处');
     expect(words()).toContain('1 个留在回收站，其余 2 个已移回');
     expect(words()).not.toContain('1.5 MB');
+    expect(inside().querySelector('a[href$="/restore/tasks-copies:sample-2"]')?.textContent).toBe('移回');
   });
 
-  it('promise no way back out of the trash that is not there', async () => {
-    await open('step/trash');
-    expect(words()).toContain('还不能在页面上把它们移回来');
-    expect(words()).not.toContain('总览');
+  it('send only recoverable batches to Home for confirmation, without changing anything here', async () => {
+    const overview = overviewOf();
+    const batch = overview.cleanupBatches[0]!;
+    const batches = [batch, { ...batch, manifestId: 'sample-2', state: CleanupBatch_State.PURGED }];
+    const server = await open('step/trash', new FakeServer(overviewOf({ cleanupBatches: batches })));
+    const links = [...inside().querySelectorAll('a')].filter((link) => link.textContent === '移回');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.hostname).toMatch(/^home\./);
+    expect(links[0]?.hash).toBe('#/apps/storage/restore/tasks-copies:sample-1');
+    expect(words()).toContain('通行密钥');
+    expect(server.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
   it('show how far a scan has come without closing them', async () => {

@@ -14,7 +14,7 @@ import {
   type RibbonPlace,
   type StopPlace,
 } from './flow-motion.ts';
-import { draw, ink, textWidth, type Colour } from './svg.ts';
+import { draw, fitText, ink, textWidth, type Colour } from './svg.ts';
 import type { TipRow } from './tip.ts';
 
 export interface FlowStop {
@@ -59,7 +59,8 @@ const THINNEST = 1.5;
 function arrange(options: FlowOptions, width: number, height: number): SankeyGraph<FlowStop, FlowLink> {
   const last = max(options.stops, (stop) => stop.column) ?? 0;
   const ends = options.stops.filter((stop) => stop.column === last);
-  const room = Math.max(40, ...ends.map((stop) => textWidth(`${stop.name} ${stop.text ?? '0000'}`) + 18));
+  const needed = Math.max(40, ...ends.map((stop) => textWidth(`${stop.name} ${stop.text ?? '0000'}`) + 18));
+  const room = Math.min(needed, width / Math.min(3, last + 1));
   const named = new Set(options.links.flatMap((link) => [link.from, link.to]));
   const crowd = max(
     Array.from({ length: last + 1 }, (_, column) => options.stops.filter((s) => s.column === column).length),
@@ -167,13 +168,15 @@ function paint(options: FlowOptions, frame: Frame): void {
     const amountText = node.text ?? count(node.value ?? 0);
     // Where the next column is too near for both, the number is left to the tip.
     const near = min(nodes, (other) => ((other.x0 ?? 0) > x ? other.x0 : undefined)) ?? Infinity;
-    const text = x + BAR + textWidth(`${node.name} ${amountText}`) + 12 > near ? '' : amountText;
+    const available = Math.min(frame.width, near) - x - BAR - 12;
+    const text = textWidth(`${node.name} ${amountText}`) > available ? '' : amountText;
+    const name = frame.width < 540 ? fitText(node.name, available) : node.name;
     const group = draw(svg, 'g', { class: 'pc-chart-stop' });
     draw(group, 'rect', {
       class: 'pc-chart-hit',
       x: x - 4,
       y: Math.min(top, middle - 12),
-      width: BAR + textWidth(`${node.name} ${text}`) + 20,
+      width: Math.min(available + BAR + 16, BAR + textWidth(`${name} ${text}`) + 20),
       height: Math.max(24, bottom - top),
     });
     const bar = draw(group, 'rect', {
@@ -186,7 +189,7 @@ function paint(options: FlowOptions, frame: Frame): void {
     });
     const label = draw(group, 'text', { x: x + BAR + 8, y: middle + 4, class: 'pc-chart-over' });
     // The space keeps "Contoso" and "5" two words, as in the mark's name.
-    draw(label, 'tspan', { class: 'pc-chart-strong' }, text === '' ? node.name : `${node.name} `);
+    draw(label, 'tspan', { class: 'pc-chart-strong' }, text === '' ? name : `${name} `);
     if (text !== '') draw(label, 'tspan', { dx: 3 }, text);
     const put = (at: StopPlace) => {
       bar.setAttribute('x', String(at.x));
@@ -209,5 +212,5 @@ function paint(options: FlowOptions, frame: Frame): void {
 }
 
 export function flow(options: FlowOptions): Drawing {
-  return { label: options.label, minWidth: options.minWidth ?? 540, paint: (frame) => paint(options, frame) };
+  return { label: options.label, minWidth: options.minWidth ?? 0, paint: (frame) => paint(options, frame) };
 }

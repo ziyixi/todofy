@@ -77,6 +77,16 @@ export function ownerCases(): void {
     const LOWER: [string, string] = ['agent_mode', 'read_only'];
     const RAISE: [string, string] = ['agent_mode', 'allow_t1'];
 
+    it('keeps direct Storage recovery off both assistant connections', async () => {
+      const h = await harness();
+      const batch = 'tasks-copies:sample-1';
+      const proof = await h.proofs.issue({ kind: 'restore_trash', batch });
+      for (const via of ['ops', 'ops_owner'] as const)
+        expect(code(await h.guard.restoreStorageBatch(via, signed(1, { batch }, proof), ROUND))).toBe('connection_not_allowed');
+      expect(h.proofs.checks).toHaveLength(0);
+      expect(h.readRows('SELECT op FROM ops_runs')).toEqual([]);
+    });
+
     it('approves with a passkey proof for exactly the option, spent only once every other check passed', async () => {
       const h = await ready();
       const item = await proposed(h);

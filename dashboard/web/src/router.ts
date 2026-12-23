@@ -4,6 +4,8 @@
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
+import { RestoreStorageBatchRequestSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import { formatMatches } from '@ziyixi/proto/wire-json';
 import { withViewTransition } from '@ziyixi/ui-kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
@@ -27,7 +29,7 @@ export type RequestsRoute = { readonly view: 'requests' } & { readonly [Part in 
 export type Route =
   | { readonly view: 'home' }
   | { readonly view: 'items'; readonly item?: string; readonly state?: string; readonly domain?: string }
-  | { readonly view: 'apps'; readonly app?: string }
+  | { readonly view: 'apps'; readonly app?: string; readonly batch?: string }
   | { readonly view: 'releases' }
   | { readonly view: 'usage'; readonly script?: string }
   | { readonly view: 'backups' }
@@ -139,6 +141,11 @@ export function parseHash(hash: string): Route {
     const script = rest.length === 2 && rest[0] === 'worker' && SCRIPT.test(rest[1] as string) ? rest[1] : undefined;
     return script === undefined ? { view: 'usage' } : { view: 'usage', script };
   }
+  if (view === 'apps' && rest.length === 3 && rest[0] === 'storage' && rest[1] === 'restore') {
+    const batch = rest[2] ?? '';
+    if (formatMatches(RestoreStorageBatchRequestSchema.file, 'StorageBatch', batch))
+      return { view: 'apps', app: 'storage', batch };
+  }
   if (view === 'apps' || view === 'ops') {
     // #/apps/<entry>: one app's page. The retired #/ops/<entry> of the Codex detail opens the same page.
     const app = rest.length === 1 && ENTRY_ID.test(rest[0] as string) ? rest[0] : undefined;
@@ -162,6 +169,7 @@ export function routeHash(route: Route): string {
         ...(route.state === undefined ? [] : ['state', route.state]),
       ].join('/');
     case 'apps':
+      if (route.app === 'storage' && route.batch !== undefined) return `#/apps/storage/restore/${route.batch}`;
       return route.app === undefined ? '#/apps' : `#/apps/${route.app}`;
     case 'usage':
       return route.script === undefined ? '#/usage' : `#/usage/worker/${route.script}`;
