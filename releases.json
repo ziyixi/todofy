@@ -123,13 +123,13 @@
     },
     "newsletter": {
       "images": {
-        "newsletter": "sha256:b2075625c253a1d1d7b1f509f4592489dcba49d9f943e1ab70454fbbf5c0f295"
+        "newsletter": "sha256:479930b181328dce2bc89921d1b0dc0cc29f7a6e803449720f29188970067c5f"
       },
       "kind": "vps",
-      "release": "releases/3bd5a431-c025-41a0-ac9a-d0bf2c2fa725",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51249624134",
-      "source": "448756e1d44d5a22756a88552176459d8a97295c",
-      "verified_at": "2026-12-23T04:47:57Z"
+      "release": "releases/38091d6b-6e2e-4327-9119-0f61a7722624",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51288965506",
+      "source": "2edb088c7254ff6e49d49fe04d8e62785de3aa41",
+      "verified_at": "2026-12-23T08:42:22Z"
     },
     "newsletter-console": {
       "kind": "worker",
@@ -171,13 +171,29 @@
     "private": {
       "kind": "private",
       "private_units": {
+        "b1d258fae267e79d": {
+          "action": "released",
+          "desired": "c8086f68ca1c4b08ab10db54d7f98b170be59110",
+          "reason": "changed",
+          "run_id": "51286540932",
+          "source": "c8086f68ca1c4b08ab10db54d7f98b170be59110",
+          "verified_at": "2026-12-23T08:33:13Z"
+        },
         "c034e5e1c379cbd6": {
           "action": "released",
           "desired": "c8086f68ca1c4b08ab10db54d7f98b170be59110",
           "reason": "changed",
-          "run_id": "51284630671",
+          "run_id": "51286540932",
           "source": "c8086f68ca1c4b08ab10db54d7f98b170be59110",
-          "verified_at": "2026-12-23T08:21:39Z"
+          "verified_at": "2026-12-23T08:33:13Z"
+        },
+        "c27a5a9b5d99f1e1": {
+          "action": "released",
+          "desired": "c8086f68ca1c4b08ab10db54d7f98b170be59110",
+          "reason": "changed",
+          "run_id": "51286540932",
+          "source": "c8086f68ca1c4b08ab10db54d7f98b170be59110",
+          "verified_at": "2026-12-23T08:33:13Z"
         }
       },
       "private_workflows": {
@@ -186,7 +202,7 @@
           "conclusion": "success"
         }
       },
-      "released_source": "6ca0969549a4a48ed7679fe697c153aede2e2444",
+      "released_source": "b5b673ac95ce857a0f1e21784314c599b81f3782",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51284630671",
       "source": "6ca0969549a4a48ed7679fe697c153aede2e2444",
       "unverified": {
