@@ -491,7 +491,6 @@
 {"checked_at": "2026-12-08T08:00:40Z", "merged_at": "2026-12-08T07:57:29Z", "source": "259ac24f360e727ae4445613733f4a07d5080c43", "units": {"private": "2026-12-08T08:07:48Z"}},
 {"checked_at": "2026-12-08T07:27:53Z", "merged_at": "2026-12-08T07:25:21Z", "source": "ebe20c69876347f704711d4aef9ce4a799e523b5", "units": {"private": "2026-12-08T07:35:23Z"}},
 {"checked_at": null, "merged_at": "2026-12-08T07:00:36Z", "source": "1b488a546f36396deec92f593d47948b62739ef0", "units": {"dashboard": "2026-12-08T07:24:39Z", "fleet": "2026-12-08T07:10:28Z", "links": "2026-12-08T07:11:19Z", "mail-hero": "2026-12-08T07:10:36Z", "mailsort": "2026-12-08T07:11:59Z", "model-router": "2026-12-08T07:11:16Z", "newsletter-console": "2026-12-08T07:12:03Z", "personal-mcp": "2026-12-08T07:14:41Z", "private": "2026-12-08T07:22:06Z", "recall": "2026-12-08T07:10:30Z", "storage": "2026-12-08T07:10:31Z", "tasks": "2026-12-08T07:13:09Z", "todofy": "2026-12-08T07:12:16Z", "watch": "2026-12-08T07:13:57Z"}},
-{"checked_at": "2026-12-08T06:35:17Z", "merged_at": "2026-12-08T06:31:35Z", "source": "88d7f3a0b993a59c66b7ee4af6b82cec5625e236", "units": {"dashboard": "2026-12-08T06:44:29Z", "private": "2026-12-08T06:42:03Z"}},
-{"checked_at": "2026-12-08T06:11:10Z", "merged_at": "2026-12-08T06:08:27Z", "source": "308b21182b0c89f10b55bf580655ed0895b7716e", "units": {"dashboard": "2026-12-08T06:20:20Z", "private": "2026-12-08T06:17:32Z"}}
+{"checked_at": "2026-12-08T06:35:17Z", "merged_at": "2026-12-08T06:31:35Z", "source": "88d7f3a0b993a59c66b7ee4af6b82cec5625e236", "units": {"dashboard": "2026-12-08T06:44:29Z", "private": "2026-12-08T06:42:03Z"}}
 ]
 }
