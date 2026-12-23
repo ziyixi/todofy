@@ -53,7 +53,7 @@ TaskInbox 日额度和冻结 request ID。确认回调、形成任务与助理�
 ## 维护
 
 Worker 只做鉴权和对象调用；DO/私有 R2 保存状态与证据，定时工作只用 Alarm。日备份包括除缓存外的所有表及引用的证据，
-恢复只进入空存储，不重放旧通知；Home 的 `backup_now` 另做一次手动备份。见[备份/恢复](docs/backup.md)。
+空存储自动查找并恢复最新完整备份。旧通知不重发；Home 的 `backup_now` 另做一次手动备份。见[备份/恢复](docs/backup.md)。
 Home 的 `pause_checks`（T2）到期前暂停全部定时检查和待确认变化的复查，owner 的立即检查、通知和备份照常；它不改任何
 监视，到期或提前结束后 owner 暂停的监视保持暂停。
 

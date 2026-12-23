@@ -51,6 +51,7 @@ flowchart LR
     Hooks -->|the newsletter's archive copy| Archive
     DO --> D1
     DO -->|daily backup| R2
+    R2 -->|restore empty D1| DO
     DO -->|newest backup| Storage
     DO -->|daily report's copy| Archive
     DO -->|summary, reports| Router

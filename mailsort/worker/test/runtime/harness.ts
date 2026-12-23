@@ -83,6 +83,8 @@ export interface HarnessOptions {
   readonly provider?: 'claude' | 'none';
   /** Binds the daily backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
   readonly backups?: boolean;
+  /** Leaves a store with BACKUPS as it starts, empty and yet to look for its backup; otherwise it looked and found none. */
+  readonly unsettled?: boolean;
   /** Binds BACKUP_COPIES to a fake BackupObjects (the worker `storage`); unbound, so nothing is copied, by default. */
   readonly copies?: boolean;
   /**
@@ -292,6 +294,18 @@ async function startRuntime(options: HarnessOptions, bindings: Record<string, st
   return runtime;
 }
 
+/**
+ * The first ticks of a new object, whose bucket and second copy hold nothing to restore; a day before the tests' first
+ * clock, so that the first daily backup is due at it.
+ */
+async function settleEmpty(harness: Harness): Promise<void> {
+  const settled = async () => ((await harness.kv('restore_checked')) as { done?: boolean } | null)?.done === true;
+  for (let tick = 0; !(await settled()); tick++) {
+    if (tick > 10) throw new Error('the new object did not settle');
+    await harness.tick(T0 - DAY + tick * 1000);
+  }
+}
+
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const bindings = Object.fromEntries(
     Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter(
@@ -402,6 +416,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       else await mf.dispose();
     },
   };
+  if (options.backups === true && options.persistTo === undefined && options.unsettled !== true)
+    await settleEmpty(harness);
   await harness.clock(T0);
   // Most suites exercise the owner's explicit Claude choice; Codex suites select it through the API.
   if (options.provider !== 'none')

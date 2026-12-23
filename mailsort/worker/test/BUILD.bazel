@@ -1,4 +1,5 @@
 load("@npm//mailsort/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "ts_source_library")
 load("//tools/service-kit:worker.bzl", "worker_tests")
 
 package(default_visibility = ["//mailsort:__subpackages__"])
@@ -24,4 +25,14 @@ worker_tests(
     },
     npm = ["smol-toml"],
     vitest = vitest.vitest_test,
+)
+
+# Gmail as Mailsort calls it, also for the rebuild drill, which runs Mailsort beside the other apps.
+ts_source_library(
+    name = "fake_gmail",
+    srcs = [
+        "fakes/fake-gmail.ts",
+        "fakes/fixtures.ts",
+    ],
+    visibility = ["//tools/rebuild-drill:__pkg__"],
 )

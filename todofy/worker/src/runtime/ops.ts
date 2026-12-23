@@ -168,14 +168,18 @@ export async function readOpsStatus(
     db.prepare(views.OLDEST_DUE.sql).bind(now),
     db.prepare(mailboxSql.PENDING_BETWEEN.sql).bind(now - MAX_CARRYOVER_DAYS * DAY, now - DAY),
   ]);
-  const [counts, attention, received, due, carried] = await within('d1', STATUS_D1_MS, read);
+  const [[counts, attention, received, due, carried], ready] = await within(
+    'd1',
+    STATUS_D1_MS,
+    Promise.all([read, coordinator.backup.serves()]),
+  );
   const usage = coordinator.usageFacts(now);
   const oldestRaw = due?.results[0]?.['at'];
   const sw = switches(env);
   const activeEvents = (counts?.results ?? []).reduce((sum, row) => sum + Math.trunc(Number(row['n'])), 0);
   return core.opsStatus({
     now,
-    maintenance: sw.maintenance,
+    maintenance: sw.maintenance || !ready,
     processingPaused: sw.processingPaused,
     activeEvents,
     attentionEvents: Math.trunc(Number(attention?.results[0]?.['n'] ?? 0)),

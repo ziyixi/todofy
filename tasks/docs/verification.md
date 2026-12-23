@@ -78,7 +78,9 @@ and time zone after a real queue drag; and Enter/Escape deletion without an unin
 
 ## Limits
 
-- Backup and restore of each new table are tested locally; in production, Storage's monthly drill checks that every row of
-  the newest second copy loads, not a restore into Tasks' schema ([backup](backup.md)).
+- The local [rebuild drill](../../tools/rebuild-drill/README.md) restores Tasks through the shared D1 recovery path
+  and checks the recovered tables, reminder settings, change cursors and completion history. Runtime tests cover
+  an interrupted recovery, a copy from before reminder preferences and a stale edit after recovery.
+  Storage's monthly drill checks that the second copy loads into scratch tables ([backup](backup.md)).
 - Older periods have no trustworthy commitment denominator, so GTD shows their completion counts without a rate.
 - Screenshots are synthetic and do not establish screen-reader or contrast compliance.

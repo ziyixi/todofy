@@ -17,7 +17,7 @@ import {
   type SignalFacts,
 } from '@ziyixi/ops-kit';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
-import { backupReport, type BackupReport } from '@ziyixi/backup-kit/host';
+import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
 import { modeCeiling, publicHost, type Env } from './env.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
 import { ALARM_IDLE_MS, DAY, MINUTE, SECOND } from './limits.ts';
@@ -127,16 +127,17 @@ function gmailSignals(store: Store, auth: ReturnType<typeof authState>, synced: 
   return [];
 }
 
-/** What the object's `backupHost` says of the daily backup and its second copy, and the monthly restore drill's record. */
+/** What the object's `storeHost` says of the backup, its second copy and a restore, and the monthly drill's record. */
 export interface StatusFacts {
-  readonly backup?: BackupReport;
+  readonly backup?: StoreReport;
   readonly drill?: DrillRecord | null;
 }
-const NO_BACKUP: BackupReport = { backup: null, verify: null, copy: null };
+const NO_BACKUP: StoreReport = { backup: null, verify: null, copy: null, restoring: false, unrestored: null };
 
 /**
- * status(): a few indexed counts and meta rows, the daily backup and its second copy (nothing of one not configured) and
- * the monthly restore drill's record (restore.ts; nothing before its first drill).
+ * status(): a few indexed counts and meta rows, the daily backup and its second copy (nothing of one not configured),
+ * `maintenance_mode` while the store is being restored, and the monthly restore drill's record (restore.ts; nothing
+ * before its first drill).
  */
 export function sortStatus(store: Store, env: StatusEnv, now: number, facts: StatusFacts = {}): wire.OpsStatus {
   const host = publicHost(env);
@@ -160,8 +161,9 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
       const lastSync = Number(store.getMeta('last_sync_at') ?? '');
       const synced = Number.isFinite(lastSync) && lastSync > 0 ? lastSync : null;
 
-      const backups = backupReport(facts.backup ?? NO_BACKUP, now);
-      const lastBackup = facts.backup?.backup?.last_backup_at;
+      const report = facts.backup ?? NO_BACKUP;
+      const backups = storeReport(report, now);
+      const lastBackup = report.backup?.last_backup_at;
       const drills = drillOps(facts.drill ?? null, now, { warning: Severity.WARNING });
       const signals: SignalFacts[] = [...backups.signals, ...drills.signals];
       if (mode !== 'off')
@@ -198,7 +200,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
       if (synced !== null) counters['last_sync_minutes'] = Math.floor((now - synced) / MINUTE);
       return {
         modes: {
-          maintenance: false,
+          maintenance: report.restoring,
           live: mode === 'live',
           sorting_off: mode === 'off',
           mode_limited: ceiling !== 'live',

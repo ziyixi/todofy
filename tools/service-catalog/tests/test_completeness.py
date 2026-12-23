@@ -226,7 +226,8 @@ class RepositoryTests(unittest.TestCase):
             set(rows), {app for app, block in catalog.load_catalog().platform.items() if block is not None}
         )
         self.assertIn("| `mail-hero-copies` | by storage | 2 |", rows["mail-hero"])
-        self.assertIn("| one copy by design | by self | 4 |", rows["storage"])
+        self.assertIn("| `storage-copies` | by self | 4 |", rows["storage"])
+        self.assertIn("| one copy by design | by self | 6 |", rows["recall"])
         self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | — | — |"))
         self.assertIn("`newsletter-config`, `newsletter-data`", rows["newsletter"])
 

@@ -366,7 +366,9 @@ function backupStale(): unknown {
     last_key: 'backups/2026-10-01T000000Z/',
     since: NOW - 40 * 24 * HOUR,
   };
-  return sortStatus(target, env, NOW, { backup: { backup, verify: null, copy: null } });
+  return sortStatus(target, env, NOW, {
+    backup: { backup, verify: null, copy: null, restoring: false, unrestored: null },
+  });
 }
 
 test("the daily backup's age, a stale backup (critical) and a failed job are the contract's fixture, byte for byte", () => {

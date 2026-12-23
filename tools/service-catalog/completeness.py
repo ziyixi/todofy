@@ -575,6 +575,10 @@ def copy_evidence(
             ]
         return []
     matching = [props for props in copy_bindings(configs) if props.get("namespace") == copy["namespace"]]
+    if app == "storage" and not matching and copy["namespace"] == "storage-copies":
+        own = [config.get("vars", {}).get("STORAGE_COPY_NAMESPACE") for config in configs]
+        if own == [copy["namespace"]] and app not in callers and copy["namespace"] not in callers.values():
+            return []
     caller = matching[0].get("app") if len(matching) == 1 else None
     if isinstance(caller, str) and callers.get(caller) == copy["namespace"]:
         return []

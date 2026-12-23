@@ -275,7 +275,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `model-router` | Cloudflare | 有 | R2 `BACKUPS` | 不做：请求日志属 B 级数据，不做第二份 | 自带 |
 | `newsletter-console` | Cloudflare | 无 | — | — | — |
 | `recall` | Cloudflare | 有 | 存档 `recall-archive-v1` | 不做：存档只写 Dropbox，由 NAS 自行同步一份 | 自带 |
-| `storage` | Cloudflare | 有 | R2 `STORAGE_BACKUPS` | 不做：副本存回自己护不住自己，只留 R2 | 自带 |
+| `storage` | Cloudflare | 有 | R2 `STORAGE_BACKUPS` | Dropbox `storage-copies` | 自带 |
 | `ui` | Cloudflare | 无 | — | — | — |
 | `website-relay` | Cloudflare | 无 | — | — | — |
 | `website` | Cloudflare | 无 | — | — | — |

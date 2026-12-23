@@ -234,6 +234,23 @@ it('accepts ordered tables and columns from an earlier migration, leaving new de
   expect(rows(target.db, 'settings')).toEqual([{ day: 1n }]);
 });
 
+it.each(['0001_init.sql', '0003_drop.sql', 'not_applied.sql'])(
+  'skips declared retired tables only across the migration that dropped them (%s)',
+  async (drop) => {
+    const backup = { ...BACKUP, tables: BACKUP.tables.filter((table) => table.name !== 'board') };
+    const target = d1Database();
+    target.db.exec("INSERT INTO d1_migrations(name) VALUES ('0003_drop.sql'); DROP TABLE board");
+    const restore = { retiredTables: { board: drop } };
+    const object = objectOf(target, { backup, restore });
+    expect(await object.serves()).toBe(false);
+    await object.run(object.now + 60_000);
+    const accepted = drop === '0003_drop.sql';
+    expect(await object.serves(), drop).toBe(accepted);
+    expect(rows(target.db, 'tasks')).toEqual(accepted ? rows(source.db, 'tasks') : []);
+    expect(target.db.prepare("SELECT name FROM sqlite_schema WHERE name='board'").get()).toBeUndefined();
+  },
+);
+
 it('refuses a missing column from the same migration before creating the marker', async () => {
   const target = d1Database();
   target.db.exec('ALTER TABLE projects ADD COLUMN color TEXT');

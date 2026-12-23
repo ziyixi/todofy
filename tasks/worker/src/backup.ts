@@ -1,18 +1,13 @@
-/**
- * The daily backup of Tasks (../../docs/backup.md): every table of the D1 database that a restore needs, into the private
- * bucket `tasks-backups` (binding BACKUPS). The job is the apps' shared one (@ziyixi/backup-kit `d1Backup`); this module
- * holds what is Tasks': the format, the tables, its declared job and how many it keeps. ../../tools/backup-restore.ts turns
- * the rows back into SQL.
- */
-import { type BackupJob, d1Backup, type D1Table } from '@ziyixi/backup-kit';
+/** The daily D1 backup and automatic restore into a newly migrated Tasks database (../../docs/backup.md). */
+import type { D1BackupConfig, D1RestoreConfig, D1Table } from '@ziyixi/backup-kit';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { JOBS } from './schedule.ts';
 
 export const BACKUP_FORMAT = 'tasks-d1-backup-v1';
 /**
- * Every column of every table a restore needs, in restore order. task_labels is left out (its triggers rebuild it
- * from tasks.label_ids), and so is changes (inserts append it; a restore resets the readers' cursors).
+ * Every column in restore order. The final step rebuilds task_labels from tasks.label_ids and advances the change
+ * feed beyond the last cursor saved by the backup.
  */
 // prettier-ignore
 export const BACKUP_TABLES: readonly D1Table[] = [
@@ -154,6 +149,11 @@ export const BACKUP_TABLES: readonly D1Table[] = [
     columns: ['source', 'day', 'requests'],
     key: ['source', 'day'],
   },
+  {
+    name: 'reminder_settings',
+    columns: ['id', 'timed', 'timed_lead_minutes', 'daily_summary', 'summary_hour'],
+    key: ['id'],
+  },
 ];
 /** The newest entry of the change feed: the restore tool warns when it moved while the job ran. */
 async function changeSequence(db: D1Database): Promise<number> {
@@ -164,14 +164,65 @@ async function changeSequence(db: D1Database): Promise<number> {
  * Rows are never hard-deleted, so a table is read by rowid up to its newest row when the job
  * planned. Six weeks of daily backups stay.
  */
-export const tasksBackup = (db: D1Database): BackupJob =>
-  d1Backup(db, {
-    format: BACKUP_FORMAT,
-    section: 'tasks',
-    clock: (kv) => new ScheduledJob(JOBS['tasks-backup'], kv),
-    tables: BACKUP_TABLES,
-    order: 'rowid',
-    keep: 42,
-    changes: { field: 'change_sequence', read: changeSequence },
-    around: (name, job, run) => step(`backup.${name}`, [`tasks-${job}`], run),
-  });
+export const TASKS_BACKUP: D1BackupConfig = {
+  format: BACKUP_FORMAT,
+  section: 'tasks',
+  clock: (kv) => new ScheduledJob(JOBS['tasks-backup'], kv),
+  tables: BACKUP_TABLES,
+  order: 'rowid',
+  keep: 42,
+  changes: { field: 'change_sequence', read: changeSequence },
+  around: (name, job, run) => step(`backup.${name}`, [`tasks-${job}`], run),
+};
+
+/** What the lost database may have added to the change feed after the backup, and far more. */
+const CHANGES_AHEAD = 1_000_000;
+/** A row one of a live row's references names, when that is there and live. */
+const live = (table: string, id: string, also = '') =>
+  `EXISTS (SELECT 1 FROM ${table} AS other WHERE other.id = ${id} AND other.deleted_at IS NULL ${also})`;
+
+/**
+ * Edits go on while a backup runs, so a live row can name one that is newer than the backup or was deleted meanwhile.
+ * Tasks' own triggers refuse every later edit of such a row, and no view shows it. A task without its project goes to the
+ * Inbox, a step without its parent becomes a task, and other references go.
+ */
+const REPAIRS: readonly string[] = [
+  `UPDATE projects SET parent_id = '' WHERE deleted_at IS NULL AND parent_id <> ''
+   AND NOT ${live('projects', 'projects.parent_id')}`,
+  `UPDATE tasks SET project_id = '', section_id = '', project_archived = 0 WHERE deleted_at IS NULL AND project_id <> ''
+   AND NOT ${live('projects', 'tasks.project_id')}`,
+  `UPDATE tasks SET section_id = '' WHERE deleted_at IS NULL AND section_id <> ''
+   AND NOT ${live('sections', 'tasks.section_id', 'AND other.project_id = tasks.project_id')}`,
+  `UPDATE tasks SET parent_id = '', kind = 'task' WHERE deleted_at IS NULL AND parent_id <> ''
+   AND NOT ${live('tasks', 'tasks.parent_id', 'AND other.project_id = tasks.project_id')}`,
+  `UPDATE tasks SET key_result_id = '' WHERE deleted_at IS NULL AND key_result_id <> ''
+   AND NOT ${live('key_results', 'tasks.key_result_id')}`,
+  `UPDATE tasks SET label_ids = (SELECT json_group_array(value) FROM json_each(tasks.label_ids)
+     WHERE ${live('labels', 'value')})
+   WHERE deleted_at IS NULL AND EXISTS (SELECT 1 FROM json_each(tasks.label_ids) WHERE NOT ${live('labels', 'value')})`,
+];
+
+/** Untouched since its migration made it. */
+const SEED = 'revision = 1 AND created_at = 0 AND updated_at = 0';
+export const TASKS_RESTORE: D1RestoreConfig = {
+  seeds: { focus_timer: SEED, plan_board: SEED, mail_settings: SEED, gtd_reporting: "id = 'report'" },
+  finish({ change_sequence: feed }) {
+    const newest = (feed as { end?: unknown } | undefined)?.end ?? 0;
+    if (
+      typeof newest !== 'number' ||
+      !Number.isSafeInteger(newest) ||
+      newest < 0 ||
+      newest > Number.MAX_SAFE_INTEGER - CHANGES_AHEAD
+    )
+      throw new Error('Invalid backup change sequence');
+    return [
+      ...REPAIRS,
+      `INSERT INTO task_labels (task_id, label_id) SELECT tasks.id, value FROM tasks, json_each(tasks.label_ids)`,
+      // The feed starts empty, past every cursor a reader still has from the lost database: a lower number would hide
+      // changes from it. AUTOINCREMENT goes on from the highest number that was ever there.
+      `INSERT INTO changes (sequence, resource, resource_id, deleted, changed_at)
+       VALUES (${String(newest + CHANGES_AHEAD)}, 'tasks', '', 1, 0)`,
+      `DELETE FROM changes`,
+    ];
+  },
+};

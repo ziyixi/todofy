@@ -62,6 +62,24 @@ function data(store: StateStore): Record<string, unknown[][]> {
 }
 
 describe('a restore', () => {
+  it('cannot replace an existing client authorization with an older backup', async () => {
+    const { bucket } = await backedUp(8);
+    const target = stateStore();
+    target.store.addClient({
+      id: 'current',
+      namespace: 'sample',
+      label: 'current',
+      token_sha256: 'a'.repeat(64),
+      access: 1,
+      revoked: 0,
+      create_time: SLOT,
+      last_use_time: 0,
+      update_keys: '[]',
+    });
+    expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: false, code: 'store_not_empty' });
+    expect(target.store.authenticate('a'.repeat(64))?.id).toBe('current');
+  });
+
   it('fills a new store row for row, keeps its own cursor-signing key and lets it back itself up at once', async () => {
     const { source, bucket } = await backedUp();
     const target = stateStore();

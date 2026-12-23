@@ -1,15 +1,15 @@
 /**
  * The restore of a backup (backup.ts; docs/backup.md) into this object, from its own BACKUPS bucket: the apps' shared
  * engine (@ziyixi/backup-kit `sqlRestore`, by rowid, with the KV family) with the owner call's answers and view and
- * this store's fresh start. The owner starts it (store.ts, `POST /owner/restore`) and only
- * into an empty store: a new object or a fresh namespace, which may hold operation runs Ops refused (no data: the start
- * deletes them). Until it is done, the object refuses every other request, Ops answers no operation run
- * (`unavailable`), and it pauses its own work and its backup.
+ * this store's fresh start. An empty store, a new object's, restores the newest one by itself (`storeHost`, store.ts); the
+ * owner may name another (`POST /owner/restore`). Until that is settled, the object refuses every other request, Ops
+ * answers no operation run (`unavailable`), and it pauses its own work and its backup.
  *
  * One bounded step per Alarm, a second apart: the next parts in the manifest's order, up to RESTORE_STEP_BYTES of rows. Each
  * part is read from R2 and checked against the manifest's SHA-256 and row count, then its rows go in with their rowids,
  * are read back and compared byte for byte, and the cursor moves, all in one transaction: a failed step repeats the
- * part without duplicates. RESTORE_MAX_ERRORS failed steps in a row fail the restore; the owner resumes it with the same call.
+ * part without duplicates. RESTORE_MAX_ERRORS failed steps in a row fail the restore; it goes on from there an hour
+ * later, or at once with the owner's call.
  *
  * The push path's tables (backup.ts PUSH_TABLES) stay empty, even from an older backup that holds them: a client
  * subscribes again. The last step verifies every table's rows and the KV keys against the manifest, and writes that to
@@ -35,6 +35,7 @@ import {
   type RestoreState,
   type Verification,
 } from '@ziyixi/backup-kit';
+import type { StoreHost } from '@ziyixi/backup-kit/store';
 import { BACKUP_FORMAT, backupJob, PUSH_TABLES, RETIRED_TABLES } from './backup.ts';
 import { RESTORED } from './events.ts';
 
@@ -77,14 +78,11 @@ function freshStart(sql: SqlStorage, state: RestoreState): void {
   if (tables.has('work')) sql.exec('UPDATE work SET etag = etag + ?', WORK_SEQ_GAP);
 }
 
-const restore = sqlRestore(backupJob, {
+export const restore = sqlRestore(backupJob, {
   unbound: 'backups_not_bound',
   finish: freshStart,
   retiredTables: [...PUSH_TABLES, ...RETIRED_TABLES],
 });
-
-/** restoreUnfinished: a restore that has not finished, failed included; the store refuses other requests until it is done. */
-export const { restoreState, restoreUnfinished, restoreDue, restoreStep } = restore;
 
 /**
  * The monthly restore drill (docs/backup.md "Restore drill"; @ziyixi/backup-kit drill.ts), in the scratch object
@@ -125,41 +123,43 @@ function refused(status: number, error: string, message: string): Started {
   return { status, error, message };
 }
 
-const NOT_EMPTY = 'A restore only fills an empty store: point the app at a new object first (docs/backup.md).';
+const NOT_EMPTY =
+  'A restore only fills an empty store, unless it is the backup GET /owner/restore names as unrestored (docs/backup.md).';
 
 /**
- * Starts (or resumes) the restore of `backup`, a prefix like `backups/2026-10-28T052300Z/`: only into an empty store,
- * from a complete backup whose tables and columns this release has. An unfinished restore resumes for the same backup
- * (a failed one runs again). The caller arms the Alarm on 202.
+ * Starts (or resumes) the restore of `backup`, a prefix like `backups/2026-10-28T052300Z/` or empty for the newest: into
+ * an empty store, or in place of the rows there are when it is the backup that came too late (`unrestored`), from a
+ * complete backup whose tables and columns this release has. An unfinished restore resumes for the same backup (a failed
+ * one runs again). The caller arms the Alarm on 202; `restore` is null while the rows there are are backed up first.
  */
 export async function startRestore(
+  host: StoreHost,
   storage: BackupStorage,
-  bucket: R2Bucket | undefined,
   backup: unknown,
   now: number,
 ): Promise<Started> {
-  if (!bucket) return refused(503, 'backups_not_bound', 'This deployment has no BACKUPS bucket.');
-  // The owner names the backup: an empty name is not the newest one here.
-  const named = typeof backup === 'string' && backup !== '' ? backup : 'none';
-  const started = await restore.startRestore(storage, bucket, named, now);
-  if (started.ok) return { status: 202, restore: restoreView(started.state) };
+  if (host.report(now).backup === null)
+    return refused(503, 'backups_not_bound', 'This deployment has no BACKUPS bucket.');
+  const named = typeof backup === 'string' ? backup : 'none';
+  const started = await host.start(named, now);
+  if (started.ok) return { status: 202, restore: restoreView(restore.restoreState(storage)) };
   switch (started.code) {
     case 'invalid_backup':
       return refused(
         400,
         'invalid_backup',
-        'Name a backup as backups/<job start>/, for example backups/2026-10-28T052300Z/.',
+        'Name a backup as backups/<job start>/, for example backups/2026-10-28T052300Z/; an empty name is the newest.',
       );
     case 'restore_running':
       return refused(
         409,
         'restore_unfinished',
-        `A restore of ${restoreState(storage)?.backup ?? 'another backup'} is unfinished; resume it with the same backup.`,
+        `A restore of ${restore.restoreState(storage)?.backup ?? 'another backup'} is unfinished; resume it with the same backup.`,
       );
     case 'store_not_empty':
       return refused(409, 'store_not_empty', NOT_EMPTY);
     case 'backup_not_found':
-      return refused(404, 'backup_not_found', `${named} has no manifest: it is not a complete backup.`);
+      return refused(404, 'backup_not_found', `${named || 'latest.json'} names no complete backup.`);
     case 'backup_unreadable':
       return refused(
         422,

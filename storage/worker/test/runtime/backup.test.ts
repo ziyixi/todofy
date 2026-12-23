@@ -9,6 +9,9 @@
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
+import { runCopy } from '@ziyixi/backup-copy';
+import { exportCopy } from '../../src/copy-source.ts';
 import { afterEach, expect, it } from 'vitest';
 import { MemoryBucket, backupJob, closeStores, json, seed, stateStore, type Manifest } from '../backup-fixture.ts';
 import { HASH, harness } from './harness.ts';
@@ -351,6 +354,118 @@ it('restores after backup clients called the new object, and keeps their counts 
   for (const table of ended.restore?.tables ?? [])
     expect(table.restored_row_count, table.table).toBe(table.expected_row_count);
 }, 120_000);
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
+const OWN = '/namespaces/storage-copies/';
+
+/** A backup of a seeded store in Storage's own namespace, as the lost account left it; the key belonged to the previous account. */
+async function leftBehind(
+  into: Awaited<ReturnType<typeof harness>>,
+  key: string,
+): Promise<ReturnType<typeof stateStore>> {
+  const source = stateStore();
+  seed(source, 200);
+  const digest = createHash('sha256').update(key).digest('hex');
+  source.database.prepare("UPDATE clients SET token_sha256 = ? WHERE namespace = 'sample'").run(digest);
+  const memory = new MemoryBucket();
+  await backupJob(source, memory, SLOT);
+  const copies = new FakeBackupObjects();
+  const deps = exportCopy(source.storage, memory.bucket, copies);
+  for (let at = SLOT + 60_000, i = 0; i < 30 && Number.isFinite(at); i++) at = await runCopy(deps, at);
+  expect(copies.objects.has(PREFIX + MANIFEST)).toBe(true);
+  for (const [name, { bytes }] of copies.objects)
+    into.provider.files.set(OWN + name, { bytes: new Uint8Array(bytes), revision: 'rev1' });
+  return source;
+}
+
+it('brings its own backup back from the Dropbox the owner connects, and serves nobody before', async () => {
+  const key = 'sto_' + 's'.repeat(43);
+  const kvKey = 'sto_' + 'q'.repeat(43);
+  // Retention and drills are on: neither may touch a copy for a store that is only new.
+  current = await harness(false, { kvKey, ownCopy: true, retention: '["home-copies","storage-copies"]', drills: true });
+  const { provider } = current;
+  const source = await leftBehind(current, key);
+  const before = new Map(provider.files);
+
+  const upload = new Uint8Array([1, 2, 3]);
+  const copy = () => current?.backupObjects('allowed', 'create', ['backups/x', 3, HASH(upload)], upload);
+  const list = async (as: string) => {
+    const response = await current?.machine('list', as, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prefix: '', cursor: '', page_size: 100 }),
+    });
+    return response === undefined || response.ok ? response?.status : await reason(response);
+  };
+  const create = async () => {
+    const answer = await current?.owner('clients?request_id=' + crypto.randomUUID(), 'POST', {
+      label: 'Synthetic',
+      namespace: 'sample',
+      access: 'read_write',
+    });
+    return answer === undefined ? undefined : await reason(answer);
+  };
+  // Before Dropbox is connected: an app's copy, the KV store's hourly listing, a client's key and a new one all wait.
+  expect(await copy()).toEqual({ error: 'NOT_CONFIGURED' });
+  for (const as of [kvKey, key, 'sto_' + 'x'.repeat(43)]) expect(await list(as)).toBe('NOT_CONFIGURED');
+  expect(await create()).toBe('NOT_CONFIGURED');
+  expect(await (await current.owner('overview')).json()).not.toHaveProperty('settings.connected');
+  expect(await current.ops('status')).toMatchObject({
+    ok: { modes: { maintenance: false }, signals: [{ code: 'provider_not_connected' }] },
+  });
+  expect(provider.calls).toEqual([]);
+
+  await current.connect();
+  const readStatus = async () => await (await current?.owner('backupStatus'))?.json<Status>();
+  for (let attempt = 0; attempt < 250 && (await readStatus())?.restore?.state !== 'succeeded'; attempt++) await pause();
+  const status = await (await current.owner('backupStatus')).json<Status>();
+  expect(status.restore).toMatchObject({ backup: PREFIX, state: 'succeeded' });
+  const overview = await (
+    await current.owner('overview')
+  ).json<{
+    settings: object;
+    clients?: { namespace: string }[];
+    quota: { limit_bytes: number };
+  }>();
+  expect(overview.settings).toMatchObject({ connected: true, app_key: 'syntheticappkey' });
+  expect(overview.clients ?? []).toHaveLength(0);
+  expect(await list(kvKey)).toBe(200);
+  const fresh = await current.client('sample');
+  expect(await list(fresh.api_key)).toBe(200);
+  const refused = await current.machine('stat', key, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{"key":"a"}',
+  });
+  expect(refused.status).toBe(401);
+  expect(overview.quota.limit_bytes).toBe(source.quota.limit());
+  expect(await copy()).toMatchObject({ ok: { key: 'backups/x' } });
+  // It backs itself up at once, and that backup is copied like an app's.
+  const copied = () => [...provider.files.keys()].filter((name) => name.startsWith(OWN) && name.endsWith(MANIFEST));
+  for (let attempt = 0; attempt < 250 && copied().length < 2; attempt++) await pause();
+  expect(copied()).toHaveLength(2);
+  // Nothing the lost account left is gone or moved.
+  for (const name of before.keys()) expect(provider.files.has(name), name).toBe(true);
+  expect([...provider.files.keys()].filter((name) => name.includes('/.storage-trash/'))).toEqual([]);
+}, 120_000);
+
+it('opens a new installation in the answer that connected it', async () => {
+  current = await harness(false, { ownCopy: true });
+  await current.connect();
+  const internal = await current.owner('clients?request_id=' + crypto.randomUUID(), 'POST', {
+    label: 'Not allowed',
+    namespace: 'storage-copies',
+    access: 'read_write',
+  });
+  expect(internal.status).toBe(400);
+  const { api_key: key } = await current.client('sample');
+  const written = await current.machine('content?key=a', key, {
+    method: 'PUT',
+    body: 'synthetic',
+    headers: { 'if-none-match': '*' },
+  });
+  expect(written.status).toBe(200);
+}, 60_000);
 
 it('keeps an object the Worker does not route to quiet', async () => {
   current = await harness();

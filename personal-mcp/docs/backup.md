@@ -150,9 +150,14 @@ old object keeps its data for comparison.
 
 ## Restore
 
+The store pulls a missing copy through Storage. If a backup arrives after the new account has started
+writing, inspect the conflict before choosing. Only an explicit owner request naming that late backup
+can replace those rows. The store backs up the new rows first. Interrupted loads resume at a checked part,
+and an exhausted attempt is retried after an hour.
+
 A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `sqlRestore` in
-[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own `BACKUPS` bucket, and only into an empty
-store; operation runs Ops refused there (`store_empty`) are no data, and the start deletes them. The owner starts it with one call; the object then loads the backup in steps a second apart, each up to 4 MiB of
+[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own `BACKUPS` bucket, automatically into a fresh
+store. Refused operation runs alone do not count as data. The object loads the backup a step per second, up to 4 MiB of
 rows from at most 20 parts. Every part is read, checked against the manifest's SHA-256 and row count, inserted with its rowids, read back and
 compared byte for byte, and the cursor moves, in one transaction: a failed step repeats the part without duplicates.
 Three failed steps in a row fail the restore; the same call resumes it. Until it is done the store answers every
@@ -196,7 +201,8 @@ afterwards.
      ```sh
      node tools/backup-restore.ts upload --in "$PRIV/restore" --remote
      ```
-3. Right after that release, start the restore with the backup the download named:
+3. The store first looks for its latest complete copy. While Storage is unconnected or restoring the store waits
+   up to a week. Check the status before choosing another backup. To select a copy or resume, use the owner call.
    ```sh
    cloudflared access login https://mcp.ziyixi.science
    cloudflared access curl https://mcp.ziyixi.science/owner/restore -X POST \

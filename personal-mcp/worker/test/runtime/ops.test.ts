@@ -41,7 +41,9 @@ async function start() {
     fromWire(OpsStatusSchema, answer.ok as never, { strict: true });
     return answer.ok as wire.OpsStatus;
   }
-  return { ...store, ops: call, run, status };
+  /** A new object's first look for a backup, some days ago: it found none, and the store serves. */
+  const settle = (object: string) => store.call(object, 'backupStep', Date.now() - 4 * DAY);
+  return { ...store, ops: call, run, status, settle };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -104,6 +106,7 @@ async function expectScheduledAfter(
 
 it('runs backup_now from queued to succeeded through Ops, idempotent per run_id, and leaves the daily schedule alone', async () => {
   const rt = await start();
+  await rt.settle('owner');
   expect(await rt.status()).toMatchObject({ app: 'personal-mcp', capabilities: ['guard', 'op_catalog'] });
   // A new object has nothing to back up; the refusal is no data, so the object still takes a restore.
   expect(await rt.run('runOp', input('00000001'))).toMatchObject({ state: 'refused', code: 'store_empty' });
@@ -166,6 +169,7 @@ it('runs backup_now from queued to succeeded through Ops, idempotent per run_id,
 
 it('answers no run while a restore is unfinished, and restores the ledger with the store', async () => {
   const rt = await start();
+  await rt.settle('owner');
   // The source: a manual backup that ended, then a scheduled one that holds its run.
   await rt.call('source', 'seed', 5, 5);
   const id = `op-${today()}-00000030`;
@@ -201,6 +205,7 @@ it('answers no run while a restore is unfinished, and restores the ledger with t
 
 it('restores the manual backup itself with its own run lost, and a schema version 1 backup without the ledger', async () => {
   const rt = await start();
+  for (const object of ['owner', 'legacy']) await rt.settle(object);
   const restore = async (object: string, backup: string) => {
     expect(await rt.call(object, 'beginRestore', backup, Date.now())).toMatchObject({ status: 202 });
     let state: RestoreState | null = null;
@@ -255,6 +260,7 @@ const verify = (suffix: string) => ({ ...input(suffix), op: 'backup_verify', rea
 
 it('verifies the newest backup through Ops, part by part from the Alarm, and the status reports it', async () => {
   const rt = await start();
+  await rt.settle('owner');
   expect(await rt.run('runOp', verify('0000a001'))).toMatchObject({ state: 'refused', code: 'backup_missing' });
   await rt.call('owner', 'seed', 300, 200);
   await rt.job('owner', Date.now());

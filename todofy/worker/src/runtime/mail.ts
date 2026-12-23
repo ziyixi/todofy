@@ -408,6 +408,7 @@ export async function handleMail(core: MailCore, method: string, text: string): 
       if (flag(core.env, 'MAINTENANCE_MODE')) throw new MailError('MAINTENANCE');
       if (core.backup.holdsLedger()) throw new MailError('UNAVAILABLE');
     }
+    if (!(await core.backup.serves())) throw new MailError('UNAVAILABLE');
     const response = await entry.run(core, request);
     return { ok: JSON.stringify(toWire(entry.output, response)) };
   } catch (error) {

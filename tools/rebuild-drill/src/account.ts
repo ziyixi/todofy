@@ -7,6 +7,12 @@ import { ORIGIN, type Cloud } from './cloud.ts';
 import type { Service } from './outside.ts';
 import type { Tables } from './state.ts';
 
+/** The same selection controls fixtures and their expected local bookkeeping. */
+export const chosen = (variable: string): ((name: string) => boolean) => {
+  const names = (process.env[variable] ?? '').split(',').filter((name) => name !== '');
+  return (name) => names.length === 0 || names.includes(name);
+};
+
 export interface AppRebuild {
   /** The app's name in the report; a Worker's is its own name. */
   readonly name: string;
@@ -47,7 +53,7 @@ export interface AppRebuild {
    * What does not come back and why that is right, by `<store> <table>` as state.ts names them. A table named here that
    * comes back whole fails the drill, so the list stays true.
    */
-  readonly lost?: Readonly<Record<string, string>>;
+  readonly lost?: Readonly<Record<string, string>> | ((before: Tables) => Readonly<Record<string, string>>);
   /** The newest complete copy among the namespace's keys, for a layout other than the backup kit's. */
   readonly newest?: (keys: readonly string[]) => { readonly backup: string; readonly time: number } | undefined;
   /** For a part that is no Worker (a VPS service): what it holds now. Called before its machine is gone. */

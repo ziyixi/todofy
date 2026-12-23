@@ -12,6 +12,8 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
    drill does what [the runbook](../../docs/rebuild.md) tells a person, each step once, until every app serves again.
    Before the connection, Links must refuse an authenticated write with `RESTORE_RUNNING` and keep its D1 empty.
    Once restored, it redirects a path, shows the revision history, rejects a duplicate key and accepts a new edit.
+   Todofy refuses early delivery while Storage is disconnected. The drill compares the two ledgers in both
+   directions, replays a delivery and an owner decision, rejects a conflicting payload and delivers a new event.
 4. **The comparison.** Every row of every D1 database and Durable Object and every R2 object of the old account must be in
    the new one. What does not come back is named in the app's file with the reason; anything else fails the drill, and so
    does a name on that list that did come back. Checks that alter a restored row run after the comparison
@@ -36,6 +38,11 @@ use the local Storage Worker with new test credentials on the second account. Th
 and the code backup uses the simulated clock. The comparison adjusts machine timestamps for `SERVICE_TEST_TIME`.
 Reported ages include the time the simulation advances.
 
+Storage recovers its quota, tiers, historical usage and a trashed batch from its independent copy. The drill
+checks the original connection time after the new account can serve reads, rejects old application keys and
+exercises read-only, append and read/write access with new ones. Storage row samples stay out of the report.
+The local KV and host mirrors are counted separately when their source programs participate.
+
 Recall connects its own simulated Dropbox app folder on the same loopback hosts. It reads the archive directly.
 The drill compares all prior feed changes by digest, checks search in two languages, opens the text and picture,
 checks that a deleted page stays deleted and rejects a token revoked after the last archive. It preserves visits
@@ -48,6 +55,10 @@ Home still wakes the other services while its own database is unavailable. The d
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner
 and the app needed (in the account's time) and what was gone. `old-account.log` and `new-account.log` hold the
 Workers' synthetic logs.
+
+Mailsort keeps its labels and prompt and sorts another message without repeating writes. Watch keeps
+the paused page and acknowledged change and processes the next change. The assistant checks both schedule
+text and channel, updates an earlier checkpoint, subscribes again and receives the new event exactly once.
 
 ## Files
 

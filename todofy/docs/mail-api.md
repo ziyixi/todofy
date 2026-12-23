@@ -81,5 +81,7 @@ finishes it without a second task ([tasks/docs/design.md](../../tasks/docs/desig
 Besides the common reasons, `todofy.mail.v1.ErrorReason`: `ETAG_MISMATCH` (409), `NOT_PENDING` (400),
 `MAINTENANCE` (503, `Retry-After: 300`) and `CURSOR_RESET_REQUIRED` (400: a restored database is behind the reader's
 cursor; it starts again with `baseline=true`). `MAINTENANCE_MODE` refuses the writes in the gateway and the core;
-reads go on. While the daily backup holds the ledger, the writes answer `UNAVAILABLE` with `Retry-After: 30`. Logs
+reads of a populated ledger go on. While the daily backup holds the ledger, writes answer `UNAVAILABLE` with
+`Retry-After: 30`. During [automatic recovery](cloudflare-setup.md#7-backups-and-restore) reads and writes both
+receive that response so no caller sees half a ledger. Logs
 carry IDs, counts and codes, never a subject, brief or summary.

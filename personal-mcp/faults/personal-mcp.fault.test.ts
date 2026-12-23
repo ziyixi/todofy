@@ -15,7 +15,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
-import { backupFaults } from '@ziyixi/service-test/backup';
+import { backupFaults, emptyStore } from '@ziyixi/service-test/backup';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
@@ -83,10 +83,21 @@ function callback({ mockHost }: ServiceTestContext): MockMethod<RawRequest, RawR
   return deliveries;
 }
 
+function copies({ binding }: ServiceTestContext): void {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+}
+
+async function start(context: ServiceTestContext): Promise<RunningService> {
+  copies(context);
+  const service = await context.start({ timeScale: 0.05 });
+  await emptyStore(service);
+  return service;
+}
+
 serviceTest('answers a tool in time while its app hangs, and goes on serving the others', async (context) => {
   const watch = context.binding('ASSISTANT_WATCH');
   expectCall(watch).willOnce(blackhole());
-  const service = await context.start({ timeScale: 0.05 });
+  const service = await start(context);
   expect(await tool(service, 'watch_list')).toMatchObject({ isError: true });
   expect(await tool(service, 'connection_status')).not.toMatchObject({ isError: true });
 });
@@ -94,7 +105,7 @@ serviceTest('answers a tool in time while its app hangs, and goes on serving the
 serviceTest('answers a tool in time while the answer of its app trickles in without an end', async (context) => {
   const watch = context.binding('ASSISTANT_WATCH');
   expectCall(watch).willOnce(trickle());
-  const service = await context.start({ timeScale: 0.05 });
+  const service = await start(context);
   expect(await tool(service, 'watch_list')).toMatchObject({ isError: true });
   expect(await watch.abandoned()).toBeGreaterThan(900);
 });
@@ -102,7 +113,7 @@ serviceTest('answers a tool in time while the answer of its app trickles in with
 serviceTest('answers a Work tool in time while the Watch it links hangs', async (context) => {
   const { pollWatchEvents } = context.mock('watch', WatchUiService);
   expectCall(pollWatchEvents).willRepeatedly(blackhole());
-  const service = await context.start({ timeScale: 0.05 });
+  const service = await start(context);
   const create = (links: { type: string; ref: string }[]) =>
     tool(service, 'work_create', {
       request_id: crypto.randomUUID(),
@@ -123,7 +134,7 @@ serviceTest('delivers an event while the app another subscription checks hangs',
   const deliveries = callback(context);
   const { listChanges } = context.mock('tasks', TasksUiService);
   onCall(listChanges).willByDefault(reply({ nextPageToken: '1' }));
-  const service = await context.start({ timeScale: 0.05 });
+  const service = await start(context);
   await subscribe(service, 'task.changed');
   await subscribe(service, 'personal_cloud.test');
   const before = deliveries.calls.length;
@@ -137,8 +148,7 @@ serviceTest('delivers an event while the app another subscription checks hangs',
 for (const binding of ['BACKUPS', 'BACKUP_COPIES'])
   serviceTest(`delivers an event while ${binding} hangs`, async (context) => {
     const deliveries = callback(context);
-    fakeBackupCopies(context.binding('BACKUP_COPIES'));
-    const service = await context.start({ timeScale: 0.05 });
+    const service = await start(context);
     await subscribe(service, 'personal_cloud.test');
     await record(service);
     const before = deliveries.calls.length;
@@ -149,5 +159,5 @@ for (const binding of ['BACKUPS', 'BACKUP_COPIES'])
     await deliveries.called(before + 1);
   });
 
-statusFaults('personal-mcp', []);
-backupFaults({ fill: record });
+statusFaults('personal-mcp', [], copies, emptyStore);
+backupFaults({ ready: emptyStore, fill: record });
