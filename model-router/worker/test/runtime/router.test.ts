@@ -894,3 +894,25 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     }
   });
 });
+
+it("tells another caller nothing of a batch turn, also while its own caller's check of it runs", async () => {
+  const harness = await startHarness({ anthropic: true });
+  try {
+    const name = `conversations/${crypto.randomUUID()}`;
+    await harness.newsletter.createConversation({ name, model: 'claude-sonnet-5-5', batch: true });
+    const submitted = await harness.newsletter.generate({ conversation: name, input: 'Synthetic own batch turn' });
+    harness.calls.length = 0;
+    let release = (): void => undefined;
+    harness.claudeBatch.held = new Promise((resolve) => (release = resolve));
+    const own = harness.newsletter.awaitTurn({ name });
+    await expect.poll(() => harness.calls.length).toBe(1);
+    // The provider's answer is held back: a caller that joined the running check would wait for it here, and get it.
+    await expect(harness.forCaller('todofy').awaitTurn({ name })).rejects.toMatchObject({
+      status: { reason: 'CONVERSATION_CLOSED' },
+    });
+    release();
+    expect(await own).toMatchObject({ name: submitted.name, pending: false });
+  } finally {
+    await harness.dispose();
+  }
+});

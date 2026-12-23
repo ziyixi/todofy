@@ -8,7 +8,9 @@ import sqlite3
 import subprocess
 import tarfile
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import mailhero_backup as backup
@@ -484,6 +486,70 @@ class BackupTests(unittest.TestCase):
         self.assertFalse(state["activation_allowed"])
         self.assertTrue(state["credential_key_envelope_available"])
         self.assertEqual((self.root / "crypto-restored/credential-key.gpg").read_bytes(), escrow.read_bytes())
+
+
+class Answers(BaseHTTPRequestHandler):
+    """Mail Hero's backup routes as a client meets them on a bad day, on the loopback."""
+
+    asked: tuple[str, str | None] | None = None
+
+    def do_GET(self):
+        route = self.path.removeprefix(backup.PREFIX)
+        type(self).asked = (route, self.headers["Authorization"])
+        body = b'{"items":[]}'
+        self.send_response({"/moved": 302, "/refused": 403}.get(route, 200))
+        if route == "/moved":
+            self.send_header("Location", "/elsewhere")
+        if route in ("/whole", "/changed"):
+            self.send_header("X-Content-SHA256", backup.digest(body))
+        body = body.replace(b"items", b"other") if route == "/changed" else body
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class ClientTests(unittest.TestCase):
+    TOKEN = "synthetic-backup-token-of-32-characters"
+
+    def setUp(self):
+        server = HTTPServer(("127.0.0.1", 0), Answers)
+        thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        self.client = backup.Client("https://mail.example.test", self.TOKEN)
+        # The client takes only an https origin; the loopback server has no certificate.
+        self.client.origin = f"http://127.0.0.1:{server.server_port}"
+
+    def test_the_token_goes_only_to_an_https_origin_and_never_after_a_redirect(self):
+        for origin in ("http://mail.example.test", "https://user@mail.example.test", "https://mail.example.test/path"):
+            with self.subTest(origin), self.assertRaisesRegex(backup.BackupError, "invalid_https_origin"):
+                backup.Client(origin, self.TOKEN)
+        with self.assertRaisesRegex(backup.BackupError, "redirect_refused"):
+            self.client.json("/moved")
+        self.assertEqual(Answers.asked, ("/moved", "Bearer " + self.TOKEN))
+
+    def test_an_answer_that_is_refused_or_changed_is_a_fixed_code(self):
+        self.assertEqual(self.client.json("/whole")[0], {"items": []})
+        with self.assertRaisesRegex(backup.BackupError, "^api_http_403$"):
+            self.client.json("/refused")
+        with self.assertRaisesRegex(backup.BackupError, "api_block_hash_mismatch"):
+            self.client.json("/changed")
+
+    def test_a_downloaded_file_has_the_size_and_the_hash_it_should(self):
+        body = b'{"items":[]}'
+        target = io.BytesIO()
+        self.client.download("/object", {}, target, len(body), expected_hash=backup.digest(body))
+        self.assertEqual(target.getvalue(), body)
+        for size in (len(body) - 1, len(body) + 1):
+            with self.subTest(size=size), self.assertRaisesRegex(backup.BackupError, "object_size_mismatch"):
+                self.client.download("/object", {}, io.BytesIO(), size)
+        with self.assertRaisesRegex(backup.BackupError, "object_sha256_mismatch"):
+            self.client.download("/object", {}, io.BytesIO(), len(body), expected_hash=backup.digest(b"other"))
 
 
 class RetentionTests(unittest.TestCase):

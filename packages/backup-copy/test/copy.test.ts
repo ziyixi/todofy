@@ -28,6 +28,7 @@ import { dropboxHash, MemoryBucket, putBackup, putSnapshot, snapshotSource, sour
 const T0 = Date.parse('2026-11-28T10:00:00Z');
 const FIRST = 'backups/2026-11-28T100000Z/';
 const SECOND = 'backups/2026-11-29T100000Z/';
+const DAY = 86_400_000;
 
 let bucket: MemoryBucket;
 let copies: FakeBackupObjects;
@@ -331,6 +332,25 @@ it('copies a shared object once: a later backup skips what the last complete cop
   expect(copies.objects.get('shared/a.json')?.revision).toBe(revision);
 });
 
+it('puts a shared object back that the check found gone from the namespace, and sends the others no second time', async () => {
+  const shared = ['a.json', 'b.json', 'c.json'];
+  putBackup(bucket, FIRST, [10], shared);
+  await drive(newest(FIRST));
+  copies.objects.delete('shared/c.json');
+  const sent = creates().length;
+  putBackup(bucket, SECOND, [10], shared, 2);
+  await drive(newest(SECOND, T0 + DAY), T0 + DAY);
+  expect(state()).toMatchObject({ failed: null, copied: { prefix: SECOND }, missing: { prefix: FIRST, files: 1 } });
+  expect(copies.objects.get('shared/c.json')?.bytes).toEqual(bucket.objects.get('shared/c.json')?.bytes);
+  expect(creates().slice(sent)).toEqual([`${SECOND}t/00001.ndjson.gz`, 'shared/c.json', `${SECOND}manifest.json`]);
+  // The copy is whole again: the next check clears the warning, and its manifest is believed.
+  const third = 'backups/2026-11-30T100000Z/';
+  putBackup(bucket, third, [10], shared, 3);
+  await drive(newest(third, T0 + 2 * DAY), T0 + 2 * DAY);
+  expect(state()).toMatchObject({ copied: { prefix: third }, missing: null });
+  expect(creates().slice(-2)).toEqual([`${third}t/00001.ndjson.gz`, `${third}manifest.json`]);
+});
+
 it('checks the last complete copy before copying the next backup: its manifest and parts spread over its list', async () => {
   putBackup(bucket, FIRST, [10, 11, 12, 13, 14]);
   await drive(newest(FIRST));
@@ -396,7 +416,6 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
   const SNAP1 = 'snapshots/2026-11-28/one/';
   const SNAP2 = 'snapshots/2026-11-29/two/';
   const SNAP3 = 'snapshots/2026-11-30/three/';
-  const DAY = 86_400_000;
   const snapDeps = (latest: Newest | null): CopyDeps => ({
     kv,
     copies,

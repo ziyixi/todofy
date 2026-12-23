@@ -336,10 +336,10 @@ func replaySubsequentDeltas(
 			return 0, err
 		}
 		var deltaDoc restoreDeltaDoc
-		if err := json.Unmarshal(deltaRaw, &deltaDoc); err != nil {
-			continue
+		if err := json.Unmarshal(deltaRaw, &deltaDoc); err != nil || deltaDoc.Format != KvManifestFormat {
+			return 0, gojobkit.NewJobError("manifest_invalid") // its writes may belong on this base
 		}
-		if deltaDoc.Format != KvManifestFormat || deltaDoc.BaseManifest != latestBase {
+		if deltaDoc.BaseManifest != latestBase {
 			continue
 		}
 		if err := applyDeltaDoc(deltaDoc, storage, eng); err != nil {

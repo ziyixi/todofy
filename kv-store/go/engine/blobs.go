@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -13,12 +15,13 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// writeBlobFile puts a value's file in place, on the disk before its name is, and keeps one that already holds the value.
 func (e *Engine) writeBlobFile(digest string, data []byte) (string, error) {
 	target := e.blobPath(digest)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(target); err != nil {
+	if stored, err := os.ReadFile(target); err != nil || !bytes.Equal(stored, data) {
 		tmp, createErr := os.CreateTemp(filepath.Dir(target), ".tmp-*")
 		if createErr != nil {
 			return "", createErr
@@ -29,7 +32,7 @@ func (e *Engine) writeBlobFile(digest string, data []byte) (string, error) {
 			_ = os.Remove(tmpName)
 			return "", writeErr
 		}
-		if closeErr := tmp.Close(); closeErr != nil {
+		if closeErr := errors.Join(tmp.Sync(), tmp.Close()); closeErr != nil {
 			_ = os.Remove(tmpName)
 			return "", closeErr
 		}
@@ -245,10 +248,11 @@ func (e *Engine) readLocalBlob(digest, namespace string) ([]byte, bool, error) {
 	}
 	diskPath := filepath.Join(e.DataDir, filepath.FromSlash(localPath.String))
 	data, readErr := os.ReadFile(diskPath)
-	if readErr == nil {
+	if readErr == nil && sha256Hex(data) == digest {
 		_, _ = e.db.Exec("UPDATE kv_blobs SET last_access_ms = ? WHERE sha256 = ?", e.clockMs(), digest)
 		return data, true, nil
 	}
+	// Missing or damaged: this copy no longer counts, and a fetch from Storage or the next put replaces it.
 	_, _ = e.db.Exec("UPDATE kv_blobs SET local_path = NULL WHERE sha256 = ?", digest)
 	return nil, true, nil
 }
@@ -289,7 +293,7 @@ func (e *Engine) StatBlobs(digests []string, namespace string) ([]BlobStatus, er
 		}
 		present := false
 		if localPath.Valid {
-			if info, statErr := os.Stat(filepath.Join(e.DataDir, filepath.FromSlash(localPath.String))); statErr == nil && !info.IsDir() {
+			if info, statErr := os.Stat(filepath.Join(e.DataDir, filepath.FromSlash(localPath.String))); statErr == nil && !info.IsDir() && info.Size() == int64(sizeBytes) {
 				present = true
 			}
 		}
