@@ -243,6 +243,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   no_captures: '昨天读过的页面没有收到正文',
   items_rejected: '近 24 小时有上传条目被拒收',
   storage_high: '存储接近预算',
+  d1_store_over_limit: '有数据库超过登记的上限',
+  r2_store_over_limit: '有存储桶超过登记的上限',
   upload_over_budget: '今日写入额度已用完，上传顺延',
   reads_over_budget: '今日读取额度已用完，变更 feed 已暂停',
   no_device: '尚无浏览器上传',

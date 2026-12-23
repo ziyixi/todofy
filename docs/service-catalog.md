@@ -420,8 +420,9 @@ irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). A 
 declares its first store; until then its `[platform.vps] volumes` lists its claims.
 
 Home compares `max_gb` with what Cloudflare measures: a public app's database or bucket over it raises
-`d1_storage_high` or `r2_storage_high`, the code of the account's own storage allowance, with the store's size among the
-metrics ([`store-limits.ts`](../dashboard/worker/src/store-limits.ts), region `store-limits`). Cloudflare's analytics
+`d1_store_over_limit` or `r2_store_over_limit`, beside the account's own allowance (`d1_storage_high`,
+`r2_storage_high`), with the store's size among the metrics
+([`store-limits.ts`](../dashboard/worker/src/store-limits.ts), region `store-limits`). Cloudflare's analytics
 give one total for all Durable Objects, a volume is only seen as the server's disk (Fleet's `disk_high`), and the private
 applications' limits stay in their own declarations, so those are declared but not compared.
 

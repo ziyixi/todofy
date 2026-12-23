@@ -48,6 +48,12 @@ const CODE_BACKUP_LATE = guide(
   '在 GitHub Actions 打开 code-backup 在 main 上最近的运行，按失败行的结果码处理（tools/code-backup/README.md）；修好后手动运行一次，备份和演练写进 Storage 后自动恢复。',
 );
 
+/** A database or a bucket over the size its app declares. */
+const STORE_OVER_LIMIT = guide(
+  '某个应用的数据超过了它在 app.toml 登记的上限。',
+  '看提醒里点名的是哪一份：该清理就改它的保留规则，确实需要更多就调高登记的上限。',
+);
+
 /** No passing monthly restore drill. */
 const RESTORE_DRILL_MISSING = guide(
   '每月的恢复演练把最新的完整备份恢复进一个临时对象、逐行读回核对，然后清空它；最近一次没有通过，或 35 天没有通过的演练；新应用是 3 天还没有第一份备份。备份校验通过不等于能恢复。',
@@ -225,6 +231,8 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '应用在 app.toml 声明了这项能力，但它的状态过了期限（备份 26 小时、第二副本 3 天、恢复演练 35 天）仍没有对应记录：没接上，或从没成功运行过。',
     '按指标里的能力查看应用（或 Storage）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。',
   ),
+  d1_store_over_limit: STORE_OVER_LIMIT,
+  r2_store_over_limit: STORE_OVER_LIMIT,
   code_backup_stale: CODE_BACKUP_LATE,
   code_drill_stale: CODE_BACKUP_LATE,
   restore_drill_failed: RESTORE_DRILL_MISSING,
@@ -259,10 +267,7 @@ function patternGuidance(code: string, source?: string): AlertGuidance | null {
     );
   }
   if (source === 'cloudflare' && code.endsWith('_storage_high')) {
-    return guide(
-      '这类存储用掉了套餐含量的 80% 以上，或者某个应用的数据超过了它在 app.toml 登记的上限。',
-      '打开「用量」的资源表看哪一份最大：该清理就改它的保留规则，确实需要更多就调高登记的上限。',
-    );
+    return guide('这类存储用掉了套餐含量的 80% 以上。', '打开「用量」的资源表看哪一份最大，该清理就改它的保留规则。');
   }
   if (source === 'cloudflare' && code.endsWith('_high')) {
     return guide(

@@ -154,8 +154,8 @@ describe('digest items', () => {
     const usage = { ...input().usage, stores_over_limit: over };
     const list = items({ usage });
     expect(list.map((i) => [i.source, i.code, i.severity])).toEqual([
-      ['cloudflare', 'd1_storage_high', 'warning'],
-      ['cloudflare', 'r2_storage_high', 'warning'],
+      ['cloudflare', 'd1_store_over_limit', 'warning'],
+      ['cloudflare', 'r2_store_over_limit', 'warning'],
     ]);
     expect(list[1]?.metrics).toEqual({
       stores_over_limit: 2,
@@ -166,11 +166,12 @@ describe('digest items', () => {
       mail_hero_store_bytes: 2_500_000_000,
     });
     expect(items({ usage: { ...usage, fresh: false } })).toEqual([]);
-    // The kind's own row at its allowance is the more urgent of the two.
+    // The account's own allowance is a condition of its own beside them.
     const row = { ...quota('r2_storage', 96), period: 'storage' as const, projected: null, projected_percent: null };
-    expect(items({ usage: { ...usage, rows: [row] } }).filter((i) => i.code === 'r2_storage_high')).toEqual([
-      expect.objectContaining({ severity: 'critical', metrics: { percent: 96, used: 96_000, limit: 100_000 } }),
-    ]);
+    const [account, ...stores] = items({ usage: { ...usage, rows: [row] } });
+    expect(account).toMatchObject({ code: 'r2_storage_high', severity: 'critical' });
+    expect(account?.metrics).toEqual({ percent: 96, used: 96_000, limit: 100_000 });
+    expect(stores).toEqual(list);
   });
 
   it('reports Workers AI neurons as ai_neurons_high at 80 % (warning) and 95 % (critical)', () => {
