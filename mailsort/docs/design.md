@@ -280,8 +280,18 @@ to Gmail, runs only when the owner starts it on Home (`owner_home_only` otherwis
 deployment's `MODE` allows and is refused `mode_limited` below live. It declares no guard capability: shedding model
 usage elsewhere cannot switch or stop Mailsort's model.
 
-The manual batch card consumes the fresh status after Start and reads status every 30 seconds only while its batch is
-active and visible. It cancels on hide/leave/completion and refreshes once on visible return.
+The manual batch card asks PreviewUnreadClassification for the first page of Gmail's existing UNREAD listing.
+Only a count reaches the browser. With another page, this is Gmail's estimate or a lower bound if the estimate is
+missing or unusable. Only a positive count and an explicit confirmation start the batch. The card reads fresh status
+after Start or Stop and every 30 seconds while the batch is active and visible. It stops polling on hide, leave or
+completion and refreshes once on visible return.
+
+StopUnreadClassification waits for the running pass to finish recording its writes. It checks the batch's etag so
+an old tab cannot stop a newer batch. The same request ID replays its original answer. The last page of the scan
+marks the pending rows it adds (`unread_batch.queued_here`, schema 14). Stopping removes only those still waiting,
+leaves existing automatic intake alone and cancels the batch's outstanding write intents. Confirmed writes and
+ordinary retries outside this batch remain intact. Older rows without known queue ownership default to retained.
+The batch reports STOPPED and stays stopped across mode changes.
 `ServiceStatus.gmail_write_resume_time` reports the next UTC midnight only when the effective daily write cap is full.
 The UI uses that timestamp for a specific local-time explanation. A retired recheck batch's progress derives
 `unchanged_count` from existing batch/decision metadata and excludes it from `skipped_count`; a successful same-grade

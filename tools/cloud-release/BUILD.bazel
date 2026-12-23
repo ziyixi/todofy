@@ -48,6 +48,7 @@ py_library(
         "//tools/cloud-release:cloudflare",
         "//tools/cloud-release:deployments",
         "//tools/cloud-release:placeholders",
+        "//tools/cloud-release:release_unit",
     ],
 )
 

@@ -115,6 +115,14 @@ describe('an export', () => {
       ['by.step', true],
       ['fetch', true],
     ]);
+    const failedRoot = await h.getWork({ trace_id: traceId(1) });
+    expect(failedRoot.steps.map(({ spans }) => spans.map(({ name, failed, depth }) => [name, failed, depth]))).toEqual([
+      [
+        ['fetch', true, 0],
+        ['by.run', false, 1],
+      ],
+    ]);
+    expect(await workSteps(2)).toEqual([[['watch', 'by.step', 0]]]);
   });
 
   it('can be asked for by service, name, failure, duration and time', async () => {

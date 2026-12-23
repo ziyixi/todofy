@@ -45,6 +45,7 @@ function button(root: ParentNode, text: string): HTMLButtonElement {
 function batch(state: UnreadClassification_State = UnreadClassification_State.RUNNING) {
   return create(UnreadClassificationSchema, {
     name: 'unreadClassification',
+    etag: 'synthetic-batch',
     state,
     totalCount: 100,
     pendingCount: 60,
@@ -69,9 +70,72 @@ describe('priority batch classification', () => {
     expect(ready.textContent).toContain('P1 留在收件箱，P2–P4 归档');
     expect(ready.textContent).toContain('保留邮件、未读状态、星标和其他标签');
     expect(ready.textContent).toContain('已有 P1–P4 标签的邮件会跳过');
-    expect(ready.textContent).toContain('点击后立即排队，在所选分类引擎的可用额度和 Gmail 写入额度内分批处理');
+    expect(ready.textContent).toContain('确认后排队，在所选分类引擎的可用额度和 Gmail 写入额度内分批处理');
     expect(ready.textContent).not.toContain('每小时');
     expect(server.calls.filter((call) => call.method !== 'GET')).toHaveLength(0);
+  });
+
+  it('shows the count before asking for confirmation and makes no change on cancel', async () => {
+    const server = liveServer();
+    const card = await open(server);
+    const confirm = vi.spyOn(host, 'confirm').mockResolvedValueOnce(false);
+    try {
+      button(card, '整理当前未读').click();
+      await settle();
+      expect(confirm.mock.calls[0]?.[0]).toContain('529 封');
+      expect(server.calls.filter((call) => call.path.endsWith(':preview'))).toHaveLength(1);
+      expect(server.calls.some((call) => call.method !== 'GET')).toBe(false);
+      expect(button(card, '整理当前未读').disabled).toBe(false);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('starts nothing when the unread preview cannot be read', async () => {
+    const server = liveServer();
+    const card = await open(server);
+    const preview = vi
+      .spyOn(api, 'previewUnreadClassification')
+      .mockRejectedValueOnce(new Error('preview unavailable'));
+    try {
+      button(card, '整理当前未读').click();
+      await settle();
+      expect(card.querySelector<HTMLElement>('.hint.warn')?.hidden).toBe(false);
+      expect(button(card, '整理当前未读').disabled).toBe(false);
+      expect(server.calls.some((call) => call.method !== 'GET')).toBe(false);
+    } finally {
+      preview.mockRestore();
+    }
+  });
+
+  it('does not launch a batch when Gmail lists no unread mail', async () => {
+    const server = liveServer();
+    server.unreadCount = 0;
+    const card = await open(server);
+    button(card, '整理当前未读').click();
+    await settle();
+    expect(card.textContent).toContain('现在没有未读邮件');
+    expect(server.calls.some((call) => call.method !== 'GET')).toBe(false);
+  });
+
+  it('stops the batch shown on screen once and only through its own action', async () => {
+    const server = liveServer();
+    server.unreadClassification = batch();
+    const card = await open(server);
+    const stop = button(card, '停止整理');
+    stop.click();
+    stop.click();
+    await settle();
+    const calls = server.calls.filter((call) => call.method !== 'GET');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      method: 'POST',
+      path: '/api/v2/unreadClassification:stop',
+      body: { etag: 'synthetic-batch' },
+    });
+    expect(calls[0]?.headers['x-csrf-token']).toBe('1');
+    expect(card.textContent).toContain('本轮整理已停止');
+    expect(button(card, '整理当前未读').disabled).toBe(false);
   });
 
   it('starts once despite a second click and keeps the current mode and budgets', async () => {
@@ -90,7 +154,11 @@ describe('priority batch classification', () => {
     expect(calls[0]?.body?.['recheck_fallback']).toBeUndefined();
     expect(calls[0]?.body?.['recheck_initial100']).toBeUndefined();
     expect(start.disabled).toBe(true);
-    expect([...card.querySelectorAll('button')].map((node) => node.textContent)).toEqual(['整理当前未读', '刷新进度']);
+    expect([...card.querySelectorAll('button')].map((node) => node.textContent)).toEqual([
+      '整理当前未读',
+      '停止整理',
+      '刷新进度',
+    ]);
     expect(button(card, '刷新进度').disabled).toBe(false);
     expect(card.textContent).toContain('总数尚未确定');
     expect(server.settings).toEqual(settings);

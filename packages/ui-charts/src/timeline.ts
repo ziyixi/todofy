@@ -30,8 +30,6 @@ export interface TimelineLines {
   readonly series: readonly TimelineSeries[];
   readonly height?: number;
   readonly max?: number;
-  /** Where the value axis starts: at 0 (default), or by the lowest value (a net value, a difference that goes below 0). */
-  readonly start?: 'zero' | 'lowest';
   readonly format?: (value: number) => string;
   /** Opens a moment. */
   readonly pick?: (index: number) => void;
@@ -127,7 +125,7 @@ const valuesOf = (lines: TimelineLines) => lines.series.flatMap(({ values }) => 
 
 function valueScale(lines: TimelineLines, plotBottom: number): ScaleLinear<number, number> {
   const values = valuesOf(lines);
-  const low = lines.start === 'lowest' ? (min(values) ?? 0) : 0;
+  const low = Math.min(0, min(values) ?? 0);
   const top = lines.max ?? max(values) ?? 1;
   const scale = scaleLinear([low, top === low ? low + 1 : top], [plotBottom, PLOT_TOP]);
   return lines.max === undefined ? scale.nice(3) : scale;
@@ -424,6 +422,16 @@ function paint(options: TimelineOptions, frame: Frame): void {
     return;
   }
   const kept = frame.keep<ZoomTransform>('zoom', () => zoomIdentity);
+  const previous = frame.keep('zoom-range', () => range);
+  const [start, end] = previous.value;
+  if (kept.value.k > 1 && end > start && (left !== start || right !== end)) {
+    // Keep the same fraction of the time axis at the left edge even when the margins change.
+    const { k, y } = kept.value;
+    const from = (kept.value.invertX(start) - start) / (end - start);
+    const offset = Math.max(0, Math.min(1 - 1 / k, from)) * (right - left);
+    kept.value = zoomIdentity.translate(left - k * (left + offset), y).scale(k);
+  }
+  previous.value = range;
   let content = draw(svg, 'g');
   /** The content a finger is resting on: its touch events stop if it leaves the page, so it is hidden instead. */
   let held: SVGElement | null = null;

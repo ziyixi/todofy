@@ -85,7 +85,7 @@ describe('how much went through', () => {
     expect(rolling).toEqual({
       unit: '封',
       last_day: 40,
-      last_week: 40,
+      last_week: 75,
       days: [{ day: '2026-12-14', value: 35 }],
       hours: [],
     });

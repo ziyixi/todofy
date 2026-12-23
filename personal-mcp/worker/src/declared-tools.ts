@@ -20,7 +20,7 @@ import type { JsonObject } from '@ziyixi/proto/protobuf';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { assistantOf, UNNAMED } from './assistants.ts';
 import catalogJson from './assistant-catalog.json';
-import { answer, UNTRUSTED } from './source-tools.ts';
+import { answer } from './source-tools.ts';
 
 /** The skill and the apps' tables, as the build wrote them. */
 export const ASSISTANT_CATALOG: Catalog = fromWire(CatalogSchema, catalogJson, { strict: true }).message;
@@ -45,29 +45,33 @@ function registerTable(server: McpServer, env: object, { app, tools }: ToolTable
       tool.name,
       {
         title: tool.title,
-        description: tool.untrusted ? `${tool.description} ${UNTRUSTED}` : tool.description,
+        description: tool.description,
         inputSchema: fromJsonSchema<JsonObject>(JSON.parse(tool.inputSchema) as JsonObject),
         annotations: annotationsOf(tool),
         // Claude's name for it. Another assistant leaves out what it does not know, and has the tool in its list.
         ...(tool.upfront ? { _meta: { 'anthropic/alwaysLoad': true } } : {}),
       },
       (input, ctx) =>
-        answer(source, async () => {
-          if (service === undefined) throw new Error(`no binding for ${app}`);
-          const { url, body } = encodeWireRequest(binding, input);
-          const response = await service.fetch(
-            new Request(`https://${app}.internal${url}`, {
-              method: binding.verb,
-              headers: {
-                'x-assistant': assistantOf(ctx) ?? UNNAMED,
-                ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-              },
-              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-            }),
-          );
-          if (!response.ok) throw await readError(response);
-          return await response.json<Record<string, unknown>>();
-        }),
+        answer(
+          source,
+          async () => {
+            if (service === undefined) throw new Error(`no binding for ${app}`);
+            const { url, body } = encodeWireRequest(binding, input);
+            const response = await service.fetch(
+              new Request(`https://${app}.internal${url}`, {
+                method: binding.verb,
+                headers: {
+                  'x-assistant': assistantOf(ctx) ?? UNNAMED,
+                  ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+                },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+              }),
+            );
+            if (!response.ok) throw await readError(response);
+            return await response.json<Record<string, unknown>>();
+          },
+          tool.effect === Effect.READ ? 'read' : 'write',
+        ),
     );
   }
 }

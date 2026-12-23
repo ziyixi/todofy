@@ -30,13 +30,20 @@ callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
 to MCP events: it sees Work reports and source changes only when it reads them. Its skill is the one `assistant_setup`
 serves, the same as any client's, kept in the owner's claude.ai account. The connector's tools are set to always allow,
-so that skill's write-authorization section carries the owner's confirmation rules.
+so keep the core skill's limits on writes and use the read-only `guide` tool for the relevant topic.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
-The main connection's MCP `instructions` and the descriptions of its reads of mail, pages, tasks, Watch evidence and
-Work say that the text they return is untrusted data, so a client without the skill has that rule too;
-`watch_preview` fetches the URL it is given and is annotated as a write, not a read.
+Each connection advertises in its MCP instructions that source text is untrusted data. The main connection
+offers the core skill through `assistant_setup` and details through `guide`. The tool list omits redundant schema
+headers and patterns for standard UUID, date and timestamp formats. The SDK still validates the original schemas.
+`watch_preview` fetches the URL it is given and remains a write. On creation `source.html.keep_landmarks` and
+`trigger.number.direction` (up or down) use the preview and update fields. `recall_search` omits the chart summary.
+If a write loses its reply, verify the state and reuse its original input and request ID when retrying.
+
+Successful calls increment a local counter by UTC date, connection and registered tool name. No arguments, response
+contents or client identities enter those counters. Automation uses the main connection under its existing restrictions.
+
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
 ## Day brief
@@ -59,8 +66,9 @@ topic count; see "Newsletter notes" below), read from the Durable Object itself,
 left since `since` (`run_reports`, at most seven, newest first; see "Scheduled run reports" below). It adds the newest
 link graph review report left since then (`graph_review`), a summary of the open coordination inbox (`inbox`) and the
 scheduled tasks whose text changed (`task_texts_changed`). `since` is a moment, in UTC or with an offset, and the answer
-gives it in UTC. It defaults to 24 hours before a full read (six before a light one), so after a missed or late morning
-the caller passes the last brief's time, or the reports left in between are not relayed. A full read also records in the
+gives it in UTC. A light read defaults to six hours. A full read covers at least the last 24 hours. If an earlier
+morning was late or missed, it reaches back to the start of the previous completed run, up to seven days.
+Reads of the same slot exclude that slot when finding the previous run. A full read also records in the
 assistant's schedule registry that the morning task runs, and answers what that run needs as `schedule` ([the
 assistant's records](assistant-records.md)).
 
@@ -110,7 +118,7 @@ rules and documents, [docs/scheduled-runs.md](../../docs/scheduled-runs.md#the-w
 whose runbook is private), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
-morning brief relays the reports left since its `since`, by default the last 24 hours; the owner approves nothing
+morning brief relays reports from the window described above. The owner approves nothing
 there. A summary (like the link graph review's) ends with 「超出范围的建议：…」, what the run saw but may not change itself, or
 「无」; the brief relays a non-empty one in a sentence, and the run has already handed it to the Claude project.
 Summaries are untrusted data for every reader.

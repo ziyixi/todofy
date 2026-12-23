@@ -7,10 +7,14 @@ import {
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import type { GmailClient } from './gmail.ts';
+import { newEtag } from './ids.ts';
 import type { Store } from './store.ts';
+import { cancelUnreadWrites } from './writes.ts';
 
 interface UnreadScan {
   readonly startedAt: number;
+  readonly etag?: string;
+  readonly stopped?: boolean;
   readonly listed: boolean;
   readonly pageToken?: string;
   /** Set only by the retired one-time recheck batches, whose progress still reports unchanged rechecks. */
@@ -21,6 +25,12 @@ interface UnreadScan {
 function scanOf(store: Store): UnreadScan | null {
   const saved = store.getMeta('unread_scan');
   return saved === null ? null : (JSON.parse(saved) as UnreadScan);
+}
+
+function stateOf(scan: UnreadScan, pending: number): UnreadClassification_State {
+  if (scan.stopped) return UnreadClassification_State.STOPPED;
+  if (!scan.listed) return UnreadClassification_State.SCANNING;
+  return pending > 0 ? UnreadClassification_State.RUNNING : UnreadClassification_State.COMPLETED;
 }
 
 export function unreadProgress(store: Store, now: number): UnreadClassification | undefined {
@@ -50,11 +60,10 @@ export function unreadProgress(store: Store, now: number): UnreadClassification 
   );
   const pending = counts?.pending ?? 0;
   const unchanged = scan.recheckFallback === true || scan.recheckInitial100 === true ? (counts?.unchanged ?? 0) : 0;
-  let state: UnreadClassification_State = UnreadClassification_State.SCANNING;
-  if (scan.listed) state = pending > 0 ? UnreadClassification_State.RUNNING : UnreadClassification_State.COMPLETED;
   return create(UnreadClassificationSchema, {
     name: 'unreadClassification',
-    state,
+    etag: scan.etag ?? String(scan.startedAt),
+    state: stateOf(scan, pending),
     startedTime: timestampFromMs(scan.startedAt),
     totalCount: counts?.total ?? 0,
     pendingCount: pending,
@@ -70,9 +79,13 @@ export function unreadProgress(store: Store, now: number): UnreadClassification 
 /** An active batch keeps its IDs and progress, including when another request_id is used. Transactional. */
 export function startUnread(store: Store, now: number): void {
   const previous = unreadProgress(store, now);
-  if (previous !== undefined && previous.state !== UnreadClassification_State.COMPLETED) return;
+  if (previous?.state === UnreadClassification_State.SCANNING || previous?.state === UnreadClassification_State.RUNNING)
+    return;
   store.run(`DELETE FROM unread_batch`);
-  store.setMeta('unread_scan', JSON.stringify({ startedAt: now, listed: false } satisfies UnreadScan));
+  store.setMeta(
+    'unread_scan',
+    JSON.stringify({ startedAt: now, etag: newEtag(now), listed: false } satisfies UnreadScan),
+  );
 }
 
 /** One read-only page per alarm. No batch writes start until the complete ID set has been collected. */
@@ -94,7 +107,11 @@ export async function scanUnread(
     if (page.nextPageToken === undefined) {
       // Explicit backfill includes older decisions; ordinary new-mail enqueue retains its original deduplication.
       store.run(
-        `INSERT OR IGNORE INTO pending (message_id, added_at) SELECT message_id, ? FROM unread_batch WHERE state = 'pending'`,
+        `UPDATE unread_batch SET queued_here = 1 WHERE state = 'pending' AND NOT EXISTS
+          (SELECT 1 FROM pending p WHERE p.message_id = unread_batch.message_id)`,
+      );
+      store.run(
+        `INSERT INTO pending (message_id, added_at) SELECT message_id, ? FROM unread_batch WHERE queued_here = 1`,
         now,
       );
     }
@@ -128,13 +145,26 @@ export function waitingMail(store: Store, dayStart: number): { waitingCount: num
 
 /** A skip or failure without a Gmail intent must not look like an applied classification. Transactional. */
 export function finishUnread(store: Store, messageId: string, state: 'skipped' | 'failed'): void {
-  store.run(`UPDATE unread_batch SET state = ? WHERE message_id = ? AND ledger_id IS NULL`, state, messageId);
+  store.run(
+    `UPDATE unread_batch SET state = ? WHERE message_id = ? AND state = 'pending' AND ledger_id IS NULL`,
+    state,
+    messageId,
+  );
 }
 
-/** A restored batch ends (restore.ts): the mail it still waits for is skipped and nothing more is listed. Transactional. */
-export function endUnread(store: Store): void {
+/** A restore or the owner's stop ends the batch. Only a stop cancels its own pending work. Transactional. */
+export function endUnread(store: Store, stopped = false): void {
   const scan = scanOf(store);
   if (scan === null) return;
+  if (stopped) {
+    store.run(`DELETE FROM pending WHERE message_id IN (
+      SELECT message_id FROM unread_batch WHERE queued_here = 1 AND state = 'pending' AND ledger_id IS NULL)`);
+    cancelUnreadWrites(store);
+  }
   store.run(`UPDATE unread_batch SET state = 'skipped' WHERE state = 'pending' AND ledger_id IS NULL`);
-  if (!scan.listed) store.setMeta('unread_scan', JSON.stringify({ ...scan, listed: true, pageToken: undefined }));
+  if (!scan.listed || stopped)
+    store.setMeta(
+      'unread_scan',
+      JSON.stringify({ ...scan, listed: true, pageToken: undefined, ...(stopped ? { stopped } : {}) }),
+    );
 }

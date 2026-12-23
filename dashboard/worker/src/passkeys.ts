@@ -30,6 +30,8 @@
  * passkey's label only), which Home's pages and the brief show. Nothing here logs: a refusal is a closed code
  * (PasskeyRefusal, ProofRefusal), which api.ts answers as a reason with the code in ErrorInfo's metadata.
  */
+import { PasskeyPurposeSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import { formatMatches } from '@ziyixi/proto/wire-json';
 import { isCode, isId, isSource, parseItemId, type Scalar } from './items/schema.ts';
 import { iso, isoOrNull, MINUTE_MS, parseTimestamp } from './time.ts';
 import {
@@ -124,6 +126,8 @@ export type PasskeyPurpose =
   | { readonly kind: 'register_passkey' }
   /** A switch of the active quota plan to `value` (`free`, `paid`). */
   | { readonly kind: 'quota_plan'; readonly value: string }
+  /** A single namespace and manifest in Storage's trash. */
+  | { readonly kind: 'restore_trash'; readonly batch: string }
   /** The guard override that clears an app's shed (OverrideGuard, level normal). */
   | { readonly kind: 'guard_clear'; readonly app: string }
   /** The undo of a change in effect, by its run id (guardrails/gate.ts undoChange). */
@@ -315,6 +319,8 @@ const matches =
   (value) =>
     typeof value === 'string' && pattern.test(value);
 const isItem: FieldCheck = (value) => typeof value === 'string' && parseItemId(value) !== null;
+export const isStorageBatch = (value: unknown): value is string =>
+  typeof value === 'string' && formatMatches(PasskeyPurposeSchema.file, 'StorageBatch', value);
 const OPTION_FIELDS = [
   ['item', isItem],
   ['plan_id', isId],
@@ -333,6 +339,7 @@ const PURPOSE_FIELDS: Readonly<Record<PasskeyPurpose['kind'], readonly (readonly
   remove_passkey: [['passkey', matches(PASSKEY_NAME)]],
   register_passkey: [],
   quota_plan: [['value', isCode]],
+  restore_trash: [['batch', isStorageBatch]],
   guard_clear: [['app', isSource]],
   undo: [['change', isId]],
   decide: [
@@ -681,7 +688,8 @@ export class Passkeys implements PasskeyProofs {
     const params: Record<string, Scalar> = { purpose: purpose.kind, label: by };
     let item: number | null = null;
     for (const [name, value] of Object.entries(purpose)) {
-      if (name === 'kind') continue;
+      // The batch is the operation ledger's target, not an audit label.
+      if (name === 'kind' || name === 'batch') continue;
       if (name === 'item') item = parseItemId(value);
       else if (name === 'passkey') {
         const id = credentialOf(value);

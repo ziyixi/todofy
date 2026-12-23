@@ -20,6 +20,7 @@ source_audit_files(
         "//kv-store/go/cmd/kv-store:source_audit_files",
         "//kv-store/go/declared:source_audit_files",
         "//kv-store/go/engine:source_audit_files",
+        "//kv-store/go/jobs:source_audit_files",
         "//kv-store/go/kvstoreapi:source_audit_files",
         "//kv-store/go/server:source_audit_files",
         "//kv-store/go/sync:source_audit_files",

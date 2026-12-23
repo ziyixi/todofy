@@ -29,11 +29,12 @@ import {
   ListLabelsResponseSchema,
   ListLedgerEntriesResponseSchema,
   ListReviewItemsResponseSchema,
+  PreviewUnreadClassificationResponseSchema,
   SyncLabelsResponseSchema,
   UndoLedgerEntriesResponseSchema,
   MailsortUiService,
 } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
-import { SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+import { SettingsSchema, UnreadClassification_State } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { encodePageToken } from '@ziyixi/proto/page-token';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
@@ -79,7 +80,7 @@ import { prioritySetup, priorityStartedAt } from './priority.ts';
 import { authState, type Budget, writeScope } from './session.ts';
 import { effectiveMode, readSettings } from './settings.ts';
 import type { DecisionRow, LabelRow, LedgerRow, ReviewRow, Store } from './store.ts';
-import { startUnread, unreadProgress } from './unread.ts';
+import { endUnread, startUnread, unreadProgress } from './unread.ts';
 import {
   cancelAutomatic,
   ensureGmailLabel,
@@ -114,6 +115,8 @@ export interface ApiContext {
   readonly budget: Budget;
   /** An alarm pass or another owner mutation is running (an unread batch or the priority setup waits for it). */
   readonly busy: () => boolean;
+  /** Wait for the current pass to record its writes before stopping the owner's batch. */
+  readonly betweenPasses: <T>(work: () => T) => Promise<T>;
   /** The object's storage: what a restore fills (restore.ts), and its state. */
   readonly storage: BackupStorage;
   /** The private bucket of the daily backups (BACKUPS), when bound. */
@@ -446,6 +449,35 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         throw gmailError(error);
       }
     });
+  },
+
+  async previewUnreadClassification(request, ctx) {
+    if (request.name !== 'unreadClassification') notFound();
+    if (priorityStartedAt(ctx.store) === 0) bad('请先完成 P1–P4 分级设置。');
+    if (!ownerWritesAllowed(ctx)) bad('请先恢复正式模式及 Gmail 写入授权。');
+    const gmail = await gmailFor(ctx);
+    const page = await gmail.unreadPage().catch((error: unknown) => {
+      throw gmailError(error);
+    });
+    return create(PreviewUnreadClassificationResponseSchema, {
+      messageCount: page.estimate ?? page.ids.length,
+      lowerBound: page.nextPageToken !== undefined && page.estimate === undefined,
+    });
+  },
+
+  stopUnreadClassification(request, ctx) {
+    if (request.name !== 'unreadClassification') notFound();
+    if (request.etag === '') bad('请刷新进度后再停止整理。');
+    return ctx.betweenPasses(() =>
+      once(ctx, request.requestId, RPC.stopUnreadClassification, request.etag, () => {
+        const batch = unreadProgress(ctx.store, ctx.now) ?? notFound();
+        if (batch.etag !== request.etag) throw sortError('ETAG_MISMATCH');
+        if (batch.state !== UnreadClassification_State.SCANNING && batch.state !== UnreadClassification_State.RUNNING)
+          return batch;
+        endUnread(ctx.store, true);
+        return unreadProgress(ctx.store, ctx.now) ?? notFound();
+      }),
+    );
   },
 
   async startUnreadClassification(request, ctx) {

@@ -28,6 +28,110 @@ const mail = (id: number, labels = ['INBOX', 'UNREAD']): SyntheticMail => ({
 const start = (requestId = op()) => h.api.startUnreadClassification({ name: 'unreadClassification', requestId });
 const progress = async () => (await h.api.getServiceStatus({ name: 'serviceStatus' })).unreadClassification;
 
+const stop = (etag: string, requestId = op()) =>
+  h.api.stopUnreadClassification({ name: 'unreadClassification', etag, requestId });
+
+it('previews the unread estimate including archived mail without queuing, classifying or writing', async () => {
+  await ready();
+  for (let i = 1; i <= 529; i++) deliver(h, mail(i, ['UNREAD']), T0 - 30 * DAY);
+  deliver(h, mail(530, ['UNREAD', 'SPAM']), T0 - DAY);
+  deliver(h, mail(531, ['UNREAD', 'TRASH']), T0 - DAY);
+  const preview = await h.api.previewUnreadClassification({ name: 'unreadClassification' });
+  expect(preview.messageCount).toBe(529);
+  expect(await progress()).toBeUndefined();
+  expect(await h.sql('SELECT * FROM unread_batch')).toEqual([]);
+  expect(await h.sql('SELECT * FROM pending')).toEqual([]);
+  expect(h.up.claude.calls).toHaveLength(0);
+  expect(modifies(h)).toHaveLength(0);
+});
+
+it('stops a scan before the next page and refuses to stop a later batch with an old etag', async () => {
+  await ready();
+  for (let i = 1; i <= 103; i++) deliver(h, mail(i, ['UNREAD']), T0 - 30 * DAY);
+  const first = await start();
+  await h.step(T0 + MINUTE);
+  expect(await progress()).toMatchObject({ state: State.SCANNING, totalCount: 100 });
+  const id = op();
+  const ended = await stop(first.etag, id);
+  expect(ended).toMatchObject({ state: State.STOPPED, pendingCount: 0 });
+  await h.step(T0 + 2 * MINUTE);
+  expect(h.up.claude.calls).toHaveLength(0);
+  expect(modifies(h)).toHaveLength(0);
+  const second = await start();
+  expect(second.etag).not.toBe(first.etag);
+  expect(await stop(first.etag, id)).toEqual(ended);
+  expect(reasonOf(await rejection(stop(first.etag)))).toBe('ETAG_MISMATCH');
+  expect(await progress()).toMatchObject({ state: State.SCANNING, etag: second.etag });
+});
+
+it('leaves automatic mail on the queue when stopping only the explicit batch', async () => {
+  await ready();
+  const ordinary = mail(820);
+  deliver(h, ordinary, T0);
+  for (let i = 1; i <= 12; i++) deliver(h, mail(i, ['UNREAD']), T0 - 30 * DAY);
+  await h.sql('INSERT INTO pending (message_id, added_at, not_before) VALUES (?, ?, ?)', ordinary.id, T0, T0 + DAY);
+  const batch = await start();
+  await h.step(T0 + MINUTE);
+  const applied = modifies(h).length;
+  expect(applied).toBeGreaterThan(0);
+  expect(applied).toBeLessThan(12);
+  await setMode(h, Mode.OFF);
+  expect(await stop(batch.etag)).toMatchObject({ state: State.STOPPED, pendingCount: 0, appliedCount: applied });
+  expect(await h.sql('SELECT message_id, not_before FROM pending')).toEqual([
+    { message_id: ordinary.id, not_before: T0 + DAY },
+  ]);
+  await setMode(h, Mode.LIVE);
+  await h.step(T0 + 2 * MINUTE);
+  expect(modifies(h)).toHaveLength(applied);
+});
+
+it('lets a Gmail write in progress finish before cancelling the next group', async () => {
+  await ready();
+  for (let i = 1; i <= 12; i++) deliver(h, mail(i, ['UNREAD']), T0 - 30 * DAY);
+  const batch = await start();
+  const entered = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const original = h.up.handle.bind(h.up);
+  h.up.handle = async (request) => {
+    const answer = await original(request);
+    if (new URL(request.url).pathname.endsWith('/modify')) {
+      entered.resolve(undefined);
+      await release.promise;
+    }
+    return answer;
+  };
+  const pass = h.step(T0 + MINUTE);
+  await entered.promise;
+  const stopping = stop(batch.etag);
+  try {
+    expect(await progress()).toMatchObject({ state: State.RUNNING, appliedCount: 0 });
+  } finally {
+    release.resolve(undefined);
+  }
+  await pass;
+  const ended = await stopping;
+  expect(ended).toMatchObject({ state: State.STOPPED, pendingCount: 0, appliedCount: modifies(h).length });
+  expect(ended.appliedCount).toBeGreaterThan(0);
+  expect(ended.appliedCount).toBeLessThan(12);
+  await h.step(T0 + DAY);
+  expect(modifies(h)).toHaveLength(ended.appliedCount);
+});
+
+it('cancels only unfinished Gmail writes from the stopped batch', async () => {
+  await ready();
+  deliver(h, mail(822, ['UNREAD']), T0 - 30 * DAY);
+  const failing = failModifies(h, 503);
+  const batch = await start();
+  await h.step(T0 + MINUTE);
+  expect(await progress()).toMatchObject({ state: State.RUNNING, pendingCount: 1 });
+  const sent = modifies(h).length;
+  failing.off();
+  expect(await stop(batch.etag)).toMatchObject({ state: State.STOPPED, pendingCount: 0, appliedCount: 0 });
+  await h.step(T0 + DAY);
+  expect(modifies(h)).toHaveLength(sent);
+  expect(await h.sql("SELECT id FROM ledger WHERE state = 'intended'")).toEqual([]);
+});
+
 it('collects every page before modifying the collection, resumes a failed page, and labels all 103 old unread messages', async () => {
   await ready();
   for (let i = 1; i <= 103; i++) deliver(h, mail(i), T0 - 30 * DAY);

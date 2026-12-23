@@ -332,24 +332,39 @@ def verify_resources(api: Api, resources: dict, configs: list[dict]) -> dict[str
     return {"account_id": account, "databases": verified_databases, "buckets": verified_buckets}
 
 
-def routes_differences(api: Api, account: str, zone_id: str, worker: str, desired: dict) -> list[dict[str, str]]:
+def routes_differences(
+    api: Api,
+    account: str,
+    zone_id: str,
+    worker: str,
+    desired: dict,
+    *,
+    remove: tuple[str, ...] = (),
+    take: tuple[str, ...] = (),
+) -> list[dict[str, str]]:
     domains = read_back(api, "/accounts/" + account + "/workers/domains")
     if not isinstance(domains, list):
         raise ReleaseError("WORKER_DOMAINS_INVALID")
-    actual = sorted(item["hostname"] for item in domains if item.get("service") == worker)
     routes = read_back(api, "/zones/" + zone_id + "/workers/routes")
     if not isinstance(routes, list):
         raise ReleaseError("WORKER_ROUTES_INVALID")
-    patterns = sorted(item["pattern"] for item in routes if item.get("script") == worker)
     changes = []
-    if actual != desired["custom_domains"]:
-        reason = "DOMAIN_REMOVAL_REQUIRED" if set(actual) - set(desired["custom_domains"]) else "CUSTOM_DOMAIN_CHANGED"
-        if any(item.get("hostname") in desired["custom_domains"] and item.get("service") != worker for item in domains):
-            reason = "DOMAIN_OWNERSHIP_CONFLICT"
-        changes.append({"field": "domains", "reason": reason})
-    if patterns != desired["routes"]:
-        reason = "ROUTE_REMOVAL_REQUIRED" if set(patterns) - set(desired["routes"]) else "ZONE_ROUTE_CHANGED"
-        if any(item.get("pattern") in desired["routes"] and item.get("script") != worker for item in routes):
-            reason = "ROUTE_OWNERSHIP_CONFLICT"
-        changes.append({"field": "routes", "reason": reason})
+    for rows, key, owner, category, kind, field, prefix, reason in (
+        (domains, "hostname", "service", "custom_domains", "worker", "domains", "DOMAIN", "CUSTOM_DOMAIN_CHANGED"),
+        (routes, "pattern", "script", "routes", "route", "routes", "ROUTE", "ZONE_ROUTE_CHANGED"),
+    ):
+        wanted = desired[category]
+        actual = sorted(item[key] for item in rows if item.get(owner) == worker)
+        if actual == wanted:
+            continue
+        extra = set(actual) - set(wanted)
+        # Wrangler leaves an empty category untouched. The last name needs a manual change.
+        if extra and (not wanted or extra.difference(remove)):
+            reason = prefix + "_REMOVAL_REQUIRED"
+        if any(
+            item.get(key) in wanted and item.get(owner) != worker and kind + ":" + item[key] not in take
+            for item in rows
+        ):
+            reason = prefix + "_OWNERSHIP_CONFLICT"
+        changes.append({"field": field, "reason": reason})
     return changes

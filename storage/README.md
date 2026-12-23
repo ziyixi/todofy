@@ -121,6 +121,9 @@ retryable 503 like an outage, the token that every call waits for included. The 
 (copies, drills, manifests) or hands an app over `BackupObjects` have 30 seconds and 10 more for each megabyte. A GET's
 bytes go straight to the client, which keeps its own limit.
 
+The VPS and KV second copies give each R2 call two minutes, including the time to stream a part from Dropbox.
+On timeout the alarm stops waiting for the pipe and retries from the same part. Confirmed parts stay complete.
+
 ### Write queue
 
 Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
@@ -144,7 +147,8 @@ queue, also while the line waits. A rate limit one of them meets makes the line 
 
 Owner HTTP is `storage.ui.v1` under `/api/v1/`, behind edge-auth. Mutations require the exact Origin,
 `X-CSRF-Token: 1` and JSON. Newly created application keys are returned once; listings and replays return metadata, so
-after a lost answer the console offers to revoke that key and make another.
+after a lost answer the console offers to revoke that key and make another. When the key arrives, only 完成 closes
+the window. A press outside it, Escape or going back in the console leaves the key visible.
 Settings include the Storage reason and time of the newest error Dropbox answered, never provider content.
 Absent objects and create conflicts are ordinary answers and are not recorded. A new or removed connection clears it.
 Settings also carry the connection time, the last success and the last successful write; an error newer than the
@@ -358,12 +362,13 @@ none while an object scan runs:
    entry (a move cannot require a revision). If a root or an entry changed meanwhile, it moves the entries back, one
    whose move answer was lost too, and fails the run with that code; an entry a lost move answer left in the trash
    while its key was written again stays there, held.
-4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. Until then Home's
-   ops.catalog.v1 operation `restore_trash` (T2, target `<namespace>:<manifest id>`, refused with `owner_home_only`
-   unless `via` is `owner_home`, the owner on Home's own page) moves it back; an entry whose key is taken again stays in
-   the trash, held, and is never deleted. The restore also switches the namespace's cleanup off, and there no plan
-   starts and no other batch is purged until the owner switches it on again in the console: the next daily plan would
-   retire the same objects (BackupObjects `retire` answers `CLEANUP_PAUSED`).
+4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. In 回收站, 移回 on a
+   trashed or held batch opens a [confirmation on Home](../dashboard/docs/design.md#19-homes-pages). Only the owner
+   there, with a passkey proof for that batch, can queue `restore_trash` (T2, target `<namespace>:<manifest id>`).
+   Storage refuses any other caller with `owner_home_only`. Refresh 回收站 to see the result. An entry whose key is
+   taken again stays in the trash, held, and is never deleted. The restore switches the namespace's cleanup off.
+   No plan starts and no other batch is purged until the owner switches it on in 回收站 or the application's window
+   (BackupObjects `retire` answers `CLEANUP_PAUSED` while paused).
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
    its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
    purge: the batch waits in the trash (its line says so), and the purge goes on once the next plan switches it on

@@ -5,7 +5,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from api import Api, Reader, ReleaseError, http_status
+from api import UNAVAILABLE, Api, Reader, ReleaseError, http_status
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -138,6 +138,31 @@ def _succeeded(statuses: list[dict]) -> bool:
     )
 
 
+def _unsettled(error: ReleaseError) -> bool:
+    return str(error) in UNAVAILABLE or (http_status(error) or 0) >= 500
+
+
+def _matching(api: Api, base: str, app: str, sha: str, payload: dict) -> list[dict]:
+    values = _receipt_call(
+        api,
+        base + "?environment=production&task=deploy:" + app + "&sha=" + sha + "&per_page=100",
+        "readback",
+    )
+    if not isinstance(values, list):
+        raise ReleaseError("DEPLOYMENT_RECORD_INVALID") from None
+    return [
+        value
+        for value in values
+        if isinstance(value, dict)
+        and type(value.get("id")) is int
+        and value["id"] > 0
+        and value.get("sha") == sha
+        and value.get("task") == "deploy:" + app
+        and value.get("environment") == "production"
+        and value.get("payload") == payload
+    ]
+
+
 def record_success(
     api: Api, repository: str, app: str, sha: str, *, evidence: dict, run_url: str, resume_id: int | None = None
 ) -> int:
@@ -152,8 +177,9 @@ def record_success(
             raise ReleaseError("DEPLOYMENT_EVIDENCE_MISMATCH")
         record: object = saved
     else:
-        try:
-            record = _receipt_call(
+
+        def create() -> object:
+            return _receipt_call(
                 api,
                 base,
                 "create",
@@ -169,31 +195,25 @@ def record_success(
                     "description": "Actual release verified",
                 },
             )
+
+        try:
+            record = create()
         except ReleaseError as error:
-            if (http_status(error) or 0) < 500:
+            if not _unsettled(error):
                 raise
-            values = _receipt_call(
-                api,
-                base + "?environment=production&task=deploy:" + app + "&sha=" + sha + "&per_page=100",
-                "readback",
-            )
-            if not isinstance(values, list):
-                raise ReleaseError("DEPLOYMENT_RECORD_INVALID") from None
-            matches = [
-                value
-                for value in values
-                if isinstance(value, dict)
-                and type(value.get("id")) is int
-                and value["id"] > 0
-                and value.get("sha") == sha
-                and value.get("task") == "deploy:" + app
-                and value.get("environment") == "production"
-                and value.get("payload") == payload
-            ]
-            if len(matches) != 1:
+            matches = _matching(api, base, app, sha, payload)
+            if len(matches) > 1:
                 raise ReleaseError("DEPLOYMENT_CREATE_UNCONFIRMED") from None
-            record = matches[0]
-            resume_id = record["id"]
+            if matches:
+                record = matches[0]
+                resume_id = matches[0]["id"]
+            else:
+                try:
+                    record = create()
+                except ReleaseError as retry_error:
+                    if not _unsettled(retry_error):
+                        raise
+                    raise ReleaseError("DEPLOYMENT_CREATE_UNCONFIRMED") from None
     if (
         not isinstance(record, dict)
         or type(record.get("id")) is not int
@@ -208,22 +228,27 @@ def record_success(
             return record["id"]
         if statuses and statuses[0]["state"] in {"failure", "error", "inactive"}:
             raise ReleaseError("DEPLOYMENT_STATUS_REJECTED")
-    try:
-        _receipt_call(
-            api,
-            target + "/statuses",
-            "status",
-            method="POST",
-            body={
-                "state": "success",
-                "log_url": run_url,
-                "auto_inactive": False,
-                "description": "Running identity and configuration verified",
-            },
-        )
-    except ReleaseError as error:
-        if (http_status(error) or 0) < 500:
-            raise
-        if not _succeeded(_statuses(api, target)):
-            raise ReleaseError("DEPLOYMENT_STATUS_UNCONFIRMED") from None
-    return record["id"]
+    for _ in range(2):
+        try:
+            _receipt_call(
+                api,
+                target + "/statuses",
+                "status",
+                method="POST",
+                body={
+                    "state": "success",
+                    "log_url": run_url,
+                    "auto_inactive": False,
+                    "description": "Running identity and configuration verified",
+                },
+            )
+            return record["id"]
+        except ReleaseError as error:
+            if not _unsettled(error):
+                raise
+        statuses = _statuses(api, target)
+        if _succeeded(statuses):
+            return record["id"]
+        if statuses and statuses[0]["state"] in {"failure", "error", "inactive"}:
+            raise ReleaseError("DEPLOYMENT_STATUS_REJECTED")
+    raise ReleaseError("DEPLOYMENT_STATUS_UNCONFIRMED")

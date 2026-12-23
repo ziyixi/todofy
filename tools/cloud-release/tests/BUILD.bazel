@@ -20,10 +20,8 @@ unittest_test(
     name = "test_drift_acceptance_test",
     srcs = ["test_drift_acceptance.py"],
     data = [
-        "//config:profile_inputs",
         "//dashboard/worker/src:generated_reports",
-        "//tools:app_configs",
-        "//tools/cloud-config/secrets:source_audit_files",
+        "//tools/cloud-release:unit_files",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
@@ -32,6 +30,7 @@ unittest_test(
     ],
     modules = ["test_drift_acceptance"],
     deps = [
+        "//tools/cloud-release:release_unit",
         "//tools/cloud-release:api",
         "//tools/cloud-release:control",
     ],

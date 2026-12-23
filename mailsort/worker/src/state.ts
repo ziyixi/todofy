@@ -205,17 +205,22 @@ export class MailsortState extends DurableObject<Env> {
     await this.tick(Date.now());
   }
 
+  /** Stop an unread batch between passes so that a Gmail write already sent always records its result. */
+  private betweenPasses<T>(work: () => T | Promise<T>): Promise<T> {
+    const run = this.chain.then(work);
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
   /** One unit of work at a time, then the next alarm (none in manual mode, none when nothing is due). */
   private serial<T extends { next: number }>(now: number, work: () => Promise<T>): Promise<T> {
-    const run = this.chain.then(async () => {
+    return this.betweenPasses(async () => {
       if (this.manual()) this.testClock = now;
       const result = await work();
       if (!this.manual() && Number.isFinite(result.next))
         await this.ctx.storage.setAlarm(Math.max(result.next, Date.now() + WAKE_MS));
       return result;
     });
-    this.chain = run.catch(() => undefined);
-    return run;
   }
 
   /** What an alarm at `now` does: a restore step, else a backup step or a pass, whichever is due. */
@@ -410,6 +415,7 @@ export class MailsortState extends DurableObject<Env> {
       backup: () => this.backup.report(),
       // This Start request is itself one mutation. Reads and emergency settings stay responsive.
       busy: () => this.passRunning || this.mutationsInFlight > 1,
+      betweenPasses: (work) => this.betweenPasses(work),
       gmail: async () => {
         const session = await openSession({
           store: this.store,

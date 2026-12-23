@@ -6,7 +6,7 @@ service = "books.ui.v1.BooksUiService"
 name = "books_list"
 title = "List books"
 method = "ListBooks"
-description = "The books on the owner's shelf, the one read or added last first. place says where the owner is: place.letter of letter_count letters, and place.finished once the last page was open; a book without place was never opened. A book can be read here once its state is STATE_READY."
+description = "The books on the owner's shelf, the last read first, with where the owner is in each (place). STATE_READY: it can be read here."
 untrusted = true
 fields = ["filter", "page_size", "page_token"]
 
@@ -14,7 +14,7 @@ fields = ["filter", "page_size", "page_token"]
 name = "books_sections"
 title = "Read a book's contents"
 method = "ListSections"
-description = "The headings of one book in its order, each with the letter its text starts at. Read a chapter with books_text from its letter to the next heading's."
+description = "The headings of one book, each with the letter its text starts at."
 untrusted = true
 fields = ["parent", "page_size", "page_token"]
 
@@ -22,7 +22,7 @@ fields = ["parent", "page_size", "page_token"]
 name = "books_text"
 title = "Read or search a book's text"
 method = "ListPassages"
-description = "The paragraphs of a book in its order, from start_letter to end_letter; or, with a filter, those that hold its words, in one book or in every book (parent books/-). Each has its page in the file: name it when you use what it says. Read on with next_page_token, and only as far as the question needs."
+description = "The text of a book from start_letter to end_letter (a chapter: from its heading to the next), or with filter the paragraphs that hold its words. Name the page you use."
 untrusted = true
 fields = ["parent", "filter", "start_letter", "end_letter", "page_size", "page_token"]
 
@@ -30,7 +30,7 @@ fields = ["parent", "filter", "start_letter", "end_letter", "page_size", "page_t
 name = "books_marks"
 title = "Read marks and notes"
 method = "ListMarks"
-description = "What the owner marked in one book or in every book (parent books/-), the mark made last first. quote is the book's text; note is what the owner wrote about it, empty when they only marked it. letter puts the marks of one book in its order."
+description = "What the owner marked in a book, the newest first: quote is the book's text, note the owner's own words."
 untrusted = true
 fields = ["parent", "filter", "page_size", "page_token"]
 
@@ -38,5 +38,5 @@ fields = ["parent", "filter", "page_size", "page_token"]
 name = "books_days"
 title = "Read the reading history"
 method = "QueryReadingDays"
-description = "How long and how many letters the owner read of each book on each day of a range. name is always shelf."
+description = "How long and how much the owner read on each day."
 fields = ["name", "start_day", "end_day"]

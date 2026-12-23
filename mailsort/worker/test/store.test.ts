@@ -707,6 +707,7 @@ it('migrates version 11 with an empty, historical Codex usage table while preser
   ])
     sql.exec(statement);
   sql.exec(`INSERT INTO meta (key, value) VALUES ('schema_version', '11')`);
+  sql.exec(`INSERT INTO unread_batch (message_id) VALUES ('a00001')`);
   sql.exec(
     `INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, cost_micros) VALUES ('2026-10-06', 1, 1000, 100, 6000)`,
   );
@@ -714,6 +715,8 @@ it('migrates version 11 with an empty, historical Codex usage table while preser
   s.migrate(transactional(sql));
   s.migrate(transactional(sql));
   expect(s.schemaVersion()).toBe(SCHEMA_VERSION);
+  // A batch from before queue ownership was recorded cannot claim an automatic intake row.
+  expect(s.all('SELECT message_id, queued_here FROM unread_batch')).toEqual([{ message_id: 'a00001', queued_here: 0 }]);
   expect(s.count(`SELECT count(*) AS n FROM codex_usage`)).toBe(0);
   expect(s.claudeUsage('2026-10')).toMatchObject({
     requests: 1,

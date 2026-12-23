@@ -189,10 +189,11 @@ export function readings(map: SystemMap): MapReading[] {
   return [...stops, ...map.links.flatMap((link) => (link.reading == null ? [] : [link.reading]))];
 }
 
-/** The counters whose every half hour the tick keeps: those that count up over a day, by entry. */
+/** The counters whose every half hour the tick keeps: daily and rolling counts by entry, excluding gauges. */
 export function tracedCounters(map: SystemMap): Readonly<Record<string, ReadonlySet<string>>> {
   const traced: Record<string, Set<string>> = {};
-  for (const { entry, counter, kind } of readings(map)) if (kind === 'day') (traced[entry] ??= new Set()).add(counter);
+  for (const { entry, counter, kind } of readings(map))
+    if (kind !== 'gauge') (traced[entry] ??= new Set()).add(counter);
   return traced;
 }
 

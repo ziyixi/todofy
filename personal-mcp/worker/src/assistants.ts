@@ -13,7 +13,7 @@
  *   nobody back.
  * - The assistant in charge is the one that took over last (`takeOver`); only it may report a list of tasks (`mayRun`).
  */
-import type { ServerContext } from '@modelcontextprotocol/server';
+import type { McpServer, ServerContext, Tool } from '@modelcontextprotocol/server';
 import type { ConnectionRole } from './connections.ts';
 
 export type AssistantStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
@@ -102,6 +102,15 @@ export async function clientOf(request: { readonly method: string; json(): Promi
   }
 }
 
+// Discovery advertises standard formats once. Validation still runs against the original SDK schema.
+function trimSchema(value: unknown): void {
+  if (!value || typeof value !== 'object') return;
+  const node = value as Record<string, unknown>;
+  delete node['$schema'];
+  if (node['format'] === 'uuid' || node['format'] === 'date' || node['format'] === 'date-time') delete node['pattern'];
+  for (const child of Object.values(node)) trimSchema(child);
+}
+
 export class AssistantStore {
   private readonly storage: AssistantStorage;
 
@@ -117,12 +126,52 @@ export class AssistantStore {
         last_seen INTEGER NOT NULL,
         PRIMARY KEY (connection, client)
       );
+      CREATE TABLE IF NOT EXISTS assistant_tool_counts (
+        day TEXT NOT NULL,
+        connection TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        calls INTEGER NOT NULL,
+        PRIMARY KEY(day, connection, tool)
+      );
       CREATE TABLE IF NOT EXISTS assistant_terms (
         assistant TEXT NOT NULL,
         since INTEGER NOT NULL,
         until INTEGER
       );
     `);
+  }
+
+  /** Keep discovery small while leaving the SDK's validators intact. Count only calls that it accepted. */
+  observe(server: McpServer, connection: ConnectionRole): McpServer {
+    server.server.use('tools/list', async (request, ctx, next) => {
+      const result = await next(request, ctx);
+      const tools = (result['tools'] as Tool[]).map((tool) => {
+        const inputSchema = structuredClone(tool.inputSchema);
+        trimSchema(inputSchema);
+        return { ...tool, inputSchema };
+      });
+      return { ...result, tools };
+    });
+    server.server.use('tools/call', async (request, ctx, next) => {
+      const result = await next(request, ctx);
+      const name = request.params?.['name'];
+      if (typeof name === 'string' && !result['isError']) {
+        // A failed count must not lose an already completed write's reply.
+        try {
+          this.storage.sql.exec(
+            `INSERT INTO assistant_tool_counts(day, connection, tool, calls) VALUES (?, ?, ?, 1)
+             ON CONFLICT(day, connection, tool) DO UPDATE SET calls=calls+1`,
+            iso(Date.now()).slice(0, 10),
+            connection,
+            name,
+          );
+        } catch {
+          console.warn('assistant_tool_count_unavailable');
+        }
+      }
+      return result;
+    });
+    return server;
   }
 
   /** Notes that `client` reached `connection`; at most one write an hour for the same client and version. */
