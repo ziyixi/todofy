@@ -6,6 +6,7 @@
     { "name": "items", "path": "/#/items" },
     { "name": "apps", "path": "/#/apps" },
     { "name": "app", "path": "/#/apps/mail-hero" },
+    { "name": "restore", "path": "/#/apps/storage/restore/tasks-copies:sample-1" },
     { "name": "usage", "path": "/#/usage" },
     { "name": "releases", "path": "/#/releases" },
     { "name": "backups", "path": "/#/backups" },
@@ -4320,6 +4321,28 @@
           "converged": 13,
           "units": 16
         }
+      }
+    },
+    "GET /api/v1/appRecords/storage": {
+      "status": 200,
+      "body": {
+        "name": "appRecords/storage",
+        "generated_at": "2026-09-29T17:00:00.000Z",
+        "operations": [
+          {
+            "id": "restore_trash",
+            "title": "从回收区恢复",
+            "description": "把仍在回收区的一批清理对象移回原位置。",
+            "tier": "T2",
+            "undo": "manual",
+            "until_max_hours": null,
+            "per_utc_day": null,
+            "home_only": true,
+            "runs": []
+          }
+        ],
+        "items": [],
+        "items_omitted": 0
       }
     },
     "GET /api/v1/appRecords/mail-hero": {

@@ -6,6 +6,7 @@ import { DAY_RANGES } from './days.ts';
 import { history, type HistoryBins } from './history.ts';
 import { RangeBar, Records } from './lists-react.tsx';
 import type { RecordGroup, RecordsOptions } from './lists.ts';
+import { returnFocus } from './marks.ts';
 import type { Fact, FigureOptions, LegendItem, PanelOptions, Step } from './page.ts';
 import { rangeOf, type Span } from './range.ts';
 import { ink } from './svg.ts';
@@ -186,7 +187,7 @@ export function Detail({ title, onClose, children }: { title: string; onClose: (
   useEffect(() => {
     const mark = opener.current;
     return () => {
-      if (mark instanceof SVGElement && mark.isConnected) mark.focus({ preventScroll: true });
+      if (mark instanceof SVGElement || !mark?.isConnected) returnFocus(mark);
     };
   }, []);
   return (

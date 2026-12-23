@@ -7,6 +7,7 @@ import { AttentionStrip } from './components/AttentionStrip';
 import { AttentionFeedback, AttentionProvider } from './components/AttentionActions';
 import { ownerWaiting } from './components/OpsCards';
 import { errorMessage, PageAge, PageUnread, ReadAgain, ViewLoading } from './components/PageRead';
+import { StorageRestore } from './components/StorageRestore';
 import { Button, useNow } from './components/ui';
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format';
 import type { Reg } from './lib/registry';
@@ -183,6 +184,9 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
         />
       ) : active.isPending ? (
         <ViewLoading />
+      ) : null}
+      {tab === 'apps' && page === 'storage' && route.batch !== undefined ? (
+        <StorageRestore key={route.batch} batch={route.batch} />
       ) : null}
       {tab === 'flows' && flows.data ? (
         <FlowsView registry={registry} flows={flows.data} focus={route.flow} focusStage={route.stage} now={now} />

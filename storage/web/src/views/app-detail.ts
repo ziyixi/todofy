@@ -1,25 +1,16 @@
 /** One app's window: how large it grew, what was written each day, what its space holds, and the owner's two settings. */
 import { bars, chartBox, columns } from '@ziyixi/ui-charts';
-import {
-  Namespace_Tier as Tier,
-  NamespaceSchema,
-  type CleanupBatch,
-  type Namespace,
-} from '@ziyixi/proto/storage/ui/v1/overview_pb';
-import { create } from '@ziyixi/proto/protobuf';
-import { checkbox, el, kitLink, segmented, type Child } from '@ziyixi/ui-dom';
-import { api } from '../api.ts';
+import { Namespace_Tier as Tier, type CleanupBatch } from '@ziyixi/proto/storage/ui/v1/overview_pb';
+import { el, kitLink, segmented, type Child } from '@ziyixi/ui-dom';
 import { ago, bytes, ms, num, percent, shortDay, utcDays, when } from '../format.ts';
 import { backupDay, drilled, isFresh, lastWrite, requestsOf, type DayRecord } from '../model.ts';
 import { AT_QUOTA, drillReason, folderName } from '../names.ts';
 import { heading, marked, note, rows, type Detail, type Page } from '../page.ts';
+import { cleanupSwitch, quotaOf, updateNamespace } from './namespace.ts';
 import { batchLine } from './trash.ts';
 
 const LONG_DAYS = 90;
 const SHORTEST = 14;
-
-const quotaOf = (page: Page, namespace: string): Namespace | undefined =>
-  page.model.overview.quota?.namespaces.find((each) => each.name === `namespaces/${namespace}`);
 
 /** The days from the first with a record on, at least two weeks of them. */
 function span(own: ReadonlyMap<string, DayRecord>, now: number): string[] {
@@ -135,17 +126,7 @@ function facts(page: Page, namespace: string): HTMLElement {
 function settings(page: Page, namespace: string): Child[] {
   const own = quotaOf(page, namespace);
   const tier = own?.tier === Tier.A ? Tier.A : Tier.B;
-  const name = `namespaces/${namespace}`;
   const title = page.name(namespace);
-  const update = (value: Partial<Pick<Namespace, 'tier' | 'cleanupEnabled'>>, path: string, done: string) =>
-    void page.act(
-      () =>
-        api.updateNamespace({
-          namespace: create(NamespaceSchema, { name, tier, ...value }),
-          updateMask: { paths: [path] },
-        }),
-      done,
-    );
   return [
     heading('设置'),
     el(
@@ -160,15 +141,15 @@ function settings(page: Page, namespace: string): Child[] {
         ],
         tier,
         (value) =>
-          update({ tier: value }, 'tier', `“${title}”额度满了以后${AT_QUOTA[value === Tier.A ? 'on' : 'off']}。`),
+          updateNamespace(
+            page,
+            namespace,
+            { tier: value },
+            `“${title}”额度满了以后${AT_QUOTA[value === Tier.A ? 'on' : 'off']}。`,
+          ),
       ),
     ),
-    checkbox({
-      checked: own?.cleanupEnabled === true,
-      text: '允许按应用列的清单清理旧文件（先进回收站 14 天）',
-      onChange: (checked) =>
-        update({ cleanupEnabled: checked }, 'cleanup_enabled', `“${title}”的清理已${checked ? '打开' : '关闭'}。`),
-    }),
+    cleanupSwitch(page, namespace, '允许按应用列的清单清理旧文件（先进回收站 14 天）'),
   ];
 }
 

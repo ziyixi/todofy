@@ -1,11 +1,13 @@
 /** The trash: when what is in it leaves for good, and each cleanup batch. */
 import { chartBox, columns, monthDay, type State } from '@ziyixi/ui-charts';
 import { CleanupBatch_State as Batch, type CleanupBatch } from '@ziyixi/proto/storage/ui/v1/overview_pb';
-import type { Child } from '@ziyixi/ui-dom';
+import { el, kitLink, type Child } from '@ziyixi/ui-dom';
+import { APPS, appUrl } from '@ziyixi/ui-shell';
 import { bytes, DAY, ms, num, when } from '../format.ts';
 import { cleanupReason } from '../names.ts';
 import { heading, marked, note, rows, type Detail, type Page } from '../page.ts';
 import { heldFiles, inTrash } from '../standing.ts';
+import { cleanupSwitch, quotaOf } from './namespace.ts';
 
 const STATES: Readonly<Partial<Record<Batch, readonly [State, string]>>> = {
   [Batch.RUNNING]: ['ok', '正在清理'],
@@ -22,9 +24,28 @@ const STATES: Readonly<Partial<Record<Batch, readonly [State, string]>>> = {
 function next(page: Page, batch: CleanupBatch): string {
   if (batch.failureReason !== '') return cleanupReason(batch.failureReason);
   if (batch.state !== Batch.TRASHED) return '';
-  const on = page.model.overview.quota?.namespaces.find((each) => each.name === `namespaces/${batch.namespace}`);
+  const on = quotaOf(page, batch.namespace);
   if (on?.cleanupEnabled !== true) return '清理已关闭，先不删';
   return ms(batch.purgeTime) === 0 ? '' : `${when(ms(batch.purgeTime), page.model.now)} 永久删除`;
+}
+
+/** The owner confirms this exact batch on Home. The link cannot start a restore. */
+function restoreLink(batch: CleanupBatch): Child {
+  if (batch.state !== Batch.TRASHED && batch.state !== Batch.HELD) return null;
+  const home = APPS.find(({ id }) => id === 'home');
+  const target = `${batch.namespace}:${batch.manifestId}`;
+  if (home === undefined || target.length > 128) return '批次标识无法提交给个人控制台';
+  const path = `/#/apps/storage/restore/${encodeURIComponent(batch.namespace)}:${encodeURIComponent(batch.manifestId)}`;
+  return el(
+    'a',
+    {
+      class: 'pc-btn',
+      'data-size': 's',
+      href: appUrl(home, window.location, path),
+      'aria-label': `移回 ${batch.namespace} 的批次 ${batch.manifestId}`,
+    },
+    '移回',
+  );
 }
 
 /** One batch as a line: how it stands, how much it holds and what comes next. */
@@ -35,12 +56,13 @@ export function batchLine(page: Page, batch: CleanupBatch): readonly [Child, ...
     const back = batch.entryCount - batch.heldCount;
     const rest = back > 0 ? `，其余 ${num(back)} 个已移回` : '';
     // The batch's bytes are all of its files', so they are left out where most of them went back.
-    return [marked(state, `${num(batch.heldCount)} 个留在回收站${rest}`), more];
+    return [marked(state, `${num(batch.heldCount)} 个留在回收站${rest}`), more, restoreLink(batch)];
   }
   return [
     marked(state, `${word}，${num(batch.entryCount)} 个文件`),
     bytes(batch.totalBytes),
     ...(more === '' ? [] : [more]),
+    restoreLink(batch),
   ];
 }
 
@@ -48,6 +70,13 @@ export function trashDetail(page: Page): Detail {
   const { overview, now } = page.model;
   const waiting = inTrash(overview.cleanupBatches);
   const held = heldFiles(overview.cleanupBatches);
+  const paused = new Set(
+    overview.cleanupBatches
+      .filter((batch) => batch.state === Batch.RESTORED || batch.state === Batch.HELD)
+      .map((batch) => batch.namespace)
+      .filter((namespace) => quotaOf(page, namespace)?.cleanupEnabled === false),
+  );
+  const restoring = overview.cleanupBatches.some((batch) => batch.state === Batch.RESTORING);
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const days = Array.from({ length: 15 }, (_, index) => new Date(midnight + index * DAY + DAY / 2));
   const leaving = days.map((day) =>
@@ -58,7 +87,9 @@ export function trashDetail(page: Page): Detail {
   return {
     title: '回收站',
     body: [
-      ...(waiting.length + held === 0 ? [note('现在是空的。旧备份会先移到这里，14 天后才永久删除。')] : []),
+      ...(waiting.length + held === 0 && !restoring
+        ? [note('现在是空的。旧备份会先移到这里，14 天后才永久删除。')]
+        : []),
       ...(waiting.length === 0
         ? []
         : [
@@ -72,9 +103,14 @@ export function trashDetail(page: Page): Detail {
                 every: 2,
               }),
             ),
-            note('旧备份先在这里放 14 天，到期永久删除。现在还不能在页面上把它们移回来。'),
+            note('旧备份先在这里放 14 天，到期永久删除。'),
           ]),
       ...(held === 0 ? [] : [note(`有 ${num(held)} 个文件没能移回原处，留在回收站里，一直留着，不会自动删除。`)]),
+      ...(waiting.length + held > 0
+        ? [note('点「移回」后，在个人控制台核对批次，用通行密钥确认。移回后会暂停这个应用的清理。')]
+        : []),
+      ...(restoring ? [kitLink('查看移回进度', () => void page.again())] : []),
+      ...[...paused].map((namespace) => cleanupSwitch(page, namespace, `重新允许“${page.name(namespace)}”清理旧文件`)),
       ...(overview.cleanupBatches.length === 0
         ? []
         : [

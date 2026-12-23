@@ -146,6 +146,12 @@ option (common.wire.v1.formats) = {
   description: "An inbox item: opsItems/ and its stable number, as the owner says it (M-17)."
 };
 option (common.wire.v1.formats) = {
+  name: "StorageBatch"
+  pattern: "[a-z][a-z0-9_-]{0,63}:[a-z0-9][a-z0-9-]{7,63}"
+  max_length: 128
+  description: "Storage's namespace and manifest id as one ops.catalog.v1 target."
+};
+option (common.wire.v1.formats) = {
   name: "OpsChangeName"
   pattern: "opsChanges/[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
   description: "A change in effect: opsChanges/ and the id of the run that made it."
@@ -513,6 +519,17 @@ service DashboardUiService {
     };
     option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name,value";
+  }
+
+  // Queues the owner's request to move one batch out of Storage's trash. Requires a passkey proof for the exact
+  // namespace and manifest, and a request_id. Only the owner on Home can request this operation.
+  rpc RestoreStorageBatch(RestoreStorageBatchRequest) returns (RestoreStorageBatchResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=opsInbox}:restoreStorageBatch"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
+    option (google.api.method_signature) = "name,batch";
   }
 
   // Undoes a change in effect (AIP-136), one made on Home too, with a passkey proof for exactly that change (purpose
@@ -1173,6 +1190,11 @@ message PasskeyPurpose {
         "shelve"
       ]
     }
+  ];
+  // `restore_trash`: the Storage batch to move back, including its namespace.
+  optional string batch = 13 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "StorageBatch"
   ];
 }
 
@@ -2610,6 +2632,39 @@ message SetOpsSwitchResponse {
   ];
 }
 
+// Input of RestoreStorageBatch.
+message RestoreStorageBatchRequest {
+  // `opsInbox`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsInbox"
+  ];
+  // The namespace and manifest id joined by a colon.
+  string batch = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "StorageBatch"
+  ];
+  // The idempotency key (AIP-155), required here.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  // A passkey proof for this batch (VerifyPasskeyAssertion, purpose `restore_trash`).
+  optional string proof = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+}
+
+// Output of RestoreStorageBatch.
+message RestoreStorageBatchResponse {
+  // The run queued for HomeState's Alarm. Storage reports how it ends.
+  string run_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+}
+
 // Input of UndoOpsChange.
 message UndoOpsChangeRequest {
   // `opsChanges/<run id>`.
@@ -2841,4 +2896,6 @@ enum PasskeyPurposeKind {
   PASSKEY_PURPOSE_KIND_UNDO = 10;
   // Closing or shelving an item of the security class, or a critical one whose condition is present (DecideOpsItem).
   PASSKEY_PURPOSE_KIND_DECIDE = 11;
+  // Moving one Storage batch back from the trash (RestoreStorageBatch).
+  PASSKEY_PURPOSE_KIND_RESTORE_TRASH = 12;
 }
