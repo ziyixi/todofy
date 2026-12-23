@@ -1,5 +1,6 @@
 /** The core while D1, R2, Storage or the notes application fails: mail is taken in, summed up once, and never lost. */
 import {
+  act,
   blackhole,
   callReal,
   crash,
@@ -235,16 +236,25 @@ serviceTest('keeps a summary through an outage of D1 that is longer than its pat
   neighbours(context);
   const service = await context.start();
   const database = context.binding('DB');
-  // The summary is begun; from then on no write arrives.
-  expectCall(database, { sql: MOVED }).willOnce(callReal()).willRepeatedly(fail(LOST));
+  // A failed store can also try to mark the mail failed. Keep that write in the same outage:
+  // the database recovers at the start of the next store, never between the two writes.
+  const outage = TRIES + 4;
+  let stores = 0;
+  expectCall(database, { sql: MOVED })
+    .willOnce(callReal())
+    .willRepeatedly(
+      act(({ sql }) => {
+        if (STORED.test(sql ?? '')) stores++;
+        return stores > outage ? callReal() : fail(LOST);
+      }),
+    );
   await mailArrives(service);
-  for (let failed = 1; failed <= TRIES + 3; failed++) {
+  for (let failed = 1; failed <= outage; failed++) {
     await asked(database, STORED, failed);
     await pass(service, undefined, 10 * MINUTE);
   }
-  expectCall(database, { sql: MOVED }).willRepeatedly(callReal());
-  await pass(service, undefined, 10 * MINUTE);
   await onlyOnce(service);
+  expect(stores).toBe(outage + 1);
   expect(generate.calls).toHaveLength(1);
 });
 
