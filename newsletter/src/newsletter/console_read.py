@@ -1128,6 +1128,15 @@ class ConsoleReader:
 
     # The archive in the owner's notes.
 
+    @staticmethod
+    def _archive_title(row: sqlite3.Row) -> str:
+        title = views.text(row["title"])
+        if title == "每日简报":
+            headings = _json(row["topics"])
+            if isinstance(headings, list) and headings:
+                return views.text(headings[0]) or title
+        return title
+
     def get_archive_status(
         self, request: service_pb.GetArchiveStatusRequest
     ) -> archive_pb.ArchiveStatus:
@@ -1142,7 +1151,7 @@ class ConsoleReader:
                     edition="editions/" + str(row["id"]),
                     issue_date=str(row["issue_date"] or ""),
                     kind=self._kind(snap, row, self._run_key(snap, row)),
-                    title=views.text(row["title"]),
+                    title=self._archive_title(row),
                     copy=archive.edition(str(row["id"])),
                     material_count=len(
                         archive.materials_of.get("edition:" + row["id"], [])

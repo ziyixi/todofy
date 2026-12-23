@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import type { MouseEvent } from 'react';
+import { Button } from '@ziyixi/ui-kit';
+import { useState, type MouseEvent } from 'react';
 import type {
   Edition,
   EditionChart,
@@ -29,7 +30,7 @@ import {
 } from './format.ts';
 import { subjectColour } from './feed.ts';
 import { Mark } from './Mark.tsx';
-import { issueHref, issuesHref, runHref, type ReaderView } from './route.ts';
+import { issueHref, issuesHref, returnToFeed, runHref, type ReaderView } from './route.ts';
 import { drawable, StoryChart } from './StoryChart.tsx';
 
 /**
@@ -73,16 +74,6 @@ function paragraphsOf(text: string | undefined): string[] {
     .filter(Boolean);
 }
 
-/** Moves to a numbered reference without touching the location hash, which names the page. */
-function toReference(number: number) {
-  return (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    const target = document.getElementById(`ref-${String(number)}`);
-    target?.scrollIntoView?.({ block: 'center' });
-    target?.focus({ preventScroll: true });
-  };
-}
-
 type References = ReadonlyMap<number, EditionReference>;
 
 /** `[1][2]` after a paragraph, each a link to its reference when the edition lists it. */
@@ -93,7 +84,7 @@ function Cites({ numbers, references }: { numbers: readonly number[] | undefined
       {numbers.map((number, index) => {
         const reference = references.get(number);
         return reference ? (
-          <a key={index} href={`#ref-${String(number)}`} title={reference.title} onClick={toReference(number)}>
+          <a key={index} href={`#ref-${String(number)}`} title={reference.title}>
             [{number}]
           </a>
         ) : (
@@ -254,7 +245,13 @@ function Personal({ digest }: { digest: PersonalDigest }) {
   );
 }
 
-function ReferenceList({ references }: { references: readonly EditionReference[] }) {
+function ReferenceList({
+  references,
+  origin,
+}: {
+  references: readonly EditionReference[];
+  origin: HTMLAnchorElement | null;
+}) {
   return (
     <section className="reader-block reader-refs" aria-labelledby="refs-title">
       <h3 id="refs-title" className="reader-kicker">
@@ -278,6 +275,17 @@ function ReferenceList({ references }: { references: readonly EditionReference[]
                   <span>{reference.title || '未命名来源'}</span>
                 )}
                 {meta.length ? <span className="ref-meta">{meta.join(' · ')}</span> : null}
+                {origin?.hash === `#ref-${String(reference.number)}` ? (
+                  <Button
+                    size="s"
+                    onClick={() => {
+                      origin.scrollIntoView?.({ block: 'center' });
+                      origin.focus({ preventScroll: true });
+                    }}
+                  >
+                    回到正文
+                  </Button>
+                ) : null}
               </span>
             </li>
           );
@@ -290,21 +298,36 @@ function ReferenceList({ references }: { references: readonly EditionReference[]
 
 /** 阅读: the edition rendered from its structured body, in the email's order and words, as text only. */
 export function Article({ edition }: { edition: Edition }) {
+  const [origin, setOrigin] = useState<HTMLAnchorElement | null>(null);
+  const jump = (event: MouseEvent) => {
+    const link = event.target;
+    if (!(link instanceof HTMLAnchorElement) || !link.matches('.cites a')) return;
+    event.preventDefault();
+    setOrigin(link);
+    const target = document.getElementById(link.hash.slice(1));
+    target?.scrollIntoView?.({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  };
+  const title =
+    edition.title === '每日简报'
+      ? edition.topics?.[0] || edition.sections?.[0]?.heading || edition.title
+      : edition.title;
+  const intro = edition.introduction === '从已核实的信息开始，重要的进展持续跟进。' ? '' : edition.introduction;
   const references: References = new Map(
     (edition.references ?? []).map((reference) => [reference.number ?? 0, reference]),
   );
   const image = chartImage(edition.chart_png_base64);
   return (
-    <article className="reader" aria-labelledby="issue-title">
+    <article className="reader" aria-labelledby="issue-title" onClickCapture={jump}>
       <p className="reader-eyebrow">
         {issueDate(edition.issue_date, true)} · {editionKind(edition.kind)}
       </p>
       <h2 id="issue-title" className="reader-title">
-        {edition.title || '未命名期刊'}
+        {title || '未命名期刊'}
       </h2>
       {edition.subject ? <p className="reader-subject">邮件主题：{edition.subject}</p> : null}
       <div className="reader-intro">
-        {paragraphsOf(edition.introduction).map((paragraph, index) => (
+        {paragraphsOf(intro).map((paragraph, index) => (
           <p key={index}>{paragraph}</p>
         ))}
       </div>
@@ -325,7 +348,7 @@ export function Article({ edition }: { edition: Edition }) {
           ))}
         </section>
       ) : null}
-      {edition.references?.length ? <ReferenceList references={edition.references} /> : null}
+      {edition.references?.length ? <ReferenceList references={edition.references} origin={origin} /> : null}
       {edition.personal_digest ? <Personal digest={edition.personal_digest} /> : null}
     </article>
   );
@@ -520,7 +543,7 @@ const VIEWS: readonly { value: ReaderView; name: string }[] = [
   { value: 'text', name: '纯文本' },
 ];
 
-export function IssuePage({ id, view }: { id: string; view: ReaderView }) {
+export function IssuePage({ id, view, latest }: { id: string; view: ReaderView; latest: string | undefined }) {
   const name = `editions/${id}`;
   const edition = useQuery(editionQuery(name));
   if (edition.isPending) return <p className="muted">正在读取这一期…</p>;
@@ -528,18 +551,23 @@ export function IssuePage({ id, view }: { id: string; view: ReaderView }) {
     return (
       <div className="page issue">
         <p className="crumb">
-          <a href={issuesHref()}>← 全部期刊</a>
+          <a href={issuesHref()} onClick={returnToFeed}>
+            ← 全部期刊
+          </a>
         </p>
         <p className="notice">这一期读不到：它可能不存在，或 Newsletter 暂时没有回答。</p>
       </div>
     );
   }
   const data = edition.data;
+  const month = data.issue_date?.slice(0, 7);
   return (
     <div className="page issue">
       <div className="issue-bar">
         <p className="crumb">
-          <a href={issuesHref({ month: data.issue_date?.slice(0, 7) ?? '' })}>← 全部期刊</a>
+          <a href={issuesHref({ month: month === latest ? '' : (month ?? '') })} onClick={returnToFeed}>
+            ← 全部期刊
+          </a>
         </p>
         <nav className="segmented" aria-label="阅读方式">
           {VIEWS.map((item) => (
