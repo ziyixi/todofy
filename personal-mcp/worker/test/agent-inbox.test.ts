@@ -95,7 +95,7 @@ it('records items idempotently by dedupe_key, lists with filters/counts, and res
   };
   expect(approvedList.items.map((item) => item.id)).toEqual([added.item.id]);
   expect(approvedList.counts).toMatchObject({ open: 1, approved: 1 });
-  expect(store.briefSummary()).toEqual({
+  expect(store.briefSummary(second.item.created_at)).toEqual({
     open_count: 1,
     by_kind: { suggestion: 0, rule_candidate: 0, rule_proposal: 0, owner_action: 1 },
     items: [
@@ -108,6 +108,27 @@ it('records items idempotently by dedupe_key, lists with filters/counts, and res
       },
     ],
   });
+});
+
+it('tells the brief a suggestion once, and what waits for the owner until it is settled', () => {
+  const { store } = setup();
+  const [monday, tuesday] = [new Date('2026-12-21T16:00:00Z'), new Date('2026-12-22T16:00:00Z')];
+  const add = (kind: InboxItem['kind'], at: Date) =>
+    store.add({ kind, source: 'ci_health', title: `Synthetic ${kind}`, detail: 'Synthetic.', evidence: '' }, at).item;
+  const suggestion = add('suggestion', monday);
+  const action = add('owner_action', monday);
+  add('rule_candidate', tuesday);
+  const titles = (since: Date) => store.briefSummary(since.toISOString()).items.map(({ id }) => id);
+  expect(titles(monday).sort()).toEqual([suggestion.id, action.id].sort());
+  expect(titles(tuesday)).toEqual([action.id]);
+  expect(store.briefSummary(tuesday.toISOString())).toMatchObject({
+    open_count: 1,
+    by_kind: { suggestion: 0, rule_candidate: 0, rule_proposal: 0, owner_action: 1 },
+  });
+  // The suggestion stays open for the runs that follow it up.
+  expect(store.list({ status: 'open', kind: 'suggestion', limit: 20 }).items.map(({ id }) => id)).toEqual([
+    suggestion.id,
+  ]);
 });
 
 it('restricts automation callers to triaged and done resolutions and refuses unknown ids', async () => {

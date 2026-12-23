@@ -105,6 +105,26 @@ describe('the two halves', () => {
   });
 });
 
+it('tells what is played without a turn: a passage, and what is on the screen to its last bar', () => {
+  const bars = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, k) => from + k);
+  expect(open(2).still).toEqual(bars(0, 5));
+  expect(open(2, 4).still).toEqual(bars(0, 5));
+  expect([open(4).still, open(4, 7).still]).toEqual([null, null]);
+  const stage = open(4);
+  stage.lay(1, [4, 7], 4);
+  expect(stage.still).toEqual(bars(4, 7));
+  // Each page is a movement: whole while its upper half is played, and then the next one takes that half.
+  const pages = Array.from({ length: 2 }, () => ({ ...pageOf([0.2, 0.6]), numbers: [[], [4]] }));
+  const movements = new Stage(scoreOf(pages), strips);
+  movements.lay(1, null, 0);
+  const all = [movements.still];
+  for (let k = 0; k < 3; k++) {
+    movements.turn(1);
+    all.push(movements.still);
+  }
+  expect(all).toEqual([bars(0, 5), null, bars(6, 11), bars(6, 11)]);
+});
+
 it('comes back to the same bar when the iPad is turned and turned back', () => {
   const stage = open(8);
   stage.reach(10);
