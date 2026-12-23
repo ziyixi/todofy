@@ -1,16 +1,13 @@
 # Update the private pointer
 
 Branch: codex/daily-reliability
-Status: in-progress
+Status: merged
 Updated: 2026-12-23
+Archived: 2026-12-23
 
 ## Done
 
-Checked the starting revisions.
-
-## Remaining
-
-Run the local checks and update the pointer.
+Updated the pointer. See [private handoffs](../../../private/HANDOFF.md).
 
 ## Merge order
 
@@ -18,7 +15,7 @@ Merge the private change first, then the parent pin after its checks pass.
 
 ## Evidence
 
-Local verification pending. See [private handoffs](../private/HANDOFF.md).
+Local checks passed with fresh test results.
 
 ## After release
 
