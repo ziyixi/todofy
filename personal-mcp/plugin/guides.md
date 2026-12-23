@@ -174,16 +174,14 @@ Newsletter 用 `newsletter_today`，服务用 `cloud_status`。一次会话按�
 `day_brief` 一次读完今天：Focus 队列、今日和逾期任务（`today_count` 两者都算）、Inbox 条数、要处理的邮件（至多 5 封，
 带一句话简介和 etag）、待处理与不用处理的邮件数、服务提醒条数、周期操作提醒与周报（`action_notices`）；晨报还带每日
 Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任务报告（`run_reports`）和协作收件箱汇总（`inbox`）。
-晨报用 `mode: "full"`（`speak.level` 为 `report`），两次简报之间的轻读用 `mode: "light"`；`since` 可改「新邮件」的起点
-（默认 full 24 小时、light 6 小时）。
+晨报用 `mode: "full"`（`speak.level` 为 `report`），默认查最近 24 小时。若上次完成的晨报开始得更早，就从那时查起，最多回看七天。
+轻读用 `mode: "light"`，默认查最近六小时。传 `since` 可指定起点。
 
 - 按返回的 `instructions` 讲：它随工具下发，决定怎么讲、讲几句；与本技能的授权规则冲突时以本技能为准，它从不扩大
   写入授权。`speak.level` 为 `none` 时什么都不输出。`unavailable` 里的来源这次没读到，提一句即可。
 - 定时读（晨报、轻读）只调用 `day_brief`，以及运维的 `ops_brief`，除了下一节的登记不调用任何写工具。要处理的邮件只列出，不逐封问
   收进 Tasks 还是忽略；owner 自己说要收或忽略哪封时，再分别用 `mail_collect` 或 `mail_dismiss`。
 - 运维事项（M-n）不在 `day_brief` 里，由独立连接 `ops-owner` 的 `ops_brief` 负责；`day_brief` 只报服务提醒的条数。
-
-上次晨报在 24 小时以前时带上它的时间作为 since，避免漏报中间的定时结果。
 
 ## schedule
 
