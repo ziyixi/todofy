@@ -156,7 +156,7 @@ it('takes a typed date in quick add with Add, More and closing', async () => {
   expect(host.onKeep.mock.lastCall?.[0].draft).toMatchObject({ dueDate: '2026-12-27' });
 });
 
-it('takes a typed date in the quick editor with Save, and when the row goes', async () => {
+it('takes a typed date and deadline in the quick editor with Save, and when the row goes', async () => {
   const editor = () => render(<TaskQuickEdit {...host} task={task} catalog={EMPTY_CATALOG} />);
   editor();
   await settle(() => {});
@@ -171,4 +171,18 @@ it('takes a typed date in the quick editor with Save, and when the row goes', as
   unmount();
   await waitFor(() => expect(host.onSave).toHaveBeenCalledTimes(2));
   expect(saved()).toMatchObject({ dueDate: '2026-12-26' });
+  const left = editor();
+  await settle(() => {});
+  await type('Deadline', '2026-12-31');
+  left.unmount();
+  await waitFor(() => expect(host.onSave).toHaveBeenCalledTimes(3));
+  expect(saved()).toMatchObject({ dueDate: '', deadline: '2026-12-31' });
+  const both = editor();
+  await settle(() => {});
+  await type('Deadline', '2026-12-31');
+  await type('Date', '2026-12-27');
+  both.unmount();
+  await waitFor(() => expect(host.onSave).toHaveBeenCalledTimes(4));
+  expect(saved()).toMatchObject({ dueDate: '2026-12-27', deadline: '2026-12-31' });
+  expect(host.onLost).not.toHaveBeenCalled();
 });

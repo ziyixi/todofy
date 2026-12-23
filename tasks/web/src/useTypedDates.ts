@@ -15,7 +15,11 @@ export function useTypedDates() {
       date,
       deadline,
       typed: () => Boolean(date.current ?? deadline.current),
-      take: async () => (await (date.current?.() ?? true)) && (await (deadline.current?.() ?? true)),
+      take: async () => {
+        // Both are asked for before the first wait: when the form has gone, its refs are empty after it.
+        for (const take of [date.current, deadline.current]) if (take && !(await take())) return false;
+        return true;
+      },
     }),
     [],
   );
