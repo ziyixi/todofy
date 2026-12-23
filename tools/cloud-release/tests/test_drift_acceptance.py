@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import cloudflare
 import control
+import release_unit
 from api import Api, ReleaseError
 from control import ROOT, preflight, record, release_inputs
 
@@ -42,6 +43,8 @@ class ProviderFixture:
         self.operational = {}
         self.github_values = {}
         self.fault = None
+        self.fault_once = False
+        self.fault_status = 500
         account, zone = self.resources["account_id"], self.resources["zone_id"]
         domains, routes = [], []
         for config in self.configs:
@@ -140,19 +143,19 @@ class ProviderFixture:
             value = self.github_values[path]
         elif method == "POST" and path.endswith("/deployments"):
             if self.fault == ("create", False):
-                self.raise_500(request.full_url)
+                self.fail_write(request.full_url)
             body = json.loads(request.data)
             value = {**body, "id": len(self.deployments) + 1, "sha": body["ref"]}
             self.deployments.append(value)
             if self.fault == ("create", True):
-                self.raise_500(request.full_url)
+                self.fail_write(request.full_url)
         elif method == "POST" and path.endswith("/statuses"):
             if self.fault == ("status", False):
-                self.raise_500(request.full_url)
+                self.fail_write(request.full_url)
             value = json.loads(request.data)
             self.statuses[int(path.split("/")[-2])] = [value]
             if self.fault == ("status", True):
-                self.raise_500(request.full_url)
+                self.fail_write(request.full_url)
         else:
             raise AssertionError("Unexpected provider operation")
         return io.BytesIO(json.dumps(value).encode())
@@ -173,8 +176,12 @@ class ProviderFixture:
             self.values[base + "/versions/" + version] = {"resources": {"bindings": bindings}}
             self.values[base + "/deployments"]["deployments"][0]["versions"][0]["version_id"] = version
 
-    def raise_500(self, url):
-        self.raise_status(url, 500)
+    def fail_write(self, url):
+        if self.fault_once:
+            self.fault = None
+        if self.fault_status is None:
+            raise TimeoutError("synthetic-private-token /private/key")
+        self.raise_status(url, self.fault_status)
 
     def raise_status(self, url, status):
         error = urllib.error.HTTPError(
@@ -238,45 +245,50 @@ class DriftAcceptance(unittest.TestCase):
 
     def test_real_provider_api_settles_only_confirmed_receipt_writes(self):
         for stage in ("create", "status"):
-            for committed in (False, True):
-                fixture = ProviderFixture("tasks")
-                fixture.fault = (stage, committed)
-                output = io.StringIO()
-                with (
-                    self.subTest(stage=stage, committed=committed),
-                    patch.dict(os.environ, {"GITHUB_RUN_ID": "1"}),
-                    redirect_stdout(output),
-                ):
-                    if committed:
-                        self.assertTrue(record(ROOT, "tasks", SHA, fixture.cloud, fixture.github)["verified"])
-                    else:
-                        with self.assertRaisesRegex(ReleaseError, "DEPLOYMENT_" + stage.upper() + "_UNCONFIRMED"):
-                            record(ROOT, "tasks", SHA, fixture.cloud, fixture.github)
-                self.assertTrue(
-                    all(method == "GET" for host, method, _ in fixture.requests if host == "api.cloudflare.com")
-                )
-                creates = [
-                    path
-                    for host, method, path in fixture.requests
-                    if host == "api.github.com" and method == "POST" and path.endswith("/deployments")
-                ]
-                self.assertEqual(len(creates), 1)
-                statuses = [
-                    path
-                    for host, method, path in fixture.requests
-                    if host == "api.github.com" and method == "POST" and path.endswith("/statuses")
-                ]
-                self.assertEqual(len(statuses), 0 if stage == "create" and not committed else 1)
-                rows = [json.loads(line) for line in output.getvalue().splitlines()]
-                self.assertTrue(any(row.get("phase") == stage and row.get("http_status") == 500 for row in rows))
-                for forbidden in (
-                    "synthetic-private-token",
-                    "/private/key",
-                    "192.0.2.19",
-                    "https://",
-                    "/accounts/",
-                ):
-                    self.assertNotIn(forbidden, output.getvalue())
+            for status in (500, None):
+                for committed, once in ((True, False), (False, True), (False, False)):
+                    with self.subTest(stage=stage, committed=committed, once=once, status=status):
+                        self.check_write(stage, committed, once, status)
+            with self.subTest(refused=stage):
+                self.check_write(stage, False, False, 403)
+
+    def check_write(self, stage, committed, once, status):
+        fixture = ProviderFixture("tasks")
+        fixture.fault = (stage, committed)
+        fixture.fault_status = status
+        fixture.fault_once = once
+        output = io.StringIO()
+        with patch.dict(os.environ, {"GITHUB_RUN_ID": "1"}), redirect_stdout(output):
+            if committed or once:
+                self.assertTrue(record(ROOT, "tasks", SHA, fixture.cloud, fixture.github)["verified"])
+                self.assertEqual(len(fixture.deployments), 1)
+                self.assertEqual(fixture.statuses[1][0]["state"], "success")
+            else:
+                reason = "PROVIDER_HTTP_403" if status == 403 else "DEPLOYMENT_" + stage.upper() + "_UNCONFIRMED"
+                with self.assertRaisesRegex(ReleaseError, reason):
+                    record(ROOT, "tasks", SHA, fixture.cloud, fixture.github)
+        self.assertTrue(all(method == "GET" for host, method, _ in fixture.requests if host == "api.cloudflare.com"))
+        writes = [path for host, method, path in fixture.requests if host == "api.github.com" and method == "POST"]
+        tries = 1 if committed or status == 403 else 2
+        self.assertEqual(sum(path.endswith("/deployments") for path in writes), tries if stage == "create" else 1)
+        want_status = tries if stage == "status" else int(once or committed)
+        self.assertEqual(sum(path.endswith("/statuses") for path in writes), want_status)
+        rows = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertTrue(any(row.get("phase") == stage and row.get("http_status") == status for row in rows))
+        for forbidden in ("synthetic-private-token", "/private/key", "192.0.2.19", "https://", "/accounts/"):
+            self.assertNotIn(forbidden, output.getvalue())
+
+    def test_lost_create_never_picks_between_two_receipts_or_overwrites_a_rejection(self):
+        fixture = self.fixture("watch")
+        fixture.fault = ("create", False)
+        fixture.fault_status = None
+        fixture.statuses[1] = [{"state": "failure"}]
+        for reason in ("DEPLOYMENT_STATUS_REJECTED", "DEPLOYMENT_CREATE_UNCONFIRMED"):
+            fixture.requests.clear()
+            with self.assertRaisesRegex(ReleaseError, reason), redirect_stdout(io.StringIO()):
+                record(ROOT, "watch", SHA, fixture.cloud, fixture.github)
+            self.assertEqual(sum(method == "POST" for _, method, _ in fixture.requests), 1)
+            fixture.deployments.append({**fixture.deployments[0], "id": 2})
 
     def on_main(self, fixture, main_sha, conclusion):
         """GitHub's answers for a saved receipt whose source is behind `main_sha` on main: its CI gate passed, whatever
@@ -816,6 +828,56 @@ class DriftAcceptance(unittest.TestCase):
                 ):
                     record(ROOT, "dashboard", SHA, fixture.cloud, fixture.github, private_sha=PRIVATE)
         self.assertEqual(len(fixture.deployments), recorded)
+
+    def test_only_an_explicit_change_can_move_a_named_host_on_release(self):
+        fixture = self.fixture()
+        domains = fixture.values[fixture.domain_path]
+        domains[0]["service"] = "other-worker"
+        domains.append({"hostname": "old.example.com", "service": "watch"})
+        original = release_unit.read
+
+        def read(path):
+            result = original(path)
+            if path == ROOT / "watch/app.toml":
+                result["workers"][0]["release"].update(
+                    take_hosts=["worker:" + domains[0]["hostname"]], remove_hosts=["old.example.com"]
+                )
+            return result
+
+        with patch.object(release_unit, "read", read):
+            self.assertTrue(self.check(fixture, repair=False)[0])
+            self.assert_readonly(fixture)
+            self.refused(fixture, repair=True)
+            with self.assertRaisesRegex(ReleaseError, "WORKER_ROUTES_NOT_VERIFIED"):
+                record(ROOT, "watch", SHA, fixture.cloud, fixture.github)
+            domains.append({"hostname": "second.example.com", "service": "watch"})
+            self.refused(fixture, repair=False)
+
+    def test_a_route_takeover_requires_its_exact_kind_and_pattern(self):
+        fixture = self.fixture()
+        zone = fixture.resources["zone_id"]
+        name = "new.example.com/*"
+        fixture.values["/zones/" + zone + "/workers/routes"] = [{"pattern": name, "script": "other"}]
+        desired = {**fixture.desired["watch"], "routes": [name]}
+        for take, reason in (
+            ("worker:" + name, "ROUTE_OWNERSHIP_CONFLICT"),
+            ("route:other.example.com/*", "ROUTE_OWNERSHIP_CONFLICT"),
+            ("route:" + name, "ZONE_ROUTE_CHANGED"),
+        ):
+            changes = cloudflare.routes_differences(
+                fixture.cloud, fixture.resources["account_id"], zone, "watch", desired, take=(take,)
+            )
+            self.assertEqual(changes, [{"field": "routes", "reason": reason}])
+
+    def test_a_worker_cannot_release_away_its_final_route(self):
+        fixture = self.fixture()
+        zone = fixture.resources["zone_id"]
+        name = "old.example.com/*"
+        fixture.values["/zones/" + zone + "/workers/routes"] = [{"pattern": name, "script": "watch"}]
+        differences = cloudflare.routes_differences(
+            fixture.cloud, fixture.resources["account_id"], zone, "watch", fixture.desired["watch"], remove=(name,)
+        )
+        self.assertIn({"field": "routes", "reason": "ROUTE_REMOVAL_REQUIRED"}, differences)
 
     def test_a_hostname_another_worker_holds_and_an_undeclared_route_are_kept_for_a_person(self):
         fixture = self.fixture()
