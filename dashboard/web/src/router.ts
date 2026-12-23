@@ -4,6 +4,8 @@
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
+import { RestoreStorageBatchRequestSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import { formatMatches } from '@ziyixi/proto/wire-json';
 import { withViewTransition } from '@ziyixi/ui-kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
@@ -27,7 +29,7 @@ export type RequestsRoute = { readonly view: 'requests' } & { readonly [Part in 
 export type Route =
   | { readonly view: 'home' }
   | { readonly view: 'items'; readonly item?: string; readonly state?: string; readonly domain?: string }
-  | { readonly view: 'apps'; readonly app?: string }
+  | { readonly view: 'apps'; readonly app?: string; readonly batch?: string }
   | { readonly view: 'releases' }
   | { readonly view: 'usage'; readonly script?: string }
   | { readonly view: 'backups' }
@@ -123,6 +125,21 @@ function requestsRoute(rest: string[]): Route {
   return { view: 'requests', ...asked };
 }
 
+/** A valid batch link is a prompt on Storage's page. The old #/ops addresses have no such prompt. */
+function appsRoute(view: 'apps' | 'ops', rest: string[]): Route {
+  const [app, action, batch] = rest;
+  if (
+    view === 'apps' &&
+    rest.length === 3 &&
+    app === 'storage' &&
+    action === 'restore' &&
+    batch !== undefined &&
+    formatMatches(RestoreStorageBatchRequestSchema.file, 'StorageBatch', batch)
+  )
+    return { view: 'apps', app, batch };
+  return rest.length === 1 && app !== undefined && ENTRY_ID.test(app) ? { view: 'apps', app } : { view: 'apps' };
+}
+
 /** The pages with nothing to choose in their address. */
 const PLAIN_VIEWS = ['backups', 'releases', 'jobs', 'schedules'] as const;
 
@@ -139,11 +156,7 @@ export function parseHash(hash: string): Route {
     const script = rest.length === 2 && rest[0] === 'worker' && SCRIPT.test(rest[1] as string) ? rest[1] : undefined;
     return script === undefined ? { view: 'usage' } : { view: 'usage', script };
   }
-  if (view === 'apps' || view === 'ops') {
-    // #/apps/<entry>: one app's page. The retired #/ops/<entry> of the Codex detail opens the same page.
-    const app = rest.length === 1 && ENTRY_ID.test(rest[0] as string) ? rest[0] : undefined;
-    return app === undefined ? { view: 'apps' } : { view: 'apps', app };
-  }
+  if (view === 'apps' || view === 'ops') return appsRoute(view, rest);
   if (view === 'requests') return requestsRoute(rest);
   if (view === 'items') return itemsRoute(rest);
   return { view: PLAIN_VIEWS.find((plain) => plain === view) ?? 'home' };
@@ -162,6 +175,7 @@ export function routeHash(route: Route): string {
         ...(route.state === undefined ? [] : ['state', route.state]),
       ].join('/');
     case 'apps':
+      if (route.app === 'storage' && route.batch !== undefined) return `#/apps/storage/restore/${route.batch}`;
       return route.app === undefined ? '#/apps' : `#/apps/${route.app}`;
     case 'usage':
       return route.script === undefined ? '#/usage' : `#/usage/worker/${route.script}`;

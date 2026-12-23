@@ -132,6 +132,15 @@ export function useSwitchQuotaPlan() {
   });
 }
 
+export function useRestoreStorageBatch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (batch: string) =>
+      api.restoreStorageBatch(batch, await proofFor({ kind: 'restore_trash', batch })),
+    onSuccess: () => client.invalidateQueries({ queryKey: appRecordKey('storage') }),
+  });
+}
+
 export function useStartCanary() {
   const client = useQueryClient();
   return useMutation({

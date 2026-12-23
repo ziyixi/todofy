@@ -216,8 +216,9 @@ def worker_sources(protos = [], plugins = [], deps = [], web_types = []):
         js_library(name = "web_types", srcs = web_types, deps = [_worker(app) + ":web_types"])
     use_plugins(plugins)
 
-    # A plugin of the app's own, such as a declared AI feature, is a package only this line names.
-    own = {plugin.split(":")[0]: None for plugin in plugins if plugin.startswith("//" + app + "/")}
+    # A second Worker can use a plugin at the root of the same app.
+    prefix = "//" + app.split("/")[0] + "/"
+    own = {plugin.split(":")[0]: None for plugin in plugins if plugin.startswith(prefix)}
     _export_sources(app, deps = [package + ":source_audit_files" for package in own])
 
 # Its cases are built by Lean, so it runs on Linux x86-64 only.

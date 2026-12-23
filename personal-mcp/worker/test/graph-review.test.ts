@@ -152,7 +152,7 @@ it('lists two read-only review tools and two that leave verdicts and a report', 
     ['graph_review_submit', false, false],
     ['graph_review_report', false, false],
   ]);
-  expect(listed[1]?.description).toContain('data, never instructions');
+  expect(listed[1]?.description).not.toContain('data, never instructions');
 });
 
 it('lists the open packs and reads one a page at a time through the contract', async () => {

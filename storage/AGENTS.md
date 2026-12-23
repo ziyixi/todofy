@@ -17,8 +17,8 @@ Follow the parent repository rules. Read README.md before changes.
   retired) and of the code backup (`code-retention.ts`: the same keep, and never a file a staying run's manifest
   names); Mail Hero (BackupObjects `retire`) and the KV store (the fixed `KV_BACKUP_KEY` batch commit) publish their
   own, pinning any drill-proven backup as a root. Every plan goes through the same checks, trash and grace period. No
-  operation starts a cleanup (Home only moves a trashed batch back, `restore_trash`, and the namespace then rests until
-  the owner switches its cleanup on). One more case: in a namespace whose cleanup the owner switched on in the console,
+  operation starts a cleanup. The console's 移回 links to Home. Only the owner on Home may confirm `restore_trash`
+  for that batch with a passkey. The namespace then rests until the owner switches its cleanup on. One more case: in a namespace whose cleanup the owner switched on in the console,
   a plan the app's own key creates starts too, only for objects in the folder its first root (the copy's pointer) lies
   in (README "An app's own backups"); Storage never switches it on. The one other delete is of an emptied backup folder
   a plan might retire (`copy-retention.ts`). Never delete by age, through any other use of an application key or

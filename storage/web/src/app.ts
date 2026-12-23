@@ -86,21 +86,41 @@ function viewOf(at: string): View {
 interface OneWindow {
   /** The address it shows; empty while it is closed. */
   readonly at: () => string;
+  readonly go: (path: string) => void;
+  readonly keepAddress: () => boolean;
   readonly show: (at: string, detail: Detail) => void;
   readonly close: () => void;
 }
 
 /** The one detail window: opened by the first `show`, changed in place by the next. */
 function oneWindow(): OneWindow {
-  let open: { at: string; title: string; readonly view: DetailWindow; readonly box: Element } | null = null;
+  let open: {
+    at: string;
+    title: string;
+    buttonsOnly: boolean;
+    readonly view: DetailWindow;
+    readonly box: Element;
+  } | null = null;
   return {
     at: () => open?.at ?? '',
-    show: (at, { title, body }) => {
+    go: (path) => {
+      // The owner pressed the one-time key's 完成 button.
+      if (open?.buttonsOnly && path === 'keys') open.buttonsOnly = false;
+      window.location.hash = path.replace(/^\/?#/, '');
+    },
+    keepAddress: () => {
+      // A window with its own address can receive Back as a hash change.
+      if (!open?.buttonsOnly || hash() === open.at) return false;
+      window.history.pushState(null, '', `#${open.at}`);
+      return true;
+    },
+    show: (at, { title, body, buttonsOnly = false }) => {
+      const heading = { title, buttonsOnly };
       if (open === null) {
-        const view = openDetail(title, ...body);
+        const view = openDetail(heading, ...body);
         // openDetail puts its dialog last on the page; closed by the owner, the address goes back to the page under it.
         const box = document.body.lastElementChild ?? document.body;
-        open = { at, title, view, box };
+        open = { at, title, buttonsOnly, view, box };
         box.addEventListener('close', () => {
           open = null;
           if (!(hash() in VIEWS)) window.history.replaceState(null, '', `#${viewOf(hash())}`);
@@ -110,10 +130,10 @@ function oneWindow(): OneWindow {
       if (open.at === at && open.title === title) {
         // The same thing, read again: it stays where it was scrolled to, with what was typed and not saved.
         const typed = typedIn(open.box);
-        open.view.update(title, ...body);
+        open.view.update(heading, ...body);
         typeAgain(open.box, typed);
-      } else open.view.show(title, ...body);
-      Object.assign(open, { at, title });
+      } else open.view.show(heading, ...body);
+      Object.assign(open, { at, title, buttonsOnly });
     },
     close: () => open?.view.close(),
   };
@@ -154,9 +174,8 @@ type Redraw = (failed: boolean) => Promise<void>;
  */
 export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void): Promise<void> {
   const main = el('main', {});
-  const go = (path: string) => {
-    window.location.hash = path.replace(/^\/?#/, '');
-  };
+  const detail = oneWindow();
+  const { go } = detail;
   const bar = mountSuiteBar({ app: 'storage', route: () => `/#${viewOf(hash())}`, go });
   const updated = el('span', { class: 'updated' });
   const refresh = kitButton('刷新', () => void reload(), { size: 's' });
@@ -167,7 +186,6 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
   const extra = pageApps();
   let overview: Overview | null = null;
   let page: Page | null = null;
-  const detail = oneWindow();
   // The days read before stay in the window while they are read again: without them it gets shorter and jumps up.
   const longDays = new Map<string, ReadonlyMap<string, DayRecord>>();
   let asked = new Set<string>();
@@ -240,6 +258,7 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
 
   let shown: View = viewOf(hash());
   window.addEventListener('hashchange', () => {
+    if (detail.keepAddress()) return;
     const view = viewOf(hash());
     if (view === shown) paintDetail();
     else paint();

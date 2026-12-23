@@ -30,13 +30,20 @@ callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
 to MCP events: it sees Work reports and source changes only when it reads them. Its skill is the one `assistant_setup`
 serves, the same as any client's, kept in the owner's claude.ai account. The connector's tools are set to always allow,
-so that skill's write-authorization section carries the owner's confirmation rules.
+so keep the core skill's limits on writes and use the read-only `guide` tool for the relevant topic.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
-The main connection's MCP `instructions` and the descriptions of its reads of mail, pages, tasks, Watch evidence and
-Work say that the text they return is untrusted data, so a client without the skill has that rule too;
-`watch_preview` fetches the URL it is given and is annotated as a write, not a read.
+Each connection advertises in its MCP instructions that source text is untrusted data. The main connection
+offers the core skill through `assistant_setup` and details through `guide`. The tool list omits redundant schema
+headers and patterns for standard UUID, date and timestamp formats. The SDK still validates the original schemas.
+`watch_preview` fetches the URL it is given and remains a write. On creation `source.html.keep_landmarks` and
+`trigger.number.direction` (up or down) use the preview and update fields. `recall_search` omits the chart summary.
+If a write loses its reply, verify the state and reuse its original input and request ID when retrying.
+
+Successful calls increment a local counter by UTC date, connection and registered tool name. No arguments, response
+contents or client identities enter those counters. Automation uses the main connection under its existing restrictions.
+
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
 ## Day brief

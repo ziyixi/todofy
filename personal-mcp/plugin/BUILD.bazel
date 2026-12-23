@@ -2,8 +2,8 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:private"])
 
-# The assistant's one skill, whichever assistant it is. The build adds what each app says about its own tools
-# (tools/assistant/README.md), and Personal MCP serves the whole (worker/src/declared-tools.ts).
+# The assistant downloads the core skill once and requests each topic when it needs the details.
+exports_files(["guides.md"], visibility = ["//personal-mcp:__subpackages__"])
 filegroup(
     name = "skill",
     srcs = ["skills/personal-cloud/SKILL.md"],

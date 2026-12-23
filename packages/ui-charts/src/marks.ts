@@ -57,6 +57,15 @@ function byKeyboard(node: Element): boolean {
   }
 }
 
+// A repaint can replace a mark while its detail window owns the focus.
+const refocus = new WeakMap<Element, () => void>();
+
+export function returnFocus(opener: Element | null): void {
+  if (!(opener instanceof SVGElement || opener instanceof HTMLElement)) return;
+  if (opener.isConnected) opener.focus({ preventScroll: true });
+  else refocus.get(opener)?.();
+}
+
 export class Marks {
   #entries: Entry[] = [];
   readonly #readings = new WeakMap<Element, (index: number, at?: Point) => void>();
@@ -144,8 +153,7 @@ export class Marks {
 
   /** Focuses the mark at `index` again after a repaint. */
   focus(index: number): void {
-    const entry = this.#entries[index];
-    if (entry !== undefined) this.#move(entry);
+    this.#entries[index]?.node.focus({ preventScroll: true });
   }
 
   /** Makes the chart one tab stop: the mark that holds the focus, or the first one. */
@@ -155,6 +163,8 @@ export class Marks {
   }
 
   #listen(node: SVGElement | HTMLElement, name: () => void, light?: (on: boolean) => void): void {
+    const index = this.#entries.length - 1;
+    refocus.set(node, () => this.focus(index));
     node.addEventListener('pointerenter', () => light?.(true));
     node.addEventListener('pointerleave', () => {
       hideTip();
@@ -174,6 +184,7 @@ export class Marks {
   }
 
   #key(event: KeyboardEvent, node: SVGElement | HTMLElement): void {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Escape') {
       hideTip();
       return;
@@ -193,7 +204,7 @@ export class Marks {
       return;
     }
     const to = across === 0 ? this.#row(from, down) : this.#beside(from, across);
-    if (to !== undefined) this.#move(to);
+    to?.node.focus();
   }
 
   /** The nearest mark on that side: in `from`'s row, or in the row closest to it when its own has none. */
@@ -216,9 +227,5 @@ export class Marks {
           Math.abs(a.row - from.row) - Math.abs(b.row - from.row) ||
           Math.abs(a.column - from.column) - Math.abs(b.column - from.column),
       )[0];
-  }
-
-  #move(entry: Entry): void {
-    entry.node.focus();
   }
 }

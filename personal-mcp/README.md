@@ -40,10 +40,11 @@ bazel build //personal-mcp
   所有频道的任务，分频道闹钟配齐后请主人停用旧全局闹钟。换之前每件任务先试跑，主人同意后 `assistant_take_over` 只转
   试跑成功的，原来那位的同一件会自己停下。见[换一位助理](docs/assistant-switch.md)。
 - 应用自己的工具：一个工具只是调用某个应用的一个方法时，由那个应用在自己目录里写一张表（`<应用>/assistant/tools.toml`），
-  构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。目前是 Watch 的四个和书架的五个
-  （只读：书单、目录、正文、划线与笔记、阅读时长）。
+  构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。Watch、书架和长期记忆的工具由各自应用声明。
+- `assistant_setup` 提供一页[核心技能](plugin/skills/personal-cloud/SKILL.md)，`guide({topic})` 按需读取[细则](plugin/guides.md)
+  或应用自己的指南。服务端只按 UTC 日期、连接和工具名累计成功调用次数，不记参数和内容，计数不进备份。
 
-具体工具与权限以目录及 [skill](plugin/skills/personal-cloud/SKILL.md) 为准，只有这一份。业务写入需要 owner 指令或明确
+业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。
 
 ## 订阅和继续工作

@@ -27,10 +27,10 @@ Read the root AGENTS, this app's README and docs/connection.md.
 - Use native receipts, etags and stable Step identities. Inbox/Step automation needs an explicit owner responsibility;
   dates, commitments, completion and deletion need owner instructions. Queue moves preserve dates and deadlines.
 - Assistant-facing rules (when to register Work, resumption, checkpoints and reports, schedules, Watch reviews, the
-  coordination inbox, the operations brief, cleanup) have one source: the skill plus the tool descriptions. Change
-  them there; other docs point to them. The skill is one text for every assistant, which `assistant_setup` serves:
-  `plugin/skills/personal-cloud/SKILL.md` and each app's own `assistant/guide.md`; the build joins them and writes the
-  version. Call the reader 「助理」 and never a client's name, and mark what only one client can do as the client's
+  coordination inbox, the operations brief, cleanup) live in the core skill, topic guides and tool descriptions.
+  `assistant_setup` serves the one-page `plugin/skills/personal-cloud/SKILL.md` with its version. The read-only
+  `guide` serves a topic from `plugin/guides.md` or an application's own `assistant/guide.md`. Keep each detail
+  in one place. The connection's instructions carry the rule on untrusted source text. Call the reader 「助理」 and never a client's name, and mark what only one client can do as the client's
   native feature. The assistant's scheduled full and light brief reads are the owner's authorized exception
   to not polling.
 - Work memory belongs in the existing SQLite DO, with only `active`, `waiting`, `done`, `cancelled`. Business facts

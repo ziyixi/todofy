@@ -5,6 +5,7 @@
 import { el, type Child } from '@ziyixi/ui-dom';
 import { closeOnBack, KIT_ICON_PATHS, KIT_WORDS, onScrimPress } from '@ziyixi/ui-kit/plain';
 import { mountChart, type ChartView, type Drawing } from './chart.ts';
+import { returnFocus } from './marks.ts';
 import { draw, ink, type Colour } from './svg.ts';
 import { STATE_WORDS, stepNumber, type State } from './words.ts';
 
@@ -131,11 +132,14 @@ export function chartBox(drawing: Drawing): HTMLElement & { readonly chart: Char
   return Object.assign(host, { chart: mountChart(host, drawing) });
 }
 
+/** A one-time value can require an explicit action inside the window. */
+type DetailTitle = string | { readonly title: string; readonly buttonsOnly: boolean };
+
 export interface DetailWindow {
   /** Shows other content in the same window (another day was picked inside it). */
-  readonly show: (title: string, ...body: Child[]) => void;
+  readonly show: (title: DetailTitle, ...body: Child[]) => void;
   /** Shows the same thing read again (a setting in it was changed): the window stays where it was scrolled to. */
-  readonly update: (title: string, ...body: Child[]) => void;
+  readonly update: (title: DetailTitle, ...body: Child[]) => void;
   readonly close: () => void;
 }
 
@@ -144,7 +148,7 @@ export interface DetailWindow {
  * phone), its chart first. Escape, the ✕, a press outside and the browser's Back close it and give the focus back.
  * Picking inside it changes its content; windows never stack.
  */
-export function openDetail(title: string, ...body: Child[]): DetailWindow {
+export function openDetail(title: DetailTitle, ...body: Child[]): DetailWindow {
   const opener = document.activeElement;
   const name = el('h2', { class: 'pc-dialog-title', id: 'pc-detail-title' });
   const close = el('button', {
@@ -156,22 +160,32 @@ export function openDetail(title: string, ...body: Child[]): DetailWindow {
   const cross = draw(close, 'svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2 });
   draw(cross, 'path', { d: KIT_ICON_PATHS.close });
   const content = el('div', { class: 'pc-detail' });
+  const header = el('header', { class: 'pc-dialog-head' }, name, close);
   const dialog = el(
     'dialog',
     { class: 'pc-dialog', 'data-size': 'l', 'aria-labelledby': name.id },
-    el('header', { class: 'pc-dialog-head' }, name, close),
+    header,
     el('div', { class: 'pc-dialog-body' }, content),
   );
-  const fill = (next: string, parts: readonly Child[]) => {
-    name.textContent = next;
+  let buttonsOnly = false;
+  const fill = (next: DetailTitle, parts: readonly Child[]) => {
+    name.textContent = typeof next === 'string' ? next : next.title;
+    buttonsOnly = typeof next !== 'string' && next.buttonsOnly;
+    if (buttonsOnly) {
+      dialog.setAttribute('closedby', 'none');
+      close.remove();
+    } else {
+      dialog.removeAttribute('closedby');
+      if (!header.contains(close)) header.append(close);
+    }
     content.replaceChildren(...parts.filter((part): part is Node | string => part !== null && part !== false));
   };
-  const show = (next: string, ...parts: Child[]) => {
+  const show = (next: DetailTitle, ...parts: Child[]) => {
     fill(next, parts);
     dialog.scrollTop = 0;
   };
   let waiting = 0;
-  const update = (next: string, ...parts: Child[]) => {
+  const update = (next: DetailTitle, ...parts: Child[]) => {
     const { scrollTop } = dialog;
     // New charts have no height until they are painted, a frame later; the window would scroll up in between.
     content.style.minHeight = `${content.offsetHeight}px`;
@@ -184,16 +198,22 @@ export function openDetail(title: string, ...body: Child[]): DetailWindow {
     });
   };
   const shut = () => dialog.close();
-  close.addEventListener('click', shut);
-  onScrimPress(dialog, shut);
-  const closed = closeOnBack(shut);
+  const dismiss = () => {
+    if (!buttonsOnly) shut();
+  };
+  close.addEventListener('click', dismiss);
+  dialog.addEventListener('cancel', (event) => {
+    if (buttonsOnly) event.preventDefault();
+  });
+  onScrimPress(dialog, dismiss);
+  const closed = closeOnBack(dismiss);
   dialog.addEventListener('close', () => {
     closed();
     dialog.remove();
-    if (opener instanceof HTMLElement || opener instanceof SVGElement) opener.focus({ preventScroll: true });
+    returnFocus(opener);
   });
   document.body.append(dialog);
-  dialog.showModal();
   show(title, ...body);
+  dialog.showModal();
   return { show, update, close: shut };
 }

@@ -25,6 +25,7 @@ export interface Page {
 /** A detail window's content: its title, then what it shows, its chart first. */
 export interface Detail {
   readonly title: string;
+  readonly buttonsOnly?: boolean;
   readonly body: readonly Child[];
 }
 

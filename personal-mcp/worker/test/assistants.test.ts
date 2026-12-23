@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   assistantOfName,
   AssistantStore,
@@ -8,7 +9,7 @@ import {
   CLIENTS_MAX,
   SEEN_STEP_MS,
 } from '../src/assistants.ts';
-import { createTestWorkStorage } from './harness.ts';
+import { createTestWorkStorage, createToolCaller } from './harness.ts';
 
 const NOW = Date.parse('2026-12-22T18:00:00Z');
 const client = (name: string, version = '1'): Client => ({ name, version });
@@ -110,4 +111,35 @@ it('hands over and back, with nothing left running twice', () => {
   store.takeOver('claude', NOW + 2);
   expect(store.inCharge()).toEqual({ assistant: 'claude', since: '2026-12-22T18:00:00.002Z' });
   expect([store.mayRun('claude'), store.mayRun('new-one')]).toEqual([true, false]);
+});
+
+it('counts successful calls by UTC day and connection, without retaining input or reply data', async () => {
+  const storage = createTestWorkStorage();
+  const records = new AssistantStore(storage);
+  const caller = (role: 'main' | 'ops_agent') =>
+    createToolCaller('synthetic', (server) => {
+      server.registerTool('test_count', { inputSchema: z.strictObject({ text: z.string() }) }, () => ({
+        content: [{ type: 'text' as const, text: 'private reply' }],
+      }));
+      records.observe(server, role);
+    });
+  const main = caller('main');
+  const args = { text: 'private argument' };
+  const now = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  try {
+    await main('test_count', args);
+    await main('test_count', args);
+    await caller('ops_agent')('test_count', args);
+    await main('test_count', {});
+    await main('unknown', args);
+    now.mockReturnValue(NOW + 24 * 60 * 60 * 1000);
+    await main('test_count', args);
+  } finally {
+    now.mockRestore();
+  }
+  expect(storage.sql.exec('SELECT * FROM assistant_tool_counts ORDER BY day, connection').toArray()).toEqual([
+    { day: '2026-12-22', connection: 'main', tool: 'test_count', calls: 2 },
+    { day: '2026-12-22', connection: 'ops_agent', tool: 'test_count', calls: 1 },
+    { day: '2026-12-23', connection: 'main', tool: 'test_count', calls: 1 },
+  ]);
 });
