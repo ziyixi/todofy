@@ -41,11 +41,11 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51232607714",
-      "source": "c9ea4afe817edc11ae8ace8a99b46fe146b10cfb",
-      "verified_at": "2026-12-23T03:25:34Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51236308120",
+      "source": "84cc0ffff3b5ea7e907e922a27c50c6220cff7b3",
+      "verified_at": "2026-12-23T03:46:08Z",
       "versions": {
-        "home": "3443e155-a345-4ac3-8e92-5b5a13dcf9f5"
+        "home": "96ac77c8-d2ff-4e70-8eeb-7f3474670e49"
       }
     },
     "fleet": {
@@ -197,15 +197,15 @@
         }
       },
       "released_source": "84cc0ffff3b5ea7e907e922a27c50c6220cff7b3",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51232607714",
-      "source": "c9ea4afe817edc11ae8ace8a99b46fe146b10cfb",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51236308120",
+      "source": "84cc0ffff3b5ea7e907e922a27c50c6220cff7b3",
       "unverified": {
-        "created_at": "2026-12-23T03:18:14Z",
-        "run_id": 51236308120,
-        "source": "84cc0ffff3b5ea7e907e922a27c50c6220cff7b3",
+        "created_at": "2026-12-23T03:44:49Z",
+        "run_id": 51240490524,
+        "source": "9f2943e13b891c2a66d9cb8f217eb838496560b6",
         "state": "in_progress"
       },
-      "verified_at": "2026-12-23T03:25:56Z"
+      "verified_at": "2026-12-23T03:46:29Z"
     },
     "recall": {
       "kind": "worker",
@@ -255,11 +255,11 @@
     },
     "ui": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51235630612",
-      "source": "af73dad73653b9425457c665b1599a852c38142e",
-      "verified_at": "2026-12-23T03:16:30Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51240490622",
+      "source": "9f2943e13b891c2a66d9cb8f217eb838496560b6",
+      "verified_at": "2026-12-23T03:47:13Z",
       "versions": {
-        "ui": "504d55d4-5640-4cbd-b9bd-87032d0e92e5"
+        "ui": "244f29bf-3053-4eef-8573-871d9064a9ab"
       }
     },
     "watch": {
