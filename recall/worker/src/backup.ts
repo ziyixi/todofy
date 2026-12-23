@@ -45,7 +45,18 @@ import {
   type DayBlob,
   type DayRow,
 } from './archive.ts';
-import { blobKey, readBlob, sha256Hex } from './blobs.ts';
+import {
+  beginRestore,
+  NAMED_BY_LINE,
+  predecessor,
+  readRestore,
+  restoreDays,
+  restoreTexts,
+  unfinishedRestore,
+  type Reading,
+  type Restore,
+} from './archive-restore.ts';
+import { blobKey, documentIdOfPath, readBlob, sha256Hex } from './blobs.ts';
 import {
   accountName,
   authorizeUrl,
@@ -166,7 +177,13 @@ export function syncedSeq(store: Store): number {
  */
 export function archiveConfirmations(store: Store): { readonly target: string; readonly syncedSeq: number } | null {
   const conn = connection(store);
-  if (conn === null || store.getMeta(KEY.failures) !== null || !stateWritten(store)) return null;
+  if (
+    conn === null ||
+    store.getMeta(KEY.failures) !== null ||
+    !stateWritten(store) ||
+    unfinishedRestore(store) !== null
+  )
+    return null;
   return { target: conn.target, syncedSeq: syncedSeq(store) };
 }
 
@@ -179,6 +196,10 @@ export function retentionPause(store: Store): '' | 'dropbox_not_connected' | 'dr
 /** Whether the target holds a state.json of this store yet. */
 function stateWritten(store: Store): boolean {
   return store.getMeta(KEY.synced) !== null;
+}
+
+function stateCurrent(store: Store, scanned: number): boolean {
+  return stateWritten(store) && syncedSeq(store) >= scanned;
 }
 
 /** The redirect URI the owner registers in their Dropbox app. */
@@ -297,7 +318,9 @@ export async function finishConnect(ctx: BackupContext, search: string): Promise
   }
   const target = `${exchanged.accountId} ${pending.app_key}`;
   ctx.transact(() => {
-    if (store.getMeta(KEY.target) !== target) resetTarget(store, target);
+    // A temporary change of folder must leave the current restore's receipts and cursor intact.
+    if (unfinishedRestore(store) !== null) store.setMeta(KEY.target, target);
+    else if (store.getMeta(KEY.target) !== target) resetTarget(store, target);
     store.setMeta(KEY.appKey, pending.app_key);
     store.setMeta(KEY.refresh, exchanged.refreshToken);
     store.setMeta(KEY.name, name);
@@ -393,17 +416,39 @@ async function put(
   return digest;
 }
 
-/** The folder's state.json, when it has one, must be of this feed: an archive holds one feed only. */
-async function checkFolder(ctx: BackupContext, token: string): Promise<void> {
+/** A new connection can adopt a complete earlier Dropbox archive once. Never write into a foreign feed. */
+async function checkFolder(ctx: BackupContext, conn: Connection, token: string, budget: Budget): Promise<boolean> {
+  const { store, now } = ctx;
+  budget.spend();
   const bytes = await downloadFile(ctx.fetch, ctx.endpoints, token, '/state.json');
-  if (bytes === null) return;
-  let feed: unknown = null;
-  try {
-    feed = (JSON.parse(new TextDecoder().decode(bytes)) as { feed_id?: unknown }).feed_id;
-  } catch {
-    // Not an archive's state.json: never written over.
+  if (bytes !== null) {
+    let feed: unknown;
+    try {
+      feed = (JSON.parse(new TextDecoder().decode(bytes)) as { feed_id?: unknown } | null)?.feed_id;
+    } catch {
+      throw new DropboxError('dropbox_other_feed');
+    }
+    if (feed !== store.feedId()) {
+      const lost = predecessor(store, bytes, now);
+      if (lost === null || store.getMeta(KEY.upload) !== null || readRestore(store) !== null)
+        throw new DropboxError('dropbox_other_feed');
+      budget.spend();
+      const version = await downloadFile(ctx.fetch, ctx.endpoints, token, '/VERSION');
+      if (version === null || new TextDecoder().decode(version) !== VERSION_TEXT)
+        throw new DropboxError('dropbox_other_feed');
+      ctx.transact(() => {
+        beginRestore(store, lost, { target: conn.target, now });
+        store.setMeta(KEY.synced, String(lost.syncedSeq));
+        store.setMeta(KEY.checked, conn.target);
+        store.setMeta(KEY.version, conn.target);
+      });
+      return false;
+    }
   }
-  if (feed !== ctx.store.feedId()) throw new DropboxError('dropbox_other_feed');
+  ctx.transact(() => {
+    store.setMeta(KEY.checked, conn.target);
+  });
+  return true;
 }
 
 /** One archive pass's means: the context, the connection and its token, the subrequest budget and the warnings. */
@@ -553,6 +598,24 @@ function recordProgress(ctx: BackupContext, warnings: readonly string[]) {
   });
 }
 
+/** While adopting the old feed, take a bounded read-only step before rendering any changed days. */
+async function restorePass(ctx: BackupContext, conn: Connection, restore: Restore): Promise<PassResult> {
+  if (restore.target !== conn.target) return failed(ctx, new PassFailure('restore_other_folder'));
+  try {
+    const token = await accessToken(ctx, conn, new Budget(ARCHIVE_SUBREQUESTS, ARCHIVE_PASS_MS));
+    const reading: Reading = {
+      ...ctx,
+      read: (path, maxBytes) => downloadFile(ctx.fetch, ctx.endpoints, token, '/' + path, maxBytes),
+    };
+    if (restore.phase === 'days') await restoreDays(reading, restore);
+    else await restoreTexts(reading, restore);
+    recordProgress(ctx, []);
+    return { state: 'more' };
+  } catch (error) {
+    return failed(ctx, error);
+  }
+}
+
 /** One archive pass (the alarm's, one at a time with uploads); see the file's comment. */
 export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   const { store } = ctx;
@@ -560,11 +623,13 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   if (conn === null) return { state: 'idle' };
   const retryAt = Number(store.getMeta(KEY.retry) ?? '0');
   if (retryAt > ctx.now) return { state: 'retry', at: retryAt };
+  const restore = unfinishedRestore(store);
+  if (restore !== null) return restorePass(ctx, conn, restore);
   if (!ctx.transact(() => scanStep(store, ARCHIVE_SCAN_ROWS))) return { state: 'more' };
   const scanned = scannedSeq(store);
   const needCheck = store.getMeta(KEY.checked) !== conn.target;
   const needVersion = store.getMeta(KEY.version) !== conn.target;
-  if (!needCheck && !needVersion && !anyDirty(store) && stateWritten(store) && syncedSeq(store) >= scanned)
+  if (!needCheck && !needVersion && !anyDirty(store) && stateCurrent(store, scanned))
     return { state: 'done', subrequests: 0 };
   const budget = new Budget(ARCHIVE_SUBREQUESTS, ARCHIVE_PASS_MS);
   const previousUpload = store.getMeta(KEY.upload);
@@ -582,13 +647,7 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   };
   try {
     const token = await accessToken(ctx, conn, budget);
-    if (needCheck) {
-      budget.spend();
-      await checkFolder(ctx, token);
-      ctx.transact(() => {
-        store.setMeta(KEY.checked, conn.target);
-      });
-    }
+    if (needCheck && !(await checkFolder(ctx, conn, token, budget))) return { state: 'more' };
     if (needVersion) {
       budget.spend();
       await put(ctx, token, 'VERSION', { bytes: utf8(VERSION_TEXT), mode: 'overwrite' });
@@ -598,7 +657,7 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
       });
     }
     if (!(await writeDays({ ctx, conn, token, budget, warn }))) return more();
-    if (!stateWritten(store) || syncedSeq(store) < scanned) {
+    if (!stateCurrent(store, scanned)) {
       if (!budget.has(1)) return more();
       budget.spend();
       await put(ctx, token, 'state.json', {
@@ -723,6 +782,15 @@ function sampledDays(store: Store): DayRow[] {
   return days;
 }
 
+/** The SHA-256 the record of a blob gives it; undefined when the owner deleted the record since. */
+function digestOf(store: Store, path: string): string | undefined {
+  const row = store.one<{ blob_path: string; sha256: string; screenshot_sha256: string }>(
+    `SELECT blob_path, sha256, screenshot_sha256 FROM documents WHERE id = ?`,
+    documentIdOfPath(path),
+  );
+  return row?.blob_path === path ? row.sha256 : row?.screenshot_sha256;
+}
+
 /**
  * Reads the archive back from Dropbox and checks it against what recall wrote and holds: VERSION; state.json (this
  * feed, kept by `dropbox`, the seq recall last wrote); the newest DRILL_NEWEST_DAYS written days and DRILL_SAMPLED_DAYS
@@ -768,7 +836,12 @@ async function readBack(ctx: BackupContext, conn: Connection, synced: number): P
     );
     if (blob === undefined || seen.has(blob.path)) continue;
     seen.add(blob.path);
-    if ((await contentHash(await read(`blobs/${blob.path}`))) !== blob.content_hash)
+    // A restored record's blob was never written from here: its line's own digest says what it must be.
+    const restored = blob.content_hash === NAMED_BY_LINE;
+    const expected = restored ? digestOf(store, blob.path) : blob.content_hash;
+    if (expected === undefined) continue;
+    const bytes = await read(`blobs/${blob.path}`);
+    if ((await (restored ? sha256Hex(bytes) : contentHash(bytes))) !== expected)
       throw new DrillFinding('blob_mismatch');
   }
 }
@@ -858,7 +931,7 @@ export function backupMessage(store: Store): DropboxBackup {
     syncedSeq: synced,
     pendingCount: oldest === null ? 0 : behindCount(store, synced),
     oldestPendingTime: time(oldest),
-    errorCode: error?.code ?? '',
+    errorCode: error?.code ?? (isConnected && unfinishedRestore(store) !== null ? 'archive_restoring' : ''),
     errorTime: time(error?.ms ?? null),
   });
 }

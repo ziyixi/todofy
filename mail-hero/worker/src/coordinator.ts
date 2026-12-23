@@ -8,6 +8,7 @@ import { OpRunStore } from './ops-catalog.ts';
 import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
 import { withDependencies } from './dependencies.ts';
 import { NativeBackupRunner } from './native-backup-runner.ts';
+import { NativeRestore } from './native-restore.ts';
 import {
   intakeFacts,
   prepareIntake,
@@ -32,6 +33,8 @@ const DAY = 86400000;
 /** A job given up on is worth a line on every page this long; after that the setup page still counts it. */
 const FAILED_RECENT_MS = 7 * DAY;
 const WAIT = 30_000;
+/** Reading status is safe before the restored jobs and their files are ready. */
+const WHILE_RESTORING = new Set(['GET /status', 'GET /ops/status', 'GET /ops/pause', 'GET /ops/run']);
 interface StoredJob {
   [key: string]: SqlStorageValue;
   id: string;
@@ -91,6 +94,7 @@ export class MailCoordinator extends DurableObject<Env> {
   private readonly capacity: CapacityLedger;
   private readonly backup: BackupState;
   private readonly nativeBackup: NativeBackupRunner;
+  private readonly restore: NativeRestore;
   private readonly ops: OpsGuardStore;
   private readonly opRuns: OpRunStore;
   constructor(state: DurableObjectState, bindings: Env) {
@@ -131,6 +135,7 @@ export class MailCoordinator extends DurableObject<Env> {
     // not the whole intake history kept after a completed snapshot.
     state.storage.sql.exec('CREATE INDEX IF NOT EXISTS ingest_uploads_status ON ingest_uploads(status,seq)');
     this.capacity = new CapacityLedger(state.storage, env);
+    this.restore = new NativeRestore(state.storage, env, this.capacity);
     // A snapshot's cut waits for alarm work and for a retry_failed_deliveries pass writing D1 (ops-catalog.ts).
     this.backup = new BackupState(state.storage, env, () => this.businessRunning || this.opRuns.writing());
     this.nativeBackup = new NativeBackupRunner(state.storage, env, this.backup, (end) => {
@@ -214,6 +219,10 @@ export class MailCoordinator extends DurableObject<Env> {
     );
   }
   private async schedule(): Promise<void> {
+    if (this.restore.holds()) {
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, this.restore.due()));
+      return;
+    }
     const job = this.ctx.storage.sql.exec<{ due: number | null }>('SELECT min(due) due FROM jobs WHERE failed=0').one();
     const maintenance = this.ctx.storage.sql
       .exec<{ value: number }>('SELECT value FROM control WHERE id=1')
@@ -242,12 +251,16 @@ export class MailCoordinator extends DurableObject<Env> {
   }
   override async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
+    const route = `${request.method} ${path}`;
+    if (this.restore.holds()) {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.schedule();
+      if (!WHILE_RESTORING.has(route)) return Response.json({ error: { code: 'restore_running' } }, { status: 503 });
+    }
     if ((path === '/mutation/begin' || path === '/backup/begin') && !(await this.capacityReady(1000)))
       return new Response(null, { status: 503 });
     const backup = (await this.nativeBackupRoute(request, path)) ?? (await this.backupRoute(request, path));
     if (backup) return backup;
     if (path.startsWith('/capacity/')) return this.capacityRoute(request, path);
-    const route = `${request.method} ${path}`;
     switch (route) {
       case 'POST /ingest/settle':
         return this.settleIngest(request);
@@ -534,7 +547,8 @@ export class MailCoordinator extends DurableObject<Env> {
     }
   }
   private async statusResponse(): Promise<Response> {
-    if (!this.capacity.snapshot().initialized) await this.capacityReady(5000);
+    const restoring = this.restore.holds();
+    if (!restoring && !this.capacity.snapshot().initialized) await this.capacityReady(5000);
     // sum() over no jobs is NULL.
     const stats = this.ctx.storage.sql
       .exec<{ pending: number | null; failed: number | null; failed_recent: number | null; oldest: number | null }>(
@@ -555,6 +569,7 @@ export class MailCoordinator extends DurableObject<Env> {
       failed_recent: stats.failed_recent ?? 0,
       oldest: stats.oldest,
       next_alarm: nextAlarm,
+      restoring,
       backup,
       capacity: this.capacity.snapshot(),
     });
@@ -584,6 +599,7 @@ export class MailCoordinator extends DurableObject<Env> {
       capacity: capacity.initialized ? { used_bytes: capacity.used_bytes, limit_bytes: capacity.limit_bytes } : null,
       ingest_today: { messages: ingest.messages, bytes: ingest.bytes },
       intake: intakeFacts(this.ctx.storage.sql, day),
+      restore: this.restore.facts(),
       guard: this.ops.read(now),
       pause: pause ? { until: pause.until, since: pause.since } : null,
       jobs: this.nativeBackup.reports(now),
@@ -604,9 +620,14 @@ export class MailCoordinator extends DurableObject<Env> {
       this.running = false;
     }
   }
-  /** One Alarm's work: the ledger and the receipt index, then at most one of a snapshot tick, a second-copy or
-   * retention step, the maintenance pass or one due job. */
+  /** A restore gets the Alarm to itself. Normal alarms reconcile the ledger before running at most one job. */
   private async alarmStep(): Promise<void> {
+    if (this.restore.holds()) {
+      await this.ctx.storage.setAlarm(Date.now() + 60_000);
+      await this.restore.step(Date.now());
+      await this.schedule();
+      return;
+    }
     if (!(await this.capacityReady(5000))) return;
     await this.backup.syncReceipt();
     const ticked = await this.nativeBackup.tick();

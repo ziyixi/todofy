@@ -355,6 +355,7 @@ export async function handleOwnerUi(input: {
     const request = ui.readRequest(entry.input, requestJson) as Message;
     if (entry.writes && flag(env, 'MAINTENANCE_MODE')) throw new UiError(Reason.MAINTENANCE);
     if (entry.writes && coordinator.backup.holdsLedger()) throw new UiError(Reason.UNAVAILABLE);
+    if (!(await coordinator.backup.serves())) throw new UiError(Reason.UNAVAILABLE, null, 30);
     const result = await entry.run({ env, coordinator, owner, request, cursor: cursorJson });
     return { ok: ui.answer(entry.output, result.message), next_cursor: result.nextCursor ?? null };
   } catch (error) {

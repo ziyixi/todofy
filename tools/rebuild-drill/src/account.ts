@@ -4,17 +4,31 @@
  */
 import { createHash } from 'node:crypto';
 import { ORIGIN, type Cloud } from './cloud.ts';
+import type { Service } from './outside.ts';
 import type { Tables } from './state.ts';
+
+/** The same selection controls fixtures and their expected local bookkeeping. */
+export const chosen = (variable: string): ((name: string) => boolean) => {
+  const names = (process.env[variable] ?? '').split(',').filter((name) => name !== '');
+  return (name) => names.length === 0 || names.includes(name);
+};
 
 export interface AppRebuild {
   /** The app's name in the report; a Worker's is its own name. */
   readonly name: string;
   /** Its namespace in Dropbox. */
   readonly namespace: string;
-  /** Its bucket's binding, where its copy comes back to; `BACKUPS` when it says nothing. */
-  readonly bucket?: string;
+  /** The bucket the copy returns to. Default BACKUPS. Null for an archive read directly from its own folder. */
+  readonly bucket?: string | null;
+  /** Compare every row but omit sample contents from logs and the report. */
+  readonly omitSamples?: boolean;
+  /** Release variables that differ from the fault tests, and loopback services that survive both accounts. */
+  readonly vars?: Readonly<Record<string, string>>;
+  readonly outside?: Readonly<Record<string, Service>>;
   /** Puts data in the way the app gets it: through its own interfaces, every value invented. */
   readonly fill: (account: Cloud) => Promise<unknown>;
+  /** Finish time-sensitive steps before the old account advances another twenty minutes. */
+  readonly beforeJump?: (account: Cloud) => Promise<void>;
   /** Finish due work that changes the old account's rows before recording them for comparison. */
   readonly beforeSnapshot?: (account: Cloud) => Promise<void>;
   /**
@@ -24,13 +38,17 @@ export interface AppRebuild {
   readonly early?: (account: Cloud) => Promise<unknown>;
   /**
    * The owner's own step on the new account once `backup` (backups/<job start>/) is in the new bucket. The drill takes
-   * it once and never again, as a person following the runbook would. An app that restores itself has none.
+   * it once and never again, as a person following the runbook would. An app that restores itself has none. A part that
+   * is no Worker has no bucket to wait for: its step comes right after Dropbox is connected. `copies` is the namespace's
+   * folder in Dropbox, for a step that starts with downloading it.
    */
-  readonly restore?: (account: Cloud, backup: string) => Promise<unknown>;
+  readonly restore?: (account: Cloud, backup: string, copies: ReadonlyMap<string, Uint8Array>) => Promise<unknown>;
   /** Whether the restore is over and the app serves again. */
   readonly restored: (account: Cloud) => Promise<boolean>;
   /** Uses the app on the data that came back; throws when it does not work. */
   readonly works: (account: Cloud) => Promise<unknown>;
+  /** Exercises that change rows under comparison run after reading the restored account. */
+  readonly afterSnapshot?: (account: Cloud) => Promise<void>;
   /**
    * What does not come back and why that is right, by `<store> <table>` as state.ts names them. A table named here that
    * comes back whole fails the drill, so the list stays true.

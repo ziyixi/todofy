@@ -10,7 +10,7 @@ import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { afterEach, expect, it } from 'vitest';
-import { startHarness, type Harness, type OpsAnswer } from './harness.ts';
+import { createLink, startHarness, type Harness, type OpsAnswer } from './harness.ts';
 
 const day = new Date().toISOString().slice(0, 10);
 const input = (suffix: string, fields: Record<string, unknown> = {}) => ({
@@ -46,6 +46,8 @@ const status = async (harness: Harness) => value(await harness.ops('status'), Op
 
 it('runs backup_now from the Alarm to its end, marked manual, once a day', async () => {
   h = await startHarness({ backups: true });
+  expect(await opRun(h, 'runOp', input('00000009'))).toMatchObject({ state: 'refused', code: 'store_empty' });
+  await createLink(h, 'docs', { target: 'https://example.com/docs' });
   const queued = await opRun(h, 'runOp', input('00000001'));
   expect(queued).toMatchObject({ op: 'backup_now', state: 'queued', code: null, finished_at: null, counters: {} });
   // The same run_id answers the same run; another input is refused, and so is a second run this UTC day.
@@ -69,7 +71,7 @@ it('runs backup_now from the Alarm to its end, marked manual, once a day', async
   expect(await opRun(h, 'getOpRun', queued.run_id)).toMatchObject({
     state: 'succeeded',
     started_at: queued.started_at,
-    counters: { rows: 0, parts: 0, bytes: 0 },
+    counters: { rows: 3, parts: 3, bytes: expect.any(Number) as number },
   });
   // The daily job, due since the object is new, follows it, and Home's status is healthy.
   await h.backupsDone(2);

@@ -62,10 +62,11 @@ def _letters(line: Line, origin: float, step: float) -> dict[int, tuple[str, str
 
 
 def _numbered(lines: list[Line], origin: float) -> bool:
-    """Whether every line opens with its number."""
+    """A column of numbers alone is output, so the numbers must stay."""
     firsts = [li.spans[0] for li in lines]
     return (
         len(lines) > 1
+        and any(span.text.strip() for line in lines for span in line.spans[1:])
         and all(_NUMBER.fullmatch(s.text) and s.x0 < origin + 1 for s in firsts)
         and len({s.text.strip() for s in firsts}) == len(firsts)
     )

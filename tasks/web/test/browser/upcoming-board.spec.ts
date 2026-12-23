@@ -57,6 +57,8 @@ test("Upcoming's board shows a column per day; a drag to another day changes onl
   await notice.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(column('2046-03-06').getByText(moving.title, { exact: true })).toBeVisible();
 
+  const historyState = () => page.evaluate((): unknown => window.history.state);
+  const beforeAdd = await historyState();
   // A column's Add task starts on that day.
   await column('2046-03-08')
     .getByRole('button', { name: /^Add task on /u })
@@ -70,6 +72,8 @@ test("Upcoming's board shows a column per day; a drag to another day changes onl
   await layout.getByRole('button', { name: 'List', exact: true }).click();
   await expect(days).toHaveCount(0);
   await expect(page.locator('.task-group-heading').first()).toBeVisible();
+  // Closing Add task returns its history entry after the dialog disappears. A reload during that Back is aborted.
+  await expect.poll(historyState).toEqual(beforeAdd);
   await page.reload();
   await expect(
     page.getByRole('group', { name: 'Upcoming layout' }).getByRole('button', { name: 'List', exact: true }),

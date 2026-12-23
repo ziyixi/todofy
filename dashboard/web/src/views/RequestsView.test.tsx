@@ -182,7 +182,10 @@ describe('请求追踪', () => {
     expect(read.join()).not.toMatch(/end_time=/);
   });
 
-  it('narrows to a service, what it did, how long and the failed ones, all in the address', async () => {
+  const operation = '#/requests/time/7d/service/todofy/doing/mail.accept';
+  const chosen = '只看：邮件 › 摘要，收下邮件';
+
+  it('narrows to a service and what it did, in both the address and list', async () => {
     freezeClock();
     const user = userEvent.setup();
     serve(healthy());
@@ -190,7 +193,16 @@ describe('请求追踪', () => {
     await user.click(within(await region('哪个服务')).getByRole('button', { name: /^另外 \d+ 个$/ }));
     await user.click(within(await region('哪个服务')).getByRole('button', { name: /摘要，/ }));
     await user.click(within(await region(/做了什么$/)).getByRole('button', { name: /收下邮件/ }));
-    expect(window.location.hash).toBe('#/requests/time/7d/service/todofy/doing/mail.accept');
+    expect(window.location.hash).toBe(operation);
+    await waitFor(async () => expect(await region('每一次')).toHaveTextContent(chosen));
+  });
+
+  it('reopens that operation, narrows by duration and failure, then clears the filters', async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    serve(healthy());
+    renderApp(operation);
+    await waitFor(async () => expect(await region('每一次')).toHaveTextContent(chosen));
     await user.click(within(await region('用了多久')).getByRole('button', { name: /10 到 100 毫秒/ }));
     const list = await region('每一次');
     await waitFor(() => expect(list).toHaveTextContent('只看：邮件 › 摘要，收下邮件，10 到 100 毫秒'));

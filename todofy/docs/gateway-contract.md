@@ -119,7 +119,9 @@ never credential, subject, body or model content.
 `owner_ui` returns wire JSON in `{ok,next_cursor}` or `{error,detail,retry_after}`. The gateway passes successful bytes
 through except list pages, where it adds the opaque page token. Page tokens are bound to the original filters.
 Owner mutations use their existing etag/request-ID receipts. Maintenance and a backup's ledger hold refuse writes
-without bypassing those rules.
+without bypassing those rules. Until recovery completes, the core refuses ingestion, report calls, login counters
+and owner or Mail requests with their existing unavailable responses. Home reports maintenance and can still set
+the guard. Only recovery work runs on the alarm.
 
 Mail returns `{ok:wire_json}` or `{error,retry_after}`. The access of the caller's binding (`read`, `triage` or
 `read-write`) is checked before body parsing. Tasks creates its own deterministic task, then marks mail converted;
@@ -162,8 +164,9 @@ page show, and the next one goes on. While D1 takes no write at all the core kee
 
 `todofy/faults/service.fault.test.ts` lets D1 store each of these writes and stay silent, or fail, or reject them.
 
-The private R2 backup contains D1 data, not provider keys or DO runtime context. Restore into a new empty database,
-verify it and change bindings under maintenance using [setup/recovery](cloudflare-setup.md#7-backups-and-restore).
+The coordinator restores the private R2 backup automatically into an empty D1. Provider keys and object-local
+state remain outside that backup. A binding replacement is separate owner work under maintenance.
+See [setup/recovery](cloudflare-setup.md#7-backups-and-restore).
 
 ## 5. Publication and migration history
 

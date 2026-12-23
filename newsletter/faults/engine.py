@@ -21,6 +21,7 @@ import time
 from typing import Any
 import unittest.mock as mock
 
+import filled
 import httpx
 import ziyixi_access as access
 
@@ -158,12 +159,20 @@ def in_the_test(hosts: dict[str, str], scale: float) -> Iterator[None]:
 
 
 def main() -> None:
-    """`serve`, `admin …` as in the image, or `daily …` as the CronJob."""
+    """`serve`, `admin …` as in the image, or `daily …` as the CronJob.
+
+    `fill` writes a database that has lived, for the rebuild drill.
+    """
+    if sys.argv[1] == "fill":
+        filled.write(pathlib.Path(os.environ["NEWSLETTER_DATA_DIR"]))
+        return
     hosts = json.loads(os.environ["SERVICE_HOSTS"])
     for variable, name in NAMES.items():
         hosts[name] = os.environ[variable]
         os.environ[variable] = name
-    configuration = pathlib.Path(os.environ["NEWSLETTER_DATA_DIR"], "config")
+    # Resolve the test root only. macOS may put it below the /var symlink.
+    root = pathlib.Path(os.environ["NEWSLETTER_DATA_DIR"]).resolve(strict=True)
+    configuration = root / "config"
     os.environ["NEWSLETTER_CONTENT_CONFIG_DIR"] = str(configuration)
     scale = float(os.environ.get("SERVICE_TIME_SCALE", "1"))
     with in_the_test(hosts, scale):

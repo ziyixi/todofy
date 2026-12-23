@@ -260,8 +260,10 @@ export class Cloud {
   }
 
   /** Lets `ms` of the account's time pass as it does: every few minutes each app gets a few seconds for its steps. */
-  async pass(ms: number): Promise<void> {
+  async pass(ms: number, beforeJump?: () => Promise<void>): Promise<void> {
     for (const end = this.now + ms; this.now < end;) {
+      await beforeJump?.();
+      if (this.now >= end) break;
       await this.advance(Math.min(STRIDE_MS, end - this.now));
       for (let step = 0; step < STEPS; step++) await this.advance(PACE_MS);
     }
@@ -306,7 +308,7 @@ export class Cloud {
 
   async #worker(launch: WorkerLaunch): Promise<V4WorkerOptions> {
     const { assets, bindings, crons: _, serviceBindings, ...options } = readWranglerOptions(launch);
-    const setup = shimSetup(launch, {}, AHEAD_MS + this.#clockMs);
+    const setup = shimSetup(launch, {}, this.#clockMs);
     const here = new Set(this.workers);
     return {
       ...options,

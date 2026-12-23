@@ -5,7 +5,17 @@
 // (<app>/tools/test/backup-restore.test.mjs) run each tool's commands end to end. Synthetic rows only.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -42,7 +52,7 @@ const refused = (pattern: RegExp) => (error: unknown) => error instanceof Restor
 
 function scratch(): { root: string; app: string; cleanup: () => void } {
   // An app beside a repository root of its own, so that "inside the repository" is this temporary tree.
-  const repository = mkdtempSync(join(tmpdir(), 'restore-kit-'));
+  const repository = mkdtempSync(join(realpathSync(tmpdir()), 'restore-kit-'));
   const app = join(repository, 'app');
   mkdirSync(app);
   return {

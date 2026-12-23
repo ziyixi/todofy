@@ -102,8 +102,8 @@ def convert_apart(
     teller: Teller,
     stop: threading.Event,
     read: Callable[[Path], None] = _no_reader,
-) -> None:
-    """Run books_convert.apart to its end, or stop it. `read` has the picture of a scanned page read."""
+) -> int | None:
+    """Return the missing words per thousand, when measured. `read` has the picture of a scanned page read."""
     command = [sys.executable, "-m", "books_convert.apart", str(path), str(folder)]
     child = subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
@@ -116,6 +116,7 @@ def convert_apart(
     reader.start()
     end = time.monotonic() + LONGEST_SECONDS
     refusal: dict[str, Any] | None = None
+    lost: int | None = None
     readers = ThreadPoolExecutor(READERS)
 
     def have_read(page: Path) -> None:
@@ -147,6 +148,8 @@ def convert_apart(
             elif isinstance(line.get("page"), int):
                 end += PAGE_SECONDS
                 readers.submit(have_read, folder.with_name("pages") / f"{line['page']}.jpg")
+            elif isinstance(line.get("lost"), int) and 0 <= line["lost"] <= 1000:
+                lost = line["lost"]
             elif isinstance(line.get("percent"), int):
                 teller.tell(FETCHED + (CONVERTED - FETCHED) * line["percent"] // 100)
         code = child.wait(timeout=30)
@@ -164,6 +167,7 @@ def convert_apart(
         raise Failed(cause, str(refusal.get("at", ""))[:80])
     if code != 0:
         raise Failed(Cause.CONVERTER, f"exit {code}")
+    return lost
 
 
 def _fetch(shelf: Shelf, book: pb.ClaimBookResponse, path: Path, teller: Teller) -> None:
@@ -223,7 +227,9 @@ def turn(
         with step("book.fetch", [book.book_id]):
             _fetch(shelf, book, folder / "file.pdf", teller)
         with step("book.convert", [book.book_id]):
-            convert_apart(folder / "file.pdf", out, teller, stop, partial(read_page, shelf, book))
+            lost = convert_apart(folder / "file.pdf", out, teller, stop, partial(read_page, shelf, book))
+            if lost is not None:
+                line["lost"] = lost
         with step("book.hand_over", [book.book_id]):
             count = _hand_over(shelf, book, out, teller=teller, stop=stop)
         facts = _facts(out, book.lease, count)

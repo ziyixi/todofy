@@ -2,11 +2,11 @@
  * The links app's ops-v1 status (contracts/ops-v1), from what ops.ts read: whether the database answered and the
  * daily backup's report (backup-object.ts). Counters: database_ready and, once a backup is complete,
  * backup_age_seconds; signals backup_stale (critical) and backup_failed (warning); and its second copy's counters and
- * warnings. No key, target or count of links: the status carries no content. No guard and
- * no mode besides maintenance (always false). Capability `op_catalog`: the Ops entrypoint also answers ops.catalog.v1
- * (ops-catalog.ts), the database answering or not.
+ * warnings. No key, target or count of links: the status carries no content. No guard and no mode besides maintenance:
+ * the database waits for its backup (a critical signal), and owner and program APIs refuse calls.
+ * The Ops entrypoint also answers ops.catalog.v1 (ops-catalog.ts), the database answering or not.
  */
-import { type BackupReport, backupReport } from '@ziyixi/backup-kit/host';
+import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
 import { joinParts, writeStatus } from '@ziyixi/ops-kit';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 
@@ -17,7 +17,7 @@ export interface StatusInput {
   /** Whether D1 answered: without it the app is down. */
   database: boolean;
   /** What the backup's object says; null without it (local dev). */
-  report: BackupReport | null;
+  report: StoreReport | null;
 }
 
 /** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
@@ -37,6 +37,9 @@ export function linksStatus({ now, host, database, report }: StatusInput): wire.
   return writeStatus(frame, () => {
     if (!database) throw new Error('unavailable');
     const ready = { counters: { database_ready: 1 } };
-    return { modes: MODES, ...joinParts(ready, ...(report ? [backupReport(report, now)] : [])) };
+    return {
+      modes: { maintenance: report?.restoring ?? false },
+      ...joinParts(ready, ...(report ? [storeReport(report, now)] : [])),
+    };
   });
 }

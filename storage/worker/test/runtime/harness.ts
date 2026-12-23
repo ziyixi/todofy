@@ -39,6 +39,7 @@ export async function harness(
     readonly retention?: string;
     /** BACKUP_OBJECT_CALLERS instead of home's alone. */
     readonly callers?: string;
+    readonly ownCopy?: boolean;
   } = {},
 ): Promise<{
   readonly provider: FakeDropbox;
@@ -95,6 +96,7 @@ export async function harness(
               BUILD_SHA: 'test',
               DEV_USAGE_FLUSH_MS: '50',
               BACKUP_OBJECT_CALLERS: options.callers ?? '{"home":"home-copies"}',
+              ...(options.ownCopy === true ? { STORAGE_COPY_NAMESPACE: 'storage-copies' } : {}),
               ...(options.drills === true ? { RESTORE_DRILLS: 'on' } : {}),
               ...(options.vpsKey === undefined ? {} : { VPS_BACKUP_KEY: options.vpsKey }),
               ...(options.kvKey === undefined ? {} : { KV_BACKUP_KEY: options.kvKey }),

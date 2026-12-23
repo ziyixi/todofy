@@ -79,7 +79,7 @@ _ACCENTED = re.compile("([\u00b4\u02c6\u00a8\u02dc]) ?([A-Za-z\u0131])")
 def plain(text: str) -> str:
     """The text with ligatures, odd blanks and stray control letters replaced."""
     text = text.translate(_PLAIN).translate(_PRIVATE)
-    text = "".join(c for c in text if c >= " " and not "\ue000" <= c <= "\uf8ff")
+    text = "".join(c for c in text if c >= " " and not "\ud800" <= c <= "\uf8ff")
     if any(a in text for a in "\u00b4\u02c6\u00a8\u02dc"):
         # TeX sets an accent as its own letter in front of the one it belongs to.
         text = _ACCENTED.sub(lambda m: unicodedata.normalize("NFC", m[2].replace("\u0131", "i") + _ACCENTS[m[1]]), text)

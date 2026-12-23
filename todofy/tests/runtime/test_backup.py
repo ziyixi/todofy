@@ -15,6 +15,7 @@ import time
 import tomllib
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -175,6 +176,76 @@ class ManifestCli(Wrangler):
             super().get(bucket, key, path)
 
 
+@contextmanager
+def recovery_server(worker: Worker, state: Path) -> Iterator[Worker]:
+    """A blank D1 and only the saved R2 bucket. The account drill covers the separate Dropbox path."""
+    config = json.loads((ROOT / worker.d1_config).read_text())
+    config["services"] = [s for s in config["services"] if s["binding"] != "BACKUP_COPIES"]
+    generated = ROOT / f"wrangler.test-run-{uuid.uuid4().hex}.json"
+    generated.write_text(json.dumps(config))
+    try:
+        yield from _run(Worker([GATEWAY_CONFIG, generated.name], generated.name, state, {}))
+    finally:
+        generated.unlink(missing_ok=True)
+
+
+def automatic_restore(
+    fresh: Worker, prefix: str, parts: dict[str, bytes], manifest: bytes, source: dict[str, list[dict[str, Any]]]
+) -> None:
+    """Corrupt a later part, lose the object's progress after repair and resume from the D1 marker."""
+    damaged = prefix + "legacy_mail_text/00002.ndjson.gz"
+    assert damaged in parts
+    for key, data in parts.items():
+        fresh.r2_put(BUCKET, key, b"damaged" if key == damaged else data)
+    fresh.r2_put(BUCKET, prefix + "manifest.json", manifest)
+    fresh.r2_put(BUCKET, "latest.json", json.dumps({"key": prefix}).encode())
+    fresh.trigger_cron()
+    log = fresh.persist_to / "dev.log"
+    wait_until(lambda: "part_hash_mismatch" in log.read_text() or None, 60, "hash refusal")
+    assert fresh.d1("SELECT backup FROM restore_running") == [{"backup": prefix}]
+    assert fresh.d1("SELECT count(*) AS n FROM mail_events") == [{"n": EVENTS}]
+    assert fresh.d1("SELECT count(*) AS n FROM model_settings") == [{"n": 0}]
+    refused = fresh.post_owner("/api/v1/latestReports:recompute", {"kind": "summary", "request_id": str(uuid.uuid4())})
+    assert (refused.status_code, reason(refused)) == (503, "UNAVAILABLE")
+    fresh.r2_put(BUCKET, damaged, parts[damaged])
+    fresh.crash_and_restart(lose_object_storage=True)
+    assert fresh.d1("SELECT backup FROM restore_running") == [{"backup": prefix}]
+    fresh.trigger_cron()
+
+    def restored() -> bool | None:
+        marker = fresh.d1("SELECT name FROM sqlite_schema WHERE name='restore_running'")
+        return True if not marker else None
+
+    wait_until(restored, 120, "restored ledger")
+    assert {table: fresh.d1(query) for table, query in DUMP.items()} == source
+    assert fresh.owner.get("/api/v1/serviceStatus").status_code == 200
+
+
+def test_older_root_manifest_replays_native_model_ids(backup_worker: Worker, tmp_path: Path) -> None:
+    prefix = "backups/2026-11-01T100000Z/"
+    table = sql.MODEL_SETTINGS
+    name = sql.part_key(prefix, table.name, 1)
+    part = sql.Part()
+    part.add([1, "models/sol-6-1", "models/gemini-report", 7])
+    data, digest = part.finish()
+    descriptor = {"key": name, "rows": 1, "bytes": len(data), "sha256": digest}
+    tables = [
+        sql.table_entry(t.name, t.columns, t.key, 1 if t == table else 0, [descriptor] if t == table else [])
+        for t in sql.TABLES.values()
+    ]
+    manifest = sql.manifest(started_at=0, finished_at=60, schema_version="0016_model_settings.sql", tables=tables)
+    with recovery_server(backup_worker, tmp_path / "older") as fresh:
+        fresh.r2_put(BUCKET, name, data)
+        fresh.r2_put(BUCKET, prefix + "manifest.json", manifest)
+        fresh.r2_put(BUCKET, "latest.json", json.dumps({"key": prefix}).encode())
+        fresh.trigger_cron()
+        query = "SELECT email_model, report_model, version FROM model_settings"
+        expected = [{"email_model": "gpt-6.1-sol", "report_model": "gemini-3.8-flash", "version": 7}]
+        wait_until(lambda: fresh.d1(query) == expected or None, 30, "native model IDs")
+        assert fresh.d1("SELECT name FROM sqlite_schema WHERE name='restore_running'") == []
+        assert fresh.owner.get("/api/v1/serviceStatus").status_code == 200
+
+
 def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp_path: Path) -> None:
     worker, now = backup_worker, int(time.time())
     today = datetime.now(UTC)
@@ -236,6 +307,10 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
     assert source["model_settings"][0]["email_model"] == "gpt-6.1-sol"
     assert source["model_settings"][0]["version"] == 7
     assert len(source["legacy_mail_text"]) == LEGACY_TEXTS
+
+    # Restore the production backup again with the Worker itself. No generated SQL enters this target.
+    with recovery_server(worker, tmp_path / "automatic") as fresh:
+        automatic_restore(fresh, prefix, parts, (out / "manifest.json").read_bytes(), source)
 
     # A second job on the same day (here: the object lost its state) writes a new prefix and leaves
     # the complete one alone, byte for byte. It copies the legacy text afresh, so a row that retention

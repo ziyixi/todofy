@@ -166,7 +166,7 @@ def links_of(page: pymupdf.Page) -> list[tuple[Box, str]]:
         uri = link.get("uri") or ""
         if uri.startswith(("https://", "http://", "mailto:")):
             out.append((box, uri))
-        elif link.get("page", -1) >= 0 and link["kind"] != pymupdf.LINK_URI:
+        elif link.get("page", -1) >= 0 and link["kind"] in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED):
             to = link.get("to")
             out.append((box, f"@{link['page'] + 1}:{round(to.y) if to is not None else 0}"))
     return out

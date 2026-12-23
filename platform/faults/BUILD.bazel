@@ -32,6 +32,11 @@ vps_service(
         "//proto/platform/runtime/v1:ts",
         "//proto/storage/objects/v1:ts",
     ],
+    # The rebuild drill copies Newsletter's database with it and brings it back.
+    visibility = [
+        "//platform:__subpackages__",
+        "//tools/rebuild-drill:__pkg__",
+    ],
 )
 
 service_test(
