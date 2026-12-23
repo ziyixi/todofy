@@ -1,7 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-23T00:57:33Z", "merged_at": "2026-12-23T00:37:43Z", "source": "f81b3cf9ff285081eff19774e960f2d1dcf993b4", "units": {"fleet": "2026-12-23T01:00:59Z", "model-router": "2026-12-23T01:02:05Z", "tasks": "2026-12-23T01:03:19Z"}},
+{"checked_at": "2026-12-23T00:57:33Z", "merged_at": "2026-12-23T00:37:43Z", "source": "f81b3cf9ff285081eff19774e960f2d1dcf993b4", "units": {"api": "2026-12-23T01:04:13Z", "fleet": "2026-12-23T01:00:59Z", "model-router": "2026-12-23T01:02:05Z", "newsletter": "2026-12-23T01:04:10Z", "tasks": "2026-12-23T01:03:19Z", "website": "2026-12-23T01:04:33Z"}},
 {"checked_at": "2026-12-23T00:30:51Z", "merged_at": "2026-12-23T00:19:34Z", "source": "6f096df4249c119b1280d7aeae87325b679224c9", "units": {"api": "2026-12-23T00:41:01Z", "books": "2026-12-23T00:37:12Z", "c034e5e1c379cbd6": "2026-12-23T00:51:13Z", "personal-mcp": "2026-12-23T00:41:48Z"}},
 {"checked_at": "2026-12-23T00:23:41Z", "merged_at": "2026-12-23T00:17:32Z", "source": "b5d83a16bf0f5de921bc3d32bcbbf90b9e0d0e61", "units": {"api": "2026-12-23T00:29:45Z", "piano": "2026-12-23T00:28:44Z"}},
 {"checked_at": "2026-12-23T00:09:29Z", "merged_at": "2026-12-22T23:51:01Z", "source": "a9f20757af018744f0d300ea6c7c07059588b1aa", "units": {"personal-mcp": "2026-12-23T00:23:58Z"}},
