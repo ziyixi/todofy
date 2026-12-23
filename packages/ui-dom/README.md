@@ -1,7 +1,8 @@
 # @ziyixi/ui-dom
 
-The plain-DOM helpers and components the framework-free web UIs (Links, Mailsort, Recall, Watch) share, so a fix to
-the toast or a meter lands once. No framework, text only ever as text (never HTML).
+The plain-DOM helpers and components the framework-free web UIs (Books, Links, Mailsort, Piano, Recall, Storage,
+Watch) and `@ziyixi/ui-charts` share, so a fix to the toast or a meter lands once. No framework, text only ever as
+text (never HTML).
 
 - `el`, `fill`, `button`: elements from a tag, attributes and children (strings become text nodes; null and false are
   skipped). `button` is a bare one, for a control of the app's own (an hour cell, a session's row).
@@ -28,22 +29,23 @@ the toast or a meter lands once. No framework, text only ever as text (never HTM
   - `selectField({ label, options, value, onChange, name? })`: a select; with `name`, a hidden input inside the
     trigger carries the value, so `FormData` and `form.elements` read it.
   - `checkbox({ checked, onChange, text })`: the kit's box over a real input.
-  - `dateField({ label, value, onChange, name?, min?, max?, clearable? })` and `timeField({ label, value, onChange })`:
-    a day from the kit's calendar panel (YYYY-MM-DD), a time as HH and MM boxes, where 1430 is typed straight over a set
-    time and one digit counts only once Enter or leaving the field ends it. `openDatePanel(anchor, options)`
+  - `dateField({ label, value, onChange, name?, min?, max?, clearable? })` and
+    `timeField({ label, value, onChange, name? })`: a day from the kit's calendar panel (YYYY-MM-DD), a time as HH and
+    MM boxes, where 1430 is typed straight over a set time and one digit counts only once Enter or leaving the field
+    ends it. `openDatePanel(anchor, options)`
     opens the same panel from a button of the app's own (Recall's day title).
-  - `confirmDialog({ title, body?, confirmLabel?, danger? })`: the kit's question on a modal `<dialog>`, a promise of
-    the answer; `confirmMessage(message, options)` takes one sentence and splits it at its first ？ into the title
-    and the body. An app's `Host.confirm` is one of them, so tests answer it themselves.
+  - `confirmDialog({ title, body?, confirmLabel?, cancelLabel?, danger? })`: the kit's question on a modal `<dialog>`,
+    a promise of the answer; `confirmMessage(message, options)` takes one sentence and splits it at its first ？ into
+    the title and the body. An app's `Host.confirm` is one of them, so tests answer it themselves.
   - `openPopover(anchor, content, { onClose })` and `kitIcon(name)`: the glass panel and the icons the others use.
 
   The kit's own words are Chinese; `language: 'en'` switches a control to English. An app that uses them imports
-  `@ziyixi/ui-kit/kit.css` after the shell's stylesheet. A panel lives in `<body>`, outside the app's own popovers:
-  an app that closes its popover on an outside click checks `event.composedPath()` for `.pc-pop` (the panel may be
-  gone by the time the click reaches the document).
+  `@ziyixi/ui-kit/kit.css` after the shell's stylesheet. A panel lives in `<body>` (in the open dialog, when its anchor
+  sits in one), outside the app's own popovers: an app that closes its popover on an outside click checks
+  `event.composedPath()` for `.pc-pop` (the panel may be gone by the time the click reaches the document).
 
-Components only one app uses (Mailsort's chip and label picker, Recall's menu, keys hint and site picker) stay in that
-app's `components.ts`.
+Components only one app uses (Mailsort's chip, Recall's menu, keys hint and site picker) stay in that app's
+`components.ts`.
 
 ## Use
 

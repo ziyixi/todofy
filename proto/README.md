@@ -5,7 +5,7 @@ runtimes. Field shapes and value rules live in IDL; semantic contracts and froze
 [contracts](../contracts/README.md). Applications use generated types and the shared codec, transcoder and client.
 
 Bazel compiles each IDL package with its declared imports. Consumers use package-scoped providers such as
-`//proto/tasks/ui/v1:ts` and `//proto/platform/runtime/v1:python`. Generation reads the real `buf.gen.yaml`;
+`//proto/tasks/ui/v1:ts`, `//proto/platform/runtime/v1:python` and `:go`. Generation reads the real `buf.gen.yaml`;
 the Google APIs repository validates `buf.lock` against its commit-specific archive checksum. Actions use pinned
 tools and declared inputs, without a developer's `node_modules` or a second generation lifecycle.
 
@@ -14,7 +14,7 @@ tools and declared inputs, without a developer's `node_modules` or a second gene
 | `//proto/ts:pkg` | Complete TypeScript package; consumers can assemble smaller packages with `proto_package` in `bazel/ts_package.bzl` |
 | `//proto:python_wheel` | Reproducible stdlib-only Python wheel, excluding test-only namespaces |
 | `//proto:schemas` | Published contract schemas from package-scoped generation |
-| `//proto:check` | Format/lint, API lint and annotation agreement, strict TypeScript compilation, both codecs, golden bytes, Schema freshness, mutation guards, determinism and materialization |
+| `//proto:check` | Format/lint, API lint and annotation agreement, strict TypeScript compilation, the TypeScript, Python and Go codecs, golden bytes, Schema freshness, mutation guards, determinism and materialization |
 | `//proto:breaking` | Git-baseline compatibility, retirement and wire-profile checks; run with `bazel run //proto:breaking -- BASE` |
 | `//proto:materialized` | Generated-only tree for raw pnpm/uv development |
 
@@ -32,8 +32,8 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    files under their package path), the pinned toolchain and the hand-written codec runtimes. Apps never
    keep a copy of any of it.
 2. **Generated code is never committed.** It is gitignored. The commands developers already run
-   generate it: `pnpm install --frozen-lockfile` at the repository root (the workspace postinstall), `uv sync` / `uv run` in
-   Todofy (the build of `ziyixi-proto`), and CI. A missing generated directory never breaks dependency
+   generate it: `pnpm install --frozen-lockfile` (the workspace postinstall) and `uv sync` / `uv run` (the build of
+   `ziyixi-proto`), and CI. A missing generated directory never breaks dependency
    resolution: the package manifests are committed, only the files their exports point at are generated.
 3. **One version.** buf, protoc-gen-es and the protobuf-es runtime are pinned once, exactly, in
    the root `pnpm-workspace.yaml` catalog and `pnpm-lock.yaml`. No app has its own `@bufbuild/protobuf`: an app imports the
@@ -42,16 +42,13 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    Generation is deterministic; CI generates twice and compares. googleapis has two pins, bumped together:
    `buf.lock` (what buf compiles the module and generates the TypeScript against) and the genproto Go code compiled
    into api-linter (the root [`go.mod`](../go.mod), through which it interprets the `google.api` annotations);
-   `tools/api-linter/googleapis`, run first by `pnpm run api-lint`, fails unless every googleapis file the module
+   `tools/api-linter/googleapis`, run by `pnpm run api-lint`, fails unless every googleapis file the module
    imports is the same in both.
 4. **Lint and breaking.** `buf lint` uses `STANDARD` (AIP-aligned: `_UNSPECIFIED` zero values, enum prefixes,
    `lower_snake_case`, versioned packages) and `COMMENTS` (every element documented); exceptions are written
    next to the element with `buf:lint:ignore` and a reason, and the AIP-shaped HTTP packages are excused only
-   from the two response-name rules the AIPs contradict: `links/ui`,
-   `watch/ui`, `mailsort/ui`, `dashboard/ui`, `mailhero/ui`, `recall/ui`, `newsletter/ui` and `common/backup` by those two `buf:lint:ignore` lines on each method that answers a resource (with the
-   reason in the file's header),
-   because `buf.yaml` reaches every proto user's deploy (`proto_deploys` below) and a new package must not
-   redeploy the other apps. Google's api-linter
+   from the two response-name rules the AIPs contradict, by those two `buf:lint:ignore` lines on each method that
+   answers a resource, with the reason in the file's header (`buf.yaml` excuses only `prototest/`). Google's api-linter
    (`//proto/tools:api_lint_test`, one pinned version) checks every package but `prototest/` against the AIPs; its
    exceptions are `(-- api-linter: ... --)` comments with a reason, next to the element. `buf breaking` uses
    `FILE`, the strictest category: names, numbers, types, removals. buf compares no custom option, so
@@ -67,7 +64,7 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    `common/wire/v1`: an existing map that gains or loses `keep_order` and an existing list or map that gains or loses
    `write_empty` (every producer's bytes change: `PROFILE_FIELD_SAME_ORDER`, `PROFILE_FIELD_SAME_EMPTY`), and an
    existing method that gains or loses `positional` (callers and receivers would disagree on the arguments).
-   The value rules are wire too, since both codecs check them on every read, a consumer's lenient read included:
+   The value rules are wire too, since the codecs check them on every read, a consumer's lenient read included:
    a rule of an existing field of an output may not change either way (older and newer readers check older and
    newer writers; only an `open` list may change, a list may become `open`, and an open list may give way to the
    field's format, kept or new, when every listed value matches it), a rule of a field only inputs
@@ -76,16 +73,15 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    rules; a message's `any_match` groups may not change on an output, and an input-only message may drop one but not
    gain one: `PROFILE_RULE_SAME_MATCH`), and a closed enum may not gain a value or change its `closed` (rule 5). Formats
    compare by pattern, length and JSON Schema `format`, so renaming a format is compatible. Like buf, it skips the
-   directories `buf.yaml` lists under `breaking.ignore` (the runtimes' fixtures). `scripts/rules_selftest.py`
-   proves the rules bite: each case of `scripts/rules_selftest_cases.txt` edits a real `.proto` file and names the
+   directories `buf.yaml` lists under `breaking.ignore` (the runtimes' fixtures and Model Router's internal API).
+   `scripts/rules_selftest.py` proves the rules bite: each case of `scripts/rules_selftest_cases.txt` edits a real `.proto` file and names the
    findings it must cause (the retirement of a package, a file, an enum value, an allowed value, an rpc with its request
    and a field among them), and a batch of cases shares one compiled module. `test/python/test_profile_breaking.py`
    checks the directions on synthetic images.
 
    Reviewed output-rule corrections are recorded in `reviewed-rules.json` with their exact old/new values and
-   rollout reason. The CLI permits only that one registered field rule when all other rules and field identity
-   remain unchanged; `violations()` and every unlisted change stay strict. The runtime resource inventory repair
-   deploys Fleet consumers before Platform producers through the existing release dependencies.
+   rollout reason. The CLI permits only a registered change, and only while the field's other rules and its identity
+   remain unchanged; `violations()` and every unlisted change stay strict.
 5. **Adding a value to an open enum is compatible by design**, so neither buf nor the profile check flags it.
    What keeps consumers working is the reading rule: outputs are read leniently (an unknown enum name reads as
    `*_UNSPECIFIED`, an unknown field is skipped, both listed in `unrecognized`), and a consumer branches on
@@ -120,7 +116,10 @@ exception described [below](#internal-model-router-changes); other APIs retain n
 | `bazel/` | Descriptor, generation, packaging and materialization rules |
 | `ts/` | Handwritten runtime at the root; generated package directories are ignored |
 | `python/` | Stdlib runtime, wheel backend and ignored generated package directories |
+| `go/wirejson/` | The wire JSON codec for Go's generated messages (`//proto/<package>:go`) |
+| `swift/` | The codec and HTTP client of the native Tasks app |
 | `tools/gen_py.py`, `gen_wire_ts.py`, `gen_schema.py` | Canonical generators reused by Bazel actions |
+| `tools/gen_swift.py` | Swift types and client, generated by the [Tasks app's build](../tasks/mac/README.md) |
 | `tools/wire_rules.py`, `profile_breaking.py`, `retired.py` | Value-rule interpretation and compatibility checks |
 | `tools/api-linter/` | Bazel linter entrypoint and annotation agreement check; dependencies use the root Go module |
 | `test/`, `testdata/`, `prototest/` | Synthetic fixtures, runtime tests and cross-language cases; `prototest` never ships in the wheel |
@@ -130,11 +129,6 @@ self-contained message schema; consumer schemas allow unknown fields. Legacy `$d
 (`ALIASES`). Frozen legacy schemas and wire fixtures are compatibility evidence and are never regenerated.
 
 ## How it works
-
-Bazel owns compilation and generation. Each IDL directory declares a `proto_library` with its actual imports;
-package actions reuse the pinned Buf/protobuf-es tools and the existing Python, wire TypeScript and Schema generators.
-The real `buf.gen.yaml` is an action input. The Google APIs repository validates `buf.lock` before using its
-commit-specific archive checksum. Actions consume declared files and toolchains, without local `node_modules`.
 
 Independent repositories may load `@@//proto/bazel:codegen.bzl` and supply their own `proto_library` closures to
 `proto_codegen`, `ts_proto_library` and `python_proto_library`. The `proto_package` argument selects a package without
@@ -188,7 +182,8 @@ until it maps it. Python has `wire_name(member)` and `wire_member(cls, name)`.
 
 ### Python
 
-Python consumers declare `ziyixi-proto` through the root uv workspace as a non-editable local source.
+Python consumers (VPS services, host tests and tools) declare `ziyixi-proto` through the root uv workspace as a
+non-editable local source.
 The stdlib build backend invokes the same Bazel materializer on the host. Its uv cache keys include the IDL,
 Bazel definitions, locked toolchains and ignored manifest. The wheel contains runtime modules and selected generated
 Python packages; test-only `prototest` modules are excluded. `bazel build //proto:python_wheel` builds the same
@@ -201,16 +196,21 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 read = from_wire(pb.SetGuardInput, json.loads(text), strict=True)  # an input: strict
 ```
 
-The source is installed non-editably through the workspace `uv.lock` for Python consumers (host tests, tools and
-VPS services). Its build backend verifies the materialized stamp (populated by `node proto/tools/ensure.mjs` or Bazel)
-and copies the generated Python modules without invoking Buf/protoc during package installation.
+### Go and Swift
+
+A package whose entry in `bazel/packages.bzl` has `go = True` has a `:go` target, standard protobuf-go messages that
+`go/wirejson` reads and writes as wire JSON. The Go services on the VPS serve and call their methods through
+[go-service](../packages/go-service/README.md).
+
+`swift/` is a SwiftPM package, built and tested on macOS runners (`.github/workflows/tasks-mac.yml`); Bazel only audits
+its sources.
 
 ### Editors
 
-After the app's install, VS Code resolves every import: TypeScript through the linked package
+After the workspace install, VS Code resolves every import: TypeScript through the linked package
 (the generated `.ts` files are real files under `proto/ts`), Python through the installed package in
-`todofy/.venv` (select that interpreter). The files of `proto/` itself resolve too, since the app's
-install put this folder's whole lockfile (vitest, Node and Workers types) in `proto/node_modules`.
+the root `.venv` (select that interpreter). The files of `proto/` itself resolve too, since the workspace install
+links this folder's own packages (vitest, Node and Workers types) into `proto/node_modules`.
 
 ### Offline
 
@@ -246,11 +246,13 @@ The full `//proto/ts:pkg` is used only when a consumer needs the full package, i
    (top-level or nested in a message), messages, `repeated` fields, maps with `string` keys,
    `google.protobuf.Timestamp` and `google.protobuf.FieldMask`; anything else (64-bit integers, `float`,
    `bytes`, oneofs, nested messages, other well-known types as fields) stops generation with an error (for
-   Python, only in the packages of `PYTHON_PACKAGES`; add the package there when a Python app imports it).
+   Python, only in the packages of `PYTHON_PACKAGES` in `tools/gen_py.py`; a package whose entry has `python = True`
+   is listed there too).
 2. State its value rules next to its fields ([Value rules](#value-rules)): formats, allowed lists, bounds, sizes,
    a union's cases, `non_null` on every REQUIRED enum or message a producer never writes as null, and `closed` on
-   every enum its consumers branch on without a default. A contract other apps call over a service binding gets wire JSON types: add its package to
-   `WIRE_PACKAGES` in `tools/gen_wire_ts.py` (and `positional` on a method that takes plain arguments). A contract
+   every enum its consumers branch on without a default. A contract other apps call over a service binding gets wire
+   JSON types: `wire = True` in its entry, and its package in `WIRE_PACKAGES` in `tools/gen_wire_ts.py` (and
+   `positional` on a method that takes plain arguments). A contract
    with a published JSON Schema generates it: add a `Target` to `SCHEMAS` in `tools/gen_schema.py` (with `root` for
    the self-contained schema of one message, and `then` for a generator that copies it) and run `pnpm run schema`,
    then what its `then` names, if anything.
@@ -263,7 +265,7 @@ The full `//proto/ts:pkg` is used only when a consumer needs the full package, i
 
 ## Wire JSON profile
 
-`ts/wire-json.ts` and `python/src/ziyixi_proto/wire_json.py` map a message to exactly the JSON the v1
+`ts/wire-json.ts`, `python/src/ziyixi_proto/wire_json.py` and `go/wirejson` map a message to exactly the JSON the v1
 contracts send:
 
 - proto field names (`intent_id`, never `intentId`), written in field-number order;
@@ -273,7 +275,7 @@ contracts send:
 - a `Timestamp` is RFC 3339 UTC with 0-3 fraction digits and a real calendar time, written in one canonical
   form (no fraction for a whole second, else 3 digits);
 - an integer is a JSON number with a zero fractional part (`1.0` reads as 1, as `JSON.parse` must);
-- a double is a finite JSON number (no NaN or infinity); both codecs write the same value, and the same
+- a double is a finite JSON number (no NaN or infinity); the codecs write the same value, and the same
   bytes for integral values (written as integers) and for 1e-4 <= |x| < 1e16, where Python's `repr` and
   `JSON.stringify` agree;
 - a `google.protobuf.FieldMask` is one string of comma-separated snake_case paths (`"send_mode,author.name"`;
@@ -310,7 +312,7 @@ A contract states its value rules in the IDL, next to its fields, with the optio
 anchored regular expression in the subset ECMAScript, with or without the u flag, and Python read alike: no `.`, no
 shorthand class but `[\s\S]` for any character, no character above U+FFFF, which ECMAScript without u reads as two
 code units; a length, and optionally the JSON Schema
-`format` the generated schema states next to the pattern, `json_schema_format`: only `date-time`, an annotation the
+`format` the generated schema states next to the pattern, `json_schema_format`: `date-time` or `uuid`, an annotation the
 codecs do not check), and per field a format, an `allowed` list (an enum-like string, or a subset of an enum), number
 bounds, list and map sizes (`max_items`; 0, the default, is no bound), unique items, map key formats and required
 keys, `non_null` (a REQUIRED enum or message that is never null: without it the profile writes such a field as null
@@ -320,11 +322,11 @@ size, so it cannot be confused with the field's `max_items` of 0) of each field 
 between fields besides a union's: a field's `present_when` (it has a value whenever the named bool field of its message
 is true: mail.received.v1's `original_text_bytes` when `text_truncated`) and a message's `any_match` groups (one of the
 group's string fields has a value that matches the group's format: a subject or a text that is not blank), checked
-after the message's fields; per enum, `closed` (rule 5). A format's `json_schema_format` is `date-time` or `uuid`. That
+after the message's fields; per enum, `closed` (rule 5). That
 is the one source of a contract's validation:
 
-- both codecs check every rule on every read and every write (`ts/wire-rules.ts`; the rule part of
-  `wire_json.py`, from the tables `tools/gen_py.py` writes): a message that breaks one is refused like a wrong
+- the three codecs check every rule on every read and every write (`ts/wire-rules.ts`; `go/wirejson/rules.go`; the rule
+  part of `wire_json.py`, from the tables `tools/gen_py.py` writes): a message that breaks one is refused like a wrong
   type, with a path and the rule's name, never the value, so neither a producer bug nor a bad input crosses the
   wire. A lenient read checks the same rules, with two consumer allowances: a field's cases are skipped when
   the reader does not know the discriminator's value, and an `open` allowed list (codes that may grow within the
@@ -341,7 +343,7 @@ is the one source of a contract's validation:
   engines read differently), for every package; it is also the one definition of which fields a producer may write
   as null (`may_be_null`) for the wire types and the JSON Schema;
 - `tools/profile_breaking.py` keeps rules compatible across releases (rule 4);
-- `testdata/wire-profile-cases.json` runs every rule in both languages on `prototest/v1/rules.proto`.
+- `testdata/wire-profile-cases.json` runs every rule in all three on `prototest/v1/rules.proto`.
 
 What a rule cannot say stays with the contract's code: rules relative to a clock (ops-v1's guard `until` at most
 36 h ahead), sizes of a whole message (an 8 KiB report) or in UTF-8 bytes (a 4 KiB subject), allow-lists that depend on
@@ -351,12 +353,8 @@ A consumer applies the value rules its control flow depends on even on a lenient
 
 Why not ProtoJSON: it renames fields to lowerCamelCase, writes enums as `"STATE_PENDING"`, omits
 `null`s, and its "ignore unknown" mode silently turns every v1 enum value into 0. Why not the official
-Python runtime (measured while todofy-core was a Python Worker): about 1 MB more per Worker and 2.4-4 times the CPU
-of the generated code, against about 15 KB of generated standard-library code and codec (todofy-core's upload grew
-from 482.68 to 499.79 KiB,
-gzip 136.54 to 142.01 KiB; in local workerd without a memory snapshot, importing `core/intents.py` with it
-costs about 7 ms more than the hand-written version did). The protobuf-es runtime adds about 34 KB gzip to
-a TypeScript Worker that bundles it.
+Python runtime: measured while Todofy's core was a Python Worker, it took 2.4-4 times the CPU of the generated
+standard-library code. The protobuf-es runtime adds about 34 KB gzip to a TypeScript Worker that bundles it.
 
 ## Framework interfaces
 
@@ -377,7 +375,7 @@ mocks of their tests. Use these before writing another.
 | What a method does, for whoever may call it | the option `common.effect.v1.effect` ([below](#what-a-method-does)) |
 | A method that takes or answers a file as it is, not a message | `common.file.v1.File` in the file's place |
 | The methods programs can call, as the build compiles them | `api.catalog.v1` |
-| Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here ([tracing](../packages/tracing/README.md)); what was traced: `traces.query.v1` |
+| Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here ([tracing](../packages/tracing/README.md)); what was traced: `traces.query.v2` |
 
 - A capability gets a package here when a second service needs it; what stays inside one service is not in a proto.
   Nothing is inherited: a package describes its own messages and methods.
@@ -525,8 +523,9 @@ checks UUID4 fields and clears `OUTPUT_ONLY` input fields (AIP-203), calls the t
 answer (`no-store`, `nosniff`). A handler may answer `new PreEncoded(body, headers)` instead of a message: wire JSON
 it already holds, as text or as its UTF-8 bytes, written as it is with extra headers (an ETag), or `PreEncoded(null)`
 for 304 Not Modified to a GET whose validator still matches. The dashboard's views use it (a Durable Object
-serializes each view once and the Worker passes the bytes through within Free's 10 ms of CPU); the transcoder never
-decodes the text, so the app's tests prove it is exactly what `toWire` writes (`dashboard/worker/test/wire-conformance.test.ts`). Anything a handler throws that is not an `RpcError`, and an answer the
+serializes each view once and the Worker passes the bytes through); the transcoder never decodes the text, so the
+app's tests prove it is exactly what `toWire` writes (`dashboard/worker/test/wire-conformance.test.ts`).
+Anything a handler throws that is not an `RpcError`, and an answer the
 profile refuses to write, is `INTERNAL` unless the app's `onUnexpected` says otherwise. A
 path no binding has returns null, for the app's other routes; another method on a known path is 405 with
 `Allow`; `OPTIONS` is 204 with `Allow` and no CORS headers (same-origin only); `HEAD` is `GET` without the
@@ -564,38 +563,33 @@ validation and authentication path. Current budgets and acceptance tests belong 
 
 1. Write `<app>/ui/v1/*.proto` by the conventions above; `pnpm run lint && pnpm run api-lint` until clean.
 2. Add the app's UI package (its `web/`) as a TypeScript user: `"@ziyixi/proto": "workspace:*"` in
-   `dependencies`, the `postinstall` and the pre-scripts (Rules); the Worker is one already if it uses proto.
-3. Worker: `new HttpTranscoder(<App>UiService, handlers, { domain, maxBodyBytes, authorize, localize })` after
-   authentication; keep the app's error copy as `localize` (for its own reasons and `CommonReason`), wrap each
+   `dependencies`, the `postinstall` and the pre-scripts ([TypeScript](#typescript)); the Worker is one
+   already if it uses proto.
+3. Worker: `ownerService` of [worker-kit](../packages/worker-kit/README.md) puts the transcoder behind the login (an
+   app with a front door of its own makes `new HttpTranscoder(<App>UiService, handlers, { domain, maxBodyBytes,
+   authorize, localize })` after authentication); keep the app's error copy as
+   `localize` (for its own reasons and `CommonReason`), wrap each
    call to a dependency so that its failure is `UNAVAILABLE`, and leave everything else to the default
    `INTERNAL`. UI: `createHttpClient` with a transport that adds credentials and the CSRF header; read errors
    by `status.reason`, and retry only network failures and `UNAVAILABLE`.
 4. Move the old routes off: an old UI tab calls the old paths until it reloads, so either keep them for one
    release as `additional_bindings` (when the old request and answer shapes still decode) or answer them
    with a "reload" error in the old envelope; remove that after one release. Check what the deployed old client
-   does with that answer: a client that shows any code's message gets `reload_required`; the dashboard's showed the message only for its known codes, so it sent `not_found`
-   (its unit test ran that client's error handling on the answer until the window closed on 2026-12-11).
-5. Budget what the runtime costs ([Cost](#http-apis)): the Worker's and the UI's bundles are only held to the guards
-   every app shares (`tools/bundle-size`), so the build logs show their size; and the heaviest requests' CPU, the isolate's first API request included, with `tools/workerd-cpu` (bounds in
-   milliseconds of its reference machine, scaled by the calibration). Lists of hundreds of items need page sizes
-   from that test and the startup warm-up (Large lists, above).
-
-Python: no Worker runs Python since Todofy's core moved to TypeScript (its gateway transcodes, and its Durable
-Object reads and writes the generated TypeScript messages). A Python service that serves HTTP itself would need a
-transcoder of its own that runs `testdata/http-cases.json`; the profile's Python twin already supports every kind
-these APIs use.
+   does with that answer: a client that shows any code's message gets `reload_required`; one that shows the message
+   only for the codes it knows gets one of those.
+5. Budget what the runtime costs: the Worker's and the UI's bundles are only held to the guards every app shares
+   (`tools/bundle-size`), so the build logs show their size; and the heaviest requests' CPU, the isolate's first API
+   request included, with `tools/workerd-cpu` (bounds in milliseconds of its reference machine, scaled by the
+   calibration). Lists of hundreds of items need page sizes from that test and a startup warm-up
+   (`tasks/worker/src/startup.ts`).
 
 Newsletter (`newsletter.ui.v1`) is the one Python producer behind a TypeScript Worker, a VPS service rather
 than a Durable Object. Its console Worker routes and checks each request with the transcoder and forwards it;
 Newsletter decodes it again with the shared `http_routes` ([Personal-cloud Python
-runtime](#personal-cloud-python-runtime): GET bindings whose query parameters are integers or strings, which is why
-its usage summary takes a number of days rather than an enum) and answers wire JSON that the Worker passes through
-as `PreEncoded` without parsing it. The bytes are what `toWire` writes because Newsletter writes every answer with
-`to_wire` and compact `json.dumps(..., ensure_ascii=False, separators=(",", ":"))`, never writes null (every output
-field is `OUTPUT_ONLY`, so the `REQUIRED` exception above is not needed), and keeps its doubles to whole numbers and
-seconds to the millisecond, which both codecs spell alike. Newsletter's reader writes the contract's golden answers
-(`contracts/newsletter-ui-v1/fixtures`, `newsletter/scripts/console_fixtures.py`) and `test/newsletter-ui.test.ts` reads each
-back and writes it again byte for byte.
+runtime](#personal-cloud-python-runtime)) and answers wire JSON that the Worker passes through as `PreEncoded` without
+parsing it. How its bytes stay what `toWire` writes is in the
+[contract](../contracts/newsletter-ui-v1/README.md); `test/newsletter-ui.test.ts` reads each of its golden answers back
+and writes it again byte for byte.
 
 ## CI
 
@@ -604,42 +598,26 @@ Bazel graphs and selects affected test leaves and tagged release facades in one 
 generator inputs and runtime libraries participate through their declared dependencies; there is no separate
 proto-to-application registry. Publication and reconcile remain in Actions.
 
-`//proto:check` covers Buf formatting/lint, the Go api-linter and its annotation compatibility check, real TypeScript
-compilation, both codecs and frozen wire fixtures, published Schema bytes, the original synthetic lint/breaking
-mutation cases, and two canonical generator runs compared byte for byte. `//proto:breaking` adds the baseline
-comparison, retirement rules and wire profile rules. Repository audit tests check one runtime version, package
-wiring, ignored generated paths and each `proto_library`'s source/import metadata. The native graph integration
-fixture verifies source, unconsumed-document and release-only changes with the pinned Target Determinator binary.
+[The table above](#proto-idl-and-shared-runtimes) says what `//proto:check` and `//proto:breaking` cover. Repository
+audit tests check one runtime version, package wiring, ignored generated paths and each `proto_library`'s
+source/import metadata. The native graph integration fixture verifies source,
+unconsumed-document and release-only changes with the pinned Target Determinator binary.
+
+Production dependency checks follow `.proto` import closure as well as direct generated-module imports:
+embedding a shared descriptor compiles its dependencies into the bundle. Changing the platform runtime's API can
+therefore reach Fleet even when its source imports only `HostReport` or `FleetStatus`.
 
 ## Personal-cloud Python runtime
 
-`platform/runtime/v1` is the bounded, read-only observation API of the independent `platform` VPS package. Its
-`NodeStatus` and configured `WorkloadStatus` observations embed one shared `ReleaseStatus` with distinct
-verified desired/actual identities. `fleet/telemetry/v1` embeds this `NodeStatus` directly in its bounded
-signed host receipt; it does not copy release fields. Both packages are shipped in the shared Python package,
-and both have generated TypeScript wire types. Contract and privacy/evidence semantics are in
-[platform-runtime-v1](../contracts/platform-runtime-v1/README.md).
-
-The VPS package depends on `ziyixi-proto` through the root uv workspace, like the Python
-Worker. Its independently released OCI image includes generated code, the shared stdlib codec runtime
-and locked application libraries. Kubernetes runs the daemon and a five-minute observer CronJob; the
-production host needs no application Python packages, standalone executable, Node.js or `.proto` compiler.
-The Linux amd64 image supplies Python 3.14; its build runs this pinned toolchain first. A code/image change
-is separate from Newsletter's image/release.
-
-Python HTTP services get a generated `HTTP_BINDINGS` table in each `*_service_pb` module. Entries contain
-RPC identity, verb/path template and generated request/response classes. Shared `http_routes` matches and
-strictly decodes bounded GET and generated body/query mutation bindings; `decode_json_body` refuses
+No Worker runs Python; the Python services on the VPS do. Each `*_service_pb` module has a generated `HTTP_BINDINGS`
+table. Entries contain RPC identity, verb/path template and generated request/response classes. Shared `http_routes`
+matches and strictly decodes bounded GET and generated body/query mutation bindings; `decode_json_body` refuses
 duplicate JSON keys before the typed decoder. The server authenticates/rates/bounds its transport and dispatches
 the typed request. Shared `rpc_status` emits the same fixed Google HTTP JSON errors as the TypeScript
 runtime. This metadata and error transport are shared machinery, not application-maintained routes or
 DTOs. Profile tests pin generated routes, bounds/null behavior and both runtimes' Google error tables.
 
-Production dependency checks follow `.proto` import closure as well as direct generated-module imports:
-embedding a shared descriptor compiles its dependencies into the bundle. Changing platform runtime can
-therefore reach Fleet even when its source imports only `HostReport` or `FleetStatus`.
-
-### Internal Model Router changes
+## Internal Model Router changes
 
 `modelrouter.inference.v1` is an internal monorepo API. Its callers and owner console are updated together.
 The owner explicitly permits deleting unused fields without reserved tags; the compatibility gate excludes only
