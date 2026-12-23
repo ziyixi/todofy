@@ -47,9 +47,18 @@
     say('页面的文件还是没有取到。', link);
   };
 
+  /**
+   * Whether the page is nothing without this file. Cloudflare writes a module script of another site into a page that
+   * comes from the network, which the app's own rules refuse each time: that is no failure.
+   */
+  const isOwn = (element: Element): boolean => {
+    if (!element.matches('script[type="module"], link[rel="stylesheet"]')) return false;
+    const address = element.getAttribute('src') ?? element.getAttribute('href') ?? '';
+    return new URL(address, location.href).origin === new URL(location.href).origin;
+  };
+
   const onError = ({ target }: Event): void => {
-    if (failed || !(target instanceof Element) || !target.matches('script[type="module"], link[rel="stylesheet"]'))
-      return;
+    if (failed || !(target instanceof Element) || !isOwn(target)) return;
     failed = true;
     // The stylesheet is in the head, before there is a place for words.
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tell, { once: true });
