@@ -63,7 +63,11 @@ export async function fakeAccess(mockHost: ServiceTestContext['mockHost']): Prom
  * 401, and 503 while Access gives no keys. An app that answers only at its own host gives the full address. `others`
  * answers what else that read calls.
  */
-export function loginFaults(path: string, others: (test: ServiceTestContext) => void = () => undefined): void {
+export function loginFaults(
+  path: string,
+  others: (test: ServiceTestContext) => void = () => undefined,
+  ready?: (service: RunningService) => Promise<void>,
+): void {
   const ask = async (service: RunningService, headers: HeaderMap = {}): Promise<number> =>
     (await service.fetch(path, { headers })).status;
 
@@ -73,6 +77,7 @@ export function loginFaults(path: string, others: (test: ServiceTestContext) => 
     const access = await fakeAccess(test.mockHost);
     const stranger = await testIssuer();
     const service = await start({ env: access.env });
+    await ready?.(service);
     const now = Math.floor(Date.now() / 1000);
     expect(await ask(service, await access.login())).toBe(200);
     expect(await ask(service)).toBe(401);
@@ -93,6 +98,7 @@ export function loginFaults(path: string, others: (test: ServiceTestContext) => 
     const access = await fakeAccess(test.mockHost);
     expectCall(access.keys).willOnce(blackhole()).willOnce(garbage()).willRepeatedly(access.serve);
     const service = await start({ env: access.env, timeScale: 0.1 });
+    await ready?.(service);
     const owner = await access.login();
     expect(await ask(service, owner)).toBe(503);
     expect(await ask(service, owner)).toBe(503);
@@ -105,6 +111,7 @@ export function loginFaults(path: string, others: (test: ServiceTestContext) => 
     const access = await fakeAccess(test.mockHost);
     expectCall(access.keys).willOnce(access.serve).willRepeatedly(blackhole());
     const service = await start({ env: access.env, timeScale: 0.1 });
+    await ready?.(service);
     expect(await ask(service, await access.login())).toBe(200);
     expect(await ask(service, await access.login())).toBe(200);
     expect(await ask(service, await access.login('someone@example.com'))).toBe(401);
