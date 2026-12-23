@@ -40,12 +40,13 @@
       "verified_at": "2026-12-23T00:11:36Z"
     },
     "dashboard": {
+      "attempt": 2,
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51227813463",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51224534998",
       "source": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "verified_at": "2026-12-23T02:29:08Z",
+      "verified_at": "2026-12-23T02:32:44Z",
       "versions": {
-        "home": "a9527012-391c-4a8c-9f33-3f962866c22d"
+        "home": "888b0783-8a36-4408-97e8-b11e6211c419"
       }
     },
     "fleet": {
@@ -236,11 +237,11 @@
     },
     "ui": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51220124967",
-      "source": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "verified_at": "2026-12-23T01:41:13Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51228256492",
+      "source": "bc8f1ec8fc676f6a8ffa3035f6b2452b7b03fae0",
+      "verified_at": "2026-12-23T02:32:35Z",
       "versions": {
-        "ui": "18f6fe5c-dd7e-4b57-9de5-cead2d052187"
+        "ui": "e72737d1-6807-4cb3-b591-618203e7c997"
       }
     },
     "watch": {
