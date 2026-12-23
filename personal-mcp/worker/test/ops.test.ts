@@ -61,6 +61,8 @@ function storeStatus(guard: Shed | null = null): NonNullable<Parameters<typeof b
     last_subscription_request: null,
     backup: null,
     restore: null,
+    restoring: false,
+    unrestored: null,
     drill: null,
     verify: null,
     meaning: 'synthetic',

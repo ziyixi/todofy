@@ -181,13 +181,14 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   signal and keeps its other observations during maintenance.
 - `modes`: booleans; `maintenance` always present. Mail Hero: `force_send_paused` (deployment variable),
   `send_paused` (owner switch), `forwarding` (mode forward with a current endpoint), `backup_active`.
-  Todofy: `processing_paused`, `backup_active`. The watch app: `maintenance` (always false: it has no maintenance switch)
+  Todofy: `processing_paused`, `backup_active`. The watch app: `maintenance` during recovery
   and `notifications` (its TASKS binding is configured: the daily digest and urgent changes go to Tasks). mailsort:
-  `maintenance` (always false), `mode_limited` (the deployment variable MODE is below live), `live`, `sorting_off`,
+  `maintenance` during recovery, `mode_limited` (the deployment variable MODE is below live), `live`, `sorting_off`,
   `breaker` (legacy field, currently false; a `status_unavailable` status has only `maintenance` and `mode_limited`). recall:
   `maintenance` (always false: it has no maintenance switch). Personal MCP, Storage, Money, Books, Piano, Programs and
   Traces: `maintenance` (true while a restore of its store is unfinished; it then refuses every request, but Traces still
-  takes exports and answers Home). The links app, the Newsletter console and the component library: `maintenance` (always false). Newsletter: `maintenance` (always false)
+  takes exports and answers Home). Links reports `maintenance` during database recovery.
+  The Newsletter console and the component library report `maintenance` as false. Newsletter: `maintenance` (always false)
   and `deployment_paused` (its drain state is draining or frozen). A `status_unavailable` status has only the deployment
   variables (`deployment-modes.json`); the keys read from storage (Mail Hero `send_paused`, `forwarding`,
   `backup_active`; Todofy `backup_active`) are then simply absent from the map: `modes` is a

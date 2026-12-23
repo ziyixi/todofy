@@ -47,6 +47,10 @@ Nothing leaves the machine: a request to a host that no fake answers is refused 
 and the app needed (in the account's time) and what was gone. `old-account.log` and `new-account.log` hold the
 Workers' synthetic logs.
 
+Mailsort keeps its labels and prompt and sorts another message without repeating writes. Watch keeps
+the paused page and acknowledged change and processes the next change. The assistant checks both schedule
+text and channel, updates an earlier checkpoint, subscribes again and receives the new event exactly once.
+
 ## Files
 
 - `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only.

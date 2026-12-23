@@ -184,7 +184,7 @@ describe('a populated store backs itself up and restores into an empty one', () 
   beforeAll(async () => {
     source = await startHarness({ backups: true });
     await populate(source);
-    target = await startHarness({ backups: true });
+    target = await startHarness({ backups: true, unsettled: true });
   });
   afterAll(async () => {
     checkGoogleCalls(source);
@@ -261,8 +261,6 @@ describe('a populated store backs itself up and restores into an empty one', () 
   });
 
   it('restores into a new object row for row; every other write waits until it succeeded', async () => {
-    // A new object fills a few tables by itself before the owner starts the restore (history registration).
-    await target.step(AT);
     await copyBucket(source, target);
     const started = await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
     expect(started.restore).toMatchObject({ state: State.RUNNING, backup: prefix });
@@ -380,7 +378,7 @@ describe('a broken part', () => {
     await source.step(T0);
     await source.api.initializePriorities({ requestId: op() });
     await settle(source, AT, 'backup');
-    target = await startHarness({ backups: true });
+    target = await startHarness({ backups: true, unsettled: true });
   });
   afterAll(async () => {
     await source.dispose();
@@ -412,7 +410,11 @@ describe('a broken part', () => {
     await expect(target.opsRunOp(run)).rejects.toThrow('unavailable');
     await expect(target.opsGetOpRun(run.run_id)).rejects.toThrow('unavailable');
     expect(await ledger()).toEqual(held);
-    expect((await target.tick(AT + 10 * MINUTE)).next).toBeNull();
+    // It tries again by itself an hour after it failed; the owner need not wait for that.
+    const again = await target.tick(AT + 10 * MINUTE);
+    expect(again.code).toBe('restore');
+    expect(again.next - AT).toBeGreaterThan(60 * MINUTE);
+    expect(again.next - AT).toBeLessThan(68 * MINUTE);
 
     await copyBucket(source, target);
     const restarted = await target.backup.restoreBackup({ name: 'backupStatus', backup });
@@ -464,7 +466,7 @@ describe('a restored state is history: nothing in flight reaches Gmail again', (
     );
     await source.sql(`INSERT INTO unread_batch (message_id, state) VALUES ('m-u2', 'pending')`);
     await settle(source, AT, 'backup');
-    target = await startHarness({ backups: true });
+    target = await startHarness({ backups: true, unsettled: true });
     await copyBucket(source, target);
   });
   afterAll(async () => {
@@ -473,12 +475,22 @@ describe('a restored state is history: nothing in flight reaches Gmail again', (
     await target.dispose();
   });
 
+  it('restores itself before its first pass: it asks Gmail nothing and takes no change until then', async () => {
+    // Nobody named a backup: the newest complete one (latest.json), the one copied over.
+    expect(await target.step(AT)).toMatchObject({ code: 'restoring' });
+    expect(reasonOf(await rejection(setMode(target, Mode.LIVE)))).toBe('RESTORE_RUNNING');
+    expect((await target.tick(AT)).code).toBe('restore');
+    const during = await target.opsStatus();
+    expect(during).toMatchObject({ health: 'down', modes: { maintenance: true } });
+    expect(during.signals).toContainEqual(expect.objectContaining({ code: 'maintenance_mode', severity: 'critical' }));
+    await settle(target, AT + SECOND, 'restore');
+    const status = await target.backup.getBackupStatus({ name: 'backupStatus' });
+    expect(status.restore).toMatchObject({ state: State.SUCCEEDED, backup: 'backups/2026-10-03T000000Z/' });
+    expect(target.up.gmail.calls).toEqual([]);
+    expect((await target.opsStatus()).modes).toMatchObject({ maintenance: false });
+  });
+
   it('turns intents into history, ends the unread batch and drops the history cursor', async () => {
-    // No backup named: the newest complete one (latest.json), the one copied over.
-    expect((await target.backup.restoreBackup({ name: 'backupStatus', backup: '' })).restore?.backup).toBe(
-      'backups/2026-10-03T000000Z/',
-    );
-    await settle(target, AT, 'restore');
     expect(await target.sql(`SELECT state, last_code FROM ledger WHERE id = '0000000aaintend'`)).toEqual([
       { state: 'failed', last_code: 'restored' },
     ]);

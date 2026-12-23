@@ -56,7 +56,8 @@ Read the root AGENTS, this app's README and docs/connection.md.
 - Recall activity is a bounded timeline read. `recall_read` retains its text-only behavior; `recall_view` must
   return a real MCP image content block when an image is available. Do not treat a base64 string as a viewed image.
 - The DO backs up every table and KV key it keeps into its own bucket daily; leave out only what a restore rebuilds,
-  and say why in docs/backup.md. A restore fills only an empty store, through the owner call; other requests wait.
+  and say why in docs/backup.md. An empty store looks for the latest complete copy before accepting calls.
+  Never replay old subscriptions. Preserve the current schedule text, channel and work history.
   The newest complete backup also goes to Dropbox through Storage's `BackupObjects` (`BACKUP_COPIES`), never
   while a backup job or a restore runs: under the bucket's keys, the manifest last, never overwriting or deleting a
   copy; its state is a KV key the backup leaves out (`STATE_KEYS`).

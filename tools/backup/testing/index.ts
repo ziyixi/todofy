@@ -14,6 +14,7 @@ import {
   expectCall,
   fail,
   serviceTest,
+  waitFor,
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
@@ -26,6 +27,20 @@ const DAY = 24 * 60 * MINUTE;
 const DONE = /\{"backup":\{"done":/u;
 const STEP_FAILED = /\{"backup":\{"error":.*"step":"finish"/u;
 
+/** A new store must finish looking for its backup before a fault test can write its first row.
+ * A read of a nonexistent operation answers unavailable during restore and not_found only when ready.
+ */
+export async function emptyStore(service: RunningService): Promise<void> {
+  await service.call({ entrypoint: 'Ops' }, 'status');
+  const read = async () => {
+    await service.advanceClock(1000);
+    await expect(service.call({ entrypoint: 'Ops' }, 'getOpRun', 'op-2026-10-02-0000dead')).rejects.toThrow(
+      /not_found/u,
+    );
+  };
+  await waitFor(read, { timeout: 10_000 });
+}
+
 export interface BackupFaults {
   /** The app's own bucket. */
   readonly bucket?: string;
@@ -35,6 +50,8 @@ export interface BackupFaults {
   readonly others?: (test: ServiceTestContext) => void;
   /** Gives the app its first rows, when its store starts empty: there is nothing to back up before. */
   readonly fill?: (service: RunningService) => Promise<unknown>;
+  /** A store that must find out whether a backup exists before accepting its first row. */
+  readonly ready?: (service: RunningService) => Promise<void>;
   /** What sets a missing Alarm: the status, which Home asks for every few minutes, unless the app says otherwise. */
   readonly asked?: (service: RunningService) => Promise<unknown>;
 }
@@ -45,6 +62,7 @@ export function backupFaults({
   copies = 'BACKUP_COPIES',
   others = () => undefined,
   fill,
+  ready,
   asked = (service) => service.call({ entrypoint: 'Ops' }, 'status'),
 }: BackupFaults = {}): void {
   /** Until the first backup is due: at once, or at the daily start after the first rows came. */
@@ -64,6 +82,7 @@ export function backupFaults({
   serviceTest('backs up, then again every day', async (test) => {
     answers(test);
     const service = await test.start();
+    await ready?.(service);
     await firstBackup(service);
     await service.logged(DONE);
     await service.advanceClock(NEXT_BACKUP);
@@ -77,6 +96,7 @@ export function backupFaults({
       .willOnce(fail())
       .willOnce(blackhole());
     const service = await start({ timeScale: 0.005 });
+    await ready?.(service);
     await firstBackup(service);
     await service.logged(STEP_FAILED);
     await service.advanceClock(MINUTE);
@@ -90,11 +110,16 @@ export function backupFaults({
 
   serviceTest('backs up the next day although Storage never answers about the second copy', async (test) => {
     others(test);
-    expectCall(test.binding(copies)).willRepeatedly(blackhole());
+    const peer = test.binding(copies);
+    if (ready) fakeBackupCopies(peer);
+    else expectCall(peer).willRepeatedly(blackhole());
     const service = await test.start({ timeScale: 0.005 });
+    await ready?.(service);
+    const initial = ready ? peer.calls.length : 0;
+    if (ready) expectCall(peer).willRepeatedly(blackhole());
     await firstBackup(service);
     await service.logged(DONE);
-    await test.binding(copies).called();
+    await peer.called(initial + 1);
     await service.advanceClock(NEXT_BACKUP);
     await service.logged(DONE, 2);
   });
@@ -105,6 +130,7 @@ export function backupFaults({
     const { objects, accept } = fakeBackupCopies(binding(copies));
     expectCall(binding(copies), { method: 'create' }).willOnce(crash({ after: accept }));
     const service = await start();
+    await ready?.(service);
     await firstBackup(service);
     await service.crashed();
     await service.restart();

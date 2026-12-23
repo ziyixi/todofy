@@ -2,7 +2,7 @@
  * What the daily backup of WatchState holds (../../docs/backup.md): the tables of its SQLite, and every page text and
  * picture its snapshots name in `watch-evidence`, into the private bucket `watch-backups` (binding BACKUPS). The job, the
  * copies of those files, the second copy and backup_now are the apps' shared ones (@ziyixi/backup-kit: `sqlBackup`, read
- * by primary key, with files and manual backups, run by the object's `backupHost`, state.ts); this module holds what is
+ * by primary key, with files and manual backups, run by the object's `storeHost`, state.ts); this module holds what is
  * Watch's: the format, the tables left out, the rows that are no data, the files' keys and the declared job that says
  * when it runs (jobs.ts).
  *
@@ -23,7 +23,7 @@ const DATA_META = "key != 'schema_version'";
 /** The tables no backup holds: fifteen-minute copies of a site, never read after that. */
 export const EXCLUDED_TABLES = ['previews', 'captures'];
 /**
- * Rows a new object gets by itself, or from a page the owner previews, before its restore, by table, as SQL a row
+ * Rows a new object that found no backup gets by itself, or from a page the owner previews, by table, as SQL a row
  * matches. A store with nothing else has no watch and nothing a watch made: no job backs it up (its empty copy would
  * only push out a good one), and a restore deletes these rows before it loads.
  */

@@ -3,8 +3,8 @@
 The SQLite Durable Object `MailsortState` (object `mailsort-v1`) is the only copy of the owner's settings, saved
 prompt, priority labels, decisions and verdicts, write ledger with its undo data, historical examples, model usage and
 counters. Mailsort backs it up itself every day into its private R2 bucket `mailsort-backups`, makes one more backup
-the same way when Home asks for it (`backup_now`, below), and restores a backup into an empty object through its owner
-API. Gmail stays the mailbox: labels on mail are Gmail's, not the backup's.
+the same way when Home asks for it (`backup_now`, below), and automatically restores its latest complete backup into a fresh
+object. Gmail stays the mailbox: labels on mail are Gmail's, not the backup's.
 
 ## What the daily backup holds
 
@@ -120,6 +120,11 @@ The newest complete backup, scheduled or manual, also goes to Dropbox, through S
 
 ## Restore
 
+The store pulls a missing copy through Storage. If a backup arrives after the new account has started
+writing, inspect the conflict before choosing. Only an explicit owner request naming that late backup
+can replace those rows. The store backs up the new rows first. Interrupted loads resume at a checked part,
+and an exhausted attempt is retried after an hour.
+
 ### A recent mistake
 
 Cloudflare keeps 30 days of point-in-time recovery for SQLite Durable Objects, but it can only be triggered by code
@@ -128,10 +133,9 @@ path today; use a daily backup.
 
 ### Into an empty store
 
-A restore loads a backup into an empty store only: no labels, decisions, ledger or other records. A new object fills
+Automatic restore requires an empty store with no labels, decisions, ledger or other records. A new object fills
 `meta`, `pending`, `usage`, `requests` and `op_runs` by itself before its setup (history registration, counters, and
-the `backup_now` runs Home had refused there); the restore replaces them. It never loads over a store that holds the
-owner's records.
+the `backup_now` runs Home had refused there); the restore replaces them. It never automatically replaces the owner's records.
 
 `PRIV` is a private directory outside the repository, for example an owner-controlled isolated recovery location.
 The files written there hold the owner's mail metadata; delete them afterwards.
@@ -149,9 +153,8 @@ The files written there hold the owner's mail metadata; delete them afterwards.
    (`mailsort-v2`), commit, and release it through the main Actions workflow as usual. The Worker now routes the owner
    API and Ops to the new, empty object. The former object's alarm ends at its next run without a pass, so it never
    writes to Gmail again; its data stays as it was, readable by switching the name back. After losing the Worker or
-   its namespace, a fresh deploy already gives an empty `mailsort-v1`. Until the restore starts, the new object only
-   registers Gmail history: classification waits for the priority labels the backup holds. Do not run the priority
-   setup in the new object: its labels would make the store non-empty.
+   its namespace, a fresh deploy already gives an empty `mailsort-v1`. The object waits for the initial backup check before contacting Gmail.
+   When Storage is unconnected or restoring, it waits up to a week. Leave priority setup alone until the check ends.
 3. Only when `mailsort-backups` lacks that backup (a new account, a deleted bucket, a scheduled copy older than the
    newest 30, or a manual copy older than the newest manual one): put the download back,
    ```sh
@@ -159,7 +162,7 @@ The files written there hold the owner's mail metadata; delete them afterwards.
    ```
    Do it after step 2: from then on no object runs a backup job, so no retention can delete the copy before the restore
    has read it.
-4. Start the restore. On `https://sort.ziyixi.science/`, signed in through Access, open the browser console and run
+4. The newest complete copy loads automatically. To select a copy or resume a failure, use the owner call. On `https://sort.ziyixi.science/`, signed in through Access, open the browser console and run
    ```js
    await (await fetch('/api/v1/backupStatus:restoreBackup', {
      method: 'POST',

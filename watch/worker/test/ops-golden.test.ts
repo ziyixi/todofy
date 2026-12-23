@@ -15,7 +15,7 @@ import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { activeShed, guardState, iso, NEW_CHANGES_COUNTED, setGuard, uiUrl, watchStatus } from '../src/ops-status.ts';
 import { Store } from '../src/store.ts';
-import type { BackupReport } from '@ziyixi/backup-kit/host';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { sqlStorage } from './sqlite.ts';
 
 /** A file next to this test (the Workers URL type is not Node's, so paths are strings). */
@@ -91,7 +91,7 @@ function intent(
 
 type Facts = Parameters<typeof watchStatus>[3];
 /** What the object's backup host answers with no backup yet and no second copy. */
-const NONE: BackupReport = { backup: null, verify: null, copy: null };
+const NONE: StoreReport = { backup: null, verify: null, copy: null, restoring: false, unrestored: null };
 const NOTHING: Facts = { backup: NONE, drill: null };
 
 /** The facts of a store whose daily backup last completed at `lastBackupAt`. */

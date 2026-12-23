@@ -2,7 +2,7 @@
  * What the daily backup of the SubscriptionStore holds (docs/backup.md): every table of its SQLite and every key of its
  * KV, into the private bucket `personal-mcp-backups` (binding BACKUPS). The job, the check, the second copy and their
  * operations are the apps' shared ones (@ziyixi/backup-kit: `sqlBackup`, read by rowid, with the KV family and manual
- * backups, run by the store's `backupHost`, store.ts); this module holds what is Personal MCP's: the format, what a
+ * backups, run by the store's `storeHost`, store.ts); this module holds what is Personal MCP's: the format, what a
  * backup leaves out and the declared job that says when it runs (jobs.ts).
  *
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`), DERIVED_TABLES, which a restore rebuilds, and
