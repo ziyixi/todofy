@@ -825,7 +825,7 @@ class Images(unittest.TestCase):
                 )
                 self.assertEqual(found, digest)
         # The longest manifest taken: the body padded with JSON whitespace to exactly the cap.
-        longest = body + b" " * (desired.MAX_MANIFEST_BYTES - len(body))
+        longest = body + b" " * (desired.MAX_REGISTRY_BYTES - len(body))
         found = desired.registry_digest("o/c-platform", "service-x", opener([token(), Answer(longest)]))
         self.assertEqual(found, "sha256:" + hashlib.sha256(longest).hexdigest())
 
@@ -856,6 +856,32 @@ class Images(unittest.TestCase):
                 self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNREADABLE"),
             ):
                 desired.registry_digest("o/c-platform", "service-x", opener([token(), answer]))
+
+    def test_the_pull_token_goes_to_the_registry_alone(self):
+        requests: list[desired.urllib.request.Request] = []
+        tokens = []
+
+        def opener(request: desired.urllib.request.Request | str, timeout: int) -> io.BytesIO:
+            answer = io.BytesIO(b'{"token": "t"}' if isinstance(request, str) else b"blob")
+            answer.headers = {}
+            if isinstance(request, str):
+                tokens.append(request)
+            else:
+                requests.append(request)
+            return answer
+
+        pull = desired.registry_objects("o/c-platform", opener)
+        self.assertEqual(pull("blobs", "sha256:1"), b"blob")
+        self.assertEqual(pull("manifests", "sha256:2"), b"blob")
+        self.assertEqual(len(tokens), 1)
+        [request, manifest] = requests
+        self.assertNotIn("Accept", request.headers)
+        self.assertEqual(manifest.headers["Accept"], desired.MANIFESTS)
+        self.assertEqual(request.full_url, "https://ghcr.io/v2/o/c-platform/blobs/sha256:1")
+        # A blob's answer is a redirect to another host, which gets the plain headers only.
+        self.assertEqual(
+            (request.unredirected_hdrs["Authorization"], "Authorization" in request.headers), ("Bearer t", False)
+        )
 
     def test_provenance_is_main_ci_s_build_of_the_commit(self):
         with mock.patch.object(desired.subprocess, "run") as run_:

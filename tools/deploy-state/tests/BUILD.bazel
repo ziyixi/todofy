@@ -46,11 +46,30 @@ unittest_test(
     deps = ["//tools/deploy-state:desired"],
 )
 
+# On test_desired.py's fake API, with synthetic images in a fake registry.
+unittest_test(
+    name = "test_same_content",
+    srcs = [
+        "test_desired.py",
+        "test_same_content.py",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_same_content"],
+    deps = [
+        "//tools/deploy-state:desired",
+        "//tools/deploy-state:same_content",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":test_desired",
         ":test_history",
+        ":test_same_content",
         ":test_state",
     ],
 )
