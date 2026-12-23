@@ -33,8 +33,8 @@
     },
     "flows": {
       "desired": "02a341f83d9e579131cfad3624aef8b34dc227ab",
-      "observed": "4a72e6278cdf157c92b33ae91a4c85839b2375d7",
-      "state": "due"
+      "observed": "02a341f83d9e579131cfad3624aef8b34dc227ab",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "17b1a6c04345b6374ee1af9f95f70391f657032a",
@@ -78,8 +78,8 @@
     },
     "newsletter-console": {
       "desired": "02a341f83d9e579131cfad3624aef8b34dc227ab",
-      "observed": "4a72e6278cdf157c92b33ae91a4c85839b2375d7",
-      "state": "due"
+      "observed": "02a341f83d9e579131cfad3624aef8b34dc227ab",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -98,8 +98,8 @@
     },
     "private": {
       "desired": "02a341f83d9e579131cfad3624aef8b34dc227ab",
-      "observed": "538476b76be9b2ee1b484102a42f1e3bb9004a3a",
-      "state": "due"
+      "observed": "02a341f83d9e579131cfad3624aef8b34dc227ab",
+      "state": "converged"
     },
     "recall": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -162,7 +162,6 @@
     "tree": "fe0b57435542c74f0f9629a1851898e58930e704"
   },
   "holds": [],
-  "run": 51445366965,
   "units": {
     "api": {
       "check": {
