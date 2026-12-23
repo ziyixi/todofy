@@ -8,7 +8,7 @@
  */
 import { segment } from '../../shared/segment.ts';
 import { cutUtf8 } from '../../shared/url.ts';
-import { INDEXED_TEXT_MAX_BYTES } from './limits.ts';
+import { INDEXED_TEXT_BUDGET_BYTES, INDEXED_TEXT_MAX_BYTES, MIB, STORAGE_HIGH_MIB } from './limits.ts';
 import type { Store } from './store.ts';
 
 /** A URL's host and path as words (percent-escapes decoded where they decode), for the index's url column. */
@@ -53,4 +53,17 @@ export function writeIndexRow(
 
 export function deleteIndexRow(store: Store, rowid: number): void {
   store.run(`DELETE FROM fts WHERE rowid = ?`, rowid);
+}
+
+/** Whether the index holds more than its budget: too much text, or a database past STORAGE_HIGH_MIB. */
+export function indexOverBudget(store: Store): boolean {
+  return store.counter('indexed_text_bytes') > INDEXED_TEXT_BUDGET_BYTES || store.databaseSize > STORAGE_HIGH_MIB * MIB;
+}
+
+/** Records where the text index now starts, once it no longer holds every page's text: the search says so. */
+export function markOldestIndexed(store: Store, now: number): void {
+  const oldest =
+    store.one<{ ms: number | null }>(`SELECT min(latest_capture_ms) AS ms FROM pages WHERE text_indexed > 0`)?.ms ??
+    null;
+  store.setMeta('oldest_indexed_text_ms', String(oldest ?? now));
 }

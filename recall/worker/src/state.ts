@@ -55,10 +55,12 @@ import {
   type PassResult,
 } from './backup.ts';
 import { scannedSeq } from './archive.ts';
+import { unfinishedRestore } from './archive-restore.ts';
 import { documentIdOfPath } from './blobs.ts';
 import { dropboxEndpoints } from './dropbox.ts';
 import { buildSha, exportRoutesOn, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
+import { indexOverBudget } from './fts.ts';
 import { ingestBatch } from './ingest.ts';
 import {
   ALARM_BACKLOG_MS,
@@ -72,14 +74,7 @@ import {
 import { activePause, OpRunStore, parseRunId } from './ops-catalog.ts';
 import { recallStatus } from './ops-status.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
-import {
-  demoteStep,
-  indexOverBudget,
-  maintenanceAllowed,
-  nextDailyRun,
-  purgeStep,
-  retentionStep,
-} from './retention.ts';
+import { demoteStep, maintenanceAllowed, nextDailyRun, purgeStep, retentionStep } from './retention.ts';
 import { SearchCache } from './search.ts';
 import { Store, utcDay, type RowMeter } from './store.ts';
 import { heldDigests, pruneTokens, secretDigests, type RouteDigests, type TokenRoute } from './tokens.ts';
@@ -260,7 +255,8 @@ export class RecallState extends DurableObject<Env> {
         const retaining = allowed && (await retentionStep(this.store, this.env.STORE, this.transact, now));
         this.charge();
         let next = purging || demoting || retaining ? now + ALARM_BACKLOG_MS : nextDailyRun(now);
-        if (archive.state === 'more') next = Math.min(next, now + ALARM_BACKLOG_MS);
+        if (archive.state === 'more')
+          next = Math.min(next, now + (unfinishedRestore(this.store) === null ? ALARM_BACKLOG_MS : WAKE_MS));
         else if (archive.state === 'retry') next = Math.min(next, archive.at);
         // A change committed while the pass ran (a deletion's tombstone) waits for the next hourly pass at most.
         else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store))
