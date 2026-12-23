@@ -49,15 +49,10 @@ body {
   color: var(--pc-accent-fg);
   text-decoration: none;
 }
-.flow-page a:focus-visible {
-  outline: 2px solid var(--pc-focus);
-  outline-offset: 2px;
-}
 .flow-page .flow-title {
   color: var(--pc-fg);
 }
-.flow-page .flow-title:hover,
-.run-row:hover .subject {
+.flow-page .flow-title:hover {
   color: var(--pc-accent-fg);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -99,18 +94,9 @@ body {
   align-items: center;
   justify-content: center;
 }
-.flow-page .back {
-  color: var(--pc-muted);
-  display: inline-flex;
-  align-items: center;
-  min-height: 30px;
-}
 h1 .back {
   font-size: var(--pc-text-xl);
   padding-inline: 8px;
-}
-.flow-page .back:hover {
-  color: var(--pc-accent-fg);
 }
 .new-page {
   width: min(100%, 540px);
@@ -120,12 +106,21 @@ h1 .back {
   margin-bottom: 10px;
   font-size: var(--pc-text-s);
 }
+.flow-page .back {
+  color: var(--pc-muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+}
+.flow-page .back:hover {
+  color: var(--pc-accent-fg);
+}
 .start-fields {
   display: grid;
   gap: 16px;
   margin-top: 18px;
 }
-.flow-page .start-fields .pc-btn {
+.start-fields .pc-btn {
   min-height: 40px;
 }
 .flow-page code,
@@ -147,7 +142,7 @@ h1 .back {
 .flow-page .source:focus-visible {
   outline: 2px solid var(--pc-focus);
 }
-.flow-page .pc-detail-columns > div,
+.pc-detail-columns > div,
 .pc-detail-rows li > span {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -168,20 +163,6 @@ h1 .back {
 .big-cost {
   font-size: var(--pc-text-xl);
   font-variant-numeric: tabular-nums;
-}
-.cost-meter {
-  margin-block: 8px 12px;
-  font-size: var(--pc-text-xs);
-}
-.cost-meter > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 5px;
-}
-.cost-meter > div > span:last-child {
-  color: var(--pc-muted);
-  white-space: nowrap;
 }
 .select-status {
   max-width: 100%;
@@ -254,10 +235,6 @@ h1 .back {
   border-color: var(--pc-danger-mark);
   background: var(--pc-danger-bg);
 }
-.node-place[data-used='false'] .node-text b {
-  color: var(--pc-muted);
-  font-weight: 400;
-}
 .node-text {
   display: grid;
   gap: 2px;
@@ -279,6 +256,10 @@ h1 .back {
   color: var(--pc-fg);
   font-size: var(--pc-text-s);
   font-weight: 640;
+}
+.node-place[data-used='false'] .node-text b {
+  color: var(--pc-muted);
+  font-weight: 400;
 }
 .node-place .pc-chip {
   width: 25px;
@@ -345,6 +326,11 @@ h1 .back {
 .subject {
   min-width: 0;
   font-weight: 550;
+}
+.run-row:hover .subject {
+  color: var(--pc-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .subject small {
   display: block;
@@ -436,13 +422,13 @@ h1 .back {
   font-size: var(--pc-text-s);
   padding-block: 6px;
 }
+.recent a {
+  display: grid;
+  gap: 0;
+}
 .flow-page .last-run,
 .flow-page .recent a {
   color: var(--pc-fg);
-}
-.last-run:hover span,
-.recent a:hover strong {
-  color: var(--pc-accent-fg);
 }
 .last-run .when {
   color: var(--pc-muted);
@@ -454,12 +440,21 @@ h1 .back {
   margin: 0;
   min-width: 0;
 }
+.node-next ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.node-next li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--pc-text-s);
+}
 .recent li + li {
   border-top: 1px solid var(--pc-line);
-}
-.recent a {
-  display: grid;
-  gap: 0;
 }
 .recent strong {
   font-weight: 500;
@@ -471,6 +466,28 @@ h1 .back {
   flex-wrap: wrap;
   color: var(--pc-muted);
   font-size: var(--pc-text-xs);
+}
+.last-run:hover span,
+.recent a:hover strong {
+  color: var(--pc-accent-fg);
+}
+.flow-page a:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+.cost-meter {
+  margin-block: 8px 12px;
+  font-size: var(--pc-text-xs);
+}
+.cost-meter > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.cost-meter > div > span:last-child {
+  color: var(--pc-muted);
+  white-space: nowrap;
 }
 @media (min-width: 1240px) {
   .short-flow {
@@ -490,19 +507,6 @@ h1 .back {
   }
 }
 
-.node-next ul {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 6px;
-}
-.node-next li {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: var(--pc-text-s);
-}
 .flow-page .pc-railed .pc-card > a {
   font-size: var(--pc-text-s);
 }

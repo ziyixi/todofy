@@ -51,6 +51,12 @@ export const DRILL_STALE_MS = 35 * DAY_MS;
 export const FIRST_BACKUP_MS = 3 * DAY_MS;
 /** The second copies a drill leaves out: the private application drills its own repository every month. */
 export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['private-backup']);
+/**
+ * Apps that run and report their own monthly restore drill (`[platform.restore_drill] by = "self"`): Storage still
+ * drills their second copies and emits `restore_drill_failed` / `restore_drill_stale`, while skipping their per-app
+ * age counter so Storage's status stays within ops-v1's 32-counter cap.
+ */
+export const SELF_DRILLED: ReadonlySet<string> = new Set(['mailsort', 'personal-mcp', 'watch']);
 /** Storage itself: its own backup's drill (restore.ts) counts as this app in drillOps. */
 export const SELF = 'storage';
 export const SCRATCH_NAME = 'restore-drill';
@@ -900,9 +906,11 @@ export function drillOps(state: DrillState | null, apps: readonly string[], now:
   if (results.length === 0) return { counters, signals };
   const failed: Named[] = [];
   const stale: Named[] = [];
-  for (const [index, { app, okAt, since, failed: reason, waiting }] of results.entries()) {
-    if (okAt !== null && index < MAX_APP_COUNTERS) {
+  let emitted = 0;
+  for (const { app, okAt, since, failed: reason, waiting } of results) {
+    if (okAt !== null && !SELF_DRILLED.has(app) && emitted < MAX_APP_COUNTERS) {
       counters[`drill_${app.replace(/-/g, '_')}_age_hours`] = Math.max(Math.floor((now - okAt) / 3_600_000), 0);
+      emitted += 1;
     }
     if (reason !== null) failed.push({ app, reason });
     if (now - (okAt ?? since) > (waiting ? FIRST_BACKUP_MS : DRILL_STALE_MS))

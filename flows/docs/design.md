@@ -19,7 +19,7 @@
 
 `flows/definitions/*.yaml`，一条流程一个文件，git 里的就是真相；网页把它画出来，也显示原文，第一版不能在网页上改。
 构建时 `tools/flows/compile_flows.py`（pyyaml，SafeLoader，拒绝重复键，不解析日期）编成一个 `definitions.json`
-（`[{id, text, parsed}]`），打进 Worker，做法照 `api/worker/src/programs-catalog.json`。一个纯 TS 函数对着节点目录校验，
+（`[{id, text, parsed}]`），打进 Worker，做法照程序入口的目录生成。一个纯 TS 函数对着节点目录校验，
 单元测试跑它，所以写错的流程过不了 CI。
 
 `${…}` 取值：整个值只有一个标记时得到原值，否则拼成文字。只有 `==`、`!=`、`<`、`>`，用 `&&` 或 `||` 连接，和

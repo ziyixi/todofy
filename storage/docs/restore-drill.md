@@ -98,8 +98,10 @@ than that the backup is wrong. Ops reports:
   underscores, within ops-v1's 12 metrics), so Home's item says which drill failed and why.
 - `restore_drill_stale` (warning, the same metrics): an app without a passed drill for 35 days, counted from its first
   drill while it has none, or a new app still without a backup 3 days after its first drill (`reason_no_backup`).
-- Counters `drill_<app>_age_hours` cover up to 17 apps alongside 15 other counters. A test checks the deployed
-  set against the 32-counter limit. Storage reports its two drills together. Either can produce a finding and
+- Counters `drill_<app>_age_hours` cover up to 17 apps alongside 15 other counters (apps with their own monthly drill —
+  `mailsort`, `personal-mcp`, `watch` — report `restore_drill_age_hours` on their own Ops status while Storage still
+  drills their second copies and raises `restore_drill_failed` / `restore_drill_stale`). A test checks the deployed
+  counted set against the 32-counter limit. Storage reports its two drills together. Either can produce a finding and
   the older successful check determines the age when both have passed.
 
 The drill state is the KV key `restore_drill` of StorageState (Storage's own drill: `own_restore_drill`), which its

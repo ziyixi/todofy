@@ -757,14 +757,15 @@ describe('the Ops part', () => {
       job: null,
       apps: {
         tasks: passed(NOW - 2 * DAY),
+        'mail-hero': passed(NOW - 10 * DAY),
         'personal-mcp': { ...passed(NOW - DAY), ok: false, reason: 'sha256_mismatch', ok_at: NOW - 10 * DAY },
         links: { ...passed(NOW - DAY), ok: false, reason: 'no_backup', ok_at: null },
       },
     };
-    const ops = drillOps(state, ['links', 'personal-mcp', 'tasks', 'watch'], NOW);
+    const ops = drillOps(state, ['links', 'mail-hero', 'personal-mcp', 'tasks', 'watch'], NOW);
     expect(ops.counters).toEqual({
+      drill_mail_hero_age_hours: 240,
       drill_tasks_age_hours: 48,
-      drill_personal_mcp_age_hours: 240,
     });
     // links waits for its first backup since yesterday; watch had no drill at all.
     expect(ops.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
