@@ -38,7 +38,11 @@ _READERS = {
     },
     # What the clean-host drill runs in the image to install its settings.
     "drill_settings_test": {
-        "data": ["//tools/vps-bootstrap/drill:newsletter_settings.py"],
+        "data": [
+            "//newsletter:app.toml",
+            "//tools/cloud-bootstrap:example.private.json",
+            "//tools/vps-bootstrap/drill:newsletter_settings.py",
+        ],
         "srcs": ["test_drill_settings.py"],
     },
     # How an image and a configuration are published.

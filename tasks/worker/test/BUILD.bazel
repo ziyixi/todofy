@@ -12,7 +12,10 @@ worker_tests(
             "//tasks/tools:backup_restore",
             "//tasks/worker:wrangler",
         ],
-        "runtime/lifecycle-contract.test.ts": ["//contracts/task-lifecycle-v2:js_cases"],
+        "runtime/lifecycle-contract.test.ts": [
+            "//contracts/task-lifecycle-v2:js_cases",
+            "//contracts/task-lifecycle-v3:js_cases",
+        ],
     },
     npm = ["smol-toml"],
     vitest = vitest.vitest_test,

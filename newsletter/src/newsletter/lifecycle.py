@@ -261,7 +261,7 @@ async def service_lifespan(
             app.state.runs = runs
             app.state.workflow_state = workflow_state
             intake = archive = None
-            if settings.notes_archive == "todofy":
+            if settings.archives:
                 journal = notion_journal.NotionJournal(
                     store, include_personal=settings.archive_private
                 )

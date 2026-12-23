@@ -96,6 +96,7 @@ async function oldAccount(): Promise<number> {
   await account
     .until('every second copy', () => apps.every(copied), 2 * HOUR)
     .catch((error: unknown) => say(String(error)));
+  for (const app of apps) await app.beforeSnapshot?.(account);
   const end = account.now;
   for (const app of apps) {
     const copy = copyOf(app);

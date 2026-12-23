@@ -33,6 +33,12 @@ public enum UndoPlan {
         }
     }
 
+    /// A missing task cannot be changed. Only Complete also skips a task already done.
+    public static func eligible(_ action: BatchActionKind, completed: Bool?) -> Bool {
+        guard let completed else { return false }
+        return action != .complete || !completed
+    }
+
     /// Actions that write or copy a task together with its descendants: only topmost selected ancestors are sent.
     public static func isSubtree(_ action: BatchActionKind) -> Bool {
         switch action {
@@ -148,9 +154,12 @@ public enum UndoPlan {
         clearDate: Bool = false,
         stopAfter: Int? = nil,
         skipped: Set<String> = [],
-        recurring: Set<String> = []
+        recurring: Set<String> = [],
+        gone: Set<String> = [],
+        completed: Set<String> = []
     ) -> (targets: [String], covered: [String: [String]], keepsSelection: Bool, undo: [BatchUndoStep]) {
-        let (targets, covered) = coveringRoots(selectedIds: selectedIds, parentOf: parentOf, subtree: isSubtree(action))
+        let ready = selectedIds.filter { eligible(action, completed: gone.contains($0) ? nil : completed.contains($0)) }
+        let (targets, covered) = coveringRoots(selectedIds: ready, parentOf: parentOf, subtree: isSubtree(action))
         let ran = stopAfter.map { Array(targets.prefix($0)) } ?? targets
         let applied = ran.filter { !skipped.contains($0) }
         let undo = applied.reversed().map { id -> BatchUndoStep in
