@@ -16,7 +16,13 @@
     "run": "https://github.com/ziyixi/todofy/actions/runs/51175563451",
     "source": "602b8eb5b6f03cf1012a8c4f88389ec4943991c7"
   },
-  "infra_auto_apply": null,
+  "infra_auto_apply": {
+    "conclusion": "success",
+    "event": "workflow_run",
+    "finished_at": "2026-12-23T03:27:37Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51237648162",
+    "source": "d94ba8ec4053d63cc84e60ec82a0627e1deafe3b"
+  },
   "reconcile": {
     "comparison": "success",
     "conclusion": "failure",
