@@ -9,7 +9,7 @@ import { useMemo } from 'react';
 import type { ModelUsageNode } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
 import type { SummarizeModelUsageResponse } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_wire';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
-import { read, recentDaysQuery } from './api.ts';
+import { read, recentDaysQuery, REFETCH_MS } from './api.ts';
 import { budgetSeconds, count, nodeNameById, purpose, wholeSeconds } from './format.ts';
 import { goTo, modelsHref, openWindow, readTime, runHref, type ModelsPlace } from './route.ts';
 import { todayOf } from './runs.ts';
@@ -127,6 +127,7 @@ export function ModelsPage({ time, open, overview }: ModelsPlace & { overview: O
   const query = useQuery({
     queryKey: ['modelUsage', first, last],
     queryFn: () => read.modelUsage(first, last),
+    refetchInterval: REFETCH_MS,
     placeholderData: keepPreviousData,
   });
   const usage = query.data;
