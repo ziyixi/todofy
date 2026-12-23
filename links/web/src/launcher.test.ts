@@ -1,6 +1,7 @@
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampDate, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Link_PathMode, Link_Visibility, LinkSchema } from '@ziyixi/proto/links/ui/v1/link_pb';
+import { ImportProblem_Reason } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { IMPORT_CHARS_MAX, IMPORT_LINES_MAX } from '../../worker/src/limits.ts';
 import {
   dateInput,
@@ -8,14 +9,19 @@ import {
   exportName,
   formValues,
   importChunks,
+  importSummary,
   isExpired,
   isNewKey,
   keyOf,
   linkFields,
+  mergeValues,
   parseQuery,
   parseTags,
   rank,
+  sameValues,
   shortPath,
+  targetProblem,
+  type ModeName,
 } from './launcher.ts';
 
 const link = (key: string, extra: Record<string, unknown> = {}) =>
@@ -93,6 +99,27 @@ describe('the form', () => {
     expect(isExpired(link('a', { expireTime: timestampFromMs(1001) }), 1000)).toBe(false);
   });
 
+  it('lays an edit over a link that changed meanwhile, and names what was changed in both', () => {
+    const opened = formValues(link('gh', { description: 'old', tags: ['a'] }));
+    const current = { ...opened, target: 'https://new.example/', description: 'theirs', tags: 'b' };
+    expect(mergeValues(opened, { ...opened, description: 'mine', tags: 'b' }, current)).toEqual({
+      values: { ...current, description: 'mine' },
+      both: ['描述'],
+    });
+    expect(mergeValues(opened, opened, current)).toEqual({ values: current, both: [] });
+    expect(sameValues(opened, { ...opened })).toBe(true);
+    expect(sameValues(opened, { ...opened, mode: 'append' })).toBe(false);
+  });
+
+  it('knows where {path} belongs', () => {
+    const values = (mode: ModeName, target: string) => ({ ...formValues(null), mode, target });
+    expect(targetProblem(values('template', 'https://a.example/{path}'))).toBe('');
+    expect(targetProblem(values('template', 'https://a.example/'))).toContain('要有 {path}');
+    expect(targetProblem(values('template', 'https://a.example/{path}/{path}'))).toContain('只能有一个');
+    expect(targetProblem(values('append', 'https://a.example/{path}'))).toContain('只能用在模板里');
+    expect(targetProblem(values('exact', 'https://a.example/'))).toBe('');
+  });
+
   it('takes tags separated by commas or spaces and refuses bad ones', () => {
     expect(parseTags('Dev, git  home，work')).toEqual(['dev', 'git', 'home', 'work']);
     expect(parseTags('')).toEqual([]);
@@ -118,6 +145,15 @@ describe('import and export', () => {
     const long = Array.from({ length: 3 }, () => 'x'.repeat(IMPORT_CHARS_MAX / 2)).join('\n');
     expect(importChunks(long).map((chunk) => chunk.lines)).toEqual([[1], [2], [3]]);
     expect(importChunks('\n \n')).toEqual([]);
+  });
+
+  it('counts what an import skipped by its reason', () => {
+    const { INVALID_LINE, LINK_EXISTS } = ImportProblem_Reason;
+    expect(importSummary(3, [])).toBe('已导入 3 个');
+    const many = Array.from({ length: 11 }, (_, n) => ({ line: n + 2, reason: LINK_EXISTS }));
+    expect(importSummary(1, [{ line: 1, reason: INVALID_LINE }, ...many, { line: 20, reason: INVALID_LINE }])).toBe(
+      '已导入 1 个，跳过 13 行：第 1、20 行格式不对；11 行已存在（从第 2 行起）',
+    );
   });
 
   it('names an export by the local date', () => {

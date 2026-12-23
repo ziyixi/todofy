@@ -23,8 +23,8 @@ const mutation = await verifyCsrf(request, { allowedOrigins: ['https://app.examp
 
 On the [service kit](../../docs/service-kit.md) this is the plugin `login`: `[plugins.login]` in app.toml and
 `"//packages/edge-auth"` in the build file's `plugins`. The release then does not build without an owner's `[[access]]`,
-`ACCESS_ISSUER`, `ACCESS_AUDIENCE` and `ACCESS_OWNER`, and one line in the app's fault tests runs the login against an
-Access that is silent, answers nonsense or signs for somebody else:
+`ACCESS_ISSUER` and `ACCESS_OWNER` (the release wrapper asks for `ACCESS_AUDIENCE`), and one line in the app's fault
+tests runs the login against an Access that is silent, answers nonsense or signs for somebody else:
 
 ```ts
 import { loginFaults } from '@ziyixi/service-test/login';

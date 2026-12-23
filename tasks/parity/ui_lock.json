@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "903427d51d9fcfd6", "mac": "d18b5dfd8d368ff8", "one_sided": "mac: The Mac's one dialog layer now stays while a form in it is being saved; on the web the dialog leaves that to the form that opened it (useGoalForm), so nothing in ui-kit changes"},
+  "kit": {"web": "37a0f0b0d40f9867", "mac": "d18b5dfd8d368ff8"},
 
   "lists": {"web": "ba501a12248ebede", "mac": "6a18f2e3c0bb7dc1"},
 

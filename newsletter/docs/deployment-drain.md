@@ -55,12 +55,13 @@ Pod 重建期间暂不可用。
 
 ## 远端模型活动
 
-`deployment_model_contexts` 在发送 Create 前保存调用方选择的会话 ID、所属活动和稳定 Close request ID，不保存提示词或结果。
-正常退出只有在 Router 返回 `closed` 或 `expired` 后才登记关闭。
+`deployment_model_contexts` 在发送 Create 前保存调用方选择的会话 ID 和所属活动，不保存提示词或结果。
+只有 Router 的 Close 成功返回后才登记关闭。
 
 独占本地目录只证明旧 Newsletter 进程已停止。Worker 领取任何工作之前先对未确认的远端会话执行一次幂等 Close（至多 30 秒），
 没有确认的由重试循环继续，期间计入在途。Router 或它背后的网关不可用时引擎照常启动：已就绪的刊期仍能发送，
-控制台仍能打开。不重放模型调用，不重发业务。Router 对未知会话写关闭墓碑，以阻止响应丢失后的晚到 Create。
+控制台仍能打开。不重放模型调用，不重发业务。Router 对不认识的会话同样回答成功，不留记录；响应丢失后晚到的 Create
+仍会开出会话，到自己的期限结束。
 
 ## 本地验证边界
 

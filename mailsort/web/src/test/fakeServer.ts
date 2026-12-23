@@ -197,6 +197,7 @@ export class FakeServer {
       create(MailSenderSchema, { key: 'b'.repeat(16), mailCount: 2 }),
     ],
     waitingCount: 2,
+    waitingTodayCount: 2,
     decideTime: timestampFromMs(NOW - 120_000),
     intake: create(MailIntakeSchema, { receivedCount: 11, parsedCount: 11, deliveredCount: 11 }),
     digest: create(MailDigestSchema, {
@@ -220,6 +221,7 @@ export class FakeServer {
     }),
     create(MailLetterSchema, { receiveTime: timestampFromMs(NOW - 500 * HOUR), label: 'labels/p4' }),
   ];
+  summaryFails = false;
   inspectFails = false;
   /** GetLabelReport's rows; null: every label with 10 automatic labels and 1 uncertain mail. */
   report: LabelCount[] | null = null;
@@ -399,7 +401,10 @@ export class FakeServer {
           }),
         );
       },
-      summarizeMail: () => Promise.resolve(this.summary),
+      summarizeMail: () => {
+        if (this.summaryFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '总览读取失败');
+        return Promise.resolve(this.summary);
+      },
       inspectMail: (request) => {
         this.inspected.push(request);
         if (this.inspectFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '邮件读取失败');

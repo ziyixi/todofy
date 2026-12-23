@@ -59,14 +59,19 @@ function backupFacts(status: BackupStatus): HTMLElement {
   return facts(rows.filter((row) => row !== null));
 }
 
-function working(books: readonly Book[]): HTMLElement {
-  const busy = books.filter(({ state }) => state !== Book_State.READY);
+function working(library: Library): HTMLElement {
+  const busy = library.shelved.filter(({ state }) => state !== Book_State.READY);
   if (busy.length === 0) return el('p', { class: 'quiet' }, '每本书都转好了，没有在排队的。');
   return el(
     'ul',
     { class: 'plain' },
     ...busy.map((book) =>
-      el('li', {}, el('b', {}, book.title), el('span', { class: 'quiet' }, stateWords(book) || failureWords(book))),
+      el(
+        'li',
+        {},
+        el('b', {}, book.title),
+        el('span', { class: 'quiet' }, stateWords(book, library.arrives(book)) || failureWords(book)),
+      ),
     ),
   );
 }
@@ -147,7 +152,7 @@ export class SettingsPage {
           'div',
           { class: 'settings-side' },
           panel({ title: '备份' }, this.backup, this.backupNote),
-          panel({ title: '把 PDF 转成书' }, working(shelved), reading(all)),
+          panel({ title: '把 PDF 转成书' }, working(this.library), reading(all)),
         ),
         panel({ title: '没有网络也能读', ...keptNote, span: 5 }, here(this.library)),
         panel({ title: '删掉的书', note: '删掉 30 天后才会真的清掉', span: 7 }, this.bin(deleted)),

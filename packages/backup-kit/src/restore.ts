@@ -339,18 +339,22 @@ function manifestTables(
   return tables;
 }
 
-/** The backup to restore: the named one, or the newest complete one's (latest.json); null when there is none. */
-async function backupPrefix(bucket: R2Bucket, named: string): Promise<string | null> {
+/**
+ * The backup to restore: the named one, or the newest complete one's (latest.json). A latest.json that names no backup
+ * is refused as unreadable, not as none: a store that heard "none" would start again empty.
+ */
+async function backupPrefix(bucket: R2Bucket, named: string): Promise<string | StartedRestore> {
   if (named !== '') return named;
   const latest = await bucket.get(LATEST);
-  const key: unknown =
-    latest === null
-      ? null
-      : await latest.json<{ key?: unknown }>().then(
-          (value) => value.key,
-          () => null,
-        );
-  return typeof key === 'string' && PREFIX.test(key) ? key : null;
+  if (latest === null) return refused('backup_not_found');
+  let value: unknown;
+  try {
+    value = await latest.json();
+  } catch {
+    value = null;
+  }
+  const key = isRecord(value) ? value.key : null;
+  return typeof key === 'string' && PREFIX.test(key) ? key : refused('backup_unreadable');
 }
 
 /** The backup's manifest when it is in the app's format with a creation time, or the refusal. */
@@ -630,9 +634,9 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     if (!bound) return refused('backup_not_found');
     const bucket = limitedBucket(bound);
     const prefix = await backupPrefix(bucket, named);
-    if (prefix === null) return refused('backup_not_found');
+    if (typeof prefix !== 'string') return prefix;
     const read = await readManifest(bucket, prefix, format);
-    if ('refusal' in read) return read.refusal;
+    if ('refusal' in read) return named === '' ? refused('backup_unreadable') : read.refusal;
     const { manifest } = read;
     // A backup newer than this release: deploy the release that made it first.
     const schema = manifest.schema_version;

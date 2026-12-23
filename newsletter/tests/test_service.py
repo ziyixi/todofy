@@ -286,6 +286,22 @@ def test_unbounded_timeouts_rejected(settings, timeout):
         dataclasses.replace(settings, job_timeout_seconds=timeout).validate()
 
 
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        {"editor_token": ""},
+        {"send_token": "s" * 23},
+        {"editor_token": "e" * 16 + " " + "e" * 16},
+        {"send_token": "e" * 32},
+        {"monitor_token": "m" * 23},
+        {"monitor_token": "s" * 32},
+    ],
+)
+def test_empty_short_or_shared_machine_tokens_are_refused(settings, tokens):
+    with pytest.raises(ValueError, match="distinct machine tokens"):
+        dataclasses.replace(settings, **tokens).validate()
+
+
 def test_data_directory_is_dedicated(settings):
 
     for directory in [

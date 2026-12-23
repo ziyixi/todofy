@@ -4,9 +4,9 @@
  * tests import it.
  *
  * Signals, each in app.toml's app_only_signals: access_not_configured (critical: it stops every owner page),
- * maintenance_mode (critical: a restore is unfinished), conversion_stuck (warning: a book has waited two hours for the
- * converter, which asks every half minute) and the backup's and its second copy's (backup.ts). No title, author or word
- * of a book leaves the app.
+ * maintenance_mode (critical: a restore is unfinished), conversion_stuck (warning: for two hours the converter, which
+ * asks every half minute, has shown no sign of itself while a book waits, or no model has read a book's pages) and the
+ * backup's and its second copy's (backup.ts). No title, author or word of a book leaves the app.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
 import { joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';

@@ -274,7 +274,8 @@ func applyOneDeltaOpTx(tx *sql.Tx, item DeltaOp) error {
 	return nil
 }
 
-// RebuildAfterRestore clears stale local blob paths, verifies SQLite integrity, and rebuilds FTS5 from kv_entries.
+// RebuildAfterRestore clears stale local blob paths, forgets blobs that Storage may not have, verifies SQLite
+// integrity, and rebuilds FTS5 from kv_entries.
 func (e *Engine) RebuildAfterRestore() (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -283,8 +284,15 @@ func (e *Engine) RebuildAfterRestore() (string, error) {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec("UPDATE kv_blobs SET local_path = NULL, uploaded = 1"); err != nil {
-		return "", err
+	// Storage has every blob a row names and may never have got the others: their owners put them again.
+	for _, stmt := range []string{
+		"DELETE FROM kv_blobs WHERE sha256 NOT IN (SELECT blob_sha256 FROM kv_entries WHERE blob_sha256 IS NOT NULL)",
+		"DELETE FROM kv_namespace_blobs WHERE sha256 NOT IN (SELECT sha256 FROM kv_blobs)",
+		"UPDATE kv_blobs SET local_path = NULL, uploaded = 1",
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return "", err
+		}
 	}
 	if err := backfillNamespaceBlobsTx(tx); err != nil {
 		return "", err

@@ -613,7 +613,10 @@ export type DrillOutcome =
   | 'blob_mismatch'
   | 'provider_error';
 
-/** The read-back's facts in meta: when the archive first completed a pass, how the last one ended, the last pass. */
+/**
+ * The read-back's facts in meta: when the archive first completed a pass, how the last one ended (a finding stays over
+ * a read-back that could not read), the last pass.
+ */
 interface DrillRecord {
   readonly first_ms: number;
   readonly last_ms: number | null;
@@ -637,7 +640,10 @@ function drillDue(record: DrillRecord, now: number): boolean {
   return now - record.last_ms >= (record.outcome === 'ok' ? DRILL_INTERVAL_MS : DRILL_RETRY_MS);
 }
 
-/** ops-v1's part of the read-back: its last finding (not `provider_error`), no pass for DRILL_STALE_MS, and its age. */
+const isFinding = (outcome: DrillOutcome | null): boolean =>
+  outcome !== null && outcome !== 'ok' && outcome !== 'provider_error';
+
+/** ops-v1's part of the read-back: a finding since its last pass, no pass for DRILL_STALE_MS, and its age. */
 export function drillReport(
   store: Store,
   now: number,
@@ -645,7 +651,7 @@ export function drillReport(
   const record = readDrill(store);
   if (record === null) return { failed: false, stale: false, passedAgeHours: null };
   return {
-    failed: record.outcome !== null && record.outcome !== 'ok' && record.outcome !== 'provider_error',
+    failed: isFinding(record.outcome),
     stale: now - (record.passed_ms ?? record.first_ms) > DRILL_STALE_MS,
     passedAgeHours: record.passed_ms === null ? null : Math.floor((now - record.passed_ms) / HOUR),
   };
@@ -780,7 +786,8 @@ export async function drillPass(ctx: BackupContext): Promise<'idle' | DrillOutco
   const next: DrillRecord = {
     first_ms: record.first_ms,
     last_ms: ctx.now,
-    outcome,
+    // A read-back that could not read is no proof that what an earlier one found is right again.
+    outcome: outcome === 'provider_error' && isFinding(record.outcome) ? record.outcome : outcome,
     passed_ms: outcome === 'ok' ? ctx.now : record.passed_ms,
   };
   ctx.transact(() => {

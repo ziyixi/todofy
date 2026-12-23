@@ -13,15 +13,16 @@ The component library's site (`web/`, built into the Worker's static assets): th
 from `@ziyixi/ui-tokens` (colours, type, space, shape, glass, motion and touch) and one page per component of
 `@ziyixi/ui-kit` ([components.toml](../packages/ui-kit/components.toml)) with live examples, their React and HTML, when
 to use them, keyboard and screen-reader behaviour, and the Mac counterpart. 图表 shows every chart of
-`@ziyixi/ui-charts`, and 总览页 a page put together from them, on made-up data. It holds no data and calls no API.
+`@ziyixi/ui-charts`, 总览页 a page put together from them and 很多条记录 a page of many records, on made-up data. It holds
+no data and calls no API.
 
 ## Access
 
-`infra/access.tf` declares its Access application (`[[access]]` in `app.toml`); "Infra apply" created it on 2026-12-12,
-and its id and AUD are recorded in `config/resources.toml` (generated into `infra/ids.tf` and the committed
-`ACCESS_AUDIENCE`). `deploy/deploy-vars.mjs` refuses a deploy without a well-formed AUD, and the release checks that
-Access answers on `/`. Without a verifiable owner the Worker refuses every request and Home shows
-`access_not_configured`. Once it holds data, declare its backup, second copy and restore drill in `[platform]`.
+`infra/access.tf` declares its Access application (`[[access]]` in `app.toml`); its id and AUD are recorded in
+`config/resources.toml` (generated into `infra/ids.tf` and the committed `ACCESS_AUDIENCE`). `deploy/deploy-vars.mjs`
+refuses a deploy without a well-formed AUD, and the release checks that Access answers on `/`. Without a verifiable
+owner the Worker refuses every request and Home shows `access_not_configured`. Once it holds data, declare its backup,
+second copy and restore drill in `[platform]`.
 
 ## Checks
 

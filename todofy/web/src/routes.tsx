@@ -23,7 +23,8 @@ export const routes: RouteObject[] = [
       { path: 'events/:eventId', element: <EventDetailPage /> },
       { path: 'digest', element: <DigestPage /> },
       { path: 'budget', element: <BudgetPage /> },
-      { path: 'health', element: <HealthPage /> },
+      // Not /health: the gateway answers that it runs there, so a link to the page or a reload would show JSON.
+      { path: 'status', element: <HealthPage /> },
       { path: 'setup', element: <SetupPage /> },
       { path: 'more', element: <MorePage /> },
       { path: '*', element: <NotFoundPage /> },

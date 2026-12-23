@@ -28,8 +28,7 @@ bazel build //links
 30 份定时轮转）。见[备份与恢复](docs/backup.md)。
 
 主配置是 `wrangler.toml`，owner 身份复用 Home 的声明。正常发布只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入）：检查完整
-产物、hostname guard、D1 migrations、无重新打包上传、实际版本/Access/匿名跳转验证和最终对账。不要重做旧 L1/L2
-上线清单或绕过 wrapper。
+产物、hostname guard、D1 migrations、无重新打包上传、实际版本/Access/匿名跳转验证和最终对账。不要绕过 wrapper。
 
 交互式开发用原 local-only `dev` 入口；build/test/type/lint 委托 Bazel。接口在根 `links.ui.v1`，鉴权复用
 edge-auth。详见[协作规则](AGENTS.md)、[依赖](../docs/dependencies.md)与[CI/CD](../docs/ci-cd.md)。

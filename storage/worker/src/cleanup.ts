@@ -54,9 +54,9 @@ export const MAX_ENTRY_BYTES = 100 * 10 ** 9;
 /** How long a trashed batch waits before its objects are deleted. */
 export const GRACE_MS = 14 * DAY;
 /**
- * Calls a step makes, within the 50 subrequests of one invocation with a token refresh: the roots (at most 8) and 40
- * entry reads while checking; the roots and 12 entries (a read, a move and on a repeat one more read) while moving;
- * 40 moves while restoring; 40 deletes while purging.
+ * Calls a step makes: the roots (at most 8) and 40 entry reads while checking; the roots and 12 entries (a read, a move
+ * and on a repeat one more read) while moving; 40 moves while restoring, and two reads more for each that Dropbox
+ * refuses; 40 deletes while purging. Workers Paid allows an invocation far more.
  */
 export const CHECKS_PER_STEP = 40;
 export const MOVES_PER_STEP = 12;
@@ -515,12 +515,11 @@ export class Cleanup {
     this.update(batch, { phase: 'trashed', errors: 0, purge_after: now + PURGE_RETRY_MS });
   }
 
-  /** A root or an entry that changed: fails a run that moved nothing, and undoes the moves of one that did (one that holds
-   * an entry in the trash ends held). */
+  /** A root or an entry that changed: fails a run that was not moving yet, and undoes the moves of one that was (one that
+   * holds an entry in the trash ends held). */
   private changed(batch: BatchRow, code: string, now: number): void {
     log({ changed: code, phase: batch.phase });
-    if (batch.phase === 'moving' && (batch.moved > 0 || batch.conflicts > 0))
-      this.update(batch, { phase: 'undoing', code, errors: 0, next_at: now + STEP_MS });
+    if (batch.phase === 'moving') this.update(batch, { phase: 'undoing', code, errors: 0, next_at: now + STEP_MS });
     else this.update(batch, { phase: 'failed', code, finished_at: now });
   }
 
@@ -701,8 +700,28 @@ export class Cleanup {
     });
   }
 
+  /** The entry the failed run was moving, when that move happened and only its answer was lost: recorded as trashed, the
+   * undo moves it back too. */
+  private async settle(batch: BatchRow, dropbox: Dropbox): Promise<void> {
+    const entry = this.window(batch, 1)[0];
+    if (entry?.state !== 'listed') return;
+    const trashed = await this.current(dropbox, batch.namespace, trashKey(batch.manifest_id, entry.key));
+    this.storage.transactionSync(() => {
+      if (trashed !== null) this.setEntry(entry, 'trashed', trashed.revision);
+      this.update(batch, { moved: batch.moved + (trashed === null ? 0 : 1), cursor: batch.entry_count });
+    });
+  }
+
+  /** Whether an entry is back at its key with nothing left of it in the trash: its move back answered before, unheard. */
+  private async back(batch: BatchRow, dropbox: Dropbox, entry: EntryRow): Promise<boolean> {
+    const current = await this.current(dropbox, batch.namespace, entry.key);
+    if (current === null || !this.sameContent(entry, current)) return false;
+    return (await this.current(dropbox, batch.namespace, trashKey(batch.manifest_id, entry.key))) === null;
+  }
+
   /** Moves trashed entries back to their keys: an undo after a failed move, or the owner's restore_trash. */
   private async restore(batch: BatchRow, dropbox: Dropbox, now: number): Promise<void> {
+    if (batch.phase === 'undoing') await this.settle(batch, dropbox);
     const entries = this.storage.sql
       .exec<EntryRow>(
         "SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? AND state = 'trashed' ORDER BY position LIMIT ?",
@@ -725,7 +744,7 @@ export class Cleanup {
         // An object back at its key, or none left in the trash: held, never purged, reported.
         if (!(error instanceof RpcError) || (error.reason !== 'REVISION_CONFLICT' && error.reason !== 'NOT_FOUND'))
           throw error;
-        state = 'held';
+        if (!(await this.back(batch, dropbox, entry))) state = 'held';
       }
       this.storage.transactionSync(() => {
         this.setEntry(entry, state);

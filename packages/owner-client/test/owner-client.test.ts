@@ -185,5 +185,10 @@ describe('request helpers', () => {
       reason: 'INVALID',
     });
     expect(calls).toBe(2);
+    const down = vi.fn(() => Promise.reject(new ApiError(503, 'UNAVAILABLE', 'x')));
+    const failed = expect(withRetry(down, 10)).rejects.toMatchObject({ reason: 'UNAVAILABLE' });
+    await vi.advanceTimersByTimeAsync(100);
+    await failed;
+    expect(down).toHaveBeenCalledTimes(2);
   });
 });

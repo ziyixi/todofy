@@ -13,6 +13,7 @@ const actions = {
   ...createPlanningActions({ tasks: sendTasks }),
   updateEstimate, // writes the task's duration in Tasks
   completeTask, // completes in Tasks, which settles the Focus day in the same write
+  planToday, // optional: puts a task due today, or its next step, into today's Focus
 };
 
 <div className="planning-ui">
@@ -30,15 +31,17 @@ its same-origin `/api/tasks/v1/*`: a load is one wave of GetPlan, ListTasks page
 every planning write is one UpdateTask, ReorderTasks or UpdateWeeklyBet, sent under the etag Plan holds with no read
 first; the review reads GetWeeklyReview when it opens (the review task and the mail Todofy still holds). Host
 callbacks open a task in Tasks' own task dialog (`onOpenTask`: Plan and Focus have no editor of their own, as on
-the Mac) and Tasks' Mail and GTD pages. `snapshot`/`onSnapshot` keep confirmed content in page memory; `planView`/`onPlanView`
-optionally remember IDs and view choices, never task text. `onSession` reports whether a Focus session exists, and
-`background` lets the host keep the app mounted behind its other pages, where it renders only the Focus mini timer
-(a Document Picture-in-Picture window) and keeps it working. `idlePause`/`onIdlePause` are the host's per-device
-Pause when away setting: where the browser has the Idle Detection API, a running count-up pauses in Tasks at the
-moment the owner left, and on return Focus asks whether to count that time (`src/idle-pause.ts`,
-`src/useIdlePause.ts`). `timerSeconds`/`onTimerSeconds` are the timer length chosen last on the device, kept by the host
-as well. `describeError` words a failed read or write; a host write that throws `PlanningError` has its message shown as
-it is. `focusDay` opens a date selected in Tasks GTD; daily navigation then stays local.
+the Mac) and Tasks' Mail and GTD pages; `renderGoalPicker` draws Tasks' picker for the goal a weekly bet serves.
+`snapshot`/`onSnapshot` keep confirmed content in page memory; `planView`/`onPlanView` optionally remember IDs
+and view choices, never task text. `onSession` reports whether a Focus session exists, and `background` lets the
+host keep the app mounted behind its other pages, where it renders only the running session's timer bar and the
+Focus mini timer (a Document Picture-in-Picture window) and keeps them working. `idlePause`/`onIdlePause` are the
+host's per-device Pause when away setting: where the browser has the Idle Detection API, a running count-up
+pauses in Tasks at the moment the owner left, and on return Focus asks whether to count that time
+(`src/idle-pause.ts`, `src/useIdlePause.ts`). `timerSeconds`/`onTimerSeconds` are the
+timer length chosen last on the device, kept by the host as well. `describeError` words a failed read or write; a host
+write that throws `PlanningError` has its message shown as it is. `focusDay` opens a date selected in Tasks GTD; daily
+navigation then stays local.
 
 The package keeps the write ordering, confirmed timer state and pending-card rendering. It does not
 synchronize task stores or own server state. CSS is compiled into Tasks and scoped to planning classes and

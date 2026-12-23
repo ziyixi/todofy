@@ -17,6 +17,7 @@ import * as reportsSql from '../src/core/sql/reports.ts';
 import * as retentionSql from '../src/core/sql/retention.ts';
 import * as viewsSql from '../src/core/sql/views.ts';
 import { EventState, ReminderState, TERMINAL_STATES } from '../src/core/vocab.ts';
+import { BACKUP_TABLES } from '../src/runtime/backup.ts';
 
 const MIGRATIONS_DIR = resolve(import.meta.dirname, '../../migrations');
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
@@ -128,26 +129,11 @@ describe('migrations and query plans', () => {
     expect(maxBytes).toBeLessThan(100_000);
   });
 
-  it('creates exactly the planned tables and indexes', () => {
-    const rows = db.prepare("SELECT name, type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all() as {
-      name: string;
-      type: string;
-    }[];
-    expect(new Set(rows.filter((r) => r.type === 'table').map((r) => r.name))).toEqual(
-      new Set([
-        'mail_events',
-        'model_settings',
-        'event_transitions',
-        'mail_reminders',
-        'summaries',
-        'daily_reports',
-        'owner_actions',
-        'auth_failures',
-        'legacy_mail_text',
-        'daily_metrics',
-      ]),
-    );
-    expect(new Set(rows.filter((r) => r.type === 'index').map((r) => r.name))).toEqual(
+  it('creates exactly the planned indexes', () => {
+    const rows = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+      .all() as { name: string }[];
+    expect(new Set(rows.map((r) => r.name))).toEqual(
       new Set([
         'mail_events_due',
         'mail_events_recent',
@@ -163,6 +149,21 @@ describe('migrations and query plans', () => {
         'summaries_pending',
       ]),
     );
+  });
+
+  it('backs up every column of every table, by its primary key', () => {
+    const columns = (table: string) =>
+      db.prepare('SELECT name, pk FROM pragma_table_info(?)').all(table) as { name: string; pk: number }[];
+    const schema = tables(db)
+      .filter((name) => !name.startsWith('sqlite_'))
+      .map((name) => {
+        const info = columns(name);
+        const key = info.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
+        return { name, columns: info.map((column) => column.name), key: key.map((column) => column.name) };
+      });
+    const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
+    const backedUp = BACKUP_TABLES.map(({ name, columns, key }) => ({ name, columns, key }));
+    expect(backedUp.sort(byName)).toEqual(schema.sort(byName));
   });
 
   it('matches CHECK constraints to vocab and active/terminal states', () => {

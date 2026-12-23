@@ -17,6 +17,7 @@ NAS. Every owner step is a click. Chinese UI, mobile first. Design:
 | `shared/` | The code the extension and the Worker both run: URL normalization and the page ID, the scrubber, the denylist, the bigram segmenter |
 | `worker/` | The Worker `recall`: the fetch handler (the three machine routes with their own tokens, then Access and CSRF, the Dropbox callback) and `RecallState` (ingest, storage, search, the change feed, the machine tokens, the archive's writer to Dropbox, the owner API, ops-v1, the alarm) |
 | `web/` | The UI (浏览记录 · 查找 · 设置), built by `//recall/web:bundle` and served by the Worker |
+| `faults/`, `programs/` | The fault tests, and the part of the owner API that programs call through [`api`](../api/README.md) ([Programs](../tools/programs/README.md)) |
 | `deploy/` | The deploy wrapper `deploy-vars.mjs` |
 | `wrangler.toml` | The production config (top level = production); `wrangler.test.toml` is for local development and the smoke run |
 | `../proto/recall/` | The owner API `recall.ui.v1`, the upload `recall.ingest.v1` and the feed `recall.archive.v1` |
@@ -41,16 +42,15 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
   how far full-text search reaches.
 - **页面详情**: snapshots by capture time, with plain text and an optional screenshot. Older content is read from
   Dropbox when opened. The page also shows its visits, and behind ⋯ 打开原网页,
-  以后不保存这个网站的正文 and 删除这个页面的记录 (the visits and texts leave recall; the Dropbox archive only grows:
+  以后不保存这个网站的内容 and 删除这个页面的记录 (the visits and texts leave recall; the Dropbox archive only grows:
   it gains the deletion's tombstone line and keeps its files, which the owner removes there by hand if they want).
-- **设置**: connections (latest per name, folded older installs, historical-record links and empty-test cleanup);
-  插件口令 (a compact list, rename without changing the token, 重新生成 with
-  24 hours' grace, revoke a leaked one at once, stop; shown once; the optional export token of the change feed folded
-  under it); 备份到 Dropbox (connect with the App key, the account, the last upload, what waits, failures in words,
-  断开); storage and the day's budgets, with 快照在云端保留 (the retention window: 7 天 to 10 年, 7 天 by default, or
-  永久; how many texts are in Cloudflare and how many only in Dropbox, and why nothing leaves while Dropbox is not
-  connected or failing); and the owner's 网站名单: sites recorded by their name alone (their own banks)
-  or without their text (the owner's own lists live here, never in this repository).
+- **设置**: connections (latest per name, folded older installs, historical-record links and empty-test cleanup); 插件口令 (a
+  compact list, rename without changing the token, stop, and for the shared token 重新生成 with 24 hours' grace or at once
+  after a leak; shown once); 备份到 Dropbox (connect with the App key, the account, the last upload, what waits, failures in
+  words, 断开); storage and the day's budgets, with 正文和截图在云端保留 (the retention window: 7 天 to 10 年, 7 天 by
+  default, or 永久; how many texts are in Cloudflare and how many only in Dropbox, and why nothing leaves while Dropbox
+  is not connected or failing); and the owner's 网站名单: sites recorded by their name alone (their own banks) or without their text (the
+  owner's own lists live here, never in this repository).
 
 What is never recorded, and what is kept for how long, is in the design's §2 and §2.3: incognito windows, recall's own
 pages, visits under one second of focus; sensitive sites (mail, chats, banks, consoles, where API keys are made) and the
@@ -67,9 +67,10 @@ screenshot do not create another snapshot; visit times continue to be recorded. 
 viewport, not an entire page. They use browser-native WebP compression (JPEG when WebP encoding is unavailable) (longest edge 1920 pixels, quality 0.75,
 at most 384 KiB) and the existing sensitive-site/password-page exclusions. Text is scrubbed; screenshot pixels are not.
 
-Text and images share the existing document, upload and Dropbox archive. R2 keeps seven days of confirmed archived
-files; older content is downloaded only when the owner opens a snapshot, without caching it back in R2. Dropbox
-disconnection or missing files are shown in the detail. Existing visits and text-only archive records remain readable.
+Text and images share the existing document, upload and Dropbox archive. R2 keeps the confirmed archived files of the
+retention window; older content is downloaded only when the owner opens a snapshot, without caching it back in R2.
+Dropbox disconnection or missing files are shown in the detail. Existing visits and text-only archive records remain
+readable.
 
 ## Develop and check
 
@@ -95,12 +96,12 @@ state as a substitute for verifying a schema migration.
 
 ## Deploy
 
-Main Actions publishes the checked compiled Worker archive through `deploy/deploy-vars.mjs` after CI gate. The
+The [Deploy workflow](../docs/ci-cd.md) publishes the Worker archive CI built through `deploy/deploy-vars.mjs`. The
 wrapper validates build identity and owner inputs. A plain `wrangler deploy` would bypass those inputs.
 
 The extension is published separately as GitHub Release `recall-extension-v<version>`, with Chrome and Orion ZIPs.
 Actions promotes the tested files. Installation is an explicit owner operation; see the
-[extension README](extension/README.md#mac-install-and-update). This build migration does not update an installed browser.
+[extension README](extension/README.md#mac-install-and-update).
 
 Machine tokens and Dropbox authorization are managed in 设置. Only token digests remain in RecallState, and the
 Dropbox refresh token never leaves it. Existing Worker-secret digests remain accepted across deployment; deploying
@@ -112,7 +113,7 @@ hours (`pause_capture`): uploads are answered as taken and dropped, so what is c
 
 ### The owner's setup: clicks only
 
-1. **The extension's token.** recall → 设置 → 插件口令 → a name → **添加口令** → **复制** (shown this once).
+1. **The extension's token.** recall → 设置 → 插件口令 → type a name → **添加口令** → **复制** (shown this once).
 2. **The extension.** The agent installs the newest release on the owner's Mac into a fixed folder
    (`npm run install-extension -- --release recall-extension-v<version>` in `extension/`, which installs into
    `~/recall-extension` only a zip whose build provenance `gh attestation verify` confirms). Then Chrome →
@@ -133,15 +134,14 @@ hours (`pause_capture`): uploads are answered as taken and dropped, so what is c
    from the Dropbox folder `Apps/<name>` to a NAS shared folder (for example `recall-archive`), direction **cloud → NAS**
    (download only), so the NAS never changes the Dropbox copy.
 
-The export token (设置 → 插件口令 → 导出口令) is optional: only a program reading the change feed needs it.
+The change feed's export token is optional: only a program reading the feed needs it, and 设置 offers none while the
+export routes are off ([design §2.1](docs/design.md#21-authentication)).
 
 ### Emergency stops and rollback
 
-Fastest first: switch the extension off in `chrome://extensions`; 设置 → 插件口令 → ⋯ → 停用 (every upload 503 within a
-minute) or → 旧口令泄露：立即作废并重新生成 for a leaked token (only the new token works; a plain 重新生成 keeps the old
-one for 24 hours); 设置 → 备份到 Dropbox → 断开 (revokes the token at Dropbox; the files stay); DeletePage for something
-that should not have been kept (the Dropbox copy keeps its files: delete them there by hand). A code-only revert is the
-normal rollback (a revert to before the retention window leaves archived texts' records without their text: the page
-detail would then fail to read them, so revert the UI with it or set 正文在云端保留 to 永久 first, which stops further
-removals). A Worker deletion is not a rollback or a verified restore procedure. Preserve RecallState, R2 and the archive when
-recovering code; see the [rebuild boundary](../docs/rebuild-verification.md).
+Fastest first: switch the extension off in `chrome://extensions`; 设置 → 插件口令 → ⋯ → 停用 (that token's uploads are refused
+within a minute; also for a leaked token, then add a new one). The shared token has 旧口令泄露：立即作废并重新生成 for a leak instead
+(a plain 重新生成 keeps the old one for 24 hours); 设置 → 备份到 Dropbox → 断开 (revokes the token at Dropbox; the files stay);
+DeletePage for something that should not have been kept (the Dropbox copy keeps its files: delete them there by hand). A
+code-only revert is the normal rollback. A Worker deletion is not a rollback or a verified restore procedure. Preserve
+RecallState, R2 and the archive when recovering code; see the [rebuild boundary](../docs/rebuild-verification.md).

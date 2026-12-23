@@ -3,7 +3,7 @@
 The owner's web watches: a page, a feed or a JSON API checked on a schedule, a deterministic pipeline that decides
 whether a difference meets an ordinary watch rule, and saved evidence for the assistant to judge against a Work goal.
 One Worker `watch`, one SQLite Durable Object `WatchState`, a private evidence R2 bucket and a Chinese mobile-first
-UI. Production bindings and limits are declared in `wrangler.toml`; the default design uses Workers Free.
+UI. Production bindings are declared in `wrangler.toml`, the limits in `worker/src/limits.ts`.
 
 ## 1. Scope
 
@@ -29,7 +29,7 @@ browser ──Access──▶ Worker "watch" (fetch)
                      └─ outbound fetch to the watched sites (the only external requests)
 ```
 
-- The fetch handler stays thin (Workers Free: 10 ms of CPU per request): it verifies a JWT, checks a CSRF token and
+- The fetch handler stays thin (its budget: 10 ms of CPU per request): it verifies a JWT, checks a CSRF token and
   passes the request to the object. Everything else, the API included, runs in WatchState (30 s of CPU per
   invocation).
 - WatchState schedules itself with `setAlarm()`; there is no cron trigger. An error is
@@ -48,7 +48,7 @@ browser ──Access──▶ Worker "watch" (fetch)
 
 - `uri`: `https:` (or `http:` with `fetch_policy.allow_http`, which the UI warns about), no user, password or port,
   a DNS name with a dot: never an IP literal (also in its numeric spellings), `localhost`, a local suffix, or one of
-  the owner's own names and every host under it (`OWN_SUFFIXES` in `url-policy.ts`: the zone `ziyixi.science` and the
+  the owner's own names and every host under it (`OWN_SUFFIXES` in `deployment.ts`: the zone `ziyixi.science` and the
   account's `workers.dev` subdomain). The fragment is dropped.
 - `source`, one of: `html` (visible text, optional include and exclude selectors in HTMLRewriter's subset, link
   addresses, landmarks), `feed`, `json` (a JSONPath subset: `$`, `.name`, `['name']`, `[n]`, `[*]`), `embedded`
@@ -145,10 +145,10 @@ Etiquette (`worker/src/etiquette.ts`, `obtain.ts`, `fetcher.ts`, `scheduler.ts`)
   always cleared.
 - Each call of a bucket is waited for 30 seconds at most (`BUCKET_WAIT_MS`), so a silent one never holds the alarm: a
   check whose evidence cannot be saved goes on without it, and a backup's step is tried again like any failed one.
-- Per alarm: at most 40 external requests (a check starts only with 12 left per check in flight: 6 for the page and
-  its redirects, 6 for robots.txt files; so three concurrent checks never overrun the 50 subrequests of an
-  invocation), at most 24 MiB of bodies (the parse is what costs CPU), at most 8 minutes of wall time, three hosts at
-  a time. What is left stays due for the next alarm a second later.
+- Per alarm: at most 40 external requests (a check starts only with 12 left per check in flight: 6 for the page and its
+  redirects, 6 for robots.txt files; so three concurrent checks never overrun it), at most 24 MiB of bodies (the parse
+  is what costs CPU), at most 8 minutes of wall time, three hosts at a time. What is left stays due for the next alarm a
+  second later.
 - PreviewWatch and CapturePage obey the same rules (`owner-fetch.ts`): each answers a URL fetched within 15 minutes
   from its stored fetch (with the time it may fetch again), waits for the host's spacing (at most 30 s, once) and never fetches a host that is backing off.
 
@@ -345,15 +345,14 @@ is written once per alarm. The schema version in `meta` advances through explici
 ## 7. Bindings, notifications
 
 Bindings (`wrangler.toml`, `worker/src/env.ts`): `WATCH` (the object), `ASSETS`, `EVIDENCE_STORE` (private R2),
-`BACKUPS` (private R2, the daily backups: [backup.md](backup.md)),
-`TASKS` (Tasks' `TaskInbox`
-entrypoint with `props = { source = "watch" }`: it creates tasks of this source only, and never reads, changes or
-deletes one; the notification sink); vars `PUBLIC_HOST`
+`BACKUPS` (private R2, the daily backups: [backup.md](backup.md)), `BACKUP_COPIES` (Storage's `BackupObjects`, their
+[second copy](backup.md#second-copy)), `BROWSER` (Browser Run: tier 3 of §4), `SHELL` (Home's `ShellApps`, the private
+rows of the app switcher), `TASKS` (Tasks' `TaskInbox` entrypoint with `props = { source = "watch" }`: it creates tasks
+of this source only, and never reads, changes or deletes one; the notification sink); vars `PUBLIC_HOST`
 (`watch.ziyixi.science`, the CSRF origin), `ACCESS_ISSUER`, `ACCESS_AUDIENCE`, and `BUILD_SHA` at deploy; secrets
-`ACCESS_OWNER`, `ACCESS_OWNER_ALIASES` (the dashboard's owner, as for the links app). Owner JSON
-mutations require exact Origin and the custom header `X-CSRF-Token: 1`; no signing key or cookie is used. A `BROWSER` binding turns on tier 3 (§4). Local development and tests only:
-`DEV_AUTH_BYPASS`, `DEV_MANUAL_ALARMS` (no alarm is armed; a clock the tests set; `/__dev/clock` and `/__dev/step`
-over loopback), `DEV_FAKE_UPSTREAM` (every page request goes to a loopback server of synthetic sites),
+`ACCESS_OWNER`, `ACCESS_OWNER_ALIASES` (the dashboard's owner, as for the links app). Local development and tests only:
+`DEV_AUTH_BYPASS`, `DEV_MANUAL_ALARMS` (no alarm is armed; a clock the tests set; `/__dev/clock` and `/__dev/step` over
+loopback), `DEV_FAKE_UPSTREAM` (every page request goes to a loopback server of synthetic sites),
 `DEV_FETCH_TIMEOUT_MS`. The committed config never sets a `DEV_` var (`test_wrangler_configs.py`).
 
 Notifications (`worker/src/notify.ts`): an outbox filled in the same transaction as the state it reports:
@@ -407,7 +406,8 @@ only, from WatchState's SQLite: `watches_active`, `watches_paused`, `watches_bro
 `last_backup_at` (the daily backup, [backup.md](backup.md)); signals `backup_stale` (critical: no complete backup for 3
 days), `backup_failed`, `watches_broken`,
 `scheduler_stale` (no pass for 12 hours while a watch is to be checked), `notify_unsettled` (a task still not created a
-day after it was frozen, or one given up or refused this week) and `guard_shed`; modes `maintenance` (always false) and
+day after it was frozen, or one given up or refused this week), `guard_shed`, and those of the backup's
+[second copy](backup.md#second-copy) and [restore drill](backup.md#the-monthly-drill); modes `maintenance` (always false) and
 `notifications` (the TASKS binding is configured). Never a
 watch's name, URL, page text or a diff. Its one write: it arms the alarm when none is set, so the dashboard's tick
 (every 30 minutes) restarts a lost scheduler. `setGuard()` (the dashboard's 80 % rule, capability `guard`) defers
@@ -421,10 +421,11 @@ it): the scheduler then takes only the owner's own checks, changes no watch, and
 
 ### Private work monitoring
 
-The `WatchApi` entrypoint serves the same generated WatchUiService through a service binding whose `access` prop
-must be `read` or `read-write`. It forwards into WatchState; it does not add a fetcher, store or scheduler. The
-public forwarding path strips the private marker, and the transcoder refuses `PollWatchEvents` without it. A picked
-block is answered here without its fingerprint, which only Watch can read.
+The `WatchApi` entrypoint serves the same generated WatchUiService through a service binding whose `access` prop must be
+`read` or `read-write`; Personal MCP (the assistant's tools) and [`api`](../../api/README.md) (the owner's programs)
+bind it. It forwards into WatchState; it does not add a fetcher, store or scheduler. The public forwarding path strips
+the private marker, and the transcoder refuses `PollWatchEvents` without it. A picked block is answered here without its
+fingerprint, which only Watch can read.
 
 The optional `Watch.intent` is at most 200 characters. It is deliberately absent from `readHash` and `checkHash`:
 changing the work goal does not reset the deterministic comparison. The assistant can read and judge the candidate against
@@ -463,7 +464,7 @@ completeness marker is also treated as incomplete. These fields describe evidenc
   own, so anything unexpected is INTERNAL.
 - Every response: `no-store` (immutable for the UI's hashed files), `nosniff`, no referrer, never framed, the strict
   CSP. A refusal logs one line (request ID, status, reason); an alarm logs counts; a failed check logs its watch ID
-  and an error code. Invocation logs are off: they would record URLs. Spans go to our own trace store
+  and an error code. Invocation logs are off: they would record URLs. Spans may go to our own trace store
   alone, which drops every URL ([traces](../../traces/README.md)).
 
 CPU, serialization and SQLite read/write budgets are executable checks in `worker/test/runtime/cpu.test.ts`,
@@ -479,15 +480,13 @@ they are counted (`record_start_time`).
 
 A private feed page reads its sequence, retention floor and at most 101 indexed events (one extra for `has_more`);
 an idle poll reads at most four rows and writes none. Frozen context adds at most 8 KiB per side without another row.
-The 2026-10-22 local work-monitoring checks passed the existing CPU and row budgets; that record is not a production
-or the assistant's acceptance result. Current acceptance runs the complete Bazel facade. Original per-path local measurements remain in the
-[fixed historical design](https://github.com/ziyixi/todofy/blob/288e5ef7/watch/docs/design.md); they are not current budgets.
 
 ## 9. The UI
 
 `web/`: plain DOM and TypeScript (no framework), Chinese, mobile first, on the shared tokens (`@ziyixi/ui-tokens`), no external font, script or image, and nothing but its own API through the shared typed client.
-The header is the 阅读 suite's bar (`@ziyixi/ui-shell`): under its 网页监视 tab the pages 变化, 监视 and 运行, and 添加 as
-the page's action on the right.
+The page and its files open from the device ([offline-shell](../../packages/offline-shell/README.md)); no answer of the
+API is kept there. The header is the 阅读 suite's bar (`@ziyixi/ui-shell`): under its 网页监视 tab the pages 变化, 监视 and 运行,
+and 添加 as the page's action on the right.
 
 - `/`: what happened, as the shared charts (`@ziyixi/ui-charts`), in one screen. A line of facts; the five steps of a
   check (检查, 读取, 比较, 过滤, 通知) with today's numbers; which page changed on which of 28 days (two weeks on a phone), a
@@ -541,9 +540,10 @@ the page's action on the right.
   taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")
   selectors (a landmark block says it does not count unless picked), sees the lines that will be compared, adjusts the
   settings and saves. Another address needs its own preview, and saving one that could not be read is asked again.
-- A watch of a picked block shows its last picture in the list, on its page and in its window, and its own short settings
-  (name, condition, interval, whether to make a task, the ignored lines) instead of the form of whole pages, which could not show its source.
-  A changed picture is shown as the two pictures, before and after (`views/block.ts`).
+- A watch of a picked block shows what the block is now in the list and on its page: its last picture if it is watched
+  as a picture (§5), its words otherwise. Its window has its own short settings (name, condition, interval, whether to
+  make a task, the ignored lines) instead of the form of whole pages, which could not show its source. A changed picture is shown as the
+  two pictures, before and after (`views/block.ts`).
 - Screen readers: the preview is not a live region (it is rebuilt on every tap); a status line says how many lines
   will be compared and how many blocks are picked. Diff lines say 新增/删除 in words with the glyph hidden, and each
   line's button names its line.
@@ -577,8 +577,9 @@ All hermetic: synthetic content only, the only network is loopback, clocks are i
   opens (one at a time), every change by its time with ignore and undo, reading a change by opening it, the add
   flow from a fragment (nothing fetched before 预览, the fragment cleared) with the block picker, a create whose
   response was lost, the settings form's round trip and mask, taking an ignored line back, accessibility, what the
-  health page says of a page that fails, a stale save; no external URL, `fetch` only in `api.ts`, no HTML from strings.
-- Local: `wrangler dev` with `DEV_FAKE_UPSTREAM` and `worker/test/runtime/serve-fake-sites.ts` (README "Develop").
+  health page says of a page that fails, a stale save; no external URL, no `fetch` but the shared client's, no HTML from
+  strings.
+- Local: `wrangler dev` with `DEV_FAKE_UPSTREAM` and `worker/test/runtime/serve-fake-sites.ts` ([README](../README.md#维护)).
 
 ## Page evidence (2026-10-23)
 

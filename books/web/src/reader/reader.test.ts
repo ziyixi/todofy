@@ -1,0 +1,151 @@
+import { el } from '@ziyixi/ui-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Outbox } from '../outbox.ts';
+import { Reading } from '../reading.ts';
+import type { Text } from '../text.ts';
+import { LAKE, lakeText } from '../test/library.ts';
+import { serve } from '../test/server.ts';
+import { frame } from './frame.ts';
+import type { Geometry } from './geometry.ts';
+import { letterOf, type Leaf, type Spot } from './position.ts';
+import { Reader } from './reader.ts';
+
+/**
+ * jsdom sets no text: on this screen a page takes so many letters, a chapter is one block, and the offset counts its
+ * letters. The chapter that `lost` names cannot be loaded.
+ */
+const screen = vi.hoisted(() => ({ letters: 10, lost: -1 }));
+
+const flat: Geometry = {
+  w: 400,
+  h: 700,
+  cols: 1,
+  side: 20,
+  top: 40,
+  upright: false,
+  columnW: 360,
+  textH: 600,
+  step: 400,
+};
+vi.mock('./geometry.ts', async (original) => ({ ...(await original<object>()), geometry: () => flat }));
+vi.mock('./sheet.ts', () => ({
+  sheetOf: (_: Text, chapter: number): Promise<Leaf> => {
+    if (chapter === screen.lost) return Promise.reject(new TypeError('no network'));
+    const [sheet, text, marks] = ['div', 'div', 'div'].map((name) => document.createElement(name));
+    return Promise.resolve({ chapter, sheet, text, marks, pages: 1 } as Leaf);
+  },
+  lay: (leaf: Leaf) => {
+    leaf.pages = Math.ceil((lakeText.chapters[leaf.chapter]?.n ?? 0) / screen.letters);
+  },
+}));
+vi.mock('./position.ts', async (original) => ({
+  ...(await original<object>()),
+  spotOn: (book: Text, leaf: Leaf, page: number): Spot => {
+    const { s = 0, b = 0, p = 0 } = book.chapters[leaf.chapter] ?? {};
+    const offset = page * screen.letters;
+    return { chapter: leaf.chapter, block: `b${String(b)}`, offset, page: p, letter: s + offset };
+  },
+  pageFor: (leaf: Leaf, { block, offset }: Spot) =>
+    block === `b${String(lakeText.chapters[leaf.chapter]?.b)}` ? Math.floor(offset / screen.letters) : null,
+}));
+
+/** The place the phone read to: the fourth of ten letters each in the second chapter. */
+const PLACE: Spot = { chapter: 1, block: 'b2', offset: 30, page: 9, letter: 70 };
+
+let outbox: Outbox;
+const reading = (text: Text = lakeText): Reader => new Reader(text, frame(), new Reading(LAKE, outbox));
+const later = async (ms: number): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(ms);
+};
+const place = (): number | undefined => outbox.place(LAKE)?.letter;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 22, 18) });
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = (): void => undefined;
+      disconnect = (): void => undefined;
+    },
+  );
+  serve({});
+  outbox = new Outbox();
+  Object.assign(screen, { letters: 10, lost: -1 });
+});
+afterEach(() => vi.useRealTimers());
+
+describe("the reader's place", () => {
+  it('is not moved by a screen whose page begins before it', async () => {
+    screen.letters = 25;
+    const reader = reading();
+    await reader.open(PLACE);
+    expect(reader.page).toBe(1);
+    await later(2000);
+    reader.close();
+    expect(place()).toBe(70);
+  });
+
+  it('stays when the letters get another size, and goes with the next page', async () => {
+    const reader = reading();
+    await reader.open(PLACE);
+    screen.letters = 20;
+    reader.relay();
+    await later(2000);
+    expect(place()).toBe(70);
+    reader.turn(1);
+    await later(2000);
+    expect(place()).toBe(80);
+  });
+
+  it('counts the letters of the whole page as read, not those after the place', async () => {
+    screen.letters = 25;
+    const reader = reading();
+    await reader.open(PLACE);
+    await later(2000);
+    expect(reader.reading.spans).toEqual([[65, 90]]);
+  });
+});
+
+describe('a book converted again', () => {
+  const one = { ...lakeText, chapters: [{ f: 'c/0.json', t: 'All', p: 1, p1: 12, n: 40, s: 0, b: 0 }] } as Text;
+
+  it('is opened at the letter when the chapter of a note is no more', async () => {
+    const reader = reading(one);
+    await reader.open({ ...PLACE, chapter: 0, block: 'b0', offset: 0, letter: 0 });
+    await reader.goTo({ ...PLACE, letter: 30 });
+    expect([reader.leaf?.chapter, reader.page]).toEqual([0, 3]);
+  });
+});
+
+describe('a chapter that does not load', () => {
+  it('puts the page back that a finger pulled aside', async () => {
+    const reader = reading();
+    await reader.open({ ...PLACE, chapter: 0, block: 'b0', letter: 30 });
+    const at = reader.leaf?.sheet.style.transform;
+    screen.lost = 1;
+    reader.pull(-200);
+    expect(reader.leaf?.sheet.style.transform).not.toBe(at);
+    reader.turn(1);
+    await later(0);
+    expect(reader.leaf?.sheet.style.transform).toBe(at);
+    expect(reader.spot?.letter).toBe(30);
+  });
+});
+
+describe('the letter of a mark', () => {
+  it('counts the items of a list before its own', () => {
+    const ten = (name: 'p' | 'li', id: string): HTMLElement => el(name, { id }, '0123456789');
+    const text = el(
+      'div',
+      {},
+      ten('p', 'b2'),
+      el('ul', { id: 'b3' }, ten('li', 'b4'), ten('li', 'b5')),
+      ten('p', 'b6'),
+    );
+    const at = (id: string): number =>
+      letterOf(lakeText, { chapter: 1, text }, text.querySelector(`#${id}`) ?? expect.unreachable(), 5);
+    // Forty letters on the sheet stand for the chapter's sixty.
+    expect(['b2', 'b4', 'b5', 'b6'].map(at)).toEqual([48, 63, 78, 93]);
+  });
+});

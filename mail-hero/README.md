@@ -17,7 +17,7 @@ flowchart LR
 
 原件先保存，解析和投递随后进行。普通 Email Worker 保持短小；MIME 解析由 Durable Object Alarm 执行，不在请求内解析整封邮件。原件、解析正文、附件和冻结事件放在 R2，D1 保存查询字段、状态和去重记录。重试沿用同一事件 ID，消费者需要自行持久接管和去重。
 
-首次初始化时仅归档且强制暂停自动投递，不自动删除邮件。唯一收信地址通过 Worker 的 `RECEIVE_ADDRESS` 配置；没有地址管理平台，也不需要原邮箱密码。UI 是「邮件」套件里的来信与投递两页：来信上面是每天来了多少的图，用来选时段，下面左边按 Mailsort 的分级分组，每封配 Todofy 的一句话，右边是打开的那封信；投递是一张按目标、按时段的统计图，点开一格看那段时间的尝试，「记录」按时段一行一条地列出每次投递。正文、附件、解析状态、目标配置、重试和删除都在这两页里。消费者接入与转发验收见 [Mail Hero → Todofy](docs/todofy-integration.md)。
+首次初始化时仅归档且强制暂停自动投递，不自动删除邮件。唯一收信地址通过 Worker 的 `RECEIVE_ADDRESS` 配置；没有地址管理平台，也不需要原邮箱密码。UI 是「邮件」套件里的来信、投递（概览、记录、Webhook 目标）和收件设置：来信上面是每天来了多少的图，用来选时段，下面左边按 Mailsort 的分级分组，每封配 Todofy 的一句话，右边是打开的那封信；投递概览是一张按目标、按时段的统计图，点开一格看那段时间的尝试，「记录」按时段一行一条地列出每次投递。消费者接入与转发验收见 [Mail Hero → Todofy](docs/todofy-integration.md)。
 
 ## Build and check
 
@@ -32,9 +32,9 @@ bazel build //mail-hero
 
 需要 Node.js 26 与仓库根目录固定的 pnpm。生产配置是提交的 [`wrangler.toml`](wrangler.toml)（顶层即生产）；个人值与运维开关不提交，由 Deploy 工作流发布时经 `deploy/deploy-vars.mjs` 注入。本地开发只用本地绑定，把 [`.dev.vars.example`](.dev.vars.example) 复制为 `.dev.vars`。
 
-实际账户准备、D1/R2 创建、Access、唯一 Email Routing 规则、Wrangler 命令、验收和备份恢复步骤见 [Cloudflare 设置说明](docs/cloudflare-setup.md)。原生模块与配置合同见 [worker/README.md](worker/README.md)。
+预算保护、保留策略、资源与 Access、专用收信子域、验收和恢复见 [Cloudflare 设置说明](docs/cloudflare-setup.md)。原生模块与配置合同见 [worker/README.md](worker/README.md)。
 
-正式发布使用单仓库根目录的 [GitHub Actions CI/CD](docs/ci-cd.md)：`main` 上 `mail-hero/` 或共享鉴权包 [`packages/edge-auth/`](../packages/edge-auth/) 有改动且 `CI gate` 通过后发布原生 Worker 和网页。应用无需自建服务器；[原生备份](docs/native-backup.md)复用 Cloudflare DO/R2 执行；[离线恢复工具](deploy/backup/README.md)保留旧格式兼容，不依赖 VPS。Todofy 位于同一仓库的 [`todofy/`](../todofy/)，是独立的 webhook 消费者，单独检查和发布。
+正式发布使用单仓库根目录的 [GitHub Actions CI/CD](docs/ci-cd.md)：`main` 上影响本应用发布归档的改动通过 `CI gate` 后，由 Deploy 发布原生 Worker 和网页。应用无需自建服务器；[原生备份](docs/native-backup.md)复用 Cloudflare DO/R2 执行；[离线恢复工具](deploy/backup/README.md)保留旧格式兼容，不依赖 VPS。Todofy 位于同一仓库的 [`todofy/`](../todofy/)，是独立的 webhook 消费者，单独检查和发布。
 
 当前来源、部署和业务验收边界见[验收记录](docs/verification-native.md)。日常使用不需要重做旧上线测试清单，
 转发或恢复变更仍按运行手册单独验收。
@@ -51,8 +51,8 @@ bazel build //mail-hero
 - `deploy/`：账户辅助、发布校验与备份恢复工具；工作流在单仓库根目录的 `.github/workflows/`。
 - `docs/`：接入、部署和恢复说明。通用事件合同在单仓库根目录的 [`contracts/mail-received-v1/`](../contracts/mail-received-v1/)。
 
-以下命令都在 `mail-hero/` 目录运行。
+运维面：Worker 另外导出命名入口 `Ops`（[ops-v1](../contracts/ops-v1/README.md)），供同一账户内的 Home 通过 service binding 读取健康状态、设置降载 guard、发起并查询端到端金丝雀，并按操作目录（`op_catalog`）发起和查询立即备份、失败投递重试和定时暂停投递；没有新增公开路由，默认 `fetch`/`email` 行为不变。细节见 [worker/README.md](worker/README.md#ops-entrypoint-contractsops-v1) 与[设置说明 §2.3](docs/cloudflare-setup.md#23-运维入口ops-v1)。
 
-运维面：Worker 另外导出命名入口 `Ops`（[ops-v1](../contracts/ops-v1/README.md)），供同一账户内的仪表盘 Worker 通过 service binding 读取健康状态、设置降载 guard、发起并查询端到端金丝雀，并按操作目录（`op_catalog`）发起和查询立即备份与失败投递重试；没有新增公开路由，默认 `fetch`/`email` 行为不变。细节见 [worker/README.md](worker/README.md#ops-entrypoint-contractsops-v1) 与[设置说明 §2.3](docs/cloudflare-setup.md#23-运维入口ops-v1)。
+拿到钥匙的程序经[程序入口](../api/README.md)走同一套 owner API（命名入口 `MailHeroUiApi`，没有公网地址），也能下载原件和附件；页面能做的都能做，只有新建、修改 Webhook 目标和更换凭据留在页面上。
 
 消费者合同仍是 [mail.received.v1](../contracts/mail-received-v1/mail-received-v1.md)；开发协作和验收边界见 [AGENTS.md](AGENTS.md)。

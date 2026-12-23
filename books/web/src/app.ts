@@ -1,6 +1,6 @@
 /**
  * 书架: the shelf, the search over all books and the settings under one bar, and an open book in place of all of them.
- * The part of the address after `#` says which: nothing, `search/<words>`, `settings` or `book/<id>`.
+ * The part of the address after `#` says which: nothing, `folder/<id>`, `search/<words>`, `settings` or `book/<id>`.
  */
 import { el, emptyState, kitButton, textField, toast, toastRegion, typing } from '@ziyixi/ui-dom';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
@@ -8,8 +8,9 @@ import type { Book } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { errorMessage } from './api.ts';
 import { keep, kept } from './device.ts';
 import { sign } from './icons.ts';
-import { network, type State } from './network.ts';
-import { Outbox } from './reading.ts';
+import { network, SHELF, type State } from './network.ts';
+import { Outbox } from './outbox.ts';
+import { placeOf } from './reading.ts';
 import { openBook, type OpenBook } from './reader/open.ts';
 import { SearchPage, type Found } from './search.ts';
 import { SettingsPage } from './settings.ts';
@@ -20,7 +21,10 @@ import { forgetFiles, openText, type Text } from './text.ts';
 import { upload } from './upload.ts';
 
 const SEARCH_WAIT = 250;
+/** An opening that takes longer than this (ms) is told. */
+const OPENING_WAIT = 300;
 const BOOK = /^book\/(b-[0-9a-z-]{1,64})$/;
+const FOLDER = /^folder\/(f-[0-9a-z-]{1,64})$/;
 
 type Page = 'shelf' | 'search' | 'settings';
 
@@ -62,6 +66,8 @@ export class App {
   private readonly settings: SettingsPage;
   private readonly notice = el('div', { class: 'notice', role: 'status', hidden: true });
   private readonly main = el('main');
+  /** Says which book is being opened: its text can take seconds to come. */
+  private readonly opening = el('p', { class: 'opening', role: 'status' });
   private readonly desk = el('div', { class: 'desk' });
   private readonly field = el('input', {
     type: 'search',
@@ -73,6 +79,9 @@ export class App {
   private book: OpenBook | null = null;
   /** The book the address asks for, also while it still loads. */
   private wanted = '';
+  private soon: ReturnType<typeof setTimeout> | undefined;
+  /** The page a book was opened from, and leads back to. */
+  private from = '';
   /** What a search result asked for, used once by the book it opens. */
   private lead: Found | null = null;
   private uploads: Promise<void> = Promise.resolve();
@@ -84,20 +93,26 @@ export class App {
   constructor(root: HTMLElement) {
     this.root = root;
     const { library, outbox } = this;
-    this.shelf = new ShelfPage(
-      library,
-      outbox,
-      (id) => this.go(`book/${id}`),
-      (anchor) => this.offer(anchor),
-    );
+    this.shelf = new ShelfPage(library, outbox, {
+      book: (id) => this.go(`book/${id}`),
+      folder: (id) => this.go(id === null ? '' : `folder/${id}`),
+      lost: () => {
+        this.from = '';
+        history.replaceState(null, '', '#');
+      },
+      add: (anchor) => this.offer(anchor),
+    });
     this.search = new SearchPage(library, (found) => this.follow(found));
     this.settings = new SettingsPage(library);
     library.onChange = () => this.draw();
     library.onError = fail;
     library.kept.onChange = () => this.draw();
     network.onChange = () => this.draw();
+    network.onLate = (path) => {
+      void (path === SHELF ? this.look() : this.library.loadDays()).catch(() => undefined);
+    };
     outbox.onPlaces = (book, places) => {
-      if (this.book?.reading.book === book) this.book.reading.heard(places);
+      if (this.book?.reading.book === book) this.book.reading.heard(places.map(placeOf));
     };
     outbox.onRefused = fail;
   }
@@ -131,7 +146,7 @@ export class App {
       this.main,
       this.file,
     );
-    this.root.replaceChildren(this.desk, toastRegion());
+    this.root.replaceChildren(this.desk, this.opening, toastRegion());
     mountAppSwitcher(brand, { current: 'books' });
     this.main.append(el('p', { class: 'quiet', role: 'status' }, '正在打开书架…'));
     this.listen();
@@ -200,7 +215,7 @@ export class App {
       void this.look().catch(() => undefined);
     });
     document.addEventListener('visibilitychange', () => {
-      // The last page turned leaves with the page; coming back, another device may have moved on.
+      // Coming back, another device may have moved on. (What the reader hands over on leaving goes out by itself.)
       void this.outbox.flush();
       this.settle();
       if (document.visibilityState === 'visible' && this.wanted === '') void this.look().catch(() => undefined);
@@ -227,6 +242,12 @@ export class App {
     else location.hash = at;
   }
 
+  /** Shows another page in place of one that did not open: a step back does not meet it again. */
+  private instead(at: string): void {
+    history.replaceState(null, '', `#${at}`);
+    this.route();
+  }
+
   private typed(): void {
     const words = this.field.value.trim();
     const searching = pageOf(hash()) === 'search';
@@ -234,8 +255,7 @@ export class App {
       if (searching) this.go('');
     } else if (searching) {
       // One step back leaves the search, however many times its words changed.
-      history.replaceState(null, '', `#${searchFor(words)}`);
-      this.route();
+      this.instead(searchFor(words));
     } else this.go(searchFor(words));
   }
 
@@ -252,7 +272,9 @@ export class App {
       return;
     }
     this.leave();
+    this.from = hash();
     const page = pageOf(hash());
+    this.shelf.enter(FOLDER.exec(hash())?.[1] ?? null);
     if (page === 'search') {
       const words = wordsIn(hash());
       if (this.field.value.trim() !== words) this.field.value = words;
@@ -304,21 +326,21 @@ export class App {
     this.lead = null;
     if (book === undefined || !readable(book)) {
       toast(book === undefined ? '书架上没有这本书' : '这本书还没有转好', { tone: 'info' });
-      this.go('');
+      this.instead(this.from);
       return;
     }
     const host = el('div', { class: 'open-book' });
     this.root.append(host);
+    this.soon = setTimeout(() => (this.opening.textContent = `正在打开《${book.title}》…`), OPENING_WAIT);
     try {
       const text = await this.textOf(id, book.revision);
       const opening = { text, spot: lead?.spot ?? null, last: lastPlace(book) };
-      const open = await openBook(host, opening, this.outbox, () =>
-        this.go(this.search.words === '' ? '' : searchFor(this.search.words)),
-      );
+      const open = await openBook(host, opening, this.outbox, () => this.go(this.from));
       if (this.wanted !== id) {
         open.close();
         return;
       }
+      this.opened();
       this.book = open;
       this.desk.hidden = true;
       document.title = book.title;
@@ -334,9 +356,15 @@ export class App {
       if (this.wanted === id) {
         if (network.state === 'here') fail(error);
         else toast('现在连不上书架，这本书也没有存在这台设备上', { tone: 'danger' });
-        this.go('');
+        this.instead(this.from);
       }
     }
+  }
+
+  /** Nothing is being opened any more. */
+  private opened(): void {
+    clearTimeout(this.soon);
+    this.opening.textContent = '';
   }
 
   /** The first book on a device says once how pages turn. */
@@ -347,6 +375,7 @@ export class App {
   }
 
   private close(): void {
+    this.opened();
     this.book?.close();
     this.book = null;
     this.desk.hidden = false;
@@ -380,20 +409,25 @@ export class App {
   }
 
   private async bring(file: File): Promise<void> {
+    const { library } = this;
     this.bringing++;
+    let id = '';
     try {
-      let known = false;
       const tell = (book: Book, share: number): void => {
-        if (!known) {
-          known = true;
-          void this.library.load().catch(() => undefined);
+        if (id === '') {
+          id = idOf(book);
+          library.bringing.set(id, true);
+          void library.load().catch(() => undefined);
         }
-        this.library.put({ ...(this.library.books.get(idOf(book)) ?? book), progressPercent: Math.round(share * 100) });
+        library.put({ ...(library.books.get(id) ?? book), progressPercent: Math.round(share * 100) });
       };
       const book = await upload(file, tell);
-      await this.library.load();
-      if (!known) toast(`《${book.title}》已经在书架上了`, { tone: 'info' });
+      library.bringing.delete(id);
+      await library.load();
+      if (id === '') toast(`《${book.title}》已经在书架上了`, { tone: 'info' });
     } catch (error) {
+      if (library.bringing.has(id)) library.bringing.set(id, false);
+      this.draw();
       fail(error);
     } finally {
       this.bringing--;

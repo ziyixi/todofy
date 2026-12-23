@@ -42,8 +42,11 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-# The Ruff configuration (it extends tools/config/ruff.toml), for the checks under checks/.
-exports_files(["pyproject.toml"])
+# The Ruff configuration (it extends tools/config/ruff.toml), for the checks under checks/, and what tests read.
+exports_files([
+    "app.toml",
+    "pyproject.toml",
+])
 
 filegroup(
     name = "python_lint_inputs",

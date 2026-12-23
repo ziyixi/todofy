@@ -28,6 +28,7 @@ import { labelRef } from './model.ts';
 import type { NeighbourCounts } from './neighbours.ts';
 import { bad } from './reasons.ts';
 import type { Store } from './store.ts';
+import { waitingMail } from './unread.ts';
 
 /** 28 local days fit in 29 whole ones, whatever the time zone. */
 const SPAN_MS = 29 * DAY;
@@ -54,6 +55,8 @@ const DECIDED = `WITH graded AS (
         ORDER BY l.id DESC LIMIT 1) = 1 THEN 2
       ELSE 1 END AS place
   FROM graded g LEFT JOIN label_aliases a ON a.source_id = g.given)`;
+
+const ALL = `${DECIDED}, matches AS (SELECT * FROM decided)`;
 
 type Counter = { tier: string; decider: string; place: MailPlace; hour: number; n: number };
 type SenderCount = { key: string; n: number };
@@ -83,17 +86,18 @@ function senderName(store: Store, key: string): string {
   );
 }
 
-/** Who wrote most among the rows of `matches`, the last table `cte` names. */
+/** Who wrote most among the rows of `matches`, the last table `cte` names; `only` narrows the senders, not their mails. */
 function topSenders(
   store: Store,
   cte: string,
   params: readonly (string | number | null)[],
   limit: number,
+  only = '',
 ): MailSender[] {
   return store
     .all<SenderCount>(
       `${cte} SELECT sender_hash AS key, count(*) AS n FROM matches WHERE sender_hash IS NOT NULL
-       GROUP BY sender_hash ORDER BY n DESC, key LIMIT ?`,
+       GROUP BY sender_hash ${only} ORDER BY n DESC, key LIMIT ?`,
       ...params,
       limit,
     )
@@ -141,8 +145,21 @@ function countHours(store: Store, cte: string, params: readonly (string | number
   );
 }
 
+/** The caller's local days, as SummarizeMail names them. */
+export interface SummaryDays {
+  /** Midnight of today. */
+  readonly dayStart: number;
+  /** Midnight of the first of the 28 days, where the window behind a sender (InspectMail) begins too. */
+  readonly sendersStart: number;
+}
+
 /** SummarizeMail: the weeks as counted here, and today's counts of the neighbours that answered (neighbours.ts). */
-export function mailSummary(store: Store, now: number, neighbours: NeighbourCounts = {}): SummarizeMailResponse {
+export function mailSummary(
+  store: Store,
+  now: number,
+  { dayStart, sendersStart }: SummaryDays,
+  neighbours: NeighbourCounts = {},
+): SummarizeMailResponse {
   const { start, span } = wholeSpan(now);
   const newest = store.one<{ decided_at: number }>(
     `SELECT decided_at FROM decisions WHERE decided_at >= ? AND outcome != 'skipped' ORDER BY decided_at DESC LIMIT 1`,
@@ -150,9 +167,11 @@ export function mailSummary(store: Store, now: number, neighbours: NeighbourCoun
   );
   return create(SummarizeMailResponseSchema, {
     startTime: timestampFromMs(start),
-    series: countHours(store, `${DECIDED}, matches AS (SELECT * FROM decided)`, span, start),
-    senders: topSenders(store, `${DECIDED}, matches AS (SELECT * FROM decided WHERE place != 3)`, span, TOP_SENDERS),
-    waitingCount: store.count(`SELECT count(*) AS n FROM pending`),
+    series: countHours(store, ALL, span, start),
+    // Counted as the window counts them; who only ever wrote to Spam is not somebody to name.
+    senders: topSenders(store, ALL, [sendersStart, sendersStart, now + DAY], TOP_SENDERS, 'HAVING min(place) != 3'),
+    // The owner's batch of old unread mail waits in the same queue, but has a progress of its own.
+    ...waitingMail(store, dayStart),
     ...(newest === undefined ? {} : { decideTime: timestampFromMs(newest.decided_at) }),
     ...neighbours,
   });

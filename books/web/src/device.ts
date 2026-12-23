@@ -38,18 +38,21 @@ export function kept<T>(key: string): T | null {
   }
 }
 
-/** Keeps a value; a full or closed store changes nothing the page needs. */
-export function keep(key: string, value: unknown): void {
+/** Keeps a value and says whether it did; a full or closed store changes nothing the page needs. */
+export function keep(key: string, value: unknown): boolean {
   try {
     if (value === null) localStorage.removeItem(`books.${key}`);
     else localStorage.setItem(`books.${key}`, JSON.stringify(value));
+    return true;
   } catch {
-    // The page goes on without it.
+    return false;
   }
 }
 
 export const setting = (): Setting => ({ ...FIRST_SETTING, ...kept<Partial<Setting>>('setting') });
-export const changeSetting = (change: Partial<Setting>): void => keep('setting', { ...setting(), ...change });
+export function changeSetting(change: Partial<Setting>): void {
+  keep('setting', { ...setting(), ...change });
+}
 
 export const lastColour = (): MarkColour => kept<MarkColour>('colour') ?? 'amber';
 

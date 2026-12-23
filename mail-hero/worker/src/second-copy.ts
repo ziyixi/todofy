@@ -324,10 +324,11 @@ export function cutSeq(manifest: string): number | null {
 }
 
 /**
- * Whether the snapshots a plan retires are the copied one's lineage: null when the newest retired manifest was cut at
- * an intake sequence no higher than the copied snapshot's (the coordinator's sequence only grows), or when no complete
- * snapshot is retired; else what holds them. The copied manifest is read from BACKUP_STORE, the retired one from the
- * namespace.
+ * Whether the snapshots a plan retires are the copied one's lineage: null when the newest and the oldest retired
+ * manifest were cut at an intake sequence no higher than the copied snapshot's (the coordinator's sequence only grows),
+ * or when no complete snapshot is retired; else what holds them. The oldest counts because a new account's own
+ * snapshots are the newest retired ones from its second week on. The copied manifest is read from BACKUP_STORE, the
+ * retired ones from the namespace.
  */
 async function lineage(
   copies: BackupObjects,
@@ -335,18 +336,22 @@ async function lineage(
   copied: string,
   retired: readonly Listed[],
 ): Promise<RetentionHold['code'] | null> {
-  const newest = retired.filter((file) => MANIFEST_KEY.test(file.key)).at(-1);
-  if (newest === undefined) return null;
-  if (copies.get === undefined || newest.size_bytes > MAX_LINEAGE_MANIFEST_BYTES) return 'lineage_unchecked';
+  const manifests = retired.filter((file) => MANIFEST_KEY.test(file.key));
+  const ends = new Set([...manifests.slice(-1), ...manifests.slice(0, 1)]);
+  if (ends.size === 0) return null;
+  if (copies.get === undefined) return 'lineage_unchecked';
   const own = await bucket.get(copied + 'manifest.json');
-  if (own === null) return 'lineage_unchecked';
-  const ownSeq = cutSeq(new TextDecoder().decode(await own.arrayBuffer()));
-  // Called on the binding itself: a service binding's stub would make a bound method a remote call.
-  const theirs = await copies.get(newest.key);
-  if (theirs === null) return 'lineage_unchecked';
-  const theirSeq = cutSeq(await new Response(theirs.body).text());
-  if (ownSeq === null || theirSeq === null) return 'lineage_unchecked';
-  return theirSeq <= ownSeq ? null : 'lineage_changed';
+  const ownSeq = own === null ? null : cutSeq(new TextDecoder().decode(await own.arrayBuffer()));
+  if (ownSeq === null) return 'lineage_unchecked';
+  for (const file of ends) {
+    if (file.size_bytes > MAX_LINEAGE_MANIFEST_BYTES) return 'lineage_unchecked';
+    // Called on the binding itself: a service binding's stub would make a bound method a remote call.
+    const theirs = await copies.get(file.key);
+    const theirSeq = theirs === null ? null : cutSeq(await new Response(theirs.body).text());
+    if (theirSeq === null) return 'lineage_unchecked';
+    if (theirSeq > ownSeq) return 'lineage_changed';
+  }
+  return null;
 }
 
 function retentionState(kv: CopyKv): RetentionState {

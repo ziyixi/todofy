@@ -15,8 +15,9 @@ truth: the run changes Markdown only.
   beside it whose whole text imports it (`@AGENTS.md`). Rules are written in `AGENTS.md` only.
 - Rule DOCS ([tools/rules/rules.toml](../tools/rules/rules.toml), `.github/scripts/doc_links.py`, run by
   `//.github/scripts:docs_test`) keeps the mechanical part true on every branch: the index links every AGENTS.md and
-  the README of every application without one, each AGENTS.md has its CLAUDE.md, and the relative links, anchors and
-  code fences of the living Markdown (everything outside `docs/history/`) lead somewhere. Locally:
+  the README of every application without one, each AGENTS.md has its CLAUDE.md, the relative links, anchors and
+  code fences of the living Markdown (everything outside `docs/history/`) lead somewhere, and a repository path written
+  as code in a public document exists. Locally:
   `python3 -m unittest discover -s .github/scripts -p docs_audit.py`, and for the private checkout
   `python3 .github/scripts/doc_links.py --repo <private checkout> --mounted` (or
   `bazel run //.github/scripts:doc_links -- --repo <private checkout> --mounted`).
@@ -44,29 +45,20 @@ When the code looks wrong rather than the document, it leaves both and says so i
 ## The front page
 
 The repository's front page (`README.md` and its English twin `README.en.md`) is watched like every other document:
-each run checks it against what changed and keeps it current. Antigravity is rewriting it (owner, 2026-12-12), and
-that rewrite sets the standard:
-
-- Until the rewrite lands, the run leaves both files alone and lists what it would change in its pull request
-  description. The rewrite has landed once a pull request from a branch that starts with neither `claude/` nor
-  `renovate/` and changes `README.md` merges into `main` after 2026-12-12; the run records that merge commit as
-  `readme` in its state file (`"waiting"` before).
-- From then on the run keeps both files true to the code in the rewrite's structure, order, tone and length: it
-  corrects and adds lines in the rewrite's own style and does not restructure, reorder or re-word what is still true.
+each run checks it against what changed and keeps it current. The rewrite of 2026-12-12 (#605) sets the standard (owner):
+the run keeps both files true to the code in that rewrite's structure, order, tone and length. It corrects and adds
+lines in the rewrite's own style and does not restructure, reorder or re-word what is still true.
 
 ## Remembering the last check
 
 The run does work only when a commit landed on either `main` since its last check.
 
 - The run keeps a state file outside this repository ([where](scheduled-runs.md#state-and-suggestions)), so a run with
-  nothing to fix commits nothing:
-  `{"public": "<sha>", "private": "<sha>", "checked_at": "<UTC>", "readme": "waiting" | "<sha>"}`, the two `main`
-  commits whose code the documents were last checked against and the front page's reference
-  ([above](#the-front-page)).
+  nothing to fix commits nothing: `{"public": "<sha>", "private": "<sha>", "checked_at": "<UTC>"}`, the two `main`
+  commits whose code the documents were last checked against.
 - Every upkeep commit on `main` ends with the trailer `Doc-Upkeep: public=<sha> private=<sha>` naming the same two
   commits. Without the state file the run starts from the newest such trailer
-  (`git log -1 --grep='^Doc-Upkeep:' origin/main`), and without either from the last seven days; a missing
-  `readme` is looked up again by the rule above.
+  (`git log -1 --grep='^Doc-Upkeep:' origin/main`), and without either from the last seven days.
 - The run's own commits (those with the trailer) are not new work for the next run.
 
 ## The run
@@ -99,8 +91,9 @@ checks with pull request activity, never a sleep loop.
    check it).
 7. **Private first.** If the private repository changed, push the branch there and open a pull request
    (private pull requests have no CI of their own), pin its head in the public pull request (step 8), and merge it
-   with `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge squash`, which merges only when
-   the pin's CI allows it; then pin the commit it prints. When the private `main` holds a commit that another open
+   with `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`, which merges only when the
+   pin's CI allows it; then re-run the public pull request's failed jobs, its pin stays
+   ([public half first](ci-cd.md#public-half-first)). When the private `main` holds a commit that another open
    public pull request pins (its pin is ahead of the parent's), the run's pin carries that commit too: it still merges
    its private pull request when ready, but merges the public one only after that other pull request has merged, then
    takes `origin/main` in (the `private` conflict keeps the run's pin, which descends from the other one) and waits

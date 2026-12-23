@@ -23,6 +23,7 @@ import {
   KEEP,
   manifestBody,
   manifestId,
+  MAX_EVIDENCE_READS,
   RETENTION_KEY,
   retentionState,
   retentionStep,
@@ -289,6 +290,31 @@ describe('retentionStep with the code planner', () => {
     expect(kv.values.get(RETENTION_KEY)).toMatchObject({
       namespaces: { [NS]: { code: 'manifest_unreadable', errors: 1 } },
     });
+  });
+
+  it('keeps what only a run that stays beside the kept ones names, and fails when it cannot read them all', async () => {
+    // Day 9 is proven. Day 8 is newer, so it stays without being one of the kept runs; an asset is only in its manifest.
+    const only = 'assets/' + hash('only day 8');
+    const planned = async (days: number, proven: number, gone?: number) => {
+      const dropbox = new MemoryDropbox();
+      for (const [listed, text] of Array.from({ length: days }, (_, day) =>
+        runFiles(day, [0, days - 1], true, day === 8 ? [only] : []),
+      ).flat())
+        dropbox.add(NS, listed, text);
+      for (const key of [only, 'assets/' + hash('gone')]) dropbox.add(NS, file(key));
+      dropbox.add(NS, file(marker(proven)));
+      if (gone !== undefined) dropbox.gone.add(`/namespaces/${NS}/${run(gone)}manifest.json`);
+      const kv = new MemoryKv();
+      const { value, written, started } = deps(dropbox, kv);
+      await retentionStep(value, NOW);
+      expect(started).toHaveLength(written.length);
+      const manifest = JSON.parse(written[0]?.text ?? '{"entries":[]}') as { entries: { key: string }[] };
+      const assets = manifest.entries.map((entry) => entry.key).filter((key) => key.startsWith('assets/'));
+      return { assets, code: retentionState(kv).namespaces[NS]?.code };
+    };
+    expect(await planned(12, 9)).toEqual({ assets: ['assets/' + hash('gone')], code: '' });
+    expect(await planned(12, 9, 8)).toEqual({ assets: [], code: 'manifest_unreadable' });
+    expect(await planned(MAX_EVIDENCE_READS + 3, MAX_EVIDENCE_READS)).toEqual({ assets: [], code: 'too_many_backups' });
   });
 
   it('holds without a drill marker, reading no manifest', async () => {

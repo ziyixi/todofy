@@ -29,7 +29,7 @@ holds it, and a new object's own row says which tables it has.
 | `replay` | The retired replay evaluation's results |
 | `label_merge_jobs`, `label_merge_items`, `label_merge_hides` | The finished label consolidation's records |
 | `unread_batch` | The explicit unread batch and its progress |
-| `op_runs` | Home's operation runs (`backup_now`, ops.catalog.v1): codes, times and counts only |
+| `op_runs` | Home's operation runs (`backup_now`, `mode_off` and `mode_live`, ops.catalog.v1): codes, times and counts only |
 
 Not in the backup, by design:
 
@@ -63,7 +63,7 @@ schema version, what started the job (`trigger`: `scheduled` or `manual`, also i
 every table with its statement, columns, rows and each part's row count and SHA-256.
 
 An older backup is `mailsort-backup-v1`, a layout of its own that this release does not read ([how to restore
-one](#a-backup-of-the-former-layout)); the first release with v2 made a new backup at once. Retention counts both alike.
+one](#a-backup-of-the-former-layout)). Retention counts both alike.
 
 ## Manual backups (`backup_now`)
 
@@ -82,8 +82,9 @@ restore is unfinished, Home's calls answer `unavailable` and write nothing.
 ## Retention
 
 Retention is in code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies: the newest 30
-complete scheduled backups are kept, and beside them the newest complete manual one, whatever its age. A backup put back by
-`tools/backup-restore.ts upload` counts as scheduled. A job never rewrites or deletes a kept backup.
+complete scheduled backups are kept, and beside them the newest complete manual one, whatever its age, and the one the
+newest passed [restore drill](#restore-drill) proved. A backup put back by `tools/backup-restore.ts upload` counts as
+scheduled. A job never rewrites or deletes a kept backup.
 
 ## Ops
 
@@ -97,29 +98,25 @@ the job's `state`, `last_backup_time` and `last_backup`, the second copy and the
 
 ## Second copy
 
-The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`mailsort`, `mailsort-copies`; the shared `@ziyixi/backup-copy`), so a loss of the
-account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
+The newest complete backup, scheduled or manual, also goes to Dropbox, through Storage's `BackupObjects` binding
+`BACKUP_COPIES` (props `mailsort`, `mailsort-copies`), so a loss of the account's R2 leaves a copy elsewhere
+([second copies](../../docs/backup-second-copies.md)). The shared
+[`@ziyixi/backup-copy`](../../packages/backup-copy/README.md) copies, checks and retries it. What is Mailsort's:
 
-- After a backup completes, scheduled or manual, the object's alarm copies it a second apart when neither a restore nor
-  a backup step is due, so never while a job or a restore runs and never holding the pipeline up: each step at most 10
-  objects or 32 MiB, its parts table by table and the manifest last, each under its key in `mailsort-backups`. A copy
-  is complete only once its manifest is there. Storage is create-only: a key already there with the same content is
-  taken as copied, one with other content ends the copy `copy_conflict` and is never overwritten. A failed step is
-  tried again a minute later from the object it stopped at, reading that object's metadata first; three in a row end
-  the copy `storage_error`, and a copy that ended failed is tried again from there an hour later, three times for a
-  backup.
+- The object's alarm copies a step at a time, a second apart, when neither a restore nor a backup step is due, so never
+  while a job or a restore runs; the pipeline's passes go on between the steps. Each object keeps its key in
+  `mailsort-backups`, and the manifest goes last: a copy is complete only once its manifest is there.
 - Home's mailsort tile reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed, and the
-  warnings `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three
-  days). Without the binding nothing is copied or reported. Its state is the object's key `second_copy`, beside the
-  backup's, outside every table a backup holds; a restore never reads the copy.
-- **New account.** Before its first copy the object checks the namespace (the package's
-  [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
-  like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
-  that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
-  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
-  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
-  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days; for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
+  warnings `second_copy_failed` (its code counted), `second_copy_missing` (files of the last complete copy are gone or
+  changed) and `second_copy_stale` (no copy of a backup from the last three days). Without the binding nothing is
+  copied or reported. The state is in the object's keys `second_copy` and `second_copy_pull`, outside every table a
+  backup holds; a restore never reads the copy.
+- **New account.** Before its first copy the object looks for a copy the bucket lacks
+  ([pull-back](../../packages/backup-copy/README.md#pull-back)) and puts the newest complete one back into the empty
+  bucket, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again
+  every hour, and `second_copy_failed` names what it waits for.
+- **Older copies.** Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) says which
+  copies stay. For an older one, download its `backups/<job start>/` into a bucket and restore as below.
 
 ## Restore
 
@@ -255,4 +252,5 @@ restore steps and Home's calls. The job, the restore and the drill themselves ar
 in `tools/backup-restore`. The same commands work on a local bucket with `--local --persist-to <dir>` in place of
 `--remote`.
 
-The committed synthetic build/test path is `bazel test //mailsort:check`. Runtime backup/restore tests and tool checks are selected as leaves from that facade; remote recovery commands above are separate authorized operator work.
+Mailsort's own tests run in `bazel test //mailsort:check`; the `--remote` commands above are separate, authorized operator
+work.

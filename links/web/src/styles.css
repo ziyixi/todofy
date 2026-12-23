@@ -17,6 +17,11 @@
   box-sizing: border-box;
 }
 
+/* What is brought into sight stays clear of the sticky app bar; on a phone the bar has two rows. */
+html {
+  scroll-padding: 4.5rem 0 var(--pc-space-4);
+}
+
 /* The shared body text (15 px) on the body, so that rem stays the browser's 16 px. */
 body {
   margin: 0;
@@ -53,6 +58,10 @@ main {
 
 /* On a phone the search box takes its own row under the name and 新建. */
 @media (max-width: 719px) {
+  html {
+    scroll-padding-top: 8rem;
+  }
+
   .top .search {
     order: 3;
     flex-basis: 100%;
@@ -220,13 +229,21 @@ button {
   font-size: 1.125rem;
 }
 
+/* Why the form opened (under its title), and why a save did not go through (above the buttons). */
+.note,
 .error {
   margin: 0;
   color: var(--warn);
+}
+
+.error {
   min-height: 1.2em;
 }
 
-.error button {
+.status button,
+.note button,
+.error button,
+.import button {
   margin-left: 0.5rem;
 }
 
@@ -248,6 +265,17 @@ button {
 
 .footer .pc-check {
   margin-right: auto;
+}
+
+/* A row of its own above the buttons, so that 导入 answers where it was pressed. */
+.import {
+  flex: 1 0 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.import:empty {
+  display: none;
 }
 
 .visually-hidden {

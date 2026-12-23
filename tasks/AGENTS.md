@@ -49,7 +49,7 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   object's Alarm, never while a backup job runs: under the bucket's keys, the manifest last, never overwriting or
   deleting a copy, its state in the jobs object, never in D1.
 - Production data changes go only through the Tasks API (etag and request_id) or a committed, tested generator
-  with a dry run (as the one-time planning and Todofy imports were; see [docs/backup.md](docs/backup.md#one-time-todofy-import)),
+  with a dry run (as `tools/prepare-goals-import.ts` is; see [Goals](docs/goals.md#annual-notion-import)),
   whose SQL is applied with `wrangler d1 execute --remote --file`.
   Never run ad-hoc SQL against production. Note a Time Travel bookmark or take a backup first.
 - Delete a generated secrets file right after the deploy that needed it. Private operator material (snapshots,

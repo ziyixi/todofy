@@ -58,12 +58,13 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
 - **Ledger** (`src/ledger.ts`): `OpLedger` over a `LedgerSql` (a Store's `all`/`run`, or `durableSql(ctx.storage.sql)`)
   and the app's transaction. One `OpHost` per operation decides `refusal`, does `start` (counters when it is done at
   once), reports `progress` for a job-backed run and, for a pause, `effectUntil`. `finish` records a job's end once.
-  `OP_RUNS_SCHEMA` is the table the app creates in its own migrations.
+  `OP_RUNS_SCHEMA` is the table, which the backup kit's `backupHost` creates (Watch in its own migrations).
 - **Jobs** (`src/jobs.ts`): the `OpHost` of an operation a job carries on (`backup_now`, `backup_verify`). `JobHost`
   is the app's side (its `facts` at the moment of the decision, `start` inside the ledger's transaction, the job's
   `progress`, and optionally why a run whose job is gone ended, `run_lost` without it); `jobOpHost` asks them in the
   ledger's order. `BackupNowFacts` (`configured`, `empty`, `active`, `lastComplete`) and `backupNowFactsRefusal(perUtcDay)`
-  give backup_now's refusals over them (`backup_unconfigured` without the bucket, then `store_empty`).
+  give backup_now's refusals over them (`backup_unconfigured` without the bucket, then `store_empty`), and
+  `backupVerifyFactsRefusal(perUtcDay)` backup_verify's (`backup_missing` before the first complete backup).
 - **Stateless** (`src/stateless.ts`, `@ziyixi/ops-kit/stateless`): `statelessStatus(app, signals)`, the whole status of an
   app that holds no data: each signal is a check of its own configuration.
 - **Answers** (`src/answers.ts`): runOp's and getOpRun's result on the `Ops` entrypoint, input read strictly in the
@@ -79,7 +80,6 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   lie, contracts/ops-v1 `OPS_LIMITS.guardMaxAheadSeconds`, passed in by the app) is shed support; without it (`null`)
   a shed is `invalid_input` and the guard always reads normal. `activeShed`, `guardInForce`, `guardAnswer` and
   `normalGuard` read it.
-
 - **Credentials** (`src/credentials.ts`): OpsStatus.credentials, the fingerprints of the credentials an app holds
   that its app.toml marks for the offline copy (`VAULT_CREDENTIALS`, generated into the app's status source by
   `tools/service-catalog/catalog.py`, region `vault-credentials`). `credentialFingerprint` is the first 64 bits of
@@ -91,24 +91,24 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
 ## What stays in the app
 
 The operation table (its rows generated from app.toml), each operation's own reasons and side effects, the backup job
-and the facts it reads, the transaction, the table's migration step, and what its `Ops` declaration names.
+and the facts it reads, and what its `Ops` declaration names.
 Its status keeps its own signals, counters and modes, and what a shed defers; its restore, ids, auth and HTTP stay
-too. An app's `op-runs.ts` builds an `OpLedger` from its hosts and keeps the names its tests and callers import, as its
-`ops-status.ts` keeps `iso`, `uiUrl`, `setGuard` and `guardState`.
+too. An app's `op-runs.ts` (`ops-catalog.ts` in some) holds the table and the hosts of its other operations, which
+`backupHost` runs in the same ledger.
 
 ## Users
 
 Every app with an `Ops` entrypoint. Mailsort, Watch, Personal MCP, Tasks, Links and Model Router run on `OpLedger`
 through the backup kit's `backupHost`, which builds their backup_now (and backup_verify) with `jobOpHost`; Storage,
-Recall and Mail Hero keep their own ledger tables and passes (Mail Hero's `ops_runs` with its D1 read, Storage's `ref`,
-Recall's `phase`) and take the wire, refusal, pause and retention pieces from here. Each app's `OPERATION_TABLE` rows are generated
-from its app.toml `run_op` operations (`tools/service-catalog/catalog.py`, region `operation-table`).
+Recall, Mail Hero and Todofy keep their own ledger tables and passes (Mail Hero's `ops_runs` with its D1 read, Storage's
+`ref`, Recall's `phase`, Todofy's `work`) and take the wire, refusal, pause and retention pieces from here. Each app's
+`OPERATION_TABLE` rows but Todofy's are generated from its app.toml `run_op` operations
+(`tools/service-catalog/catalog.py`, region `operation-table`).
 
-They declare their `Ops` with `opsEntrypoint` and write status with `writeStatus`; Mail Hero's coordinator and Todofy's
-core answer over HTTP and keep their own. Watch's guard sheds (`scheduled_checks`, `daily_sweep`), Mailsort's has no shed
-support, Recall declares none.
-Personal MCP's guard (a KV key) and the other apps' status stay their own. Home and Todofy take only the credentials'
-fingerprints.
+They declare their `Ops` with `opsEntrypoint` and write status with `writeStatus` (`statelessStatus` in the Newsletter
+console and the component gallery); Mail Hero writes its own class and status. Watch's guard sheds (`scheduled_checks`,
+`daily_sweep`) and Mailsort's has no shed support; Mail Hero, Todofy and Personal MCP (a KV key) keep their own guards,
+and the others have none. Home has no `Ops` and takes only backup_verify's refusal.
 
 ## Checks
 

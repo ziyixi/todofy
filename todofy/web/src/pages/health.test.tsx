@@ -7,7 +7,7 @@ import { mockApi, renderApp } from '../test/harness';
 describe('health page backup section', () => {
   it('shows the last backup, its size and status', async () => {
     mockApi({ 'GET /api/v1/serviceStatus': overview({ backup: backup() }) });
-    renderApp('/health');
+    renderApp('/status');
     const section = await screen.findByRole('region', { name: '备份' });
     expect(within(section).getByText('正常')).toBeInTheDocument();
     expect(section).toHaveTextContent('1.8 MB，52,311 行');
@@ -22,7 +22,7 @@ describe('health page backup section', () => {
       last_error_code: 'lease_expired',
     });
     mockApi({ 'GET /api/v1/serviceStatus': overview({ backup: failed }) });
-    renderApp('/health');
+    renderApp('/status');
     const section = await screen.findByRole('region', { name: '备份' });
     expect(within(section).getByText('失败')).toBeInTheDocument();
     expect(section).toHaveTextContent('30 分钟内没有完成');
@@ -31,7 +31,7 @@ describe('health page backup section', () => {
   it('says when nothing was backed up yet', async () => {
     const never = backup({ state: 'never', last_backup_time: undefined, last_backup_key: undefined });
     mockApi({ 'GET /api/v1/serviceStatus': overview({ backup: never }) });
-    renderApp('/health');
+    renderApp('/status');
     const section = await screen.findByRole('region', { name: '备份' });
     expect(section).toHaveTextContent('还没有完成的备份');
     expect(within(section).getByText('尚未备份')).toBeInTheDocument();
@@ -39,7 +39,7 @@ describe('health page backup section', () => {
 
   it('omits the section when the status has no backup', async () => {
     mockApi({ 'GET /api/v1/serviceStatus': overview() });
-    renderApp('/health');
+    renderApp('/status');
     await screen.findByRole('region', { name: 'Worker' });
     expect(screen.queryByRole('region', { name: '备份' })).not.toBeInTheDocument();
   });

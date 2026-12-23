@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Outbox, Reading, type Mark, type Place } from './reading.ts';
+import { Outbox } from './outbox.ts';
+import { Reading, type Mark, type Place } from './reading.ts';
 import { HILL, LAKE } from './test/library.ts';
 import { refusal, serve } from './test/server.ts';
 
@@ -97,7 +98,7 @@ describe('what this device read', () => {
 
 describe('marks', () => {
   it('show at once, and only their last state is sent', async () => {
-    const asked = serve({ [`PATCH ${MARK}?allow_missing=true`]: {}, [`PATCH ${MARK}`]: {} });
+    const asked = serve({ [`PATCH ${MARK}?allow_missing=true`]: ({ body }) => body as Record<string, unknown> });
     const reading = new Reading(LAKE, new Outbox());
     reading.putMark(mark());
     reading.putMark(mark({ colour: 'rose', note: '记一笔' }));

@@ -113,6 +113,16 @@ it('waits an hour for a Storage that does not answer, and not at all for one tha
   expect((await run(host, NOW, () => !host.settling())) - NOW).toBeLessThan(PULL_PATIENCE_MS);
 });
 
+it('never starts over empty while latest.json is broken: the bucket held a backup once', async () => {
+  const old = await backedUp();
+  const { host } = store(old);
+  await old.bucket.bucket.put(LATEST, '{"key"');
+  const refused = await run(host, NOW + DAY, () => host.report().restoring);
+  expect(host.settling()).toBe(true);
+  expect(storeReport(host.report(), refused).signals.map(({ code }) => code)).toContain('maintenance_mode');
+  expect(host.due(refused)).toBe(refused + RESTORE_AGAIN_MS);
+});
+
 it('tries a backup it cannot read, and a restore that failed, again an hour later', async () => {
   const old = await backedUp();
   const { host, notes, values } = store(old);

@@ -8,8 +8,8 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
 - `history.py`: the releases of the last two weeks, which `releases.json` alone would forget.
 - `desired.py` and `.github/workflows/deploy.yml`: what production should run ([Desired state](#desired-state)).
-- `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, private lane, reconcile, Infra apply and Infra
-  auto apply run, every six hours and on demand; on any other branch it only reads and prints.
+- `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, Deploy, private lane, reconcile, Infra apply
+  and Infra auto apply run, every six hours and on demand; on any other branch it only reads and prints.
 - Home's 发布 tab reads the branch (`desired.json` beside `releases.json`) and shows each unit's desired commit next to
   the one it runs ([Home design §4.4](../../dashboard/docs/design.md#44-production-ledger-for-发布)).
 
@@ -17,16 +17,17 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 
 | File | What |
 | --- | --- |
-| `releases.json` | Per release unit (each Worker release unit of the app manifests, `newsletter`, `platform`, `codex-gateway`, `kv-store`): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed. Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
+| `releases.json` | Per release unit (each Worker release unit and each VPS service of the app manifests): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed. Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
 | `history.json` | The releases of the last 15 days, by the `main` commit they were built from, newest first: when the commit was merged (`merged_at`) and when `main`'s CI finished it (`checked_at`), when each unit's release was verified (`units`) and, for one that failed first, at which attempt (`attempts`). `history.py` adds each release `releases.json` newly names and keeps the file's older ones; a private sub-unit goes by its opaque id. A release replaced before the next record is missing. Home's 发布 page draws its timeline from it |
 | `checks.json` | `main`'s newest CI run that succeeded or failed with each release unit's deploy job conclusion in it (`skipped`: that run did not release it; empty since CI releases nothing, and `desired.json` holds each unit's convergence), a newer CI run on `main` still running, the newest reconcile whose `Require resolved infrastructure drift` job decided after a comparison (a run whose comparison passed over a newer `main` found under its lock compared nothing and is passed over) (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
 | `desired.json` | Written by Deploy, not by this job ([Desired state](#desired-state)); each record carries it over unchanged |
 
-The branch's tree is replaced by each record (apart from `desired.json`, which the other writer owns), and a record that changes nothing commits nothing, so its history
-is the history of what ran. Each commit names the `main` commit that recorded it (trailer `Deploy-State-Source`).
-Nothing reads the time of a run from the branch; the timestamps in it are the receipts' and runs' own.
+The branch's tree is replaced by each record (apart from `desired.json`, which the other writer owns), and a record
+that changes nothing commits nothing, so its history is the history of what ran. Each commit names the `main` commit
+that recorded it (trailer `Deploy-State-Source`). Nothing reads the time of a run from the branch; the timestamps in it
+are the receipts' and runs' own.
 
 ## Variables
 
@@ -40,9 +41,9 @@ of `tools/cloud-bootstrap/github_config.py` to the same scopes.
 ## Loops and writes
 
 The commit goes through the Git Data API with the workflow's own token (`contents: write` on that job only). GitHub
-starts no workflow for a push made with that token, so a record never starts CI or itself. Nothing else writes the
-branch, and `main` never changes: its protection requires a green `CI gate` for every commit, which a record could not
-have without running CI.
+starts no workflow for a push made with that token, so a record never starts CI or itself. Only this job and Deploy
+write the branch, and `main` never changes: its protection requires a green `CI gate` for every commit, which a record
+could not have without running CI.
 
 ## Settings that waited for a release
 
@@ -86,8 +87,8 @@ every Deploy release reads what to run.
   first, at most 20 per record. GitHub's run list filtered by status can lag half an hour and more behind a run, so
   the 10 newest runs are read unfiltered too and kept when they succeeded; every other run list here, the release
   checks' (`control.py`, `private_lane.py`) and Deploy's two in-flight checks (Website, private lane) is read unfiltered
-  and picked by its runs' own status or conclusion. A run not after the folded commit is skipped; a plan whose base is not the folded commit
-  or one of its ancestors leaves a gap, and every unit is then set to that run's commit
+  and picked by its runs' own status or conclusion. A run not after the folded commit is skipped; a plan whose base is
+  not the folded commit or one of its ancestors leaves a gap, and every unit is then set to that run's commit
   (`DEPLOY_DESIRED_CHAIN_RESET`), which can only make a unit look behind, never ahead. A plan that has expired or cannot
   be read stops the record. The first record (or one after a format change) starts from what runs, as of the newest
   green run.
@@ -100,33 +101,32 @@ every Deploy release reads what to run.
 - **The judgement** per unit (`convergence`): `converged` when its newest verified receipt is the desired commit or a
   newer one (GitHub's comparison) and, after a dispatch, verified at or after it; `due` otherwise, `held` under a hold
   it already meets, `unknown` with no verified receipt, `untracked` for what is published without a receipt (the browser
-  extension). Units are the receipts' units: each Worker release unit, the VPS services (`newsletter`, `platform`,
-  `codex-gateway`, `kv-store`), `website`, and `private`.
+  extension). Units are the receipts' units: each Worker release unit, each VPS service (`target = "vps"` in its
+  `app.toml`), `website`, and `private`.
 - **The private application** (`private`) should run the newest folded green commit: the private lane releases from
   main's newest green commit, whatever changed. Its entry also names the private commit that commit's tree pins
   (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`
   from a new green commit until the lane has settled it, usually within minutes. Pause-only opaque per-application
   holds (`unit = "private:<16hex>"`, generated locally via the private obfuscation helper) may be listed in
-  `config/deploy.toml` and are enforced during convergence; rollback `source` holds remain unsupported. The newest
-  verified `environment=private` receipt may also carry salted `private_units` (per-unit commit, deferral/hold reason,
-  and attribution) and `private_workflows` (scheduled private workflow status) keyed by 16-hex HMAC identifiers, which
-  Home unblinds via `PRIVATE_CATALOG`. Plaintext per-application records stay in the private repository's own
-  `deploy-state` branch ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
+  `config/deploy.toml`; the private release applies them, not this record. A rollback `source` is refused there too.
+  The newest verified `environment=private` receipt may also carry salted `private_units` (per-unit commit,
+  deferral/hold reason, and attribution) and `private_workflows` (scheduled private workflow status) keyed by 16-hex
+  HMAC identifiers, which Home unblinds via `PRIVATE_CATALOG`. Plaintext per-application records stay in the private
+  repository's own `deploy-state` branch ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image its commit should run (`image`, by digest). CI
   publishes it as `ghcr.io/ziyixi/todofy-<unit>:service-<commit>` with build provenance, or as `<unit>-<commit>` in the
   platform's package ([why](../../docs/service-kit.md#releasing-to-the-vps)). The record reads the tag's manifest and
-  digest from the registry (anonymously: the packages are public; `DEPLOY_IMAGE_MISSING`, `DEPLOY_IMAGE_UNREADABLE`),
-  refuses the bootstrap bundle's image, which shares the platform package and that provenance (one uncompressed tar
-  layer, which no service image has), and checks with `gh attestation verify` that the provenance names this
-  repository's `ci.yml` on `main` at that commit (both `DEPLOY_IMAGE_UNVERIFIED`), then pins
-  `ghcr.io/ziyixi/todofy-<unit>@sha256:…`. A pinned entry keeps its digest
-  until its commit (or `after`) changes; a failed lookup logs `<code> <unit> source=<commit>` and is
-  tried again by the next record.
+  digest from the registry (anonymously: the packages are public; `DEPLOY_IMAGE_MISSING`, `DEPLOY_IMAGE_UNREADABLE`)
+  and checks with `gh attestation verify` that the provenance names this repository's `ci.yml` on `main` at that commit
+  (`DEPLOY_IMAGE_UNVERIFIED`), then pins the package's image by that digest. A pinned entry keeps its digest until its
+  commit (or `after`) changes; a failed lookup logs `<code> <unit> source=<commit>` and is tried again by the next
+  record.
 - **The releases** (`release_plan`, written with `--github-output`): for each unit that is `due` or `unknown`,
   `<unit>_deploy=true` and `<unit>_source` (the desired commit).
   - A Worker also gets `<unit>_run`, the run that kept the Worker archive CI built for that commit's tree (a `main` run
     first, else the green branch run `main` reused). Deploy's job for the unit calls the shared release recipe with
-    `forward_only` and `require_ci_success`, after the units it binds and the VPS releases of `ci_jobs.VPS_WAITS`.
+    `forward_only` and `require_ci_success`, after the units it binds, the `ui` canary and the VPS releases of
+    `ci_jobs.VPS_WAITS`.
   - A VPS unit gets `<unit>_image`, its pinned image (`DEPLOY_IMAGE_UNPINNED <unit>` releases nothing while it is
     missing), and `platform` also `platform_gitlink`, the private commit its source pins, for the observer access and
     tunnel secret that precede it. Deploy hands the release to Flux ([flux-release](../flux-release/README.md)), each
@@ -147,19 +147,20 @@ every Deploy release reads what to run.
   failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
   Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
   and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
-  A Worker without a verified release so far holds nobody: it is named in the output `unreleased`, the units that bind it
-  go on, and the release of each leaves a placeholder for it (`tools/cloud-release/placeholders.py`) until its own succeeds.
+  A Worker without a verified release so far holds nobody: it is named in the output `unreleased`, the units that bind
+  it go on, and the release of each leaves a placeholder for it (`tools/cloud-release/placeholders.py`) until its own
+  succeeds.
   An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,
   failing closed), Deploy leaves Home to the private lane, which releases the private application and then Home.
 
 Output: `DEPLOY_DESIRED controller=… green=<commit> folded=<n> units=<n> due=<n> held=<n> unknown=<n> failed=<n>`, a
-`DEPLOY_DESIRED_DUE <unit> desired=<commit> observed=<commit>` per lagging unit, `DEPLOY_RELEASE_FAILED <unit>
-source=… failures=<n> retry_at=… run=<id>` or `DEPLOY_RELEASE_RETRY <unit> source=… failures=<n>` per failed release, `DEPLOY_DESIRED_INITIALIZED`,
-`DEPLOY_DESIRED_SKIPPED` and `DEPLOY_DESIRED_CHAIN_RESET run=<id>` when they happen, `DEPLOY_RELEASE <unit> source=…
-run=…` per release this run makes, then `DEPLOY_DESIRED_PUBLISHED <commit>` or `DEPLOY_DESIRED_UNCHANGED`; a failure
-prints `DEPLOY_DESIRED_ERROR <code>` and publishes nothing (exit 2).
+`DEPLOY_DESIRED_DUE <unit> desired=<commit> observed=<commit>` per lagging unit, `DEPLOY_RELEASE_FAILED <unit> source=…
+failures=<n> retry_at=… run=<id>` or `DEPLOY_RELEASE_RETRY <unit> source=… failures=<n>` per failed release,
+`DEPLOY_DESIRED_INITIALIZED`, `DEPLOY_DESIRED_SKIPPED` and `DEPLOY_DESIRED_CHAIN_RESET run=<id>` when they happen,
+`DEPLOY_RELEASE <unit> source=… run=…` per release this run makes, then `DEPLOY_DESIRED_PUBLISHED <commit>` or
+`DEPLOY_DESIRED_UNCHANGED`; a failure prints `DEPLOY_DESIRED_ERROR <code>` and publishes nothing (exit 2).
 
 ```sh
 GITHUB_REPOSITORY=ziyixi/todofy GITHUB_TOKEN=$(gh auth token) GH_TOKEN=$(gh auth token) \
