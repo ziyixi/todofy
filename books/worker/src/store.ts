@@ -12,7 +12,6 @@ import type { Item } from './arrangement.ts';
 import { DEVICES_MAX, MATCHES_COUNTED, REQUEST_TTL_MS } from './limits.ts';
 import type { Span } from './stretches.ts';
 
-export const SCHEMA_VERSION = 3;
 const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS books (
     id TEXT PRIMARY KEY,
@@ -135,6 +134,8 @@ const SCHEMA_V3: readonly string[] = [
   // Since when nobody could read the book's scanned pages; 0 while somebody can.
   `ALTER TABLE jobs ADD COLUMN away_since INTEGER NOT NULL DEFAULT 0`,
 ];
+const SCHEMA = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
+export const SCHEMA_VERSION = SCHEMA.length;
 
 /** Tables no backup holds: what is under way, and what the converted files say again. */
 export const DERIVED_TABLES: readonly string[] = ['jobs', 'passages'];
@@ -272,13 +273,7 @@ export class Store extends MeteredStore {
 
   /** Creates or upgrades the schema. */
   migrate(): void {
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
-    const version = Number(this.getMeta('schema_version') ?? 0);
-    if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
-    if (version < 2) for (const statement of SCHEMA_V2) this.sql.exec(statement);
-    if (version < 3) for (const statement of SCHEMA_V3) this.sql.exec(statement);
-    if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
-    this.takeMeter();
+    this.upgradeSchema(SCHEMA);
   }
 
   /** Writes a whole row of `table`, over the one with its key. */
