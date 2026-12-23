@@ -183,9 +183,13 @@ statusFaults('tasks', ['DB'], dependencies);
 
 backupFaults({
   others: mailCounts,
-  async fill(service) {
-    // Exercise real writes, away from the 10:00 daily slot. Only the silent-Storage case needs the full wait.
+  async asked(service) {
+    // Move to 12:00 UTC before Ops.status() arms TaskJobs, so fill() never crosses the 10:00 UTC daily slot
+    // and backup retries stay clear of the next day's 10:00 UTC run.
     await service.advanceClock(untilUtc('12:00'));
+    await service.call({ entrypoint: 'Ops' }, 'status');
+  },
+  async fill(service) {
     const client = service.client(TasksUiService);
     const create = { requestId: crypto.randomUUID(), task: { title: 'Synthetic backup task' } };
     try {
