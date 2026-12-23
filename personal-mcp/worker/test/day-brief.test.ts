@@ -644,6 +644,90 @@ it('relays fresh weekly_reports in full brief and wakes light brief only on aler
   expect((lightAlert['action_notices'] as Record<string, unknown>)['weekly_reports']).toEqual([alertReport]);
 });
 
+const HOUR_MS = 3_600_000;
+
+function delayedBriefs() {
+  const records = createTestRecords();
+  const reports = new RunReportStore(createTestWorkStorage());
+  const first = Date.parse('2026-10-18T15:00:00Z');
+  records.schedules.sync(
+    'chan',
+    [
+      {
+        trigger_id: 'first',
+        name: 'Synthetic morning',
+        cron: '0 15 * * *',
+        enabled: true,
+        task: 'morning',
+        evidence: 'day_brief',
+      },
+    ],
+    first - 24 * HOUR_MS,
+  );
+  records.texts.set('ops', 'Original.', null, first - 24 * HOUR_MS);
+  const iso = (offset: number) => new Date(first + offset).toISOString();
+  const read = async (offset: number, input: Record<string, string> = {}) => {
+    const { call } = setup({ records, reports, now: new Date(first + offset) });
+    return (await call('day_brief', input)).result?.structuredContent;
+  };
+  const finish = (offset: number) => records.schedules.finish('morning', 'done', null, first + offset + 120_000);
+  const leave = (offset: number) => {
+    records.texts.set('ops', 'Updated.', null, first + offset);
+    reports.report(
+      { run: 'weekly_upkeep', day: iso(offset).slice(0, 10), summary: 'Synthetic.' },
+      new Date(first + offset),
+    );
+  };
+  return { read, finish, iso, leave };
+}
+
+it.each([
+  [24 * HOUR_MS + 120_000, 60_000],
+  [27 * HOUR_MS, HOUR_MS],
+  [48 * HOUR_MS, 5 * HOUR_MS],
+])('keeps a report and task edit across a gap of %i ms', async (offset, change) => {
+  const { read, finish, iso, leave } = delayedBriefs();
+  await read(0);
+  finish(0);
+  leave(change);
+  const result = await read(offset);
+  expect(result).toMatchObject({
+    since: iso(0),
+    run_reports: [{ summary: 'Synthetic.' }],
+    task_texts_changed: [{ task: 'ops' }],
+  });
+  finish(offset);
+  const next = await read(offset + 24 * HOUR_MS);
+  expect(next).not.toHaveProperty('run_reports');
+  expect(next).not.toHaveProperty('task_texts_changed');
+});
+
+it('retains the previous completed window on reads and starts of the same run', async () => {
+  const { read, finish, iso, leave } = delayedBriefs();
+  await read(0);
+  finish(0);
+  leave(HOUR_MS);
+  for (const offset of [27 * HOUR_MS, 27 * HOUR_MS + 60_000, 29 * HOUR_MS]) {
+    expect(await read(offset)).toMatchObject({
+      since: iso(0),
+      run_reports: [{ summary: 'Synthetic.' }],
+      task_texts_changed: [{ task: 'ops' }],
+    });
+  }
+  finish(29 * HOUR_MS);
+  expect(await read(29 * HOUR_MS + 180_000)).toMatchObject({ since: iso(0) });
+});
+
+it('bounds catch-up to a week and respects light and explicit windows', async () => {
+  const { read, finish, iso } = delayedBriefs();
+  await read(0);
+  finish(0);
+  const late = 10 * 24 * HOUR_MS;
+  expect(await read(late, { mode: 'light' })).toMatchObject({ since: iso(late - 6 * HOUR_MS) });
+  expect(await read(late, { since: iso(HOUR_MS) })).toMatchObject({ since: iso(HOUR_MS) });
+  expect(await read(late)).toMatchObject({ since: iso(3 * 24 * HOUR_MS) });
+});
+
 it("records the morning task's run and hands it what it goes by, on the full read only", async () => {
   const records = createTestRecords();
   expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty('schedule');

@@ -332,6 +332,23 @@ export class ScheduleStore {
     return this.known(task).evidence;
   }
 
+  /** The start of the latest completed run before this slot, even when this slot has already finished. */
+  lastDoneStart(evidence: Evidence, now: number): number | null {
+    const row = this.byEvidence(evidence);
+    if (row === undefined) return null;
+    const due = lastDue(scheduleOf(row), now + EARLY_MS);
+    if (due === null) return null;
+    return (
+      this.storage.sql
+        .exec<{ at: number | null }>(
+          "SELECT MAX(started_at) AS at FROM scheduled_runs WHERE task=? AND outcome='done' AND due_at<?",
+          row.task,
+          due,
+        )
+        .toArray()[0]?.at ?? null
+    );
+  }
+
   /** The task that has `evidence` with the assistant it belongs to, or null when none has it. */
   holderOf(evidence: Evidence): { task: string; assistant: string | null } | null {
     const row = this.byEvidence(evidence);
