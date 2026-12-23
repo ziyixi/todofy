@@ -30,8 +30,15 @@ const text = () => document.body.textContent;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  const script = Object.assign(document.createElement('script'), { type: 'module' });
-  const links = ['stylesheet', 'icon'].map((rel) => Object.assign(document.createElement('link'), { rel }));
+  const script = document.createElement('script');
+  script.setAttribute('type', 'module');
+  script.setAttribute('src', '/assets/index-1.js');
+  const links = ['stylesheet', 'icon'].map((rel) => {
+    const link = document.createElement('link');
+    link.setAttribute('rel', rel);
+    link.setAttribute('href', `/assets/${rel}`);
+    return link;
+  });
   document.head.replaceChildren(script, ...links);
 });
 
@@ -68,6 +75,17 @@ it('does not go on by itself when that did not help, and offers another try', ()
   expect(document.querySelector('a')?.href).toMatch(/^https:\/\/app\.test\/day\/3\?q=1&login=\d+#part$/);
   // Nor after that try.
   expect(sessionStorage.getItem(NOTE)).toBe('1');
+});
+
+it('leaves alone what another site wrote into the page, which its rules refuse each time', () => {
+  open();
+  document.querySelector('script')?.setAttribute('src', 'https://static.example/beacon.min.js/v1');
+  fails('script');
+  done();
+  vi.runAllTimers();
+  expect(reload).not.toHaveBeenCalled();
+  expect(text()).toBe('');
+  expect(sessionStorage.getItem(NOTE)).toBeNull();
 });
 
 it('says it only once there is a page to say it in', () => {

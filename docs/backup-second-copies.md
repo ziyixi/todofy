@@ -55,9 +55,9 @@ Worker's name: `home` for Home), which Storage's `BACKUP_OBJECT_CALLERS` pairs; 
 keeps every key it has in the app's bucket:
 
 ```text
-backups/<job start>/...            a daily backup's parts, then its manifest.json (last)
+backups/<job start>/...            a backup's parts, then its manifest.json (last)
 manual/<job start>/...             Tasks' manual ones made before 2026-12-22
-evidence/<key>                     Watch's evidence copies, one per key, named by many manifests
+evidence/<key>                     files many manifests name, once each: Watch's page copies, Books' PDFs, Piano's scores, Traces' days
 ```
 
 Mail Hero's snapshots keep their own layout, except their object files: a snapshot's manifest names each mail-store
@@ -74,7 +74,7 @@ A copy is complete only once its `manifest.json` is there, so a later retention 
 manifest: the parts it names, then the manifest, and an `evidence/` copy or a Mail Hero object file once no kept
 manifest names it (as Watch's own retention does in R2). Every copy but the private application's has such a retention
 (below); BackupObjects itself has no delete;
-`latest.json`, `state.json` and Mail Hero's `verified-v2/` markers are not copied (BackupObjects is create-only, and
+`latest.json` and Mail Hero's `verified-v2/` markers are not copied (BackupObjects is create-only, and
 the newest manifest is the newest key under its prefix; a marker's facts are its manifest's hash, size and file
 count). To restore Mail Hero from the copy, put a snapshot's directory and the object files its manifest names (from
 `objects/` into its own `objects/`) back together: that is the whole snapshot, as the restore tool downloads it. A
@@ -94,32 +94,31 @@ and one request to its Durable Object `StorageState`, which does the work (`stat
 | `list` (one page, at most 100 objects; only Mail Hero's copy lists) | 1 | 1 | one Dropbox listing read |
 | `provenBackup` (Mail Hero retention) | 1 | 1 | none, reads the persisted drill result |
 | `retire` (one cleanup manifest; only Mail Hero's copy) | 1 | 1 | none: Storage's own Alarm then checks, moves and purges |
-| `get` (one key of the caller's own namespace; only a pull-back) | 1 | 1 | one Dropbox download |
+| `get` (one key of the caller's own namespace; a pull-back, or Mail Hero's retention) | 1 | 1 | one Dropbox download |
 
-The copying app runs the copy from its own Alarm: each step is one Alarm invocation, one more Durable Objects request of
-the app's own object, and creates at most `K` = 10 objects or 32 MiB of them (at least one), so `O` objects take
-`⌈O / K⌉` steps. The invocation that starts a copy's job calls nothing: Tasks, Personal MCP, the links app and Todofy
-start it in the one that finishes the backup, Mailsort, Watch, Mail Hero and Home in one of its own right after it
-(`J` = 1 for those four, else 0). Mail Hero's coordinator takes a copy step only in an Alarm invocation with no job and
-no maintenance pass due, and Todofy's only in one without a summary or run step, so a copy step never takes the place of
-due work: a job, snapshot or summary that comes due during a step waits at most for that one step. A step reads the
-manifest from the app's bucket once, and each object once when it fits one 4 MiB content-hash block, else twice (its
-hash, then the stream it creates from); Watch's step also reads the manifest of the last complete copy. Those are R2
-reads, not Durable Objects requests. Only Mail Hero's copy lists, and only when the last complete copy's manifest is not
-in its bucket to say which object files are there (below); besides, each app that pulls back lists its namespace's
-`backups/` once (next section). A copy reads an object's metadata (`stat`) after a
-create found the key there, before retrying the object a failed step stopped at, and in the first step of each TypeScript
-app's job: that step checks the last complete copy is still whole, its manifest and up to
-three of the objects it names (first, last and between) with their sizes, at most 4 `stat` calls and one R2 read of
-that copy's manifest a job; files gone or changed raise `second_copy_missing` (`copy_missing`) until a later check
-finds none. These requests are not in Storage's
-per-key request counters, so Storage's own request budget does not see them; the Durable Objects request count does.
+The copying app runs the copy from its own Alarm: each step is one Alarm invocation, one more Durable Objects request
+of the app's own object, and creates at most `K` = 10 objects or 32 MiB of them (at least one), so `O` objects take `⌈O
+/ K⌉` steps. The invocation that starts a copy's job calls nothing: the apps on the shared
+[host](../packages/backup-kit/README.md#the-whole-backup-backuphost) start it in the one that finishes the backup, Mail
+Hero and Money in one of its own right after it (`J` = 1 for those two, else 0). Mail Hero's coordinator takes a copy
+step only in an Alarm invocation with no job and no maintenance pass due, and Todofy's only in one without a summary or
+run step, so a copy step never takes the place of due work: a job, snapshot or summary that comes due during a step
+waits at most for that one step. A step reads the manifest from the app's bucket once, and each object once when it
+fits one 4 MiB content-hash block, else twice (its hash, then the stream it creates from); where backups share files,
+it also reads the manifest of the last complete copy. Those are R2 reads, not Durable Objects requests. Only Mail
+Hero's copy lists, and only when the last complete copy's manifest is not in its bucket to say which object files are
+there (below); besides, each app that pulls back lists its namespace's `backups/` once (next section). A copy reads an
+object's metadata (`stat`) after a create found the key there, before retrying the object a failed step stopped at, and
+in the first step of each TypeScript app's job: that step checks the last complete copy is still whole, its manifest
+and up to three of the objects it names (first, last and between) with their sizes, at most 4 `stat` calls and one R2
+read of that copy's manifest a job; files gone or changed raise `second_copy_missing` (`copy_missing`) until a later
+check finds none. These requests are not in Storage's per-key request counters, so Storage's own request budget does
+not see them; the Durable Objects request count does.
 
 The status adds requests in one app only. The links app's `Ops.status` reads the copy's facts from its LinksBackup
-object, one more Durable Objects request at each call besides the one that arms the backup's Alarm, and that object
-reads `state.json` once more (an R2 read). Home calls it at each of its half-hourly ticks and when the owner refreshes,
-so `T_links` is at least 48 a day. The other apps answer the copy's facts from the object their status already reads;
-Home's are in HomeState itself, which its digest, GetBackupStatus and GetBackupOverview already read.
+object, one more Durable Objects request at each call. Home calls it at each of its half-hourly ticks and when the
+owner refreshes, so `T_links` is at least 48 a day. The other apps answer the copy's facts from the object their status
+already reads; Home's are in HomeState itself, which its digest, GetBackupStatus and GetBackupOverview already read.
 
 Per app and day, with `O` objects copied and `S` stat calls:
 
@@ -128,7 +127,8 @@ Storage requests        = O + S
 Durable Objects requests = O + S + ⌈O / K⌉ + J        (the links app: + T_links)
 ```
 
-`S` is 0 on a day without a failure, except for Watch's first copy in an object (below). A failed step adds at most one
+`S` is at most 4 on a day without a failure (the check of the last copy), except for the first copy in an object whose
+backups share files (below). A failed step adds at most one
 `stat` and one more step (a failed listing call one more `list` call: the listing goes on from the page it stopped at);
 a copy that ended failed and is tried again (an hour later three times for a backup, then every 3 hours while Storage
 is what failed) resumes where it stopped with one `stat`, and an unfinished listing from its first page.
@@ -154,21 +154,16 @@ that, and `second_copy_failed` on Home names what it waits for (`storage_not_con
 `list_failed`). Connected on the first day, the copies are back within minutes. Mail Hero (its snapshots keep their object
 files under `objects/`) has no pull-back yet; download its copy by hand.
 
-## Objects per daily backup, by app
+## Objects per daily backup
 
-`P` is the number of parts of the app's newest backup (each manifest lists them). Each backup is its parts plus one
+`P` is the number of parts of an app's newest backup (its manifest lists them). Each backup is its parts plus one
 manifest; an empty table writes no part.
 
-| App (A tier) | Layout (code) | Objects per backup | Floor from the code |
-| --- | --- | --- | --- |
-| Tasks | one part per table and step; a step reads at most 4 MiB of rows (`packages/backup-kit/src/d1.ts`) | `1 + P_tasks` | one part per non-empty table: at most 24 objects while every one of the 23 tables fits one step |
-| Personal MCP | one part per table, and one for the KV keys, per step of 4 MiB of rows | `1 + P_mcp` | at most 12 while each of the 10 tables and the KV keys fit one step |
-| Links | parts per table and step (`packages/backup-kit/src/d1.ts`) | `1 + P_links` | at most 4 while each of the 3 tables fits one step |
-| Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 24 while each of the 23 tables fits one step |
-| Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 18 for the 17 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
-| Todofy | parts per table and step (`packages/backup-kit/src/d1.ts`) | `1 + P_todofy` | at most 11 while each of the 10 tables fits one step |
-| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/worker/src/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
-| Home | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 15 while each of the 14 tables it backs up fits one step |
+| App | Layout (code) | Objects per backup |
+| --- | --- | --- |
+| Every app but Mail Hero | one part per table and step of at most 4 MiB of rows, and Personal MCP's KV keys as one table more (`packages/backup-kit/src/d1.ts`, `write.ts`) | `1 + P`: at most one more than its tables while each fits one step |
+| Watch, Books, Piano, Traces | besides, each file its manifest names (`packages/backup-kit/src/files.ts`, the app's `backup.ts`) | `1 + P + E_new`: the files the last complete copy did not name (all `E` of them in an object's first copy) |
+| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/worker/src/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects`: the object files the namespace does not hold yet (raw originals, parsed bodies, attachments and frozen payloads of the new mail) |
 
 Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
 Model Router's request log is B tier, so neither is copied. The private application and Newsletter are not Workers
@@ -176,23 +171,15 @@ and do not reach `BackupObjects`.
 
 ## The daily estimate
 
-A whole copy of every small app's newest backup, one step per `K` objects:
-
-```text
-D_small = Σ over the copied apps of (1 + P_app) + ⌈(1 + P_app) / K⌉
-```
-
-While the tables fit one step each, the floors of the seven small copied apps sum to 108 objects a day (24 + 12 + 4 +
-24 + 18 + 11 + 15), plus Watch's new evidence copies; with `K` = 10 and `J` that is at most
-108 + 3 + 2 + 1 + 4 + 3 + 2 + 3 = 126 Durable Objects requests a day, and with the links app's status reads (`T_links`,
-at least 48) about 174, about 0.5% of the 1,000,000 / 30 ≈ 33,333 a day a 30-day billing period allows. A bigger
-table adds one part per further step, so the small apps stay in the hundreds a day unless a table
-grows by orders of magnitude. Watch's evidence, like Mail Hero's mail store below, is copied once per object: a copy
-skips the evidence copies the last complete copy's manifest named, so once an object has copied a backup, a day costs
-its new evidence, not all of it. The first copy in an object skips nothing, since the object holds no copy state yet:
-the first after the release, and the first after a restore into a new object (`WATCH_OBJECT` moved). It creates all
-`E_watch` evidence copies in `⌈(1 + P_watch + E_watch) / K⌉` steps; after a restore every one the namespace already
-holds answers `REVISION_CONFLICT` and is read by a `stat`, so `S` reaches `E_watch` once, without a failure.
+The thirteen copied apps besides Mail Hero hold about 140 tables together (December 2026). While each fits one step, their
+whole backups are about 155 objects a day; with a step per `K` objects, the check of the last copy and the links app's
+status reads (`T_links`) that is under 300 Durable Objects requests a day, about 1% of the 1,000,000 / 30 ≈ 33,333 a day
+a 30-day billing period allows. A bigger table adds one part per further step, so these apps stay in the hundreds a day
+unless a table grows by orders of magnitude. The files that backups share, like Mail Hero's mail store below, are copied
+once each: a copy skips the ones the last complete copy's manifest named, so once an object has copied a backup, a day
+costs its new files, not all of them. The first copy in an object skips nothing, since the object holds no copy state
+yet: it creates all `E` files in `⌈(1 + P + E) / K⌉` steps, and after a restore into a new object every one the
+namespace already holds answers `REVISION_CONFLICT` and is read by a `stat`, so `S` reaches `E` once, without a failure.
 
 Mail Hero is the term that decides it. A whole copy of each snapshot would create `5 + P_mh_db + N_mh_objects` objects
 a day, so its cost would grow with everything the mail store holds, not with the day's new mail. Its object files are
@@ -214,7 +201,7 @@ D_mail_hero (listing, rarely)  + ⌈N_ns / 100⌉ × (1 + 1 / K)
 
 The decision for the second copies follows: the small apps' whole backups cost little at any realistic size, while
 Mail Hero's copy creates only new objects, or `N_mh_objects` a day would come off the Durable Objects allowance. To
-compare against the period's remaining requests, put the live values in: `P_app` from each newest manifest or
+compare against the period's remaining requests, put the live values in: `P` from each newest manifest or
 `backup_verify` run, `P_mh_db` and `N_mh_objects` from Mail Hero's newest manifest (its `database` and `object`
 files), and the period's own count of Durable Objects requests so far from Home's Cloudflare page.
 
@@ -222,8 +209,8 @@ files), and the period's own count of Durable Objects requests so far from Home'
 
 Under the rolling retention a namespace holds the drill-proven backup and every newer one (a drill runs every 30 days,
 so up to about 37 with the newest seven), and its trash what the last 14 days retired (about 30 right after a drill):
-about `70 × B_app` at most for `B_app` the bytes of one backup (the sum of its manifest's parts), and Watch's also the
-evidence they name. The code backup's `code-copies` holds about a week of runs, the full bundle they build on and
+about `70 × B_app` at most for `B_app` the bytes of one backup (the sum of its manifest's parts), and the files those
+backups share. The code backup's `code-copies` holds about a week of runs, the full bundle they build on and
 two weeks in its trash. Only the private application's copy grows by about one backup a day (`365 × B_app` a year;
 10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota). Read `B_app` from each manifest and the namespaces'
 bytes from Storage's console (its scan) to check.
@@ -246,7 +233,7 @@ Storage plans every copy in the shared `backups/<job start>/` layout itself (`st
 registered in [backup-retention-v1](../contracts/backup-retention-v1/README.md) as `storage-copy`):
 
 - Its Alarm's `retention` job plans one namespace at a time, once a day each, and at once after a drill proves another
-  backup. It lists `backups/` (and Watch's `evidence/`) and keeps the newest seven complete backups (those with their
+  backup. It lists `backups/` (and `evidence/`) and keeps the newest seven complete backups (those with their
   `manifest.json`) and the newest backup a [restore drill](../storage/docs/restore-drill.md) proved.
 - It retires only folders strictly older than that proven backup, complete or not, and only once their folder's time
   is two days old, a manifest before its parts. So a copy leaves only after a newer one is known to restore, and a copy
@@ -258,9 +245,9 @@ registered in [backup-retention-v1](../contracts/backup-retention-v1/README.md) 
   cleanup fails with nothing moved if that backup changed) and starts the batch; one cut at the manifest's bounds goes on
   an hour later, and a failed plan is retried hourly (`copy_retention_failed` after three in a row). BackupObjects
   `retire` is refused there.
-- Its cost a day per namespace: one Alarm invocation and a recursive listing (`⌈files / 500⌉` calls), plus Watch's kept
-  manifests read for their evidence; then the cleanup's own steps, a few dozen Alarm invocations for a backup's parts.
-  Together far under 1% of the Durable Objects allowance.
+- Its cost a day per namespace: one Alarm invocation and a recursive listing (`⌈files / 500⌉` calls), plus, where there
+  is `evidence/`, the manifests of the backups that stay; then the cleanup's own steps, a few dozen Alarm invocations
+  for a backup's parts. Together far under 1% of the Durable Objects allowance.
 
 The code backup's runs share bundle parts and release assets across folders, so Storage plans `code-copies` with its
 own planner on the same job (`storage/worker/src/code-retention.ts`, `storage-code-copy` in backup-retention-v1): the

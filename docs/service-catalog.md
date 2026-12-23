@@ -5,11 +5,11 @@ index of those files, not a runtime service or a second infrastructure controlle
 
 | Source | Owns |
 | --- | --- |
-| `<app>/app.toml` | Application identity, its [domain](#domains), Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
+| `<app>/app.toml` | Application identity, its [domain](#domains), Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), its scheduled [jobs](#jobs), whom it calls, its [plugins](service-plugins.md), how a VPS service [runs](service-kit.md#releasing-to-the-vps), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
 | The application's committed `wrangler.toml` | Worker name, Custom Domains, resources, bindings, ordinary configuration |
 | `infra/*.tf` outside the marked catalog regions | Resource identities, policy attachment, `prevent_destroy`, storage existence, outputs, encrypted state and provider configuration |
 | GitHub's production environment and application deploy wrappers | Secret values and operational switches |
-| VPS image release tooling | Independently tested Newsletter/Platform/Codex gateway artifacts, source SHA and immutable digests; the catalog records only each image repository |
+| VPS image release tooling | Each VPS service's independently tested image, source SHA and immutable digest; the catalog records only the image repository |
 
 The catalog contains no email address, account or resource ID, IP address, credential, private endpoint,
 operational switch or production state. It never reads `.env`, private configuration, credentials or an
@@ -33,10 +33,7 @@ After reviewing a metadata change, regenerate with:
 ```sh
 python3 tools/service-catalog/catalog.py
 python3 tools/service-catalog/rebuild_order.py --write
-git diff -- dashboard/worker/src/registry.ts dashboard/worker/src/registry-operations.ts dashboard/worker/src/registry-jobs.ts \
-  infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
-  fleet/web/src/apps.ts dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
-  .github/workflows/personal-cloud-reconcile.yml docs/service-catalog.md docs/rebuild.md
+git diff
 python3 tools/service-catalog/catalog.py --check
 ```
 
@@ -44,8 +41,9 @@ python3 tools/service-catalog/catalog.py --check
 and `<!-- END rebuild-plan -->`: the deploy order from the bindings and one row per app from its `[platform]` block.
 `//tools/service-catalog:completeness_test` fails while that region is stale.
 
-Generation replaces only the explicit `BEGIN/END service-catalog` regions. It fails if a boundary is
-missing or ambiguous. Commit the manifests and generated literal regions together. `--check` writes
+Generation replaces only the explicit `BEGIN/END service-catalog` regions, and writes whole the manifests of each VPS
+service with `[deployment]` (`platform/k3s/<app>/`, `platform/flux/releases/<app>.yaml`). It fails if a boundary is
+missing or ambiguous. Commit the manifests and everything generated together. `--check` writes
 nothing and fails when any output is stale. Production code imports the generated TypeScript
 literals, never Python tooling or another application's package.
 
@@ -177,7 +175,7 @@ calling inference. Login, quota and actual model results remain the caller's res
 
 Hostname and image-owner validation use the public profile in [`config/cloud.toml`](../config/cloud.toml).
 Personal settings and resource identities still do not belong in manifests. A provider field is not a
-general cross-application escape hatch: the schema allows only the two explicit checked Fleet adapters.
+general cross-application escape hatch: the schema allows only Fleet's, for a VPS app's own entry.
 
 ## Domains
 
@@ -285,9 +283,11 @@ goes next to its declaration in `app.toml`. Todofy's core keeps its own hand-wri
 
 `[[jobs]]` declares what an application runs on a schedule ([Jobs](jobs.md)). The steps are code; everything about when
 and how is here. [scheduled_jobs.py](../tools/service-catalog/scheduled_jobs.py) checks it and writes the Go
-package a VPS service compiles in. There a job needs a CronJob of the same name under `platform/k3s` that starts every hour at the job's minute (twice an hour
-for a job that is itself hourly, so that the second look can finish what the first could not), with an
-`activeDeadlineSeconds` at least 90 seconds above the job's own limit; the completeness check below fails without it.
+package a VPS service compiles in, and the catalog writes the rows into the source file of a Worker that runs them.
+On the VPS a job needs a CronJob of the same name under `platform/k3s` (generated for a service with `[deployment]`)
+that starts every hour at the job's minute (twice an hour for a job that is itself hourly, so that the second look can
+finish what the first could not), with an `activeDeadlineSeconds` at least 90 seconds above the job's own limit; the
+completeness check below fails without it.
 
 ```toml
 [[jobs]]
@@ -362,7 +362,8 @@ note = "副本格式特殊，Storage 月度演练还读不了"
 | `vps-service` | required when stateful | not used |
 
 An app whose data lives on the VPS, whatever its profile, names its k3s volume claims in `[[platform.data]]`; that also
-makes it one of the server's apps. One with workloads there and no volume writes an empty `[platform.vps]`.
+makes it one of the server's apps, as `[deployment]` does. One with workloads there and neither writes an empty
+`[platform.vps]`.
 
 What every public app declares today (generated from the `[platform]` blocks by `catalog.py`; "—" is a capability its
 profile or state does not need):
@@ -531,7 +532,7 @@ claim belongs to exactly one declaration.
 
 Every k3s workload (Deployment, StatefulSet, DaemonSet, CronJob) says which app it belongs to, so Fleet shows it under
 that app without a list of its own: its `app.kubernetes.io/part-of` label (on the object, or added by its directory's
-`kustomization.yaml`) is the id of an app on the server (one with a `volume:` store or `[platform.vps]`), and its `fleet.ziyixi.science/workload` alias
+`kustomization.yaml`) is the id of an app on the server (one with a `volume:` store, `[deployment]` or `[platform.vps]`), and its `fleet.ziyixi.science/workload` alias
 (lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
 the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding. Fleet's
 alerts on those workloads (a Deployment not ready, a CronJob whose last run failed) follow from their state, so a new
@@ -578,7 +579,9 @@ props, plus the private applications' pairs as the file holds them) and the swit
 ([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: the group from `domain`, order from
 `[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
 ([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app on the server and its first
-entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label. A new app with a second copy, a
+entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label, and
+[`job-records.ts`](../fleet/worker/src/job-records.ts) (region `fleet-day-jobs`) names the server's `once_per` jobs,
+which Fleet reports from the runs of their CronJobs. A new app with a second copy, a
 switcher row or k3s workloads edits only its own directory; regenerating writes them. The private applications' rows
 never enter that file: `.github/scripts/private_catalog.py` adds each entry's `domain` and each private app's place (`[platform.switcher]`
 order, and its one page entry: its `apps` or `hidden` entry with a `url`, or a service's one entry with a `url`) to
@@ -596,8 +599,10 @@ Personal MCP's binding to each app that [declares tools for the assistant](../to
 Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)),
 all in [`deploy.yml`](../.github/workflows/deploy.yml) (regions `controlled-deploys` and `controlled-outputs`,
 [desired state](../tools/deploy-state/README.md#desired-state)); [`ci.yml`](../.github/workflows/ci.yml) only uploads
-each Worker's archive (region `worker-artifact-uploads`). Each release unit's job waits for the units it binds and the
-VPS releases of `ci_jobs.VPS_WAITS`, and Home's job (`deploy.yml` region `home-deploy`) waits for every unit it binds;
+each Worker's archive (region `worker-artifact-uploads`). Each release unit's job waits for `ui` (the first
+one, `ci_jobs.CANARY`), the units it binds and the VPS releases of `ci_jobs.VPS_WAITS`, and Home's job (`deploy.yml`
+region `home-deploy`) waits for every unit it binds; the private lane's Home release gets its secrets from region
+`home-deploy-secrets` of [`private-deploy.yml`](../.github/workflows/private-deploy.yml);
 the website's job, which `ci_jobs.HAND_KEPT` names, stays hand-written in `deploy.yml`. The VPS services' image and
 release jobs are generated the same way ([`vps_jobs.py`](../tools/service-catalog/vps_jobs.py); `ci.yml` regions
 `vps-image-outputs` and `vps-images`, `deploy.yml` regions `vps-outputs` and `vps-deploys`). The reconcile's Worker
@@ -664,12 +669,14 @@ receipt bypass with independent HMAC authentication, the frozen Mail Hero backup
 maintained outside catalog regions. The catalog does not take over identity providers or secret values.
 An actual Access change requires the normal reviewed OpenTofu plan and gated apply; generation performs neither.
 
-Four documents carry generated tables (`catalog.GENERATED_DOCS`): the root [README](../README.md) every app's Home
-name, description and host (region `app-table`), [second copies](backup-second-copies.md) each stateful app's backup,
-second copy and restore drill (`second-copy-table`), [CI/CD](ci-cd.md) every release unit's job, predecessors and
-action (`release-table`), and this page's coverage table (`platform-table`) and list of data stores (`data-table`); [rebuild.md](rebuild.md)'s plan and app
-table come from `rebuild_order.py`. The Markdown-free audit staging skips them; `test_completeness` and
-`//tools/new-app:new_app_test` check them with the documents.
+Five documents carry generated tables (`catalog.GENERATED_DOCS`): the root [README](../README.md) every app's Home
+name, description and host (region `app-table`), [AGENTS](../AGENTS.md) each app's row of what to read first
+(`agent-index`: a row that is there stays as written, a new app gets one and a removed app loses its own),
+[second copies](backup-second-copies.md) each stateful app's backup, second copy and restore drill
+(`second-copy-table`), [CI/CD](ci-cd.md) every release unit's job, predecessors and action (`release-table`), and this
+page the domains (`domain-table`), the coverage table (`platform-table`) and the list of data stores (`data-table`);
+[rebuild.md](rebuild.md)'s plan and app table come from `rebuild_order.py`. The Markdown-free audit staging skips them;
+`test_completeness` and `//tools/new-app:new_app_test` check them with the documents.
 
 The Wrangler safety checks, desired-drift comparison and infrastructure output check read the same
 Worker-config map from the catalog. Their independent host, secret, resource and provider guards
@@ -693,9 +700,7 @@ catalog.platform               # app ID -> normalized [platform] (completeness.p
 ```
 
 CI discovers check/release facades in native Bazel metadata. The catalog owns service identity/presentation, not
-another dependency map. Newsletter/Platform/Codex gateway/KV store keep independent images and the existing paired
-versus single-workload (Codex gateway or KV store) rollout rules. A metadata edit is published only where actual
-build/release dependencies consume it.
+another dependency map. A metadata edit is published only where actual build/release dependencies consume it.
 
 ## Adding or changing a service
 

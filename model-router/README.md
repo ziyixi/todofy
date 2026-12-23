@@ -12,6 +12,7 @@ bazel build //model-router
 - `web/`：用量、详情、试运行；图表来自 `packages/ui-charts`，共享的应用栏与切换器来自 `packages/ui-shell`，颜色来自
   `packages/ui-tokens`。
 - `migrations/`：D1 请求元数据；输入/输出放私有 R2。
+- `settings/budget.json`：每月的模型预算，是数据，合入 main 后不经发布生效。
 - VPS `codex-gateway/`：固定版本的官方 Codex SDK，保留既有订阅登录。
 
 Todofy、Mailsort 在各自设置页选择模型，无需重新发布。Codex 与 OpenAI API 的同名模型分开：
