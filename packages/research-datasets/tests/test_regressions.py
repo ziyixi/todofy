@@ -404,8 +404,10 @@ class ContractRegressionTest(unittest.TestCase):
             ("2.11.0", True),
             ("2.11.1rc1", True),
             ("2.11.1", True),
-            ("2.11.2rc1", False),
-            ("2.11.2", False),
+            ("2.11.2rc1", True),
+            ("2.11.2", True),
+            ("2.11.3rc1", False),
+            ("2.11.3", False),
             ("2.12.0", False),
             ("next", False),
         ):
@@ -577,7 +579,9 @@ class ProvenanceAndAsofTest(unittest.TestCase):
         for value in (None, "bad", "2024-02-01"):
             with self.subTest(exit_session=value):
                 rows = pd.DataFrame({"asset_id": ["a", "b"], "exit_session": value})
-                dataset = SimpleNamespace(manifest={"data_families": {"delistings": {}}}, delistings=lambda: rows)
+                dataset = SimpleNamespace(
+                    manifest={"data_families": {"delistings": {}}}, delistings=mock.Mock(return_value=rows)
+                )
                 result = research_datasets.source_coverage_placebo_audit(
                     dataset, X=pd.DataFrame({"vendor": [1.0, np.nan]}), anchors=anchors
                 )
