@@ -79,6 +79,7 @@ export interface ListedTask extends TaskRule {
 /** What `set` changes of a task; what is left out stays. */
 export interface TaskChange extends TaskRule {
   readonly task: string;
+  readonly channel?: string | undefined;
   readonly name?: string | undefined;
   readonly cron?: string | undefined;
   readonly enabled?: boolean | undefined;
@@ -239,14 +240,19 @@ export class ScheduleStore {
       });
   }
 
+  /** Alarm dispatch needs the enabled tasks without settling runs in other channels as `registered` does. */
+  enabledTasks(): TaskRow[] {
+    return this.tasks().filter((row) => row.enabled === 1);
+  }
+
   /**
    * Starts the run `assistant` is to do next, of its own tasks alone: one that is due, or owed. The one that is worth
    * making up for the shortest time goes first; null when there is none left.
    */
-  next(assistant: string, now: number): StartAnswer | null {
+  next(assistant: string, now: number, channel?: string): StartAnswer | null {
     return this.storage.transactionSync(() => {
-      const open = this.tasks()
-        .filter((row) => row.enabled === 1 && row.assistant === assistant)
+      const open = this.enabledTasks()
+        .filter((row) => row.assistant === assistant && (channel === undefined || row.channel === channel))
         .flatMap((row) => {
           this.settle(row, Math.max(now, lastDue(scheduleOf(row), now + EARLY_MS) ?? now));
           const run = this.newest(row.task);
@@ -258,8 +264,14 @@ export class ScheduleStore {
         .sort((a, b) => a.until - b.until)[0];
       if (open === undefined) return null;
       const begun = this.begin(open.row, now);
-      const { task, channel } = open.row;
-      return { task, channel, ...begun, due_at: isoOrNull(begun.due_at), owed: [], sync_due: false };
+      return {
+        task: open.row.task,
+        channel: open.row.channel,
+        ...begun,
+        due_at: isoOrNull(begun.due_at),
+        owed: [],
+        sync_due: false,
+      };
     });
   }
 
@@ -286,20 +298,21 @@ export class ScheduleStore {
       const cron = change.cron ?? (before === undefined ? undefined : cronOf(before));
       if (name === undefined || cron === undefined)
         throw new ProtocolError(-32602, 'A new task needs its name and its cron.');
+      const defaults = before ?? { trigger_id: `own-${change.task}`, enabled: 1, channel: 'own', assistant };
       const entry = {
         ...change,
         name,
         cron,
-        enabled: change.enabled ?? (before === undefined || before.enabled === 1),
-        trigger_id: before?.trigger_id ?? `own-${change.task}`,
+        enabled: change.enabled ?? defaults.enabled === 1,
+        trigger_id: defaults.trigger_id,
       };
       const schedule = parseSchedule(cron);
       const reason = this.refusal(before, schedule, now);
       if (schedule === null || reason !== null)
         throw new ProtocolError(-32602, `The task was not changed: ${reason ?? 'cron_not_read'}.`);
       if (before !== undefined) this.settle(before, now);
-      const owner = before === undefined ? assistant : before.assistant;
-      const after = this.merged(before, entry, schedule, { channel: before?.channel ?? 'own', assistant: owner }, now);
+      const channel = change.channel ?? defaults.channel;
+      const after = this.merged(before, entry, schedule, { channel, assistant: defaults.assistant }, now);
       this.put(after);
       if (before === undefined) this.watched(after, now);
       return {

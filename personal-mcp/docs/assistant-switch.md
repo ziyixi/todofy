@@ -23,17 +23,23 @@ connectors to other services, and one sentence.
 
 ## Alarms
 
-A vendor's scheduler holds no task, only a few alarms with one prompt that never changes (`ALARM_PROMPT` in
-`worker/src/alarms.ts`): call `schedule_next`, do what it hands out, call it again until there is nothing left. The
-registry says what is due when, so it is the only schedule there is.
+The registry holds the schedule and each task's text. `assistant_setup` lists each enabled task's `channel`. For each
+entry in `alarms`, set an alarm in that channel with the entry's time, zone, days and exact `prompt`. Two channels
+need separate alarms even at the same time. In one channel and zone, tasks due within ten minutes of the first share
+the last time in that group. For example, 07:30 and 07:40 share the 07:40 alarm. A 07:41 task needs another one.
 
-- `schedule_next` hands out one task at a time, with its text (`work`): of the assistant's own tasks the one that is due
-  or was missed, the one that is worth making up for the shortest time first. A missed run is thus made up by the next
-  alarm, whichever that is, and no scheduler has to start a task at once.
-- `assistant_setup` works out the alarms from the registry: tasks due within ten minutes of each other share one. So the
-  number of tasks is not bound by the number a vendor allows, and tasks belong at the same few times of day.
-- `schedule_set` adds a task, changes its time or stops it, and answers the alarms needed from then on. A changed time
-  that has an alarm needs nothing from the vendor.
+Each alarm calls `schedule_next` with its channel, works through the returned tasks one at a time and finishes each
+with `schedule_finish`. After a `use` redirect, report the finish on the named connection and return to the original
+connection with the same channel. A null task still carries `instructions`. Follow them and end the run, usually in
+silence. Only an alarm may claim tasks. Use `schedule_list` to check progress from a conversation.
+
+The top-level `alarm_prompt` remains for global alarms. A call without a channel can take work from **any** channel.
+When replacing global alarms, refresh the tool catalog, read `assistant_setup` again and have the owner stop the old
+global alarms once the new alarms are ready. Check the next natural runs and their message destinations. A successful
+setup call alone cannot show where a message went.
+
+`schedule_set` answers with the updated alarms. After changing a task's channel or time, check that each alarm still
+has a matching destination and prompt.
 
 An assistant whose scheduler holds each task by itself, with a prompt of its own, still works: its run starts with
 `schedule_start` and its list is reported with `schedule_sync` ([records](assistant-records.md)).
@@ -42,7 +48,10 @@ An assistant whose scheduler holds each task by itself, with a prompt of its own
 
 Before a switch, `schedule_next` hands an assistant the tasks that are not its own yet, one trial each, with nobody
 there to click: that is what a vendor's own test in a conversation does not show. A failed trial is handed out again by a
-later alarm, at least two hours on. `assistant_check` lists how each went.
+later alarm in the same channel, at least two hours on. `assistant_check` lists how each went.
+
+The invitation to switch waits for successful trials of **all** enabled tasks still to be handed over, across channels.
+It can recur during the 90 minutes after the last finish. A channel without enabled tasks always ends silently.
 
 - A trial is not the day's run. It is kept apart (`task_trials`), so the last assistant's run is neither stopped nor
   counted twice, and the owner sees the trial's message marked 「试跑」.
@@ -50,7 +59,7 @@ later alarm, at least two hours on. `assistant_check` lists how each went.
   `ops_checkin` refuses a trial before it reaches Home.
 - It is finished with `schedule_finish` on the connection the task writes on, which shows that the vendor lets a run
   write there without asking.
-- Its trials are forgotten when a task changes hands: an assistant it was taken back from tries it again first.
+- Changing hands or moving a task to another channel with `schedule_set` clears that task’s trials.
 
 ## The pattern
 

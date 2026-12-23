@@ -9,12 +9,13 @@ truth: the run changes Markdown only.
 ## The agents' entry point
 
 - The root [AGENTS.md](../AGENTS.md) begins with the index every agent starts from: the documents for each kind of
-  work and, for every application, its AGENTS.md or, where it has none, its README. The private repository's
-  `AGENTS.md` keeps the same kind of table for its own areas.
+  work and, for every application, its AGENTS.md or, where it has none, its README. Keep the public root file
+  within 24,000 UTF-8 bytes including newlines. Move detail to the linked guides and retain the index and citations.
+  The private repository's `AGENTS.md` keeps the same kind of table for its own areas.
 - Codex and Antigravity read `AGENTS.md`. Claude Code reads `CLAUDE.md`, so every `AGENTS.md` has a `CLAUDE.md`
   beside it whose whole text imports it (`@AGENTS.md`). Rules are written in `AGENTS.md` only.
-- Rule DOCS ([tools/rules/rules.toml](../tools/rules/rules.toml), `.github/scripts/doc_links.py`, run by
-  `//.github/scripts:docs_test`) keeps the mechanical part true on every branch: the index links every AGENTS.md and
+- Rule DOCS ([tools/rules/rules.toml](../tools/rules/rules.toml), `.github/scripts/doc_links.py` and
+  `.github/scripts/docs_audit.py`, run by `//.github/scripts:docs_test`) checks that the index links every AGENTS.md and
   the README of every application without one, each AGENTS.md has its CLAUDE.md, the relative links, anchors and
   code fences of the living Markdown (everything outside `docs/history/`) lead somewhere, and a repository path written
   as code in a public document exists. Locally:

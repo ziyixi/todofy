@@ -48,7 +48,7 @@ export const slug = z
   .max(40)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const code = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/);
-const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const line = (max: number) => z.string().trim().min(1).max(max);
 const minutes = z.number().int().min(1);
 /** The registry's rule for a task, where the caller sets one. */
