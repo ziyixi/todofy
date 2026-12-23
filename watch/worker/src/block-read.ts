@@ -122,7 +122,8 @@ export async function keepFound(
   }
   const plain = config.block?.pictures === null && (await readsPlainly(config, selector, answer, content, now));
   store.putBlock({ ...place, via: plain ? 'http' : 'browser', look_at: now + BLOCK_LOOKUP_MS });
-  return last?.via === 'http' && (how !== 'selector' || !plain);
+  // A plain request that lost its selector may already have handed the block to the browser.
+  return selector !== known || (last?.via === 'http' && (how !== 'selector' || !plain));
 }
 
 /** A plain request read another text: the browser looks within a day whether it is still the block's. */

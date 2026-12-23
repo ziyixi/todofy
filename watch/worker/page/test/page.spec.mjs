@@ -211,29 +211,32 @@ test('knows a date as it is written in English, and not every word before a numb
   expect(blocks.filter((block) => block.kind === 'date').map((block) => block.text)).toEqual(dates);
 });
 
-test('offers a date condition only when the selected text has a calendar day',async({page})=>{
-  const dates=['2027年3月18日','2027-10-30','3月8日','Sept. 9, 2027','18/03/2027'];
-  const others=['2027年3月','2027年10月','2027-03','2027.3','2027/11','2027-02-30','Marching 3','Decor 12'];
-  await serve(page,[...dates,...others].map(text=>'<p>'+text+'</p>').join(''));
-  const call=await open(page);
-  const {blocks}=await call('list',{...LIMITS,find:null});
-  expect(blocks.filter(block=>block.kind==='date').map(block=>block.text)).toEqual(dates);
-  for(const text of others.slice(0,6))expect(blocks.find(block=>block.text===text)?.kind).toBe('text');
+test('offers a date condition only when the selected text has a calendar day', async ({ page }) => {
+  const dates = ['2027年3月18日', '2027-10-30', '3月8日', 'Sept. 9, 2027', '18/03/2027'];
+  const others = ['2027年3月', '2027年10月', '2027-03', '2027.3', '2027/11', '2027-02-30', 'Marching 3', 'Decor 12'];
+  await serve(page, [...dates, ...others].map((text) => '<p>' + text + '</p>').join(''));
+  const call = await open(page);
+  const { blocks } = await call('list', { ...LIMITS, find: null });
+  expect(blocks.filter((block) => block.kind === 'date').map((block) => block.text)).toEqual(dates);
+  // A decimal is still a valid number. No day is inferred from it.
+  for (const text of others.slice(0, 6))
+    expect(blocks.find((block) => block.text === text)?.kind, text).toBe(text === '2027.3' ? 'number' : 'text');
 });
 
-test('distinguishes a completely moving frame from a replaced still one',async({page})=>{
-  const [red,blue]=await page.evaluate(()=>{
-    const canvas=document.createElement('canvas');
-    const c=canvas.getContext('2d');
-    return ['red','blue'].map(color=>{
-      c.fillStyle=color;c.fillRect(0,0,canvas.width,canvas.height);
+test('distinguishes a completely moving frame from a replaced still one', async ({ page }) => {
+  const [red, blue] = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const c = canvas.getContext('2d');
+    return ['red', 'blue'].map((color) => {
+      c.fillStyle = color;
+      c.fillRect(0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/jpeg').split(',')[1];
     });
   });
-  await serve(page,'');
-  const call=await open(page);
-  expect(await call('compare',[blue,red],[red])).toEqual({moving:100,differs:[0]});
-  expect(await call('compare',[blue,blue],[red])).toEqual({moving:0,differs:[100]});
+  await serve(page, '');
+  const call = await open(page);
+  expect(await call('compare', [blue, red], [red])).toEqual({ moving: 100, differs: [0] });
+  expect(await call('compare', [blue, blue], [red])).toEqual({ moving: 0, differs: [100] });
 });
 
 test('finds a date again whose month and weekday are others now', async ({ page }) => {

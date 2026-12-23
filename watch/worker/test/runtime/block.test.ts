@@ -117,6 +117,17 @@ async function changes(id: string) {
   return (await h.api.listChanges({ parent: `watches/${id}` })).changes;
 }
 
+/** Capture changes have a separate evidence feed in the same table as the notification outbox. */
+async function confirmed(id: string) {
+  const notices = await h.sql(
+    "SELECT change_id FROM notifications WHERE watch_id=? AND kind='change_confirmed' AND evidence_only=0",
+    id,
+  );
+  const reported = (await changes(id)).filter((c) => c.state === Change_State.CONFIRMED);
+  expect(notices).toHaveLength(reported.length);
+  return reported;
+}
+
 async function blockRow(id: string) {
   return (
     await h.sql<{ selector: string; via: string; look_at: number }>('SELECT * FROM blocks WHERE watch_id = ?', id)
@@ -126,82 +137,115 @@ async function blockRow(id: string) {
 const health = async (id: string) => (await h.api.getWatch({ name: `watches/${id}` })).health;
 
 describe('a picked block', () => {
-  it.each(['handoff','lost','real'])('checks a fall and rise after %s',async(id)=>{
-    const original='100 yuan';
-    serve(rent(original),price(original));
-    await watchOf(id,{source:{block:{...SOURCE,text:original,fingerprint:JSON.stringify(printOf('number','Rent',original))}},
-      trigger:{number:{direction:NumberTrigger_Direction.UP}}});
+  it.each(['handoff', 'lost', 'real'])('checks a fall and rise after %s', async (id) => {
+    const original = '100 yuan';
+    serve(rent(original), price(original));
+    await watchOf(id, {
+      source: {
+        block: { ...SOURCE, text: original, fingerprint: JSON.stringify(printOf('number', 'Rent', original)) },
+      },
+      trigger: { number: { direction: NumberTrigger_Direction.UP } },
+    });
     await settled(id);
-    serve(rent('50 yuan'),id==='real'?price('50 yuan'):{});
+    serve(rent('50 yuan'), id === 'real' ? price('50 yuan') : {});
     expect(await next(id)).toEqual(BY_REQUEST);
-    if(id==='handoff'){
-      serve(rent(original,'from'),{how:'matched',block:{selector:'#from',text:original}});
+    if (id === 'handoff') {
+      serve(rent(original, 'from'), { how: 'matched', block: { selector: '#from', text: original } });
       expect(await next(id)).toEqual(BY_REQUEST);
       expect(await next(id)).toEqual(BY_BROWSER);
-    }else{
-      for(let i=0;i<12;i++){
+    } else {
+      for (let i = 0; i < 12; i++) {
         await next(id);
-        if((await health(id))?.lastFailure===FailureReason.BLOCK_LOST)break;
+        if ((await health(id))?.lastFailure === FailureReason.BLOCK_LOST) break;
       }
-      if(id==='lost')expect((await health(id))?.lastFailure).toBe(FailureReason.BLOCK_LOST);
-      serve(rent(original),price(original));
+      if (id === 'lost') expect((await health(id))?.lastFailure).toBe(FailureReason.BLOCK_LOST);
+      serve(rent(original), price(original));
     }
-    for(let i=0;i<5;i++)await next(id);
-    const told=(await changes(id)).filter(c=>c.state===Change_State.CONFIRMED);
-    if(id==='real')expect(told).toMatchObject([{previousValue:'50',currentValue:'100'}]);
+    for (let i = 0; i < 5; i++) await next(id);
+    const told = await confirmed(id);
+    if (id === 'real') expect(told).toMatchObject([{ previousValue: '50', currentValue: '100' }]);
     else expect(told).toEqual([]);
   });
 
-  it('does not report a crossing when a lost pending block returns to the original value',async()=>{
-    const original='100 yuan';
-    serve(rent(original),price(original));
-    await watchOf('again',{trigger:{number:{lowerThreshold:110,upperThreshold:140}}});
+  it('does not report a crossing when a lost pending block returns to the original value', async () => {
+    const original = '100 yuan';
+    serve(rent(original), price(original));
+    await watchOf('again', { trigger: { number: { lowerThreshold: 110, upperThreshold: 140 } } });
     await settled('again');
-    serve(rent('150 yuan'),{});
+    serve(rent('150 yuan'), {});
     await next('again');
     await next('again');
     expect((await health('again'))?.lastFailure).toBe(FailureReason.BLOCK_LOST);
-    serve(rent(original),price(original));
-    for(let i=0;i<5;i++)await next('again');
-    expect((await changes('again')).filter(c=>c.state===Change_State.CONFIRMED)).toEqual([]);
+    serve(rent(original), price(original));
+    for (let i = 0; i < 5; i++) await next('again');
+    expect(await confirmed('again')).toEqual([]);
   });
 
   it.each([
-    ['rise','100 yuan','50 yuan',{number:{direction:NumberTrigger_Direction.UP}}],
-    ['above','100 yuan','50 yuan',{number:{upperThreshold:90}}],
-    ['earlier','2027-03-18','2027-04-10',{date:{earlier:true}}],
-  ] as const)('does not use a different block as the previous value for %s',async(id,original,other,trigger)=>{
-    const kind=id==='earlier'?'date':'number';
-    serve(rent(original),{block:{selector:PRICE,text:original,kind}});
-    await watchOf(id,{source:{block:{kind:kind==='date'?BlockSource_Kind.DATE:BlockSource_Kind.NUMBER,
-      fingerprint:JSON.stringify(printOf(kind,'Rent',original)),selector:PRICE,text:original}},trigger});
+    ['rise', '100 yuan', '50 yuan', { number: { direction: NumberTrigger_Direction.UP } }],
+    ['above', '100 yuan', '50 yuan', { number: { upperThreshold: 90 } }],
+    ['earlier', '2027-03-18', '2027-04-10', { date: { earlier: true } }],
+  ] as const)('does not use a different block as the previous value for %s', async (id, original, other, trigger) => {
+    const kind = id === 'earlier' ? 'date' : 'number';
+    serve(rent(original), { block: { selector: PRICE, text: original, kind } });
+    await watchOf(id, {
+      source: {
+        block: {
+          kind: kind === 'date' ? BlockSource_Kind.DATE : BlockSource_Kind.NUMBER,
+          fingerprint: JSON.stringify(printOf(kind, 'Rent', original)),
+          selector: PRICE,
+          text: original,
+        },
+      },
+      trigger,
+    });
     await settled(id);
-    serve(rent(other)+'<p id="from">'+original+'</p>',{how:'matched',block:{selector:'#from',text:original,kind}});
-    for(let i=0;i<12;i++)await next(id);
-    expect(await blockRow(id)).toMatchObject({selector:'#from'});
-    expect((await changes(id)).filter(c=>c.state===Change_State.CONFIRMED)).toEqual([]);
-    expect(await h.sql("SELECT id FROM notifications WHERE kind='change_confirmed' AND watch_id=?",id)).toEqual([]);
+    serve(rent(other) + '<p id="from">' + original + '</p>', {
+      how: 'matched',
+      block: { selector: '#from', text: original, kind },
+    });
+    for (let i = 0; i < 12; i++) await next(id);
+    expect(await blockRow(id)).toMatchObject({ selector: '#from' });
+    expect(await confirmed(id)).toEqual([]);
   });
 
-  it('keeps reading when the only picked line is ignored and reports a later real change',async()=>{
-    const original='Sold out for now';
-    const ignored=original+'.';
-    serve(rent(original),price(original));
-    await watchOf('ignored',{source:{block:{kind:BlockSource_Kind.TEXT,fingerprint:JSON.stringify(printOf('text','Rent',original)),selector:PRICE,text:original}},
-      trigger:{anyChange:{minChangedLines:1}}});
+  it('keeps reading when the only picked line is ignored and reports a later real change', async () => {
+    const original = 'Sold out for now';
+    const ignored = original + '.';
+    serve(rent(original), price(original));
+    await watchOf('ignored', {
+      source: {
+        block: {
+          kind: BlockSource_Kind.TEXT,
+          fingerprint: JSON.stringify(printOf('text', 'Rent', original)),
+          selector: PRICE,
+          text: original,
+        },
+      },
+      trigger: { anyChange: { minChangedLines: 1 } },
+    });
     await settled('ignored');
-    serve(rent(ignored),price(ignored));
-    for(let i=0;i<4;i++)await next('ignored');
-    expect((await changes('ignored'))[0]).toMatchObject({state:Change_State.SUPPRESSED,suppressionReason:Change_SuppressionReason.FORMAT_ONLY});
-    const watch=await h.api.getWatch({name:'watches/ignored'});
-    await h.api.updateWatch({watch:{name:watch.name,etag:watch.etag,normalize:{ignoredLines:[ignored]}},
-      updateMask:{paths:['normalize.ignored_lines','etag']},requestId:op()});
-    for(let i=0;i<12;i++)await next('ignored');
-    expect(await h.api.getWatch({name:watch.name})).toMatchObject({state:Watch_State.ACTIVE,health:{lastFailure:FailureReason.UNSPECIFIED}});
-    expect((await changes('ignored')).filter(c=>c.state===Change_State.CONFIRMED)).toEqual([]);
-    serve(rent('Tickets are available again'),price('Tickets are available again'));
-    for(let i=0;i<4;i++)await next('ignored');
-    expect((await changes('ignored')).filter(c=>c.state===Change_State.CONFIRMED)).toHaveLength(1);
+    serve(rent(ignored), price(ignored));
+    for (let i = 0; i < 4; i++) await next('ignored');
+    expect((await changes('ignored'))[0]).toMatchObject({
+      state: Change_State.SUPPRESSED,
+      suppressionReason: Change_SuppressionReason.FORMAT_ONLY,
+    });
+    const watch = await h.api.getWatch({ name: 'watches/ignored' });
+    await h.api.updateWatch({
+      watch: { name: watch.name, etag: watch.etag, normalize: { ignoredLines: [ignored] } },
+      updateMask: { paths: ['normalize.ignored_lines', 'etag'] },
+      requestId: op(),
+    });
+    for (let i = 0; i < 12; i++) await next('ignored');
+    expect(await h.api.getWatch({ name: watch.name })).toMatchObject({
+      state: Watch_State.ACTIVE,
+      health: { lastFailure: FailureReason.UNSPECIFIED },
+    });
+    expect(await confirmed('ignored')).toEqual([]);
+    serve(rent('Tickets are available again'), price('Tickets are available again'));
+    for (let i = 0; i < 4; i++) await next('ignored');
+    expect(await confirmed('ignored')).toHaveLength(1);
   });
 
   it('is read a minute after its capture, then by plain requests that read the same', async () => {
@@ -459,17 +503,20 @@ describe('a picture', () => {
     expect(await changes('poster')).toHaveLength(1);
   });
 
-  it('reports a picture with no comparable area as self-changing and can compare the next still picture',async()=>{
-    serve(rent('1'),poster(10));
-    await watchOf('film',PICTURE);
+  it('reports a picture with no comparable area as self-changing and can compare the next still picture', async () => {
+    serve(rent('1'), poster(10));
+    await watchOf('film', PICTURE);
     await next('film');
-    serve(rent('2'),poster(10,100));
+    serve(rent('2'), poster(10, 100));
     await next('film');
-    expect((await changes('film'))[0]).toMatchObject({state:Change_State.SUPPRESSED,suppressionReason:Change_SuppressionReason.SELF_CHANGING});
-    expect((await watchRow(h,'film'))['last_outcome']).not.toBe('unchanged');
-    expect(await h.sql("SELECT id FROM notifications WHERE kind='change_confirmed' AND watch_id='film'")).toEqual([]);
-    serve(rent('3'),poster(50));
-    clock+=DAY;
+    expect((await changes('film'))[0]).toMatchObject({
+      state: Change_State.SUPPRESSED,
+      suppressionReason: Change_SuppressionReason.SELF_CHANGING,
+    });
+    expect((await watchRow(h, 'film'))['last_outcome']).not.toBe('unchanged');
+    expect(await confirmed('film')).toEqual([]);
+    serve(rent('3'), poster(50));
+    clock += DAY;
     await next('film');
     await next('film');
     expect((await changes('film'))[0]?.state).toBe(Change_State.CONFIRMED);
