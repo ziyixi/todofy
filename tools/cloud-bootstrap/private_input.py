@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import tempfile
 from pathlib import Path
 
@@ -285,15 +286,6 @@ def owner_identity(value: dict, result: dict[str, str], *, generate: bool) -> No
         result.setdefault("MAIL_HERO_RECEIVE_ADDRESS", receive)
 
 
-RETIRED_NEWSLETTER_ENV = (
-    "NEWSLETTER_NOTION",
-    "NOTION_TOKEN",
-    "NOTION_MATERIALS_DATA_SOURCE_ID",
-    "NOTION_EDITIONS_DATA_SOURCE_ID",
-    "NEWSLETTER_OPS_TOKEN",
-)
-
-
 def vps_credentials(value: dict, configured: dict[str, str], services_connector: str) -> dict:
     previous = value.get("vps", {})
     if not isinstance(previous, dict):
@@ -306,11 +298,13 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
     }
     if required - set(configured):
         raise BootstrapError("VPS_EXISTING_KEYS_REQUIRED")
-    newsletter = dict(previous.get("newsletter_env", {}))
-    # A private input written before Newsletter lost its Notion writer and its operations routes still holds
-    # their settings.
-    for retired in RETIRED_NEWSLETTER_ENV:
-        newsletter.pop(retired, None)
+    # Read the installer’s current allowlist before copying settings from an older input.
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root / "tools/vps-bootstrap"))
+    from prepare import allowed_keys
+
+    allowed = allowed_keys(root)["newsletter"]
+    newsletter = {name: item for name, item in previous.get("newsletter_env", {}).items() if name in allowed}
     integration = value.get("integration_credentials", {})
     if integration:
         newsletter.setdefault("TODO_API_USER", integration["report_user"])
@@ -327,7 +321,7 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
     fleet_key = previous.get("fleet_key", configured["FLEET_REPORT_HMAC_KEY"])
     if fleet_key != configured["FLEET_REPORT_HMAC_KEY"]:
         raise BootstrapError("VPS_SECRET_CONSUMER_MISMATCH")
-    result = {
+    return {
         "schema_version": 1,
         "newsletter_env": newsletter,
         "trigger_env": trigger,
@@ -335,9 +329,3 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
         "services_connector_token": services_connector,
         "old_paths": previous.get("old_paths", {}),
     }
-    if "codex_gateway_env" in previous:
-        gateway = previous["codex_gateway_env"]
-        if not isinstance(gateway, dict) or set(gateway) != {"CODEX_GATEWAY_TOKEN"}:
-            raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
-        result["codex_gateway_env"] = dict(gateway)
-    return result

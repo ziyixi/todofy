@@ -212,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
             secret_names=sorted(set(configured) - set(kept_private)),
             private_only=kept_private,
             vps_private_written=True,
+            vps_settings_dropped=sorted(
+                set(private.get("vps", {}).get("newsletter_env", {})) - set(vps.get("newsletter_env", {}))
+            ),
             **setup,
         )
         return 0

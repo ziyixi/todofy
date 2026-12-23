@@ -37,6 +37,7 @@ filegroup(
     visibility = [
         "//newsletter:__pkg__",
         "//platform:__pkg__",
+        "//tools/cloud-bootstrap:__pkg__",
     ],
 )
 

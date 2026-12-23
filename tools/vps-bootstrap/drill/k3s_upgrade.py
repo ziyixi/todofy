@@ -14,7 +14,8 @@ Run it only on a disposable machine: it installs K3s, a firewall chain and a dum
   sudo python3 -E -s k3s_upgrade.py
 
 One JSON line ends the run: {"event": "k3s_upgrade_drill", "status": "ok", ...}, or "failed" with a fixed code, after
-the cluster's state and logs (every value in them is synthetic).
+the cluster's state and logs (every value in them is synthetic). Exit 3 rejects a change, 1 leaves
+the result undecided after a host, installation or download failure. Success exits 0.
 """
 
 import copy
@@ -35,6 +36,7 @@ import firewall
 import host
 import k3s_files
 import node_address
+import verdict
 from runner import SYSTEMCTL, command
 
 from config import BootstrapError, checksum, read_json, require
@@ -276,6 +278,21 @@ def diagnostics() -> None:
         print("::endgroup::", flush=True)
 
 
+# Only these checks assess the change. Even after installation an image pull can time out.
+CHECK_FAILURES = {
+    "GRANTS_CHANGED",
+    "POLICY_NOT_ENFORCED",
+    "POLICY_ANSWER_CHANGED",
+    "UPGRADE_REFUSED",
+    "UPGRADE_FAILED",
+    "NODE_VERSION_UNCHANGED",
+    "BINARY_NOT_THE_PIN",
+    "K3S_NOT_RESTARTED",
+    "CONTAINERS_RESTARTED",
+    "SECOND_RUN_RESTARTED_K3S",
+}
+
+
 def main() -> int:
     try:
         with tempfile.TemporaryDirectory(prefix="k3s-upgrade-drill-") as work:
@@ -283,7 +300,7 @@ def main() -> int:
     except BootstrapError as error:
         diagnostics()
         log({"status": "failed", "code": str(error)})
-        return 1
+        return verdict.REFUSED if str(error) in CHECK_FAILURES else 1
     except Exception:
         diagnostics()
         raise

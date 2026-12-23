@@ -283,6 +283,7 @@ class DrillTests(unittest.TestCase):
             ("services", clean_host.services_drill.ServicesDrillError("SERVICE_ENDS_AT_ITS_START"), verdict.REFUSED),
             ("flux", clean_host.flux_drill.FluxDrillError("FLUX_RELEASE_REFUSED"), verdict.REFUSED),
             ("restored_rows", clean_host.DrillError("RESTORED_ROWS_MISMATCH"), verdict.REFUSED),
+            ("restored", clean_host.DrillError("STATE_NOT_RESTORED"), verdict.REFUSED),
             ("install", clean_host.DrillError("INSTALL_FAILED"), 1),
             ("services", OSError("a broken runner"), 1),
         ):
