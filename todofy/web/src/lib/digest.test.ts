@@ -75,11 +75,14 @@ describe('what the 日报 page says', () => {
     expect(unknown.map(({ state }) => state)).toEqual(['unknown', 'unknown', 'idle', 'idle']);
   });
 
-  it('uses the age of each result independently and keeps the 26-hour boundary',()=>{
-    const now=MADE+26*3_600_000;
-    const reports=read(LatestReportsSchema,{name:'latestReports',summary:summaryReport(),
-      recommendations:[recommendationReport({computed_at:'2026-09-28T13:29:59Z'})]});
-    const steps=digestSteps({status:undefined,days:[],reports},now);
+  it('uses the age of each result independently and keeps the 26-hour boundary', () => {
+    const now = MADE + 26 * 3_600_000;
+    const reports = read(LatestReportsSchema, {
+      name: 'latestReports',
+      summary: summaryReport(),
+      recommendations: [recommendationReport({ computed_at: '2026-09-28T13:29:59Z' })],
+    });
+    const steps = digestSteps({ status: undefined, days: [], reports }, now);
     expect(steps[2]?.state).toBe('ok');
     expect(steps[3]?.state).toBe('warn');
   });
