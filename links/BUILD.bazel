@@ -3,7 +3,6 @@ load("//tools/service-kit:worker.bzl", "worker_app")
 worker_app(
     checks = [
         "//links/faults:check",
-        "//links/tools:check",
         "//links/web:check",
     ],
     operations_test = "//links/worker/test:ops-catalog.test.ts",

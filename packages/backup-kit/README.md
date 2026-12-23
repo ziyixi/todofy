@@ -1,8 +1,8 @@
 # `@ziyixi/backup-kit`
 
-The backup steps that several TypeScript apps take in the same way, compiled into each app that uses them. It is
-TypeScript source; its main entry needs neither the protos nor [`@ziyixi/ops-kit`](../ops-kit/README.md) at run time.
-`@ziyixi/backup-kit/host` joins it with that kit and with [`@ziyixi/backup-copy`](../backup-copy/README.md).
+The package compiles into each app that uses it. Its main entry uses `@ziyixi/worker-kit` for D1 deadlines and
+[`@ziyixi/backup-copy`](../backup-copy/README.md) for bucket deadlines. The host also uses
+[`@ziyixi/ops-kit`](../ops-kit/README.md). See each application's `[plugins.backup]` in `app.toml`.
 
 ## The whole backup (`backupHost`)
 
@@ -25,13 +25,12 @@ this.backup = backupHost(ctx.storage, {
 - `app.toml` names `[plugins.backup]`, `[plugins.second_copy]` and `[plugins.status]`, the bucket, the copy's binding, the
   two operations and the platform capabilities.
 
-A call of the bucket is given up after 30 seconds and a call of Storage after two minutes, and the step is tried again,
-so neither holds the Alarm and what else the object does. An app that reads the bucket itself wraps it in
-`limitedBucket`.
+D1 statements, batches and bucket calls have a 30-second limit. Storage calls have two minutes. A failed step
+can then retry without blocking the Alarm. An app that reads the bucket itself uses `limitedBucket`.
 
 The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
 no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own
-code stopped. Home, Links, Mailsort, Model Router, Personal MCP, Tasks, Todofy and Watch use it. An app's other
+code stopped. Only a different scheduled time or a new try starts the backup over. An app's other
 operations share the run ledger: `hosts` says what runs them (Mailsort's two mode operations, Model Router's and Watch's
 pauses). An app that names no `operations` gets no ledger: Todofy's backup has no operation, and Home, whose operation
 queue keeps the runs, starts and reads a check with `startCheck`, `checkProgress` and `lastCheck`.
@@ -40,7 +39,7 @@ queue keeps the runs, starts and reads a check with `startCheck`, `checkProgress
 ## A store that restores itself (`storeHost`)
 
 An app whose rows are in its Durable Object's own SQLite takes `storeHost` instead: `backupHost`, and before it the way
-back. Books, Money, Piano, Programs, Memory and Traces use it.
+back.
 
 ```ts
 import { storeHost, storeReport } from '@ziyixi/backup-kit/store';
@@ -72,16 +71,40 @@ bucket is empty too, look for the newest backup and restore it, so nobody has to
 - `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all.
   `storeBackupHandlers(error)` (`@ziyixi/backup-kit/store-api`) answers both as the shared API `common.backup.v1`.
 
+## A D1 database that restores itself
+
+Use `d1StoreHost` from `@ziyixi/backup-kit/d1-store` when the backup contains only D1 tables. Pass the database
+as `db` and the existing `d1Backup` configuration as `backup`, along with the bucket and copy binding.
+The object's Alarm calls `step(now)` and sets itself for `due(now)`. A request calls `serves(now)` and arms the
+Alarm before returning. A separate Worker uses `d1Gate(restore.seeds)` after authorization and before accepting
+a call. Once the isolate sees rows and no restore marker, it can serve without contacting the object again.
+
+The host never backs up an empty database. When it finds one, it checks the app's backup bucket and second copy.
+Storage saying it has no Dropbox connection or is restoring keeps the database closed. If Storage never responds,
+the host permits the first write after an hour and keeps looking for a copy while the database stays empty.
+A copy that cannot be read keeps the database closed.
+
+- A single D1 batch creates `restore_running` with the chosen prefix only if the database is still empty.
+  `restore.seeds` names migration defaults that can give way to restored data. A concurrent write aborts the batch.
+- The manifest must match the app's format, applied migration, primary keys and part paths. Earlier migrations can
+  omit later tables and columns, in the declared order. Each part is checked against its hash and row count.
+  The loader compares each stored row with its original JSON in D1, preserving large integers. Each batch temporarily
+  disables the affected triggers and restores them in the same transaction.
+- The object records its place after each step. A lost reply can replay the same rows. If the object loses its own
+  state, the D1 marker identifies the same backup. A failed step retries after a minute, then hourly after three
+  consecutive failures. The final transaction applies the app's `restore.finish` SQL and removes the marker after
+  row counts match. [Links](../../links/docs/backup.md) exercises the entire path in workerd.
+
 ## The daily backup
 
 The plugin `backup` ([service plugins](../../docs/service-plugins.md)). `src/job.ts` is the job, the same for every app:
 one bounded step per Alarm of a Durable Object into the app's own private bucket, its retries, `latest.json`, the
 retention, manual backups and what Ops hears. A source says what the rows are and how the manifest holds them:
 
-| Source | Backs up | Used by |
-| --- | --- | --- |
-| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Memory, Money, Personal MCP, Piano, Programs, Storage, Traces, Watch |
-| `d1Backup` (`src/d1.ts`) | a D1 database | Links, Model Router, Tasks, Todofy |
+| Source | Backs up |
+| --- | --- |
+| `sqlBackup` (`src/write.ts`) | the object's own SQLite |
+| `d1Backup` (`src/d1.ts`) | a D1 database |
 
 An app without the host calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm,
 and for manual backups `startManual` and `manualFacts`. The ready fault tests are `backupFaults()` of
@@ -123,17 +146,21 @@ copies read old and new backups alike.
 
     backups/<job start>/<table>/<n:05d>.ndjson.gz          one gzip part per table and step
 
-`d1Backup(db, config)` reads each table in pages, in key order or, with `order: 'rowid'` (every app but Links), by rowid up
+`d1Backup(db, config)` reads each table in pages, in key order or, with `order: 'rowid'`, by rowid up
 to the max rowid at the job's start, and writes each row as the JSON array SQLite makes of it.
 The config names the `format`, the manifest's `section`, the `clock`, every table with its `columns` and `key`, and
 `changes`: a mark of the database (`read(db)`), read at the start and at the end and kept in the manifest under `field`.
-Edits go on meanwhile, so a restore warns when the two marks differ. Todofy, whose ledger holds still while a job runs, has
+Different marks indicate edits during the job. Todofy, whose ledger holds still while a job runs, has
 no `changes`, and no `section`: its tables are in the manifest itself. A table's `where` leaves rows out (Model Router's
 running calls). `files` adds what the app keeps beside the database: `read(last, started)` gives the next page of lines, read
 after every table, stored under `<name>/` and listed in the manifest as `files` (Model Router's request texts from their
 own bucket).
 
 ### The same for every app
+
+Before writing the manifest or updating `latest.json`, the final step lists the job's own prefix. Every stored
+part must still have its recorded size and SHA-256 metadata. A missing or changed part fails this try. The next try
+reads the rows again. Restore and verification check the bytes themselves against the manifest.
 
 Steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a second apart, a failed step again after a minute, a try failed after
 `BACKUP_MAX_ERRORS` (3) failed steps (the clock starts the next one, which reads everything anew), the newest
@@ -179,8 +206,9 @@ own pace (`DrillPace`) to `drillDue` and `drillOps`. Model Router drills every s
 ## Verification (`backup_verify`)
 
 `src/verify.ts` reads an app's newest complete backup back from its own bucket and checks every part against the
-manifest. An app on the host runs it when `app.toml` declares the operation `backup_verify` (Home, Personal MCP and
-Tasks). It creates and deletes nothing, and it reports only counts and codes, never content.
+manifest. Apps declare `backup_verify` in `app.toml`. Home keeps the operation in its queue and uses the same host
+check through `startCheck`, `checkProgress` and `lastCheck`. Verification leaves the bucket unchanged and reports
+only counts and codes.
 
 - `readParts(bucket, prefix, format, families)` reads the manifest and checks its own sums. It reads at most
   `MAX_MANIFEST_BYTES` (8 MiB). The manifest must be JSON of the app's `format`, and each family's rows and bytes must

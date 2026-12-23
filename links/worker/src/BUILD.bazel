@@ -13,6 +13,7 @@ worker_sources(
         "//packages/worker-jobs",
     ],
     protos = [
+        "//proto/common/backup/v1:ts",
         "//proto/links/ui/v1:ts",
         "//proto/ts:filter",
     ],
