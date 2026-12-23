@@ -2,6 +2,16 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
 programs_api(
+    alone = {
+        "DeleteFocusEntry": "删除一条专注记录",
+        "DeleteGoalProgress": "删除目标的一条进展",
+        "DeleteLabel": "删除一个标签",
+        "DeleteMailSummaries": "永久删除还没处理的邮件摘要，以后也不会再写",
+        "DeleteProject": "删除一个项目，连同里面的任务、分区和子项目",
+        "DeleteSavedFilter": "删除一个保存的筛选",
+        "DeleteSection": "删除一个分区，连同里面的任务",
+        "TestPushDevice": "给一台设备发一条测试通知",
+    },
     # What the Mail page asks of Todofy, and Tasks passes on (tasks/worker/src/mail-proxy.ts).
     only = {
         "//proto/todofy/mail/v1": [

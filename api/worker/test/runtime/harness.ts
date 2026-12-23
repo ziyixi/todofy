@@ -166,6 +166,7 @@ export class Entry {
 
   startBackup = () => this.tell('startBackup', []);
   loseEverything = () => this.tell('loseEverything', []);
+  busy = (calls: number) => this.tell('busy', [calls]);
   pass = (hours: number) => this.tell('pass', [hours]);
   rows = async () => (await this.tell('rows', [])) as Record<string, number>;
   status = async () => (await this.tell('status', [])) as { readonly counters: Readonly<Record<string, number>> };

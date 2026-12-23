@@ -1,24 +1,32 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import type { Call, Program } from '@ziyixi/proto/api/ui/v1/program_pb';
+import type { Call, Directory, Program } from '@ziyixi/proto/api/ui/v1/program_pb';
 import { Button, Select, Tag } from '@ziyixi/ui-kit';
 import { useState } from 'react';
 import { errorMessage, listCalls } from './api.ts';
 import { resultOf, when } from './format.ts';
-import { shortName } from './grants.ts';
+import { shortName, titleOf } from './grants.ts';
 
 const EVERYONE = '';
 
-function CallRow({ call, who, now }: { call: Call; who: string; now: Date }) {
+interface RowProps {
+  call: Call;
+  who: string;
+  directory: Directory;
+  now: Date;
+}
+
+/** The result stands beside the time: a phone shows the first columns. */
+function CallRow({ call, who, directory, now }: RowProps) {
   const { text, tone } = resultOf(call);
   return (
     <tr>
       <td>{when(call.createTime, now)}</td>
-      <td>{who}</td>
-      <td title={call.method}>
-        {call.method.split('.')[0]} · {shortName(call.method)}
-      </td>
       <td>
         <Tag tone={tone}>{text}</Tag>
+      </td>
+      <td>{who}</td>
+      <td title={call.method}>
+        {titleOf(directory, call.method.split('/', 1)[0] ?? '')} · {shortName(call.method)}
       </td>
       <td className="number">{call.durationMs === 0 ? '' : `${String(call.durationMs)} ms`}</td>
     </tr>
@@ -26,7 +34,7 @@ function CallRow({ call, who, now }: { call: Call; who: string; now: Date }) {
 }
 
 /** What programs did lately: never what they sent or got. */
-export function Calls({ programs }: { programs: readonly Program[] }) {
+export function Calls({ programs, directory }: { programs: readonly Program[]; directory: Directory }) {
   const [program, setProgram] = useState(EVERYONE);
   const calls = useInfiniteQuery({
     queryKey: ['calls', program],
@@ -62,15 +70,21 @@ export function Calls({ programs }: { programs: readonly Program[] }) {
             <thead>
               <tr>
                 <th>时间</th>
+                <th>结果</th>
                 <th>程序</th>
                 <th>做了什么</th>
-                <th>结果</th>
                 <th className="number">用时</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((call) => (
-                <CallRow key={call.name} call={call} who={titles.get(call.program) ?? '已删除'} now={now} />
+                <CallRow
+                  key={call.name}
+                  call={call}
+                  who={titles.get(call.program) ?? '已删除'}
+                  directory={directory}
+                  now={now}
+                />
               ))}
             </tbody>
           </table>

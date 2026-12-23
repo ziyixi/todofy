@@ -179,7 +179,8 @@ service MailHeroUiService {
   }
 
   // Parses a message again from its raw message: one whose parse is READY or FAILED, whose raw message is kept and
-  // which has no delivery (else NOT_REPARSABLE). Answers the message (PENDING). Was POST /api/v1/messages/{id}/reparse.
+  // which has no delivery (else NOT_REPARSABLE). Answers the message (PENDING). A message received to be forwarded is
+  // delivered once it parses. Was POST /api/v1/messages/{id}/reparse.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc ReparseMessage(ReparseMessageRequest) returns (Message) {
@@ -187,7 +188,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=messages/*}:reparse"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SEND;
     option (google.api.method_signature) = "name,request_id";
   }
 

@@ -409,8 +409,8 @@ rpc DeleteLink(DeleteLinkRequest) returns (Link) {
 | `EFFECT_DELETE` | deletes or replaces something for good |
 | `EFFECT_SPEND` | spends money |
 | `EFFECT_SEND` | sends something out to other people or services |
-| `EFFECT_OPERATE` | releases, restores a backup, stops or starts work |
-| `EFFECT_PAGE_ONLY` | only the owner in person calls: passkeys, credentials, connections, permissions |
+| `EFFECT_OPERATE` | releases, stops or starts work |
+| `EFFECT_PAGE_ONLY` | only the owner in person calls: passkeys, credentials, connections, permissions, the restore of a backup |
 
 A program can be given an app's changes at once; `EFFECT_DELETE` and the three after it only one method at a time, and
 `EFFECT_PAGE_ONLY` never.

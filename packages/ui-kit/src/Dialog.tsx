@@ -16,6 +16,8 @@ export interface DialogProps {
   size?: 'm' | 'l';
   /** Hide the ✕ (a confirmation answers with its buttons). */
   hideClose?: boolean;
+  /** Only the buttons of `footer` close it: no ✕, and Escape, a back gesture and the scrim do nothing. */
+  buttonsOnly?: boolean;
   /** A small glass card for a yes/no question. */
   variant?: 'confirm';
   /** Element role: alertdialog for a question that needs an answer. */
@@ -24,14 +26,18 @@ export interface DialogProps {
 
 /**
  * A modal dialog on the browser's own <dialog> (focus stays inside, the page behind is inert). Escape, the ✕, a press on
- * the scrim and the browser's Back close it; closing returns focus to whatever opened it. The first element marked
- * `data-autofocus` takes focus.
+ * the scrim and the browser's Back close it, unless `buttonsOnly`; closing returns focus to whatever opened it. The first
+ * element marked `data-autofocus` takes focus.
  */
-export function Dialog({ open, title, onClose, children, footer, size, hideClose, variant, role }: DialogProps) {
+export function Dialog(props: DialogProps) {
+  const { open, title, onClose, children, footer, size, hideClose, buttonsOnly = false, variant, role } = props;
   const words = useKitWords();
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
-  const dismiss = useEffectEvent(() => onClose());
+  const askedToClose = () => {
+    if (!buttonsOnly) onClose();
+  };
+  const dismiss = useEffectEvent(askedToClose);
   useEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
@@ -56,16 +62,18 @@ export function Dialog({ open, title, onClose, children, footer, size, hideClose
       data-size={size === 'l' ? 'l' : undefined}
       data-variant={variant}
       aria-labelledby={`${id}-title`}
+      // The browser closes a dialog by itself at the second Escape, whatever onCancel says, but not one that says this.
+      closedby={buttonsOnly ? 'none' : undefined}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        askedToClose();
       }}
     >
       <header className="pc-dialog-head">
         <h2 className="pc-dialog-title" id={`${id}-title`}>
           {title}
         </h2>
-        {hideClose ? null : (
+        {hideClose || buttonsOnly ? null : (
           <IconButton label={words.close} icon={<KitIcon name="close" />} size="s" onClick={onClose} />
         )}
       </header>

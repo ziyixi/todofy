@@ -1,6 +1,12 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = ["//proto/recall/ui/v1"])
+programs_api(
+    alone = {
+        "DeletePage": "永久删除一个看过的网页：访问记录、正文和归档里的副本",
+        "UpdateSettings": "改哪些网站要记录、正文留多久；改短了会删掉更早的正文",
+    },
+    protos = ["//proto/recall/ui/v1"],
+)
 
 source_audit_files(patterns = ["**"])

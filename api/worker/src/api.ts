@@ -114,6 +114,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof ApiUiService>, Call> = {
 
   updateProgram({ program, updateMask }, { env: { store } }) {
     if (program === undefined) badRequest('program is missing');
+    // Everything at once would start a stopped program again for whoever only renames it.
+    if ((updateMask?.paths ?? []).length === 0) badRequest('update_mask is missing');
     let row = named(store, program.name);
     for (const field of namedFields(updateMask, FIELDS)) row = { ...row, ...CHANGES[field](program) };
     store.putProgram(row);

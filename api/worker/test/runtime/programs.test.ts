@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { asked, reason, withEntry } from './harness.ts';
 
-const DELETE_WATCH = 'watch.ui.v1.WatchUiService.DeleteWatch';
+const DELETE_WATCH = 'watch/watch.ui.v1.WatchUiService.DeleteWatch';
 const WATCHES = '/call/watch/api/v1/watches';
 const LINKS = '/call/links/_/api/v1/links';
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -62,12 +62,31 @@ describe('a key', () => {
       expect(await statuses(deleter.key)).toEqual([403, 403, 403, 200]);
     }));
 
+  it('opens a service that several apps answer only in the app it was given for', () =>
+    withEntry(async (entry) => {
+      const statuses = async (key: string) => [
+        (await entry.call(key, '/call/piano/api/v1/backupStatus')).status,
+        (await entry.call(key, '/call/watch/api/v1/backupStatus')).status,
+      ];
+      expect(await statuses((await entry.program({ readApps: ['piano'] })).key)).toEqual([200, 403]);
+      const one = await entry.program({ methods: ['piano/common.backup.v1.BackupService.GetBackupStatus'] });
+      expect(await statuses(one.key)).toEqual([200, 403]);
+      // The whole app or not: a restore is the owner's.
+      const { key } = await entry.program({ changeApps: ['piano'] });
+      const restore = { verb: 'POST', number: 'number-1', body: {} };
+      expect(await reason(await entry.call(key, '/call/piano/api/v1/backupStatus:restoreBackup', restore))).toEqual([
+        403,
+        'PAGE_ONLY',
+      ]);
+    }));
+
   it('gives nothing the catalog does not have', () =>
     withEntry(async (entry) => {
       for (const grant of [
         { readApps: ['mail'] },
         { changeApps: ['api'] },
-        { methods: ['api.ui.v1.ApiUiService.CreateProgram'] },
+        { methods: ['api/api.ui.v1.ApiUiService.CreateProgram'] },
+        { methods: ['piano/common.backup.v1.BackupService.RestoreBackup'] },
       ])
         expect(await entry.refusal(entry.program(grant))).toBe('NOT_GRANTABLE');
     }));
@@ -105,9 +124,20 @@ describe('a call', () => {
       expect(await asked(again)).toMatchObject({ calls, query });
       expect(await reason(await change('number-1', { title: 'two' }))).toEqual([400, 'IDEMPOTENCY_KEY_REUSED']);
       expect((await asked(await change('number-2'))).calls).toBe(calls + 1);
+      // However many calls came since.
+      await entry.busy(20_000);
+      expect((await asked(await change('number-3'))).calls).toBe(calls + 2);
+      expect((await change('number-1')).headers.get('idempotency-replayed')).toBe('true');
       // A day later the number is free again.
       await entry.pass(25);
-      expect((await asked(await change('number-1'))).calls).toBe(calls + 2);
+      expect((await asked(await change('number-1'))).calls).toBe(calls + 3);
+    }));
+
+  it('with an address that is no text is refused, and only a key hears why', () =>
+    withEntry(async (entry) => {
+      const { key } = await entry.program({ readApps: ['watch'] });
+      expect(await reason(await entry.call(key, `${WATCHES}/%zz`))).toEqual([400, 'BAD_REQUEST']);
+      expect(await reason(await entry.call(`${key}x`, `${WATCHES}/%zz`))).toEqual([401, 'UNAUTHORIZED']);
     }));
 
   it('gets its request_id in the body where the method takes everything there, unless it brings its own', () =>

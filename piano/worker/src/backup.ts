@@ -7,6 +7,7 @@ import type { BackupObjects } from '@ziyixi/backup-copy';
 import { sqlBackup, sqlRestore, type BackupStorage, type SqlBackupConfig } from '@ziyixi/backup-kit';
 import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { Piece_State as State } from '@ziyixi/proto/piano/ui/v1/score_pb';
+import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { partKey } from '@ziyixi/worker-kit/file-parts';
 import { filesPrefix } from './files.ts';
@@ -34,6 +35,7 @@ const job = sqlBackup({
   order: 'key',
   rowFilters: { meta: `key NOT IN ('${OWN_META.join("', '")}')` },
   evidence: scores,
+  around: (name, id, run) => step(`backup.${name}`, [`piano-${id}`], run),
 });
 const restore = sqlRestore(job, {
   finish(sql) {

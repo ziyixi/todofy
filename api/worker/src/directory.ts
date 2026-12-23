@@ -1,7 +1,7 @@
 /** What programs can be given, or what one was, as the page and a program read it (api.ui.v1.Directory). */
 import { DirectorySchema, type Directory } from '@ziyixi/proto/api/ui/v1/program_pb';
 import { create } from '@ziyixi/proto/protobuf';
-import { CATALOG } from './catalog.ts';
+import { CATALOG, nameOf } from './catalog.ts';
 import { refusalOf, type StoredGrant } from './grants.ts';
 import { CHANGES_PER_MINUTE, READS_PER_MINUTE } from './limits.ts';
 
@@ -22,12 +22,13 @@ export function directory(grant?: StoredGrant): Directory {
     personal: app.personal,
     methods: app.methods
       .filter((method) => grant === undefined || refusalOf(grant, { app, method }) === null)
-      .map(({ method, description, effect, verb, path }) => ({
-        method,
-        summary: summaryOf(description),
-        effect,
-        verb,
-        path: `/call/${app.app}${path}`,
+      .map((method) => ({
+        method: nameOf({ app, method }),
+        summary: summaryOf(method.description),
+        effect: method.effect,
+        verb: method.verb,
+        path: `/call/${app.app}${method.path}`,
+        explanation: method.explanation,
       })),
   }));
   return create(DirectorySchema, {

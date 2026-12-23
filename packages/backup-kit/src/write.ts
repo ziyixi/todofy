@@ -157,6 +157,8 @@ export interface SqlBackup extends BackupJob {
   storeIsEmpty: (sql: SqlStorage) => boolean;
   /** Deletes the no-data rows of an empty store, before a restore fills it. */
   deleteNoDataRows: (sql: SqlStorage) => void;
+  /** Deletes every row a backup holds and every row of the tables none does, before a restore takes their place. */
+  deleteRows: (sql: SqlStorage) => void;
   /** The SQL a table's rows must match to be in a backup; TRUE for every row. */
   rowFilter: (table: string) => string;
   /** By key: the rows of `table` a backup holds, in primary-key order, within `range`. */
@@ -460,6 +462,12 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
         const rows = noData[table.name];
         if (rows !== undefined) sql.exec(`DELETE FROM "${table.name}" WHERE ${rows}`);
       }
+    },
+    deleteRows(sql) {
+      for (const { name } of storeTables(config, sql))
+        sql.exec(`DELETE FROM "${name}" WHERE ${rowFilterOf(config, name)}`);
+      const names = sql.exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE ${APP_TABLES}`).toArray();
+      for (const { name } of names) if (config.excludedTables.includes(name)) sql.exec(`DELETE FROM "${name}"`);
     },
     rowFilter: (table) => rowFilterOf(config, table),
     tableRows: (sql, table, range) => tableRows(config, sql, table, range),

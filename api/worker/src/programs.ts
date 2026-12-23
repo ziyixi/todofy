@@ -9,12 +9,13 @@
  */
 import { toWire } from '@ziyixi/proto/wire-json';
 import { DirectorySchema } from '@ziyixi/proto/api/ui/v1/program_pb';
+import { PathTemplateError } from '@ziyixi/proto/http-path';
 import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
 import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { perform, refuseCaller, type ProgramCall } from './call.ts';
-import { appNamed, methodAt } from './catalog.ts';
+import { appNamed, methodAt, type Found } from './catalog.ts';
 import { directory } from './directory.ts';
 import { apiState, type Env } from './env.ts';
 import { refusalOf, type StoredGrant } from './grants.ts';
@@ -58,15 +59,28 @@ async function messageIn(request: Request): Promise<ProgramCall['body']> {
   return body;
 }
 
+/** The method a request calls, or why there is none. */
+function methodOf(app: string, verb: string, path: string): Found | RpcError {
+  try {
+    const found = methodAt(app, verb, path);
+    if (found === null) return apiError('NOT_FOUND');
+    return 'allow' in found ? notAllowed(found.allow) : found;
+  } catch (error) {
+    // A name in the path that is no text: `%zz`.
+    if (error instanceof PathTemplateError) return apiError('BAD_REQUEST');
+    throw error;
+  }
+}
+
 /** A method of an app. */
 async function call(context: Context, app: string, path: string): Promise<Response> {
   const { request, env, url } = context;
   const caller = await callerIn(context);
-  const found = methodAt(app, request.method, path);
-  if (found === null || 'allow' in found) {
+  const found = methodOf(app, request.method, path);
+  if (found instanceof RpcError) {
     // Only a program hears which addresses there are.
     await grantOf(context);
-    throw found === null ? apiError('NOT_FOUND') : notAllowed(found.allow);
+    throw found;
   }
   return perform(env, {
     ...found,

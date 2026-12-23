@@ -104,7 +104,7 @@ service StorageUiService {
   }
 
   // Lower (or raise, up to the fixed maximum) the quota over every namespace's bytes. Only `limit_bytes` can be
-  // named, and the mask must name it.
+  // named, and the mask must name it. One below what is used now stops the writes of every namespace of tier B.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc UpdateQuota(UpdateQuotaRequest) returns (Quota) {
@@ -112,7 +112,7 @@ service StorageUiService {
       patch: "/api/v1/{quota.name=quota}"
       body: "quota"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "quota,update_mask";
   }
 

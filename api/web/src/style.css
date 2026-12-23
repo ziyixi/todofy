@@ -136,10 +136,15 @@ body {
 }
 
 .grant-alone {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 8px 20px;
+  margin-top: 10px;
+}
+
+.grant-one {
+  display: grid;
+  overflow-wrap: anywhere;
 }
 
 .actions {

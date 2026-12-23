@@ -38,12 +38,13 @@ export interface Harness {
   replace(input: unknown, other?: boolean): Promise<feed.ReplaceLedgerDaysResponse>;
   replaceNetWorth(input: unknown): Promise<feed.ReplaceNetWorthDaysResponse>;
   opsStatus(): Promise<Record<string, unknown>>;
-  /** With `backups`: test-worker.ts's calls, what the second copy holds, and a backup's first part deleted. */
+  /** With `backups`: test-worker.ts's calls, what the second copy holds, and the bucket emptied or without one part. */
   startBackup(): Promise<void>;
   loseEverything(): Promise<void>;
   upgradeFromFirst(): Promise<void>;
   restartAsleep(): Promise<void>;
   copies(): Promise<FakeState>;
+  emptyBucket(): Promise<void>;
   dropPart(backup: string): Promise<void>;
   dispose(): Promise<void>;
 }
@@ -132,9 +133,21 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
       },
       ...(call.body === undefined ? {} : { body: call.body }),
     }) as unknown as Promise<Response>;
+  const api = createHttpClient(MoneyUiService, send);
+  // With a bucket a new ledger first looks for a backup of itself.
+  for (let tries = 0; backups && tries < 100; tries++) {
+    if (
+      await api.getLedger({ name: 'ledger' }).then(
+        () => true,
+        () => false,
+      )
+    )
+      break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   return {
     logs,
-    api: createHttpClient(MoneyUiService, send),
+    api,
     backupApi: createHttpClient(BackupService, send),
     replace: async (input, other = false) =>
       (await probe(other ? 'other' : 'replace', [input])) as feed.ReplaceLedgerDaysResponse,
@@ -154,6 +167,10 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
     },
     copies: async () =>
       (await (await (await mf.getWorker('storage')).fetch('http://storage/state')).json()) as FakeState,
+    emptyBucket: async () => {
+      const bucket = await mf.getR2Bucket('BACKUPS', 'money');
+      await bucket.delete((await bucket.list()).objects.map(({ key }) => key));
+    },
     dropPart: async (backup) => {
       const bucket = await mf.getR2Bucket('BACKUPS', 'money');
       const part = (await bucket.list({ prefix: `${backup}tables/` })).objects[0];

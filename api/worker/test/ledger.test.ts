@@ -5,8 +5,8 @@ import { CHANGES_PER_MINUTE, READS_PER_MINUTE } from '../src/limits.ts';
 import type { AnswerRow, CallRow, Store } from '../src/store.ts';
 
 const NOTHING = { read_apps: [], change_apps: [], methods: [] };
-const READ = 'watch.ui.v1.WatchUiService.ListWatches';
-const CHANGE = 'watch.ui.v1.WatchUiService.CreateWatch';
+const READ = 'watch/watch.ui.v1.WatchUiService.ListWatches';
+const CHANGE = 'watch/watch.ui.v1.WatchUiService.CreateWatch';
 const NOON = Date.UTC(2026, 0, 5, 12);
 const DONE: KeptAnswer = { status: 200, type: 'application/json', body: '{}' };
 

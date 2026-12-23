@@ -66,7 +66,8 @@ service ModelService {
     option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,model";
   }
-  // Acknowledges only after the execution context has been cleaned up.
+  // Acknowledges only after the execution context has been cleaned up. A turn that still runs is cancelled and the history
+  // is gone.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   // (-- api-linter: core::0136::response-message-name=disabled
@@ -76,10 +77,11 @@ service ModelService {
       post: "/api/model/v1/{name=conversations/*}:close"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
-  // Returns a batch context's submitted turn: its final result, or pending while the provider still runs it.
+  // Returns a batch context's submitted turn: its final result, or pending while the provider still runs it. A turn the
+  // provider paused goes on in a new batch, which is paid for like the first.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   // (-- api-linter: core::0136::response-message-name=disabled
@@ -89,7 +91,7 @@ service ModelService {
       post: "/api/model/v1/{name=conversations/*}:awaitTurn"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "name";
   }
   // Submits standalone generations as one provider batch at half the token price, for the private callers only. It

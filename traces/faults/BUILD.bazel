@@ -5,5 +5,7 @@ package(default_visibility = ["//traces:__subpackages__"])
 worker_faults(
     fakes = ["//traces/worker/test:test_support"],
     protos = ["//proto/traces/query/v2:ts"],
+    # The SHA-256 of the exporters' invented token in traces.fault.test.ts.
+    vars = {"INGEST_TOKEN_SHA256": "5b5bdc8f7d7f069e4412b6be6ca2f47106a5d64feee6f24456e1910fbfe924ba"},
     vps = True,
 )
