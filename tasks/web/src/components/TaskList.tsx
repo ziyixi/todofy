@@ -7,7 +7,7 @@ import type { RowPlace } from '../task-rows';
 import { groupTasks, isOverdueGroup, type GroupBy } from '../task-groups';
 import { TaskTreeRow } from './TaskTreeRow';
 import type { TaskMenuActions } from './TaskMenu';
-import { TaskDetachZone } from './TaskDrag';
+import { EmptySectionDropZone, TaskDetachZone } from './TaskDrag';
 import type { CatalogDrag } from '../task-drag';
 import { CatalogDropZones, useCatalogDrag } from './CatalogDrag';
 import { GroupDatePicker } from './GroupDatePicker';
@@ -233,7 +233,7 @@ export function TaskList({
         const section = groupBy === 'section' && sections.find((item) => item.id === group);
         return section ? (
           <SectionGroup key={group} drag={{ kind: 'section', item: section, siblings: sections }} {...head}>
-            {rows}
+            {items.length ? rows : <EmptySectionDropZone section={section} />}
           </SectionGroup>
         ) : (
           <section key={group}>

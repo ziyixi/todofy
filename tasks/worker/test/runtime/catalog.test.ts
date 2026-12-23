@@ -406,6 +406,15 @@ describe('catalog order', () => {
     expect((await add('labels', { title: 'synthetic-two' })).sort_order).toBe(2);
     expect((await add('filters', { title: 'Synthetic filter', query: 'today' })).sort_order).toBe(1);
   });
+
+  test('a second label of one name is refused in words', async () => {
+    await add('labels', { title: 'Synthetic family' });
+    const again = await harness.mutate('POST', `/api/tasks/v1/labels?request_id=${randomUUID()}`, {
+      title: 'Synthetic family',
+    });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ error: { message: 'This name is taken already.' } });
+  });
 });
 
 describe('catalog deletion', () => {

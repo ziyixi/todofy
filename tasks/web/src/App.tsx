@@ -306,7 +306,55 @@ function PullIndicator({ offset, refreshing }: { offset: number; refreshing: boo
   );
 }
 
-/** The catalog's error with Retry, and the notice line with Undo, Open (a task just added) and Dismiss. */
+/** The notice line with Undo, Open (a task just added) and Dismiss. */
+function Notice({
+  actions,
+  onUndo,
+  openTask,
+}: {
+  actions: TaskActions;
+  onUndo: () => void;
+  openTask: TaskOpening['openTask'];
+}) {
+  const { notice, noticeTask, setNotice } = actions;
+  if (!notice) return null;
+  return (
+    // It goes by itself after a few seconds (useNotice); the pointer or focus on it keeps it.
+    <div
+      className="notice"
+      role="status"
+      onMouseEnter={() => actions.holdNotice(true)}
+      onMouseLeave={() => actions.holdNotice(false)}
+      onFocus={() => actions.holdNotice(true)}
+      onBlur={() => actions.holdNotice(false)}
+    >
+      {notice}
+      {actions.canUndo && (
+        <button type="button" className="text-button" onClick={onUndo}>
+          Undo
+        </button>
+      )}
+      {noticeTask && (
+        // ui: shell/notice.open
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            setNotice('');
+            void openTask(noticeTask);
+          }}
+        >
+          Open
+        </button>
+      )}
+      <button type="button" className="text-button" onClick={() => setNotice('')}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+/** The catalog's error with Retry, and the notice line. */
 function Banners({
   catalog,
   actions,
@@ -316,7 +364,6 @@ function Banners({
   actions: TaskActions;
   openTask: TaskOpening['openTask'];
 }) {
-  const { notice, noticeTask, setNotice } = actions;
   return (
     <>
       {catalog.catalogError && (
@@ -327,39 +374,7 @@ function Banners({
           </button>
         </div>
       )}
-      {notice && (
-        // It goes by itself after a few seconds (useNotice); the pointer or focus on it keeps it.
-        <div
-          className="notice"
-          role="status"
-          onMouseEnter={() => actions.holdNotice(true)}
-          onMouseLeave={() => actions.holdNotice(false)}
-          onFocus={() => actions.holdNotice(true)}
-          onBlur={() => actions.holdNotice(false)}
-        >
-          {notice}
-          {actions.canUndo && (
-            <button className="text-button" onClick={() => void actions.undo()}>
-              Undo
-            </button>
-          )}
-          {noticeTask && (
-            // ui: shell/notice.open
-            <button
-              className="text-button"
-              onClick={() => {
-                setNotice('');
-                void openTask(noticeTask);
-              }}
-            >
-              Open
-            </button>
-          )}
-          <button className="text-button" onClick={() => setNotice('')}>
-            Dismiss
-          </button>
-        </div>
-      )}
+      <Notice actions={actions} onUndo={() => void actions.undo()} openTask={openTask} />
     </>
   );
 }
@@ -536,6 +551,9 @@ function EditorDialog({
   actions: TaskActions;
   opening: TaskOpening;
 }) {
+  /** What an action said that shows nothing else in the dialog, which covers the page's notice line. */
+  const [said, setSaid] = useState('');
+  const say = (action: Promise<string>) => void action.then(setSaid);
   return (
     <ErrorBoundary>
       <TaskDialog
@@ -556,7 +574,7 @@ function EditorDialog({
         onSaveMany={actions.addTasks}
         onDelete={actions.deleteTask}
         onComplete={actions.complete}
-        onDoToday={(task) => void actions.doToday(task)}
+        onDoToday={(task) => say(actions.doToday(task))}
         onOpen={(id) =>
           void opening.openTask(id, false, [...(state.previous ?? []), ...(state.task ? [state.task.id] : [])])
         }
@@ -565,8 +583,13 @@ function EditorDialog({
             ? () => void opening.openTask(state.previous?.at(-1) ?? '', false, state.previous?.slice(0, -1))
             : undefined
         }
-        onDuplicate={(task) => void actions.duplicateTask(task)}
-        onCopyLink={(task) => void actions.copyTaskLink(task)}
+        onDuplicate={(task) => say(actions.duplicateTask(task))}
+        onCopyLink={(task) => say(actions.copyTaskLink(task))}
+        notice={
+          said === actions.notice && (
+            <Notice actions={actions} onUndo={() => say(actions.undo())} openTask={opening.openTask} />
+          )
+        }
       />
     </ErrorBoundary>
   );
@@ -697,11 +720,12 @@ function useTitlebarSearch(titlebar: boolean, page: Route['page'], setSearch: Se
   }
 }
 
-/** A task dropped on the sidebar, out of its parent, on an Upcoming day or on a row of the list. */
+/** A task dropped on the sidebar, out of its parent, on an Upcoming day, on an empty section or on a row of the list. */
 async function dropTask(actions: TaskActions, timeZone: string, task: Task, target: TaskDrop) {
   if (target.kind === 'category') return actions.dropOnCategory(task.id, target.target, timeZone);
   if (target.kind === 'detach') return actions.detach(task);
   if (target.kind === 'day') return actions.dropOnDay(task, target.date, timeZone);
+  if (target.kind === 'section') return actions.dropInSection(task, target.section);
   return actions.dropInList(task, target);
 }
 
@@ -767,7 +791,6 @@ export function App() {
   const { setSelected, setNotice } = actions;
   const placeCatalogItem = useCatalogWrites(actions, catalogState);
   const opening = useTaskOpening({ route, upcomingDate: workspace.date, catalog, loadCatalog, setNotice });
-  const { addTask } = opening;
   const mailLaunches = useLaunches(opening, catalog, setReviewRequest);
   // A window left open overnight, or while Home, Watch or a mail conversion added tasks, shows today's list and counts
   // on return.
@@ -791,7 +814,7 @@ export function App() {
     if (!actions.canUndo) setNotice('');
   });
   useTitlebarSearch(titlebar, route.page, workspace.setSearch);
-  useKeyboard(addTask, searchRef);
+  useKeyboard(opening.addTask, searchRef);
   const editCatalog = (kind: CatalogKind, item?: CatalogItem) => setCatalogEditor({ kind, item });
   return (
     <KitProvider language="en">
@@ -816,9 +839,10 @@ export function App() {
           <Sidebar
             route={route}
             catalog={catalog}
-            onAddTask={() => void addTask()}
+            onAddTask={() => void opening.addTask()}
             onAddProject={() => editCatalog('project')}
             onEditCatalog={editCatalog}
+            onArchive={actions.archiveProject}
             onCatalogSaved={catalogState.refreshCatalog}
             onError={actions.setNotice}
             onNotifications={() => {
@@ -853,7 +877,7 @@ export function App() {
               route={route}
               moreOpen={showSidebar}
               onMore={() => setShowSidebar((current) => !current)}
-              onAdd={() => void addTask()}
+              onAdd={() => void opening.addTask()}
               showAdd={isListView(route.page) && route.page !== 'completed'}
             />
           )}

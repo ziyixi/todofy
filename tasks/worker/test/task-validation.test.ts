@@ -74,9 +74,16 @@ test('validateTaskFields enforces kind, effort, step rules, and field length/num
   );
   expect(() => validateTaskFields(sampleRow({ kind: 'step', parent_id: '' }))).toThrow('A step needs a parent task');
 
-  expect(() => validateTaskFields(sampleRow({ title: '' }))).toThrow('Invalid task input');
-  expect(() => validateTaskFields(sampleRow({ title: 'x'.repeat(501) }))).toThrow('Invalid task input');
-  expect(() => validateTaskFields(sampleRow({ description: 'x'.repeat(16001) }))).toThrow('Invalid task input');
+  expect(() => validateTaskFields(sampleRow({ title: '' }))).toThrow('A task needs a name.');
+  expect(() => validateTaskFields(sampleRow({ title: 'x'.repeat(600) }))).toThrow(
+    'The name is too long: 600 of 500 characters.',
+  );
+  expect(() => validateTaskFields(sampleRow({ description: 'x'.repeat(20_000) }))).toThrow(
+    'The description is too long: 20,000 of 16,000 characters.',
+  );
+  expect(
+    validateTaskFields(sampleRow({ title: 'x'.repeat(500), description: 'x'.repeat(16_000), label_ids: '[]' })),
+  ).toEqual([]);
   expect(() => validateTaskFields(sampleRow({ sort_order: Number.NaN }))).toThrow('Invalid task input');
 
   expect(() => validateTaskFields(sampleRow({ priority: 0 }))).toThrow('Invalid task input');

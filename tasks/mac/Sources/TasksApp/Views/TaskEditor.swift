@@ -559,8 +559,8 @@ struct TaskEditorSheet: View {
                 Spacer()
                 Button("Paste as one") {
                     let lines = pasted?.map(\.title) ?? []
-                    form.draft.title = String(([form.draft.title.trimmingCharacters(in: .whitespaces)] + lines)
-                        .filter { !$0.isEmpty }.joined(separator: " ").prefix(500))
+                    form.draft.title = ([form.draft.title.trimmingCharacters(in: .whitespaces)] + lines)
+                        .filter { !$0.isEmpty }.joined(separator: " ")
                     pasted = nil
                 }
                 .buttonStyle(.kit(.secondary, small: true))

@@ -39,7 +39,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A repeating date's rule after it, quieter, as on the Mac. */
+/* A repeating date's rule after it, quieter, as on the Mac; the date stays whole and the rule is cut. */
+.property-trigger.has-date .property-value {
+  flex: 1 0 auto;
+}
 .property-repeat {
   display: inline-flex;
   flex: 0 1 auto;

@@ -45,7 +45,7 @@ struct CatalogEditorPanel: View {
                 if request.kind == .project { projectFields }
                 if request.kind == .section {
                     KitFormField(label: "Project") {
-                        KitSelect(selection: $draft.projectId, options: model.catalog.projects.filter { !$0.archived }.map {
+                        KitSelect(selection: $draft.projectId, options: ArchivedProjects.active(model.catalog.projects).map {
                             KitOption(value: $0.id, title: $0.title, swatch: $0.color)
                         }, placeholder: "Choose a project", width: 300)
                     }
@@ -79,14 +79,17 @@ struct CatalogEditorPanel: View {
         }
     }
 
-    /// A project's parent, and Archived once it exists.
+    /// A project's parent (the one it has, or any other active project), and Archived once it exists.
     @ViewBuilder
     private var projectFields: some View {
+        let active = Set(ArchivedProjects.active(model.catalog.projects).map(\.id))
+        let parents = model.catalog.projects.filter { project in
+            if project.id == draft.parentId { return true }
+            return active.contains(project.id) && !project.inbox && project.id != request.project?.id
+        }
         KitFormField(label: "Parent project") {
             KitSelect(selection: $draft.parentId, options: [KitOption(value: "", title: "No parent")]
-                + model.catalog.projects.filter { !$0.inbox && !$0.archived && $0.id != request.project?.id }.map {
-                    KitOption(value: $0.id, title: $0.title, swatch: $0.color)
-                }, width: 300)
+                + parents.map { KitOption(value: $0.id, title: $0.title, swatch: $0.color) }, width: 300)
         }
         if editing { KitCheckbox(isOn: $draft.archived, label: "Archived", fontSize: 12) }
     }

@@ -23,7 +23,6 @@ it('marks the tab outdated when an answer comes from another build, and tells th
   // The page and what is typed in it stay while its routes are still there.
   await act(() => outdated.checkBuild(answer(200, 'newer-build')));
   expect(result.current).toBe('newer');
-  expect(outdated.isOutdated()).toBe(true);
   await act(() => outdated.checkBuild(answer(404, 'newer-build', 'Resource does not exist')));
   expect(result.current).toBe('newer');
 });
@@ -43,10 +42,11 @@ it('gives a page that just opened from the device the time to go over to the new
   vi.useFakeTimers({ now: 0 });
   vi.stubGlobal('navigator', { serviceWorker: { controller: {} } });
   try {
+    const { result } = renderHook(() => outdated.useServed());
     await outdated.checkBuild(answer(200, 'newer-build'));
-    expect(outdated.isOutdated()).toBe(false);
-    vi.advanceTimersByTime(outdated.OWN_RELOAD_MS);
-    expect(outdated.isOutdated()).toBe(true);
+    expect(result.current).toBe('current');
+    act(() => void vi.advanceTimersByTime(outdated.OWN_RELOAD_MS));
+    expect(result.current).toBe('newer');
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -58,12 +58,22 @@ it('takes an unknown route for an update only when an answer names no build', as
   await outdated.checkBuild(answer(404, 'unit-test-build', UNKNOWN_ROUTE));
   await outdated.checkBuild(answer(404, undefined, 'Resource does not exist'));
   await outdated.checkBuild(answer(200));
-  expect(outdated.isOutdated()).toBe(false);
+  expect(outdated.isGone()).toBe(false);
   await outdated.checkBuild(answer(404, undefined, UNKNOWN_ROUTE));
-  expect(outdated.isOutdated()).toBe(true);
+  expect(outdated.isGone()).toBe(true);
 });
 
 it('takes a method its path does not take for an update', async () => {
   await outdated.checkBuild(answer(405));
-  expect(outdated.isOutdated()).toBe(true);
+  expect(outdated.isGone()).toBe(true);
+});
+
+it('keeps telling why a write failed while the page still works, and asks for the reload once it does not', async () => {
+  const { describeError } = await import('./api');
+  const lost = new TypeError('Synthetic lost connection');
+  const reason = describeError(lost);
+  await outdated.checkBuild(answer(200, 'newer-build'));
+  expect(describeError(lost)).toBe(reason);
+  await outdated.checkBuild(answer(405, 'newer-build'));
+  expect(describeError(lost)).toBe('Tasks was updated. Reload to continue.');
 });

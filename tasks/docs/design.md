@@ -82,6 +82,10 @@ under the same parent, and a section by its heading among its project's sections
 `sort_order` write with Undo moves it. On the web Space on the link or heading picks it up for the arrow keys. A finger
 does not drag them: it scrolls the sidebar and opens the menu.
 
+Archiving a project takes its subprojects out of sight with it: the notice counts them and offers Undo, Archived projects
+lists them under it, and no picker offers one of them for a task. The page of such a project has Unarchive in place of
+Add task, Section and the section tools, since the Worker refuses a task there; a new task started from it goes to Inbox.
+
 A list seen before shows its last rows at once while it is read again: the first page of the last 20 lists stays in
 memory, never on disk, and a write changes a task in all of them. A return to a list makes the one read it always made.
 Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
@@ -118,9 +122,9 @@ order independently of the main view's sort selection; dragging cannot convert a
 Lists and child editors use the existing dnd-kit version. A six-pixel mouse movement starts a drag from
 the title or row surface; other controls keep their ordinary clicks. A floating preview follows the pointer
 and animates on drop. The handle remains for keyboard use. Main-list row edges insert before/after at
-the target's parent level; the middle moves under that task and opens its child branch. Known descendant
-targets are disabled; the existing Worker rejects cycles. Only drop saves a narrow etag-checked update,
-never pointer movement. No new backend method, schema or persistent drag state is needed.
+the target's parent level; the middle moves under that task and opens its child branch. A section without
+rows takes a task dropped on it. Known descendant targets are disabled; the existing Worker rejects cycles.
+Only drop saves a narrow etag-checked update, never pointer movement. No new backend method, schema or persistent drag state is needed.
 
 Nested rows use indentation for parent context without repeating the parent title at the right. A normal
 row has one completion circle, with a tick on hover/focus. The header's Select button, Select task in the menu,
@@ -139,9 +143,9 @@ is gone, and Complete one that is already completed, and does the rest.
 
 Add task fills in what its page shows: a project page's project, a label page's label, today on Today, and on Upcoming
 the first day shown (today, once that day is over). A project's page lists every section with its heading, empty ones
-too, and beside each heading Edit section and Add task to that section. The notice after adding says where the task
-went ("Added to Work › Drafts") with Undo and Open, since the list shown may not be the one it went to
-(`parity/fixtures/task-capture.json`).
+too, and beside each heading Edit section and Add task to that section (not while the project is archived). The notice
+after adding says where the task went ("Added to Work › Drafts") with Undo and Open, since the list shown may not be the
+one it went to (`parity/fixtures/task-capture.json`).
 
 Enter in the name saves and keeps the dialog: a new task's form keeps its project, date, labels and other values with an
 empty name and description for the next one and counts what it added; a saved task shows Saved. Enter that an input
@@ -150,20 +154,29 @@ method takes, or with a modifier key, is not a save. Add task, Save changes and 
 No way out loses what was typed. ✕, Escape, a click outside, Back and opening another task save a saved task's changes
 in one write first, and the dialog stays open with the reason when that fails; a name that was cleared stays as it was
 saved. A subtask or step whose name is typed in its line and not entered yet is added first, by Save changes and by
-completing the task too. A press that began inside a dialog, such as a text selection let go past its edge, is not a
+completing the task too. So is a date typed in a form's date panel and not applied: a click outside the panel, each way
+out and each save take it (`web/src/useTypedDates.ts`), and one that cannot be read, or has a time the task does not
+keep, leaves the panel open on the reason; only Escape in the panel gives it up. A press that began inside a dialog, such as a text selection let go past its edge, is not a
 click outside. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
 task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
-changes (a saved one, Close while nothing changed) give the form up.
+changes (a saved one, Close while nothing changed) give the form up. A row's quick editor and a branch's Add subtask
+line save what was typed when their page or branch goes, and a notice says when that failed. The browser asks before the
+page is left or reloaded while something typed is not saved (`web/src/useUnsaved.ts`).
+
+A task that another device changed since it was opened is saved all the same: the form's own changes go over what the
+task is now (`web/src/task-merge.ts`). When both changed the same thing, nothing is written yet: the form keeps what was
+typed, the message says what the other device made of it, and the next save keeps the form's.
 
 Pasting two or more lines into a new task's name offers "Add N tasks" (one per line, at most 50, list markers and
-checkboxes stripped, no parsing of dates or projects) or "Paste as one". Each task gets the form's other values and
-keeps its own request ID, so a retry after a failure creates none twice; Undo deletes the ones created.
+checkboxes stripped, no parsing of dates or projects, after one for a name typed before) or "Paste as one". Each task
+gets the form's other values and keeps its own request ID, so a retry after a failure creates none twice; Undo deletes
+the ones created.
 
 Edit in a row's menu (right click or More) edits the task in place, as Todoist's quick editor does: name,
 description, date, deadline, priority, labels and project in a compact card where the row was. It reads the task
 once for its full description and etag (the description stays disabled at its final height until then), and Save
-sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details opens the
-full editor; clicking a row still opens task details.
+sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details saves and opens
+the full editor; clicking a row still opens task details.
 
 A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
 leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Every notice goes by itself: after
@@ -179,7 +192,9 @@ that would close a cycle (one added meanwhile can make it one); it stays removed
 after a failure part way. A details save's Undo writes back only the fields it changed, a place or a schedule as a whole
 (`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. A completion in Plan, Focus or
 the Mac's menu bar offers Undo too: a recurring step is also open again in the day queue its completion settled, where
-it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about.
+it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about. The task
+details cover the page's notice line, so what Plan for today beside a step, Duplicate and Copy link say shows over them
+on the web.
 
 A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
 brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,
@@ -231,8 +246,7 @@ moved to Monday is next due on the Friday it would have been. On a day the rule 
 without named days ("every 2 weeks") counts from the new date.
 An imported rule the controls cannot represent stays unchanged until the owner chooses a replacement.
 Completed children remain visible. Moving an existing timed date retains its clock time in the task's
-timezone, including daylight-saving changes. Context-menu date text saves ordinary Tasks as calendar dates
-and points to task details for explicit executable timing; Steps retain the entered time.
+timezone, including daylight-saving changes.
 
 Existing descriptions render Markdown and bare links immediately. Edit description, or a double-click on the
 rendered text (not on a link), opens the draft; Done

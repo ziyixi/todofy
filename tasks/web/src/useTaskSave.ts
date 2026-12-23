@@ -1,8 +1,10 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { describeError, type Catalog, type Task, type TaskDraft } from './api';
 import type { ChildDraft } from './useChildDraft';
+import type { TypedDates } from './useTypedDates';
 import { planningChanges, planningDraft, type PlanningDraft } from './task-planning';
 import { sameContent, taskDraft, type KeptDraft, type TaskForm } from './task-draft';
+import { readMerged, writeMerged } from './task-merge';
 import { useRetriedWrite } from './useRetriedWrite';
 
 /** The dialog's busy flag and error line, which every write shares. */
@@ -50,8 +52,12 @@ interface SaveState {
   setGoalTitle: (title: string) => void;
   draft: TaskDraft;
   setDraft: Dispatch<SetStateAction<TaskDraft>>;
+  /** The draft as it was set last, for a save that waited for a typed date. */
+  latestDraft: () => TaskDraft;
   planning: { draft: PlanningDraft; setDraft: (draft: PlanningDraft) => void };
   work: Work;
+  /** The dates typed in the dialog's pickers. */
+  dates: TypedDates;
   /** The subtask or step being typed in the dialog. */
   child: ChildDraft;
 }
@@ -64,27 +70,41 @@ interface Written {
 
 /** One write of the form's content and planning, under the task's etag; a lost answer is asked for again. */
 function useTaskWrite(state: SaveState) {
-  const { props, currentTask, draft, planning, work } = state;
+  const { props, currentTask, latestDraft, planning, work } = state;
   const { task, catalog } = props;
   const retried = useRetriedWrite<TaskForm, Task>(props.kept?.lost);
   /** The write that is on its way. */
   const writing = useRef<Promise<Written | undefined>>(undefined);
   const changes = planningChanges(planning.draft, planningDraft(currentTask));
   // A saved task's name that was cleared stays as it was saved.
-  const content = { ...draft, title: draft.title.trim() || (task && currentTask?.title) || '' };
+  const contentOf = (draft: TaskDraft) => ({
+    ...draft,
+    title: draft.title.trim() || (task && currentTask?.title) || '',
+  });
   /** Whether the form holds something a saved task does not. */
-  const changed = Boolean(
-    task && currentTask && (changes.paths.length || !sameContent(content, taskDraft(currentTask))),
-  );
+  const differs = (draft: TaskDraft) =>
+    Boolean(task && currentTask && (changes.paths.length || !sameContent(contentOf(draft), taskDraft(currentTask))));
+  const form = (draft = latestDraft()): TaskForm => ({
+    draft: { ...contentOf(draft), dueTimezone: draftTimezone(draft, catalog.timeZone) },
+    planning: planning.draft,
+  });
+  /** The task as it was read again, which the next write goes over, with the form that goes over it. */
+  function hold(now: Task, merged: TaskForm) {
+    retried.forget();
+    state.setCurrentTask(now);
+    state.setDraft(merged.draft);
+    planning.setDraft(merged.planning ?? planningDraft(now));
+    if (merged.draft.keyResultId !== latestDraft().keyResultId) state.setGoalTitle(now.keyResultTitle);
+  }
+  const put = (values: TaskForm, over: Task | undefined) =>
+    retried.write(values, over, (sent, original, requestId) =>
+      props.onSave(sent.draft, original, requestId, formPlanning(sent, original)),
+    );
   async function send(): Promise<Written | undefined> {
     work.setBusy(true);
     work.setError('');
     try {
-      const saved = await retried.write(
-        { draft: { ...content, dueTimezone: draftTimezone(draft, catalog.timeZone) }, planning: planning.draft },
-        currentTask,
-        (form, original, requestId) => props.onSave(form.draft, original, requestId, formPlanning(form, original)),
-      );
+      const saved = await (currentTask ? writeMerged(form(), currentTask, put, hold) : put(form(), undefined));
       const next = { saved, content: taskDraft(saved), planning: planningDraft(saved) };
       if (task) {
         // What was saved is the form's new baseline.
@@ -105,7 +125,7 @@ function useTaskWrite(state: SaveState) {
   /** Sends the form; answers what was saved, or nothing when it could not (the error line says why). */
   function write(): Promise<Written | undefined> {
     if (writing.current) return writing.current;
-    if (!content.title) return Promise.resolve(undefined);
+    if (!contentOf(latestDraft()).title) return Promise.resolve(undefined);
     writing.current = send();
     return writing.current;
   }
@@ -113,12 +133,15 @@ function useTaskWrite(state: SaveState) {
     write,
     /** The write that is on its way, if there is one. */
     pending: () => writing.current,
-    changed,
+    changed: differs(state.draft),
+    unsaved: () => differs(latestDraft()),
+    /** After a refusal of something else than a save, since `base` changed elsewhere: answers what to tell the owner. */
+    readAgain: (base: Task) => readMerged(form(), base, hold).then(({ refusal }) => refusal.message, describeError),
     /** A new task's form as it stands, for the next Add task. */
     kept: (): KeptDraft => ({
-      draft,
+      draft: latestDraft(),
       planning: changes.paths.length ? planning.draft : undefined,
-      goalTitle: draft.keyResultId ? state.goalTitle : undefined,
+      goalTitle: latestDraft().keyResultId ? state.goalTitle : undefined,
       lost: retried.lost(),
     }),
   };
@@ -130,19 +153,32 @@ function useTaskWrite(state: SaveState) {
  * How the dialog saves. Save closes it (or returns to the task it came from). Enter in the name and Done under the
  * description save and stay: a saved task shows Saved until the form changes, a new one leaves its project, date and
  * the rest for the next. Every other way out (`leave`) saves a saved task's changes first and keeps a new one's form;
- * only the footer's Cancel and Discard changes give the form up. Save and `leave` first add the subtask or step whose
- * name is typed and not entered yet.
+ * only the footer's Cancel and Discard changes give the form up. Each first takes a date that is typed and not applied
+ * yet, and Save and `leave` add the subtask or step whose name is typed and not entered yet.
  */
 export function useTaskSave(state: SaveState) {
-  const { props, draft, setDraft, planning, work, child } = state;
+  const { props, draft, setDraft, latestDraft, planning, work, dates, child } = state;
   const { task, onClose } = props;
   const onSaveComplete: () => void | Promise<void> = props.onSaveComplete ?? onClose;
-  const { write, pending, changed, kept } = useTaskWrite(state);
+  const { write, pending, changed, unsaved, readAgain, kept } = useTaskWrite(state);
   const [savedDraft, setSavedDraft] = useState<{ content: TaskDraft; planning: PlanningDraft }>();
   const [added, setAdded] = useState(0);
   const leaving = useRef(false);
   // Track draft changes so viewing a property keeps the save confirmation.
-  const saveComplete = savedDraft?.content === draft && savedDraft?.planning === planning.draft;
+  const savedAs = (content: TaskDraft) => savedDraft?.content === content && savedDraft.planning === planning.draft;
+  /** Takes the dates typed in the pickers into the draft; false when one could not, which its panel says. */
+  async function takeDates() {
+    work.setBusy(true);
+    try {
+      return await dates.take();
+    } finally {
+      work.setBusy(false);
+    }
+  }
+  /** Something is typed beside the form's fields: a date, or a child. */
+  const typed = () => dates.typed() || child.typed;
+  /** Takes the typed dates and adds the typed child; false when one of them could not. */
+  const takeTyped = async () => (!dates.typed() || (await takeDates())) && (!child.typed || (await child.addTyped()));
   async function returnFrom() {
     work.setBusy(true);
     try {
@@ -155,7 +191,7 @@ export function useTaskSave(state: SaveState) {
   }
   /** Saves and keeps the dialog: a new task's form is ready for the next one. */
   async function save() {
-    if (work.busy) return false;
+    if (work.busy || (dates.typed() && !(await takeDates()))) return false;
     setSavedDraft(undefined);
     const next = await write();
     if (!next) return false;
@@ -168,8 +204,8 @@ export function useTaskSave(state: SaveState) {
   }
   /** Saves and closes; at once when nothing changed since the last save. */
   async function saveAndClose() {
-    if (work.busy || (child.typed && !(await child.addTyped()))) return;
-    if (!saveComplete) {
+    if (work.busy || (typed() && !(await takeTyped()))) return;
+    if (!savedAs(latestDraft())) {
       setSavedDraft(undefined);
       if (!(await write())) return;
     }
@@ -183,7 +219,8 @@ export function useTaskSave(state: SaveState) {
     try {
       // A write that is on its way carries the form, a new task's too.
       const written = pending();
-      if (written || (task && changed)) {
+      if (!written && dates.typed() && !(await takeDates())) return;
+      if (written || unsaved()) {
         if (!(await (written ?? write()))) return;
       } else if (!task) props.onKeep?.(kept());
       if (child.typed && !(await child.addTyped())) return;
@@ -192,5 +229,17 @@ export function useTaskSave(state: SaveState) {
       leaving.current = false;
     }
   }
-  return { save, saveAndClose, leave, write, saveComplete, changed: changed || child.typed, added };
+  return {
+    save,
+    saveAndClose,
+    leave,
+    write,
+    typed,
+    takeTyped,
+    unsaved,
+    readAgain,
+    saveComplete: savedAs(draft),
+    changed: changed || child.typed,
+    added,
+  };
 }

@@ -907,6 +907,16 @@ final class AppModel {
         }
     }
 
+    /// A task dropped on a section without rows goes into it (the web's dropInSection).
+    func dropInSection(_ id: String, _ section: TaskSection) async {
+        guard CatalogDrag.isTask(id), let task = await dragged(id), task.kind != "step" else { return }
+        try? await patchTask(task, paths: ["parent_id", "project_id", "section_id"]) { body in
+            body.parentId = ""
+            body.projectId = section.projectId
+            body.sectionId = section.id
+        }
+    }
+
     /// Moves a subtask out of its parent, to the end of its group (detach).
     // feature: task.drag.detach
     func detach(_ task: TaskItem) async {

@@ -20,7 +20,10 @@ js_library(
 
 js_library(
     name = "react_helpers_ts",
-    srcs = ["react.ts"],
+    srcs = [
+        "react.ts",
+        "refusal.ts",
+    ],
 )
 
 copied_source_files(
@@ -49,6 +52,14 @@ _BROWSER_RUNTIME_DATA = [
     "//tasks/web:bundle",
     "//tasks/worker/test:local_worker",
 ]
+
+tasks_browser_test(
+    name = "browser_catalog_archive_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/catalog-archive.spec.ts",
+)
 
 tasks_browser_test(
     name = "browser_catalog_detail_readiness_test",

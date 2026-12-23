@@ -2,11 +2,11 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 export function invalid(message = 'Invalid task input'): never {
   throw new RpcError(Code.INVALID_ARGUMENT, 'BAD_REQUEST', message);
 }
-export function missing(): never {
-  throw new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'Resource does not exist');
+export function missing(message = 'This does not exist any more. It may have been deleted on another device.'): never {
+  throw new RpcError(Code.NOT_FOUND, 'NOT_FOUND', message);
 }
 export function conflict(): never {
-  throw new RpcError(Code.ABORTED, 'ETAG_MISMATCH', 'Resource changed; refresh before editing');
+  throw new RpcError(Code.ABORTED, 'ETAG_MISMATCH', 'This was changed on another device. Refresh and try again.');
 }
 export function precondition(message: string): never {
   throw new RpcError(Code.FAILED_PRECONDITION, 'PRECONDITION_FAILED', message);

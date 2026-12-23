@@ -57,16 +57,30 @@ extension AppModel {
         }
     }
 
+    /// Archives a project, or brings an archived one back; the notice says what went with it and offers Undo.
     func toggleArchived(projectId id: String) async {
         guard let item = catalog.projects.first(where: { $0.id == id }), !item.inbox else { return }
-        await catalogWrite {
-            _ = try await self.api.updateProject(.with {
-                $0.etag = item.etag
-                $0.requestId = TasksConnection.requestId()
-                $0.project = .with { $0.name = item.name; $0.archived = !item.archived }
-                $0.updateMask = ["archived"]
-            })
+        let message = ArchivedProjects.notice(item, in: catalog.projects)
+        do {
+            let etag = try await writeArchived(item, etag: item.etag, archived: !item.archived)
+            taskChanged()
+            if route.page.isList { await refresh() }
+            offerUndo(message) {
+                _ = try await self.writeArchived(item, etag: etag, archived: item.archived)
+            }
+        } catch {
+            notice = describeError(error)
         }
+    }
+
+    /// Answers the project's new etag, for Undo.
+    private func writeArchived(_ item: Project, etag: String, archived: Bool) async throws -> String {
+        try await api.updateProject(.with {
+            $0.etag = etag
+            $0.requestId = TasksConnection.requestId()
+            $0.project = .with { $0.name = item.name; $0.archived = archived }
+            $0.updateMask = ["archived"]
+        }).etag
     }
 
     /// A project's or section's siblings in the order they show: the projects under its parent, or its project's sections.
@@ -75,8 +89,7 @@ extension AppModel {
             let project = catalog.sections.first { $0.id == id }?.projectId
             return catalog.sections.filter { $0.projectId == project && !$0.archived }.map { ($0.id, $0.sortOrder) }
         }
-        // A project whose parent is archived shows at the top, as in the sidebar.
-        let shown = catalog.projects.filter { !$0.archived && !$0.inbox }
+        let shown = ArchivedProjects.active(catalog.projects).filter { !$0.inbox }
         let ids = Set(shown.map(\.id))
         let parent = { (project: Project) in ids.contains(project.parentId) ? project.parentId : "" }
         guard let project = shown.first(where: { $0.id == id }) else { return [] }

@@ -29,6 +29,10 @@
   bottom: 0;
   height: 25%;
 }
+.task-drop-zone.drop-section {
+  top: 0;
+  bottom: 0;
+}
 /* A project's branch in the sidebar, or a section: its halves put another before or after it. */
 .sidebar-branch,
 .section-group {
@@ -58,7 +62,8 @@
 .task-drop-zone.drop-after.is-over::after {
   bottom: 0;
 }
-.task-row:has(> .drop-inside.is-over) {
+.task-row:has(> .drop-inside.is-over),
+.section-group:has(> .drop-section.is-over) {
   background: var(--selected);
   outline: 1px solid var(--accent);
   border-radius: 5px;

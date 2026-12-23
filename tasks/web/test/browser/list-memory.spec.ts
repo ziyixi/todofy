@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createResource, seedTask } from './seed';
+import { createResource, jsonBody, seedTask, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -91,4 +91,36 @@ test('a filter shows how many tasks its query finds before it is saved', async (
   await expect(dialog.getByText('2 open tasks match', { exact: true })).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Query', exact: true }).fill(`@${title} & overdue`);
   await expect(dialog.getByText('0 open tasks match', { exact: true })).toBeVisible();
+});
+
+test('the count under the title says when there are more tasks, and none after a read that failed', async ({
+  page,
+  request,
+}) => {
+  const suffix = crypto.randomUUID();
+  const project = await createResource(request, 'projects', { title: `Synthetic long ${suffix}` });
+  for (const title of ['One', 'Two']) await seedTask(request, { title, project_id: project.id });
+  let more = true;
+  let offline = true;
+  await page.route('**/api/tasks/v1/tasks?*', async (route) => {
+    const { searchParams } = new URL(route.request().url());
+    if (offline && searchParams.get('view') === 'upcoming') return route.abort('internetdisconnected');
+    if (searchParams.get('project_id') !== project.id) return route.continue();
+    const response = await route.fetch();
+    const body = await jsonBody<WireTaskList>(response);
+    await route.fulfill({ response, json: { ...body, ...(more && { next_page_token: 'synthetic' }) } });
+  });
+  await page.goto(`/#/project/${project.id}`);
+  const subtitle = page.locator('.view-subtitle');
+  await expect(subtitle).toHaveText('2+ tasks');
+  more = false;
+  await page.getByRole('button', { name: 'Refresh tasks', exact: true }).click();
+  await expect(subtitle).toHaveText('2 tasks');
+  await page.goto('/#/upcoming');
+  await expect(page.locator('.main-content').getByRole('alert')).toContainText('could not be reached');
+  // The week alone: how many tasks it holds is not known.
+  await expect(subtitle).toHaveText(/^\w{3} \d+ – (\w{3} )?\d+$/);
+  offline = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(subtitle).toHaveText(/ · \d+\+? tasks?$/);
 });

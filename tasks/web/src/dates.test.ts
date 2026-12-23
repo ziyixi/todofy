@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateLabel, shiftDate, todayDate } from './dates';
+import { dateLabel, nextWeek, shiftDate, thisWeekend, todayDate } from './dates';
 import { readRoute, routeHref } from './routes';
 
 describe('display dates and navigation', () => {
@@ -27,4 +27,14 @@ describe('display dates and navigation', () => {
     expect(shiftDate('2026-10-31', 1)).toBe('2026-11-01');
     expect(shiftDate('2026-11-01', 1)).toBe('2026-11-02');
   });
+});
+
+it('gives the row menu and the date panel one rule for this weekend and next week', () => {
+  // Tuesday, Saturday and Sunday.
+  expect(['2026-12-22', '2026-12-26', '2026-12-27'].map(thisWeekend)).toEqual([
+    '2026-12-26',
+    '2026-12-26',
+    '2027-01-02',
+  ]);
+  expect(['2026-12-22', '2026-12-26', '2026-12-27'].map(nextWeek)).toEqual(['2026-12-27', '2026-12-27', '2027-01-03']);
 });

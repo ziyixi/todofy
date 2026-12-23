@@ -2,7 +2,7 @@ import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { createHttpClient, HttpResponseError, RpcStatusError, type HttpCall } from '@ziyixi/proto/http-client';
 import { TasksUiService, type Catalog as ApiCatalog } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import type { Task as ApiTask, Project, Section, Label, SavedFilter } from '@ziyixi/proto/tasks/ui/v1/task_pb';
-import { checkBuild, isOutdated } from './outdated';
+import { checkBuild, isGone } from './outdated';
 
 export type Task = ApiTask;
 export type Catalog = Pick<ApiCatalog, 'projects' | 'sections' | 'labels' | 'filters' | 'timeZone'> &
@@ -58,9 +58,20 @@ async function ask(call: HttpCall): Promise<Response> {
 /** No answer is kept: the page opens from the device, so a login that ran out is found and renewed here. */
 export const send = askingAlways(ask);
 export const api = createHttpClient(TasksUiService, send);
+/** A write refused because what it changes was changed elsewhere since it was read. */
+export function changedElsewhere(reason: unknown): boolean {
+  return reason instanceof RpcStatusError && reason.status.reason === 'ETAG_MISMATCH';
+}
+/** Such a refusal, once the page has read what it shows again: its message says so to the owner. */
+export class ReadAgain extends Error {
+  constructor(message = 'This was changed on another device. It is up to date here now; try again.') {
+    super(message);
+  }
+}
 export function describeError(reason: unknown): string {
-  if (isOutdated()) return 'Tasks was updated. Reload to continue.';
+  if (isGone()) return 'Tasks was updated. Reload to continue.';
   if (reason instanceof NotReached) return 'Tasks could not be reached. Check your connection and try again.';
+  if (reason instanceof ReadAgain) return reason.message;
   if (reason instanceof RpcStatusError) return reason.status.localizedMessage?.message || reason.status.message;
   if (reason instanceof HttpResponseError && (reason.httpStatus === 401 || reason.httpStatus === 403))
     return 'Your session needs attention. Refresh to sign in again.';
