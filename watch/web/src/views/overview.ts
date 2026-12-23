@@ -84,8 +84,8 @@ function notifyStep({
 }: ServiceStatus): Pick<Step, 'text' | 'state'> {
   if (unsentTaskCount > 0) return { text: `${String(unsentTaskCount)} 条没进 Tasks`, state: 'warn' };
   const parts = [
-    ...(sentTaskCount > 0 ? [`写进 Tasks ${String(sentTaskCount)} 条`] : []),
-    ...(waitingChangeCount > 0 ? [`${String(waitingChangeCount)} 处等每日摘要`] : []),
+    ...(sentTaskCount > 0 ? [`Tasks ${String(sentTaskCount)} 条`] : []),
+    ...(waitingChangeCount > 0 ? [`待发 ${String(waitingChangeCount)} 处`] : []),
   ];
   return { text: parts.join('，') || '今天没有' };
 }

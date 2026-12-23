@@ -86,7 +86,7 @@ it('says in one screen what is watched, what changed and what could not be read'
     '2 / 3 正常',
     '今天 2 处不同',
     '1 处是噪声',
-    '写进 Tasks 1 条，2 处等每日摘要',
+    'Tasks 1 条，待发 2 处',
   ]);
   expect(steps[1]?.dataset.state).toBe('warn');
   expect([...root.querySelectorAll('.pc-panel-title')].map((title) => title.textContent)).toEqual([
@@ -111,8 +111,8 @@ it('says what became of the tasks: one that Tasks did not take is no success', a
     '2 条没进 Tasks',
     'warn',
   ]);
-  expect(await told({ waitingChangeCount: 1 })).toEqual(['1 处等每日摘要', 'ok']);
-  expect(await told({ sentTaskCount: 3 })).toEqual(['写进 Tasks 3 条', 'ok']);
+  expect(await told({ waitingChangeCount: 1 })).toEqual(['待发 1 处', 'ok']);
+  expect(await told({ sentTaskCount: 3 })).toEqual(['Tasks 3 条', 'ok']);
   // A change of a watch that keeps to itself is no task.
   expect(await told({})).toEqual(['今天没有', 'ok']);
 });
