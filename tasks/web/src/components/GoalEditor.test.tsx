@@ -2,7 +2,12 @@ import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
-import { KeyResultSchema, ObjectiveSchema, type KeyResult } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
+import {
+  KeyResultMilestoneSchema,
+  KeyResultSchema,
+  ObjectiveSchema,
+  type KeyResult,
+} from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api } from '../api';
 import { GoalEditor, GoalFocusEditor } from './GoalEditor';
 
@@ -197,14 +202,30 @@ it('opens a closed form again with what was typed, until Cancel', () => {
 
 it('lays what was typed over the goal as it is when the form opens again, and never takes a confirmation back', async () => {
   const write = vi.spyOn(api, 'updateKeyResult').mockResolvedValue(goal);
-  opened(resultForm(goal));
+  const opening = create(KeyResultSchema, {
+    ...goal,
+    milestones: [
+      ...goal.milestones,
+      create(KeyResultMilestoneSchema, { id: 'gone', title: 'Synthetic milestone removed elsewhere' }),
+    ],
+  });
+  opened(resultForm(opening));
   type('Title', 'Synthetic typed title');
   type('Milestone 1', 'Synthetic typed milestone');
+  press('Add milestone');
+  type('Milestone 3', 'Synthetic new milestone');
   press('Close dialog');
   const newer = create(KeyResultSchema, {
     ...goal,
     notes: 'Synthetic notes from another device',
-    milestones: goal.milestones.map((milestone) => ({ ...milestone, completed: true })),
+    milestones: [
+      ...goal.milestones.map((milestone) => ({ ...milestone, completed: true })),
+      create(KeyResultMilestoneSchema, {
+        id: 'elsewhere',
+        title: 'Synthetic milestone from another device',
+        completed: true,
+      }),
+    ],
     etag: 'result-v2',
   });
   opened(resultForm(newer));
@@ -216,7 +237,11 @@ it('lays what was typed over the goal as it is when the form opens again, and ne
     keyResult: {
       title: 'Synthetic typed title',
       notes: 'Synthetic notes from another device',
-      milestones: [{ id: 'first', title: 'Synthetic typed milestone', completed: true }],
+      milestones: [
+        { id: 'first', title: 'Synthetic typed milestone', completed: true },
+        { id: 'elsewhere', title: 'Synthetic milestone from another device', completed: true },
+        { id: '', title: 'Synthetic new milestone', completed: false },
+      ],
     },
   });
   // Saved: the next opening starts from the goal again.

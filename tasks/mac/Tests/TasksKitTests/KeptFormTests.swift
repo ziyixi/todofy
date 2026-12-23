@@ -9,7 +9,10 @@ final class KeptFormTests: XCTestCase {
         $0.id = "result"
         $0.title = "Synthetic result"
         $0.notes = "Synthetic notes"
-        $0.milestones = [.with { $0.id = "first"; $0.title = "Synthetic milestone" }]
+        $0.milestones = [
+            .with { $0.id = "first"; $0.title = "Synthetic milestone" },
+            .with { $0.id = "gone"; $0.title = "Synthetic milestone removed elsewhere" },
+        ]
         $0.etag = "1"
     }
 
@@ -21,13 +24,20 @@ final class KeptFormTests: XCTestCase {
         var newer = goal
         newer.notes = "Synthetic notes from another device"
         newer.milestones[0].completed = true
+        newer.milestones[1] = .with {
+            $0.id = "elsewhere"
+            $0.title = "Synthetic milestone from another device"
+            $0.completed = true
+        }
         newer.etag = "2"
         let opened = KeptForm<TasksApi.KeyResult, TasksApi.KeyResult>(start: goal, form: typed).over(newer)
         XCTAssertEqual(opened.title, "Synthetic typed title")
         XCTAssertEqual(opened.notes, "Synthetic notes from another device")
         XCTAssertEqual(opened.etag, "2")
-        XCTAssertEqual(opened.milestones.map(\.title), ["Synthetic typed milestone", "Synthetic new milestone"])
-        XCTAssertEqual(opened.milestones.map(\.completed), [true, false])
+        XCTAssertEqual(opened.milestones.map(\.title), [
+            "Synthetic typed milestone", "Synthetic milestone from another device", "Synthetic new milestone",
+        ])
+        XCTAssertEqual(opened.milestones.map(\.completed), [true, true, false])
     }
 
     func testOnlyAChangeOrALostSaveIsWorthKeeping() {

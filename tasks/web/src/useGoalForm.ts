@@ -4,8 +4,9 @@ import { useRetriedWrite, type Attempt } from './useRetriedWrite';
 
 /** What a goal form holds that is not saved. */
 interface Kept<Form, Saved> {
-  /** The fields that were changed; the others are the goal's own, as they are when the form opens again. */
-  changed: Partial<Form>;
+  /** What the form showed before anything was changed, and what it holds. */
+  start: Form;
+  form: Form;
   /** The save whose answer is not known: it may be done, so the next save starts from it. */
   lost?: Attempt<Form, Saved>;
   /** Why the last save was refused, until the owner has read it. */
@@ -23,8 +24,9 @@ function changedFields<Form extends object>(form: Form, start: Form): Partial<Fo
 }
 
 /**
- * The draft of a Goals dialog and its save. No way out loses what was typed: the form opens again as it was closed,
- * until Save or Cancel. While a save runs only its answer closes the dialog, so a refusal is always read.
+ * The draft of a Goals dialog and its save. No way out loses what was typed: until Save or Cancel the form opens again
+ * with it, over the goal as it is by then. While a save runs only its answer closes the dialog, so a refusal is always
+ * read.
  */
 export function useGoalForm<Form extends object, Saved>(options: {
   /** Which form it is and of which goal. */
@@ -32,6 +34,8 @@ export function useGoalForm<Form extends object, Saved>(options: {
   /** What the form shows before anything is changed. */
   start: () => Form;
   original: Saved | undefined;
+  /** The fields that hold a list: what was changed in it, over the goal's own list as it is `now`. */
+  lists?: (start: Form, typed: Form, now: Form) => Partial<Form>;
   /** Why this draft cannot be saved, if it cannot. */
   check?: (form: Form) => string;
   send: (form: Form, original: Saved | undefined, requestId: string) => Promise<Saved>;
@@ -40,17 +44,22 @@ export function useGoalForm<Form extends object, Saved>(options: {
   const { id, original, onClose } = options;
   const [start] = useState(options.start);
   const [kept] = useState(() => keptForms.get(id) as Kept<Form, Saved> | undefined);
-  const [draft, setDraft] = useState<Form>({ ...start, ...kept?.changed });
+  const [draft, setDraft] = useState<Form>(() =>
+    kept
+      ? { ...start, ...changedFields(kept.form, kept.start), ...options.lists?.(kept.start, kept.form, start) }
+      : start,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(kept?.error ?? '');
   const retried = useRetriedWrite<Form, Saved>(kept?.lost);
   function keep(part: Partial<Kept<Form, Saved>>) {
-    keptForms.set(id, { changed: {}, error: '', ...(keptForms.get(id) as Kept<Form, Saved> | undefined), ...part });
+    const before = keptForms.get(id) as Kept<Form, Saved> | undefined;
+    keptForms.set(id, { start, form: draft, error: '', ...before, ...part });
   }
   function change(fields: Partial<Form>) {
     const next = { ...draft, ...fields };
     setDraft(next);
-    keep({ changed: changedFields(next, start) });
+    keep({ start, form: next });
   }
   async function save(event: FormEvent) {
     event.preventDefault();

@@ -1,0 +1,93 @@
+{
+  "about": "A key result form that was closed before Save or Cancel opens again over the goal as it is now (web goal-milestones.ts, Mac KeptForm.swift). Each milestone is [id, title]: `start` is what the form showed before anything was changed, `typed` what it held when it was closed, `now` the goal's list since, `opened` what the form shows.",
+  "cases": [
+    {
+      "name": "one added elsewhere stays, and a changed title goes over its own milestone",
+      "start": [["a", "First"]],
+      "typed": [["a", "First, reworded"]],
+      "now": [
+        ["a", "First"],
+        ["b", "Second"]
+      ],
+      "opened": [
+        ["a", "First, reworded"],
+        ["b", "Second"]
+      ]
+    },
+    {
+      "name": "one removed elsewhere stays away, and a new one comes last",
+      "start": [
+        ["a", "First"],
+        ["b", "Second"]
+      ],
+      "typed": [
+        ["a", "First"],
+        ["b", "Second, reworded"],
+        ["", "New"]
+      ],
+      "now": [
+        ["a", "First"],
+        ["c", "Third"]
+      ],
+      "opened": [
+        ["a", "First"],
+        ["c", "Third"],
+        ["", "New"]
+      ]
+    },
+    {
+      "name": "one removed in the form stays removed",
+      "start": [
+        ["a", "First"],
+        ["b", "Second"]
+      ],
+      "typed": [["b", "Second"]],
+      "now": [
+        ["a", "First"],
+        ["b", "Second"],
+        ["c", "Third"]
+      ],
+      "opened": [
+        ["b", "Second"],
+        ["c", "Third"]
+      ]
+    },
+    {
+      "name": "a title changed only elsewhere is the newer one",
+      "start": [
+        ["a", "First"],
+        ["b", "Second"]
+      ],
+      "typed": [
+        ["a", "First"],
+        ["b", "Second, reworded"]
+      ],
+      "now": [
+        ["a", "First, from elsewhere"],
+        ["b", "Second"]
+      ],
+      "opened": [
+        ["a", "First, from elsewhere"],
+        ["b", "Second, reworded"]
+      ]
+    },
+    {
+      "name": "a new one that a save with a lost answer added is there once",
+      "start": [["a", "First"]],
+      "typed": [
+        ["a", "First"],
+        ["", "New "],
+        ["", "First"]
+      ],
+      "now": [
+        ["a", "First"],
+        ["b", "New"]
+      ],
+      "opened": [
+        ["a", "First"],
+        ["b", "New"],
+        ["", "First"]
+      ]
+    }
+  ]
+}

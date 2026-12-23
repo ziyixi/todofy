@@ -37,8 +37,7 @@ extension KeptForm where Form == TasksApi.Objective {
 }
 
 extension KeptForm where Form == TasksApi.KeyResult {
-    /// The same for a key result and its focus. The page confirms milestones, not this form: one confirmed since it was
-    /// typed in stays confirmed.
+    /// The same for a key result and its focus.
     public func over(_ now: Form) -> Form {
         var next = now
         lay(\.title, on: &next)
@@ -52,15 +51,31 @@ extension KeptForm where Form == TasksApi.KeyResult {
         lay(\.focusStartMonth, on: &next)
         lay(\.focusEndMonth, on: &next)
         lay(\.focusText, on: &next)
-        lay(\.milestones, on: &next)
-        next.milestones = next.milestones.map { typed in
-            let current = now.milestones.first { $0.id == typed.id }
-            var milestone = typed
-            milestone.completed = current?.completed ?? false
-            milestone.completeTime = current?.completeTime
-            return milestone
-        }
+        next.milestones = laidMilestones(over: now.milestones)
         return next
+    }
+
+    /// The goal's milestones as they are now, confirmed or not, with what was done in the form over them (the web's
+    /// goal-milestones.ts, parity/fixtures/kept-milestones.json). One added elsewhere stays and one removed elsewhere
+    /// stays away. A new one is not added twice when a save whose answer was lost added it already.
+    private func laidMilestones(over now: [TasksApi.KeyResultMilestone]) -> [TasksApi.KeyResultMilestone] {
+        var laid: [TasksApi.KeyResultMilestone] = []
+        var elsewhere: Set<String> = []
+        for current in now {
+            guard let before = start.milestones.first(where: { $0.id == current.id }) else {
+                elsewhere.insert(current.title)
+                laid.append(current)
+                continue
+            }
+            guard let typed = form.milestones.first(where: { $0.id == current.id }) else { continue }
+            var milestone = current
+            if typed.title != before.title { milestone.title = typed.title }
+            laid.append(milestone)
+        }
+        let new = form.milestones.filter { milestone in
+            milestone.id.isEmpty && !elsewhere.contains(milestone.title.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return laid + new
     }
 }
 

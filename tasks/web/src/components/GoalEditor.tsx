@@ -2,6 +2,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api } from '../api';
+import { laidMilestones, type MilestoneDraft } from '../goal-milestones';
 import { useGoalForm } from '../useGoalForm';
 import { Dialog } from './Dialog';
 
@@ -43,10 +44,6 @@ interface EditorProps {
   onSaved: (goal: SavedGoal) => Promise<void>;
 }
 
-interface Milestone {
-  id: string;
-  title: string;
-}
 interface GoalDraft {
   title: string;
   description: string;
@@ -55,7 +52,7 @@ interface GoalDraft {
   floorText: string;
   targetText: string;
   notes: string;
-  milestones: Milestone[];
+  milestones: MilestoneDraft[];
   sourceUrl: string;
   archived: boolean;
   /** A new objective's place after the year's others. */
@@ -155,8 +152,8 @@ function MilestoneFields({
   milestones,
   setMilestones,
 }: {
-  milestones: Milestone[];
-  setMilestones: (milestones: Milestone[]) => void;
+  milestones: MilestoneDraft[];
+  setMilestones: (milestones: MilestoneDraft[]) => void;
 }) {
   return (
     <fieldset className="goal-milestone-fields">
@@ -275,6 +272,7 @@ export function GoalEditor(props: EditorProps) {
     id: `${kind}/${item?.id ?? year}`,
     start: () => initialDraft(props),
     original: item,
+    lists: (start, typed, now) => ({ milestones: laidMilestones(start.milestones, typed.milestones, now.milestones) }),
     send: async (form, original, requestId) => {
       const saved =
         kind === 'objective'

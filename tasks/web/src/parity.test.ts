@@ -15,6 +15,7 @@ import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
 import { outcomeStepsLine } from '@ziyixi/planning-ui/planning-outcomes';
 import { ringProgress } from '@ziyixi/planning-ui/StatusMarks';
 import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
+import { laidMilestones } from './goal-milestones';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
 import {
   chooseExecution,
@@ -70,6 +71,16 @@ it('reads, writes and names repeat rules as the fixtures say', () => {
     expect(writeRepeat(interval === undefined ? value : { ...value, interval }), rule).toBe(want);
   }
   for (const { rule, expect: want } of cases.label) expect(repeatLabel(rule), rule).toBe(want);
+});
+
+it("lays a kept form's milestones over the goal's as the fixtures say", () => {
+  type Milestones = [id: string, title: string][];
+  interface Case extends Record<'start' | 'typed' | 'now' | 'opened', Milestones> {
+    name: string;
+  }
+  const drafts = (milestones: Milestones) => milestones.map(([id, title]) => ({ id, title }));
+  for (const { name, start, typed, now, opened } of fixture<{ cases: Case[] }>('kept-milestones').cases)
+    expect(laidMilestones(drafts(start), drafts(typed), drafts(now)), name).toEqual(drafts(opened));
 });
 
 it('splits pasted lines as the fixtures say', () => {
