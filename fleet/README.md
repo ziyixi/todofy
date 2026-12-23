@@ -1,11 +1,11 @@
 # Fleet / 服务器监控
 
-Fleet 保存 VPS 的有界状态报告，显示 k3s、系统 daemon、Newsletter 和各服务在跑的版本。
+Fleet 保存 VPS 的有界状态报告，显示 k3s、系统 daemon、Newsletter 和 GitHub 发布回执。
 它没有 SSH、远程命令或 Kubernetes 修改权限。Newsletter 仍是独立 VPS 服务。
 
 Newsletter 的未确认数量是几类记录的合计，可能包含历史运行中断及重叠计数，不能当作失败邮件数。
-只有投递和采编的未确认记录、最近一次投递被邮件服务拒绝，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
-才作为警告交给 Home；其余计数只作提示。时限依据 06:00（洛杉矶）开始、之后每小时接续的每日任务，按当地日历日期判断，夏令时不影响，见 `worker/src/health.ts`。
+只有投递和采编的未确认记录，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
+才作为警告交给 Home；其余计数只作提示。时限依据 06:00（洛杉矶）开始、07:00–09:00 每小时接续的每日任务，按当地日历日期判断，夏令时不影响，见 `worker/src/health.ts`。
 Fleet 只显示计数；运行、期刊与思源存档的详情在 Newsletter 控制台，按 Newsletter 自己的 SQLite 记录读取。
 Fleet 保留只读；提醒的关闭与恢复在 Home 管理。导航地址由本应用 `wrangler.toml` 的公开 `HOME_URL` 与
 `NEWSLETTER_URL` 声明（`tools/cloud-config/generate.py` 按公开配置生成），UI 构建时读取；不从观察报告或另一应用的配置推断地址。
@@ -17,10 +17,7 @@ Home 复用 Fleet `VpsOps.status()`（props 为 newsletter）的信号与数值�
 
 - `worker/src/`：独立 HMAC 机器入口、Access owner API、SQLite DO 状态与 Home service bindings；`metrics.ts` 是节点遥测历史。
 - `web/`：只读 owner UI，个人控制台“服务器”下的“概览”与“资源”两页（见[页面](#页面)）；每分钟读取缓存观测，
-  资源曲线与定时任务的运行每五分钟读取一次，不探测服务器。页面从设备打开，先显示上次读到的状态，同时重新读取
-  （[offline shell](../packages/offline-shell/README.md)）。
-- `programs/` 与入口 `FleetApi`：程序经[程序入口](../api/README.md#call-an-app)只读页面能看到的内容；没有公网地址，只经
-  同账户 service binding。
+  资源曲线与定时任务的运行每五分钟读取一次，不探测服务器。
 - `platform/go/observer/`：非 root k3s CronJob，使用平台镜像每五分钟发送状态与节点数值；只读挂载见 `docs/observer.md`。
 - `faults/`：故障测试，用正式产物跑 Access 或 Home 不回答、服务器停止上报与重启。
 - `proto/fleet/` 与 `contracts/fleet-report-v1/`：owner API 与机器元数据合同。
@@ -60,7 +57,7 @@ bazel build //fleet
 
 历史在 SQLite DO 的 `metric_points` 中按节点（`host_key`）分三层，每行存每个序列的和、计数与最大值：
 5 分钟点保留 14 天，小时汇总 180 天，日汇总 2 年；单节点约 9,100 行、约 10 MB。每份报告写节点行与三层各一行，
-到期行每层每次最多删 32 行且只经主键；workerd 实测稳定状态每份报告 6 行写、16 行读（每天约 1,700 写）。
+到期行每层每次最多删 32 行且只经主键；workerd 实测稳定状态每份报告 6 行写、16 行读（每天约 1,700 写，Free 为 10 万）。
 
 | 范围 | 读取层 | 步长 | 最多点数 |
 | --- | --- | --- | --- |
@@ -75,7 +72,7 @@ Owner API（`proto/fleet/ui/v1`）：`GET /api/v1/nodes`、`GET /api/v1/nodes/{n
 一次最多读 730 行）。任一上报文件系统用量 ≥90% 沿用现有 `disk_high`；ZFS 上按数据集计算。
 
 定时任务的历史在 `job_runs`（`worker/src/job-runs.ts`）：报告只带每个 CronJob 最近一次按计划的运行，Fleet 每看到一次新的
-运行就记一行（计划时间、结束时间、结果、失败原因与退出码；observer 自己的任务不记），保留 90 天；只在开始和结束时写，其余报告每个任务只读一行。
+运行就记一行（计划时间、结束时间、结果、失败原因与退出码），保留 90 天；只在开始和结束时写，其余报告每个任务只读一行。
 成功的结束时间来自 Kubernetes，失败的是首份看到失败的报告的时间（最多晚 5 分钟）；两份报告之间被下一次运行盖过、又没看到
 结束的记 `unseen`。失败之后手动补跑成功不改那次失败。`GET /api/v1/jobs/{job}/runs?start_time=` 读一个任务的运行，
 `jobs/-` 读最近一份报告列出的每个任务，每个任务最多 400 次。
@@ -88,7 +85,7 @@ Home「后台任务」页要的任务记录（ops-v1 `jobs`，[docs/jobs.md](../
 Observer 的检查随 `//platform:check`；所有固定状态/遥测测试使用合成数据。生产仅通过 main Actions 发布，
 安装与身份配置由根部署流程管理。
 
-Fleet stores bounded VPS observations and the releases they show. Its owner UI is read-only; its independent HMAC identity can only
+Fleet stores bounded VPS observations and release receipts. Its owner UI is read-only; its independent HMAC identity can only
 submit telemetry. Missing telemetry remains unknown, and process/readiness checks never claim mail or model success.
 
 ## 工作负载就绪
@@ -112,8 +109,8 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 服务或定时任务的 Pod 等待镜像（`ErrImagePull`、`ImagePullBackOff`，observer 只报 `image_pull_failed`）超过 10 分钟为
 `workload_image_pull_failed`（警告，计数是这样的行数），按该应用的恢复手册重新发布一次即可；
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
-由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、KV 存储、书架转换、
-私有应用、未归属）算在服务器（Fleet）自己的状态上。
+由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、KV 存储、私有应用、
+未归属）算在服务器（Fleet）自己的状态上。
 主机上的 k3s 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报 `current`/`outdated`/`unknown`），服务器（Fleet）的
 状态出现 `host_component_outdated`（警告）。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，
 Fleet 从不自动升级。

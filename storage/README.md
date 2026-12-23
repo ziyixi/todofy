@@ -6,10 +6,8 @@ Each key selects a fixed namespace on the server. File data lives in Dropbox; th
 holds the connection state, key hashes, a cursor-signing key, the last provider error reason, request counters, the
 cached Dropbox space, the newest object scan, the [quota](#quota) with each namespace's tier and bytes, and the
 operation runs of its [Ops entrypoint](#ops). Storage uses no D1 and no cron trigger; counters are written periodically
-from memory (below). Its one R2 bucket holds its own daily [backup](docs/backup.md) and the second copies of the
-VPS's and the KV store's backups ([VPS backup](docs/vps-backup.md#the-second-copy)). Its one alarm runs every job of
-`worker/src/schedule.ts`, one per invocation: that backup, those copies, a restore, the object scan, the
-[restore drills](docs/restore-drill.md), and the plans and steps of a manifest cleanup. Apps in the same account can
+from memory (below). Its one R2 bucket holds its own daily [backup](docs/backup.md), and its one alarm runs that backup,
+a restore, the object scan and the steps of a manifest cleanup, one job per invocation. Apps in the same account can
 also write a second copy of their backups through the [`BackupObjects`](#backupobjects) entrypoint.
 
 The separate Dropbox app uses `files.metadata.read`, `files.content.read` and `files.content.write` with offline PKCE,
@@ -24,7 +22,7 @@ authorization, disconnecting removes the local connection, and connecting replac
 Machine requests use `Authorization: Bearer <application key>`. Owner cookies and Access assertions do not replace
 that key. Authentication precedes reading JSON or binary bodies. The ordinary Worker refuses a malformed key, and a
 well-formed key that is not one in force, with 401 before any Durable Object request (`worker/src/machine-gate.ts`):
-it compares the key's SHA-256 with the three derived keys' below, hashed in the Worker, and with the digests of the
+it compares the key's SHA-256 with the two derived keys' below, hashed in the Worker, and with the digests of the
 unrevoked keys, which each isolate reads from the object at most once a minute, and again at most once per 10 seconds
 for a key it does not know (a key created since). The object still checks every key it receives. Only the exact
 paths below are routes; a path under one is 404 for a key in force. The three machine paths are:
@@ -40,8 +38,9 @@ paths below are routes; a path under one is 404 for a key in force. The three ma
 
 Application keys come from the owner console, except three that the deployment derives, each of which may only create
 objects in batches, stat, list and read them in its own namespace: the [VPS backup](docs/vps-backup.md) job's key
-(`vps-copies`), the [KV store](../kv-store/README.md) backup's key (`kv-copies`), and the
-[code backup](docs/code-backup.md) workflow's key (`code-copies`).
+(`vps-copies`), the KV store backup's key (`kv-copies`, content-addressed deduplicated second copy in R2 and
+owning-app `.storage-cleanup/` rolling retention into `.storage-trash/`), and the [code backup](docs/code-backup.md)
+workflow's key (`code-copies`).
 
 ### Keys and write access
 
@@ -65,8 +64,8 @@ number of objects. The first request asks Dropbox for that limit; continuations 
 keeps the first request's limit, so keep `page_size` the same throughout one listing. Dropbox's limit is approximate;
 a page with more matching objects than `page_size` fails with 503 `PROVIDER_RESPONSE_INVALID` instead of being
 truncated, and repeating the same request fails again. A continuation carries the signed Dropbox cursor and expires
-after 24 hours; an expired one, or one whose cursor Dropbox reset, returns `CURSOR_INVALID`: list again from the first
-page.
+after 24 hours; a continuation from the retired page cache, or one whose cursor Dropbox reset, returns
+`CURSOR_INVALID`: list again from the first page.
 Provider JSON remains bounded at 512 KiB. [Dropbox documents the approximate limit and continuation rules](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L1687-L1771).
 
 Each object is at most 32 MiB. Uploads require Content-Length and enforce the actual stream length. Once every
@@ -97,8 +96,8 @@ The existing Durable Object streams the body through Dropbox's native `start_bat
 refuses one whose bytes differ from its manifest hash with 400 `UPLOAD_HASH_MISMATCH` before finish, so wrong bytes
 never commit under a create-only key. Every commit uses `add`, `autorename: false` and `strict_conflict: true`.
 An existing object is reused only after stat confirms its key, length and hash; different bytes return 409
-`REVISION_CONFLICT`. With 32 items, even a batch of existing objects makes at most 36 provider requests. A complete
-response contains every metadata record in order.
+`REVISION_CONFLICT`. With 32 items, even a batch of existing objects uses at most 36 of the 50 provider subrequests
+one invocation may make. A complete response contains every metadata record in order.
 A failure before finish commits nothing. A definite refusal keeps its own answer: an explicit rate limit returns 429
 with Retry-After, and an invalid connection or a wrong manifest hash returns 400. Another provider or transport
 failure returns 503 `BATCH_NOT_COMMITTED`; the caller may send the same batch again a bounded number of times.
@@ -149,16 +148,11 @@ last success is still occurring, an older one has recovered. A full Dropbox stil
 `INSUFFICIENT_SPACE` has recovered only once a write succeeds after it. A new reason is written at once; a repeat of
 the same reason within a minute is written with the counters, so its time stays newer than the successes between.
 
-Programs reach the same API through the entrypoint `StorageApi`, a same-account binding of the
-[program entry](../api/README.md#call-an-app): every read, the object scan and the quota. Creating and revoking keys,
-the Dropbox connection and a namespace's settings stay with the page.
-
 ## Owner console and counters
 
 The console (`web/`, plain DOM on the shared charts, kit and shell packages, served as static assets behind the owner's
-login) is drawn from one `GetOverview` call. It opens from the device with the overview it showed last while that call
-runs ([offline shell](../packages/offline-shell/README.md)) and never polls; 刷新 reads it again. Its three pages are part
-of the 个人控制台 suite's 存储 tab, whose fourth, 备份, is Home's:
+login) loads with one `GetOverview` call and never polls; 刷新 reads it again. Its three pages are part of the
+个人控制台 suite's 存储 tab, whose fourth, 备份, is Home's:
 
 | Page | What it shows                                                                                                                                                                                                                   |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -228,14 +222,17 @@ A connection authorized without `account_info.read` gets 401 `missing_scope`. �
 be authorized again to show space; this is not a provider error and files keep working. [Dropbox enables
 `account_info.read` on every user-linked app](https://dropbox.tech/developers/customizing-scopes-in-oauth-flow) (this
 app's Permissions in the Dropbox App Console show it), but a connection authorized without asking for it does not
-have it. To show the space, disconnect and connect again in the console while applications are idle: their requests
-fail in between. Keys and files are unchanged.
+have it. So to show the space:
+
+1. Release the Storage version that asks for it. The installed connection keeps working throughout.
+2. In the console, disconnect and connect again while applications are idle: their requests fail in between. Keys
+   and files are unchanged.
 
 ## Object scan
 
 Dropbox has no folder size, so the object scan (重新核对, `StartObjectScan`, starts one at once) is a read-only, recursive
 listing of `/namespaces` in the Durable Object's alarm. Each run lists at most 40 pages of about 1,000 entries, or one
-minute, and sets the next run a second later: with a token refresh, at most 41 provider requests a run.
+minute, and sets the next run a second later: with a token refresh, 41 of the 50 subrequests an invocation may make.
 Start it while applications are idle: it lists through the same Dropbox app they use and runs in the same Durable
 Object. A page is about 450 KiB of JSON, read in full within 30 seconds and up to 4 MiB because Dropbox's limit is
 approximate; a 40-page run measured about 50 ms of CPU locally, far inside a Durable Object invocation's 30 seconds.
@@ -280,7 +277,7 @@ StorageState (`namespaces`), are part of its backup and survive a reconnect; the
 The named entrypoint `Ops` (`worker/src/ops.ts`) answers [ops-v1](../contracts/ops-v1/README.md) `status()` and, with
 capability `op_catalog`, ops.catalog.v1 runs, for a same-account service binding only (Home's `STORAGE`). Storage has
 no deferrable background work, so `setGuard` is refused. The status reads only StorageState's own SQLite and KV, never
-Dropbox, and carries the daily backup's job record ([jobs](../docs/jobs.md)):
+Dropbox:
 
 | Signal                                                       | Severity          | When                                                                                                                                   |
 | ------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -306,13 +303,8 @@ A provider error still occurs while it is newer than the last success, for a ful
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
 `backup_age_seconds` and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
 object; a lower bound); with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
-`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`,
-and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`;
-with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention,
-`copy_retention_retired` (the copies the newest plans retired). `restore_trash` is described with the manifest cleanup
-below.
-
-The operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
+`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention, `copy_retention_retired` (the copies the newest plans retired). `restore_trash` is described with the manifest cleanup below. The
+operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
 `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case
 (`run_lost` when a reconnect or a newer scan replaced it). Runs are idempotent per run_id for 30 days, refusals for a
@@ -342,7 +334,7 @@ Nothing else is accepted, and no entry may lie under `.storage-cleanup/` or `.st
 (case-insensitively) or be one of the roots. The manifest file is at most 256 KiB.
 
 A plan starts its batch and switches the namespace's cleanup on; a manifest run before is refused
-(`MANIFEST_REUSED`), as is a second batch while one runs (`BUSY`). Storage's Alarm then runs one bounded step a second,
+(`manifest_reused`), as is a second batch while one runs (`busy`). Storage's Alarm then runs one bounded step a second,
 none while an object scan runs:
 
 1. It reads the manifest and checks every rule above (`manifest_not_found`, `manifest_invalid`,
@@ -383,15 +375,19 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   time, once a day and at once after a drill proves another backup. It lists `backups/` (and `evidence/`) and keeps the
   newest 7 complete backups and the newest one a [restore drill](docs/restore-drill.md) proved. Only folders strictly
   older than that proven backup leave, complete or not, and only once they are 2 days old (by their folder name); a
-  manifest leaves before its parts. The `evidence/` files that many backups share (Watch's page copies, Books' PDFs,
-  Piano's scores, the trace store's days) leave only when no staying manifest names them and they are 2 days old.
-  Without a proven backup, or while it is gone from the copy, nothing leaves. Storage writes the plan as
-  `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan cut at
-  the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there (`RETENTION_NOT_ALLOWED`).
-  Dropbox keeps the folders whose files moved, and a listing counts them, so each plan also deletes up to 20 backup
-  folders that its listing showed without any file and that it might retire.
-- **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: the same keep,
-  and never a file or a shared asset that a staying run's manifest names ([code backup](docs/code-backup.md#retention)).
+  manifest leaves before its parts. Watch's shared `evidence/` objects leave only when no kept manifest names them and
+  they are 2 days old. Without a proven backup, or while it is gone from the copy, nothing leaves. Storage writes the
+  plan as `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan
+  cut at the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there
+  (`RETENTION_NOT_ALLOWED`). Dropbox keeps the folders whose files moved, and a listing counts them, so each plan also
+  deletes up to 20 backup folders that its listing showed without any file and that it might retire.
+- **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: a run's
+  manifest names bundle parts in earlier run folders and the shared `assets/<sha256>`, so it keeps the newest 7
+  complete runs and the run the newest drill marker (`drills/<year>/<job start>.json`) proved, reads the manifest of
+  every run that stays, and retires, from each run folder older than the proven run and 2 days old, only the files no
+  staying manifest names (the manifest first), and each asset 2 days old that none names. Without a drill marker, or
+  with a staying manifest it cannot read (`manifest_unreadable`, retried hourly), nothing leaves. Drill markers stay
+  ([code backup](docs/code-backup.md#retention)).
 - **The owning app's plan** handles shared objects. Mail Hero keeps the newest seven snapshots, the cutoff day
   and the last drill-proven snapshot. It calls BackupObjects `retire` with its manifest ID. The fixed
   `kv-copies` backup client commits `.storage-cleanup/<manifest id>.json` after its base backup while holding its local
@@ -423,14 +419,14 @@ second copy of its backups in Dropbox through a service binding, without an appl
 `{ app, namespace }`, and Storage serves it only when its deployment variable `BACKUP_OBJECT_CALLERS`, a JSON object
 of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
-argument can change the namespace. `python3 tools/service-catalog/catalog.py` writes the allowlist in `wrangler.toml`
-from the `[platform.second_copy]` of each app's app.toml and keeps the one private application's pair
-(`private-backup`). Each app has its own `<app>-copies` namespace, binds the entrypoint as `BACKUP_COPIES` with those
-props and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md)). Every
-namespace but the private one is also under [rolling retention](#rolling-retention): Storage plans each itself, except
-Mail Hero's, which retires its own (`retire`, below). Second copies are data nothing can produce again, so a namespace
-BackupObjects writes into starts at tier A the first time it does; the owner may set it to B in the console like any
-other, and that choice stays.
+argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort,
+Watch, Todofy, Home, Mail Hero and one private application (`private-backup`), each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
+with those props and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md));
+Every namespace but the private one is also under
+[rolling retention](#rolling-retention): Storage plans each itself, except Mail Hero's, which retires its own (`retire`,
+below). Second copies are
+data nothing can produce again, so a namespace BackupObjects writes into starts at tier A the first time it does; the
+owner may set it to B in the console like any other, and that choice stays.
 
 | Method         | Arguments                                                      | Answer                                                                                                                                                     |
 | -------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

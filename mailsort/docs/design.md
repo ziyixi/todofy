@@ -11,9 +11,6 @@ model requests, the existing write ledger, daily retention and the daily backup 
 bucket `mailsort-backups`, which a restore loads into an empty object ([backup and restore](backup.md)). Model Router selects and executes the configured
 native model; its VPS Codex executor has no Gmail credentials, saved jobs or autonomous scheduler.
 
-Three named entrypoints have no public route: `Ops` for Home (§7), `MailTiers`, which gives Mail Hero's inbox the tier
-beside each letter, and `MailsortUiApi`, the page's API for programs the owner gave a key ([api](../../api/README.md)).
-
 `state.ts` owns API dispatch and Alarm lifecycle. `store.ts` owns the schema, tables and retention on
 `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta, the recent errors and the AIP-155 request log);
 `reasons.ts` owns the reason table, whose Status responses come from `@ziyixi/worker-kit/status`. `pipeline.ts` owns a
@@ -47,7 +44,7 @@ no request or response content. The Router and gateway receive no Gmail authoriz
 
 | Stored data | Retention |
 | --- | --- |
-| Decision content: masked subject, sender, summary, the model's reason and the sender domain | 14 days |
+| Decision content: masked subject, sender, summary and sender domain | 14 days |
 | Legacy review content | 14 days after arrival |
 | Non-content decisions and write ledger; sender as salted hash | 180 days |
 | Historical replay metadata | 7 days |
@@ -57,7 +54,7 @@ no request or response content. The Router and gateway receive no Gmail authoriz
 | Saved base prompt and personal rules | Until replaced or app-data removal |
 | Owner request receipts | 1 day |
 | Latest unread batch IDs, state and scan progress, without content | Until next batch or app-data removal |
-| Daily backups of every table above (private R2 `mailsort-backups`), and the newest manual one Home asked for | The newest 30 complete scheduled ones, the newest complete manual one (no age limit: it stays until a later `backup_now` completes) and the one the newest passed [restore drill](backup.md#restore-drill) proved; a row deleted or cleared in the store stays in older backups until they rotate out or, in the manual one, until it is replaced |
+| Daily backups of every table above (private R2 `mailsort-backups`), and the newest manual one Home asked for | The newest 30 complete scheduled ones and the newest complete manual one (no age limit: it stays until a later `backup_now` completes); a row deleted or cleared in the store stays in older backups until they rotate out or, in the manual one, until it is replaced |
 
 Off mode still prunes. Logs and Ops contain counts, timestamps and safe codes, never subjects, addresses, labels,
 body or credentials. The website privacy page is informational; it does not block this owner-only application's deployment.
@@ -114,7 +111,7 @@ arrives meanwhile is graded at the interval. The next interval uses the latest s
 A future ordinary wait adjusts by the difference between the old and new intervals. Due backlog, pending retries,
 write-cap waits and selected-provider quota holds keep their schedules and `not_before` values. The first Alarm or
 settings save adopts a missing legacy interval once, converting an ordinary 60-minute wait to 15 minutes and
-persisting the field. Later reads and Alarms do not repeatedly move it.
+persisting the field. Later reads and Alarms do not repeatedly move it. No new scheduler or table is introduced.
 The pass stays within 40 external requests and existing run/day Gmail write caps. In every mode, shadow included,
 at most 500 model decisions are made per UTC day (`DAILY_DECISION_LIMIT`; a batch already prepared may pass it by
 nine), and further eligible mail waits for the next UTC day. Message eligibility and existing P1-P4 labels are
@@ -134,12 +131,12 @@ provider payloads and the Access-authenticated VPS executor connection. Results 
 once, with P1-P4 and a short reason. Existing caller deadlines remain bounded. There is no automatic provider/model
 fallback, second vote, embeddings or automatic learning.
 
-Failures follow the shared Model Router error contract (ai-kit's `failure.ts`, this app's `limits.ts`), by reason and,
+Failures follow the shared Model Router error contract (ai-kit's `failure.ts`, `limits.ts`), by reason and,
 for a reason this build does not know, by google.rpc.Code:
 
 | Kind | Reasons (code) | Handling |
 | --- | --- | --- |
-| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT`, `CALLER_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once. While Claude is selected, its spend limit and the Router's monthly cap for Mailsort wait for the next UTC month. |
+| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT`, `CALLER_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once. Claude's spend limit and the Router's monthly cap for Mailsort wait for the next UTC month. |
 | Content | `MODEL_INVALID_REQUEST` (3), `MODEL_INVALID_ANSWER`, `MODEL_REFUSED`, `MODEL_OUTPUT_LIMIT`, `MODEL_UNSUPPORTED_TOOL` | Per-mail attempts, at most three, with the per-mail backoff. |
 | Timeout | `MODEL_TIMEOUT` (4) | Per-mail attempts, at most seven (about five hours). |
 | Infrastructure | `MODEL_QUOTA`, `MODEL_RATE_LIMIT`, `CALLER_INFLIGHT_LIMIT`, `MODEL_UNAVAILABLE`, `MODEL_BUSY`, `MODEL_MAINTENANCE`, `MODEL_STORAGE_UNAVAILABLE`, `MODEL_INTERNAL`, any other code, a transport failure | No attempts; the whole pass is deferred 5 minutes, doubling per consecutive deferred pass up to an hour, or longer for the Router's Retry-After; a quota at least an hour. Success resets the backoff. |
@@ -159,8 +156,7 @@ available known costs are still recorded even if the returned classification its
 
 Mailsort keeps its existing $20/calendar-month local Claude budget. All Claude callers use Router's shared key in
 the original Brief workspace, whose aggregate provider cap is $80/month. Provider billing and the application's
-local ledger remain separate; the provider console is the authority for workspace spend. The Router's own monthly cap for
-Mailsort ([budget](../../model-router/settings/budget.json)) applies as well, whichever comes first.
+local ledger remain separate; the provider console is the authority for workspace spend.
 
 The app stores Router-returned Claude usage and cost estimates in the existing SQLite store, by UTC day, and sums
 at most one month's rows. Pricing and native token normalization belong to Router. Historical costs stay frozen;
@@ -192,11 +188,10 @@ The subscription login stays on the VPS auth PVC. Current connection setup is in
 
 ### Comparison model
 
-Before the per-mail model moves to a cheaper one, Mailsort can answer each batch twice, on the owner's own new mail; the
-[exam](../../tools/evals/README.md) compares models on settled questions first. The deployment variable
-`COMPARISON_MODEL` (wrangler.toml; unset now) names a Router model; while it is set, every batch the selected Claude
-model answered is sent once more to that model, with the same masked emails, prompt snapshot and effort
-(`comparison.ts`, `compareBatch` in `pipeline.ts`). This is the one exception to one request per batch:
+Before the per-mail model moves to a cheaper one, Mailsort can answer each batch twice. The deployment variable
+`COMPARISON_MODEL` (wrangler.toml; unset since 2026-12-08) names a Router model; while it is set, every batch
+the selected Claude model answered is sent once more to that model, with the same masked emails, prompt snapshot and
+effort (`comparison.ts`, `compareBatch` in `pipeline.ts`). This is the one exception to one request per batch:
 
 - Only the selected model's answer labels mail, sets grades or enters history. The comparison answer is never stored;
   per UTC day the app keeps counts only (`total`, `agree`, `p1_missed`: the selected model said P1 and the comparison
@@ -206,8 +201,9 @@ model answered is sent once more to that model, with the same masked emails, pro
 - Ops reports the last seven days as `comparison_7d_total`, `_agree`, `_p1_missed`, `_p1_extra` and `_failed`; Home
   labels them. Codex, OpenAI and Gemini selections never compare.
 
-Removing the variable turns the run off, and the sums of the last seven days fall to zero. The one run so far ended on
-2026-12-08 ([record](../../docs/history/handoff/2026-12-08-mailsort-haiku.md)).
+Removing the variable turns the run off; the kept counts age out. The first run (Haiku beside Sonnet, from 2026-12-07)
+ended on 2026-12-08 after 13 mail: 10 agreed, no P1 missed or added. The owner did not want to wait out the week, so
+Haiku 5.5 is the selected model (settings page, medium effort) and the variable is gone.
 
 ## 6. Existing writes and history
 
@@ -242,7 +238,7 @@ neighbours. Hours, not days, because the Worker does not know the browser's zone
 `MailIntake` (binding `INTAKE`) and Todofy's Mail entry with read access (binding `MAIL`), asked at once for three
 seconds at most (`neighbours.ts`); one that does not answer is left out of the board and nothing of theirs is stored.
 `InspectMail` answers one click with at most one page of letters: masked sender, subject and the model's reason, which
-are cleared 14 days after the mail was decided, so an older day has its chart but no text. The daily counters of the former
+are cleared 14 days after the mail came, so an older day has its chart but no text. The daily counters of the former
 flow diagram (`GetMailFlow`) went with it on 2026-12-22: nothing writes the `flow` table any more, its rows stay in the
 backup and are deleted after 400 days.
 
@@ -253,29 +249,26 @@ safe error and last successful response; configuration presence does not check n
 分级 shows the four queues and explicit unread-batch progress. 设置 shows the catalog model and effort selectors and
 5/15/30/60-minute interval selector, the fresh next-batch time and editable personal rules with a collapsed
 base-prompt field, alongside mode/write controls and undo. Saving updates that card in place; a prompt-load failure
-leaves other settings usable. Old examples and replay results are labelled history.
+leaves other settings usable. Old examples, model stages and replay results are labelled history.
 
-Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget warnings
-apply only while Claude is selected. For seven days after the owner saves the prompt it carries `prompt_changed` (info,
-`age_seconds`). It also reports the last backup's age and time, `backup_stale` (critical, 3 days) and `backup_failed`
-(warning), and the warnings of the [second copy](backup.md#second-copy) and the
-[restore drill](backup.md#restore-drill), all app-only signals. A failing provider's signal carries what the Router said:
-`rpc_code`, `http_status`, its reason and `age_hours` since the first failure in a row (`model-error.ts`). With
-capability `op_catalog` it runs Home's `backup_now` (ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run,
-kept apart from the 30 scheduled copies, with the pipeline waiting while it copies
-([backup](backup.md#manual-backups-backup_now)). With the owner's approval it also runs `mode_off` and `mode_live`,
-which set the owner's mode as the settings do (no expiry; the settings change it back); `mode_live`, which writes labels
-to Gmail, runs only when the owner starts it on Home (`owner_home_only` otherwise), never asks for more than the
-deployment's `MODE` allows and is refused `mode_limited` below live. It declares no guard capability: shedding model
-usage elsewhere cannot switch or stop Mailsort's model.
-
-The manual batch card consumes the fresh status after Start and reads status every 30 seconds only while its batch is
-active and visible. It cancels on hide/leave/completion and refreshes once on visible return.
-`ServiceStatus.gmail_write_resume_time` reports the next UTC midnight only when the effective daily write cap is full.
-The UI uses that timestamp for a specific local-time explanation. A retired recheck batch's progress derives
-`unchanged_count` from existing batch/decision metadata and excludes it from `skipped_count`; a successful same-grade
-judgment is not an unprocessed exclusion. Labels refreshes its existing report after status updates and patches count
-spans in place, preserving focus and expanded details. Home owns its existing warning dismissal behavior.
+Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget
+warnings apply only while Claude is selected. For seven days after the owner saves the prompt it carries
+`prompt_changed` (info, `age_seconds`). It also reports the last backup's age and time, `backup_stale` (critical,
+3 days) and `backup_failed` (warning), app-only signals. With capability `op_catalog` it runs Home's `backup_now`
+(ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run, kept apart from the 30 scheduled copies, with the
+pipeline waiting while it copies ([backup](backup.md#manual-backups-backup_now)). With the owner's approval it also
+runs `mode_off` and `mode_live`, which set the owner's mode as the settings do (no expiry; the settings change it
+back); `mode_live`, which writes labels to Gmail, runs only when the owner starts it on Home (`owner_home_only`
+otherwise), never asks for more than the deployment's `MODE` allows and is refused `mode_limited` below live.
+It no longer declares the account Workers AI guard capability:
+shedding unrelated free-model usage cannot switch or stop Mailsort's model. The manual batch card consumes the fresh status after Start and reads status every 30 seconds only while
+its batch is active and visible. It cancels on hide/leave/completion and refreshes once on visible return.
+`ServiceStatus.gmail_write_resume_time` reports the next UTC midnight only when the effective daily write cap is
+full. The UI uses that timestamp for a specific local-time explanation. No new owner API endpoint or scheduler is added. A retired
+recheck batch's progress derives `unchanged_count` from existing batch/decision metadata and excludes it from
+`skipped_count`; a successful same-grade judgment is not an unprocessed exclusion.
+Labels refreshes its existing report after status updates and patches count spans in place, preserving focus and
+expanded details. Home owns its existing warning dismissal behavior.
 
 ## 8. Verification and release
 
@@ -291,13 +284,14 @@ Pass the full branch CI gate; merge it as [Merging a green branch](../../docs/ci
 record actual Worker/Deployment identity.
 The gateway has its own image/workload release. Process `/healthz` reports the image's baked source identity and
 release request ID. Code deployment, native provider configuration, a real synthetic model call and actual Gmail classification are
-separate evidence.
+separate evidence. No existing mail is automatically reclassified by this rollout.
 
 ## Recent read Inbox intake
 
-Automatic classification adds only Inbox messages received within the 48 hours before their first enqueue. Reading a
-message before history sync or before the model pass does not exclude it. P1-P4 labels, prior valid decisions,
-Sent/Draft/Spam/Trash and unknown receipt dates remain exclusion conditions. Pending rows keep their original added_at,
+Automatic classification adds only Inbox messages received within the 48 hours before their first enqueue.
+Reading a message before history sync or before the model pass no longer excludes it. P1-P4 labels, prior
+valid decisions, Sent/Draft/Spam/Trash and unknown receipt dates remain exclusion conditions. This replaces
+the old installation-time receipt boundary for automatic intake. Pending rows keep their original added_at,
 attempts and not_before, so accepted work remains eligible through quota/retry waits.
 
 At a normal batch's due time, reuse the bounded Gmail messages.list operation with INBOX, newer_than:2d,
@@ -309,7 +303,7 @@ reconciliation waits until their pending work finishes.
 
 Only old non-model skip records for not_inbox or before_install can be recovered in this bounded scope.
 Their old skip record is deleted in the transaction that queues them again; valid model decisions, write
-ledger, history and unrelated labels are preserved.
+ledger, history and unrelated labels are preserved. No new table, scheduler or retention policy is added.
 
 Gmail query semantics: [message search](https://developers.google.com/workspace/gmail/api/guides/filtering)
 and [supported operators](https://support.google.com/mail/answer/7190?hl=en).

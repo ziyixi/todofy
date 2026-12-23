@@ -29,10 +29,9 @@ import { hashRoute } from '@ziyixi/ui-shell'
   them, by the owner's groups (做事, 邮件, 信息, 钱, 平台: an app's `domain`), a line between two groups and a group's
   name only spoken, with the current one marked; Enter, Space or the arrows open it, the arrows and
   Home/End move, Escape and Tab out close it. The component site is opened from 个人控制台 and has no row.
-- **App list** (`src/apps.ts`, its rows written from each app.toml by `python3 tools/service-catalog/catalog.py`): one
-  name per app (the name Home uses), its group, icon and hue (its app.toml `domain` and its entry's `icon` and
-  `accent`) and its subdomain and owner path. A page builds the link from its own zone (`appUrl(app, location)`, or the
-  request URL on a server), so no absolute URL enters a bundle and the apps' same-origin dist checks still hold.
+- **App list** (`src/apps.ts`): one name per app (the name Home uses), its group, icon and hue
+  (equal to its app.toml `domain` and its entry's `icon` and `accent`) and its subdomain and owner path. A page builds the link from
+  its own zone (`appUrl(app, location)`, or the request URL on a server), so no absolute URL enters a bundle and the apps' same-origin dist checks still hold.
   `.github/scripts/test_ui_shell_apps.py` checks every line against app.toml and the Worker's Custom Domains, and
   that every Home app tile has a line. Rows carry the app's `[platform.switcher] order` and are listed by group, then
   order.

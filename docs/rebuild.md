@@ -54,10 +54,9 @@ cloud_private="$HOME/.config/todofy-cloud/bootstrap.json"
 cloud_repo="<owner>/<repository>"
 ```
 
-换了 GitHub 仓库或域名时，VPS 清单里的仓库名和 Storage 地址也要变：Flux 只应用自己仓库的 `main` 签过名的版本。有 `[deployment]`
-的应用由第 3 步的生成器改好（`generate.py` 写 `app.toml` 的 `image`，`catalog.py` 写清单）；手改的只有 `newsletter/app.toml` 里的
-`NEWSLETTER_CONFIG_REPOSITORY`（在第 3 步之前）和平台自己的清单（`platform/flux/releases/releases.yaml` 与 `platform/k3s/platform/`）。
-`//platform/tests/flux:test_flux` 会列出还没改的文件。
+换了 GitHub 仓库或域名时，VPS 清单里的仓库名和 Storage 地址也要变：Flux 只应用自己仓库的 `main` 签过名的版本。由
+`app.toml` 的 `[deployment]` 生成的清单随 `catalog.py` 重新生成；Newsletter 与平台的（`platform/flux/releases/releases.yaml`
+和 `platform/k3s/`）手改，`//platform/tests/flux:test_flux` 会列出还没改的文件。
 
 首次准备新文件：
 
@@ -84,8 +83,7 @@ cloud_private="$HOME/.config/todofy-cloud/prepared.json"
 ```
 
 成功结果：`cloud_in_sync`、`production_secrets_stored`。D1、R2、Access、专用 Tunnel、DNS 和 ID/AUD 已登记，GitHub 凭据已写进 1Password 并由 Secrets sync 复制到 GitHub，VPS 私有文件已生成。`secrets` 需要本机 `op` 已登录、同步用的 GitHub token 条目已存在（`python3 tools/github-secrets/put.py token`），否则以 `GITHUB_SECRET_STORE_FAILED_SECRETS_SYNC_TOKEN_ITEM_MISSING` 停下，存好后重跑（[tools/github-secrets](../tools/github-secrets/README.md#a-fresh-account)）。
-`cloud` 写入 `config/resources.toml` 后已运行前三个生成器（配置、目录与 Home 的账户清单），上面再运行一次只为确认无差异；
-Home 的期望配置（`drift_desired.py`）只在这里生成。
+`cloud` 写入 `config/resources.toml` 后已运行这三个生成器（配置、目录与 Home 的账户清单），上面再运行一次只为确认无差异。
 Durable Object namespace 在首次发布前没有 ID：第 6 步 `finalize` 之前，绑定它的 Worker 在账户清单里都算待首次发布。
 state 桶先于 backend 初始化。收信 Worker 尚未存在时，精确收信规则留到第 6 步。
 
@@ -160,13 +158,14 @@ mock 服务健康不代表真实摘要通过。
 
 ```sh
 gh variable set VPS_DEPLOY_ENABLED --body true -R "$cloud_repo"
-gh workflow run deploy.yml --ref main -R "$cloud_repo"
+gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 ```
 
-成功结果：这次 Deploy 运行用第 4 步的镜像发布每个 VPS 服务，Flux 在几分钟内应用它们，各服务的 job 等到集群运行这个版本才变绿，
+成功结果：这次 CI 成功后的 Deploy 运行发布平台版本，Flux 在几分钟内应用它，Deploy 的平台 job 等到集群运行这个版本才变绿，
 Fleet 收到新鲜观测，Home 显示相同状态。
-安装包只带 Newsletter 与平台；Codex gateway、KV store 和书籍转换（`books-convert`）由这次 Deploy 第一次发布，在此之前在 Fleet 与 Home 上
-显示缺失，Model Router 的发布也等 Codex gateway。KV store 的卷随安装包建好，它第一次启动时从 Storage 里自己的备份恢复。
+Codex gateway、Newsletter 与 KV store 用 `-f app=codex-gateway`、`-f app=newsletter`、`-f app=kv-store` 同样发布；安装包不含 Codex gateway，它发布之前在 Fleet 与 Home 上
+显示缺失，Model Router 的发布也等它。
+KV store 的卷随安装包建好。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)和 Flux；已经在运行的主机由
 Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 与 `platform/flux/releases`，主机上没有任何步骤。
@@ -208,7 +207,7 @@ gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f oper
 gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f operation=repair
 ```
 
-每日和发布后也执行检查；发布后的检查不比对 Worker（发布它的 Deploy 或 Private lane 已当场核验），全部 Worker 在每日和手动运行时比对。
+每日和成功发布后也执行检查；成功发布后的检查不比对 Worker（CI 已核验它发布的 Worker），全部 Worker 在每日和手动运行时比对。
 `PERSONAL_CLOUD_AUTO_REPAIR=true` 开放常规自动修复，首次上线先保持 false。
 各 Worker 与正常发布共用锁，锁内重新确认目标，使用最后一次核验成功的源码；无差异时跳过部署。
 VPS 只检查不修复：Flux 每 10 分钟把各服务已发布的版本重新应用一次，被改动的字段和被删掉的对象由它放回。
@@ -247,10 +246,8 @@ Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较�
   `platform/flux/controllers`、`platform/flux/releases` 与 `private/k3s/flux`。
 - **K3s 升级：** 由 K3s 官方升级镜像在集群里完成（[K3s](../platform/flux/README.md#k3s)），没有自动回退，坏版本由下一个补丁版替换。
 - **主机没有响应：** 先在 VPS 商的控制台重启；K3s 随系统启动，服务从自己的 PVC 继续。
-- **磁盘丢失或系统损坏：** 换一台全新的 Ubuntu，重做[第 5 步](#5-一次性安装-vps)。先用第 3 步的 `bootstrap.py secrets` 把 `vps.json`
-  写到一个新路径：安装器只认当前的字段，旧文件会以 `CREDENTIAL_FIELDS_INVALID` 被拒绝，写回旧路径会以 `VPS_PRIVATE_OUTPUT_MISMATCH`
-  停下。安装器在任何服务启动前从 Storage 里最新的每日备份恢复 Newsletter 数据库，KV store 启动时恢复自己的；Codex 登录要重新做。
-  新集群有新的证书：Private administration 与私有应用的发布要先按私有仓库的步骤重新建立一次信任。
+- **磁盘丢失或系统损坏：** 换一台全新的 Ubuntu，重做[第 5 步](#5-一次性安装-vps)。安装器在任何服务启动前从 Storage 里最新的
+  每日备份恢复 Newsletter 数据库；Codex 登录要重新做。
 
 安装包随 Actions artifact 保留 30 天，过期时按[固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
 
@@ -313,18 +310,14 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | 应用 | 恢复来源和边界 |
 | --- | --- |
 | Mail Hero | [每日 R2 副本](../mail-hero/docs/native-backup.md)；保留事件、对象和投递身份 |
-| Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最近 42 份每日备份（六周），另有最新 1 份手动备份；核对任务 ID、完成次数和邮件引用 |
+| Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最新 7 份和最近 6 个 ISO 周各最新 1 份，另有最新 1 份手动备份；核对任务 ID、完成次数和邮件引用 |
 | Mailsort | [每日完整 DO 备份](../mailsort/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；只恢复空对象，在途写入转为历史，不重放 Gmail 副作用 |
-| Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、定时任务登记、约定和游标；订阅与待投递的事件不恢复，客户端要重新订阅，业务来源从当前状态继续，不重放缺失历史 |
+| Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、订阅和游标，业务来源从当前状态继续，不重放缺失历史 |
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
-| Newsletter | [每日 VPS 备份](../storage/docs/vps-backup.md)：SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动） |
-| KV store | [每日整库与每小时增量备份](../kv-store/README.md)，写进 Storage 的 `kv-copies` 命名空间（Dropbox）；空盘启动时先恢复最新一份整库和其后的增量，再开始服务 |
-| Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最近 42 份完整备份（六周）；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
-| 书架、练琴 | 每日备份，各最近 30 份，含 owner 的文件（[书架](../books/docs/backup.md)、[练琴](../piano/docs/backup.md)）；空对象自动拉回第二副本并恢复。书架恢复后重新转换每本书 |
-| 程序入口 | [每日备份](../api/docs/backup.md)，最近 30 份；空对象自动拉回第二副本并恢复，恢复出来的程序全部停用，由 owner 重新启用 |
-| 钱的流向 | [每日备份](../money/docs/backup.md)，最近 30 份；只恢复空账本，恢复前不接收新的交账和导入 |
+| Newsletter 与平台账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；平台账本（运维操作记录）属于原主机，新安装另起，旧账本只按需离线恢复查看 |
+| Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |
 | Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
 | 代码仓库 | [每日代码备份](../tools/code-backup/README.md)：两个仓库的全部 ref（git bundle，每周全量、每日增量）、本仓库的 PR/issue/评论记录与 Release 资产，写进 Storage 的 `code-copies` 命名空间（Dropbox），每次都从 Storage 读回演练恢复。GitHub 不可用时，用备份目录里的 `restore.py` 还原成裸仓库，再 `git push --mirror` 到新远端 |
@@ -335,27 +328,33 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 （[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬，顺序是：
 1. 先按 [Storage 手册](../storage/docs/backup.md#step-by-step)恢复 Storage，再在它的控制台连接 Dropbox（没有 Storage 备份就直接连接）。
    在此之前各应用和 VPS 作业的调用只会被拒绝，不影响 Storage 恢复；第 5 步的 VPS 恢复也要等连接好之后再做。
-2. 除 Mail Hero 外，这些应用首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时每小时
+2. Home、Tasks、Personal MCP、Links、Mailsort、Watch 首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时每小时
    再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。连接后一小时内，桶里没有的
    最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
    [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。
-3. 书架、练琴、程序入口和请求追踪自己恢复；其余由 owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
+3. owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
 
-旧账户上这次检查只列一次目录，结果是 `present`。Mail Hero 没有自动拉回，要手动下载：它保留最新 7 份完整快照、第 7 份所在日的
-全部快照和最近一次演练通过的快照，对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
+旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
+`backups/<job start>/` 下载进新桶再恢复。Mail Hero 保留最新 7 份完整快照、第 7 份所在日的全部快照和最近一次演练通过的快照。
+对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
 和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是完整快照，再按
 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。新账户的快照收件序号从头开始，滚动保留认出
 旧账户的快照后暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数：在此之前下载恢复。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
-拉回并恢复的整条路径有书架、练琴和请求追踪的 workerd 测试（新账户的空对象从第二副本拉回并恢复），跨账户的生产演练仍未进行。
-Storage 每月把每个第二副本的最新一份（含 VPS 备份）逐表恢复进临时库核对，Mail Hero 的原生快照逐个文件核对大小和 SHA-256
+拉回并恢复的整条路径有 Mailsort 的 workerd 测试（真实服务绑定，拉回后恢复进新对象、行数一致），跨账户的生产演练仍未进行。Storage 每月把每个第二副本
+的最新一份（含 VPS 备份）逐表恢复进临时库核对，Mail Hero 的原生快照逐个文件核对大小和 SHA-256
 （[恢复演练](../storage/docs/restore-drill.md)），失败或超过 35 天未通过即在 Home 告警；它核对字节、行数和数据库完整性，
 不走各应用自己的恢复代码。Storage、Home、Personal MCP、Mailsort、Watch 另外每月在生产里用自己的恢复代码把最新完整备份
-恢复进空的临时对象核对，Model Router 每周演练自己的备份，Recall 每月从归档读回（`restore_drill` 见各应用手册），结果进各自的
-Ops 状态；其余应用的恢复只有本地测试的证据。
-新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)持续核对，main 上失败时 Home 报 `actions_vps_drill_failed`；
-换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）为一个合成账户
-离线核对，main 上失败时 Home 报 `actions_account_drill_failed`，要核对分支就在该分支手动触发。两个演练何时运行、证明了什么见
-[实施记录](rebuild-verification.md)。
+恢复进空的临时对象核对（`restore_drill` 见各应用手册），结果进各自的 Ops 状态；Tasks、Links 自己的恢复代码只有本地
+workerd 证据。其余 DO 的完整历史恢复也未完成。
+新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)在 GitHub 的全新 Ubuntu 24.04 runner 上持续核对
+（改到安装路径或 VPS 服务的分支合并前必过，main 上变更时和每周再跑；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
+换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）持续核对：
+为合成账户改写配置、用示例私有输入跑 `prepare`/`check`、从空状态离线计划 bootstrap HCL（只许 create）、导出“已应用”的结果并
+生成 VPS 私有文件，再跑所有输入变了的测试，要求旧账户的 ID 不留在生成范围外（main 上重建路径变更时、每周和手动触发；分支推送
+不跑，要核对分支就在该分支手动触发；不连 Cloudflare 或 GitHub），main 上失败时 Home 报 `actions_account_drill_failed`。改写只做一次：计划 job 按 CI 的分组
+（[drill_shards.py](../tools/bazel/ci/drill_shards.py) 复用 `plan.target_groups`，workerd 与浏览器测试各分进自己的分片）把测试
+分给并行的 job，各分组的并集不等于查出的全部测试就失败；每个 job 应用计划 job 的改写补丁，核对补丁、改动清单和整份差异的摘要后
+才跑，某个目标构建失败也继续构建并测试本组其余目标（`--keep_going`；测试失败本来就不会中断本组）。没有测试读到改动的文件时算通过。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。

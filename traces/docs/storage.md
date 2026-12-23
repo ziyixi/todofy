@@ -42,7 +42,7 @@ All three are the apps' shared code ([backup-kit](../../packages/backup-kit/READ
   file they name with its size and SHA-256. The day files are not copied again. The newest 30 complete backups stay
   ([retention contract](../../contracts/backup-retention-v1/README.md)).
 - **Second copy** in the Dropbox namespace `traces-copies`, through Storage: the backup and each day file once. Storage
-  keeps the newest seven backups, the newest one a drill proved, and every file they name
+  keeps the newest seven backups and every file they name
   ([second copies](../../docs/backup-second-copies.md)).
 - **Drill**: Storage restores the newest copy every month into a scratch database, checks every part and row count, and
   reads the day files it names again ([restore drills](../../storage/docs/restore-drill.md)).
