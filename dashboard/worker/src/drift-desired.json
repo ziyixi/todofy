@@ -1737,6 +1737,11 @@
           "source": "config"
         },
         {
+          "name": "STORAGE_COPY_NAMESPACE",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "VPS_BACKUP_KEY",
           "type": "secret_text",
           "source": "deploy"

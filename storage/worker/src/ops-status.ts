@@ -4,7 +4,7 @@
  * of `cloudflare:workers` so Node tests import it.
  *
  * Signals: maintenance_mode (critical, while a restore is unfinished: every request is refused), backup_stale and
- * backup_failed (backup.ts), provider_not_connected (warning), the newest provider error while it still occurs (newer
+ * backup_failed (backup.ts), second copy status (backup-copy), provider_not_connected (warning), the newest provider error while it still occurs (newer
  * than the last success, or for a full Dropbox the last successful write): provider_connection_invalid and
  * provider_insufficient_space (critical), provider_unavailable (info: a rate limit or outage that usually passes) and
  * provider_error (warning, any other reason), quota_warning (warning, from 80% of the quota) and quota_exceeded
@@ -17,13 +17,14 @@
  * a UTC day; metric `refused`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
  * backup_age_seconds, `drill_<app>_age_hours` per app,
  * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours, copy_retention_retired and
- * machine_refused_today.
+ * second_copy_at_ms and machine_refused_today.
  */
+import { copySignals, type CopyFacts } from '@ziyixi/backup-copy';
 import { joinParts, writeStatus, type SignalFacts, type StatusPart } from '@ziyixi/ops-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type { JobReport } from '@ziyixi/worker-jobs';
-import { backupOps, type BackupFacts } from './backup.ts';
+import { BACKUP_STALE_MS, backupOps, type BackupFacts } from './backup.ts';
 import { codeOps, type CodeBackupState } from './code-backup.ts';
 import { retentionOps, type RetentionState } from './copy-retention.ts';
 import { drillOps, type DrillState, type OwnDrill } from './drill.ts';
@@ -43,6 +44,7 @@ export const STORAGE_CAPABILITIES = ['op_catalog'] as const;
 export interface StatusFacts {
   readonly restoring: boolean;
   readonly backup: BackupFacts | null;
+  readonly copy: CopyFacts | null;
   /** The daily backup's record; absent without the bucket. */
   readonly job?: JobReport;
   readonly connected: boolean;
@@ -153,6 +155,16 @@ function ownPart(facts: StatusFacts, now: number): StatusPart {
   };
 }
 
+/**
+ * Its own backup and that one's second copy, whose backup's time stays out of the counters: ops-v1 allows 32, and the
+ * drills' ages take what is left (drill.ts MAX_APP_COUNTERS).
+ */
+function backupParts(facts: StatusFacts, now: number): StatusPart[] {
+  const { counters, signals } = copySignals(facts.copy, now, BACKUP_STALE_MS, Severity.WARNING);
+  const at = counters.second_copy_at_ms;
+  return [backupOps(facts.backup, now), { signals, counters: at === undefined ? {} : { second_copy_at_ms: at } }];
+}
+
 /** The status; when StorageState's facts cannot be read, down with status_unavailable and nothing else. */
 export function storageStatus(host: string | null, read: () => StatusFacts, now = Date.now()): wire.OpsStatus {
   const frame = {
@@ -167,7 +179,7 @@ export function storageStatus(host: string | null, read: () => StatusFacts, now 
     const facts = read();
     return {
       modes: { maintenance: facts.restoring },
-      ...joinParts(ownPart(facts, now), backupOps(facts.backup, now), ...optionalOps(facts, now)),
+      ...joinParts(ownPart(facts, now), ...backupParts(facts, now), ...optionalOps(facts, now)),
       jobs: facts.job ? [facts.job] : [],
     };
   });
