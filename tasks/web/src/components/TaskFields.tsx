@@ -4,6 +4,7 @@ import { CalendarDays, Check, Timer } from 'lucide-react';
 import type { Catalog, Task, TaskDraft } from '../api';
 import type { TypedTime } from '../task-date-actions';
 import { estimateOptions, minutesLabel } from '../ui-spec';
+import type { TypedDates } from '../useTypedDates';
 import { LabelPicker } from './LabelPicker';
 import { TaskDescription } from './TaskDescription';
 import { ProjectPicker } from './ProjectPicker';
@@ -33,7 +34,8 @@ interface Props {
   setDraft: React.Dispatch<React.SetStateAction<TaskDraft>>;
   setDateText: (value: string) => void;
   setPreview: (value: string) => void;
-  previewDate: () => Promise<void>;
+  previewDate: () => Promise<boolean>;
+  dates: TypedDates;
   setDate: (value: string) => Promise<void>;
   setTime: (value: string) => Promise<void>;
   finish: () => Promise<void>;
@@ -162,16 +164,13 @@ function DateGroup({ props, openProperty, propertyOpenChange }: GroupProps) {
         disabled={busy}
         timeZone={draft.dueTimezone || catalog.timeZone}
         onChange={(value) => {
-          if (!value) {
-            patch('recurrence', '');
-            setDateText('');
-            setPreview('');
-          }
+          if (!value) patch('recurrence', '');
           return setDate(value);
         }}
         text={dateText}
         onTextChange={setDateText}
         onParse={previewDate}
+        takeTyped={props.dates.date}
         preview={preview}
         typedTime={props.typedTime}
         time={draftTime(draft, catalog.timeZone)}
@@ -189,6 +188,7 @@ function DateGroup({ props, openProperty, propertyOpenChange }: GroupProps) {
         value={draft.deadline}
         disabled={busy}
         timeZone={catalog.timeZone}
+        takeTyped={props.dates.deadline}
         onChange={(value) => {
           patch('deadline', value);
           if (!value) onLeadChange(0);
@@ -303,16 +303,13 @@ function StepProperties({ props }: { props: Props }) {
         disabled={busy}
         timeZone={draft.dueTimezone || catalog.timeZone}
         onChange={(value) => {
-          if (!value) {
-            patch('recurrence', '');
-            setDateText('');
-            setPreview('');
-          }
+          if (!value) patch('recurrence', '');
           return setDate(value);
         }}
         text={dateText}
         onTextChange={setDateText}
         onParse={previewDate}
+        takeTyped={props.dates.date}
         preview={preview}
         time={draftTime(draft, catalog.timeZone)}
         onTimeChange={setTime}

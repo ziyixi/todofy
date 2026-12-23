@@ -179,7 +179,14 @@ it('moves on with a subtask that changed elsewhere', async () => {
 it('keeps both changes in the quick editor, or says what the other one is', async () => {
   const onClose = vi.fn();
   render(
-    <TaskQuickEdit task={opened} catalog={EMPTY_CATALOG} onSave={save} onClose={onClose} onOpenDetails={() => {}} />,
+    <TaskQuickEdit
+      task={opened}
+      catalog={EMPTY_CATALOG}
+      onSave={save}
+      onClose={onClose}
+      onOpenDetails={() => {}}
+      onLost={() => {}}
+    />,
   );
   await settle(() => {});
   rename('Synthetic new name');

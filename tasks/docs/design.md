@@ -149,10 +149,14 @@ method takes, or with a modifier key, is not a save. Add task, Save changes and 
 No way out loses what was typed. ✕, Escape, a click outside, Back and opening another task save a saved task's changes
 in one write first, and the dialog stays open with the reason when that fails; a name that was cleared stays as it was
 saved. A subtask or step whose name is typed in its line and not entered yet is added first, by Save changes and by
-completing the task too. A press that began inside a dialog, such as a text selection let go past its edge, is not a
+completing the task too. So is a date typed in a form's date panel and not applied: a click outside the panel, each way
+out and each save take it (`web/src/useTypedDates.ts`), and one that cannot be read, or has a time the task does not
+keep, leaves the panel open on the reason; only Escape in the panel gives it up. A press that began inside a dialog, such as a text selection let go past its edge, is not a
 click outside. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
 task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
-changes (a saved one, Close while nothing changed) give the form up.
+changes (a saved one, Close while nothing changed) give the form up. A row's quick editor and a branch's Add subtask
+line save what was typed when their page or branch goes, and a notice says when that failed. The browser asks before the
+page is left or reloaded while something typed is not saved (`web/src/useUnsaved.ts`).
 
 A task that another device changed since it was opened is saved all the same: the form's own changes go over what the
 task is now (`web/src/task-merge.ts`). When both changed the same thing, nothing is written yet: the form keeps what was
@@ -165,8 +169,8 @@ keeps its own request ID, so a retry after a failure creates none twice; Undo de
 Edit in a row's menu (right click or More) edits the task in place, as Todoist's quick editor does: name,
 description, date, deadline, priority, labels and project in a compact card where the row was. It reads the task
 once for its full description and etag (the description stays disabled at its final height until then), and Save
-sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details opens the
-full editor; clicking a row still opens task details.
+sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details saves and opens
+the full editor; clicking a row still opens task details.
 
 A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
 leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Every notice goes by itself: after

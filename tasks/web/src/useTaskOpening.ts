@@ -13,6 +13,7 @@ import { todayDate } from './dates';
 import { isPhone } from './phone';
 import { removeQueryParameter, type Route } from './routes';
 import { worthKeeping, type KeptDraft } from './task-draft';
+import { useUnloadQuestion } from './useUnsaved';
 
 /** The task dialog: an existing task, or a new one with the page's defaults; `previous` are the tasks it came from. */
 export interface EditorState {
@@ -75,6 +76,7 @@ function useKeptDraft(setNotice: OpeningOptions['setNotice']) {
     setKept(undefined);
     return kept;
   }, [kept]);
+  useUnloadQuestion(() => kept !== undefined);
   return { hasKept: kept !== undefined, keepDraft, takeDraft };
 }
 

@@ -569,3 +569,19 @@ test('a slower earlier task read cannot replace the task opened most recently', 
   await page.evaluate(() => new Promise((resolve) => window.requestAnimationFrame(resolve)));
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(second.title);
 });
+
+test('a reload with a half-written task asks first', async ({ page }) => {
+  await page.goto('/#/inbox');
+  await page.getByRole('button', { name: 'Add task', exact: true }).first().click();
+  const name = page.getByRole('dialog', { name: 'Add task', exact: true }).getByRole('textbox', { name: 'Task name' });
+  // Typed, not filled: the browser asks only after the owner used the page.
+  await name.pressSequentially('Synthetic half');
+  const questions: string[] = [];
+  page.on('dialog', (question) => {
+    questions.push(question.type());
+    void question.dismiss();
+  });
+  await page.evaluate(() => window.setTimeout(() => location.reload(), 0));
+  await expect.poll(() => questions).toEqual(['beforeunload']);
+  await expect(name).toHaveValue('Synthetic half');
+});

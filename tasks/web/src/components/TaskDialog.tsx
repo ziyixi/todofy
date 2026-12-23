@@ -21,12 +21,14 @@ import { TaskPlanningFields } from './TaskPlanningFields';
 import { TaskDependencyFields } from './TaskDependencyFields';
 import { useTaskPlanning } from '../useTaskPlanning';
 import { draftTimezone, useTaskSave, type SaveProps, type Work } from '../useTaskSave';
-import { useChildDraft, type ChildDraft } from '../useChildDraft';
+import { useChildDraft } from '../useChildDraft';
 import { planningChanges, planningDraft, type PlanningDraft } from '../task-planning';
-import { newDraft, taskDraft } from '../task-draft';
+import { newDraft, taskDraft, worthKeeping } from '../task-draft';
 import { typedSchedule } from '../task-date-actions';
 import { scheduledDate, scheduledTime } from '../task-schedule';
+import { useFormState, useTypedDates } from '../useTypedDates';
 import { useTypedTime } from '../useTypedTime';
+import { useUnloadQuestion } from '../useUnsaved';
 import { GoalPicker } from './GoalPicker';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { PASTE_MAX, pastedTitles } from '../pasted-tasks';
@@ -95,21 +97,18 @@ function useTaskSchedule({
     setDraft((current) => ({ ...current, ...clock }));
     onStandalone();
   });
-  const [dateText, setDateText] = useState('');
+  const [dateText, setText] = useState('');
+  function setDateText(text: string) {
+    setText(text);
+    setPreview('');
+  }
   async function previewDate() {
-    if (!dateText.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      const typed = await typedSchedule(dateText, timeZone, executable);
-      setDraft((current) => ({ ...current, ...typed.values }));
-      setDropped(typed.dropped);
-      setPreview(`Next: ${typed.values.dueDate}`);
-    } catch (reason) {
-      setError(describeError(reason));
-    } finally {
-      setBusy(false);
-    }
+    setPreview('');
+    const { values, dropped } = await typedSchedule(dateText, timeZone, executable);
+    setDraft((current) => ({ ...current, ...values }));
+    setDropped(dropped);
+    setPreview(`Next: ${values.dueDate}`);
+    return !dropped;
   }
   const placing = useRef(0);
   /** Hours and minutes can each send a time: the last one counts, whichever answer arrives last. */
@@ -215,21 +214,19 @@ function usePastedTitles({
 function useTaskEnd({
   currentTask,
   saving,
-  child,
   work,
   props,
 }: {
   currentTask: Task | undefined;
-  child: ChildDraft;
-  saving: Pick<ReturnType<typeof useTaskSave>, 'changed' | 'write' | 'readAgain'>;
+  saving: Pick<ReturnType<typeof useTaskSave>, 'typed' | 'takeTyped' | 'unsaved' | 'write' | 'readAgain'>;
   work: Work;
   props: Pick<TaskDialogProps, 'onComplete' | 'onDelete' | 'onClose'>;
 }) {
   const { busy, setBusy, setError } = work;
   const { onComplete, onDelete, onClose } = props;
   async function finish() {
-    if (!currentTask || busy || (child.typed && !(await child.addTyped()))) return;
-    const task = saving.changed ? (await saving.write())?.saved : currentTask;
+    if (!currentTask || busy || (saving.typed() && !(await saving.takeTyped()))) return;
+    const task = saving.unsaved() ? (await saving.write())?.saved : currentTask;
     if (!task) return;
     setBusy(true);
     setError('');
@@ -263,7 +260,7 @@ function useTaskDialog(props: TaskDialogProps) {
   const { task, catalog, defaults, kept, onClose, onSaveMany } = props;
   const [currentTask, setCurrentTask] = useState(task);
   const [goalTitle, setGoalTitle] = useState(task?.keyResultTitle ?? props.goalTitle ?? kept?.goalTitle ?? '');
-  const [draft, setDraft] = useState<TaskDraft>(() =>
+  const [draft, setDraft, latestDraft] = useFormState<TaskDraft>(() =>
     task ? taskDraft(task) : newDraft({ ...kept?.draft, ...defaults }),
   );
   const planning = useTaskPlanning(task, kept?.planning);
@@ -273,6 +270,7 @@ function useTaskDialog(props: TaskDialogProps) {
   const [childrenChanged, setChildrenChanged] = useState(false);
   const work = { busy, setBusy, setError };
   const child = useChildDraft();
+  const dates = useTypedDates();
   const patch = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const saving = useTaskSave({
@@ -283,8 +281,10 @@ function useTaskDialog(props: TaskDialogProps) {
     setGoalTitle,
     draft,
     setDraft,
+    latestDraft,
     planning,
     work,
+    dates,
     child,
   });
   const isStep = draft.kind === 'step';
@@ -307,7 +307,7 @@ function useTaskDialog(props: TaskDialogProps) {
     patch,
     onClose,
   });
-  const { finish, remove } = useTaskEnd({ currentTask, saving, child, work, props });
+  const { finish, remove } = useTaskEnd({ currentTask, saving, work, props });
   return {
     currentTask,
     setCurrentTask,
@@ -327,6 +327,7 @@ function useTaskDialog(props: TaskDialogProps) {
     executable,
     ...saving,
     schedule,
+    dates,
     child,
     paste,
     finish,
@@ -435,6 +436,7 @@ function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialo
       setDateText={schedule.setDateText}
       setPreview={schedule.setPreview}
       previewDate={schedule.previewDate}
+      dates={dialog.dates}
       setDate={schedule.setDate}
       setTime={schedule.setTime}
       finish={dialog.finish}
@@ -596,6 +598,7 @@ export function TaskDialog(host: TaskDialogProps) {
     onOpen: (id) => void dialog.leave(() => host.onOpen(id)),
   };
   const { busy, error, displayTask, isStep, paste, draft } = dialog;
+  useUnloadQuestion(() => dialog.changed || (!task && worthKeeping(draft)));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { confirmButton, onKeyDown: confirmKeys } = useDeleteConfirmation(confirmDelete, busy, () =>
     setConfirmDelete(false),

@@ -409,6 +409,7 @@ export function TaskMenuChooser({
               const schedule = await typedSchedule(text, catalog.timeZone, isSchedulable(task));
               if (schedule.dropped) setTyped(schedule);
               else await saveTyped(schedule);
+              return !schedule.dropped;
             },
             typedTime: typed?.dropped && {
               time: typed.dropped.time,

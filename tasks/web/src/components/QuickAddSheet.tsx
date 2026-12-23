@@ -3,12 +3,14 @@ import { ArrowUp, Maximize2 } from 'lucide-react';
 import { describeError, type Catalog, type Task, type TaskDraft } from '../api';
 import { useKeyboardInset } from '../phone';
 import { typedSchedule } from '../task-date-actions';
-import { newDraft, type KeptDraft, type TaskForm } from '../task-draft';
+import { newDraft, worthKeeping, type KeptDraft, type TaskForm } from '../task-draft';
 import { standaloneDraft } from '../task-planning';
 import { scheduledDate, scheduledTime } from '../task-schedule';
 import { useRetriedWrite } from '../useRetriedWrite';
 import { formPlanning, type SaveProps } from '../useTaskSave';
+import { useFormState, useTypedDates, type TypedDates } from '../useTypedDates';
 import { useTypedTime } from '../useTypedTime';
+import { useUnloadQuestion } from '../useUnsaved';
 import { Dialog } from './Dialog';
 import { LabelPicker } from './LabelPicker';
 import { PriorityPicker } from './PriorityPicker';
@@ -39,7 +41,8 @@ interface QuickAddProps {
  * is plain text: nothing in it is read as a date, project or label. Closing it with something typed keeps the draft.
  */
 export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep, onClose }: QuickAddProps) {
-  const [draft, setDraft] = useState(() => newDraft(defaults));
+  const [draft, setDraft, latestDraft] = useFormState(() => newDraft(defaults));
+  const dates = useTypedDates();
   // Made Standalone to keep a typed time; without the time it is an ordinary task again.
   const [standalone, setStandalone] = useState(false);
   const planning = standalone && draft.dueDatetime ? standaloneDraft() : undefined;
@@ -52,6 +55,7 @@ export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep,
   const closing = useRef(false);
   const write = useQuickAdd(onSave, lost);
   useKeyboardInset(true);
+  useUnloadQuestion(() => worthKeeping(draft));
   const patch = (values: Partial<TaskDraft>) => setDraft((current) => ({ ...current, ...values }));
   const change = (property: Property) => (next: boolean) =>
     setOpen((current) => (next ? property : current === property ? null : current));
@@ -60,7 +64,8 @@ export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep,
     setSaving(true);
     setError('');
     try {
-      await write.add({ draft: { ...draft, title: draft.title.trim() }, planning });
+      if (dates.typed() && !(await dates.take())) return;
+      await write.add({ draft: { ...latestDraft(), title: draft.title.trim() }, planning });
       // The next task keeps where and when this one went; only its words start over.
       patch({ title: '', description: '' });
       setAdded((count) => count + 1);
@@ -73,15 +78,19 @@ export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep,
       setSaving(false);
     }
   }
-  function close() {
+  async function close() {
     closing.current = saving;
-    if (saving) return;
-    onKeep({ draft, planning, lost: write.lost() });
+    if (saving || (dates.typed() && !(await dates.take()))) return;
+    onKeep({ draft: latestDraft(), planning, lost: write.lost() });
     onClose();
+  }
+  async function more() {
+    if (dates.typed() && !(await dates.take())) return;
+    onMore({ draft: latestDraft(), planning, lost: write.lost() });
   }
   return (
     // surface: quick.add
-    <Dialog title="Add task" onClose={close} className="quick-add-sheet">
+    <Dialog title="Add task" onClose={() => void close()} className="quick-add-sheet">
       <form
         className="quick-add-form"
         onSubmit={(event) => {
@@ -119,6 +128,7 @@ export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep,
           open={open}
           change={change}
           patch={patch}
+          dates={dates}
           standalone={Boolean(planning)}
           onStandalone={() => setStandalone(true)}
         />
@@ -140,10 +150,7 @@ export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep,
           <span className="spacer" role="status" aria-live="polite">
             {added > 0 && !draft.title ? `${added} added` : ''}
           </span>
-          <QuickAddSend
-            ready={!saving && Boolean(draft.title.trim())}
-            onMore={() => onMore({ draft, planning, lost: write.lost() })}
-          />
+          <QuickAddSend ready={!saving && Boolean(draft.title.trim())} onMore={() => void more()} />
         </footer>
       </form>
     </Dialog>
@@ -184,6 +191,7 @@ function QuickAddChips({
   open,
   change,
   patch,
+  dates,
   standalone,
   onStandalone,
 }: {
@@ -193,6 +201,7 @@ function QuickAddChips({
   open: Property | null;
   change: (property: Property) => (next: boolean) => void;
   patch: (values: Partial<TaskDraft>) => void;
+  dates: TypedDates;
   /** Whether the task keeps a time; `onStandalone` makes it one that does. */
   standalone: boolean;
   onStandalone: () => void;
@@ -230,7 +239,9 @@ function QuickAddChips({
           setDropped(dropped);
           // The picker stays while it says that the time is not kept.
           if (!dropped) close();
+          return !dropped;
         }}
+        takeTyped={dates.date}
         typedTime={typedTime}
         time={time}
         recurrence={draft.recurrence}

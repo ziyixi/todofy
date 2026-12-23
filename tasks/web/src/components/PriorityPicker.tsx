@@ -52,7 +52,13 @@ export function PriorityPicker({
           <ChevronDown size={12} className="property-chevron" />
         </Select.Trigger>
         <Select.Portal container={portal}>
-          <Select.Positioner align="start" sideOffset={5} alignItemWithTrigger={false} className="property-positioner">
+          <Select.Positioner
+            align="start"
+            sideOffset={5}
+            alignItemWithTrigger={false}
+            positionMethod="fixed"
+            className="property-positioner"
+          >
             <Select.Popup className="property-popup priority-popup">
               <Select.List>
                 {PRIORITIES.map((item) => (

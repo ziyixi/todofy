@@ -160,7 +160,13 @@ export function ProjectPicker({
           </Combobox.Trigger>
         )}
         <Combobox.Portal container={anchor?.closest('dialog') ?? portal}>
-          <Combobox.Positioner anchor={anchor} align="start" sideOffset={5} className="property-positioner">
+          <Combobox.Positioner
+            anchor={anchor}
+            align="start"
+            sideOffset={5}
+            positionMethod="fixed"
+            className="property-positioner"
+          >
             <Combobox.Popup
               className="property-popup destination-popup"
               initialFocus={input}
