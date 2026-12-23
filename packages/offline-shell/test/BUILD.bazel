@@ -23,6 +23,7 @@ ts_source_library(
     tags = ["unit"],
     tests = [":" + name + ".test.ts"],
 ) for name in [
+    "again",
     "answers",
     "page",
     "plugin",
@@ -34,6 +35,7 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":again_test",
         ":answers_test",
         ":page_test",
         ":plugin_test",

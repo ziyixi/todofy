@@ -49,6 +49,9 @@ class CompileToolsTest(unittest.TestCase):
         self.assertEqual(schema["properties"]["watch"]["required"], ["name"])
         self.assertNotIn("update_mask", update["input_schema"])
         self.assertEqual(schema["properties"]["watch"]["properties"]["name"]["pattern"], "^watches/[^/]+$")
+        self.assertEqual([read[key] for key in ("untrusted", "upfront", "own_records")], [False, False, False])
+        flagged = table({**READ, "upfront": True, "own_records": True})["tools"][0]
+        self.assertEqual([flagged[key] for key in ("untrusted", "upfront", "own_records")], [False, True, True])
         self.assertIn("watches/{watch}", json.loads(read["input_schema"])["properties"]["name"]["description"])
 
     def test_it_refuses_what_the_proto_does_not_have(self) -> None:

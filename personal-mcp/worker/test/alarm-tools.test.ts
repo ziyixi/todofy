@@ -8,7 +8,7 @@ import type { Evidence } from '../src/schedules.ts';
 import { TRIAL_AGAIN_MS } from '../src/trials.ts';
 import { createToolCaller, listTools } from './harness.ts';
 import { OPS_ANSWERS } from './ops-answers.ts';
-import { createTestRecords } from './records.ts';
+import { createTestRecords, remembering } from './records.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -167,6 +167,32 @@ it('keeps a trial of the ops round away from Home, and takes its end only where 
   });
   expect((await ops('schedule_finish', end)).result?.structuredContent).toMatchObject({ recorded: true, trial: true });
   expect(records.trials.of('chatgpt', now).get('round')?.state).toBe('passed');
+});
+
+it('hands an alarm the owner’s memory with its task, and reads none when nothing is due', async () => {
+  const { records } = setup();
+  handOver(records, START);
+  let read = 0;
+  const memory = remembering(() => {
+    read += 1;
+    return Response.json({ list: 'Synthetic list', hint: 'Synthetic hint' });
+  });
+  let now = START;
+  const call = createToolCaller(
+    'alarms',
+    (server) => {
+      registerAlarmTools(server, records, () => now, memory);
+    },
+    'openai-mcp',
+  );
+  const next = async () => (await call('schedule_next')).result?.structuredContent;
+  const idle = await next();
+  expect(idle).toMatchObject({ task: null });
+  expect(idle).not.toHaveProperty('memory');
+  expect(read).toBe(0);
+  now = START + 31 * MINUTE;
+  expect(await next()).toMatchObject({ task: 'morning', memory: { list: 'Synthetic list', hint: 'Synthetic hint' } });
+  expect(read).toBe(1);
 });
 
 it('changes the registry as the only schedule there is, and says which alarms it needs', async () => {

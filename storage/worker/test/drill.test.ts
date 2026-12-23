@@ -588,7 +588,7 @@ describe('a drill', () => {
     expect(result(thrice.state())).toMatchObject({ ok: false, reason: 'provider_error' });
     const ops = drillOps(thrice.state(), ['demo'], NOW + DAY);
     expect(ops.signals).toEqual([]);
-    expect(ops.counters).toEqual({ restore_drill_passed_apps: 0, restore_drill_failed_apps: 0 });
+    expect(ops.counters).toEqual({});
   });
 
   it('drops the rows of a part the provider broke mid-read, and loads it again', async () => {
@@ -765,8 +765,6 @@ describe('the Ops part', () => {
     expect(ops.counters).toEqual({
       drill_tasks_age_hours: 48,
       drill_personal_mcp_age_hours: 240,
-      restore_drill_passed_apps: 2,
-      restore_drill_failed_apps: 1,
     });
     // links waits for its first backup since yesterday; watch had no drill at all.
     expect(ops.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
@@ -788,7 +786,7 @@ describe('the Ops part', () => {
       drillOps(drill.state(), ['demo'], now).signals.map((signal) => [signal.code, signal.metrics]);
     await run(drill.value);
     expect(drillOps(drill.state(), ['demo'], NOW)).toEqual({
-      counters: { restore_drill_passed_apps: 0, restore_drill_failed_apps: 0 },
+      counters: {},
       signals: [],
     });
     // Each day's look keeps the day of the first.
@@ -872,7 +870,7 @@ describe('the Ops part', () => {
     expect(drillOps(null, ['tasks'], NOW, null)).toEqual({ counters: {}, signals: [] });
     const fine = drillOps(null, [], NOW, own({ last: { code: '' }, last_passed_at: NOW - 3 * DAY }));
     expect(fine).toEqual({
-      counters: { drill_storage_age_hours: 72, restore_drill_passed_apps: 1, restore_drill_failed_apps: 0 },
+      counters: { drill_storage_age_hours: 72 },
       signals: [],
     });
     const state: DrillState = { since: NOW - DAY, job: null, apps: { tasks: passed(NOW - DAY) } };
@@ -885,8 +883,6 @@ describe('the Ops part', () => {
     expect(failed.counters).toEqual({
       drill_tasks_age_hours: 24,
       drill_storage_age_hours: 240,
-      restore_drill_passed_apps: 2,
-      restore_drill_failed_apps: 1,
     });
     expect(failed.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
       ['restore_drill_failed', { apps: 1, app_storage: 1, reason_part_hash_mismatch: 1 }],

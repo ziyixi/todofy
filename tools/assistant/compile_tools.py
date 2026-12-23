@@ -39,7 +39,7 @@ from methods import (
 )
 
 TABLE_KEYS = {"service", "tools"}
-TOOL_KEYS = {"name", "title", "description", "method", "fields", "required", "untrusted"}
+TOOL_KEYS = {"name", "title", "description", "method", "fields", "required", "untrusted", "upfront", "own_records"}
 TOOLS_MAX = 40
 # What a tool's effect is to the assistant (assistant.tools.v1.Effect), by the proto's (common.effect.v1.Effect).
 TOOL_EFFECTS = {
@@ -134,7 +134,7 @@ def compiled_tool(api: Api, given: dict[str, Any]) -> dict[str, Any]:
         "method": f"{api.name}.{method['name']}",
         "effect": TOOL_EFFECTS[effect],
         "repeatable": is_repeatable(method, request, effect),
-        "untrusted": given.get("untrusted", False),
+        **{key: given.get(key, False) for key in ("untrusted", "upfront", "own_records")},
         "binding": binding,
         "input_schema": json.dumps(arguments, ensure_ascii=False, separators=(",", ":")),
     }

@@ -25,6 +25,7 @@ DO_KEYS = {
     "BooksState": "books-state",
     "PianoState": "piano-state",
     "ApiState": "api-state",
+    "MemoryState": "memory-state",
     "MoneyState": "money-state",
     "TracesState": "traces-state",
 }

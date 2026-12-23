@@ -175,8 +175,6 @@ describe('the restore drills in the status', () => {
       counters: {
         drill_tasks_age_hours: 48,
         drill_storage_age_hours: 48,
-        restore_drill_passed_apps: 2,
-        restore_drill_failed_apps: 0,
       },
     });
     const warned = status(facts({ drill: drill({ tasks: failed }) }));

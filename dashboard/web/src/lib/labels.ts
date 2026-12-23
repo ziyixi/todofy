@@ -248,6 +248,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   no_device: '尚无浏览器上传',
   // money
   ledger_stale: '超过两天没有收到新账',
+  // memory
+  memory_unread: '助理很久没有来读记忆',
   // books
   conversion_stuck: '有书等了两小时还没开始转换',
   // storage

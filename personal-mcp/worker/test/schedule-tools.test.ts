@@ -5,7 +5,7 @@ import { registerAssistantRecordTools, runStarted, SCHEDULE_INSTRUCTIONS } from 
 import type { Evidence, ScheduleStore } from '../src/schedules.ts';
 import { createToolCaller, listTools } from './harness.ts';
 import { OPS_ANSWERS } from './ops-answers.ts';
-import { createTestRecords } from './records.ts';
+import { createTestRecords, remembering } from './records.ts';
 
 const DAY = 24 * 60 * 60_000;
 
@@ -22,10 +22,10 @@ function dueNow(task: string, evidence: Evidence) {
   };
 }
 
-function setup() {
+function setup(memory: object = {}) {
   const records = createTestRecords();
   const call = createToolCaller('records-test', (server) => {
-    registerAssistantRecordTools(server, records);
+    registerAssistantRecordTools(server, records, undefined, memory);
   });
   const read = async (name: string, input: Record<string, unknown> = {}) => {
     const answer = await call(name, input);
@@ -66,6 +66,33 @@ it('carries a run from its start to its end, with the agreements it goes by', as
   // A second run of the same time is told to stop and is handed nothing to go by.
   expect(await read('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: 'done', agreements: [] });
   expect(await read('schedule_list')).toMatchObject({ tasks: [{ task: 'check', runs: [{ state: 'done' }] }] });
+});
+
+it('hands a run that starts the owner’s memory, and goes on when it cannot be read', async () => {
+  const asked: string[] = [];
+  const memory = remembering((request) => {
+    asked.push(`${request.url} ${String(request.headers.get('x-assistant'))}`);
+    return Response.json({ list: '## Synthetic\n- one: Synthetic line', hint: 'Synthetic hint', tidy: '' });
+  });
+  const { read } = setup(memory);
+  await read('schedule_sync', { channel: 'chan_synthetic', tasks: [dueNow('check', 'checkin')] });
+  expect(await read('schedule_start', { task: 'check' })).toMatchObject({
+    go: true,
+    memory: { list: '## Synthetic\n- one: Synthetic line', hint: 'Synthetic hint' },
+  });
+  // A start of a time that is done stops, and nothing is read for it.
+  await read('schedule_finish', { task: 'check', outcome: 'done' });
+  expect(await read('schedule_start', { task: 'check' })).not.toHaveProperty('memory');
+  expect(asked).toEqual(['https://memory.internal/api/v1/memories:recall?scheduled_run=true synthetic']);
+
+  const outage = () => {
+    throw new Error('Synthetic outage');
+  };
+  for (const broken of [remembering(() => new Response('', { status: 503 })), remembering(outage), {}]) {
+    const other = setup(broken);
+    await other.read('schedule_sync', { channel: 'chan_synthetic', tasks: [dueNow('check', 'checkin')] });
+    expect(await other.read('schedule_start', { task: 'check' })).toMatchObject({ go: true, memory: null });
+  }
 });
 
 it('keeps the agreements through their own tools', async () => {

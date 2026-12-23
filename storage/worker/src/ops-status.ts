@@ -15,7 +15,7 @@
  * `has_backup`, `has_drill`), copy_retention_failed (warning, copy-retention.ts: a second copy's rolling retention
  * keeps failing; metric `namespaces`) and machine_auth_refused (warning, refusals.ts: many refused application keys in
  * a UTC day; metric `refused`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
- * backup_age_seconds, restore_drill_passed_apps, restore_drill_failed_apps, `drill_<app>_age_hours` per app,
+ * backup_age_seconds, `drill_<app>_age_hours` per app,
  * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours, copy_retention_retired and
  * machine_refused_today.
  */

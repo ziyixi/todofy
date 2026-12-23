@@ -31,6 +31,7 @@ import { hashRoute } from '@ziyixi/ui-shell'
   them, by the owner's groups (做事, 邮件, 信息, 钱, 平台: an app's `domain`), a line between two groups and a group's
   name only spoken, with the current one marked; Enter, Space or the arrows open it, the arrows and
   Home/End move, Escape and Tab out close it. The component site is opened from 个人控制台 and has no row.
+- **The open window in the address** (`useHash`, `go`, React): a page whose hash names what is open.
 - **App list** (`src/apps.ts`): one name per app (the name Home uses), its group, icon and hue
   (equal to its app.toml `domain` and its entry's `icon` and `accent`) and its subdomain and owner path. A page builds the link from
   its own zone (`appUrl(app, location)`, or the request URL on a server), so no absolute URL enters a bundle and the apps' same-origin dist checks still hold.
@@ -49,6 +50,9 @@ import { hashRoute } from '@ziyixi/ui-shell'
   `.github/scripts/test_ui_shell_apps.py` fails when a switcher app's Worker does not bind or write the rows, or when
   Home allows an icon or accent the switcher cannot draw. A Worker whose page needs another of Home's answers keeps it
   and writes it the same way (`keptAnswer`, `withPageMeta`).
+  `shellAssets` also answers 404 for a file under `assets/` that the Worker does not have. The asset layer answers it
+  with the page, and in the seconds of a release a browser would get that in place of a script (the page then loads
+  itself again, once: `packages/offline-shell`).
 - **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher,
   `.pc-suite` with `.pc-appbar` / `.pc-tabs` (at most six tabs; actions are buttons, not tabs) and `.pc-subtabs` /
   `.pc-subtab` for a tab's pages under the bar (the current one a filled pill). The bar stays at the top of the page.

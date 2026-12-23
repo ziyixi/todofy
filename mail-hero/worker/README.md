@@ -60,10 +60,12 @@ For deployment and the budget/backup procedure, follow [the setup guide](../docs
 Mail Hero, Todofy and Mailsort are one suite (邮件) of three apps, and what one shows of another it reads Worker to
 Worker, never in the browser and never stored.
 
-- The inbox lists its own letters first, then asks `AnnotateMessages` (`GET /api/v2/messages:annotate`, 1 to 100
-  letters) for their notes: Mailsort's tier and Todofy's brief. Both neighbours are asked at once, for three seconds at
-  most; one that does not answer leaves its half unknown (`tiers_known`, `briefs_known`) and the inbox works without it.
-  A brief is model text about untrusted mail: the page shows it as plain text.
+- The inbox asks for a page of its own letters and, beside it, for that page's notes (`AnnotateMessagePage`, `GET
+  /api/v2/messages:annotateMessagePage` with the list's `filter`, `page_size` and `page_token`; a single letter's page asks
+  `AnnotateMessages` for it by name): Mailsort's tier and Todofy's brief. Both neighbours are asked at once, for three seconds at most; one that does not
+  answer leaves its half unknown (`tiers_known`, `briefs_known`) and the inbox works without it. The list is grouped by
+  tier, so it is drawn once both answers are there. A brief is model text about untrusted mail: the page shows it as
+  plain text.
 - `index.ts` also exports the named `WorkerEntrypoint` `MailIntake` (`src/mail-intake-entry.ts`,
   [proto](../../proto/mailhero/intake/v1/intake.proto)) for Mailsort's overview: how many letters came since a time, how
   many were read, passed on, wait or failed, and when the newest came. Counts only, in two indexed D1 reads; no HTTP

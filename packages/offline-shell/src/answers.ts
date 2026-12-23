@@ -169,8 +169,11 @@ export class Answers {
 
   /** Where the page is to be loaded again. An app may have taken a wish it carries out once from its address by then. */
   address(): string {
-    const opening = !this.touched && Date.now() - this.opened.at < OPENING_MS;
-    return loginAddress(opening ? this.opened.address : location.href);
+    return loginAddress(this.opening() ? this.opened.address : location.href);
+  }
+
+  private opening(): boolean {
+    return !this.touched && Date.now() - this.opened.at < OPENING_MS;
   }
 
   /** Whether an answer may still be the first of its address: not for a time that has moved on since the page opened. */
@@ -354,9 +357,12 @@ export class Answers {
     return this.typed || (this.touched && windowOpen());
   }
 
-  /** False when the page stays: it was at the login just now, or the owner is at work on it. */
+  /**
+   * False when the page stays: it was at the login just now, the owner is at work on it, or it has long been open and
+   * nobody looks. One opened out of sight goes at once, as it would have come through the login without a kept page.
+   */
   private login(): boolean {
-    if (document.visibilityState !== 'visible' || this.atWork()) return false;
+    if ((document.visibilityState !== 'visible' && !this.opening()) || this.atWork()) return false;
     // Reads that fail together leave together.
     if (Date.now() - noted(ASKED) < LOGIN_AGAIN_MS) return this.leaving;
     note(ASKED, Date.now());

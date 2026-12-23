@@ -3,7 +3,8 @@
  * for them and writes them into the owner page it serves, one `<meta name="pc-shell-apps">` before `</head>`. The rows
  * are kept for a few minutes per isolate, and a slow or failed answer leaves the page as it was (the switcher then
  * uses the rows it last saw, or the public list). The page checks every field (rows.ts shellAppRows); this side only
- * bounds the list. No imports, DOM-free: `@ziyixi/ui-shell/inject`.
+ * bounds the list. shellAssets also keeps the page from being the answer to a missing script. No imports, DOM-free:
+ * `@ziyixi/ui-shell/inject`.
  */
 
 /** The page's `<meta name>` that carries the rows. */
@@ -103,9 +104,12 @@ export function shellAppsMeta(rows: Rows): string {
   return jsonMeta(SHELL_APPS_META, rows);
 }
 
+function isHtml(response: Response): boolean {
+  return (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() === 'text/html';
+}
+
 function isPage(response: Response): boolean {
-  const mediaType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
-  return response.status === 200 && mediaType === 'text/html' && response.body !== null;
+  return response.status === 200 && isHtml(response) && response.body !== null;
 }
 
 /**
@@ -131,18 +135,38 @@ export async function withShellApps(response: Response, source: ShellAppsSource 
   return source === undefined ? response : withPageMeta(response, SHELL_APPS_META, () => privateShellApps(source));
 }
 
-/** What a Worker serves its files from: an assets binding, or that binding through shellAssets. */
+/** An assets binding, or that binding through shellAssets. */
 export interface PageSource {
   fetch(request: Request): Promise<Response>;
 }
 
+/** Where the UIs' builds put the page's scripts and stylesheets, below the page's own path. No view has such a path. */
+const BUILT = /(?:^|\/)assets\/[^/]+$/;
+
 /**
- * `assets` with the private rows written into every page it serves (withShellApps), for a front door that takes one. A
- * browser that opens a page says so: Home is then asked while the page is read, not after it.
+ * A built file as the asset layer answers it, or a 404 where it answered with the page, as it does for every path it does
+ * not know. In the seconds of a release a page may ask for a file that this version does not have; a script that comes
+ * as a page is no error a browser or a service worker could tell from one that came.
+ */
+async function builtFile(assets: PageSource, request: Request): Promise<Response> {
+  const response = await assets.fetch(request);
+  if (!isHtml(response)) return response;
+  await response.body?.cancel();
+  return new Response(request.method === 'HEAD' ? null : 'Not Found', {
+    status: 404,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+/**
+ * What a Worker serves its files from, for a front door that takes one: `assets` with the private rows written into
+ * every page (withShellApps), and a 404 for a built file that is not there (builtFile). A browser that opens a page says
+ * so: Home is then asked while the page is read, not after it.
  */
 export function shellAssets(assets: PageSource, source: ShellAppsSource | undefined): PageSource {
   return {
     fetch: async (request) => {
+      if (BUILT.test(new URL(request.url).pathname)) return builtFile(assets, request);
       const opens = source !== undefined && request.headers.get('sec-fetch-mode') === 'navigate';
       const rows = opens ? privateShellApps(source) : undefined;
       const response = await assets.fetch(request);

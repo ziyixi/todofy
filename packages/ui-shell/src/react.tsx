@@ -5,6 +5,8 @@ import { plainClick, showCurrent } from './suite-bar.ts';
 import { suiteNav, type SuiteLink, type SuitePage } from './suite.ts';
 import { mountAppSwitcher } from './switcher.ts';
 
+export { go, useHash } from './hash.ts';
+
 /** The app's place in the switcher: its suite's name (or its own), one click to every owner app. */
 export function AppSwitcher({ app }: { app: string }) {
   const slot = useRef<HTMLDivElement>(null);

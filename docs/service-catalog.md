@@ -191,7 +191,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `piano`, `recall`, `watch` |
 | `money` | 钱 | `money` |
-| `platform` | 平台 | `api`, `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
+| `platform` | 平台 | `api`, `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `memory`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
 
 The owner's pages show the apps by these groups, in this order: the app switcher (a line between two groups), and in
@@ -380,6 +380,7 @@ profile or state does not need):
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | 4 | — |
+| `memory` | owner-app | stateful | binding `BACKUPS` | `memory-copies` | by storage | 10 | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | 3 | — |
 | `money` | owner-app | stateful | binding `BACKUPS` | `money-copies` | by storage | 2 | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
@@ -448,6 +449,8 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `mail-hero` | mail-hero 调度状态 | Durable Object `MailCoordinator` | rebuildable | 0.1 GB |
 | `mailsort` | mailsort 分拣记录 | Durable Object `MailsortState` | irreplaceable | 0.5 GB |
 | `mailsort` | mailsort 备份 | R2 `mailsort-backups` | rebuildable | 0.5 GB |
+| `memory` | 记忆与每次修改 | Durable Object `MemoryState` | irreplaceable | 0.5 GB |
+| `memory` | 记忆备份 | R2 `memory-backups` | rebuildable | 0.1 GB |
 | `model-router` | Model Router 请求元数据 | D1 `model-router` | expires | 1 GB |
 | `model-router` | Model Router 七天请求内容 | R2 `model-router-request-bodies` | expires | 0.5 GB |
 | `model-router` | Model Router 每日备份 | R2 `model-router-backups` | rebuildable | 0.5 GB |
@@ -478,7 +481,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 9.2 GB in 17; R2 65.4 GB in 20; volume 63.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 9.7 GB in 18; R2 65.5 GB in 21; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has

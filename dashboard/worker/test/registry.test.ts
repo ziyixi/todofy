@@ -40,7 +40,9 @@ function contractSignals(): Record<string, string[]> {
     return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
   };
   const every = row('every app');
-  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Books, Piano, Programs, Traces, Todofy');
+  const copies = row(
+    'Tasks, Personal MCP, links, mailsort, watch, Money, Books, Piano, Programs, Memory, Traces, Todofy',
+  );
   const drills = row('mailsort, Personal MCP, watch');
   const workloads = row('Newsletter, Codex gateway');
   return {
@@ -66,6 +68,7 @@ function contractSignals(): Record<string, string[]> {
     piano: [...row('Piano'), ...copies],
     traces: [...row('Traces'), ...copies],
     api: [...row('Programs'), ...copies],
+    memory: [...row('Memory'), ...copies],
   };
 }
 
@@ -264,9 +267,15 @@ describe('the registry', () => {
     // a new account before `finalize`, where every namespace does and nothing else.
     const namespaces = REGISTRY.resources.filter((r) => r.kind === 'do').map((r) => r.id);
     const fresh = namespaces.every((id) => !RESOURCE_IDENTITIES[id]);
-    const pending = ['storage-state', 'money-state', 'books-state', 'piano-state', 'traces-state', 'api-state'].filter(
-      (id) => !RESOURCE_IDENTITIES[id],
-    );
+    const pending = [
+      'storage-state',
+      'money-state',
+      'books-state',
+      'piano-state',
+      'traces-state',
+      'api-state',
+      'memory-state',
+    ].filter((id) => !RESOURCE_IDENTITIES[id]);
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);
     expect(unmatched).toEqual(fresh ? namespaces : pending);
     expect(entryOfScript('storage')).toBe('storage');

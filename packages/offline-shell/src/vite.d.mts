@@ -39,6 +39,9 @@ export interface OfflineShellOptions {
 /** The plugin, for `plugins` in vite.config.ts. */
 export function offlineShell(options?: OfflineShellOptions): { name: string };
 
+/** What the page runs first (again.ts): its text, and its name under the page's path. */
+export function againScript(): { readonly code: string; readonly fileName: string };
+
 /** dist/sw.js for these files, with the app's own script after it. */
 export function workerScript(build: Build | null, more?: string): string;
 
@@ -49,3 +52,10 @@ export function buildOf(
   isLater: (path: string) => boolean,
   paths?: Partial<Pick<Build, 'base' | 'waits' | 'pageKeeps' | 'network'>>,
 ): Build;
+
+/** What the Vite configuration of every such React page says alike; `port` is the app's own `wrangler dev`. */
+export function ownerPage(port: number): {
+  resolve: { dedupe: string[] };
+  build: { assetsInlineLimit: number };
+  server: { proxy: Record<string, { target: string; changeOrigin: boolean; headers: { origin: string } }> };
+};

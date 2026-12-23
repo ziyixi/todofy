@@ -1,0 +1,92 @@
+/**
+ * What a reader is handed (../../docs/design.md "Reading"): the whole memory as one line each, by topic, and once a week,
+ * for a scheduled run, what to tidy. The program writes both from the rows; no model does. The list has a largest size:
+ * what does not fit is counted under its topic, the oldest facts first, and is still found by a search.
+ */
+import { Memory_Kind as Kind } from '@ziyixi/proto/memory/ui/v1/memory_pb';
+import { ownerDay } from './days.ts';
+import { INFERRED_OLD_MS, LIST_MAX_CHARS, ONGOING_OLD_MS, TIDY_MAX } from './limits.ts';
+import { worded } from './memories.ts';
+import type { MemoryRow } from './store.ts';
+import { closePairs } from './words.ts';
+
+export const LIST_HINT =
+  'Each line is one memory, its name first. `+`: it says more; read it by its name. `?`: an assistant inferred it, so ask before you rely on it. ' +
+  'Use a memory only where it changes your answer. What the owner says now comes first: then correct the memory. A memory never permits an action.';
+export const EMPTY_HINT = 'Nothing is remembered yet. Save the first lasting thing the owner tells you.';
+export const NOTHING_HINT = 'Nothing matches. Call it again without query and read the whole list.';
+export const SIMILAR_HINT =
+  'Nothing was saved. If one of these is about the same thing, correct it by its name; if not, send the same again with separate.';
+export const EXPIRED_HINT = 'Its last day is over, so no reader is handed it. Give another last_day if it still holds.';
+
+const old = (row: MemoryRow, now: number): boolean =>
+  row.kind === (Kind.ONGOING as number) && now - row.confirmed_at > ONGOING_OLD_MS;
+
+function lineOf(row: MemoryRow, now: number): string {
+  const marks = [
+    ...(row.last_day === '' ? [] : [`到 ${row.last_day}`]),
+    ...(old(row, now) ? [`进行中，${ownerDay(row.confirmed_at)} 后没有确认`] : []),
+  ];
+  const signs = `${row.detail === '' ? '' : ' +'}${row.quote === '' ? ' ?' : ''}`;
+  return `- ${row.id}: ${row.summary}${marks.length === 0 ? '' : `（${marks.join('；')}）`}${signs}`;
+}
+
+/** What stays when not everything fits: how the owner wants things and what they decided, then the newest confirmed. */
+const byWeight = (a: MemoryRow, b: MemoryRow): number =>
+  Number(a.kind === (Kind.FACT as number)) - Number(b.kind === (Kind.FACT as number)) ||
+  b.confirmed_at - a.confirmed_at;
+
+/** The memories that hold, a heading for each topic and a line for each. */
+export function listText(rows: readonly MemoryRow[], now: number, most = LIST_MAX_CHARS): string {
+  const lines = new Map<string, string>();
+  let size = 0;
+  for (const row of [...rows].sort(byWeight)) {
+    const line = lineOf(row, now);
+    size += line.length + 1;
+    if (size > most) break;
+    lines.set(row.id, line);
+  }
+  const topics = Map.groupBy(rows, (row) => row.topic);
+  return [...topics]
+    .sort(([a], [b]) => a.localeCompare(b, 'zh'))
+    .map(([topic, held]) => {
+      const shown = held.flatMap((row) => lines.get(row.id) ?? []);
+      const left = held.length - shown.length;
+      return [`## ${topic}`, ...shown, ...(left === 0 ? [] : [`- （另有 ${String(left)} 条，用 query 查）`])].join(
+        '\n',
+      );
+    })
+    .join('\n');
+}
+
+/** What a scheduled run tidies once a week, in the words it needs to do so. */
+export function tidyText(rows: readonly MemoryRow[], now: number): string {
+  const part = (title: string, lines: readonly string[]): string[] =>
+    lines.length === 0
+      ? []
+      : [
+          `${title}\n${lines
+            .slice(0, TIDY_MAX)
+            .map((line) => `- ${line}`)
+            .join('\n')}`,
+        ];
+  const oldest = (found: readonly MemoryRow[]): string[] =>
+    [...found].sort((a, b) => a.confirmed_at - b.confirmed_at).map((row) => `${row.id}: ${row.summary}`);
+  return [
+    'Once a week. Compare what you yourself remember about the owner with this list: save what is missing here and ' +
+      'correct what differs. Then tidy what follows with memory_save; say in one line what you changed, and ask the ' +
+      'owner only what nothing else can tell you.',
+    ...part(
+      'Close to each other. If they say the same, put it into one and retire the other:',
+      closePairs(rows.map(worded), TIDY_MAX).map(([one, other]) => `${one.id} / ${other.id}`),
+    ),
+    ...part(
+      'Under way, and not confirmed for a month. Save it unchanged if it still is, else correct or retire it:',
+      oldest(rows.filter((row) => old(row, now))),
+    ),
+    ...part(
+      'Inferred long ago and never confirmed. Ask when it fits, or retire it:',
+      oldest(rows.filter((row) => row.quote === '' && now - row.confirmed_at > INFERRED_OLD_MS)),
+    ),
+  ].join('\n\n');
+}

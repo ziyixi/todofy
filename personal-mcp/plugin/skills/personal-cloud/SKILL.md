@@ -1,6 +1,6 @@
 ---
 name: personal-cloud
-description: 通过 Personal Cloud 连接器使用个人云的 Tasks、Plan、Focus、Mail、Recall、笔记、Watch、书架、Home、Newsletter、协作收件箱（agent_inbox）、定时任务登记、约定和 Work：查看和整理任务、拆解与安排日队列、读取邮件摘要、检索浏览记录、查和存个人笔记、查公开资料关系图、管理网页监视、读书架上的书和读书笔记、查看服务状态与周期性操作提醒，接手或换一位助理，经运维 owner 连接器读运维汇总、转达 owner 的运维决定，并跨会话接续已授权的工作。用户提到任务、收件箱、本周计划、今天做什么、专注、邮件、看过的网页、笔记或资料库、公司或事物之间的关系、监视、在读的书、划线或读书笔记、服务状态、运维汇报、规则提案、换助理、让你接手或之前交代的工作时使用。
+description: 通过 Personal Cloud 连接器使用个人云的 Tasks、Plan、Focus、Mail、Recall、笔记、Watch、书架、Home、Newsletter、协作收件箱（agent_inbox）、定时任务登记、长期记忆和 Work：查看和整理任务、拆解与安排日队列、读取邮件摘要、检索浏览记录、查和存个人笔记、查和记主人的长期记忆、查公开资料关系图、管理网页监视、读书架上的书和读书笔记、查看服务状态与周期性操作提醒，接手或换一位助理，经运维 owner 连接器读运维汇总、转达 owner 的运维决定，并跨会话接续已授权的工作。用户提到任务、收件箱、本周计划、今天做什么、专注、邮件、看过的网页、笔记或资料库、公司或事物之间的关系、监视、在读的书、划线或读书笔记、服务状态、运维汇报、规则提案、换助理、让你接手或之前交代的工作时使用。
 ---
 
 # 个人云工作与 GTD
@@ -167,11 +167,10 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
   收进 Tasks 还是忽略；owner 自己说要收或忽略哪封时，再分别用 `mail_collect` 或 `mail_dismiss`。
 - 运维事项（M-n）不在 `day_brief` 里，由独立连接 `ops-owner` 的 `ops_brief` 负责；`day_brief` 只报服务提醒的条数。
 
-## 定时任务登记与约定（schedule_* / agreement*）
+## 定时任务登记（schedule_*）
 
 助理自己的定时任务都登记在 Personal Cloud：哪次该跑、开始了没有、做完没有，由登记库按钟点算，不看任务列表里的「成功」。
-owner 定过的约定也以这里为准，助理自己的记忆只是一份抄本。这里只管助理自己的定时任务；Claude 项目的定时任务、GitHub 工作流
-和各应用自己的定时不登记，也不代为触发。
+这里只管助理自己的定时任务；Claude 项目的定时任务、GitHub 工作流和各应用自己的定时不登记，也不代为触发。
 
 - 你的定时里只有闹钟时：每次响了就调用 `schedule_next({})`，照返回的 `instructions` 做它发的那一件，用 `schedule_finish`
   报做完，再调用一次，直到 `task` 是 null。下面讲 `schedule_start`、`owed` 和 `schedule_sync` 的都与你无关。闹钟以外不调用它，
@@ -188,15 +187,10 @@ owner 定过的约定也以这里为准，助理自己的记忆只是一份抄�
   加一个闹钟；每件任务各有一条定时的，改完把那个频道的全部定时任务用 `schedule_sync({channel, tasks})` 报一次。`make_up`、
   `grace_minutes`、`valid_minutes`、`evidence` 是登记库的规则，owner 没说要改就不传。
 - owner 问哪个任务跑了没有，用 `schedule_list({})` 回答，不要凭任务列表的状态下结论。
-- owner 在当前对话里定下偏好、做了决定、说起在办的事，用 `agreement_set` 记一句话（`text` 离开上下文也看得懂，`quote` 写
-  原话）；说法变了用同一个 `key`，不再算数了用 `agreement_retire`。同时更新你自己的记忆。不记密码、密钥、账号和余额；
-  owner 说了要让每日 Newsletter 照办时，`audiences` 才加 `newsletter`。
-- 每周对一次账：`agreements_list({})` 和你自己的记忆逐条比，缺的、说法不同的以 owner 后来说的为准，用 `agreement_set`
-  （`source: "review"`）补上，最后用 `agreements_review` 记下比了几条、补了几条、改了几条。
 
 ## 换一位助理来做（assistant_*）
 
-助理可以随时换。技能、约定、定时任务的时间和做法都存在 Personal Cloud，每件定时任务同一时间只归一位助理。
+助理可以随时换。技能、长期记忆、定时任务的时间和做法都存在 Personal Cloud，每件定时任务同一时间只归一位助理。
 
 - owner 对你说「你来接手」「以后由你来」时，读 `assistant_setup({})`，照 `instructions` 一步步做；每做完一步用
   `assistant_check({skill_version})` 看还差什么，用一两句话告诉 owner 哪些好了、哪一步要他点。

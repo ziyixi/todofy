@@ -63,7 +63,7 @@ One of many things (an app, a source) is chosen in a `Rail` beside its page (`.p
 - **Hover names, a click opens.** Every mark has a tip; a mark with `pick` opens its detail. A finger taps for the same.
   A detail opens in one window (`Detail`, `openDetail`) with its own chart first; picking inside changes that window,
   and the browser's Back closes it. What a window shows, read again, goes in with `update`, which leaves it scrolled
-  where it was.
+  where it was. `DetailRows` are the rows under that chart.
 - **One tab stop per chart.** The arrow keys walk its marks by row and column, Enter opens, Escape hides the tip. A
   line reads point by point as a slider.
 - **A cursor follows the hand.** `columns({ cursor })` draws a line that a pointer, a finger or the arrow keys drag from
