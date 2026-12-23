@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-23T11:57:28Z", "merged_at": "2026-12-23T11:51:06Z", "source": "4ce69f770cf81dce1bc4e1f660a6cfe6a642bb32", "units": {"c034e5e1c379cbd6": "2026-12-23T12:01:46Z"}},
 {"checked_at": "2026-12-23T11:53:24Z", "merged_at": "2026-12-23T11:50:59Z", "source": "6419a69a9f4ab20240e55609b6b7dd477b5f1e51", "units": {"mail-hero": "2026-12-23T11:54:55Z", "private": "2026-12-23T11:56:02Z"}},
 {"checked_at": "2026-12-23T11:39:27Z", "merged_at": "2026-12-23T11:35:00Z", "source": "17b1a6c04345b6374ee1af9f95f70391f657032a", "units": {"dashboard": "2026-12-23T11:42:14Z", "kv-store": "2026-12-23T11:41:50Z", "newsletter-console": "2026-12-23T11:41:14Z", "platform": "2026-12-23T11:43:09Z", "private": "2026-12-23T11:46:18Z"}},
 {"checked_at": "2026-12-23T11:24:04Z", "merged_at": "2026-12-23T11:23:08Z", "source": "90c5397eae2486cf25f41a00ca8679e01fd6d20d", "units": {"b1d258fae267e79d": "2026-12-23T11:30:45Z", "private": "2026-12-23T11:38:00Z"}},
