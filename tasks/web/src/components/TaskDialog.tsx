@@ -56,6 +56,8 @@ interface TaskDialogProps extends SaveProps {
   /** More actions: a copy of the saved task, and its link on the clipboard. */
   onDuplicate?: (task: Task) => void;
   onCopyLink?: (task: Task) => void;
+  /** What one of these or Plan for today said, over the dialog. */
+  notice?: ReactNode;
   onComplete: (task: Task) => Promise<string | undefined>;
   /** Puts a step into today's Focus. */
   onDoToday: (task: Task) => void;
@@ -148,8 +150,9 @@ function useTaskSchedule({
 }
 
 /**
- * Lines pasted into a new task's name wait for the owner's choice: one task per line, each with this form's other
- * values and its own request ID kept for a retry, or the lines joined into one name.
+ * Lines pasted into a new task's name wait for the owner's choice: one task per line, after one for a name that was
+ * typed before them, each with this form's other values and its own request ID kept for a retry, or the lines joined
+ * into one name.
  */
 function usePastedTitles({
   creating,
@@ -171,7 +174,10 @@ function usePastedTitles({
   onClose: () => void;
 }) {
   const { busy, setBusy, setError } = work;
-  const [pasted, setPasted] = useState<{ title: string; requestId: string }[]>();
+  const [lines, setLines] = useState<{ title: string; requestId: string }[]>();
+  const [nameId, setNameId] = useState('');
+  const name = draft.title.trim();
+  const pasted = lines && (name ? [{ title: name, requestId: nameId }, ...lines] : lines);
   function pasteTitles(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!creating || !onSaveMany) return;
     const titles = pastedTitles(event.clipboardData.getData('text/plain'));
@@ -182,7 +188,8 @@ function usePastedTitles({
       return;
     }
     setError('');
-    setPasted(titles.map((title) => ({ title, requestId: crypto.randomUUID() })));
+    setNameId(crypto.randomUUID());
+    setLines(titles.map((title) => ({ title, requestId: crypto.randomUUID() })));
   }
   async function addPasted() {
     if (!pasted || !onSaveMany || busy) return;
@@ -204,10 +211,16 @@ function usePastedTitles({
   }
   function pasteAsOne() {
     if (!pasted) return;
-    patch('title', [draft.title.trim(), ...pasted.map((line) => line.title)].filter(Boolean).join(' ').slice(0, 500));
-    setPasted(undefined);
+    patch(
+      'title',
+      pasted
+        .map((line) => line.title)
+        .join(' ')
+        .slice(0, 500),
+    );
+    setLines(undefined);
   }
-  return { pasted, pasteTitles, addPasted, pasteAsOne };
+  return { count: pasted?.length ?? 0, named: Boolean(name), pasteTitles, addPasted, pasteAsOne };
 }
 
 /** Complete (which saves the form's changes first) and Delete: each closes the dialog, or shows why it could not. */
@@ -511,18 +524,24 @@ function DialogFooter({
 /** Asks whether pasted lines become one task each or one name. */
 function PasteConfirm({
   count,
+  named,
   busy,
   onPasteAsOne,
   onAdd,
 }: {
   count: number;
+  /** The first of them is the name typed before the paste. */
+  named: boolean;
   busy: boolean;
   onPasteAsOne: () => void;
   onAdd: () => void;
 }) {
   return (
     <div className="paste-confirm" role="alert">
-      <p>Add {count} tasks, one for each pasted line? Each gets this form&apos;s project, date, labels and priority.</p>
+      <p>
+        Add {count} tasks, one for {named && 'the name and '}each pasted line? Each gets this form&apos;s project, date,
+        labels and priority.
+      </p>
       <button type="button" className="secondary-button" disabled={busy} onClick={onPasteAsOne}>
         Paste as one
       </button>
@@ -649,9 +668,10 @@ export function TaskDialog(host: TaskDialogProps) {
         <DialogFields dialog={dialog} props={props} />
         <DialogFooter dialog={dialog} creating={!task} onAskDelete={askDelete} onClose={onClose} />
       </form>
-      {paste.pasted && (
+      {paste.count > 0 && (
         <PasteConfirm
-          count={paste.pasted.length}
+          count={paste.count}
+          named={paste.named}
           busy={busy}
           onPasteAsOne={paste.pasteAsOne}
           onAdd={() => void paste.addPasted()}
@@ -670,6 +690,7 @@ export function TaskDialog(host: TaskDialogProps) {
           onRemove={() => void dialog.remove()}
         />
       )}
+      {host.notice}
     </Dialog>
   );
 }

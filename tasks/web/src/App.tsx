@@ -306,7 +306,55 @@ function PullIndicator({ offset, refreshing }: { offset: number; refreshing: boo
   );
 }
 
-/** The catalog's error with Retry, and the notice line with Undo, Open (a task just added) and Dismiss. */
+/** The notice line with Undo, Open (a task just added) and Dismiss. */
+function Notice({
+  actions,
+  onUndo,
+  openTask,
+}: {
+  actions: TaskActions;
+  onUndo: () => void;
+  openTask: TaskOpening['openTask'];
+}) {
+  const { notice, noticeTask, setNotice } = actions;
+  if (!notice) return null;
+  return (
+    // It goes by itself after a few seconds (useNotice); the pointer or focus on it keeps it.
+    <div
+      className="notice"
+      role="status"
+      onMouseEnter={() => actions.holdNotice(true)}
+      onMouseLeave={() => actions.holdNotice(false)}
+      onFocus={() => actions.holdNotice(true)}
+      onBlur={() => actions.holdNotice(false)}
+    >
+      {notice}
+      {actions.canUndo && (
+        <button type="button" className="text-button" onClick={onUndo}>
+          Undo
+        </button>
+      )}
+      {noticeTask && (
+        // ui: shell/notice.open
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            setNotice('');
+            void openTask(noticeTask);
+          }}
+        >
+          Open
+        </button>
+      )}
+      <button type="button" className="text-button" onClick={() => setNotice('')}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+/** The catalog's error with Retry, and the notice line. */
 function Banners({
   catalog,
   actions,
@@ -316,7 +364,6 @@ function Banners({
   actions: TaskActions;
   openTask: TaskOpening['openTask'];
 }) {
-  const { notice, noticeTask, setNotice } = actions;
   return (
     <>
       {catalog.catalogError && (
@@ -327,39 +374,7 @@ function Banners({
           </button>
         </div>
       )}
-      {notice && (
-        // It goes by itself after a few seconds (useNotice); the pointer or focus on it keeps it.
-        <div
-          className="notice"
-          role="status"
-          onMouseEnter={() => actions.holdNotice(true)}
-          onMouseLeave={() => actions.holdNotice(false)}
-          onFocus={() => actions.holdNotice(true)}
-          onBlur={() => actions.holdNotice(false)}
-        >
-          {notice}
-          {actions.canUndo && (
-            <button className="text-button" onClick={() => void actions.undo()}>
-              Undo
-            </button>
-          )}
-          {noticeTask && (
-            // ui: shell/notice.open
-            <button
-              className="text-button"
-              onClick={() => {
-                setNotice('');
-                void openTask(noticeTask);
-              }}
-            >
-              Open
-            </button>
-          )}
-          <button className="text-button" onClick={() => setNotice('')}>
-            Dismiss
-          </button>
-        </div>
-      )}
+      <Notice actions={actions} onUndo={() => void actions.undo()} openTask={openTask} />
     </>
   );
 }
@@ -536,6 +551,9 @@ function EditorDialog({
   actions: TaskActions;
   opening: TaskOpening;
 }) {
+  /** What an action said that shows nothing else in the dialog, which covers the page's notice line. */
+  const [said, setSaid] = useState('');
+  const say = (action: Promise<string>) => void action.then(setSaid);
   return (
     <ErrorBoundary>
       <TaskDialog
@@ -556,7 +574,7 @@ function EditorDialog({
         onSaveMany={actions.addTasks}
         onDelete={actions.deleteTask}
         onComplete={actions.complete}
-        onDoToday={(task) => void actions.doToday(task)}
+        onDoToday={(task) => say(actions.doToday(task))}
         onOpen={(id) =>
           void opening.openTask(id, false, [...(state.previous ?? []), ...(state.task ? [state.task.id] : [])])
         }
@@ -565,8 +583,13 @@ function EditorDialog({
             ? () => void opening.openTask(state.previous?.at(-1) ?? '', false, state.previous?.slice(0, -1))
             : undefined
         }
-        onDuplicate={(task) => void actions.duplicateTask(task)}
-        onCopyLink={(task) => void actions.copyTaskLink(task)}
+        onDuplicate={(task) => say(actions.duplicateTask(task))}
+        onCopyLink={(task) => say(actions.copyTaskLink(task))}
+        notice={
+          said === actions.notice && (
+            <Notice actions={actions} onUndo={() => say(actions.undo())} openTask={opening.openTask} />
+          )
+        }
       />
     </ErrorBoundary>
   );

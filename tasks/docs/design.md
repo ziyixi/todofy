@@ -163,8 +163,9 @@ task is now (`web/src/task-merge.ts`). When both changed the same thing, nothing
 typed, the message says what the other device made of it, and the next save keeps the form's.
 
 Pasting two or more lines into a new task's name offers "Add N tasks" (one per line, at most 50, list markers and
-checkboxes stripped, no parsing of dates or projects) or "Paste as one". Each task gets the form's other values and
-keeps its own request ID, so a retry after a failure creates none twice; Undo deletes the ones created.
+checkboxes stripped, no parsing of dates or projects, after one for a name typed before) or "Paste as one". Each task
+gets the form's other values and keeps its own request ID, so a retry after a failure creates none twice; Undo deletes
+the ones created.
 
 Edit in a row's menu (right click or More) edits the task in place, as Todoist's quick editor does: name,
 description, date, deadline, priority, labels and project in a compact card where the row was. It reads the task
@@ -186,7 +187,9 @@ that would close a cycle (one added meanwhile can make it one); it stays removed
 after a failure part way. A details save's Undo writes back only the fields it changed, a place or a schedule as a whole
 (`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. A completion in Plan, Focus or
 the Mac's menu bar offers Undo too: a recurring step is also open again in the day queue its completion settled, where
-it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about.
+it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about. The task
+details cover the page's notice line, so what Plan for today beside a step, Duplicate and Copy link say shows over them
+on the web.
 
 A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
 brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,
@@ -238,8 +241,7 @@ moved to Monday is next due on the Friday it would have been. On a day the rule 
 without named days ("every 2 weeks") counts from the new date.
 An imported rule the controls cannot represent stays unchanged until the owner chooses a replacement.
 Completed children remain visible. Moving an existing timed date retains its clock time in the task's
-timezone, including daylight-saving changes. Context-menu date text saves ordinary Tasks as calendar dates
-and points to task details for explicit executable timing; Steps retain the entered time.
+timezone, including daylight-saving changes.
 
 Existing descriptions render Markdown and bare links immediately. Edit description, or a double-click on the
 rendered text (not on a link), opens the draft; Done

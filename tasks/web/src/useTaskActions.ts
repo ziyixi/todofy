@@ -526,7 +526,8 @@ function useTaskEdits(context: ActionContext) {
       ['project_id', 'section_id', 'parent_id'],
     );
   }
-  async function duplicateTask(task: Task) {
+  /** Answers what its notice says, as Copy link does. */
+  async function duplicateTask(task: Task): Promise<string> {
     markBusy(setBusyIds, task.id);
     setNotice('');
     try {
@@ -541,21 +542,25 @@ function useTaskEdits(context: ActionContext) {
       taskChanged();
       await list.refresh();
       setNotice('Task duplicated');
+      return 'Task duplicated';
     } catch (reason) {
       if (reason instanceof ReadAgain || (reason instanceof RpcStatusError && reason.status.httpStatus < 500))
         duplicateRequests.current.delete(task.id);
       setNotice(describeError(reason));
+      return describeError(reason);
     } finally {
       clearBusy(setBusyIds, task.id);
     }
   }
-  async function copyTaskLink(task: Task) {
+  async function copyTaskLink(task: Task): Promise<string> {
+    let message = 'Task link copied';
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/?task=${encodeURIComponent(task.id)}`);
-      setNotice('Task link copied');
     } catch {
-      setNotice('Could not copy the link. Open the task and copy its address.');
+      message = 'Could not copy the link. Open the task and copy its address.';
     }
+    setNotice(message);
+    return message;
   }
   return {
     patchTask,
@@ -911,29 +916,29 @@ function useToday(context: ActionContext, today: RefObject<string>, setMutationR
   const { page, setNotice, offerUndo, taskChanged, readAgain, setBusyIds } = context;
   const { refresh } = context.list;
   // feature: task.do-today
-  /** Answers why it failed. `planned`: Focus asked, and reads its own write back. */
+  /** Answers what its notice says. `planned`: Focus asked, and reads its own write back. */
   const planTask = useCallback(
-    async (task: TodayTask, planned = false): Promise<string | undefined> => {
+    async (task: TodayTask, planned = false): Promise<{ told: string; refused?: boolean }> => {
       markBusy(setBusyIds, task.id);
       setNotice('');
       try {
         const { notice, undo } = await planToday(task, today.current);
         if (!undo) {
           setNotice(notice);
-          return undefined;
+          return { told: notice };
         }
         if (planned) setMutationRevision((revision) => revision + 1);
         else taskChanged();
         // The task may have become Standalone, which its row's next write needs to know.
         if (showsList(page.current)) await refresh();
         offerUndo(notice, undo);
-        return undefined;
+        return { told: notice };
       } catch (reason) {
         // So does a refused one, which became Standalone and went back.
         await readAgain();
         const message = describeError(changedElsewhere(reason) ? new ReadAgain() : reason);
         setNotice(message);
-        return message;
+        return { told: message, refused: true };
       } finally {
         clearBusy(setBusyIds, task.id);
       }
@@ -941,8 +946,12 @@ function useToday(context: ActionContext, today: RefObject<string>, setMutationR
     [today, page, refresh, setBusyIds, setNotice, offerUndo, setMutationRevision, taskChanged, readAgain],
   );
   const doToday = (task: Task) =>
-    planTask({ ...task, openChildren: task.childCount > task.completedChildCount }).then(() => undefined);
-  const planFromFocus = useCallback((task: TodayTask) => planTask(task, true), [planTask]);
+    planTask({ ...task, openChildren: task.childCount > task.completedChildCount }).then(({ told }) => told);
+  /** Answers why it failed. */
+  const planFromFocus = useCallback(
+    (task: TodayTask) => planTask(task, true).then(({ told, refused }) => (refused ? told : undefined)),
+    [planTask],
+  );
   return { doToday, planFromFocus };
 }
 
@@ -1018,9 +1027,10 @@ export function useTaskActions(
   const todayActions = useToday(context, day, setMutationRevision);
   const { batch, rescheduleOverdue } = useBatch(context, { selected, setSelected }, writeCompletion);
   const drops = useTaskDrops(context, { selected, today, orderBy, batch, edits });
-  async function undo() {
+  /** Answers what its notice says. */
+  async function undo(): Promise<string> {
     const offer = takeUndo();
-    if (!offer) return;
+    if (!offer) return '';
     let message = 'Undone';
     try {
       await offer.run();
@@ -1031,6 +1041,7 @@ export function useTaskActions(
     }
     await readAgain();
     setNotice(message);
+    return message;
   }
   const { patchTask: _patch, ...rowEdits } = edits;
   return {
