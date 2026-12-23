@@ -293,6 +293,16 @@ name = "MEMORY"
 attempt_ms = 10000
 deadline_ms = 10000
 attempts = 1
+
+[[dependencies]]
+id = "flows"
+app = "flows"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "FLOWS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
 # END service-catalog ops-dependencies
 
 # The website relay's sync, for its evidence and the owner's sync requests.

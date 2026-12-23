@@ -500,6 +500,21 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['access_not_configured', 'maintenance_mode', 'memory_unread', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 41,
   },
+  {
+    id: 'flows',
+    name: '自动化',
+    description: '几个应用之间的小流程：一步步画出来、自己跑、每次做了什么都查得到',
+    domain: 'work',
+    group: 'apps',
+    icon: 'workflow',
+    accent: 'blue',
+    url: 'https://flows.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'FLOWS', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'run_failed', 'start_stuck', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 42,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -547,6 +562,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'piano', entry: 'piano', role: '练琴' },
   { script: 'api', entry: 'api', role: '程序入口' },
   { script: 'memory', entry: 'memory', role: '个人助理的长期记忆' },
+  { script: 'flows', entry: 'flows', role: '几个应用之间的小流程' },
   // END service-catalog workers
 ];
 
@@ -661,6 +677,15 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'memory',
     script: 'memory',
     match: RESOURCE_IDENTITIES['memory-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
+  },
+  {
+    id: 'flows-state',
+    kind: 'do',
+    name: 'FlowsState',
+    entry: 'flows',
+    script: 'flows',
+    match: RESOURCE_IDENTITIES['flows-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
   {
@@ -808,6 +833,8 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'api-backups', kind: 'r2', name: '程序入口备份', entry: 'api', match: 'api-backups' },
   // MemoryState's own daily backups (memory/wrangler.toml BACKUPS), created by "Infra apply" before memory bound it.
   { id: 'memory-backups', kind: 'r2', name: '记忆备份', entry: 'memory', match: 'memory-backups' },
+  // FlowsState's own daily backups (flows/wrangler.toml BACKUPS), created by "Infra apply" before flows bound it.
+  { id: 'flows-backups', kind: 'r2', name: '自动化备份', entry: 'flows', match: 'flows-backups' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];

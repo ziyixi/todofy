@@ -93,7 +93,7 @@ service FlowsUiService {
       post: "/api/v1/{parent=flows/*}/runs:start"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "parent,inputs";
   }
 
@@ -127,7 +127,7 @@ service FlowsUiService {
       post: "/api/v1/{name=flows/*/runs/*}:retry"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "name";
   }
 }
@@ -248,7 +248,7 @@ message SummarizeRunsResponse {
 
 // Input of GetRun.
 message GetRunRequest {
-  // flows/{flow}/runs/{run}.
+  // flows/{flow}/runs/{run}. The read also accepts flows/-/runs/{run} and returns its canonical name.
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "flows.ziyixi.science/Run"

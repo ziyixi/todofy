@@ -73,8 +73,9 @@ it('starts from the budget the migration holds, and takes a written one once its
   // A caller that came after the migration has nothing until the Settings workflow's first run.
   const seeded = await currentBudget(db, 0);
   const after = ROUTER_CALLERS.filter((app) => !budgetCallers(seeded).includes(app));
-  expect(after).toEqual(['books']);
+  expect(after).toEqual(['books', 'flows']);
   expect(callerBudget(seeded, 'books', 0).capMicrousd).toBe(0);
+  expect(callerBudget(seeded, 'flows', 0).capMicrousd).toBe(0);
   store(small(7));
   await currentBudget(db, SETTINGS_TTL_MS - 1);
   expect(state.reads).toBe(1);

@@ -1,0 +1,28 @@
+# What the owner's assistant may do with flows (tools/assistant/README.md): list the flows it can start, start one with
+# owner-supplied inputs, and read how a run went.
+service = "flows.ui.v1.FlowsUiService"
+
+[[tools]]
+name = "flow_list"
+title = "List startable flows"
+method = "ListStarters"
+description = "List the flows the assistant may start, with when to use each and what inputs it takes."
+untrusted = true
+fields = []
+
+[[tools]]
+name = "flow_start"
+title = "Start a flow run"
+method = "StartRun"
+description = "Start a flow with inputs checked by the server; returns the run name immediately. Pass a UUID4 request_id."
+untrusted = true
+fields = ["parent", "inputs", "request_id"]
+required = ["request_id"]
+
+[[tools]]
+name = "flow_run"
+title = "Read a flow run"
+method = "GetRun"
+description = "Check how a flow run stands and what each step did (pass name as flows/{flow}/runs/{run} or flows/-/runs/{run})."
+untrusted = true
+fields = ["name"]

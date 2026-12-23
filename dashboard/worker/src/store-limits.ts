@@ -20,6 +20,7 @@ export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   'r2:api-backups': 0.1,
   'r2:books-backups': 20,
   'r2:books-files': 10,
+  'r2:flows-backups': 0.5,
   'r2:home-backups': 0.2,
   'r2:links-backups': 0.1,
   'r2:mail-hero-backups': 2,

@@ -1,0 +1,62 @@
+flow: paper
+title: 论文 / PDF 进书架
+description: 给一个链接，放上书架后，附三句话建一条阅读任务。
+start:
+  assistant: 用户给了一篇论文、一个 PDF 的链接，想以后读
+inputs:
+  link: {title: 论文或 PDF 的链接, kind: link}
+limits: {runs_per_day: 30, model_usd_per_month: 0.5}
+about: ['${steps.ready.title}', '${inputs.link}']
+steps:
+  - id: add
+    title: 放上书架
+    call: books.CreateBook
+    with: {source_uri: '${inputs.link}'}
+  - id: known
+    title: 以前放过吗
+    switch:
+      - when: ${steps.add.create_time < run.start}
+        label: 已经有了
+        steps:
+          - {id: had, title: 记下原因, record: 已经在书架上}
+      - label: 新书
+        steps:
+          - id: ready
+            title: 等书转好
+            wait: books.GetBook
+            with: {name: '${steps.add.name}'}
+            until: '${answer.state == "ready" || answer.state == "failed"}'
+            every: 1m
+            at_most: 1d
+          - id: worked
+            title: 转好了吗
+            switch:
+              - when: ${steps.ready.state == "ready"}
+                label: 转好了
+                steps:
+                  - id: text
+                    title: 取正文
+                    call: books.ListPassages
+                    with: {parent: '${steps.ready.name}'}
+                  - id: summary
+                    title: 写三句话
+                    ask: paper-summary
+                    at_most: 10m
+                    with:
+                      title: '${steps.ready.title}'
+                      text: '${steps.text.passages}'
+                  - id: task
+                    title: 放进收件箱
+                    call: tasks.CreateInboxTask
+                    with:
+                      title: '读 ${steps.ready.title}'
+                      description: '${steps.summary.text}'
+                      link: '${steps.ready.name | link books}'
+              - label: 没转成
+                steps:
+                  - id: failed
+                    title: 告诉我
+                    call: tasks.CreateInboxTask
+                    with:
+                      title: '读 ${inputs.link}（没能放上书架）'
+                      link: '${inputs.link}'

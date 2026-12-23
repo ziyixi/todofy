@@ -23,6 +23,7 @@ import {
 import { MailService, type MailItem } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { localDate } from '@ziyixi/task-dates';
+import { cut, cutEscaped, inertMarkdown, uuid5 } from '@ziyixi/worker-kit/task-input';
 import { mailEntry } from './dependencies.ts';
 import type { Env } from './env.ts';
 import { conflict, invalid, missing, precondition, storage } from './errors.ts';
@@ -82,50 +83,9 @@ async function mail<T>(call: () => Promise<T>): Promise<T> {
 
 // ---- IDs and task text -----------------------------------------------------------------------------------------
 
-/** RFC 4122 name-based UUID (version 5) in the URL namespace: Python's uuid.uuid5(uuid.NAMESPACE_URL, name). */
-export async function uuid5(name: string): Promise<string> {
-  const namespace = '6ba7b8119dad11d180b400c04fd430c8';
-  const input = new Uint8Array(16 + new TextEncoder().encode(name).length);
-  for (let i = 0; i < 16; i++) input[i] = parseInt(namespace.slice(2 * i, 2 * i + 2), 16);
-  input.set(new TextEncoder().encode(name), 16);
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-1', input)).slice(0, 16);
-  // The version (5) and the RFC 4122 variant.
-  const hex = Array.from(bytes, (byte, index) =>
-    (index === 6 ? (byte & 0x0f) | 0x50 : index === 8 ? (byte & 0x3f) | 0x80 : byte).toString(16).padStart(2, '0'),
-  ).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 /** The task a mail becomes, and its create's request ID: frozen, Todofy derived both before Tasks converted mail. */
 export function mailTaskIds(eventId: string): Promise<[taskId: string, requestId: string]> {
   return Promise.all([uuid5(`todofy-plus:mail-task:${eventId}:0`), uuid5(`todofy-plus:mail-create:${eventId}:0`)]);
-}
-/** At most `units` UTF-16 code units, without half of a surrogate pair. */
-function cut(text: string, units: number): string {
-  if (text.length <= units) return text;
-  const code = text.charCodeAt(units - 1);
-  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? units - 1 : units);
-}
-/**
- * A mail's summary as Markdown text that makes no link: the description renders as GitHub-flavoured Markdown, and the
- * summary comes from untrusted mail. Backslashes and the characters of link, image and HTML syntax (`[ ] < >`) are
- * escaped, so the summary's other formatting (lists, emphasis) stays; and the forms GFM turns into links by
- * themselves are written in brackets, `https[:]//`, `www[.]`, `mailto[:]`, `name[@]host`, which also hold after the
- * escapes are read.
- */
-export function inertMarkdown(text: string): string {
-  return text
-    .replace(/:\/\//g, '[:]//')
-    .replace(/\b(www)\./gi, '$1[.]')
-    .replace(/\b(mailto|xmpp):/gi, '$1[:]')
-    .replace(/([\w.+-])@(?=[\w-]+\.)/g, '$1[@]')
-    .replace(/[\\[\]<>]/g, (char) => `\\${char}`);
-}
-/** `cut`, without ending inside a backslash escape. */
-function cutEscaped(text: string, units: number): string {
-  const head = cut(text, units);
-  let slashes = 0;
-  while (slashes < head.length && head[head.length - 1 - slashes] === '\\') slashes++;
-  return slashes % 2 ? head.slice(0, -1) : head;
 }
 /** The task's title and description: the subject, the summary (made inert, cut to fit, saying so), a link back and the
  * footer. The title is plain text wherever Tasks shows it. */

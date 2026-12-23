@@ -81,6 +81,7 @@ describe("the switcher's rows", () => {
     const rows = switcherRows(APPS, here);
     expect(rows.map((row) => [row.group, row.name, row.href])).toEqual([
       ['work', '任务', 'https://tasks.example.org/'],
+      ['work', '自动化', 'https://flows.example.org/'],
       ['mail', '邮件', 'https://sort.example.org/overview'],
       ['info', '阅读', 'https://news.example.org/#/'],
       ['info', '书架', 'https://books.example.org/'],

@@ -185,7 +185,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 <!-- BEGIN service-catalog domain-table -->
 | `domain` | Group | Public apps |
 | --- | --- | --- |
-| `work` | 做事 | `tasks` |
+| `work` | 做事 | `flows`, `tasks` |
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `piano`, `recall`, `watch` |
 | `money` | 钱 | `money` |
@@ -377,6 +377,7 @@ profile or state does not need):
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
 | `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
+| `flows` | owner-app | stateful | binding `BACKUPS` | `flows-copies` | by storage | 2 | — |
 | `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | 2 | — |
@@ -441,6 +442,8 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `dashboard` | Home 运行时设置 | D1 `home` | rebuildable | 0.1 GB |
 | `dashboard` | Home 备份 | R2 `home-backups` | rebuildable | 0.2 GB |
 | `fleet` | 服务器最近上报与指标 | Durable Object `FleetState` | rebuildable | 0.2 GB |
+| `flows` | 每次运行的记录，和看过的变化 | Durable Object `FlowsState` | irreplaceable | 1 GB |
+| `flows` | 自动化的备份 | R2 `flows-backups` | rebuildable | 0.5 GB |
 | `kv-store` | KV、文件与全文索引 | volume `kv-store-data` | irreplaceable | 20 GB |
 | `links` | links 短链接库 | D1 `links` | irreplaceable | 0.1 GB |
 | `links` | links 备份 | R2 `links-backups` | rebuildable | 0.1 GB |
@@ -483,7 +486,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 9.7 GB in 18; R2 65.5 GB in 21; volume 63.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 10.7 GB in 19; R2 66 GB in 22; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has

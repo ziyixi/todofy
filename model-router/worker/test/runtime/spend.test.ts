@@ -216,6 +216,42 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     expect((await harness.models.generate({ model: sol, input: 'Synthetic', effort: 'max' })).error).toBeUndefined();
   });
 
+  it('limits the automation caller to Haiku and Luna, records usage and keeps both features out of body storage', async () => {
+    const flows = harness.forCaller('flows');
+    const haiku = 'claude-haiku-5-5';
+    const luna = 'openai/gpt-6-luna';
+    const { models } = await flows.listModels({});
+    expect(models.map((item) => item.id).sort()).toEqual([haiku, luna]);
+    expect(models.find((item) => item.id === luna)?.efforts).toContain('none');
+    const input = 'Synthetic text from the owner’s apps';
+    for (const refused of [{ model: api }, { model: gemini }, { model: luna, effort: 'xhigh' }]) {
+      await expect(flows.generate({ ...refused, input })).rejects.toMatchObject({
+        status: { reason: 'MODEL_NOT_ALLOWED' },
+      });
+    }
+    expect(harness.calls).toHaveLength(0);
+    for (const [feature, output] of [
+      ['flows.paper-summary', '{"text":"合成材料。方法未说明。结果未说明。"}'],
+      ['flows.worth-a-look', '{"decision":"unknown","reason":"合成页面缺少日期。"}'],
+    ] as const) {
+      harness.openaiOutputs.push(output);
+      const answer = await flows.generate({ model: luna, feature, input, effort: 'none' });
+      expect(answer.error).toBeUndefined();
+      expect(answer.output).toBe(output);
+      expect(answer.usage?.estimatedCostMicrousd).toBeGreaterThan(0);
+      const record = await harness.owner.getRequest({ name: answer.name });
+      expect(record).toMatchObject({ app: 'flows', feature, contentAvailable: false });
+      expect(record.contentExpireTime).toBeUndefined();
+    }
+    expect((await harness.bucket.list()).objects).toHaveLength(0);
+    const count = harness.calls.length;
+    await seedCost(harness, callerBudget(testBudget, 'flows', Date.now()).capMicrousd, { app: 'flows', model: luna });
+    await expect(flows.generate({ model: luna, input })).rejects.toMatchObject({
+      status: { reason: 'CALLER_SPEND_LIMIT' },
+    });
+    expect(harness.calls).toHaveLength(count);
+  });
+
   it('keeps no request or answer body for Mailsort and keeps them for Todofy', async () => {
     const mail = await harness.forCaller('mailsort').generate({ model: gemini, input: 'Synthetic masked mail' });
     const masked = await harness.owner.getRequest({ name: mail.name });

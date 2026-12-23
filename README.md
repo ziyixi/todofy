@@ -131,6 +131,7 @@ flowchart TB
 <!-- BEGIN service-catalog app-table -->
 | 组 | 应用 | 名称 | 说明 | 运行在 |
 | --- | --- | --- | --- | --- |
+| 做事 | [flows](flows/README.md) | 自动化 | 几个应用之间的小流程：一步步画出来、自己跑、每次做了什么都查得到 | Cloudflare |
 | 做事 | [tasks](tasks/README.md) | 任务 | 个人任务与规划 | Cloudflare |
 | 邮件 | [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
 | 邮件 | [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |

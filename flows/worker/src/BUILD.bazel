@@ -1,0 +1,44 @@
+load("//tools/bazel:js.bzl", "ts_source_library")
+load("//tools/service-kit:worker.bzl", "worker_sources")
+
+package(default_visibility = ["//flows:__subpackages__"])
+
+genrule(
+    name = "compile_definitions",
+    srcs = ["//flows:definitions"],
+    outs = ["definitions.json"],
+    cmd = "$(location //tools/flows:compile_flows) $@ $(SRCS)",
+    tools = ["//tools/flows:compile_flows"],
+)
+
+ts_source_library(
+    name = "catalog",
+    srcs = ["definitions.json"],
+)
+
+worker_sources(
+    plugins = [
+        "//flows/assistant",
+        "//flows/programs",
+        "//flows/worker/ai:paper-summary",
+        "//flows/worker/ai:worth-a-look",
+        "//packages/backup-copy",
+        "//packages/backup-kit",
+        "//packages/edge-auth",
+        "//packages/ops-kit",
+        "//packages/tracing",
+        "//packages/worker-jobs",
+    ],
+    protos = [
+        "//proto/books/ui/v1:ts",
+        "//proto/common/backup/v1:ts",
+        "//proto/common/effect/v1:ts",
+        "//proto/flows/ui/v1:ts",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/tasks/inbox/v1:ts",
+        "//proto/ts:filter",
+        "//proto/ts:http-client",
+        "//proto/watch/ui/v1:ts",
+    ],
+    deps = [":catalog"],
+)

@@ -252,6 +252,9 @@ const SIGNALS: Readonly<Record<string, string>> = {
   ledger_stale: '超过两天没有收到新账',
   // memory
   memory_unread: '助理很久没有来读记忆',
+  // flows
+  run_failed: '有自动化流程运行失败',
+  start_stuck: '有自动化流程的触发检查连续失败',
   // books
   conversion_stuck: '有书等了两小时还没开始转换',
   // storage

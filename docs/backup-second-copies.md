@@ -30,6 +30,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `api` | binding `BACKUPS` | `api-copies` | by storage |
 | `books` | binding `BACKUPS` | `books-copies` | by storage |
 | `dashboard` | binding `BACKUPS` | `home-copies` | by storage |
+| `flows` | binding `BACKUPS` | `flows-copies` | by storage |
 | `kv-store` | job `kv-store-backup` | by storage | by storage |
 | `links` | binding `BACKUPS` | `links-copies` | by storage |
 | `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | by storage |

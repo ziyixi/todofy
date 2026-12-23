@@ -1,0 +1,38 @@
+{
+  "name": "flows-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Owner automation API, workflow runs and bounded background steps",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //flows/worker:typecheck_tests",
+    "lint": "bazel test //flows/worker:lint",
+    "test": "bazel test //flows/worker:unit_tests",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "wrangler dev --config ../wrangler.toml --ip 127.0.0.1 --port 8805 --local-upstream 127.0.0.1:8805",
+    "check": "bazel test //flows:check"
+  },
+  "dependencies": {
+    "@ziyixi/ai-kit": "workspace:*",
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/backup-kit": "workspace:*",
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/model-router-client": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/tracing": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-jobs": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

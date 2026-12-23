@@ -55,6 +55,7 @@ PLATFORM = "platform"
 INTERFACES = {
     "AssistantRecords": "assistant.records.v1.AssistantRecordsService",
     "BooksApi": "books.ui.v1.BooksUiService",
+    "FlowsApi": "flows.ui.v1.FlowsUiService",
     "FleetApi": "fleet.ui.v1.FleetUiService",
     "GraphQueryApi": "graph.query.v1.GraphQueryService",
     "GraphReviewApi": "graph.review.v1.GraphReviewService",

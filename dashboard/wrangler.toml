@@ -178,6 +178,11 @@ entrypoint = "Ops"
 binding = "MEMORY"
 service = "memory"
 entrypoint = "Ops"
+
+[[services]]
+binding = "FLOWS"
+service = "flows"
+entrypoint = "Ops"
 # END service-catalog ops-bindings
 
 # The assistant's schedule registry (assistant.records.v1), read for its page only.

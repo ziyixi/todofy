@@ -4,7 +4,7 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["api", "books", "dashboard", "links", "mailsort", "memory", "money", "personal-mcp", "piano", "storage", "tasks", "todofy", "traces", "watch"],
+      "apps": ["api", "books", "dashboard", "flows", "links", "mailsort", "memory", "money", "personal-mcp", "piano", "storage", "tasks", "todofy", "traces", "watch"],
       "source": "packages/backup-kit/src/job.ts",
       "function": "applyRetention",
       "keep": 30,
@@ -79,6 +79,7 @@
         "api",
         "books",
         "dashboard",
+        "flows",
         "links",
         "mailsort",
         "memory",

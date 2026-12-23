@@ -131,6 +131,9 @@ jobs:
       fleet_deploy: ${{ steps.record.outputs.fleet_deploy }}
       fleet_source: ${{ steps.record.outputs.fleet_source }}
       fleet_run: ${{ steps.record.outputs.fleet_run }}
+      flows_deploy: ${{ steps.record.outputs.flows_deploy }}
+      flows_source: ${{ steps.record.outputs.flows_source }}
+      flows_run: ${{ steps.record.outputs.flows_run }}
       links_deploy: ${{ steps.record.outputs.links_deploy }}
       links_source: ${{ steps.record.outputs.links_source }}
       links_run: ${{ steps.record.outputs.links_run }}
@@ -485,7 +488,7 @@ jobs:
 
   personal-mcp-deploy:
     name: personal-mcp deploy
-    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy, memory-deploy]
+    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy, memory-deploy, flows-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -498,6 +501,7 @@ jobs:
       && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
       && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
       && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
+      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.personal_mcp_deploy == 'true' }}
     permissions:
@@ -734,7 +738,7 @@ jobs:
 
   api-deploy:
     name: api deploy
-    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, model-router-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy, piano-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, model-router-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy, piano-deploy, flows-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -752,6 +756,7 @@ jobs:
       && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
       && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
       && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
+      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.api_deploy == 'true' }}
     permissions:
@@ -797,12 +802,43 @@ jobs:
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
       DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
       DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+
+  flows-deploy:
+    name: flows deploy
+    needs: [record, watch-deploy, tasks-deploy, model-router-deploy, storage-deploy, ui-deploy, books-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.flows_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: flows
+      source_sha: ${{ needs.record.outputs.flows_source }}
+      artifact_run_id: ${{ needs.record.outputs.flows_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy, books-deploy, piano-deploy, api-deploy, memory-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy, books-deploy, piano-deploy, api-deploy, memory-deploy, flows-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -826,6 +862,7 @@ jobs:
       && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
       && (needs.api-deploy.result == 'success' || needs.record.outputs.api_deploy == 'false' || contains(needs.record.outputs.unreleased, '|api|'))
       && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
+      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}

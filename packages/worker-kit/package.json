@@ -14,7 +14,8 @@
     "./public-url": "./src/public-url.ts",
     "./request": "./src/request.ts",
     "./status": "./src/status.ts",
-    "./store": "./src/store.ts"
+    "./store": "./src/store.ts",
+    "./task-input": "./src/task-input.ts"
   },
   "dependencies": {
     "@ziyixi/edge-auth": "workspace:*",

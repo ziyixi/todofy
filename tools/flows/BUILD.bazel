@@ -1,0 +1,34 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+py_library(
+    name = "compiler",
+    srcs = ["compile_flows.py"],
+    imports = ["."],
+    deps = ["@python_deps//pyyaml"],
+)
+
+py_binary(
+    name = "compile_flows",
+    srcs = ["compile_flows.py"],
+    legacy_create_init = False,
+    visibility = ["//flows/worker/src:__pkg__"],
+    deps = [":compiler"],
+)
+
+unittest_test(
+    name = "compile_flows_test",
+    srcs = ["test_compile_flows.py"],
+    imports = ["."],
+    modules = ["test_compile_flows"],
+    deps = [":compiler"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":compile_flows_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()

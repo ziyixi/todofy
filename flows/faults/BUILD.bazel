@@ -1,0 +1,14 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//flows:__subpackages__"])
+
+worker_faults(
+    protos = [
+        "//proto/books/ui/v1:ts",
+        "//proto/common/backup/v1:ts",
+        "//proto/flows/ui/v1:ts",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/watch/ui/v1:ts",
+    ],
+    web = "//flows/web:bundle",
+)

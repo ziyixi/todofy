@@ -41,7 +41,7 @@ function contractSignals(): Record<string, string[]> {
   };
   const every = row('every app');
   const copies = row(
-    'Tasks, Personal MCP, links, mailsort, watch, Money, Books, Piano, Programs, Memory, Traces, Todofy',
+    'Tasks, Personal MCP, links, mailsort, watch, Money, Books, Piano, Programs, Memory, Traces, Todofy, Flows',
   );
   const drills = row('mailsort, Personal MCP, watch');
   const workloads = row('Newsletter, Codex gateway');
@@ -69,6 +69,7 @@ function contractSignals(): Record<string, string[]> {
     traces: [...row('Traces'), ...copies],
     api: [...row('Programs'), ...copies],
     memory: [...row('Memory'), ...copies],
+    flows: [...row('Flows'), ...copies],
   };
 }
 
@@ -275,6 +276,7 @@ describe('the registry', () => {
       'traces-state',
       'api-state',
       'memory-state',
+      'flows-state',
     ].filter((id) => !RESOURCE_IDENTITIES[id]);
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);
     expect(unmatched).toEqual(fresh ? namespaces : pending);

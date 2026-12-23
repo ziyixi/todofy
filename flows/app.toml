@@ -1,0 +1,173 @@
+version = 1
+id = "flows"
+domain = "work"
+target = "cloudflare"
+
+# Made by tools/new_app.py. Every cross-cutting feature reads this file (docs/service-catalog.md): Home's tile and
+# status (the entry), the app switcher ([platform.switcher]), the release (the Worker), and the platform completeness
+# check ([platform]). Edit it here; `python3 tools/service-catalog/catalog.py` then rewrites what follows from it.
+[[workers]]
+config = "flows/wrangler.toml"
+# The owner is Home's owner: the deploy takes ACCESS_OWNER and ACCESS_OWNER_ALIASES from Home's map and Home's identity
+# secrets, so the app has no GitHub secret of its own until it declares one (then drop identity_from).
+personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]
+manual_secrets = []
+optional_secrets = ["ACCESS_OWNER_ALIASES"]
+identity_from = "home"
+hosts = ["flows"]
+entry = "flows"
+role = "几个应用之间的小流程"
+position = 43
+
+[[entries]]
+id = "flows"
+name = "自动化"
+description = "几个应用之间的小流程：一步步画出来、自己跑、每次做了什么都查得到"
+group = "apps"
+icon = "workflow"
+accent = "blue"
+access = true
+url_path = "/"
+# Every code its Ops status reports (worker/src/ops-status.ts).
+app_only_signals = ["access_not_configured", "maintenance_mode", "run_failed", "start_stuck", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
+order = 42
+worker = "flows"
+position = 45
+[entries.status]
+# The Ops entrypoint (worker/src/index.ts), which Home's binding reads: its configuration, how many runs there are and
+# how many gave up, whether what starts runs answers, and the backup. Never what a run is about.
+type = "ops_v1"
+binding = "FLOWS"
+guard = false
+
+[[access]]
+key = "flows"
+kind = "owner"
+worker = "flows"
+name = "flows"
+paths = [""]
+session = "24h"
+
+# The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
+# A step makes one attempt; the run itself tries again later (worker/src/engine.ts).
+[[dependencies]]
+id = "books"
+app = "books"
+service = "books.ui.v1.BooksUiService"
+via = "binding"
+name = "BOOKS"
+# The shelf acknowledges the request immediately. Its alarm downloads the book.
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "watch"
+app = "watch"
+service = "watch.ui.v1.WatchUiService"
+via = "binding"
+name = "WATCH"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "tasks"
+app = "tasks"
+service = "tasks.inbox.v1.TaskInboxService"
+via = "binding"
+name = "TASKS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# Longer than a model may take (worker/ai/*.prompt), so that its own timeout is told apart from an outage.
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "modelrouter.inference.v1.ModelService"
+via = "binding"
+name = "MODEL_ROUTER"
+attempt_ms = 70000
+deadline_ms = 70000
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.ai]
+# The assistant's three tools (assistant/tools.toml) call this entrypoint: it lists what may be started, starts a run and
+# reads how it went.
+[plugins.assistant]
+entrypoint = "FlowsApi"
+access = "read-write"
+[plugins.backup]
+[plugins.jobs]
+[plugins.login]
+# Programs call this entrypoint with this access: whatever the page can do (programs/BUILD.bazel).
+[plugins.programs]
+entrypoint = "FlowsApi"
+access = "read-write"
+personal = true
+[plugins.second_copy]
+[plugins.status]
+[plugins.tracing]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 07:37 UTC is clear of the other apps'
+# daily backups.
+[[jobs]]
+id = "flows-backup"
+title = "自动化的备份"
+schedule = "37 7 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). The flows are files of this repository;
+# what it holds is which runs there were, without which a restored app would start one again for what it had done.
+[platform]
+profile = "owner-app"
+state = "stateful"
+
+[[platform.data]]
+name = "每次运行的记录，和看过的变化"
+kind = "table"
+where = "do:FlowsState"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "自动化的备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.5
+
+[platform.switcher]
+order = 2
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+namespace = "flows-copies"
+
+[platform.restore_drill]
+by = "storage"
