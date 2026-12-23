@@ -1059,7 +1059,7 @@ class SdkV28Tests(unittest.TestCase):
                 received["auth"] = self.headers.get("Authorization")
                 received["sha_hdr"] = self.headers.get("X-Bundle-Sha256")
                 received["json"] = json.loads(raw.decode("utf-8"))
-                resp = json.dumps({"ok": True, "version_id": "quant-v0.1"}).encode("utf-8")
+                resp = json.dumps({"ok": True, "version_id": "example-v0.1"}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(resp)))
@@ -1076,7 +1076,7 @@ class SdkV28Tests(unittest.TestCase):
                 publish_ml_run(
                     base_url=f"http://127.0.0.1:{port}",
                     write_key="mlw_secret_test",
-                    node={"version_id": "quant-v0.1"},
+                    node={"version_id": "example-v0.1"},
                     run={"run_id": "r1"},
                 )
 
@@ -1084,26 +1084,26 @@ class SdkV28Tests(unittest.TestCase):
                 base_url=f"http://127.0.0.1:{port}",
                 write_key="mlw_secret_test",
                 node={
-                    "version_id": "quant-v0.1",
+                    "version_id": "example-v0.1",
                     "parent_version_ids": [],
-                    "colab_notebook_id": "1SdOZVeSXIMDhgmWkQqs6IKd6QKe4lTmE",
-                    "notebook_title": "Quant v0.1 (20261127)",
+                    "colab_notebook_id": "synthetic-notebook-id",
+                    "notebook_title": "Example v0.1",
                     "status": "prod_pinned",
                     "summary": "Clean root baseline",
                 },
                 run={
                     "run_id": "run-001",
-                    "version_id": "quant-v0.1",
+                    "version_id": "example-v0.1",
                     "dataset_id": "ds-v2",
                     "mode": "lockbox",
                     "period_cadence": "monthly",
-                    "score_formula": "0.25*H8_B2 + 0.75*H10_M1c",
+                    "score_formula": "0.5*A + 0.5*B",
                     "accelerator": "tpu_v5e_1",
                     "cu_spent": 1.8,
                 },
                 forum_post={
                     "post_id": "p-001",
-                    "version_id": "quant-v0.1",
+                    "version_id": "example-v0.1",
                     "title": "Root v0.1 Baseline",
                 },
                 charts={"decile_ic.svg": "<svg></svg>"},
