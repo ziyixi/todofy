@@ -28,8 +28,14 @@ import { daySpans, unionSeconds, type Span } from '../sessions.ts';
 import { loadInto } from './common.ts';
 import { titleOf, visitsBetween } from './timeline.ts';
 
+export type WindowChoice =
+  | { kind: 'day'; day: string }
+  | { kind: 'hour'; day: string; hour: number }
+  | { kind: 'site'; site: string; day: string | null };
+
 export interface WindowData {
   readonly ctx: ViewContext;
+  readonly scrollTop?: number;
   readonly history: History;
 }
 
@@ -41,15 +47,39 @@ const LANES = 10;
 const DEVICES = 3;
 const HOUR_SECONDS = 3600;
 
-/** Opens the window, or changes the open one (`from`). Leaving the page, the browser's back included, closes it. */
-function show({ ctx }: WindowData, from: DetailWindow | undefined, title: string, ...body: Child[]): DetailWindow {
-  if (from !== undefined) {
+/** Each pick gets one entry and one window. Popstate restores an existing entry without pushing it again. */
+function show(
+  { ctx, scrollTop }: WindowData,
+  from: DetailWindow | undefined,
+  choice: WindowChoice,
+  title: string,
+  ...body: Child[]
+): DetailWindow {
+  if (from || scrollTop === undefined) ctx.windows.push(choice);
+  if (from) {
     from.show(title, ...body);
     return from;
   }
-  const opened = openDetail(title, ...body);
-  ctx.onLeave(opened.close);
+  let leaving = false;
+  const closeRoute = () => {
+    if (!leaving) ctx.windows.close();
+  };
+  const opened = openDetail({ title, buttonsOnly: false, closeRoute }, ...body);
+  ctx.onLeave(() => {
+    leaving = true;
+    opened.close();
+  });
+  if (scrollTop) {
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+    if (dialog) dialog.scrollTop = scrollTop;
+  }
   return opened;
+}
+
+/** Lists arrive after the window. Once attached they make its old scroll position reachable. */
+function restoreList(body: HTMLElement, scrollTop: number | undefined): void {
+  const dialog = body.closest('dialog');
+  if (dialog && scrollTop) dialog.scrollTop = scrollTop;
 }
 
 const lead = (...text: Child[]) => el('p', { class: 'pc-detail-lead' }, ...text);
@@ -160,7 +190,7 @@ export function openHour(data: WindowData, day: string, hour: number, from?: Det
   const [start, end] = [hourStart(day, hour), hourStart(day, hour + 1)];
   const body = el('div', { class: 'window-part' });
   const title = `${dayTitle(start, history.now)} ${clock(start)}–${clock(end)}`;
-  const opened = show(data, from, title, body);
+  const opened = show(data, from, { kind: 'hour', day, hour }, title, body);
   void loadInto(body, 4, async (box) => {
     const spans = daySpans(await visitsBetween(start, end, ''), start, end);
     if (spans.length === 0) {
@@ -187,7 +217,7 @@ export function openHour(data: WindowData, day: string, hour: number, from?: Det
       ),
       kitLink('打开这一天', () => void ctx.go(`/day/${day}?hour=${String(hour)}`)),
     );
-  });
+  }).then(() => restoreList(body, from ? undefined : data.scrollTop));
 }
 
 /** A day's 24 hours by device and the sites of that day. */
@@ -196,7 +226,7 @@ export function openDay(data: WindowData, day: string, from?: DetailWindow): voi
   const seconds = daySeconds(history, day);
   const title = dayTitle(dayStart(day), history.now);
   if (seconds === null || seconds === 0) {
-    show(data, from, title, emptyState('这天没有记录'));
+    show(data, from, { kind: 'day', day }, title, emptyState('这天没有记录'));
     return;
   }
   const series = deviceSeries(history, (own) => hourlySeconds(history, day, own), HOUR_SECONDS);
@@ -204,6 +234,7 @@ export function openDay(data: WindowData, day: string, from?: DetailWindow): voi
   const opened: DetailWindow = show(
     data,
     from,
+    { kind: 'day', day },
     title,
     lead(`看了 ${duration(seconds)}`),
     deviceLegend(series),
@@ -236,7 +267,12 @@ export function openDay(data: WindowData, day: string, from?: DetailWindow): voi
 }
 
 /** The pages of `site` read on `day`, or over the two weeks: the latest ten, and the way to all of them. */
-function sitePages({ ctx, history }: WindowData, site: string, day: string | null): HTMLElement {
+function sitePages(
+  { ctx, history }: WindowData,
+  site: string,
+  day: string | null,
+  scrollTop: number | undefined,
+): HTMLElement {
   const box = el('div', { class: 'window-part' });
   const [first, last] = day === null ? [history.days[0] ?? '', history.days.at(-1) ?? ''] : [day, day];
   const [after, before] = [first, addDays(last, 1)];
@@ -267,7 +303,7 @@ function sitePages({ ctx, history }: WindowData, site: string, day: string | nul
       ),
       kitLink(nextPageToken === '' && day !== null ? '在查找里看' : '在查找里看全部', () => void ctx.go(all)),
     );
-  });
+  }).then(() => restoreList(box, scrollTop));
   return box;
 }
 
@@ -282,6 +318,7 @@ export function openSite(data: WindowData, site: string, day: string | null, fro
   const opened: DetailWindow = show(
     data,
     from,
+    { kind: 'site', site, day },
     site,
     daily !== null && lead(`这两周看了 ${duration(total)}`),
     daily !== null &&
@@ -297,6 +334,6 @@ export function openSite(data: WindowData, site: string, day: string | null, fro
         }),
       ),
     heading(day === null ? '最近看过的页面' : `${shortDay(day)} 看过的页面`),
-    sitePages(data, site, day),
+    sitePages(data, site, day, from ? undefined : data.scrollTop),
   );
 }

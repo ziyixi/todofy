@@ -6,7 +6,7 @@
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { expect, it } from 'vitest';
 import { FakeServer, NOW, page, pageId, settle, visit } from './test/fakeServer.ts';
-import { buttonNamed, open, press as pressKey, type } from './test/helpers.ts';
+import { buttonNamed, open, press as pressKey, testHost, type } from './test/helpers.ts';
 
 const PHONE = { deviceId: '00000000-0000-4000-8000-0000000000bb', deviceLabel: 'iPhone' };
 
@@ -72,6 +72,70 @@ it('draws two weeks from one read of the hours, over today’s diary', async () 
     `/pages/${pageId('guide')}`,
   ]);
   expect(text(root.querySelector('.day-summary'))).toContain('2 个网站');
+});
+
+it('Back from an open hour closes it without leaving the overview', async () => {
+  const root = await open(server(), '/');
+  press(mark(root, '10/9 周五 9 点'));
+  await settle();
+  expect(text(opened().querySelector('h2'))).toContain('09:00');
+  window.history.back();
+  await settle(60);
+  expect(dialogs()).toHaveLength(0);
+  expect(window.location.pathname).toBe('/');
+  expect(root.querySelector('.overview')).not.toBeNull();
+});
+
+it('Back restores a site after a page, then the original hour, then the overview', async () => {
+  const root = await open(server(), '/');
+  press(mark(root, '10/9 周五 9 点'));
+  await settle();
+  press(mark(opened(), '指南'));
+  await settle();
+  expect(text(opened().querySelector('h2'))).toBe('docs.example');
+  opened().scrollTop = 46;
+  opened().querySelector<HTMLAnchorElement>('a.pc-chart-row')?.click();
+  await settle();
+  expect(window.location.pathname).toBe('/pages/' + pageId('guide'));
+  expect(dialogs()).toHaveLength(0);
+  window.history.back();
+  await settle(65);
+  expect(text(opened().querySelector('h2'))).toBe('docs.example');
+  expect(opened().scrollTop).toBe(46);
+  window.history.back();
+  await settle(65);
+  expect(text(opened().querySelector('h2'))).toContain('09:00');
+  window.history.back();
+  await settle(65);
+  expect(dialogs()).toHaveLength(0);
+  expect(window.location.pathname).toBe('/');
+});
+
+it('keeps a day open on return and restores it from the full diary, including Forward', async () => {
+  const fake = server();
+  let now = NOW;
+  const root = await open(fake, '/', { ...testHost(), now: () => now });
+  press(mark(chartPanel(root, '每天看多久') ?? root, '10/9'));
+  const count = fake.calls.length;
+  now += 6 * 60_000;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await settle();
+  expect(fake.calls).toHaveLength(count);
+  buttonNamed(opened(), '打开这一天').click();
+  await settle();
+  expect(window.location.pathname).toBe('/day/2026-10-09');
+  window.history.back();
+  await settle(40);
+  expect(text(opened().querySelector('h2'))).toBe('10月9日 周五');
+  buttonNamed(opened(), '关闭').click();
+  await settle(40);
+  expect(dialogs()).toHaveLength(0);
+  expect(window.location.pathname).toBe('/');
+  window.history.forward();
+  await settle(40);
+  expect(text(opened().querySelector('h2'))).toBe('10月9日 周五');
+  buttonNamed(opened(), '关闭').click();
+  await settle(40);
 });
 
 it('opens an hour minute by minute, and from it a site, in one window', async () => {

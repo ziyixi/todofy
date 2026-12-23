@@ -620,7 +620,10 @@ describe('the charts beside the results', () => {
   it('narrow the search to the time of a picked column, and give it back with the chip', async () => {
     const fake = server();
     const root = await open(fake, '/search?q=durable');
-    expect(panels(root)).toEqual(['什么时候看的', '在哪些网站']);
+    expect(panels(root)).toEqual(['最近一次是什么时候看的', '在哪些网站']);
+    expect(root.querySelector('.search-charts')?.textContent).toContain(
+      '每页只算最近一次，点柱子看这段时间看过的所有页面',
+    );
     // Three days since the oldest result; the first column is 7 October.
     const column = root.querySelector('.search-charts svg [role="button"]');
     column?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -639,7 +642,7 @@ describe('the charts beside the results', () => {
     window.history.back();
     await settled();
     await settled();
-    expect(panels(root)).toEqual(['什么时候看的', '在哪些网站']);
+    expect(panels(root)).toEqual(['最近一次是什么时候看的', '在哪些网站']);
     await submit(root, 'nothing like it');
     expect(panels(root)).toEqual([]);
   });
