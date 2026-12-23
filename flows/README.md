@@ -7,16 +7,10 @@ behind Access and an `Ops` entrypoint Home reads. Its catalog entry, Home tile a
 Deploy release job and registrations all follow [app.toml](app.toml) (`python3
 tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs/service-catalog.md)).
 
-## Before its first real use
+## Watch notification cutover
 
-1. Merge it: once its CI on `main` is green, Deploy releases the Worker. Without an Access application every owner
-   request is UNAVAILABLE, and Home shows `access_not_configured`.
-2. Add its Access application: `app.toml` already declares `[[access]]` (kind `owner`, `paths = [""]`), `[platform.backup]`,
-   `[platform.second_copy]` (`flows-copies`), and `[platform.restore_drill]` (`by = "storage"`). After Infra apply creates
-   the bucket and Access application, commit the recorded identities and `ACCESS_AUDIENCE` per
-   [infra/README.md "Adding an app"](../infra/README.md#adding-an-app), and raise `deploy/deploy-vars.mjs`'s guard to `'strict'`.
-3. Keep Watch's existing Tasks notifications until `page_changed` and `page_broken` are verified live; cut over in a
-   follow-up PR ([docs/design.md](docs/design.md)).
+Keep Watch's existing Tasks notifications until `page_changed` and `page_broken` are verified live; cut over in a
+follow-up PR ([docs/design.md](docs/design.md)).
 
 ## Checks
 
