@@ -18,7 +18,7 @@ describe('the page', () => {
     expect(screen.getByRole('region', { name: '助理来读几次' })).toHaveTextContent('5 次 今天读整份 3，查一件 2');
     expect(screen.getByRole('region', { name: '会到期的' })).toHaveTextContent('1 条');
     expect(screen.getByRole('region', { name: '每周变了几条' })).toHaveTextContent('新记 2，改过 0');
-    expect(await row(/^一月去山里住三天/)).toHaveTextContent('推断到 12/31');
+    expect(await row(/^一月去山里住三天/)).toHaveTextContent('没有原话到 12/31');
   });
 
   it('finds a memory by its words, by its topic and among those that no longer hold', async () => {

@@ -29,9 +29,9 @@ bazel build //personal-mcp
 - 定时运行报告：无人值守的定时运行（每周的依赖升级、每周整理和每月的安全复查）改了东西时用 `run_report` 留一句话，由
   `day_brief` 转给晨报；范围外的建议、规则候选和要 owner 做的事记进协调收件箱（`inbox_*`），晨报只报条数。
 - 定时任务登记：助理自己的定时任务报开始、报做完（`schedule_*`），登记库按钟点算出哪次没跑，由下一个开始的任务补跑；
-  不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时。
-- 约定：owner 定过的偏好、决定和在办的事只存一份（`agreement*`），每次改动留版本，每个定时任务开始时拿到。两样都见
-  [助理的记录](docs/assistant-records.md)。
+  不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时，见[助理的记录](docs/assistant-records.md)。
+- 长期记忆：主人的偏好、决定和在办的事只存在[记忆](../memory/README.md)里（`memory_look`、`memory_save`），这里不留副本；
+  每个定时任务开始时拿到整份清单，标给 Newsletter 的那几条随它发刊前的读取交出去。
 - 交账：助理把财务应用里最近的流水和净资产经 `LedgerFeed`（`money.feed.v1`）交给「钱的流向」（`ledger_replace_days`、
   `ledger_replace_net_worth`）。只写不读，MCP 自己不留；对不上来源总数的整批不收。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。

@@ -632,13 +632,6 @@ service DashboardUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // The owner's agreements with their versions (AIP-131, a singleton), read like GetSchedulesView.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  rpc GetAgreementsView(GetAgreementsViewRequest) returns (AgreementsView) {
-    option (google.api.http) = {get: "/api/v1/{name=agreementsView}"};
-    option (google.api.method_signature) = "name";
-  }
-
   // How many requests there are (AIP-131, a singleton; dashboard/docs/design.md "Requests"), read from the trace store
   // on each request; UNAVAILABLE when it does not answer. HomeState is not asked.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -759,15 +752,6 @@ message GetSchedulesViewRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/SchedulesView"
-  ];
-}
-
-// Input of GetAgreementsView.
-message GetAgreementsViewRequest {
-  // `agreementsView`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/AgreementsView"
   ];
 }
 

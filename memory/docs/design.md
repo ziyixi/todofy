@@ -22,7 +22,7 @@ One memory is one lasting thing about the owner, in one line that says the thing
 | Name, summary, topic, kind (fact, preference, decision, under way) | The list |
 | Detail | What the line leaves out |
 | Cues | The occasions it matters on, in Chinese and English; searched, never listed |
-| Quote | The owner's own words. A memory without them was inferred by an assistant, and the list says so |
+| Quote | The owner's own words. An assistant that infers something, or takes it over from an older note, leaves them out, and the list says so |
 | First and last day | From when it holds, and until when; after its last day no reader is handed it |
 | Newsletter, mutes | Whether the daily newsletter follows it, and which of its reminders it silences |
 
@@ -37,7 +37,7 @@ to its reader each time.
 `RecallMemories` answers two questions, so that an assistant needs one tool:
 
 - **Without a query, everything**: a heading for each topic, a line for each memory, its name first. `+` says there is
-  more to read, `?` that it was inferred, and a note that something under way was not confirmed for a month. It has at
+  more to read, `?` that none of the owner's words are kept for it, and a note that something under way was not confirmed for a month. It has at
   most 12,000 characters, about 250 memories; what does not fit is counted under its topic, the oldest facts first, and is
   still found by a search.
 - **With a query**, a sentence or a name: at most eight memories in full.
@@ -68,7 +68,7 @@ history, brings back any revision, and alone deletes for good. The last 100 revi
 ## Keeping it tidy
 
 Once a week the start of the first scheduled run also carries what to tidy (`worker/src/list.ts`): pairs that are close to
-each other, what is under way and unconfirmed for a month, and what was inferred and unconfirmed for three. The program
+each other, what is under way and unconfirmed for a month, and what is without the owner's words and unconfirmed for three. The program
 finds them by rules; the assistant decides, and asks the owner only what nothing else can tell. It is also asked to
 compare its own built-in memory with the list, so that what the owner told it elsewhere arrives here.
 

@@ -139,7 +139,9 @@
     {"service": "platform.runtime.v1.RuntimeService", "name": "StartHostConverge", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
     {"service": "newsletter.ui.v1.NewsletterUiService", "name": "GetBackupStatus", "since": "2026-12-22", "reason": "GetArchiveStatus replaced it"},
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetPlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
-    {"service": "dashboard.ui.v1.DashboardUiService", "name": "RotatePlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "RotatePlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"service": "assistant.records.v1.AssistantRecordsService", "name": "ReadAgreements", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetAgreementsView", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"}
   ],
   "messages": [
     {"message": "mailsort.ui.v2.GetLabelConsolidationRequest", "since": "2026-12-22", "reason": "the input of the retired GetLabelConsolidation"},
@@ -253,6 +255,13 @@
     {"message": "newsletter.ui.v1.GetBackupStatusRequest", "since": "2026-12-22", "reason": "the input of the retired GetBackupStatus"},
     {"message": "dashboard.ui.v1.PlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
     {"message": "dashboard.ui.v1.GetPlatformOpsKeyRequest", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
-    {"message": "dashboard.ui.v1.RotatePlatformOpsKeyRequest", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
+    {"message": "dashboard.ui.v1.RotatePlatformOpsKeyRequest", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"message": "assistant.records.v1.ReadAgreementsRequest", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"message": "assistant.records.v1.ReadAgreementsResponse", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"message": "assistant.records.v1.Agreement", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"message": "assistant.records.v1.AgreementVersion", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"message": "assistant.records.v1.AgreementReview", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"message": "dashboard.ui.v1.GetAgreementsViewRequest", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"message": "dashboard.ui.v1.AgreementsView", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"}
   ]
 }

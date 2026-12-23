@@ -18,7 +18,6 @@ describe('hash routes', () => {
     expect(parseHash('#/requests')).toEqual({ view: 'requests' });
     expect(parseHash('#/jobs')).toEqual({ view: 'jobs' });
     expect(parseHash('#/schedules')).toEqual({ view: 'schedules' });
-    expect(parseHash('#/agreements')).toEqual({ view: 'agreements' });
     expect(parseHash('#/flows')).toEqual({ view: 'flows' });
     expect(parseHash('#/flows/mail-to-task')).toEqual({ view: 'flows', flow: 'mail-to-task' });
     expect(parseHash('#/flows/mail-to-task/ingest')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'ingest' });
@@ -83,7 +82,6 @@ describe('hash routes', () => {
       '#/requests',
       '#/jobs',
       '#/schedules',
-      '#/agreements',
       '#/flows',
       '#/flows/daily-newsletter',
       '#/flows/daily-newsletter/fetch',
@@ -103,7 +101,6 @@ describe('hash routes', () => {
       requests: 'home',
       jobs: 'home',
       schedules: 'home',
-      agreements: 'home',
       flows: 'flows',
     });
   });

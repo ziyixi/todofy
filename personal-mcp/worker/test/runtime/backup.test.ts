@@ -72,7 +72,7 @@ function asBackupRows(rows: unknown[]): unknown[] {
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await startStore();
-  expect(SCHEMA_VERSION).toBe(13);
+  expect(SCHEMA_VERSION).toBe(14);
   // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals or assistant_clients.
   expect(await rt.call('fresh', 'tables')).toEqual([
     [
@@ -92,15 +92,6 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
         'updated_at',
         'resolved_at',
       ],
-    ],
-    ['agreement_reviews', ['rowid', 'reviewed_at', 'compared', 'added', 'changed']],
-    [
-      'agreement_versions',
-      ['rowid', 'key', 'version', 'text', 'quote', 'decided_on', 'recorded_at', 'ended_at', 'source'],
-    ],
-    [
-      'agreements',
-      ['rowid', 'key', 'title', 'subject', 'kind', 'expires_on', 'audiences', 'mutes', 'retired_at', 'updated_at'],
     ],
     ['assistant_terms', ['rowid', 'assistant', 'since', 'until']],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
@@ -568,6 +559,23 @@ it('reports the backup in Ops, and an object the Worker no longer routes to stay
   expect(after.signals.map((signal) => signal.code)).toEqual(['delivery_failed']);
   await rt.call('retired', 'seed', 5, 5);
   expect(await rt.call('retired', 'realAlarm')).toEqual({ alarm: null, backup: null });
+});
+
+it('restores a backup that still holds a retired table, without that table', async () => {
+  const rt = await startStore();
+  await rt.call('source', 'seed', 5, 5);
+  await rt.call('source', 'exec', 'CREATE TABLE agreements (key TEXT PRIMARY KEY, title TEXT NOT NULL)');
+  await rt.call('source', 'exec', "INSERT INTO agreements VALUES ('synthetic', 'Synthetic')");
+  const prefix = (await rt.job('source', SLOT)).at(-1)?.state?.last_key ?? '';
+  const manifest = await json<Manifest>(rt.bucket, `${prefix}${MANIFEST}`);
+  expect(manifest.tables.map((table) => table.name)).toContain('agreements');
+  expect(await rt.call('target', 'beginRestore', prefix, SLOT)).toMatchObject({ status: 202 });
+  await restoreInSteps(rt, { ...manifest, tables: manifest.tables.filter((table) => table.name !== 'agreements') });
+  const { agreements, ...kept } = await rt.call<Dump>('source', 'dump');
+  const restored = await rt.call<Dump>('target', 'dump');
+  expect(agreements).toHaveLength(1);
+  expect(Object.keys(restored)).toEqual(Object.keys(kept));
+  expect(restored.work_entries).toEqual(kept.work_entries);
 });
 
 it('starts no backup while a restore is unfinished, and one at once when it is done', async () => {

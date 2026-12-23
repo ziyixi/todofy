@@ -1,7 +1,6 @@
-// 定时任务 and 约定, the assistant's two pages (dashboard/docs/design.md "The assistant's records"): its schedule
-// registry and the owner's agreements, as Personal MCP keeps them (assistant.records.v1, personal-mcp/docs/
-// assistant-records.md). The Worker reads them through its service binding for each request and keeps nothing: neither
-// is in HomeState or its backup. Read-only; the owner changes an agreement by telling the assistant.
+// 定时任务, the assistant's page (dashboard/docs/design.md "The assistant's records"): its schedule registry, as
+// Personal MCP keeps it (assistant.records.v1, personal-mcp/docs/assistant-records.md). The Worker reads it through its
+// service binding for each request and keeps nothing: it is not in HomeState or its backup. Read-only.
 //
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: timestamps are strings, as in the other views. --)
@@ -10,8 +9,8 @@
 // (-- api-linter: core::0140::prepositions=disabled
 //     aip.dev/not-precedent: the other views' names (generated_at). --)
 // (-- api-linter: core::0215::foreign-type-reference=disabled
-//     aip.dev/not-precedent: the views carry the registry and the agreements as Personal MCP answers them; a copy of
-//     the messages here would drift from their contract, as with ops-v1's in the other views. --)
+//     aip.dev/not-precedent: the view carries the registry as Personal MCP answers it; a copy of the messages here
+//     would drift from their contract, as with ops-v1's in the other views. --)
 
 syntax = "proto3";
 
@@ -39,24 +38,6 @@ message SchedulesView {
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
   // The registry as it stands: every task with its runs of the last 28 days.
   assistant.records.v1.ReadSchedulesResponse registry = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-}
-
-// The owner's agreements. A singleton (AIP-156), read from Personal MCP on each request.
-message AgreementsView {
-  option (google.api.resource) = {
-    type: "home.ziyixi.science/AgreementsView"
-    pattern: "agreementsView"
-    singular: "agreementsView"
-    plural: "agreementsViews"
-  };
-
-  // Always `agreementsView`.
-  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The agreements as they stand, with their versions and the last weekly comparisons.
-  assistant.records.v1.ReadAgreementsResponse records = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];

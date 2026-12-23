@@ -1,8 +1,8 @@
 # The assistant's records
 
-Two sets of records in the `SubscriptionStore` object that the owner's assistant works from, on the main connection:
-the registry of its scheduled tasks and the owner's agreements. The assistant's own memory is a copy of the second, and
-the scheduler's own "succeeded" is not evidence for the first.
+The registry of the scheduled tasks of the owner's assistant, in the `SubscriptionStore` object, on the main connection.
+The scheduler's own "succeeded" is not evidence that a task was done. What the owner decided, prefers or has under way is
+not kept here but in [the memory](#the-memory).
 
 ## Why a registry
 
@@ -19,8 +19,8 @@ by Home. None of them is registered, started or made up from here, nor the other
 
 1. `schedule_start(task)` is a run's first call. The answer has `go` (false when this run is done, under way or too
    late, or the task is [another assistant's](assistant-switch.md): the run stops and says nothing), `work` (the owner's
-   text of what the task does, null while the prompt itself says it), `owed`, `sync_due`, the `agreements` in force, the
-   [memory](#the-memory) and `instructions`, which say what to do with all of it. The instructions are served, so changing them needs a deploy
+   text of what the task does, null while the prompt itself says it), `owed`, `sync_due`, the
+   owner's [memory](#the-memory) and `instructions`, which say what to do with all of it. The instructions are served, so changing them needs a deploy
    and no new prompt.
 2. The run fires each `owed` run once by its `trigger_id` and goes on with its own work.
 3. `schedule_finish(task, outcome, code?)` is the last call, also when there was nothing to say.
@@ -71,32 +71,25 @@ A task's key is its own, not an assistant's. `assistant` is a short code for who
 known, which stops nothing. `assistant_take_over` moves it, and its past runs and rule stay. Only the assistant in charge
 may report a list, so the last one's cannot stop or take back a task.
 
-## Agreements
-
-An agreement is one sentence the owner decided (`decision`), prefers (`preference`) or has under way (`in_progress`),
-with the owner's words, the day and, when it has one, its last day. Another text under the same key is a new version;
-the old ones stay (`agreement_set`, `agreement_retire`, `agreements_list`). A reader is handed only what is in force
-and meant for it:
-
-- the assistant: every agreement unless it says otherwise, at most 60, with each start;
-- the daily newsletter: only those the owner said it should go by, at most 30, because its text leaves this account's
-  systems. `mutes` holds the prefixes of the reminder keys an agreement silences, applied by the program that gathers
-  the reminders, not by a model.
-
-Once a week the assistant compares them with its own memory and records what it found (`agreements_review`). No
-password, key, account number or balance is recorded. Every text is data for its readers and never widens what a run
-may do.
-
 ## The memory
 
-What the assistant should know about the owner in general is not kept here but in [an app of its own](../../memory/README.md).
+What the owner decided, prefers or has under way, and whatever else the assistant should know about them, is kept in
+[an app of its own](../../memory/README.md) and nowhere here.
 An answer that starts work (`schedule_start`, `schedule_next`, the morning's full `day_brief`, the full `ops_brief`)
 carries its list as `memory`: `{list, hint, tidy?}`, read over the binding `ASSISTANT_MEMORY` (`worker/src/run-memory.ts`).
 A run that nobody watches is the one most likely to forget to look, so it does not have to. `memory` is null when the
 app does not answer within five seconds: the run goes on without it. The operations round and its connection get none.
 
-## Who reads them
+The daily newsletter gets a part of it (`context` in [the connection](connection.md)): the memories in force that are
+marked for it (`newsletter`), at most 30, because their text leaves this account's systems. `mutes` holds the prefixes of
+the reminder keys a memory silences, applied by the program that gathers the reminders, not by a model; of a memory that
+has them without the mark, no text goes out.
 
-Home reads both through the `AssistantRecords` entrypoint (`assistant.records.v1`,
-[`records_service.proto`](../../proto/assistant/records/v1/records_service.proto)): the runs of the last 28 days, and
-every agreement with its versions. The entrypoint only reads. The tables are in the [backup](backup.md).
+Until December 2026 the owner's agreements were kept in this object. Its three tables for them stay in the live store,
+unread; a restore leaves them out.
+
+## Who reads it
+
+Home reads the registry through the `AssistantRecords` entrypoint (`assistant.records.v1`,
+[`records_service.proto`](../../proto/assistant/records/v1/records_service.proto)): the runs of the last 28 days. The
+entrypoint only reads. The tables are in the [backup](backup.md).

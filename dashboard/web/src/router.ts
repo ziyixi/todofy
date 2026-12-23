@@ -1,6 +1,6 @@
 /**
  * Hash routes of the pages (docs/design.md "Home's pages"; DESIGN 4.10): 总览、事项、应用 (and one page per app)、
- * 发布、用量、备份、流程、请求追踪、定时任务、约定. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
+ * 发布、用量、备份、流程、请求追踪、定时任务. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
@@ -34,7 +34,6 @@ export type Route =
   | RequestsRoute
   | { readonly view: 'jobs' }
   | { readonly view: 'schedules' }
-  | { readonly view: 'agreements' }
   | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string };
 
 /** A tab. */
@@ -42,9 +41,8 @@ export type TabId = Route['view'];
 
 /**
  * The view (GetXView) whose shell a tab shows (the attention strip, the data age): 应用's
- * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求追踪, 后台任务,
- * 定时任务 and 约定 show the home view's,
- * 备份 the ops view's.
+ * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求追踪, 后台任务
+ * and 定时任务 show the home view's, 备份 the ops view's.
  */
 export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
   home: 'home',
@@ -56,7 +54,6 @@ export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
   requests: 'home',
   jobs: 'home',
   schedules: 'home',
-  agreements: 'home',
   flows: 'flows',
 };
 
@@ -127,7 +124,7 @@ function requestsRoute(rest: string[]): Route {
 }
 
 /** The pages with nothing to choose in their address. */
-const PLAIN_VIEWS = ['backups', 'releases', 'jobs', 'schedules', 'agreements'] as const;
+const PLAIN_VIEWS = ['backups', 'releases', 'jobs', 'schedules'] as const;
 
 /** A location hash → its route; anything unknown is 总览. */
 export function parseHash(hash: string): Route {
@@ -184,8 +181,6 @@ export function routeHash(route: Route): string {
       return '#/jobs';
     case 'schedules':
       return '#/schedules';
-    case 'agreements':
-      return '#/agreements';
     case 'flows':
       if (route.flow === undefined) return '#/flows';
       return route.stage === undefined ? `#/flows/${route.flow}` : `#/flows/${route.flow}/${route.stage}`;

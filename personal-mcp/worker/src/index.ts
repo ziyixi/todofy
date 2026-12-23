@@ -43,20 +43,14 @@ export class NewsletterBridge extends WorkerEntrypoint<Env> {
   }
 
   context(): Promise<NewsletterContext> {
-    return newsletterContext(this.env, () =>
-      this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).newsletterAgreements(),
-    );
+    return newsletterContext(this.env);
   }
 }
 
-/** The assistant's schedule registry and the owner's agreements, read only, for Home's pages (assistant.records.v1). */
+/** The assistant's schedule registry, read only, for Home's page (assistant.records.v1). */
 export class AssistantRecords extends WorkerEntrypoint<Env> implements records.AssistantRecordsService {
   async readSchedules(): Promise<records.ReadSchedulesResponse> {
     return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).readSchedules();
-  }
-
-  async readAgreements(): Promise<records.ReadAgreementsResponse> {
-    return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).readAgreements();
   }
 }
 

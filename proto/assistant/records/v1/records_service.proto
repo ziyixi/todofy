@@ -1,10 +1,9 @@
-// What the owner's assistant keeps in Personal MCP, for Home's pages: the AssistantRecords Workers entrypoint of the
+// What the owner's assistant keeps in Personal MCP, for Home's page: the AssistantRecords Workers entrypoint of the
 // Worker "personal-mcp", through a service binding. Read only, no HTTP route; the assistant writes through its MCP
 // tools (personal-mcp/docs/assistant-records.md).
 //
-// Two sets of records. The schedule registry has every scheduled task of the assistant, and one run for each time a
-// task was due: when it started, when it said it was done, and how a late or missed one ended, judged when it is read.
-// The agreements are what the owner decided or prefers, each with the versions it replaced.
+// The schedule registry has every scheduled task of the assistant, and one run for each time a task was due: when it
+// started, when it said it was done, and how a late or missed one ended, judged when it is read.
 //
 // (-- api-linter: core::0127::http-annotation=disabled
 //     aip.dev/not-precedent: a private Workers service binding with no HTTP route. --)
@@ -36,11 +35,6 @@ option (common.wire.v1.formats) = {
   json_schema_format: "date-time"
 };
 option (common.wire.v1.formats) = {
-  name: "Day"
-  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
-  description: "A calendar day, YYYY-MM-DD."
-};
-option (common.wire.v1.formats) = {
   name: "Slug"
   pattern: "[a-z0-9]+(-[a-z0-9]+)*"
   max_length: 40
@@ -69,25 +63,11 @@ option (common.wire.v1.formats) = {
   max_length: 80
   description: "A name of 1 to 80 characters."
 };
-option (common.wire.v1.formats) = {
-  name: "Text"
-  pattern: "[\\s\\S]+"
-  max_length: 200
-  description: "One statement of 1 to 200 characters."
-};
-option (common.wire.v1.formats) = {
-  name: "Quote"
-  pattern: "[\\s\\S]*"
-  max_length: 400
-  description: "The owner's own words, at most 400 characters; empty when none were kept."
-};
 
-// Reads the assistant's schedule registry and the owner's agreements.
+// Reads the assistant's schedule registry.
 service AssistantRecordsService {
   // Every registered task with its runs of the last 28 days, each judged now.
   rpc ReadSchedules(ReadSchedulesRequest) returns (ReadSchedulesResponse);
-  // Every agreement, in force or not, with its versions, and the last weekly reviews.
-  rpc ReadAgreements(ReadAgreementsRequest) returns (ReadAgreementsResponse);
 }
 
 // Input of ReadSchedules.
@@ -238,157 +218,5 @@ message ScheduledRun {
   optional string code = 7 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
-  ];
-}
-
-// Input of ReadAgreements.
-message ReadAgreementsRequest {}
-
-// The agreements as they stand.
-message ReadAgreementsResponse {
-  // When it was read.
-  string generated_at = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // The agreements, newest change first.
-  repeated Agreement agreements = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 300
-  ];
-  // The weekly comparisons with the assistant's own memory, newest first.
-  repeated AgreementReview reviews = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 12
-  ];
-}
-
-// One thing the owner decided or prefers.
-message Agreement {
-  // Its key, which stays the same when its text changes.
-  string key = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Slug"
-  ];
-  // What it is about, in a few words.
-  string title = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Name"
-  ];
-  // The subject it belongs to.
-  string subject = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Name"
-  ];
-  // preference, decision, or in_progress for work under way.
-  string kind = 4 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "preference",
-        "decision",
-        "in_progress"
-      ]
-      open: true
-    }
-  ];
-  // in_force, expired (its last day passed) or retired (taken back).
-  string state = 5 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "in_force",
-        "expired",
-        "retired"
-      ]
-      open: true
-    }
-  ];
-  // Its last day in force; null when it has none.
-  optional string expires_on = 6 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Day"
-  ];
-  // Who reads it: the assistant before each task, and the daily newsletter when the owner said so.
-  repeated string audiences = 7 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "assistant",
-        "newsletter"
-      ]
-      open: true
-      max_items: 2
-      unique: true
-    }
-  ];
-  // Every version, oldest first; the last one is the current one.
-  repeated AgreementVersion versions = 8 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 60
-  ];
-}
-
-// One wording of an agreement.
-message AgreementVersion {
-  // The statement.
-  string text = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Text"
-  ];
-  // The owner's words it came from.
-  string quote = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Quote"
-  ];
-  // The day the owner decided it.
-  string decided_on = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Day"
-  ];
-  // When it was written here.
-  string recorded_at = 4 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // When a later version replaced it, or it was retired; null while it is current.
-  optional string ended_at = 5 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // owner when the owner said it, review when the weekly comparison found it missing or different here.
-  string source = 6 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "owner",
-        "review"
-      ]
-      open: true
-    }
-  ];
-}
-
-// One comparison of the agreements with the assistant's own memory.
-message AgreementReview {
-  // When it was done.
-  string reviewed_at = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // How many agreements were compared.
-  int32 compared = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 0
-  ];
-  // How many the assistant remembered and this store lacked, now added.
-  int32 added = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 0
-  ];
-  // How many the two said differently, now settled.
-  int32 changed = 4 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 0
   ];
 }

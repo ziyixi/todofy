@@ -170,7 +170,7 @@ function WritersFigure({ memories }: OverviewProps) {
     [writers],
   );
   return (
-    <Figure title="助理自己推断的" number={`${String(inferred)} 条`} sub="没有你的原话；下面是最后由谁写的" span={3}>
+    <Figure title="没有你原话的" number={`${String(inferred)} 条`} sub="可能是助理推断的；下面是最后由谁写的" span={3}>
       <Chart drawing={drawing} />
     </Figure>
   );

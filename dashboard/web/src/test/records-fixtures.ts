@@ -1,11 +1,6 @@
-/** Synthetic answers of the assistant's two views: made-up tasks and agreements, no real name, time or wording. */
-import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
-import type {
-  Agreement,
-  AgreementVersion,
-  ScheduledRun,
-  ScheduledTask,
-} from '@ziyixi/proto/assistant/records/v1/records_service_wire';
+/** Synthetic answers of the assistant's view: made-up tasks, no real name, time or wording. */
+import type { SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
+import type { ScheduledRun, ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -15,8 +10,6 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export interface RecordAnswers {
   /** The assistant's schedules (GetSchedulesView); absent: schedulesView(NOW); null: the read fails. */
   schedules?: SchedulesView | null;
-  /** The owner's agreements (GetAgreementsView); absent: agreementsView(NOW); null: the read fails. */
-  agreements?: AgreementsView | null;
 }
 
 export interface Plan {
@@ -159,115 +152,4 @@ export function silentSchedulesView(now: number): SchedulesView {
     28,
     PLANS.map((plan) => ({ ...plan, since: null })),
   );
-}
-
-type Wording = readonly [text: string, daysAgo: number, quote?: string];
-type Entry = readonly [
-  key: string,
-  title: string,
-  subject: string,
-  kind: Agreement['kind'],
-  wordings: readonly Wording[],
-  more?: { readonly daysLeft?: number; readonly audiences?: Agreement['audiences'] },
-];
-
-const ENTRIES: readonly Entry[] = [
-  [
-    'length',
-    '汇总多长',
-    '汇总',
-    'preference',
-    [
-      ['分节写全', 47],
-      ['一屏以内', 39],
-      ['一屏以内，每条带一个数', 14, '还是一屏以内，不过每条最好带一个数字。'],
-    ],
-    { audiences: ['assistant', 'newsletter'] },
-  ],
-  [
-    'weekend',
-    '周末提醒',
-    '提醒',
-    'preference',
-    [
-      ['照常', 46],
-      ['周末只在晚上提醒', 7],
-    ],
-  ],
-  [
-    'missed',
-    '漏跑了怎么办',
-    '巡查',
-    'decision',
-    [
-      ['多跑几次', 42],
-      ['登记以后只补一次', 23],
-    ],
-  ],
-  [
-    'report-count',
-    '巡查汇总几次',
-    '巡查',
-    'decision',
-    [
-      ['每天 5 次', 44],
-      ['每天 1 次，11 点', 28],
-    ],
-  ],
-  [
-    'time',
-    '汇总几点发',
-    '汇总',
-    'preference',
-    [
-      ['早上 7 点', 47],
-      ['早上 7 点半', 32],
-    ],
-  ],
-  ['old-news', '旧消息', '汇总', 'preference', [['只放当天的', 29]]],
-  ['rebuild', '页面重做', '在办的事', 'in_progress', [['按新样式逐页换', 29]], { daysLeft: 11 }],
-  ['new-task', '新任务放哪', '任务清单', 'preference', [['先进收件箱，不猜日期', 44]]],
-  ['who', '交给谁办', '助理怎么说话', 'decision', [['日常事务交给一个助理', 50]]],
-  ['tone', '说话的样子', '助理怎么说话', 'preference', [['先说结论，不说客套话', 41]]],
-  ['quiet', '年初少打扰', '提醒', 'preference', [['只提醒当天的事', 20]], { daysLeft: 5 }],
-  ['mail', '哪些邮件要说', '邮件', 'preference', [['只说要我回的', 36]]],
-];
-
-const dayText = (ms: number) => iso(ms).slice(0, 10);
-
-function agreementOf([key, title, subject, kind, wordings, more = {}]: Entry, now: number): Agreement {
-  const { daysLeft, audiences = ['assistant'] } = more;
-  const versions = wordings.map(([text, ago, quote = ''], index): AgreementVersion => {
-    const next = wordings[index + 1];
-    return {
-      text,
-      quote,
-      decided_on: dayText(now - ago * DAY),
-      recorded_at: iso(now - ago * DAY + MINUTE),
-      ended_at: next === undefined ? null : iso(now - next[1] * DAY + MINUTE),
-      source: 'owner',
-    };
-  });
-  return {
-    key,
-    title,
-    subject,
-    kind,
-    state: 'in_force',
-    expires_on: daysLeft === undefined ? null : dayText(now + (daysLeft - 1) * DAY),
-    audiences,
-    versions,
-  };
-}
-
-/** The agreements as read at `now`: a dozen, some with earlier wordings, two that run out, one weekly comparison. */
-export function agreementsView(now: number): AgreementsView {
-  return {
-    name: 'agreementsView',
-    records: {
-      generated_at: iso(now),
-      agreements: ENTRIES.map((entry) => agreementOf(entry, now)),
-      reviews: [{ reviewed_at: iso(now - 3 * DAY), compared: 12, added: 1, changed: 0 }],
-    },
-  };
 }

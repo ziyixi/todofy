@@ -207,15 +207,6 @@ export const MAKE_UP_WORDS: Readonly<Record<string, string>> = {
   none: '不补，下一次接上',
 };
 
-/** The runs of a day the page counts, and the task starts of each day (each start reads the agreements). */
-export function startsBetween(registry: ReadSchedulesResponse, from: number, to: number): number {
-  return registry.tasks
-    .flatMap((task) => task.runs)
-    .filter((run) => run.started_at !== null)
-    .filter((run) => Date.parse(run.started_at ?? '') >= from && Date.parse(run.started_at ?? '') < to)
-    .reduce((sum, run) => sum + run.starts, 0);
-}
-
 /** The day the registry first watched a task; null before any task reported. */
 export function firstWatched(registry: ReadSchedulesResponse): number | null {
   const known = registry.tasks.flatMap((task) => (task.watched_since === null ? [] : [Date.parse(task.watched_since)]));
