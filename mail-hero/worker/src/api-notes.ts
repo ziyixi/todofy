@@ -8,6 +8,7 @@ import { MailService, type MailItem } from '@ziyixi/proto/todofy/mail/v1/mail_se
 import { within } from '@ziyixi/worker-kit/dependency';
 import type { Env } from './types.ts';
 import { rows } from './api-common.ts';
+import { pageRows, type MessageQuery } from './api-messages.ts';
 
 /** How long a neighbour may take before the answer goes out without it; app.toml says the same. */
 const NEIGHBOUR_MS = 3_000;
@@ -15,6 +16,8 @@ const NEIGHBOUR_MS = 3_000;
 const ADDRESS = /<([^<>\s]+@[^<>\s]+)>|([^<>\s,"]+@[^<>\s,"]+)/;
 
 type Letter = { id: string; from_text: string | null; received_at: string; event_id: string | null };
+const LETTERS = `SELECT m.id,m.from_text,m.received_at,
+  (SELECT event_id FROM deliveries WHERE message_id=m.id ORDER BY generation DESC LIMIT 1) event_id FROM messages m`;
 
 /** What is known of one message; `tier` is Mailsort's label ID (`p1` to `p4`), null without a decision. */
 export interface Note {
@@ -58,14 +61,18 @@ async function briefsOf(env: Env, letters: readonly Letter[]): Promise<Map<strin
   return new Map(mailItems.map((item) => [item.id, item]));
 }
 
-export async function messageNotes(env: Env, ids: readonly string[]): Promise<Notes> {
-  const found = await rows<Letter>(
-    env,
-    `SELECT m.id,m.from_text,m.received_at,
-      (SELECT event_id FROM deliveries WHERE message_id=m.id ORDER BY generation DESC LIMIT 1) event_id
-      FROM messages m JOIN json_each(?) asked ON m.id=asked.value WHERE m.origin='cloudflare' ORDER BY asked.key`,
-    JSON.stringify(ids),
-  );
+/** The notes of the messages with these IDs. */
+export async function namedNotes(env: Env, ids: readonly string[]): Promise<Notes> {
+  const named = `${LETTERS} JOIN json_each(?) asked ON m.id=asked.value WHERE m.origin='cloudflare' ORDER BY asked.key`;
+  return notesOf(env, await rows<Letter>(env, named, JSON.stringify(ids)));
+}
+
+/** The notes of a page of the list, which the inbox asks for beside the page itself and not after it. */
+export async function pageNotes(env: Env, page: MessageQuery): Promise<Notes> {
+  return notesOf(env, await pageRows<Letter>(env, LETTERS, page, page.limit));
+}
+
+async function notesOf(env: Env, found: readonly Letter[]): Promise<Notes> {
   const [tiers, briefs] = await Promise.all([soon('TIERS', tiersOf(env, found)), soon('MAIL', briefsOf(env, found))]);
   const notes = found.flatMap(({ id, event_id: event }) => {
     const tier = tiers?.get(id);

@@ -131,6 +131,12 @@ service MailHeroUiService {
     option (google.api.http) = {get: "/api/v2/messages:annotate"};
   }
 
+  // The same for a page of ListMessages, named as that list names it (AIP-136): the notes take longer than the list, and
+  // so the page asks for both at the same time, not for one after the other.
+  rpc AnnotateMessagePage(AnnotateMessagePageRequest) returns (AnnotateMessagePageResponse) {
+    option (google.api.http) = {get: "/api/v2/messages:annotateMessagePage"};
+  }
+
   // How many received messages each local day, or each hour of a short stretch, has under a filter of ListMessages
   // (AIP-136): the chart over that list, where the owner picks the days to look at.
   rpc SummarizeMessages(SummarizeMessagesRequest) returns (SummarizeMessagesResponse) {
@@ -527,6 +533,26 @@ message AnnotateMessagesRequest {
 // Output of AnnotateMessages.
 message AnnotateMessagesResponse {
   // The messages a neighbour knows something of, in the request's order.
+  repeated MessageNote notes = 1;
+  // Mailsort answered: a message without a tier has none yet. False: nothing is known about any tier.
+  bool tiers_known = 2;
+  // Todofy answered: a message without a brief has none. False: nothing is known about any brief.
+  bool briefs_known = 3;
+}
+
+// Input of AnnotateMessagePage: the fields of the ListMessagesRequest that answers the page.
+message AnnotateMessagePageRequest {
+  // As in ListMessages.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // As in ListMessages: a token of that list, not of this method, which has none.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // As in ListMessages.
+  string filter = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of AnnotateMessagePage: what AnnotateMessages answers for the page's messages.
+message AnnotateMessagePageResponse {
+  // The messages a neighbour knows something of, newest first.
   repeated MessageNote notes = 1;
   // Mailsort answered: a message without a tier has none yet. False: nothing is known about any tier.
   bool tiers_known = 2;

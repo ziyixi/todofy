@@ -91,6 +91,47 @@ test('a neighbour that fails or is not bound leaves its half unknown', async () 
   assert.deepEqual([status, data], [200, {}]);
 });
 
+test('the notes of a page of the list are asked for as that page', async () => {
+  const env = environment(),
+    api = await session(env),
+    target = await endpoint(api);
+  const at = async (id, minute) => {
+    const time = `2026-12-20T18:0${minute}:00.000Z`;
+    await env.DB.prepare('UPDATE messages SET received_at=? WHERE id=?').bind(time, id).run();
+    return id;
+  };
+  const old = await at(await letter(env, target, 'bills@example.org', EVENT), 1);
+  const newer = await at(await letter(env, target, 'bills@example.org'), 2);
+  const other = await at(await letter(env, target, 'other@example.org'), 3);
+  const asked = neighbours(env, { items: [{ name: `mailItems/${EVENT}`, id: EVENT, brief: '账单周四到期。' }] });
+  const page = 'page_size=1&filter=bills';
+  const { data: first } = await api('GET', `/messages?${page}`);
+  assert.deepEqual(
+    first.messages.map(({ name }) => name),
+    [`messages/${newer}`],
+  );
+  const { status, data } = await api('GET', `/messages:annotateMessagePage?${page}`);
+  assert.deepEqual([status, data], [200, { tiers_known: true, briefs_known: true }]);
+  assert.deepEqual(
+    asked.letters.map(({ key }) => key),
+    [newer],
+  );
+  const next = `${page}&page_token=${encodeURIComponent(first.next_page_token)}`;
+  assert.deepEqual((await api('GET', `/messages:annotateMessagePage?${next}`)).data.notes, [
+    { message: `messages/${old}`, brief: '账单周四到期。' },
+  ]);
+  await api('GET', '/messages:annotateMessagePage');
+  assert.deepEqual(
+    asked.letters.map(({ key }) => key),
+    [other, newer, old],
+  );
+  // The token belongs to its filter, as in the list.
+  for (const wrong of [`page_token=${encodeURIComponent(first.next_page_token)}`, 'filter=what%20=%20ever']) {
+    const refused = await api('GET', `/messages:annotateMessagePage?${wrong}`);
+    assert.deepEqual([refused.status, reasonOf(refused.data)], [400, 'BAD_REQUEST'], wrong);
+  }
+});
+
 test('annotate needs 1 to 100 message names', async () => {
   const env = environment(),
     api = await session(env);

@@ -28,7 +28,7 @@ import {
   type MessageContent,
 } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { api, endpointName, enumName, idOf, loadMessage, messageName, newRequestId, timeOf } from '../api/client';
-import { endpointsQuery, notesQuery, settingsQuery } from '../api/queries';
+import { endpointsQuery, noteQuery, settingsQuery } from '../api/queries';
 import { LetterBrief } from '../components/LetterBrief';
 import { messageParseNotice, messageSender, messageSubject } from '../components/messageDisplay';
 import {
@@ -301,7 +301,7 @@ function MessageSummary({
   const deliveryState = latest
     ? enumName(Delivery_State, latest.effectiveState)
     : enumName(Message_DeliveryState, message.deliveryState);
-  const notes = useQuery(notesQuery([message.name]));
+  const notes = useQuery(noteQuery(message.name));
   return (
     <Card>
       <div className="message-info-header">

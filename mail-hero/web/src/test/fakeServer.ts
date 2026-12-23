@@ -20,6 +20,7 @@ import {
 } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { EndpointSchema, type Endpoint } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import {
+  AnnotateMessagePageResponseSchema,
   AnnotateMessagesResponseSchema,
   CheckEndpointResponse_CheckResult,
   CheckEndpointResponseSchema,
@@ -186,6 +187,10 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
       });
     },
     annotateMessages: () => state.notes,
+    annotateMessagePage: () => {
+      const { notes, tiersKnown, briefsKnown } = state.notes;
+      return create(AnnotateMessagePageResponseSchema, { notes, tiersKnown, briefsKnown });
+    },
     getMessage: (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
     updateMessage: (request) => state.messages.find((item) => item.name === request.message?.name) ?? notFound(),
     getMessageContent: (request) =>
