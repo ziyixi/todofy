@@ -52,8 +52,9 @@ SQLite, adds to the switch and never lifts it; the status reports it as `op_paus
 [adapter reference](../contracts/ops-v1/IMPLEMENTATION.md) (sections 1 and 3).
 
 A daily backup (the declared job `todofy-backup`) copies D1 and is kept for six weeks; the newest also goes to Dropbox
-through Storage's `BackupObjects`. Restore into a new empty database, verify it, then change bindings under
-maintenance. See [setup and recovery](docs/cloudflare-setup.md). Tasks has its own backups.
+through Storage's `BackupObjects`. An empty ledger restores itself from that backup. New mail waits for recovery.
+Replacing a damaged database that still has rows needs an explicit decision. See
+[setup and recovery](docs/cloudflare-setup.md). Tasks has its own backups.
 
 Each day's stored summary, with that day's recommendation, is also copied into the owner's notes: one document per UTC
 day in Todofy's own archive notebook, through the notes application's `ArchiveDocument` on the core's `NOTES_ARCHIVE`

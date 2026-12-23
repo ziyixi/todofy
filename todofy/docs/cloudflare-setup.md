@@ -53,8 +53,8 @@ the manifest last, in alarm invocations that run no summary or run step, never w
 ([second copies](../../docs/backup-second-copies.md), which also say how long
 [the copies stay](../../docs/backup-second-copies.md#rolling-retention)). The state of the backup and of its copy is in
 the object's key-value store, which no backup holds. On a new account the host
-[puts the newest copy back](../../packages/backup-copy/README.md#pull-back) into the empty bucket; for an older one,
-download the namespace's `backups/<job start>/` into a bucket. Then restore as below.
+[puts the newest copy back](../../packages/backup-copy/README.md#pull-back) into the empty bucket.
+The coordinator then restores the ledger automatically.
 
 Rows that D1 retention deletes (legacy text by `expires_at` or `LEGACY_TEXT_RETENTION_DAYS`, reports after 90 days,
 owner actions after 180, the hours of failed logins after 30; never a summary, which only the owner deletes) stay in
@@ -78,8 +78,33 @@ object, a restore neither brings them back nor clears them, and under maintenanc
 unfinished one ends `failed`/`maintenance`. `TODOFY_PROCESSING_PAUSED` stays the hold a restore relies on: the
 operation's hold only adds to it.
 
-Restore into a new, empty database (with `--local --persist-to <dir>` the same commands work on a
-local copy). The bucket's `latest.json` names the newest backup (e.g. `backups/2026-10-04T100002Z/`), and the R2
+### Automatic recovery of an empty ledger
+
+The gateway's cron wakes the coordinator. A first request can also trigger recovery. On a new account connect
+Dropbox in Storage. The [D1 host](../../packages/backup-kit/README.md) waits while Storage is restoring or
+reports that Dropbox is disconnected. After an hour without any reply it permits new writes but keeps looking
+for a backup while the database remains empty. A copy that fails verification keeps the ledger closed.
+
+- The release applies the migrations. Recovery checks the root manifest and records its prefix in
+  `restore_running` only if a D1 transaction finds no existing rows. It checks each part's SHA-256, compares
+  the loaded values with their original rows and checks table counts. The D1 marker identifies the same backup
+  even if the object loses its own progress.
+- A known table removed by migrations 0012 through 0015 is skipped only if the removal was applied after the
+  saved migration. Older model settings receive the exact rewrite from 0017 before the marker is removed.
+  Retired task tables stay retired.
+- During recovery the core rejects ingestion with HTTP 503. Mail Hero keeps those deliveries for retry.
+  Owner and Mail calls cannot see partial rows. Reports, login counters, recovery of interrupted summaries
+  and housekeeping wait. Home reports maintenance and can still control the guard. Deployment maintenance
+  stops the alarm loop including restoration. A processing pause leaves restoration enabled and holds summaries.
+- Check that maintenance clears and the ledger is available. The local workerd cases in
+  `tests/runtime/test_backup.py` compare every D1 row and cover a corrupt part, lost object state and an older
+  root manifest. The [account drill](../../tools/rebuild-drill/README.md) tests duplicate deliveries, conflicting
+  payloads and owner receipts with a synthetic Dropbox.
+
+### Restoring a named backup separately
+
+The existing tool can inspect and verify an older backup in another empty database. For local rehearsals
+use `--local --persist-to <dir>`. The bucket's `latest.json` names the newest backup (e.g. `backups/2026-10-04T100002Z/`), and the R2
 dashboard lists the others:
 
 ```sh
@@ -113,33 +138,15 @@ migrations and restore there, then apply the remaining migrations from the curre
 
 The `restore/` files hold mail content: keep them owner-only and delete them afterwards.
 
-To switch production to the restored database ([the gateway contract](gateway-contract.md#4-storage-and-lifecycle)
-explains why only one coordinator may use a database at a time):
+An automatic restore never replaces a populated database. To switch bindings, get explicit owner approval and
+use the [approved recovery and release path](../../docs/ci-cd.md#production-ordering-and-recovery) under maintenance.
+Reconcile the declared infrastructure and keep only one [coordinator](gateway-contract.md#4-storage-and-lifecycle)
+attached to the restored ledger. Verify the replacement before lifting maintenance. Retain the original until the
+result is confirmed.
 
-1. Set `TODOFY_MAINTENANCE_MODE=true` on GitHub and in `config/github-variables.toml`, and republish Todofy (CI and
-   deploy with `app=todofy`, [CI/CD](../../docs/ci-cd.md#workflows-at-a-glance)): the gateway refuses webhooks (Mail
-   Hero retries) and owner writes, and the object stops ledger work. Mail that arrives from here on is
-   held by Mail Hero, not lost.
-2. Restore and `verify` as above until it prints `PASS`.
-3. Set the `todofy` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
-   `python3 tools/cloud-config/generate.py` (it rewrites `wrangler.toml` and the other copies of the id; the committed
-   `database_name` stays `todofy`) and `python3 tools/service-catalog/inventory.py --generate` (Home's inventory), and
-   commit all of it without pushing. A push alone does not switch the database: the release's preflight finds the live `DB`
-   binding on the old id and stops (`STATEFUL_BINDING_CHANGED` needs a manual change). So deploy the core once by hand
-   from a clean checkout of that commit, as step 5 of the
-   [Links restore](../../links/docs/backup.md#full-restore-into-a-new-database) does for its Worker: here with
-   `//todofy`, from `todofy/worker`, without `--assets` (the core has none), and with `TODOFY_MAINTENANCE_MODE=true` and
-   `TODOFY_PROCESSING_PAUSED` set for the wrapper. Then push; the release finds the binding it expects. This step is not
-   rehearsed.
-4. Set `TODOFY_MAINTENANCE_MODE=false` the same way as in step 1. Mail Hero redelivers what it
-   held during maintenance. Events Todofy acknowledged after the backup was taken are not in the
-   restored database, and Mail Hero does not send an acknowledged event again: compare with Mail Hero's
-   deliveries (or the old database, while it exists) before deciding whether any matter. Check
-   what needs attention on the 事件 page (`/events?state=attention&range=all`): a row that was mid-step in the
-   backup, if any, is recovered as after a crash
-   (`summarizing` → `pending`).
-5. Keep the old database until the restored one has run for a while, then delete it
-   (`npx wrangler d1 delete <old name>`) on purpose; it holds mail content too.
+Mail Hero redelivers what it held during maintenance. An event acknowledged after the backup was taken can
+be absent from the restored database. Compare acknowledged deliveries with the retained ledger before taking
+further action. Check the 事件 page for interrupted work. A `summarizing` row resumes under the normal crash rules.
 
 The object keeps its own state across the switch: budgets and tick times stay; the metrics cursor
 notices the other database and restarts, so the switch day and the days back to the last written one

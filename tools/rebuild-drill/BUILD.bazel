@@ -57,6 +57,7 @@ ts_source_library(
         "//proto/piano/ui/v1:ts",
         "//proto/recall/ui/v1:ts",
         "//proto/storage/ui/v1:ts",
+        "//proto/todofy/ui/v1:ts",
         "//proto/traces/query/v2:ts",
         "//recall/shared:url",
         "//recall/worker/test:fake_dropbox",
@@ -76,6 +77,7 @@ vitest.vitest_test(
     data = [
         "vitest.config.mjs",
         ":lib",
+        "//contracts:mail-received-v1/fixtures/needs_review_no_readable_body.json_data",
         "//tools/bazel/js-deps:node_modules/miniflare",
         "//tools/bazel/js-deps:node_modules/vitest",
         "//tools/code-backup:program",
