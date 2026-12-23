@@ -26,8 +26,21 @@ const TABLES = [
 
 export class BooksState extends ShippedState {
   async startBackup(): Promise<void> {
-    new ScheduledJob(JOBS['books-backup'], this.ctx.storage.kv).owe(Date.now());
-    await this.ctx.storage.setAlarm(Date.now());
+    // The first look may have completed this minute's 07:29 UTC slot on the empty shelf. A job can
+    // be owed only once a minute. Advance the fixture one minute, with its alarms, before asking.
+    const minute = 60_000;
+    const now = Date.now.bind(Date);
+    const { storage } = this.ctx;
+    const arm = storage.setAlarm.bind(storage);
+    const alarm = storage.getAlarm.bind(storage);
+    Date.now = () => now() + minute;
+    storage.setAlarm = (at, options) => arm(Number(at) - minute, options);
+    storage.getAlarm = async (options) => {
+      const at = await alarm(options);
+      return at === null ? null : at + minute;
+    };
+    new ScheduledJob(JOBS['books-backup'], storage.kv).owe(Date.now());
+    await storage.setAlarm(Date.now());
   }
 
   async loseEverything(): Promise<void> {

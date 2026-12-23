@@ -27,7 +27,9 @@ After each backup the Alarm copies it into the Dropbox namespace `books-copies` 
 
 Storage restores the newest copy every month into a scratch database and checks every part, row count and file
 ([restore drills](../../storage/docs/restore-drill.md)). A failure is a warning on Storage's tile.
-`worker/test/runtime/backup.test.ts` restores a backup into the app's real tables.
+`worker/test/runtime/backup.test.ts` restores a backup into the app's real tables. Its synthetic clock advances one
+minute after filling the empty shelf so that the requested backup has its own minute even at 07:29 UTC.
+The fault tests fill at noon UTC. After advancing one day, the two retries still belong to the same daily job.
 
 ## Restore
 
