@@ -3,7 +3,7 @@
 `WatchState` (the object `watch-v1`) holds the only copy of every watch, snapshot, change, event and task request, and
 the private bucket `watch-evidence` holds the page texts and screenshots its snapshots name. The object backs both up
 every day into its own private bucket `watch-backups` (binding `BACKUPS`), and restores a backup into an empty object
-when the owner asks. Nothing outside the object reads it: no cron, secret, service or new route.
+when the owner asks. Nothing outside the object reads that bucket; a [second copy](#second-copy) goes to Dropbox.
 
 ## What a backup holds
 
@@ -62,7 +62,7 @@ schema version, what started the job (`trigger`), each table with its statement,
 SHA-256, and every file the snapshots name with its copy's SHA-256 and size (`evidence.objects`) or `evidence.missing`.
 
 An older backup is `watch-backup-v1`, a layout of its own that this release does not read ([how to restore
-one](#a-backup-of-the-former-layout)); the first release with v2 made a new backup at once. Retention, the second copy and the files under `evidence/` are the same for both.
+one](#a-backup-of-the-former-layout)). Retention and the files under `evidence/` are the same for both.
 
 ## Manual backups (`backup_now`)
 
@@ -92,7 +92,7 @@ since included.
 
 ## Status and alerts
 
-- The 运行 page (formerly 健康) shows 备份 (the newest complete backup's age, or that the last job failed) and, after a restore, its
+- The 运行 page shows 备份 (the newest complete backup's age, or that the last job failed) and, after a restore, its
   verification. `GET /api/v1/backupStatus` (GetBackupStatus of common.backup.v1's BackupService, which every app with
   its own backup serves alike; proto/README.md) answers the same facts: the job's `state`, the newest backup, its
   second copy and the last restore with its evidence counts as `objects`; GetServiceStatus embeds it as `backup`.
@@ -107,32 +107,19 @@ The newest complete backup also goes to Dropbox, through Storage's `BackupObject
 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 - After a backup completes, scheduled or manual, the alarm copies it a second apart when neither a restore nor a backup
-  step is due, so never while a job or a restore runs: each step at most 10 objects or 32 MiB, its parts table by table,
-  then the evidence copies its manifest names (each under its key in `watch-backups`, `evidence/<key>`), and the
-  manifest last. A copy is complete only once its manifest is there. An evidence copy is copied once: one the last
-  complete copy's manifest named is already in the namespace and is skipped, so once the object has copied a backup,
-  a day sends only its new evidence. The first copy in an object (after the release, or after a restore into a new
-  object) skips none: it sends every evidence copy, and after a restore each one the namespace holds already is found
-  there by its metadata.
-  Storage is create-only: a key already there with the same content is taken as copied, one with other content ends
-  the copy `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it
-  stopped at, reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended
-  failed is tried again from there an hour later, three times for a backup.
+  step is due, so never while a job or a restore runs: its parts table by table, then the evidence copies its manifest
+  names (each under its key in `watch-backups`, `evidence/<key>`), and the manifest last. An evidence copy that the last
+  complete copy named is skipped, so a day sends only its new evidence. The steps, the retries and what a conflict does
+  are [the package's](../../packages/backup-copy/README.md#copying).
 - Home's tile reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed, and the warnings
-  `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
-  Without the binding nothing is copied or reported. Its state is the object's key-value key `second_copy`, outside
-  every table a backup holds; a restore never reads the copy.
-- **New account.** Before its first copy the object checks the namespace (the package's
-  [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
-  like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
-  that copy back under the same keys with the `evidence/` copies its manifest names, the manifest last, and points `latest.json` at it when the bucket has
-  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
-  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
-  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days (with the `evidence/` copies no kept manifest names); for an older copy, download its `backups/<job start>/` and the `evidence/` copies its manifest names into a bucket and restore as below.
-
-## Storage and execution bounds
-
-Backup/restore step limits and retained evidence are enforced by the code and runtime tests. Account quotas are shared; observed storage and step counts determine recovery planning. A stopped job keeps its last good copies. No unmeasured size estimate is a billing or recovery guarantee.
+  `second_copy_failed`, `second_copy_missing` and `second_copy_stale` ([what each
+  says](../../packages/backup-copy/README.md#status)). Without the binding nothing is copied or reported. Its state is
+  the object's key-value key `second_copy`, outside every table a backup holds; a restore never reads the copy.
+- **New account.** Before its first copy the object checks the namespace: when the bucket lacks the newest complete copy,
+  as a new account's empty bucket does, the package's [pull-back](../../packages/backup-copy/README.md#pull-back) puts
+  that copy back under the same keys, so the restore below finds it. For an older copy that Storage's
+  [rolling retention](../../docs/backup-second-copies.md#rolling-retention) still has, download its
+  `backups/<job start>/` and the `evidence/` copies its manifest names into a bucket and restore as below.
 
 ## Restore
 
@@ -167,8 +154,8 @@ path today: a recent mistake is restored from the daily backup like anything els
 ### Getting an empty store
 
 - **The object's data is wrong or lost, the Worker works**: point the Worker at a new object. Change `WATCH_OBJECT` in
-  `worker/src/env.ts` from `watch-v1` to `watch-v2` (then `-v3`, never a name used before) and push; `Watch deploy`
-  ships it. Every route, Ops and `WatchApi` then address the new, empty object. The old one keeps its data and stops:
+  `worker/src/env.ts` from `watch-v1` to `watch-v2` (then `-v3`, never a name used before); the Deploy workflow ships it
+  from `main`. Every route, Ops and `WatchApi` then address the new, empty object. The old one keeps its data and stops:
   its next alarm sees that the Worker no longer addresses it and never arms another (no check, task or backup). To go
   back, set the old name again: the first API call arms its alarm. Both objects use the same `watch-evidence`, so
   evidence the new object has pruned meanwhile is gone for the old one too (its snapshots say unavailable).
@@ -254,8 +241,8 @@ nothing listening there, no page is fetched.
 - Tasks the backup had not handed to Tasks yet (settled, not sent: the changes are in the inbox), and Tasks' or
   Personal MCP's own records, which their apps keep.
 - The Worker's secrets (`ACCESS_OWNER*`, from GitHub as at every deploy) and its code and configuration (git).
-- PreviewWatch's 15-minute cache, and the backup state: the new object keeps its own and backs itself up right
-  after the restore.
+- The 15-minute caches of PreviewWatch and CapturePage, and the backup state: the new object keeps its own and backs
+  itself up right after the restore.
 
 ### The monthly drill
 

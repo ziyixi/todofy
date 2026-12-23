@@ -12,7 +12,7 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 ## 监听与身份
 
 - `NEWSLETTER_CONSOLE_PORT`（默认 0 = 关闭；1024–65535，且不能等于主端口）开启同一进程里的第二个监听，生产清单设为 8081，
-  由数据面 K3s Tunnel 经集群内 `Service/newsletter:8081` 访问。这个值只由清单设置，私有 Secret 不能改（`tools/vps-bootstrap/prepare.py` 的 `CONTROLLED`）。
+  由集群的 Tunnel 经集群内 `Service/newsletter:8081` 访问。这个值只由清单设置，私有 Secret 不能改（`tools/vps-bootstrap/prepare.py` 的 `CONTROLLED`）。
 - 路由正好是生成的 `HTTP_BINDINGS`，每个 `/api/v1/` 换成 `/api/newsletter/v1/`，只有 GET；没有 `/healthz`、文档或任何
   引擎接口，主端口也没有这些路由。
 - 每个请求先核对恰好一个 `Cf-Access-Jwt-Assertion`，再解码或读取：RS256 与密钥 ID、团队 Access 证书、精确的 issuer 与
@@ -60,8 +60,7 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 
 - `tests/support/console_world.py` 用引擎自己的建表和固定时间写出一个合成世界（10-27 已投递、10-28 选题超出冻结预算后
   无可发布内容、修订、样张，以及一份存档可能有的全部状态），没有任何生产数据。
-- `contracts/newsletter-ui-v1/fixtures/` 是读接口对这个世界的 golden 回答。`bazel test //newsletter/tests:console_test`
+- `contracts/newsletter-ui-v1/fixtures/` 是读接口对这个世界的 golden 回答。`bazel test //newsletter/tests:engine_test`
   校验，fixture 重写只用于有意的合同更新；`proto/test/newsletter-ui.test.ts` 用 TypeScript 编解码器逐字节往返。
-- `test_console_access.py`、`test_console_read.py`、`test_console_readonly.py`、`test_console_listener.py`、
-  `test_console_views.py`、`test_console_api_surface.py`、`test_console_contract.py` 覆盖身份、读取规则、只读、监听生命周期、
-  纯规则、路由和字节；镜像 smoke 检查烘焙的策略，并确认无登录请求被拒绝、引擎路由不在控制台端口上。
+- `test_console_access.py`、`test_console_read.py`、`test_console_listener.py`、`test_console_views.py`、
+  `test_console_contract.py` 覆盖身份、读取规则与只读、路由与监听生命周期、纯规则和字节；镜像 smoke 检查烘焙的策略，并确认无登录请求被拒绝、引擎路由不在控制台端口上。

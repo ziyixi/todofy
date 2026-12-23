@@ -22,7 +22,7 @@ bazel build //newsletter --platforms=//tools/bazel/images:linux_amd64 --embed_la
 | 采集、总编及补查 | `NEWSLETTER_MODEL_ROUTER_URL`、`NEWSLETTER_MODEL_ROUTER_TOKEN`、`NEWSLETTER_CONTENT_CONFIG_DIR` | 使用 Newsletter 专用的 Router 机器 token；提供方登录不进入本应用。 |
 | Todofy 事件概述 | `TODO_API_BASE`、`TODO_API_USER`、`TODO_API_PASSWORD` | 使用现有 Todofy Basic Auth 用户，对应 Todofy 部署的 `ALLOWED_USERS`。不需要把 Todoist token 交给 newsletter。同一凭据也转送[存档](archive.md)。 |
 | Resend 投递 | `RESEND_API_KEY`、`NEWSLETTER_FROM_EMAIL`、`RECIPIENT_EMAIL` | 可复用现有 key；新建时优先只允许 Sending access 并限制发件域名。发件地址使用已验证域名，收件人由用户明确确认。 |
-| 服务 HTTP 鉴权 | `NEWSLETTER_EDITOR_TOKEN`、`NEWSLETTER_SEND_TOKEN` | 完成 `make setup` 后，用 `.venv/bin/newsletter token` 分别在本机生成两个不同随机值（各至少24字符），无需第三方账号。只准备内容的触发器仅持 editor token；用户明确授权每日投递时，独立 cron 容器另持 send token，不获得供应商密钥。ingest 角色及其旧环境变量已退休。 |
+| 服务 HTTP 鉴权 | `NEWSLETTER_EDITOR_TOKEN`、`NEWSLETTER_SEND_TOKEN` | 完成 `make setup` 后，用 `.venv/bin/newsletter token` 分别在本机生成两个不同随机值（各至少24字符），无需第三方账号。只准备内容的触发器仅持 editor token；用户明确授权每日投递时，独立 cron 容器另持 send token，不获得供应商密钥。 |
 
 Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触发 Todofy 的模型处理，应计入真实联调范围。
 
@@ -30,7 +30,7 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 
 ## Model Router 连接
 
-设置 `NEWSLETTER_MODEL_ROUTER_URL` 和 Newsletter 专用的 `NEWSLETTER_MODEL_ROUTER_TOKEN`，通过正规密钥配置流程保存 token。Newsletter 不需要本机模型登录目录、SDK 或提供方 API key；供应商凭据只在 Router。默认找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（[models.yaml](../content-config/models.yaml) 的 `model` 与 `writing_model`）；预检要求两者都在 Router 目录中。冻结运行使用其快照里的模型值，不改写历史。
+设置 `NEWSLETTER_MODEL_ROUTER_URL` 和 Newsletter 专用的 `NEWSLETTER_MODEL_ROUTER_TOKEN`，通过正规密钥配置流程保存 token。Newsletter 不需要本机模型登录目录、SDK 或提供方 API key；供应商凭据只在 Router。用哪些模型写在 [models.yaml](../content-config/models.yaml) 的 `model` 与 `writing_model`；预检要求两者都在 Router 目录中。冻结运行使用其快照里的模型值，不改写历史。
 
 启动预检只读取配置模型目录，确认生成、短会话和网页研究能力；不会执行模型。`make smoke-codex` 保留原发布命令名，当前只用假 HTTP transport 检查共享客户端，既不启动 SDK 也不访问真实账号。真实搜索、来源打开和完整采编仍需另行授权验收。
 
@@ -55,7 +55,7 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 
 1. **离线与 HTTP**：`make check`、公共 proto 生成一致性、`make build` 与 `make smoke`；覆盖类型、依赖锁、鉴权、恶意材料、坏 JSON、超时、去重、重启恢复和冻结 hash。不调用生产失败场景来制造错误。
 2. **真实连接预检**：启动读取 Router 的配置模型目录和 Todofy public health；不调用模型或发送邮件。账号及本地运行依赖错误拒绝启动；Router 与 Todofy 的临时故障以degraded状态启动，实际内容和存档仍须单独验收。公开 health 不证明 Todofy Basic Auth 有效，模型目录不证明搜索工具可用；后续真实请求另验。只输出通过/失败，不回显敏感响应。
-3. **少量真实采编**：只发一次 `POST /v1/runs`，服务自行扫描指令目录并冻结快照，真实搜索/打开原文；再把同一幂等键重发，验证没有多次采集。观察各方向的完成/缺口、存档、总编补查和自足中文成稿；人工逐值核验图表及引用。AI/ML 与其他学科分别检查，Todofy 独立在文末，失败不拖垮公共稿件。不能由测试脚本手工投稿来替代此验收。
+3. **少量真实采编**：只发一次 `POST /v1/runs`，服务自行扫描指令目录并冻结快照，真实搜索/打开原文；再把同一幂等键重发，验证没有多次采集。观察各方向的完成/缺口、存档、总编补查和自足中文成稿；人工逐值核验图表及引用。AI/ML 与其他学科分别检查，Todofy 单独成一块，失败不拖垮公共稿件。不能由测试脚本手工投稿来替代此验收。
 4. **存档与服务韧性**：在控制台备份页核对材料和简报都已送到；本地验证重启后仍能取冻结预览、重复请求不多存一份或重取 Todofy。
 5. **邮件预览**：HTML、纯文本、每条新闻的小图、长标题/长理由、无图、无 head 样式、桌面/手机；内容与最终批准 hash 一致。
 6. **一次真实投递（另行批准）**：核对 Resend 接受/送达状态及实际收件；检查用户使用的 Gmail / Apple Mail / Outlook 与手机。没有使用的客户端或未取得截图的项目明确标未验，不声称全客户端兼容。

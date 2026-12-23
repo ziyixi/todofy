@@ -1,6 +1,7 @@
 # Tasks architecture and interface
 
-Tasks is the owner's desktop task application and installable PWA. It keeps the familiar Todoist layout:
+Tasks is the owner's task application: an installable web app with its own phone layout, and a native
+[Mac app](../mac/README.md) kept in step with it ([parity](../parity/README.md)). It keeps the familiar Todoist layout:
 sidebar navigation, compact task lists and a centered task editor. Plan and Focus reuse the shared planning
 components; Mail has its own taskless inbox. Reminders are Web Push notifications (owner, 2026-12-11; see
 [Reminders](#reminders)). Comments, files, collaboration, external calendars and voice are outside the approved scope.
@@ -10,7 +11,8 @@ components; Mail has its own taskless inbox. Reminders are Web Push notification
 | Component | Owns | Interface |
 | --- | --- | --- |
 | Tasks web | Navigation, draft forms, selection and rendered views | Generated `TasksUiService` client, same-origin owner requests |
-| Tasks Worker and D1 | Task/Subtask and Step content, effort, catalog, dates, completion history, planning facts, dependencies, Plan's weekly goals and lane orders, Focus's day queues, timer and time records, the Mail categories, the GTD days and the weekly reviews | Root `proto/tasks/ui/v1`, named `TasksApi`, create-only `TaskInbox` (`tasks.inbox.v1`), `Ops` (the ops-v1 status, and ops.catalog.v1's operations `backup_now` and `backup_verify`); the `TaskJobs` Durable Object for its scheduled jobs, its daily backup into the private R2 bucket `tasks-backups` and the operation runs |
+| Tasks for Mac | The same views drawn natively, a menu bar window and a widget | The same owner API with its own service token |
+| Tasks Worker and D1 | Task/Subtask and Step content, effort, catalog, dates, completion history, planning facts, dependencies, Goals, Plan's weekly goals and lane orders, Focus's day queues, timer and time records, the Mail categories, the GTD days and the weekly reviews | Root `proto/tasks/ui/v1`, named `TasksApi`, create-only `TaskInbox` (`tasks.inbox.v1`), `Ops` (the ops-v1 status, and ops.catalog.v1's operations `backup_now` and `backup_verify`); the `TaskJobs` Durable Object for its scheduled jobs, the reminders, its daily backup into the private R2 bucket `tasks-backups` and the operation runs |
 | Todofy | Mail: the ledger, the summaries and the mail awaiting a decision | Its private Mail entry (`todofy.mail.v1`), which Tasks binds as `MAIL` (read-write) |
 | Shared planning UI | Plan, Focus and the optional Mail shortcut editor | Caller-supplied typed transport and navigation callbacks |
 
@@ -37,13 +39,11 @@ IDs survived the cutover.
 ## Task interface
 
 The [approved desktop visual](images/task-interface-approved.png) defines the task dialog and sidebar layout.
-Colours and type come from the shared `--pc-*` tokens (`@ziyixi/ui-tokens`, since 2026-12-07): the other apps'
+Colours and type come from the shared `--pc-*` tokens (`@ziyixi/ui-tokens`): the other apps'
 paper, ink and blue accent, with Todoist's priority and date colours kept, except that days ahead take cool colours
 (tomorrow violet, later purple) so none reads as overdue red. Every priority choice shows its flag in its colour. Tasks' own names (`--accent`,
 `--sidebar`, the `--product-library-*` tokens planning-ui reads) are aliases of them at the top of
-`web/src/styles.css`. The sidebar's logo spot holds the shared app switcher (`@ziyixi/ui-shell`); layout,
-shortcuts and the English interface are unchanged. The synthetic references below predate this and show the old
-green palette.
+`web/src/styles.css`. The sidebar's logo spot holds the shared app switcher (`@ziyixi/ui-shell`).
 
 Task and Subtask share `kind=task`; their hierarchy describes outcomes. An executable Step is a generic Task
 resource with `kind=step` and a Task/Subtask parent. A Step cannot contain children. Only Steps and Tasks
@@ -56,23 +56,25 @@ Each list's header opens its own compact Add step or Add subtask input; Escape c
 A Standalone or Quick task is one action of its own: its Steps list offers no Add step, as Plan's Next steps do not
 (`takesSteps`, `parity/fixtures/execution.json`); its subtasks and any steps it already has stay.
 It reads a task's children only when its GetTask reply counts some (`child_count`).
-Native task details and Plan's task editor share an Execution choice: Steps clears `task` and `quick`, Standalone
+Task details, which Plan and Focus open too, have an Execution choice: Steps clears `task` and `quick`, Standalone
 sets `task` and clears `quick`, and Quick sets both. The choice does not change `kind`. A Quick action is never planned
 by stage: choosing Quick clears the stage and greys the stage choice out; in details, leaving Quick before saving brings
 back the saved stage (`parity/fixtures/execution.json`). The Worker stores no stage for a Quick task whatever a write
 names, and reads one an older write left as none; `migrations/0012_quick_no_stage.sql` cleared those once. Routine has
-its own switch. Existing Quick state is projected as standalone without a database backfill. Steps, Standalone and Quick share the
-same execution panel in Plan and Focus, with estimate presets and custom whole minutes. Task details expose
-the optional estimate for all three. Quick keeps clock-time editing; calendar cards carry its existing
-configured time and timezone, or the Quick label if untimed.
-Missing Quick estimates do not count as unknown, while stored estimates and time records remain intact. Task editors omit manual In progress,
-Waiting, On hold and Parked controls; saved flags retain their planning behavior and survive unrelated edits.
+its own switch. Existing Quick state is projected as standalone without a database backfill. Task details expose
+the optional estimate for Steps, Standalone and Quick, picked from a list (`parity/fixtures/ui.json` `estimate`).
+Quick keeps clock-time editing; calendar cards carry its existing configured time and timezone, or the Quick label if
+untimed. Missing Quick estimates do not count as unknown, while stored estimates and time records remain intact.
+Task editors omit manual In progress, Waiting and On hold controls; saved flags retain their planning behavior and
+survive unrelated edits. Parked is a choice of the Stage selector: it sets Parked and clears the stage and Active, and
+Not planned clears both the stage and Parked.
 Native details show a saved Waiting or On hold as a small chip whose only action clears it, since Plan hides
 Waiting work. Choosing a planning stage there clears Parked and Waiting; Plan's Start and drag actions remain.
 
 The sidebar places Search and Add task first, followed by Tasks (Inbox, Today, Upcoming, Mail), Planning
-(Plan, Focus, GTD), Favorites and My projects. Project branches expand independently and remember their open
-state in browser storage. Labels & filters, Completed tasks and archived-project browsing occupy the footer.
+(Goals, Plan, Focus, GTD), Favorites and My projects. Project branches expand independently and remember their open
+state in browser storage. Labels & filters, Completed tasks, archived-project browsing and Notifications occupy the
+footer.
 Existing project routes, menus, task counts and drag targets retain their contracts.
 
 New projects, sections, labels and filters go after their siblings, and so does a project or section that moves to
@@ -179,7 +181,10 @@ that would close a cycle (one added meanwhile can make it one); it stays removed
 after a failure part way. A details save's Undo writes back only the fields it changed, a place or a schedule as a whole
 (`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. A completion in Plan, Focus or
 the Mac's menu bar offers Undo too: a recurring step is also open again in the day queue its completion settled, where
-it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about.
+it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about. The Lean
+contract [task-lifecycle-v2](../../contracts/task-lifecycle-v2/README.md) holds the rules of editing, completing, reopening,
+deleting and undeleting a task and of a batch, but not yet those of repeating tasks and Focus's queue; the Worker's tests
+replay its cases, and both clients' tests its Undo plans (`parity/fixtures/undo-plan.json`).
 
 A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
 brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,
@@ -217,8 +222,9 @@ Main-list subtasks can also be detached as independent tasks. Sidebar drops move
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;
 project moves preserve descendants. Saved filters have no inferred drop semantics.
 
-Title, description and visible planning options stay in the main editor. Project, Date, Deadline, Start ahead,
-priority, labels and Effort occupy the narrow property rail. Start ahead accepts days or weeks before the
+Title, description, a Planning group that folds (stage, context, goal, Effort, Execution and Routine), Steps, Subtasks
+and dependencies stay in the main editor. Project, Date, Deadline, Start ahead, priority, labels and Estimate occupy
+the narrow property rail (`parity/fixtures/ui.json` `details`). Start ahead accepts days or weeks before the
 Deadline and feeds Plan Review's Parked area; it does not schedule a notification. `effort` is empty, `deep`
 or `shallow` in Tasks and does not change ordinary labels. Clock time and estimate controls appear only for
 executable items. Untouched imported timed values remain stored.
@@ -231,8 +237,7 @@ moved to Monday is next due on the Friday it would have been. On a day the rule 
 without named days ("every 2 weeks") counts from the new date.
 An imported rule the controls cannot represent stays unchanged until the owner chooses a replacement.
 Completed children remain visible. Moving an existing timed date retains its clock time in the task's
-timezone, including daylight-saving changes. Context-menu date text saves ordinary Tasks as calendar dates
-and points to task details for explicit executable timing; Steps retain the entered time.
+timezone, including daylight-saving changes.
 
 Existing descriptions render Markdown and bare links immediately. Edit description, or a double-click on the
 rendered text (not on a link), opens the draft; Done
@@ -267,8 +272,6 @@ Sunday choices belong to it and Monday causes no extra rollover. Stored Monday g
 newly parking a task clears its stage and `active`; Quick implies Standalone action and has no stage; no deadline means
 no start-ahead days. Each Task answers its rolled `stage`, Review's lane (`board_stage`), `must_start` and
 `missing_lead` for Tasks' today.
-The facts, dependencies, goals and lane orders Todofy kept before this were copied in once on 2026-10-20
-([backup](backup.md#one-time-planning-import)).
 
 Dependencies (`task_dependencies`) name prerequisite task IDs and derive Blocked from their completion state;
 there is no independent Blocked checkbox. They are written as the task's whole set with
@@ -283,7 +286,7 @@ Completed prerequisites and open Deadline windows surface inactive tasks in Revi
 changing their stored stages, dates or Focus queues; committed work shows that status in Committed. Plan hides
 Waiting/Blocked tasks and unfinished dependencies with their descendants in Review, Week, trays and calendar
 cards, without modifying Focus. Start or dragging a surfaced task to a stage acknowledges
-it with the existing active flag. Manual Parked remains a separate stored choice. Both task editors show
+it with the existing active flag. Manual Parked remains a separate stored choice. Task details show
 read-only Dependents with clickable titles; only the dependent task's Depends on editor changes the edge.
 See [planning readiness](planning-readiness.md).
 
@@ -329,7 +332,6 @@ three statements; the joined short title avoids a catalog fetch until the owner 
 
 GoalCatalog reads bounded annual definitions only. Selected KR details, progress pages and related tasks are
 loaded separately. Normal task list query budgets and Plan/Focus request counts remain covered by regression tests.
-All new tables/columns participate in the existing backup; older backups restore Goals empty.
 
 ## Focus completion
 
@@ -348,7 +350,7 @@ anything else is `INVALID_ARGUMENT`) is moved into its range, a PAUSE's between 
 and a RESUME's between the moment the session paused and now. `FocusTimer.pause_time` (`focus_timer.paused_at`,
 migration `0007_timer_pause.sql`) says when a paused session paused. So away detection pauses at the moment the owner
 left; keeping that time resumes at `pause_time`, as if the session never paused; discarding it resumes now; and Stop
-while paused leaves it out of the record. A pause made before that migration has no `pause_time` and resumes now.
+while paused leaves it out of the record.
 The time is part of the request's receipt, so a replay with another time is refused. The server stores what it is
 sent to the second, as every pause does.
 
@@ -370,22 +372,14 @@ priority each, `mail_settings`) are ordinary Tasks labels, separate from plannin
 
 The `TaskJobs` Durable Object (`jobs.ts`, `schedule.ts`) arms its own Alarm; Home's Ops status re-arms a lost one.
 After 06:00 local time it writes the day's GTD counts (`gtd.ts`: open tasks by age, the oldest, overdue and undated,
-for every project and for the Inbox, the week's creations and completions, and the mail Todofy carries). It no
-longer creates a Sunday weekly review task (owner, 2026-12-07: the counts-only summary task was noise); Home's ops
-digest task was retired earlier (#189), so no machine-written summary tasks remain besides Watch's and the private
-app's notifications. GTD
-(`#/gtd`) now reviews Task/Step completion and recorded time through Overview, Completion and Time, using the
-bounded `GetGtdReport` rather than the legacy day counts. Its Time tab contains the former Focus Week/Month
-statistics; selecting a day opens editable Focus records. Plan's weekly review checklist still reads GetWeeklyReview
-(the mail count, and a legacy review task if the week has one) and links to GTD Overview. Legacy days/reviews keep their values
-([backup](backup.md#one-time-todofy-import)); [GTD](gtd.md) defines rates, inherited areas and historical limits.
-Every day at 10:00 UTC (the `tasks-backup` job in `app.toml`), and at once in an object that never ran it, it copies every table into the bucket
-`tasks-backups` (`backup.ts` says which, `@ziyixi/backup-kit`'s `backupHost` does it), one bounded step a second: the
-plan, then pages of each table into gzip parts, then the manifest and `latest.json`; it keeps the 42 newest
-([backup](backup.md)). Home's operation `backup_now` starts the same job at once, at
-most once a UTC day; only the newest manual backup is kept beside them, and the daily schedule stays as it was
-([manual backup](backup.md#manual-backup-backup_now)). Its operation `backup_verify` reads the newest backup back part by
-part in the same object and the status reports the result ([verification](backup.md#verification-backup_verify)).
+for every project and for the Inbox, the week's creations and completions, and the mail Todofy carries). It creates no
+summary task (owner, 2026-12-07: a counts-only task was noise). GTD (`#/gtd`) reviews completion and recorded time from
+the bounded `GetGtdReport`; [GTD](gtd.md) defines rates, inherited areas and historical limits. Plan's weekly review
+checklist reads GetWeeklyReview (the mail count, and a legacy review task if the week has one) and links to GTD
+Overview.
+Every day at 10:00 UTC (the `tasks-backup` job in `app.toml`) the object copies every table into the bucket
+`tasks-backups` and then to Dropbox; Home can start a backup at once and have the newest one read back
+([backup](backup.md)).
 The object also keeps the Mac app's last report of the version it runs (`UpdateMacApp`, `mac-app.ts`, key `mac_app`,
 never in D1 or a backup): the app reports at launch and every half hour, and a report reads the update feed's newest
 release (`appcast.xml` on the `tasks-mac-appcast` release) at most hourly. Each report while the app's build is below
@@ -396,7 +390,7 @@ nothing of the app.
 
 `TaskInbox` (`inbox.ts`) creates one task with up to 30 subtasks per call in one D1 batch with its receipt, at most 20
 a day per source, in the project `task_inbox_routes` names for the source while it is live, else the Inbox. It has
-no read, update, delete or HTTP route. No Todoist path or fallback remains.
+no read, update, delete or HTTP route.
 
 Bulk order updates use one Tasks request, one receipt and a bounded D1 transaction for all supplied etags.
 They avoid one service call per task. Cloudflare documents a finite invocation chain for
@@ -454,8 +448,8 @@ at. The 60-second timer read also runs while only the mini timer is visible, and
 
 It closes when the session ends (Stop, Finish, a confirmed completion, or a read with no timer), when the owner
 closes it, and when Plan/Focus unmounts. To keep it on other pages, `App` keeps PlanningPage mounted while a
-session exists (`onSession`), with `background` set: it renders only the mini timer and keeps its data, write
-queue, timer read and pomodoro Finish. A task write elsewhere reads the timer at once, since completing or deleting
+session exists (`onSession`), with `background` set: it renders only the timer bar and the mini timer and keeps its data,
+write queue, timer read and pomodoro Finish. A task write elsewhere reads the timer at once, since completing or deleting
 the step (or its parent) there ends the session, and with the mini timer open it reads in full, so its Complete
 has the task's current etag. Other full reads (on returning to the window) wait until Plan or Focus shows again;
 then one runs if a write elsewhere was missed, with writes held until it lands, or if the data is over a minute
@@ -482,7 +476,7 @@ baseline, so a session started from the phone while the Mac sits idle is not pau
 at once, at that moment (`effective_time`, above), so other windows and devices see it paused, and time away is
 not counted if the owner never returns to this window. On return, the question "Away for N min — count it?" takes a
 line of its own above the timer bar's row (shown on other pages too; only the title gives way in a narrow window),
-its answers take Pause/Resume's place there and on the step's Focus card, and it fills the mini timer: Keep resumes
+its answers take Pause/Resume's place there and on the session's card, and it fills the mini timer: Keep resumes
 at `pause_time`, Discard resumes now; Stop and Complete end the paused session without the time away. Any other change
 of the timer drops the question, and so does a reload: the timer stays paused. A failed pause shows the usual error
 once, then each heartbeat sends it again, quietly and with the same request ID, while the session still counts up.
@@ -494,7 +488,7 @@ heartbeat (up to a minute in a hidden window); and pausing and resuming floor to
 does. Nothing is added while the setting is off; with it on, a page other than Plan or Focus adds one
 `GetFocusTimer` on load and on each return, and a running count-up adds no request until the owner leaves.
 
-Headless Chromium cannot install an app: `pwa.spec.ts` checks the parsed manifest, `pwa-launch.spec.ts` stubs
+Headless Chromium cannot install an app: `pwa-launch.spec.ts` checks the parsed manifest, stubs
 `launchQueue` and calls its consumer as Chrome would, and `titlebar.spec.ts` stubs the display mode (its
 `env(titlebar-area-*)` fallbacks apply). `mini-timer.spec.ts` uses the real Document Picture-in-Picture API (only
 the window's size is set by the test: headless Chrome opens it at the page's viewport). `idle-pause.spec.ts` uses
@@ -520,9 +514,9 @@ dependencies (one correlated subquery), so nothing reads planning separately. `c
 100 planned tasks (60 waiting for 5 each), the fullest plan and a dependency write; `read-budget.test.ts` bounds
 the rows GetPlan and a task's dependencies read.
 
-Startup warms the expensive Intl/read/codec paths before requests. Existing CPU tests measure first and warm
-requests with their original limits; the startup bound is separate. Historical local profiles and Cloudflare
-percentiles are not a guarantee of current request latency. The source fixtures/budgets own these checks.
+Startup warms the expensive Intl/read/codec paths before requests. The CPU tests bound first and warm requests, and
+the startup separately; local profiles are not a guarantee of current request latency. The source fixtures/budgets own
+these checks.
 
 Migration 0004 keeps reads independent of history. An open-roots index serves the Inbox and project roots
 without completed tasks, and a partial index counts only native completions, not imported occurrences.
@@ -531,17 +525,12 @@ rename or recolour touches no task and leaves list etags valid. A label rename w
 before its task changes, so a paged change reader refreshes the catalog first. `read-budget.test.ts` holds
 these row counts.
 
-The daily backup (`@ziyixi/backup-kit`) runs in the `TaskJobs` object, whose Alarm invocations get 30 s of CPU: rowid
-pages below each table's max rowid at plan time, at most 4 MiB of row JSON a step. It has no HTTP route; the only binding method that starts one is Ops' `runOp` (`backup_now`).
-[backup.md](backup.md) has the restore.
-
 D1 batches atomically store each write with its request receipt; updates carry masks and current etags.
 Resource references are checked again by database triggers. A task family is limited to 32 hierarchy levels;
-moves batch by depth to stay below Workers Free's D1 query limit. No new queue, DO or cron is needed.
+a move writes one statement per depth, parents first.
 
 Owner requests validate Access before body parsing and exact Origin, a bounded nonempty CSRF header and JSON before
-mutation decoding. The current client sends the keyless header directly; there is no expiring CSRF cookie or signing
-secret. The dated compatibility route is separate from the current write path.
+mutation decoding. The client sends the keyless header directly; there is no expiring CSRF cookie or signing secret.
 API responses, HTML, manifest and service worker use private no-store headers. Hashed JS/CSS can use the
 browser's private immutable cache. The service worker (`@ziyixi/offline-shell`, with Tasks' own `web/push-worker.js`)
 opens the page and its files from the device, so an open does not wait for the network; it does not cache private tasks,
@@ -552,11 +541,12 @@ ran out, it goes to renew it unless something is typed or a dialog is open.
 ## Reminders
 
 Tasks sends Web Push itself, with no other service (worker `web-push.ts`, `reminders.ts`, `reminder-api.ts`). A device
-opts in from More › Notifications: the browser asks for permission, subscribes with Tasks' VAPID key and saves the
-subscription (`CreatePushDevice`; its ID comes from the endpoint, so saving it again keeps one device). An iPhone or
-iPad can subscribe only from the Home Screen app (iOS 16.4 and later); a Safari tab explains that step instead.
-Opening Tasks saves the subscription again on a device that turned notifications on, with a new subscription when the
-key changed. Endpoints must be HTTPS on a known push service (Apple, Google, Mozilla, Windows); at most 10 devices.
+opts in from the sidebar's Notifications (on a phone, under More): the browser asks for permission, subscribes with
+Tasks' VAPID key and saves the subscription (`CreatePushDevice`; its ID comes from the endpoint, so saving it again
+keeps one device). An iPhone or iPad can subscribe only from the Home Screen app (iOS 16.4 and later); a Safari tab
+explains that step instead. Opening Tasks saves the subscription again on a device that turned notifications on, with a
+new subscription when the key changed. Endpoints must be HTTPS on a known push service (Apple, Google, Mozilla,
+Windows); at most 10 devices.
 
 What is pushed (`ReminderSettings`, defaults in brackets): each open task with a time, the lead before it [at the
 time]; and a summary of Today [09:00, account-local], skipped when Today is empty. More due tasks than one wake may
@@ -580,17 +570,10 @@ above the page, which goes on working, so nothing being typed is lost. When Task
 (404 "Unknown API route", or 405), the prompt takes the place of the page and its errors
 (`web/src/outdated.ts`, `shared/build.ts`).
 
-## Synthetic interface references
+## Further reading
 
-These images contain only local synthetic data. The shared planning interface is documented in
-[the planning UI interface guide](../../packages/planning-ui/docs/interface.md).
-
-![Today with synthetic tasks](images/tasks-today-synthetic.png)
-![Task details with synthetic subtasks](images/tasks-detail-synthetic.png)
-![Current native menus and subtask editor](images/tasks-detail-current-synthetic.png)
-![Current named palette](images/tasks-color-current-synthetic.png)
-![Mail before task creation](images/tasks-mail-current-synthetic.png)
-![Mail in a narrow window](images/tasks-mail-narrow-synthetic.png)
-![Upcoming with synthetic tasks](images/tasks-upcoming-synthetic.png)
+The shared planning interface is documented in
+[the planning UI interface guide](../../packages/planning-ui/docs/interface.md); the approved designs are in
+[design QA](../design-qa.md).
 
 What each release established, and its limits, is in [verification.md](verification.md).

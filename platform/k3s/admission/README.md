@@ -56,19 +56,18 @@ that change is on `main`, a later one removes the entry from the policy and from
 
 - [platform/checks/admission.py](../../checks/admission.py) mirrors the policy in Python, rule by rule in its order,
   and reads the allowlists from the policy itself. [platform/tests/admission_policy](../../tests/admission_policy)
-  holds it to: every platform-namespace workload of this commit, the install's restore Job and the repair Job are
-  admitted, and each crafted case of [admission_cases.py](../../checks/admission_cases.py) is refused first by its
-  code.
+  holds it to: every platform-namespace workload of this commit and the install's restore Job are admitted, and each
+  crafted case of [admission_cases.py](../../checks/admission_cases.py) is refused first by its code.
 - `bazel run //platform/checks:admission_history -- <base>` checks this commit's policy against the workloads of the
   commit a release replaces (CI's Changes job; [CI/CD](../../../docs/ci-cd.md)).
-- The [clean-host drill](../../../tools/vps-bootstrap/drill/README.md) installs the policy with Deny on a real node,
-  in its own workflow outside the CI gate, and is the only check of the real CEL: every Deployment of the drill bundle
-  with replicas becomes ready; a Pod from every workload template (Codex gateway and KV store, which the bundle leaves
-  out, included) is admitted in a server dry run; one Job from each CronJob of the bundle but `platform-backup` (whose
-  Job an earlier phase ran) starts its Pod; and every crafted case gets the answer the mirror gives. Codex gateway,
-  KV store, the services tunnel (scaled to none) and the KV store CronJobs are judged by dry run only: no Pod of
-  theirs runs in the drill. Last, a changed policy applies over the installed one as a release delivers it (server
-  side, under the release identity's field manager, with no forced conflicts), in a server dry run.
+- The [clean-host drill](../../../tools/vps-bootstrap/drill/README.md), which a branch that changes this directory must
+  pass before it merges, installs the policy with Deny on a real node and is the only check of the real CEL: every
+  Deployment of the drill bundle with replicas becomes ready; a Pod from every workload template is admitted in a
+  server dry run; one Job from each CronJob of the bundle but `platform-backup` (whose Job an earlier phase ran) starts
+  its Pod; every crafted case gets the answer the mirror gives; and the services the bundle leaves out then start and
+  run their jobs under it. Only the services tunnel (scaled to none) is judged by dry run alone. Last, a changed policy
+  applies over the installed one as a release delivers it (server side, under the release identity's field manager,
+  with no forced conflicts), in a server dry run.
 
 ## Delivery
 
