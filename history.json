@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-23T07:40:31Z", "merged_at": "2026-12-23T07:39:22Z", "source": "f122b93f24660c2cba8d38545424eb0c4dd52457", "units": {"c034e5e1c379cbd6": "2026-12-23T07:44:33Z"}},
 {"checked_at": "2026-12-23T07:25:25Z", "merged_at": "2026-12-23T07:24:17Z", "source": "16534f015913691f49e7506f1d6d5aafcfb19e18", "units": {"c034e5e1c379cbd6": "2026-12-23T07:32:18Z"}},
 {"checked_at": "2026-12-23T07:19:07Z", "merged_at": "2026-12-23T07:11:08Z", "source": "0907aff66a11f76a2b634ca7d9bf6d7b75f1d8c4", "units": {"c034e5e1c379cbd6": "2026-12-23T07:23:40Z"}},
 {"checked_at": "2026-12-23T07:09:56Z", "merged_at": "2026-12-23T07:02:14Z", "source": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20", "units": {"books": "2026-12-23T07:11:50Z", "books-convert": "2026-12-23T07:13:21Z"}},
