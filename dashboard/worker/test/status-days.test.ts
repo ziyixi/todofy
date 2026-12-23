@@ -16,6 +16,8 @@ import {
   withTick,
   type EntryDay,
 } from '../src/status-days.ts';
+import { tracedCounters, PUBLIC_MAP } from '../src/system-map.ts';
+import { amounts } from '../src/system-overview.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 
 afterEach(closeStores);
@@ -40,6 +42,35 @@ function history(): StatusDays {
 }
 
 describe('the status history', () => {
+  it('records rolling readings by slot so the weekly total uses disjoint windows', () => {
+    const { sql } = homeStore().storage;
+    const days = new StatusDays(
+      sql,
+      (query, ...values) => sql.exec(query, ...values).toArray() as never,
+      tracedCounters(PUBLIC_MAP),
+    );
+    const tick = (at: number, value: number) => {
+      days.record([state('todofy', 'ok')], at, { todofy: { received_24h: value } });
+    };
+    tick(MIDNIGHT, 80);
+    tick(MIDNIGHT + 6 * HOUR, 30);
+    tick(MIDNIGHT + 23 * HOUR, 10);
+    const now = MIDNIGHT + DAY + 6 * HOUR;
+    tick(now, 40);
+    const history = days.days('2026-12-01', '2026-12-02');
+    expect(history[0]?.entries.todofy?.ticks?.received_24h?.[12]).toBe(30);
+    const statuses = {
+      todofy: { status: { counters: { received_24h: 40 } }, status_at: now },
+    } as unknown as Parameters<typeof amounts>[0]['statuses'];
+    const value = amounts({ days: history, statuses, now })({
+      entry: 'todofy',
+      counter: 'received_24h',
+      kind: 'rolling',
+      unit: '封',
+    });
+    expect(value).toMatchObject({ last_day: 40, last_week: 70, days: [{ day: '2026-12-01', value: 10 }] });
+  });
+
   it('writes each tick into its half hour and leaves the others unwritten', () => {
     const days = history();
     days.record([state('mail', 'ok'), state('site', 'link'), state('notes', 'unmonitored')], MIDNIGHT);
