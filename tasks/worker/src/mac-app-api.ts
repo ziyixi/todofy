@@ -5,9 +5,8 @@
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { MacAppSchema, type MacApp, type UpdateMacAppRequest } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
-import type { Env } from './env.ts';
+import { jobsObject, type Env } from './env.ts';
 import { invalid } from './errors.ts';
-import { JOBS_OBJECT } from './jobs.ts';
 import { validReport, type MacAppState } from './mac-app.ts';
 
 const NAME = 'macApp';
@@ -33,6 +32,5 @@ export async function updateMacApp(env: Env, input: UpdateMacAppRequest): Promis
     invalid('Report the version and the build together');
   const report = { version: resource.version, build: resource.build };
   if (!validReport(report)) invalid('A version is two to four numbers and a build 1 to 1,000,000,000');
-  const jobs = env.JOBS.get(env.JOBS.idFromName(JOBS_OBJECT));
-  return macAppMessage(await jobs.reportMacApp(report));
+  return macAppMessage(await jobsObject(env).reportMacApp(report));
 }

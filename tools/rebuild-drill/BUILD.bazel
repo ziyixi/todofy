@@ -46,6 +46,7 @@ ts_source_library(
         "//proto/money/ui/v1:ts",
         "//proto/piano/ui/v1:ts",
         "//proto/storage/ui/v1:ts",
+        "//proto/tasks/ui/v1:ts",
         "//proto/traces/query/v2:ts",
         "//storage/worker/test:fake_dropbox",
         "//tools/service-kit/testing:lib",

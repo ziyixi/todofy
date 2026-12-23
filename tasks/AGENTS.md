@@ -41,9 +41,11 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
 - Preserve imported IDs, archived state, history and source completion counts
   ([what they are](docs/backup.md#one-time-todoist-import)).
 - Tasks backs itself up daily into its own bucket `tasks-backups` with the shared backup (`@ziyixi/backup-kit`'s
-  `backupHost` in `worker/src/jobs.ts`), keeping the newest 42; `backup_verify` only reads them back. A migration that
+  `d1StoreHost` in `worker/src/jobs.ts`), keeping the newest 42; `backup_verify` only reads them back. A migration that
   adds a table or column updates `worker/src/backup.ts` (its runtime test compares the schema) and
-  `tools/backup-restore.ts`. Restore only as [docs/backup.md](docs/backup.md) describes. Home's `backup_now`
+  `tools/backup-restore.ts`. Keep the automatic empty-database recovery and the older-copy reader covered.
+  The gate in `worker/src/gate.ts` protects Tasks calls and TaskInbox. Scheduled writes and reminder migration
+  must also wait for recovery. Restore only as [docs/backup.md](docs/backup.md) describes. Home's `backup_now`
   (ops.catalog.v1) starts a manual one beside them; only the newest manual one is kept.
   The newest complete backup also goes to Dropbox through Storage's `BackupObjects` (`BACKUP_COPIES`) from the jobs
   object's Alarm, never while a backup job runs: under the bucket's keys, the manifest last, never overwriting or

@@ -1,4 +1,5 @@
 /** Requests, reminders and the daily backup while D1, Todofy, a push service, R2, Storage or Home never answers. */
+import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import {
@@ -8,6 +9,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  untilUtc,
   type MockMethod,
   type RawReply,
   type RawRequest,
@@ -28,10 +30,14 @@ function mailCounts(context: ServiceTestContext): void {
   onCall(context.mock('todofy', MailService).getMailInbox).willByDefault(reply({ name: 'mailInbox' }));
 }
 
-/** The service with Todofy's counts and Storage's second copy at hand, its limits shortened by `timeScale`. */
-function start(context: ServiceTestContext, timeScale = 0.05): Promise<RunningService> {
+/** A new empty account must hear from Storage before serving Tasks. */
+function dependencies(context: ServiceTestContext): void {
   mailCounts(context);
   fakeBackupCopies(context.binding('BACKUP_COPIES'));
+}
+
+function start(context: ServiceTestContext, timeScale = 0.05): Promise<RunningService> {
+  dependencies(context);
   return context.start({ timeScale });
 }
 
@@ -108,17 +114,21 @@ for (const binding of ['BACKUPS', 'BACKUP_COPIES'])
     const { pushes, save } = await device(context, 'https://web.push.apple.com');
     expectCall(pushes).willRepeatedly(reply({ status: 201 }));
     const service = await start(context);
-    expectCall(context.binding(binding)).willRepeatedly(blackhole());
-    await save(service);
+    // Fail the dependency on an active account, after its initial check for old data.
     await timedTask(service, 60 * MINUTE);
+    const dependency = context.binding(binding);
+    const before = dependency.calls.length;
+    expectCall(dependency).willRepeatedly(blackhole());
+    await save(service);
     await wake(service);
-    await context.binding(binding).called();
+    await dependency.called(before + 1);
     await service.advanceClock(60 * MINUTE);
     await pushes.called();
   });
 
 serviceTest('backs up while Todofy never counts its mail', async (context) => {
   const service = await start(context);
+  await service.client(TasksUiService).createTask({ requestId: crypto.randomUUID(), task: { title: 'Synthetic' } });
   const { getMailInbox } = context.mock('todofy', MailService);
   expectCall(getMailInbox).willRepeatedly(blackhole());
   await wake(service);
@@ -159,7 +169,7 @@ serviceTest(
   },
 );
 
-loginFaults('/api/tasks/v1/catalog', mailCounts);
+loginFaults('/api/tasks/v1/catalog', dependencies);
 programsFaults(
   'TasksApi',
   TasksUiService,
@@ -167,7 +177,23 @@ programsFaults(
     read: (api) => api.getCatalog({ name: 'catalog' }),
     change: (api) => api.createLabel({ requestId: crypto.randomUUID(), label: { title: 'Synthetic' } }),
   },
-  mailCounts,
+  dependencies,
 );
-statusFaults('tasks', ['DB'], mailCounts);
-backupFaults({ others: mailCounts });
+statusFaults('tasks', ['DB'], dependencies);
+
+backupFaults({
+  others: mailCounts,
+  async fill(service) {
+    // Exercise real writes, away from the 10:00 daily slot. Only the silent-Storage case needs the full wait.
+    await service.advanceClock(untilUtc('12:00'));
+    const client = service.client(TasksUiService);
+    const create = { requestId: crypto.randomUUID(), task: { title: 'Synthetic backup task' } };
+    try {
+      await client.createTask(create);
+    } catch (error) {
+      if (!(error instanceof RpcStatusError) || error.status.reason !== 'RESTORE_RUNNING') throw error;
+      await service.advanceClock(65 * MINUTE);
+      await client.createTask(create);
+    }
+  },
+});
