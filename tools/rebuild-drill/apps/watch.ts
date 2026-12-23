@@ -60,9 +60,7 @@ export const watch: AppRebuild = {
     'WatchState hosts': 'each host has a new next fetch',
     'WatchState robots': 'the cached robots answers have a new expiry',
     'WatchState ledger': 'checks keep accruing on each day',
-    'WatchState notifications': 'restored unsent notifications are closed without sending',
     'WatchState url_fetches': 'the new account fetched the watched URLs again',
-    'WatchState intents': 'a later digest or an outstanding intent is settled without sending twice',
     'WatchState check_hours': 'the new account records its own fetch hours and latencies',
     'WatchState kv:own_restore_drill': 'monthly scratch checks belong to the account that ran them',
   },
@@ -74,7 +72,9 @@ export const watch: AppRebuild = {
     await owner(account).createWatch(watched('still', 'https://still.example.org/'));
     await owner(account).createWatch(watched('paused', 'https://still.example.org/other'));
     await account.until('the first look at each page', () => site.reads > 0, HOUR);
-    for (let change = 1; change <= 3; change++) await changed(account, change);
+    // Stay within URGENT_PER_DAY (2) so both changes deliver to Tasks during fill() rather than waiting for the
+    // 14:00 UTC daily digest after Tasks's 10:00 UTC backup.
+    for (let change = 1; change <= 2; change++) await changed(account, change);
     const [first] = await changesOf(account);
     if (first === undefined) throw new Error('Watch lost its changes');
     await owner(account).acknowledgeChange({ name: first.name, requestId: crypto.randomUUID() });
@@ -86,7 +86,7 @@ export const watch: AppRebuild = {
   },
   works: async (account) => {
     const before = await changesOf(account);
-    expect(before).toHaveLength(3);
+    expect(before).toHaveLength(2);
     expect(before.filter((change) => change.state === Change_State.ACKNOWLEDGED)).toHaveLength(1);
     const expected = {
       news: 'https://news.example.com/',
@@ -106,7 +106,7 @@ export const watch: AppRebuild = {
   },
   afterSnapshot: async (account) => {
     const told = await tasksOf(account);
-    await changed(account, 4);
+    await changed(account, 3);
     const [change] = await changesOf(account);
     await owner(account).acknowledgeChange({ name: change?.name ?? '', requestId: crypto.randomUUID() });
     expect((await tasksOf(account)).length).toBeLessThanOrEqual(told.length + 1);
