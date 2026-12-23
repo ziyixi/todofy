@@ -763,6 +763,7 @@ export class NativeBackupRunner {
   private async copyStep(run: Run): Promise<number> {
     const sources = this.objects.filter((object) => object.key > (run.object_cursor ?? '')).slice(0, COPY_GROUP);
     if (sources.length) return await this.copyGroup(run, sources);
+    this.ready(run);
     const source = await this.backup.prepareNativeManifest(this.objects),
       body = encode(source.manifest);
     if ((await sha256Bytes(body)) !== source.manifest_sha256) fail('native_backup_manifest_changed');
