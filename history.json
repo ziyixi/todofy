@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-23T06:40:38Z", "merged_at": "2026-12-23T06:33:24Z", "source": "5bc5146e6a59ebb32f60e5505d7583b37cd016f9", "units": {"fleet": "2026-12-23T06:43:18Z", "links": "2026-12-23T06:44:12Z", "memory": "2026-12-23T06:44:14Z", "model-router": "2026-12-23T06:44:21Z", "money": "2026-12-23T06:44:12Z", "piano": "2026-12-23T06:44:13Z", "recall": "2026-12-23T06:43:20Z", "storage": "2026-12-23T06:43:18Z", "ui": "2026-12-23T06:42:28Z"}},
 {"checked_at": "2026-12-23T05:03:07Z", "merged_at": "2026-12-23T05:02:00Z", "source": "d2966b58a4a2d41d3e8351013b65c4442282a92e", "units": {"b1d258fae267e79d": "2026-12-23T05:08:00Z"}},
 {"checked_at": "2026-12-23T04:57:11Z", "merged_at": "2026-12-23T04:52:46Z", "source": "46281cb919595507d963a71d24a9e8978f92398a", "units": {"private": "2026-12-23T05:02:45Z"}},
 {"checked_at": "2026-12-23T04:52:51Z", "merged_at": "2026-12-23T04:52:00Z", "source": "c4b6a12fb1ae6a26058659ac1765b9803375a3a2", "units": {"private": "2026-12-23T04:57:08Z"}},
@@ -490,7 +491,6 @@
 {"checked_at": null, "merged_at": "2026-12-08T08:09:26Z", "source": "451cb9b620a20133b0a4f9ff9e4d7da26ce8f137", "units": {"fleet": "2026-12-08T08:24:11Z", "links": "2026-12-08T08:24:55Z", "mail-hero": "2026-12-08T08:24:17Z", "newsletter-console": "2026-12-08T08:25:16Z", "recall": "2026-12-08T08:24:13Z", "storage": "2026-12-08T08:24:14Z", "website-relay": "2026-12-08T08:24:11Z"}},
 {"checked_at": "2026-12-08T08:00:40Z", "merged_at": "2026-12-08T07:57:29Z", "source": "259ac24f360e727ae4445613733f4a07d5080c43", "units": {"private": "2026-12-08T08:07:48Z"}},
 {"checked_at": "2026-12-08T07:27:53Z", "merged_at": "2026-12-08T07:25:21Z", "source": "ebe20c69876347f704711d4aef9ce4a799e523b5", "units": {"private": "2026-12-08T07:35:23Z"}},
-{"checked_at": null, "merged_at": "2026-12-08T07:00:36Z", "source": "1b488a546f36396deec92f593d47948b62739ef0", "units": {"dashboard": "2026-12-08T07:24:39Z", "fleet": "2026-12-08T07:10:28Z", "links": "2026-12-08T07:11:19Z", "mail-hero": "2026-12-08T07:10:36Z", "mailsort": "2026-12-08T07:11:59Z", "model-router": "2026-12-08T07:11:16Z", "newsletter-console": "2026-12-08T07:12:03Z", "personal-mcp": "2026-12-08T07:14:41Z", "private": "2026-12-08T07:22:06Z", "recall": "2026-12-08T07:10:30Z", "storage": "2026-12-08T07:10:31Z", "tasks": "2026-12-08T07:13:09Z", "todofy": "2026-12-08T07:12:16Z", "watch": "2026-12-08T07:13:57Z"}},
-{"checked_at": "2026-12-08T06:35:17Z", "merged_at": "2026-12-08T06:31:35Z", "source": "88d7f3a0b993a59c66b7ee4af6b82cec5625e236", "units": {"dashboard": "2026-12-08T06:44:29Z", "private": "2026-12-08T06:42:03Z"}}
+{"checked_at": null, "merged_at": "2026-12-08T07:00:36Z", "source": "1b488a546f36396deec92f593d47948b62739ef0", "units": {"dashboard": "2026-12-08T07:24:39Z", "fleet": "2026-12-08T07:10:28Z", "links": "2026-12-08T07:11:19Z", "mail-hero": "2026-12-08T07:10:36Z", "mailsort": "2026-12-08T07:11:59Z", "model-router": "2026-12-08T07:11:16Z", "newsletter-console": "2026-12-08T07:12:03Z", "personal-mcp": "2026-12-08T07:14:41Z", "private": "2026-12-08T07:22:06Z", "recall": "2026-12-08T07:10:30Z", "storage": "2026-12-08T07:10:31Z", "tasks": "2026-12-08T07:13:09Z", "todofy": "2026-12-08T07:12:16Z", "watch": "2026-12-08T07:13:57Z"}}
 ]
 }
