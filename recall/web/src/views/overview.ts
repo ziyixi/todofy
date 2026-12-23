@@ -175,6 +175,15 @@ function recentPanel({ ctx, history }: WindowData): HTMLElement {
 
 /** `?site=<host>` opens a site's window over the first screen. */
 function askedWindow(data: WindowData): void {
+  const detail = data.ctx.windows.restored();
+  if (detail) {
+    const { choice, scrollTop } = detail;
+    const saved = { ...data, scrollTop };
+    if (choice.kind === 'day') openDay(saved, choice.day);
+    else if (choice.kind === 'hour') openHour(saved, choice.day, choice.hour);
+    else openSite(saved, choice.site, choice.day);
+    return;
+  }
   const site = new URLSearchParams(window.location.search).get('site');
   if (site !== null && data.history.sites.some(({ name }) => name === site)) openSite(data, site, null);
 }
@@ -202,7 +211,7 @@ export async function renderOverview(ctx: ViewContext): Promise<void> {
       board(hoursPanel(data), sitesPanel(data)),
       board(daysPanel(data), recentPanel(data)),
     );
-    askedWindow(data);
+    if (target.isConnected) askedWindow(data);
   });
   await diary;
 }

@@ -177,10 +177,13 @@ export class ProcessService {
     for (const [name, variable] of ports) variables[variable] = String(this.#ports.get(name) ?? 0);
     if (dataDir !== undefined) variables[dataDir] = this.dataDir;
     const limited = options.maxFileBytes !== undefined;
-    // POSIX counts `ulimit -f` in blocks of 512 bytes.
+    // macOS /bin/sh counts 1 KiB blocks. Use the system zsh in POSIX mode for the same 512-byte units as Linux.
+    const darwin = process.platform === 'darwin';
+    const shell = darwin ? '/bin/zsh' : '/bin/sh';
+    const flags = darwin ? ['-f', '-o', 'POSIX_BUILTINS'] : [];
     const blocks = String(Math.ceil((options.maxFileBytes ?? 0) / 512));
     const child = limited
-      ? spawn('/bin/sh', ['-c', `ulimit -f ${blocks}; exec "$0" "$@"`, binary, ...args], { env: variables })
+      ? spawn(shell, [...flags, '-c', `ulimit -f ${blocks} && exec "$0" "$@"`, binary, ...args], { env: variables })
       : spawn(binary, args, { env: variables });
     const output: string[] = [];
     for (const stream of [child.stdout, child.stderr])

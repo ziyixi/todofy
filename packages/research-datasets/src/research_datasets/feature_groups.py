@@ -19,6 +19,7 @@ from . import fundamentals_derived as _fund
 from . import sec_events as _sec_events
 from .constants import KEYS
 from .price_reader import projected_prices as _project_prices
+from .provenance import code_digest
 from .release_features import default_extractor_version as _default_extractor_version
 from .stores import Stores
 from .valuation import valuation as _valuation_fn
@@ -44,7 +45,11 @@ class FeatureGroupSpec:
         return self.columns
 
     def operator_hash(self, params: Mapping[str, Any]) -> str:
-        """Stable hash over group source, version marker, and active config."""
+        """Both local parts and server bundles depend on helpers outside the registered builder."""
+        return hashlib.sha256(f"{self.builder_hash(params)}:{code_digest()}".encode()).hexdigest()
+
+    def builder_hash(self, params: Mapping[str, Any]) -> str:
+        """The original builder and parameter fingerprint used by the frozen feature contract."""
         try:
             src = inspect.getsource(self.builder)
         except OSError:

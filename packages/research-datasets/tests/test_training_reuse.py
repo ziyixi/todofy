@@ -358,6 +358,33 @@ class TestTrainingBundleReuse(unittest.TestCase):
                 [p["sha256"] for p in m2["artifacts"]["labels_parts"]],
             )
 
+            # A new installation with a changed helper must rebuild even for an identical freeze.
+            third = root / "b3"
+            with patch("research_datasets.provenance._package_digest", return_value="e" * 64):
+                rebuilt = build_server_training_bundle(
+                    v2,
+                    third,
+                    recipe_yaml=_COMPACT_RECIPE,
+                    cache_dir=root / "sc3",
+                    x_rows_per_part=20,
+                    prior_bundle={
+                        "dataset_id": "ds-v1",
+                        "bundle_meta": m1,
+                        "reuse_index": idx1,
+                        "artifact_paths": _artifact_map(b1_dir, m1),
+                    },
+                    reuse_index_out=third / "reuse_index.json",
+                )
+            stats = json.loads((third / "reuse_index.json").read_text())["reuse_stats"]
+            self.assertEqual(stats["reused_x_rows"], 0)
+            self.assertEqual(stats["rebuilt_x_rows"], m1["n_rows"])
+            for kind in ("anchors_parts", "labels_parts", "x_tier1_parts"):
+                _assert_frames_bitwise_equal(
+                    self,
+                    _concat_parts(b1_dir, m1["artifacts"][kind]),
+                    _concat_parts(third, rebuilt["artifacts"][kind]),
+                )
+
     def test_cross_week_prefix_reuse_matches_cold_build_bitwise(self) -> None:
         all_sessions = self._sessions()
         week1_sessions = all_sessions[:-15]

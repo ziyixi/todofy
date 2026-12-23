@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SUITES } from '@ziyixi/ui-shell';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,6 +113,22 @@ describe('events page', () => {
       '?page_size=100&filter=receive_time >= "2026-08-30T07:00:00.000Z" AND receive_time < "2026-09-29T07:00:00.000Z"',
     ]);
     expect(calls.find(({ path }) => path.endsWith(':summarize'))?.search).toBe('?time_zone=America%2FLos_Angeles');
+  });
+
+  it('refreshes a rolling event list after Pacific midnight and leaves the current day stable', async () => {
+    const { calls } = mockApi({ ...DAYS, [EVENTS]: {} });
+    renderApp('/events');
+    await waitFor(() => expect(searches(calls).at(-1)).toContain('receive_time < "2026-09-29T07:00:00.000Z"'));
+    vi.setSystemTime(Date.parse('2026-09-28T18:00:00Z'));
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(searches(calls)).toHaveLength(1);
+    vi.setSystemTime(Date.parse('2026-09-29T16:00:00Z'));
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(searches(calls).at(-1)).toContain('receive_time < "2026-09-30T07:00:00.000Z"'));
   });
 
   it('offers the states this time has, with how many, and keeps the choice and the time in the address', async () => {

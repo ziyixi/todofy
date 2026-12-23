@@ -45,6 +45,8 @@ export interface Harness {
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** A request as the converter sends one; `token` for another's. */
   machine(path: string, init?: RequestInit, token?: string): Promise<Response>;
+  /** Let the local probe finish receiving a picture before the converter route can answer. */
+  completePicture(path: string, lease: string, body: Uint8Array): Promise<Response>;
   opsStatus(): Promise<{ readonly signals: readonly { readonly code: string }[]; counters: Record<string, number> }>;
   /** test-worker.ts's calls. */
   state(call: 'startBackup' | 'loseEverything' | 'shift', ...args: unknown[]): Promise<void>;
@@ -100,11 +102,19 @@ export async function startHarness(
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
           serviceBindings: {
+            SITE: 'books',
             OPS: { name: 'books', entrypoint: 'Ops' },
             API: { name: 'books', entrypoint: 'BooksApi', props: { access: 'read' } },
           },
           durableObjects: { BOOKS: { className: 'BooksState', scriptName: 'books', useSQLite: true } },
           script: `export default { async fetch(request, env) {
+            if (new URL(request.url).pathname.startsWith('/api/convert/v1/')) {
+              const body = await request.arrayBuffer()
+              const headers = new Headers(request.headers)
+              headers.delete('transfer-encoding')
+              headers.set('content-length', String(body.byteLength))
+              return env.SITE.fetch(request.url, { method: request.method, headers, body })
+            }
             const { op, args } = await request.json()
             if (op === 'api') {
               const answer = await env.API.fetch(new Request('https://books.internal' + args[0], args[1]))
@@ -152,6 +162,14 @@ export async function startHarness(
     }),
     fetch,
     machine,
+    async completePicture(path, lease, body) {
+      const caller = await mf.getWorker('probe');
+      return caller.fetch(`${ORIGIN}${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'x-lease': lease, 'content-type': 'image/jpeg' },
+        body,
+      }) as unknown as Promise<Response>;
+    },
     opsStatus: async () => (await probe('status', [])) as Awaited<ReturnType<Harness['opsStatus']>>,
     state: async (call, ...args) => {
       await probe(call, args);

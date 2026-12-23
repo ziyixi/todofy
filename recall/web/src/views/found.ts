@@ -56,10 +56,13 @@ function timesPanel(shown: Shown, slots: ReadonlyMap<string, number>, now: numbe
   const { bins, counts, unit } = times;
   const narrows = bins.length > 1 && unit !== 'hour';
   return panel(
-    { title: '什么时候看的', note: `${UNITS[unit]}多少页${narrows ? '，点一根柱子只看那时候' : ''}` },
+    {
+      title: '最近一次是什么时候看的',
+      note: UNITS[unit] + '按页统计。每页只算最近一次' + (narrows ? '，点柱子看这段时间看过的所有页面' : ''),
+    },
     chartBox(
       columns({
-        label: '这些页面是什么时候看的',
+        label: '每个页面最近一次访问的时间',
         at: bins.map((_, index) => footText(times, index)),
         title: (index) => spanWords([bins[index]?.from ?? 0, bins[index]?.to ?? 0]),
         series: summary.sites.map(({ site }, index) => ({

@@ -326,6 +326,7 @@ export class FakeServer {
       activeWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.ACTIVE).length,
       newChangeCount: this.changes.filter((item) => item.state === Change_State.CONFIRMED).length,
       brokenWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.BROKEN).length,
+      pausedWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.PAUSED).length,
       suppressedChangeCount: this.changes.filter((item) => item.state === Change_State.SUPPRESSED).length,
       browserLimitMs: 480_000,
       ...this.tasks,
@@ -388,12 +389,13 @@ export async function mount(
   server: FakeServer,
   path: string,
   wait: (ms: number) => Promise<void> = () => new Promise(() => undefined),
+  now: () => number = () => NOW,
 ): Promise<HTMLElement> {
   server.install();
   window.history.replaceState(null, '', path);
   const root = document.createElement('div');
   document.body.append(root);
-  await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true), wait });
+  await mountApp(root, { now, confirm: () => Promise.resolve(true), wait });
   return root;
 }
 

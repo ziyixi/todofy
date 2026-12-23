@@ -122,6 +122,7 @@
 
 .pc-chart-reader {
   cursor: crosshair;
+  touch-action: pan-y;
 }
 
 /* A line dragged across the plot; a finger still scrolls the page up and down over it. */
