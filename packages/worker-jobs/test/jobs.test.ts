@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   alarmLate,
   type Job,
@@ -11,6 +11,7 @@ import {
   RETRY_MS,
   ScheduledJob,
   type Slot,
+  stepAlarm,
 } from '../src/index.ts';
 
 const DAILY: Job = {
@@ -59,6 +60,43 @@ it.each([
   ['nothing is due', 9, Infinity, false],
 ])('tells an object that starts whether to set its Alarm: %s', async (_name, set, due, late) => {
   expect(await alarmLate({ getAlarm: () => Promise.resolve(set) }, due)).toBe(late);
+});
+
+describe('the Alarm of work done in steps', () => {
+  /** An object whose next step is due at `due`, and what its Alarm is set to. */
+  function object(due: number, step: () => Promise<void> = () => Promise.resolve()) {
+    vi.useFakeTimers({ now: 1_000_000 });
+    let set: number | null = null;
+    const storage = {
+      getAlarm: () => Promise.resolve(set),
+      setAlarm: (time: number) => Promise.resolve(void (set = time)),
+      deleteAlarm: () => Promise.resolve(void (set = null)),
+    };
+    return { alarm: stepAlarm(storage, { due: () => due, step }), set: () => set };
+  }
+
+  it('waits for what is due, takes what is overdue now, and sets none when nothing is', async () => {
+    for (const [due, set] of [
+      [5_000_000, 5_000_000],
+      [1, 1_000_000],
+      [Infinity, null],
+    ] as const) {
+      const { alarm, set: at } = object(due);
+      await alarm.start();
+      expect(at()).toBe(set);
+    }
+  });
+
+  it('goes on a second after a step, and a minute after one that threw', async () => {
+    const well = object(1);
+    await well.alarm.run();
+    expect(well.set()).toBe(1_001_000);
+    const log = vi.spyOn(console, 'log').mockReturnValue();
+    const ill = object(1, () => Promise.reject(new TypeError('a text that stays here')));
+    await ill.alarm.run();
+    expect(ill.set()).toBe(1_060_000);
+    expect(log.mock.calls).toEqual([['{"alarm":{"error":"TypeError"}}']]);
+  });
 });
 
 describe('the rules shared with the VPS', () => {

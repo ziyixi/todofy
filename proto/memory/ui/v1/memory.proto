@@ -1,0 +1,105 @@
+// One thing the owner's assistants remember about the owner (memory/docs/design.md).
+
+syntax = "proto3";
+
+package memory.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "MemoryProto";
+option java_package = "science.ziyixi.memory.ui.v1";
+
+// A lasting fact, preference or decision of the owner, or something under way: one line that states it, and what helps
+// to find it again. Every change is a revision (AIP-162) with who made it. A memory that no longer holds is retired, not
+// deleted: no reader is handed it, and its next change brings it back.
+message Memory {
+  option (google.api.resource) = {
+    type: "memory.ziyixi.science/Memory"
+    pattern: "memories/{memory}"
+    singular: "memory"
+    plural: "memories"
+  };
+
+  // What it is.
+  enum Kind {
+    // Not set: read as FACT on input, never written.
+    KIND_UNSPECIFIED = 0;
+    // Something that is so.
+    KIND_FACT = 1;
+    // How the owner wants things.
+    KIND_PREFERENCE = 2;
+    // What the owner decided.
+    KIND_DECISION = 3;
+    // Under way: it is shown as old when nothing confirmed it for a month.
+    KIND_ONGOING = 4;
+  }
+
+  // Whether readers are handed it.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // It holds.
+    STATE_ACTIVE = 1;
+    // Its last day is over.
+    STATE_EXPIRED = 2;
+    // Taken back.
+    STATE_RETIRED = 3;
+  }
+
+  // What a revision did.
+  enum Change {
+    // Never written.
+    CHANGE_UNSPECIFIED = 0;
+    // The first revision.
+    CHANGE_ADDED = 1;
+    // Its content changed.
+    CHANGE_EDITED = 2;
+    // It no longer holds.
+    CHANGE_RETIRED = 3;
+    // It holds again.
+    CHANGE_RESTORED = 4;
+  }
+
+  // memories/{memory}, where {memory} is 1 to 60 characters of `a-z`, `0-9` and `-`, starting with a letter. It stays
+  // when the content changes.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The thing itself in one line of at most 200 characters.
+  string summary = 2 [(google.api.field_behavior) = REQUIRED];
+  // The group it is listed under, at most 20 characters. There are at most 24 topics.
+  string topic = 3 [(google.api.field_behavior) = REQUIRED];
+  // What it is (FACT when unspecified).
+  Kind kind = 4 [(google.api.field_behavior) = OPTIONAL];
+  // What the line leaves out, Markdown, at most 4000 characters.
+  string detail = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Words of the occasions it matters on, in Chinese and English: at most 12 of at most 40 characters. Search reads them.
+  repeated string cues = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The owner's own words, at most 500 characters. Empty when an assistant inferred it: readers are told so.
+  string quote = 7 [(google.api.field_behavior) = OPTIONAL];
+  // The day it holds from (the owner's day), YYYY-MM-DD: when the owner said or decided it. The day of the call when empty.
+  string first_day = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The last day it holds, YYYY-MM-DD; empty for no end.
+  string last_day = 9 [(google.api.field_behavior) = OPTIONAL];
+  // The daily newsletter goes by it too. Only the owner opens one to it: its text then leaves this account's systems.
+  bool newsletter = 10 [(google.api.field_behavior) = OPTIONAL];
+  // Prefixes of the reminder keys it silences in the newsletter, such as `todo.tasks.123`: at most 20.
+  repeated string mutes = 11 [(google.api.field_behavior) = OPTIONAL];
+  // Whether readers are handed it.
+  State state = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it was first saved.
+  google.protobuf.Timestamp create_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When this revision was made.
+  google.protobuf.Timestamp update_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When a save last said that it holds, whether that changed it or not.
+  google.protobuf.Timestamp confirm_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Who made this revision: `owner` on the page, else the assistant that called, such as `chatgpt` or `claude`.
+  string writer = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What this revision did.
+  Change change = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // AIP-162: the number of this revision, from `1`.
+  string revision_id = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // AIP-154: changes with every revision.
+  string etag = 19 [(google.api.field_behavior) = OPTIONAL];
+}

@@ -1,0 +1,37 @@
+{
+  "name": "memory-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Worker \"memory\": what the owner's assistants remember (MemoryState, one SQLite Durable Object) and its API (memory.ui.v1).",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //memory/worker:typecheck_tests",
+    "lint": "bazel test //memory/worker:lint",
+    "test": "bazel test //memory/worker:unit_tests",
+    "test:runtime": "bazel test //memory/worker:runtime_tests --nocache_test_results",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "wrangler dev --config ../wrangler.toml --ip 127.0.0.1 --port 8804 --local-upstream 127.0.0.1:8804",
+    "check": "bazel test //memory:check"
+  },
+  "dependencies": {
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/backup-kit": "workspace:*",
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/tracing": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-jobs": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

@@ -661,6 +661,8 @@ it("records the morning task's run and hands it what it goes by, on the full rea
   expect(light).not.toHaveProperty('schedule');
   const full = (await setup({ records }).call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
   expect(full['schedule']).toMatchObject({ task: 'morning', go: true, due_at: '2026-10-21T15:00:00.000Z', owed: [] });
+  // The memory is not bound here: the brief comes all the same.
+  expect(full['schedule']).toMatchObject({ memory: null });
   expect(records.schedules.view(NOW.getTime()).tasks[0]?.runs.at(-1)?.state).toBe('running');
   expect(DAY_BRIEF_INSTRUCTIONS).toContain('schedule.instructions');
 

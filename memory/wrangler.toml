@@ -1,0 +1,65 @@
+# The memory Worker, made by tools/new_app.py. Top-level is the sole production source; tools/cloud-config/generate.py
+# writes the account, host and issuer literals. ACCESS_AUDIENCE stays absent until "Infra apply" creates the app's
+# Access application (infra/README.md "Adding an app"): until then every owner request is UNAVAILABLE and the Ops
+# status reports access_not_configured. Owner identities are Worker secrets; never put them here.
+name = "memory"
+account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
+main = "worker/src/index.ts"
+compatibility_date = "2026-12-16"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "memory.ziyixi.science", custom_domain = true }]
+
+# Explicit log lines only (request IDs, refusals): no invocation log of each request.
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
+[observability.traces]
+# Off until the account has that destination (handoff/trace-store-first-release.md).
+enabled = false
+
+# The page (web/, built by //memory/web:bundle). The Worker answers first, so that no file is served before the headers
+# and the login checks (worker/src/index.ts).
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"
+
+# The one SQLite-backed object ("memory-v1"): the memories, their revisions and how they are used. Its Alarm runs the
+# backup.
+[[durable_objects.bindings]]
+name = "MEMORY"
+class_name = "MemoryState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MemoryState"]
+
+# The daily backup (worker/src/backup.ts, docs/backup.md), created by "Infra apply" (infra/storage.tf). Private: it holds
+# every memory.
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "memory-backups"
+
+# The second copy of the newest backup, into Storage's namespace that these props name (Storage's BACKUP_OBJECT_CALLERS
+# pairs them): create-only, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "memory", namespace = "memory-copies" }
+
+# Home's app list for the switcher (packages/ui-shell/src/inject.ts): the private rows, which only the owner's page gets.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
+[vars]
+PUBLIC_HOST = "memory.ziyixi.science"
+ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"

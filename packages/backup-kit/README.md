@@ -41,7 +41,7 @@ and conditions with severities of the app's own.
 ## A store that restores itself (`storeHost`)
 
 An app whose rows are in its Durable Object's own SQLite takes `storeHost` instead: `backupHost`, and before it the way
-back. Books, Money, Piano, Programs and Traces use it.
+back. Books, Money, Piano, Programs, Memory and Traces use it.
 
 ```ts
 import { storeHost, storeReport } from '@ziyixi/backup-kit/store';

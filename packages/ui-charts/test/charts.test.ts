@@ -336,10 +336,12 @@ describe('the keyboard', () => {
 });
 
 describe('a text too long for its room', () => {
-  it('ends after a whole word, and after any Chinese character', () => {
+  it('ends after a whole word, in Chinese too, and never on a comma', () => {
     expect(fitText('Todofy', 200)).toBe('Todofy');
     expect(fitText('mail hero worker', 84)).toBe('mail hero…');
     expect(fitText('邮件到任务的流程', 70)).toBe('邮件到任务…');
+    expect(fitText('邮件到任务的流程', 60)).toBe('邮件到…');
+    expect(fitText('先写结论，再说理由', 75)).toBe('先写结论…');
     expect(fitText('abcdefghijklmnop', 60)).toMatch(/^abc\w*…$/);
   });
 });
@@ -763,7 +765,7 @@ describe('the other drawings', () => {
     expect(shown('Synthetic ML Notes', 110)).toBe('Synthetic ML…');
     expect(shown('Synthetic ML Notes', 200)).toBe('Synthetic ML Notes');
     expect(shown('Syntheticnotes', 50)).toMatch(/^Synth\w*…$/);
-    expect(shown('合成的一个很长的名字', 60)).toBe('合成的一…');
+    expect(shown('合成的一个很长的名字', 60)).toBe('合成的…');
     expect(shown('合成的 Synthetic', 80)).toBe('合成的…');
   });
 

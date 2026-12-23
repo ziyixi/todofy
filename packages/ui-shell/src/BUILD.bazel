@@ -20,6 +20,7 @@ js_library(
     name = "lib",
     srcs = [
         ":apps.ts",
+        ":hash.ts",
         ":icon-paths.ts",
         ":icons.ts",
         ":index.ts",
@@ -34,6 +35,7 @@ js_library(
     ],
     types = [
         ":apps.ts",
+        ":hash.ts",
         ":icon-paths.ts",
         ":icons.ts",
         ":index.ts",
@@ -60,6 +62,7 @@ copied_source_files(
     name = "typecheck_sources",
     srcs = [
         "apps.ts",
+        "hash.ts",
         "icon-paths.ts",
         "icons.ts",
         "index.ts",

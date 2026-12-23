@@ -25,6 +25,7 @@ export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   'r2:mail-hero-backups': 2,
   'r2:mail-hero-store': 1,
   'r2:mailsort-backups': 0.5,
+  'r2:memory-backups': 0.1,
   'r2:model-router-backups': 0.5,
   'r2:model-router-request-bodies': 0.5,
   'r2:money-backups': 0.3,

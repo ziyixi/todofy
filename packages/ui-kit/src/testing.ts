@@ -107,3 +107,25 @@ export function stubPopoverApi(): { readonly shows: number; readonly hides: numb
     },
   };
 }
+
+/** A change the page asked for, as `stubApi` saw it: `VERB path?query` and its JSON. */
+export interface SeenCall {
+  readonly call: string;
+  readonly body: unknown;
+}
+
+/** What each `VERB path` answers: a JSON body, or a whole Response. */
+export type ApiAnswers = Readonly<Record<string, (url: URL, body: unknown) => unknown>>;
+
+/** A `fetch` for `vi.stubGlobal` that answers the page's API calls, `{}` where nothing is given, and puts those that
+ * change something into `seen`. */
+export function stubApi(answers: ApiAnswers, seen: SeenCall[]) {
+  return (input: string, init: RequestInit = {}): Promise<Response> => {
+    const url = new URL(input, 'https://app.example.test');
+    const call = `${init.method ?? 'GET'} ${url.pathname}`;
+    const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (!call.startsWith('GET')) seen.push({ call: `${call}${url.search}`, body });
+    const answer = answers[call]?.(url, body);
+    return Promise.resolve(answer instanceof Response ? answer : Response.json(answer ?? {}));
+  };
+}

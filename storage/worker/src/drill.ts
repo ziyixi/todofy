@@ -83,10 +83,10 @@ const NEWEST_TRIES = 3;
 /** A part's table for a file a drill only checks (size and SHA-256), loading nothing: a snapshot's, or a shared one. */
 export const CHECK_ONLY = -1;
 /**
- * Only this many apps get their own counter: with the status's 16 others (ops-status.ts) that is ops-v1's 32. Home reads
+ * Only this many apps get their own counter: with the status's 14 others (ops-status.ts) that is ops-v1's 32. Home reads
  * each app's age as the proof that its drill runs, so a test keeps the deployed copies within it.
  */
-export const MAX_APP_COUNTERS = 16;
+export const MAX_APP_COUNTERS = 18;
 
 export type DrillReason =
   | 'no_backup'
@@ -865,11 +865,10 @@ function drilledApp(state: DrillState, app: string): Drilled {
 
 /**
  * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
- * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings, which name their apps and
- * reasons (namedMetrics): restore_drill_failed (the newest drill that ran found its backup wrong) and restore_drill_stale
- * (an app without a passed drill for DRILL_STALE_MS, or a new one still without a backup after FIRST_BACKUP_MS: before
- * that its drill only waits, and nothing is reported). Storage's own drill (`own`, null before its first; absent while
- * it does not run) counts as the app SELF.
+ * one), and two warnings, which name their apps and reasons (namedMetrics): restore_drill_failed (the newest drill that
+ * ran found its backup wrong) and restore_drill_stale (an app without a passed drill for DRILL_STALE_MS, or a new one
+ * still without a backup after FIRST_BACKUP_MS: before that its drill only waits, and nothing is reported). Storage's
+ * own drill (`own`, null before its first; absent while it does not run) counts as the app SELF.
  */
 export function drillOps(state: DrillState | null, apps: readonly string[], now: number, own?: OwnDrill | null) {
   const counters: Record<string, number> = {};
@@ -886,7 +885,6 @@ export function drillOps(state: DrillState | null, apps: readonly string[], now:
   if (results.length === 0) return { counters, signals };
   const failed: Named[] = [];
   const stale: Named[] = [];
-  let passed = 0;
   for (const [index, { app, okAt, since, failed: reason, waiting }] of results.entries()) {
     if (okAt !== null && index < MAX_APP_COUNTERS) {
       counters[`drill_${app.replace(/-/g, '_')}_age_hours`] = Math.max(Math.floor((now - okAt) / 3_600_000), 0);
@@ -894,10 +892,7 @@ export function drillOps(state: DrillState | null, apps: readonly string[], now:
     if (reason !== null) failed.push({ app, reason });
     if (now - (okAt ?? since) > (waiting ? FIRST_BACKUP_MS : DRILL_STALE_MS))
       stale.push({ app, reason: waiting ? 'no_backup' : null });
-    else if (okAt !== null) passed += 1;
   }
-  counters.restore_drill_passed_apps = passed;
-  counters.restore_drill_failed_apps = failed.length;
   if (failed.length > 0)
     signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: namedMetrics(failed) });
   if (stale.length > 0)

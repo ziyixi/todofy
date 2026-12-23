@@ -74,13 +74,14 @@ own connector to that service.
 | --- | --- | --- |
 | Tasks, mail, notes, Watch, Recall, Work, plans | The apps, through the tools | Nothing to do |
 | The skill | [`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md) and each app's `assistant/guide.md`, joined by the build and served by `assistant_setup` (part `skill`) | Copied; `assistant_check` tells an old copy by its version line |
-| What the owner decided and prefers | `agreements` ([records](assistant-records.md)) | Copied into its memory |
+| What the assistant knows about the owner | [Memory](../../memory/README.md), through `memory_look` and `memory_save` | Nothing to do: the next one reads the same |
+| What the owner decided and prefers for the scheduled runs | `agreements` ([records](assistant-records.md)) | Handed over with each run |
 | Which tasks run, when, whose they are, and their history | `scheduled_tasks`, `scheduled_runs` | `assistant_take_over` moves them; the history goes on |
 | What each task does | `task_texts` (`schedule_text_get`, `schedule_text_set`) | Handed to the run by `schedule_next` or `schedule_start` as `work` |
 | The operations round's and briefs' instructions | The private policy, served by Home | Nothing to do |
 | Which assistant is in charge | `assistant_terms` | `assistant_take_over` |
 | Logins to other services (accounts) | Each vendor's account | The owner connects them again |
-| The assistant's own memory and chats | The vendor | Lost, but for what is in `agreements` and Work |
+| The assistant's own memory and chats | The vendor | Lost, but for what is in Memory, `agreements` and Work |
 
 `task_texts` holds the owner's own words, which may name accounts: it is private data like the agreements, never in the
 repository or a log. A text changes only when the owner asks in the conversation, every version is kept (the newest

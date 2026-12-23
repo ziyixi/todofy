@@ -1,0 +1,284 @@
+// The memory app's API: the HTTP/JSON interface of the Worker "memory" (memory/worker), whose Durable Object MemoryState
+// holds the memories (memory/docs/design.md).
+//
+// Callers. The owner's page (same origin, memory.ziyixi.science), and Personal MCP over a private service binding, which
+// opens RecallMemories and SaveMemory to the owner's assistant (memory/assistant/tools.toml) and reads the list for a
+// scheduled run. The entry for programs has no binding to this app: what the owner told an assistant stays there.
+//
+// Transport. google.api.http bindings under /api/v1, served by the shared transcoder (proto/ts/http-transcoder.ts, run
+// inside MemoryState) and called through the shared client (proto/ts/http-client.ts). Bodies, query parameters and
+// responses are JSON in the wire JSON profile (proto/README.md). Inputs are read strictly, outputs leniently. Errors:
+// errors.proto (this app's reasons) and common/errors/v1/errors.proto (the reasons every API shares).
+//
+// Authentication, in front of the transcoder (packages/edge-auth): the whole host is behind Cloudflare Access, and every
+// route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header, a custom
+// CSRF header and a JSON body.
+//
+// Repeats. A save that changes nothing makes no revision, so every method may be sent again.
+//
+// buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines: RPC_RESPONSE_STANDARD_NAME and
+// RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard method answers the resource itself, so one message
+// answers several methods; api-linter checks those names instead). Exceptions stay beside each method.
+
+syntax = "proto3";
+
+package memory.ui.v1;
+
+import "common/effect/v1/effect.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/empty.proto";
+import "memory/ui/v1/memory.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "MemoryUiServiceProto";
+option java_package = "science.ziyixi.memory.ui.v1";
+
+// What the owner's assistants remember: read as a whole or searched, saved and corrected, with every change kept.
+service MemoryUiService {
+  option (google.api.default_host) = "memory.ziyixi.science";
+
+  // What a reader needs (AIP-136): without a query the whole memory, one line each; with one, the memories that match,
+  // in full.
+  rpc RecallMemories(RecallMemoriesRequest) returns (RecallMemoriesResponse) {
+    option (google.api.http) = {get: "/api/v1/memories:recall"};
+  }
+
+  // Adds a memory, or changes the one of that name (AIP-136): only the fields the call gives. A new one that is close to
+  // one that exists is not saved, and the answer shows that one.
+  rpc SaveMemory(SaveMemoryRequest) returns (SaveMemoryResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/memories:saveMemory"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option idempotency_level = IDEMPOTENT;
+  }
+
+  // One memory with its whole content, whether it still holds or not (AIP-131).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetMemory(GetMemoryRequest) returns (Memory) {
+    option (google.api.http) = {get: "/api/v1/{name=memories/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Every memory with its whole content, by name (AIP-132, AIP-158), those that no longer hold included.
+  rpc ListMemories(ListMemoriesRequest) returns (ListMemoriesResponse) {
+    option (google.api.http) = {get: "/api/v1/memories"};
+    option (google.api.method_signature) = "";
+  }
+
+  // The revisions of one memory, or of all of them (`memories/-`, AIP-159), newest first (AIP-162).
+  rpc ListMemoryRevisions(ListMemoryRevisionsRequest) returns (ListMemoryRevisionsResponse) {
+    option (google.api.http) = {get: "/api/v1/{name=memories/*}:listRevisions"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Makes the content of an earlier revision the memory's own again, as a new revision (AIP-162). A retired memory holds
+  // again after it.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RollbackMemory(RollbackMemoryRequest) returns (Memory) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=memories/*}:rollback"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+  }
+
+  // Deletes a memory and all its revisions for good (AIP-135). Only the page offers it; an assistant retires instead.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DeleteMemory(DeleteMemoryRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/{name=memories/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
+    option (google.api.method_signature) = "name";
+  }
+
+  // How often each reader read and wrote on each day of a range (AIP-136): whether the assistants use the memory at all.
+  rpc QueryMemoryUse(QueryMemoryUseRequest) returns (QueryMemoryUseResponse) {
+    option (google.api.http) = {get: "/api/v1/memories:queryMemoryUse"};
+  }
+}
+
+// Input of RecallMemories.
+message RecallMemoriesRequest {
+  // A sentence or words, in Chinese or English, or a memory's name. Leave it out for the whole list.
+  string query = 1 [(google.api.field_behavior) = OPTIONAL];
+  // A scheduled run asks. Once a week its answer also says what to tidy.
+  bool scheduled_run = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of RecallMemories.
+message RecallMemoriesResponse {
+  // Without a query: Markdown, a heading for each topic and a line for each memory that holds, its name first.
+  string list = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // With a query: the memories that match, the best first, at most 8. Without what only the page needs: the cues, the
+  // revision and its times.
+  repeated Memory memories = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What to do next, when there is something: how to read a line, or that nothing matched.
+  string hint = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // For a scheduled run, once a week: what looks double, old or unconfirmed, and what to do about it.
+  string tidy = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of SaveMemory. A field that is left out stays as it was.
+message SaveMemoryRequest {
+  // Its short English name, such as `sister-birthday`. An existing one is changed, a new one is added.
+  string memory_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // The thing itself in one line, not what it is about.
+  optional string summary = 2 [(google.api.field_behavior) = OPTIONAL];
+  // One the list shows; a new short one only when none fits.
+  optional string topic = 3 [(google.api.field_behavior) = OPTIONAL];
+  // What it is.
+  optional Memory.Kind kind = 4 [(google.api.field_behavior) = OPTIONAL];
+  // What the line leaves out, only if needed.
+  optional string detail = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Words for the occasions it matters on, in Chinese and English.
+  repeated string cues = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The owner's own words; leave it out when you infer it.
+  optional string quote = 7 [(google.api.field_behavior) = OPTIONAL];
+  // When the owner said it, YYYY-MM-DD, if not today.
+  optional string first_day = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The last day it holds, YYYY-MM-DD, if it ends.
+  optional string last_day = 9 [(google.api.field_behavior) = OPTIONAL];
+  // true: it no longer holds. false: it holds again.
+  optional bool retired = 10 [(google.api.field_behavior) = OPTIONAL];
+  // Save it beside the similar memory the last answer showed.
+  bool separate = 11 [(google.api.field_behavior) = OPTIONAL];
+  // The daily newsletter follows it too, when the owner says so.
+  optional bool newsletter = 12 [(google.api.field_behavior) = OPTIONAL];
+  // Reminder keys (`todo.tasks.…`) it silences in the newsletter.
+  repeated string mutes = 13 [(google.api.field_behavior) = OPTIONAL];
+  // The lists to empty: `cues`, `mutes`. A list that is left out stays as it was.
+  repeated string cleared_lists = 14 [(google.api.field_behavior) = OPTIONAL];
+  // When given, the memory's current etag; another one is refused.
+  string etag = 15 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of SaveMemory.
+message SaveMemoryResponse {
+  // What the call did.
+  enum Outcome {
+    // Never written.
+    OUTCOME_UNSPECIFIED = 0;
+    // A new memory.
+    OUTCOME_ADDED = 1;
+    // The memory of that name has a new revision.
+    OUTCOME_CHANGED = 2;
+    // Nothing was different; that it holds is confirmed.
+    OUTCOME_CONFIRMED = 3;
+    // Nothing was saved: `similar` holds what is close to it.
+    OUTCOME_NOT_SAVED_SIMILAR = 4;
+  }
+
+  // What the call did.
+  Outcome outcome = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The memory as it is now; unset when nothing was saved.
+  Memory memory = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The memories that are close to the new one, the closest first.
+  repeated Memory similar = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What to do next, when there is something.
+  string hint = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of GetMemory.
+message GetMemoryRequest {
+  // memories/{memory}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "memory.ziyixi.science/Memory"
+  ];
+}
+
+// Input of ListMemories.
+message ListMemoriesRequest {
+  // 1 to 200; 200 when zero or more.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's next_page_token.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListMemories.
+message ListMemoriesResponse {
+  // By name.
+  repeated Memory memories = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of ListMemoryRevisions.
+message ListMemoryRevisionsRequest {
+  // memories/{memory}, or `memories/-` for all of them.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "memory.ziyixi.science/Memory"
+  ];
+  // 1 to 200; 200 when zero or more.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's next_page_token, with the same name.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListMemoryRevisions.
+message ListMemoryRevisionsResponse {
+  // The memory at each kept revision, newest first. `state` is what it was then, its last day aside.
+  repeated Memory memories = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of RollbackMemory.
+message RollbackMemoryRequest {
+  // memories/{memory}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "memory.ziyixi.science/Memory"
+  ];
+  // The revision whose content it takes (Memory.revision_id).
+  string revision_id = 2 [(google.api.field_behavior) = REQUIRED];
+  // When given, the memory's current etag; another one is refused.
+  string etag = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of DeleteMemory.
+message DeleteMemoryRequest {
+  // memories/{memory}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "memory.ziyixi.science/Memory"
+  ];
+  // When given, the memory's current etag; another one is refused.
+  string etag = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of QueryMemoryUse.
+message QueryMemoryUseRequest {
+  // The first day (the owner's), YYYY-MM-DD.
+  string start_day = 1 [(google.api.field_behavior) = REQUIRED];
+  // The last day, included, YYYY-MM-DD; at most 400 days after start_day.
+  string end_day = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Output of QueryMemoryUse.
+message QueryMemoryUseResponse {
+  // Oldest first; a day without a call has none.
+  repeated MemoryUse uses = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One reader's calls of one day.
+message MemoryUse {
+  // The owner's day, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Who called, as Memory.writer says it, or `schedule` for a scheduled run.
+  string reader = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How often it read the whole list.
+  int32 list_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How often it searched.
+  int32 search_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How often it saved something.
+  int32 save_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

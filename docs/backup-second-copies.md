@@ -2,7 +2,7 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Money, Books, Piano, Programs, Traces, Todofy and Home copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch, Money, Books, Piano, Programs, Memory, Traces, Todofy and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
 shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
 restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
@@ -34,6 +34,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `links` | binding `BACKUPS` | `links-copies` | by storage |
 | `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | by storage |
 | `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |
+| `memory` | binding `BACKUPS` | `memory-copies` | by storage |
 | `model-router` | binding `BACKUPS` | one copy by design | by self |
 | `money` | binding `BACKUPS` | `money-copies` | by storage |
 | `newsletter` | job `platform-backup` | by storage | by storage |
@@ -141,7 +142,7 @@ manifest, which is the case on an account that has its buckets. On a new account
 that copy back (`get`: one per object, its size and Dropbox content hash checked) and puts it into the bucket under
 the same keys, the manifest last, then `latest.json` when the bucket has none. A copy that stays damaged through three
 tries, an hour apart, gives way to the one before it. So after a move the restore finds the
-backup in R2 as it did on the old account. Books, Money, Piano, Programs and Traces start it by themselves
+backup in R2 as it did on the old account. Books, Memory, Money, Piano, Programs and Traces start it by themselves
 ([`storeHost`](../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)), the owner starts it for the
 others. An app that backed itself up on the new account first keeps its `latest.json`: name the pulled
 `backups/<job start>/` in the restore then.

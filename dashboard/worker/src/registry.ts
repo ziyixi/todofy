@@ -485,6 +485,21 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 40,
   },
+  {
+    id: 'memory',
+    name: '记忆',
+    description: '个人助理的长期记忆：事实、偏好、决定与约定，可查可改',
+    domain: 'platform',
+    group: 'apps',
+    icon: 'notebook-pen',
+    accent: 'blue',
+    url: 'https://memory.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'MEMORY', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'memory_unread', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 41,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -531,6 +546,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'books', entry: 'books', role: '书架、翻页阅读与批注' },
   { script: 'piano', entry: 'piano', role: '练琴' },
   { script: 'api', entry: 'api', role: '程序入口' },
+  { script: 'memory', entry: 'memory', role: '个人助理的长期记忆' },
   // END service-catalog workers
 ];
 
@@ -636,6 +652,15 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'api',
     script: 'api',
     match: RESOURCE_IDENTITIES['api-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
+  },
+  {
+    id: 'memory-state',
+    kind: 'do',
+    name: 'MemoryState',
+    entry: 'memory',
+    script: 'memory',
+    match: RESOURCE_IDENTITIES['memory-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
   {
@@ -781,6 +806,8 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'piano-backups', kind: 'r2', name: '练琴乐谱与备份', entry: 'piano', match: 'piano-backups' },
   // ApiState's own daily backups (api/wrangler.toml BACKUPS), created by "Infra apply" before api bound it.
   { id: 'api-backups', kind: 'r2', name: '程序入口备份', entry: 'api', match: 'api-backups' },
+  // MemoryState's own daily backups (memory/wrangler.toml BACKUPS), created by "Infra apply" before memory bound it.
+  { id: 'memory-backups', kind: 'r2', name: '记忆备份', entry: 'memory', match: 'memory-backups' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];

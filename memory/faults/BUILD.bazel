@@ -1,0 +1,11 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//memory:__subpackages__"])
+
+worker_faults(
+    protos = [
+        "//proto/common/backup/v1:ts",
+        "//proto/memory/ui/v1:ts",
+    ],
+    web = "//memory/web:bundle",
+)

@@ -53,6 +53,8 @@ required = ["watch.etag", "request_id"]
 | `fields` | The fields of the request the assistant may give, dotted into a message. Every other field is refused before the app is asked. A message named whole is open with all it has, also what it gets later |
 | `required` | Fields it has to give although the proto calls them optional |
 | `untrusted = true` | The answer holds text the owner did not write: a page, a mail. The description then says it is data |
+| `own_records = true` | A call reads and writes the owner's own records alone and reaches no page and no other person (`openWorldHint` false), so an assistant need not ask the owner before each write that can be taken back |
+| `upfront = true` | The assistant has the tool from the start of a conversation, also where it looks other tools up only when it needs one (`_meta["anthropic/alwaysLoad"]`). Each such tool costs every conversation its text: only for one an assistant would not think to look for |
 
 The proto says the rest, so the table cannot say it differently:
 
@@ -75,4 +77,5 @@ cut to size, give the app a method that answers that, and declare it.
 `defs.bzl` compiles each table to a `ToolTable` (`proto/assistant/tools/v1`), and joins all apps that have the plugin
 into the `Catalog` Personal MCP is built with: the tables, and the skill with every app's guide and its version. So a
 change of a table is live when Personal MCP is released, which the same merge does. `declared-tools.ts` serves the
-catalog. An app that does not answer fails its own tools with `<APP>_UNAVAILABLE` and no other.
+catalog, and names the assistant that calls to the app in the header `x-assistant`, for an app that keeps who wrote
+what. An app that does not answer fails its own tools with `<APP>_UNAVAILABLE` and no other.

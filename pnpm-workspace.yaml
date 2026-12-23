@@ -40,6 +40,8 @@ packages:
   - "mail-hero/worker"
   - "mailsort/web"
   - "mailsort/worker"
+  - "memory/web"
+  - "memory/worker"
   - "model-router/web"
   - "model-router/worker"
   - "money/web"

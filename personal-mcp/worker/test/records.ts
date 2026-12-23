@@ -17,3 +17,12 @@ export function createTestRecords(): AssistantRecordStores {
     trials: new TrialStore(storage),
   };
 }
+
+/** The binding of the memory app, which answers a run with `reply`. */
+export function remembering(reply: (request: Request) => Response): { ASSISTANT_MEMORY: Fetcher } {
+  const fetch = async (request: Request) => {
+    await Promise.resolve();
+    return reply(request);
+  };
+  return { ASSISTANT_MEMORY: { fetch } as unknown as Fetcher };
+}

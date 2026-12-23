@@ -261,8 +261,8 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
 1. 先发占位：`home`（入口 `HomeApi`、`HomeUiApi`、`OpsAgentApi`、`ShellApps`）、`mail-hero`（入口 `MailHeroUiApi`、`MailIntake`、`Ops`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
-2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `money` → `piano` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `api` → `personal-mcp` → `home`。
-   互相绑定的 `api`、`books`、`fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`piano`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
+2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `memory` → `money` → `piano` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `api` → `personal-mcp` → `home`。
+   互相绑定的 `api`、`books`、`fleet`、`home`、`links`、`mail-hero`、`mailsort`、`memory`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`piano`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
 
 各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
 
@@ -278,6 +278,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `website` | Cloudflare | 无 | — | — | — |
 | `books` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `books-copies` | Storage 每月 |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
+| `memory` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `memory-copies` | Storage 每月 |
 | `money` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `money-copies` | Storage 每月 |
 | `piano` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `piano-copies` | Storage 每月 |
 | `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
@@ -320,6 +321,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
 | 书架、练琴 | [每日 DO 备份](../books/docs/backup.md)（[练琴](../piano/docs/backup.md)），最近 30 份，清单写明 owner 的每个原文件，第二副本也有；空对象自动拉回并恢复。书的正文由转换器从原文件重新转出，传到一半的文件要重传 |
 | 钱的流向 | [每日 DO 备份](../money/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，之后的每日交账补上备份以后的几天 |
+| 记忆 | [每日 DO 备份](../memory/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，每条记忆的改动历史也在 |
 | 程序入口 | [每日 DO 备份](../api/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，程序恢复为停用，调用记录不备份 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |
 | Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
@@ -335,7 +337,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
    之后每小时再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。第一天内连接的，
    几分钟后桶里没有的最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
    [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。
-3. 书架、钱的流向、练琴、程序入口和请求追踪拉回后自己恢复，不用操作：晚连接几天也一样，只要这期间没有往空的应用里加东西。
+3. 书架、钱的流向、练琴、记忆、程序入口和请求追踪拉回后自己恢复，不用操作：晚连接几天也一样，只要这期间没有往空的应用里加东西。
    加过的，Home 报 `maintenance_mode`（`store_not_empty`），按该应用的备份手册用一次调用换回旧备份。程序入口恢复后每个程序都是停用的，
    在它的页面上重新启用还要用的，原来的钥匙照旧有效。
 4. 其余应用由 owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
