@@ -6,7 +6,7 @@ import type { Env } from './types.ts';
 import { HttpError, signToken, verifyToken } from './security.ts';
 import { wake } from './pipeline.ts';
 import { lifecycleStorage, resolvedFloorSQL, resolvedTerminalSQL, safeTerminalSQL } from './lifecycle.ts';
-import { alertOverview, parseStatus, type AlertOverview } from './alerts.ts';
+import { alertOverview, parseStatus, unsettledMail, type AlertOverview } from './alerts.ts';
 import {
   bad,
   boolean,
@@ -81,6 +81,7 @@ export type SchedulerStatus =
       oldest_at: string | null;
       next_alarm_at: string | null;
       capacity: Capacity | null;
+      restoring: boolean;
     }
   | {
       available: false;
@@ -126,6 +127,7 @@ export async function schedulerStatus(env: Env): Promise<SchedulerStatus> {
       oldest_at: timestamp(value.oldest),
       next_alarm_at: timestamp(value.next_alarm),
       capacity: capacityOf(value.capacity),
+      restoring: value.restoring === true,
     };
   } catch {
     return { available: false, pending: null, failed: null, oldest_at: null, next_alarm_at: null };
@@ -393,6 +395,7 @@ function overviewWarnings(env: Env, settings: SettingsView, scheduler: Scheduler
   if (env.MAINTENANCE_MODE === 'true') warnings.push('维护模式：暂停新收件、内容修改和后台处理。');
   if (!scheduler.available) warnings.push('暂时无法读取后台调度状态，请检查 Durable Object。');
   else {
+    if (scheduler.restoring) warnings.push('邮件正在从第二副本恢复。完成前暂停收件、投递和修改。');
     if (scheduler.failed_recent > 0)
       warnings.push(`后台最近一周有 ${scheduler.failed_recent} 条失败记录，请检查收件原件是否成功保存及调度诊断。`);
     if (scheduler.pending > 0 && !scheduler.next_alarm_at)
@@ -407,13 +410,14 @@ export async function overview(env: Env): Promise<OverviewValue> {
   const scheduler = await schedulerStatus(env);
   const storage = await lifecycleStorage(env),
     alerts = await alertOverview(env);
-  // Trigger-maintained counters keep this O(1) however much history is stored.
-  const counters = await required<Omit<OverviewCounts, 'parse_failed'>>(
+  // The counters retain old failures after a resend. Only unsettled letters need the owner's attention.
+  const counters = await required<Omit<OverviewCounts, 'parse_failed' | 'failed'>>(
     env,
     `SELECT messages,deliveries_pending+deliveries_retry_wait+deliveries_sending pending,
-    deliveries_failed failed,deliveries_delivered delivered FROM app_counters WHERE id=1`,
+    deliveries_delivered delivered FROM app_counters WHERE id=1`,
   );
-  const counts = { ...counters, parse_failed: (await parseStatus(env)).failed };
+  const [parse, unsettled] = await Promise.all([parseStatus(env), unsettledMail(env)]);
+  const counts = { ...counters, parse_failed: parse.failed, failed: unsettled.delivery_failed };
   const warnings = overviewWarnings(env, settings, scheduler, counts);
   return {
     receive_address: env.RECEIVE_ADDRESS,

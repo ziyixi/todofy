@@ -41,6 +41,8 @@ Requests, letters, deliveries, runs: whatever piles up is one page made of the s
    今天 in place of 24 小时) and the one picked by hand. The page keeps it as one text in its address (`7d`,
    `2026-12-01_2026-12-07`): `rangeSpan(range, now)` gives the milliseconds, `rangeOf` the text of a stretch,
    `rangeWords` its name.
+   React day lists can take `[now, tick]` from `useDayClock()`. It checks the local date when the page is visible
+   again and every 15 minutes in the foreground. An explicit refresh can call `tick()` within the same day.
 2. `history` shows how many over all the time kept. Dragging an edge of its window, or its middle, chooses the time;
    so does a press on a column. `onWindow` runs once, when the hand lets go. Give it `detail` (the hours of a day) when
    the chosen time has finer parts, and `selected` when the page's detail is about one day of them.

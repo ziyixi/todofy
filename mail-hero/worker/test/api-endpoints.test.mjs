@@ -561,7 +561,7 @@ test('owner unblock clears every revision of the endpoint, retries waiting event
   );
 });
 
-test('overview counts come from trigger-maintained counters that match the ledger', async () => {
+test('event counters match the ledger while resolved letters leave the overview failure count', async () => {
   const env = environment(),
     api = await session(env),
     target = await endpoint(api);
@@ -587,21 +587,18 @@ test('overview counts come from trigger-maintained counters that match the ledge
   ).first();
   const overview = await api('GET', '/overview');
   assert.equal(overview.status, 200);
-  const counts = ({
-    message_count = 0,
-    pending_delivery_count = 0,
-    failed_delivery_count = 0,
-    delivered_count = 0,
-    parse_failed_count = 0,
-  }) => ({
-    messages: message_count,
-    pending: pending_delivery_count,
-    failed: failed_delivery_count,
-    delivered: delivered_count,
-    parse_failed: parse_failed_count,
-  });
-  assert.deepEqual(counts(overview.data), { ...expected });
-  assert.deepEqual(counts(overview.data), { messages: 2, pending: 0, failed: 2, delivered: 3, parse_failed: 1 });
+  const counts = {
+    messages: overview.data.message_count ?? 0,
+    pending: overview.data.pending_delivery_count ?? 0,
+    failed: overview.data.failed_delivery_count ?? 0,
+    delivered: overview.data.delivered_count ?? 0,
+    parse_failed: overview.data.parse_failed_count ?? 0,
+  };
+  // Both live letters have a delivered event. The two failures still belong in the event ledger.
+  assert.deepEqual({ ...expected }, { messages: 2, pending: 0, failed: 2, delivered: 3, parse_failed: 1 });
+  const counter = await env.DB.prepare('SELECT deliveries_failed FROM app_counters WHERE id=1').first();
+  assert.equal(counter.deliveries_failed, expected.failed);
+  assert.deepEqual(counts, { ...expected, failed: 0 });
 });
 
 test('owner unblock keeps the persistent backoff of events that no block was holding', async () => {

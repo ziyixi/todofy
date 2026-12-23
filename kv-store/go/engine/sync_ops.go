@@ -287,7 +287,9 @@ func (e *Engine) RebuildAfterRestore() (string, error) {
 	// Storage has every blob a row names and may never have got the others: their owners put them again.
 	for _, stmt := range []string{
 		"DELETE FROM kv_blobs WHERE sha256 NOT IN (SELECT blob_sha256 FROM kv_entries WHERE blob_sha256 IS NOT NULL)",
-		"DELETE FROM kv_namespace_blobs WHERE sha256 NOT IN (SELECT sha256 FROM kv_blobs)",
+		// Another namespace may still name the same bytes. Only the rows in this namespace establish ownership.
+		"DELETE FROM kv_namespace_blobs WHERE NOT EXISTS (SELECT 1 FROM kv_entries e " +
+			"WHERE e.namespace = kv_namespace_blobs.namespace AND e.blob_sha256 = kv_namespace_blobs.sha256)",
 		"UPDATE kv_blobs SET local_path = NULL, uploaded = 1",
 	} {
 		if _, err := tx.Exec(stmt); err != nil {

@@ -35,6 +35,9 @@ chunk a line and about 8 MiB of JSON a part, and the parts into `archive`.
 
 ## Backup, second copy, drill
 
+The service declares the daily backup plugin alongside the second copy. The shared fault tests close a synthetic
+day first, so the index has a real part to protect before testing failed writes and lost copy receipts.
+
 All three are the apps' shared code ([backup-kit](../../packages/backup-kit/README.md),
 [backup-copy](../../packages/backup-copy/README.md)), set up in `worker/src/backup.ts`.
 

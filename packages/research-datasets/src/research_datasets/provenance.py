@@ -20,9 +20,10 @@ PACKAGE_DIRECTORY = Path(__file__).parent
 
 def _digest(directory: Path) -> str:
     digest = hashlib.sha256()
-    for path in sorted(directory.glob("*.py"), key=lambda item: item.name):
-        content = hashlib.sha256(path.read_bytes()).hexdigest()
-        digest.update(f"{path.name}\0{content}\n".encode())
+    names = sorted(path.relative_to(directory).as_posix() for path in directory.rglob("*.py"))
+    for name in names:
+        content = hashlib.sha256((directory / name).read_bytes()).hexdigest()
+        digest.update(f"{name}\0{content}\n".encode())
     return digest.hexdigest()
 
 
@@ -32,7 +33,7 @@ def _package_digest() -> str:
 
 
 def code_digest(directory: str | Path | None = None) -> str:
-    """SHA-256 over ``name NUL sha256(file) LF`` of every ``*.py`` module, by name.
+    """SHA-256 over ``name NUL sha256(file) LF`` of every ``*.py`` module, by relative POSIX path.
 
     Without ``directory`` it covers this installed package (constants included), so a
     run record identifies the exact reader code.

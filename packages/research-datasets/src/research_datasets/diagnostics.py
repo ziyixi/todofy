@@ -224,18 +224,16 @@ def source_coverage_placebo_audit(
     if "delistings" in families and hasattr(dataset, "delistings"):
         del_df = dataset.delistings()
         if del_df is not None and not del_df.empty and "asset_id" in del_df.columns:
-            d_col = (
-                "delisting_date"
-                if "delisting_date" in del_df.columns
-                else ("last_date" if "last_date" in del_df.columns else None)
-            )
-            if d_col is not None:
-                for rec in del_df.to_dict("records"):
-                    aid_r = str(rec.get("asset_id") or "")
-                    raw_d = rec.get(d_col)
-                    if aid_r and raw_d is not None and pd.notna(raw_d):
+            for rec in del_df.to_dict("records"):
+                aid = rec.get("asset_id")
+                if pd.isna(aid) or not aid:
+                    continue
+                for name in ("delisting_date", "last_date", "exit_session", "last_session"):
+                    raw = rec.get(name)
+                    if pd.notna(raw):
                         with contextlib.suppress(ValueError):
-                            exit_day_by_asset[aid_r] = clocks.day(str(raw_d)[:10])
+                            exit_day_by_asset[str(aid)] = clocks.day(str(raw))
+                            break
     for rec in (dataset.manifest or {}).get("universe") or ():
         aid_u = str(rec.get("asset_id") or "")
         st_u = str(rec.get("status") or "").lower()
@@ -256,13 +254,13 @@ def source_coverage_placebo_audit(
     for col in X.columns:
         vals = pd.to_numeric(X[col], errors="coerce").to_numpy(dtype=np.float64)
         is_missing = (~np.isfinite(vals)).astype(np.float64)
-        auc_val = _mann_whitney_auc(exits_2y, is_missing)
+        auc_val = _mann_whitney_auc(exits_2y, is_missing) if np.isfinite(vals).any() else np.nan
         is_benign = str(col).startswith(benign_tup)
         category = "benign_economic_zero" if is_benign else "vendor_coverage"
-        if category == "benign_economic_zero" or not math.isfinite(auc_val):
-            passed = True
-        else:
-            passed = lo_auc <= auc_val <= hi_auc
+        evaluable = math.isfinite(auc_val)
+        passed = evaluable and (is_benign or lo_auc <= auc_val <= hi_auc)
+        status = "passed" if passed else "failed"
+
         rows.append(
             {
                 "feature": str(col),
@@ -270,6 +268,7 @@ def source_coverage_placebo_audit(
                 "missing_rate": round(float(is_missing.mean()), 6) if n else 0.0,
                 "delist_placebo_auc": round(auc_val, 6) if math.isfinite(auc_val) else np.nan,
                 "gate_passed": bool(passed),
+                "gate_status": status if evaluable else "unevaluable",
             }
         )
 

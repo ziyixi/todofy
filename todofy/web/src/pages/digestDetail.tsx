@@ -70,9 +70,16 @@ function recommendationStatus(report: RecommendationReport) {
 }
 
 /** How the report's making ended, when it is not simply fine. */
-export function StatusBadge({ report }: { report: SummaryReport | RecommendationReport }) {
+export function StatusBadge({
+  report,
+  late = false,
+}: {
+  report: SummaryReport | RecommendationReport;
+  late?: boolean;
+}) {
   const status =
     report.$typeName === 'todofy.report.v1.SummaryReport' ? summaryStatus(report) : recommendationStatus(report);
+  if (late) return <Badge tone="warn">{status.tone === 'ok' ? '不是今天的' : '不是今天的，' + status.label}</Badge>;
   return <Badge tone={status.tone}>{status.label}</Badge>;
 }
 
@@ -104,14 +111,14 @@ function Again({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
-function SummaryBody({ report, onAgain }: { report: SummaryReport; onAgain: () => void }) {
+function SummaryBody({ report, onAgain, late }: { report: SummaryReport; onAgain: () => void; late: boolean }) {
   return (
     <>
       <p className="pre digest-text">{report.summary}</p>
       <h3>从什么写成</h3>
       <MadeFrom report={report} />
       <RawJson value={toWire(SummaryReportSchema, report)} />
-      <Again label="重新生成摘要" onClick={onAgain} />
+      <Again label={late ? '现在生成日报' : '重新生成摘要'} onClick={onAgain} />
     </>
   );
 }
@@ -200,6 +207,7 @@ function DayBody({
 }
 
 interface DigestDetailProps {
+  lateTitle: string | undefined;
   opened: Opened;
   days: readonly MetricDay[];
   reports: LatestReports | undefined;
@@ -208,7 +216,7 @@ interface DigestDetailProps {
   onClose: () => void;
 }
 
-export function DigestDetail({ opened, days, reports, onPick, onAgain, onClose }: DigestDetailProps) {
+export function DigestDetail({ opened, days, reports, onPick, onAgain, onClose, lateTitle }: DigestDetailProps) {
   if (opened.kind === 'day') {
     return (
       <Detail title={`${shortDay(idOf(days[opened.index]?.name ?? ''))} 的邮件`} onClose={onClose}>
@@ -219,8 +227,9 @@ export function DigestDetail({ opened, days, reports, onPick, onAgain, onClose }
   if (opened.kind === 'summary') {
     const report = reports?.summary;
     return report === undefined ? null : (
-      <Detail title="今天的日报" onClose={onClose}>
-        <SummaryBody report={report} onAgain={() => onAgain('summary')} />
+      <Detail title={lateTitle ?? '今天的日报'} onClose={onClose}>
+        {lateTitle && <StatusBadge report={report} late />}
+        <SummaryBody report={report} onAgain={() => onAgain('summary')} late={Boolean(lateTitle)} />
       </Detail>
     );
   }

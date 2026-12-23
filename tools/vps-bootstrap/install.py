@@ -93,7 +93,11 @@ def install(bundle: str | Path, private_file: str | Path) -> None:
     event("cluster", "ready")
     cluster.foundation(read_json(Path(bundle) / "foundation.json"))
     cluster.secrets(profile, private)
-    event("state_restore", cluster.restore_state(bundle, profile["namespace"]))
+    restored = cluster.restore_state(bundle, profile["namespace"], lambda code: event("state_restore", code))
+    event("state_restore", restored)
+    # A live database opens in no other mode: without this the rollout below would only run into its limit.
+    live = private["newsletter_env"].get("NEWSLETTER_MODE") == "live"
+    require(live or restored != "restored", "RESTORED_NEWSLETTER_NEEDS_LIVE_SETTINGS")
     cluster.runtime(bundle, profile["namespace"])
     node_address.in_cluster_read(profile["namespace"])
     node_address.public_lookup(profile["namespace"], profile["fleet_host"])

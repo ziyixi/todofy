@@ -79,6 +79,7 @@ deadline_ms = 120000
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.backup]
 [plugins.jobs]
 [plugins.second_copy]
 [plugins.status]

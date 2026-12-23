@@ -14,6 +14,8 @@ genrule(
 go_library(
     name = "observer",
     srcs = [
+        "blocks_darwin.go",
+        "blocks_linux.go",
         "deliveries.go",
         "inventory.go",
         "node.go",

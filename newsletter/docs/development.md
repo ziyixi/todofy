@@ -67,6 +67,10 @@ Router、发信、Todofy、信源和控制台登录公钥由测试回答，可�
 停机、投递或任何对外调用时，在这里加一条对应的故障。引擎等每个应用多久写在 `app.toml` 的 `[[dependencies]]`，
 `tests/test_dependencies_declared.py` 拿它和代码里的时限对照。
 
+[重建演练](../../tools/rebuild-drill/README.md)用 `faults/filled.py` 写入一周的合成数据。每张业务表至少有一行，
+新表缺少样本时演练会报错。演练先停写再备份，恢复后在引擎重启前逐行核对，以免归档重试改写记录。
+随后让每日任务检查已经寄出的日期，确认没有重复寄送。
+
 供应商或后台隔离边界确需 `except Exception` 时保留具体理由与局部 `noqa`，
 不整文件豁免。使用 `diagnostics.record_failure` 记录安全 phase/异常类型/哈希ID，
 不输出异常正文、原始ID、供应商响应或私人数据。SQL 归各自 repository/journal；

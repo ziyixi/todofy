@@ -4,6 +4,8 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { Health } from '@ziyixi/proto/ops/v1/ops_pb';
+
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { Endpoint_AuthType } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
@@ -22,7 +24,8 @@ import {
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { status, statusFaults } from '@ziyixi/service-test/status';
+import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTES = 60_000;
 const DAY = 24 * 60 * MINUTES;
@@ -47,9 +50,18 @@ const mail = (subject: string) => ({
 
 const target = ({ mockHost }: ServiceTestContext) => mockHost(TARGET, 'POST', '/mail');
 
+const storage = ({ binding }: ServiceTestContext) => fakeBackupCopies(binding('BACKUP_COPIES'));
+const opened = (service: RunningService): Promise<void> =>
+  eventually(async () => {
+    await service.advanceClock(2000);
+    expect((await status(service)).modes['maintenance']).toBe(false);
+  });
+
 /** A service that forwards what comes in to the target. */
 async function forwarding(context: ServiceTestContext, options: Parameters<ServiceTestContext['start']>[0] = {}) {
+  storage(context);
   const service = await context.start({ env, ...options });
+  await opened(service);
   const api = service.client(MailHeroUiService);
   const { name } = await api.createEndpoint({
     endpoint: {
@@ -135,11 +147,9 @@ for (const [store, call] of [
 
 serviceTest('delivers mail and takes the next snapshot while Storage is silent', async (context) => {
   expectCall(target(context)).willRepeatedly(replyHttp(204));
+  const service = await forwarding(context);
   expectCall(context.binding('BACKUP_COPIES')).willRepeatedly(blackhole());
-  const service = await forwarding(context, {
-    env: { ...env, NATIVE_BACKUP_ENABLED: 'true' },
-    timeScale: 0.005,
-  });
+  await service.restart({ env: { ...env, NATIVE_BACKUP_ENABLED: 'true' }, timeScale: 0.005 });
   await service.receiveMail(mail('first'));
   await delivered(service);
   await service.advanceClock(DAY);
@@ -149,6 +159,27 @@ serviceTest('delivers mail and takes the next snapshot while Storage is silent',
   });
   await service.receiveMail(mail('second'));
   await delivered(service, 2);
+});
+
+serviceTest('takes no mail before Storage confirms what is available to restore', async (context) => {
+  const copies = context.binding('BACKUP_COPIES');
+  expectCall(copies).willRepeatedly(fail('NOT_CONFIGURED'));
+  const service = await context.start({ env });
+  await expect(service.receiveMail(mail('first'))).rejects.toThrow('scheduler_unavailable');
+  await eventually(async () => {
+    await service.advanceClock(MINUTES);
+    const { health, signals } = await status(service);
+    expect(health).toBe(Health.DOWN);
+    expect(signals.find((signal) => signal.code === 'maintenance_mode')?.metrics).toMatchObject({
+      restoring: 1,
+      storage_not_connected: 1,
+    });
+  });
+  const { accept } = fakeBackupCopies(copies);
+  expectCall(copies).willRepeatedly(accept);
+  await service.advanceClock(5 * MINUTES);
+  await opened(service);
+  expect(await service.receiveMail(mail('first'))).toBeNull();
 });
 
 serviceTest('opens the page while Home does not say which private apps there are', async ({ binding, start }) => {
@@ -179,14 +210,20 @@ serviceTest('lists the inbox without the notes of neighbours that are silent or 
 });
 
 loginFaults('https://mail-hero.ziyixi.science/api/v2/settings');
-programsFaults('MailHeroUiApi', MailHeroUiService, {
-  read: (api) => api.getSettings({ name: 'settings' }),
-  change: async (api) => {
-    const { etag } = await api.getSettings({ name: 'settings' });
-    const settings = { name: 'settings', etag, mode: ReceiveMode.ARCHIVE };
-    return api.updateSettings({ settings, updateMask: { paths: ['mode', 'etag'] } });
+programsFaults(
+  'MailHeroUiApi',
+  MailHeroUiService,
+  {
+    ready: opened,
+    read: (api) => api.getSettings({ name: 'settings' }),
+    change: async (api) => {
+      const { etag } = await api.getSettings({ name: 'settings' });
+      const settings = { name: 'settings', etag, mode: ReceiveMode.ARCHIVE };
+      return api.updateSettings({ settings, updateMask: { paths: ['mode', 'etag'] } });
+    },
   },
-});
+  storage,
+);
 programFilesFaults('MailHeroUiApi', async (context) => {
   expectCall(target(context)).willRepeatedly(replyHttp(204));
   const service = await forwarding(context);
@@ -199,4 +236,4 @@ programFilesFaults('MailHeroUiApi', async (context) => {
   };
   return { service, files };
 });
-statusFaults('mail-hero', ['DB']);
+statusFaults('mail-hero', ['DB'], storage);

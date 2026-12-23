@@ -111,7 +111,7 @@ def _build_panel_version(
     rng = np.random.default_rng(seed)
     n = len(sessions)
     market = rng.normal(3e-4, 0.01, n)
-    sector_ret = {sic: rng.normal(0.0, 0.006, n) for sic in set(PANEL_SICS)}
+    sector_ret = {sic: rng.normal(0.0, 0.006, n) for sic in sorted(set(PANEL_SICS))}
     prices: dict[str, tuple[np.ndarray, np.ndarray]] = {ASSET_SPY: (400.0 * np.exp(np.cumsum(market)), np.full(n, 5e7))}
     universe: list[dict[str, Any]] = [
         {
@@ -1380,7 +1380,7 @@ class UniquenessWeightTests(unittest.TestCase):
 
 class VersionAndExportTests(unittest.TestCase):
     def test_version_and_public_names(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.11.1")
+        self.assertEqual(research_datasets.__version__, "2.11.2")
         for name in (
             "DailyReturnsPanel",
             "daily_returns_panel",

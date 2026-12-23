@@ -51,8 +51,10 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     it, so a restored store never misses writes silently), checks `PRAGMA integrity_check`, and rebuilds `kv_fts` in
     `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an interrupted restore starts over
     instead of being served without its deltas. The changelog numbers new writes after the restored ones, and a value
-    that was put but that no row named is forgotten, since no copy holds it: its owner puts it again. Until `kv.db`
-    exists `job` fails instead of creating an empty one.
+    stays visible only in the namespaces whose rows name it. A caller uploads unused staged values again. Until
+    `kv.db` exists, `job` refuses to create an empty one. If Storage is waiting for Dropbox, Kubernetes retries the
+    init container. The [rebuild drill](../tools/rebuild-drill/README.md) exercises both the missing connection and
+    recovery of large values on demand.
 
 - **Request tracing ([go-tracing](../packages/go-tracing/README.md))**: requests, calls to `Storage` and backup runs are
   sent to `TRACES_ORIGIN` as names, times and statuses, never a key or a namespace; the trace store being away changes
