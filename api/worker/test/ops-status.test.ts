@@ -8,8 +8,8 @@ const NOW = Date.parse('2026-12-22T12:00:00Z');
 const BACKUP = { status: 'ok', last_backup_at: NOW - 7_200_000, last_key: 'backups/x/', since: 0 } as const;
 
 const read = (facts: { access: boolean; restoring: boolean }) => {
-  const known = { host: 'api.example.test', programs: 3, calls: 12, backup: BACKUP, copy: null, verify: null };
-  const status = appStatus({ ...known, ...facts }, NOW);
+  const kept = { unrestored: null, backup: BACKUP, copy: null, verify: null };
+  const status = appStatus({ host: 'api.example.test', programs: 3, calls: 12, ...kept, ...facts }, NOW);
   fromWire(OpsStatusSchema, status as never, { strict: true });
   return { ...status, codes: status.signals.map(({ code }) => code) };
 };

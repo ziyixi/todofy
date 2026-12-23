@@ -1,6 +1,7 @@
 /**
  * The backup end to end in workerd, over a real bucket and a fake of Storage's BackupObjects: the Alarm writes it and
- * copies it, a store that lost everything takes it back, and until it has, nothing else is answered. Invented rows.
+ * copies it, a store that lost everything takes it back by itself, from the bucket or, on a new account, from the copy,
+ * and until it has, nothing else is answered. Invented rows.
  */
 import { randomUUID } from 'node:crypto';
 import { ErrorCode } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
@@ -92,13 +93,23 @@ it('looks at a job the release brought at once, whenever the former code wanted 
   await until('a look after the restart', looked);
 }, 90_000);
 
-describe('the backup', () => {
-  it('is written, copied and restored into an empty store', async () => {
-    await handOver();
-    const before = await everything();
-    await h.startBackup();
-    await until('the copy', async () => (await status()).secondCopy?.copyTime !== undefined);
+/** A ledger that is backed up and copied; what it answered. */
+async function backedUp(): Promise<Awaited<ReturnType<typeof everything>>> {
+  await handOver();
+  const before = await everything();
+  await h.startBackup();
+  await until('the copy', async () => (await status()).secondCopy?.copyTime !== undefined);
+  return before;
+}
 
+const comesBack = async (before: Awaited<ReturnType<typeof everything>>) => {
+  await until('the restore', async () => (await status()).restore?.endTime !== undefined);
+  expect(await everything()).toEqual(before);
+};
+
+describe('the backup', () => {
+  it('is written, copied and restored by an empty store', async () => {
+    const before = await backedUp();
     const { lastBackup } = await status();
     const copied = (await h.copies()).objects.map(({ key }) => key);
     expect(copied).toContain(`${lastBackup}manifest.json`);
@@ -112,13 +123,17 @@ describe('the backup', () => {
     expect(await signals()).toEqual(['access_not_configured']);
     expect((await h.opsStatus()).last_backup_at).toBeTypeOf('string');
 
-    expect(reasonOf(await rejection(restore()))).toBe('STORE_NOT_EMPTY');
+    expect(reasonOf(await rejection(restore(lastBackup)))).toBe('STORE_NOT_EMPTY');
     await h.loseEverything();
-    expect((await everything()).transactions).toEqual([]);
-    await restore();
-    await until('the restore', async () => (await status()).restore?.endTime !== undefined);
-    expect(await everything()).toEqual(before);
+    await comesBack(before);
     expect(JSON.stringify(h.logs)).not.toMatch(/Example|Groceries/);
+  }, 90_000);
+
+  it('comes back from the second copy on a new account', async () => {
+    const before = await backedUp();
+    await h.emptyBucket();
+    await h.loseEverything();
+    await comesBack(before);
   }, 90_000);
 
   it('answers nothing else while a restore is unfinished', async () => {
@@ -126,27 +141,15 @@ describe('the backup', () => {
     await h.startBackup();
     await until('the backup', async () => (await status()).lastBackup !== '');
     const { lastBackup } = await status();
-    await h.loseEverything();
     await h.dropPart(lastBackup);
-    await restore(lastBackup);
+    await h.loseEverything();
+    await until('the restore', async () => (await status()).restore?.backup === lastBackup);
 
     expect(await rejection(handOver())).toMatchObject({ message: 'replace: unavailable' });
     expect(reasonOf(await rejection(h.api.getLedger({ name: 'ledger' })))).toBe('RESTORE_RUNNING');
-    expect(
-      reasonOf(
-        await rejection(
-          h.api.importLedger({
-            name: 'ledger',
-            startDay: today,
-            endDay: today,
-            transactions: [],
-            requestId: randomUUID(),
-          }),
-        ),
-      ),
-    ).toBe('RESTORE_RUNNING');
+    const given = { name: 'ledger', startDay: today, endDay: today, transactions: [], requestId: randomUUID() };
+    expect(reasonOf(await rejection(h.api.importLedger(given)))).toBe('RESTORE_RUNNING');
     expect(await signals()).toContain('maintenance_mode');
-    expect((await status()).restore).toMatchObject({ backup: lastBackup });
   }, 90_000);
 
   it('knows no backup before the first', async () => {

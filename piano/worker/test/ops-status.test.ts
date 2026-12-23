@@ -11,6 +11,7 @@ const FACTS: AppFacts = {
   host: 'piano.example.test',
   pieces: 12,
   restoring: false,
+  unrestored: null,
   backup: { status: 'ok', last_backup_at: hoursAgo(2), last_key: 'backups/x/', since: hoursAgo(500) },
   copy: { status: 'ok', copied_at: hoursAgo(1), backup_at: hoursAgo(2), code: null, since: hoursAgo(500) },
   verify: null,

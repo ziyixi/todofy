@@ -30,7 +30,13 @@ hour, and Home shows `maintenance_mode`.
 **Every program comes back stopped**, because a key that was taken back after the backup would otherwise open again. The
 owner starts the ones that are still wanted, on the page; their keys then work as before.
 
-A restore fills only an empty store. To name another backup than the newest, call it before the object has data:
+On a new account whose Storage has no Dropbox connection yet the app opens empty after an hour, and the copy is restored
+whenever it comes, as long as no program was made. What was added first stays: Home shows
+`maintenance_mode` with `store_not_empty`, and the status names the older backup under `restore`. The call below with that
+name puts it in place, after a backup of what was added
+([backup-kit](../../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)).
+
+The call also takes another backup than the newest, before the object has data:
 
 ```sh
 cloudflared access login https://api.ziyixi.science

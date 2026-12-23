@@ -17,8 +17,9 @@ const READY: AppFacts = {
   host: null,
   restoring: false,
   backup: null,
-  copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
-  job: null,
+  copy: null,
+  verify: null,
+  unrestored: null,
 };
 
 /** The status read back strictly, as Home reads it. */

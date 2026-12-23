@@ -2,9 +2,8 @@
  * The owner API (proto/money/ui/v1) and the shared backup methods (proto/common/backup/v1): one handler per rpc of
  * MoneyUiService and BackupService, inside MoneyState (state.ts), after the Worker's checks (index.ts).
  */
-import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
-import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
-import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import type { StoreHost } from '@ziyixi/backup-kit/store';
+import { storeBackupHandlers } from '@ziyixi/backup-kit/store-api';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { ErrorCode, type LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { LedgerSchema, TransactionSchema, type Ledger, type Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
@@ -20,7 +19,6 @@ import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { cursorOf } from '@ziyixi/worker-kit/status';
-import type { LedgerBackup } from './backup.ts';
 import { dayCount, gaps, isDay, type DayRange } from './days.ts';
 import { entryProblem, feedStale, validRange, withAccount } from './ledger.ts';
 import { IMPORT_MAX_DAYS, IMPORT_MAX_ROWS, MISSING_RANGES_MAX, NET_WORTH_MAX_DAYS, SEARCH_PAGE_MAX } from './limits.ts';
@@ -31,9 +29,9 @@ import type { Store, TransactionRow } from './store.ts';
 export interface ApiState {
   readonly store: Store;
   readonly transact: <T>(fn: () => T) => T;
-  readonly backup: LedgerBackup;
+  readonly backup: StoreHost;
   /** Sets the Alarm for a restore that started. */
-  readonly restoreStarted: () => Promise<void>;
+  readonly arm: () => Promise<void>;
 }
 
 function bad(message: string): never {
@@ -183,25 +181,4 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
   },
 };
 
-function backupMessage({ env, now }: Call) {
-  return fromWire(BackupStatusSchema, env.backup.status(now)).message;
-}
-
-function backupName(name: string): void {
-  if (name !== 'backupStatus') throw moneyError('NOT_FOUND');
-}
-
-export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, Call> = {
-  getBackupStatus(request, call) {
-    backupName(request.name);
-    return Promise.resolve(backupMessage(call));
-  },
-
-  async restoreBackup(request, call) {
-    backupName(request.name);
-    const started = await call.env.backup.start(request.backup, call.now);
-    if (!started.ok) throw moneyError(RESTORE_REFUSALS[started.code].reason);
-    await call.env.restoreStarted();
-    return backupMessage(call);
-  },
-};
+export const backupHandlers = storeBackupHandlers(moneyError);

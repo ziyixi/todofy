@@ -37,7 +37,13 @@ converter, and opens as soon as its text is there again. Its revisions go on a h
 newer conversion for one it kept from before. A file that was on its way is sent again from its first part. A restore that
 failed is tried again every hour, and Home shows `maintenance_mode`.
 
-A restore fills only an empty store. To name another backup than the newest, call it before the object has data:
+On a new account whose Storage has no Dropbox connection yet the shelf opens empty after an hour, and the copy is restored
+whenever it comes, as long as nothing was added. What was added first stays: Home shows
+`maintenance_mode` with `store_not_empty`, and the status names the older backup under `restore`. The call below with that
+name puts it in place, after a backup of what was added
+([backup-kit](../../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)).
+
+The call also takes another backup than the newest, before the object has data:
 
 ```sh
 cloudflared access login https://books.ziyixi.science
