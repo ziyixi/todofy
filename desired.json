@@ -68,8 +68,8 @@
     },
     "newsletter": {
       "desired": "2edb088c7254ff6e49d49fe04d8e62785de3aa41",
-      "observed": "448756e1d44d5a22756a88552176459d8a97295c",
-      "state": "due"
+      "observed": "2edb088c7254ff6e49d49fe04d8e62785de3aa41",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "b5b673ac95ce857a0f1e21784314c599b81f3782",
@@ -93,7 +93,7 @@
     },
     "private": {
       "desired": "2edb088c7254ff6e49d49fe04d8e62785de3aa41",
-      "observed": "6ca0969549a4a48ed7679fe697c153aede2e2444",
+      "observed": "b5b673ac95ce857a0f1e21784314c599b81f3782",
       "state": "due"
     },
     "recall": {
@@ -157,7 +157,7 @@
     "tree": "958bd5ecf68c9049f4371b543ee8ede888e7dd5d"
   },
   "holds": [],
-  "run": 51288965506,
+  "run": 51290852913,
   "units": {
     "api": {
       "kind": "worker",
