@@ -140,16 +140,19 @@ Before its first copy, each TypeScript app but Mail Hero checks its namespace on
 100 objects, at most 10 a step) for the newest complete copy and reads nothing more when the bucket holds that copy's
 manifest, which is the case on an account that has its buckets. On a new account the bucket is empty: the app reads
 that copy back (`get`: one per object, its size and Dropbox content hash checked) and puts it into the bucket under
-the same keys, the manifest last, then `latest.json` when the bucket has none. So after a move the restore finds the
-backup in R2 as it did on the old account, and the owner only starts it. An app that backed itself up on the new
-account first keeps its `latest.json`: name the pulled `backups/<job start>/` in the restore then.
+the same keys, the manifest last, then `latest.json` when the bucket has none. A copy that stays damaged through three
+tries, an hour apart, gives way to the one before it. So after a move the restore finds the
+backup in R2 as it did on the old account. Books, Memory, Money, Piano, Programs and Traces start it by themselves
+([`storeHost`](../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)), the owner starts it for the
+others. An app that backed itself up on the new account first keeps its `latest.json`: name the pulled
+`backups/<job start>/` in the restore then.
 
 The apps are released before Storage has a Dropbox connection (its own restore comes first,
-[step by step](../storage/docs/backup.md#step-by-step)), so the check waits for it: one `list` an hour (24 Durable
-Objects requests a day and app) until it is answered, no copy before that, and `second_copy_failed` on Home names what
-it waits for (`storage_not_connected`, `storage_restoring`, `list_failed`). Within an hour of the connection the copies
-are back. Mail Hero (its snapshots keep their object files under `objects/`) has no pull-back yet; download its
-copy by hand.
+[step by step](../storage/docs/backup.md#step-by-step)), so the check waits for it: one `list` every five minutes on the
+object's first day, then one an hour (24 Durable Objects requests a day and app), until it is answered, no copy before
+that, and `second_copy_failed` on Home names what it waits for (`storage_not_connected`, `storage_restoring`,
+`list_failed`). Connected on the first day, the copies are back within minutes. Mail Hero (its snapshots keep their object
+files under `objects/`) has no pull-back yet; download its copy by hand.
 
 ## Objects per daily backup, by app
 

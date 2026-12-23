@@ -92,6 +92,9 @@ describe('reading', () => {
     withMemory(async (memory) => {
       const api = memory.assistant('openai');
       expect(await api.recallMemories({})).toMatchObject({ list: '', memories: [], tidy: '' });
+      // An empty memory stays empty, or an older backup could not come back into it.
+      const year = { startDay: '2026-01-01', endDay: '2026-12-31' };
+      expect((await memory.owner.queryMemoryUse(year)).uses).toEqual([]);
       await api.saveMemory(DESK);
       await api.saveMemory(TEA);
       const over = { memoryId: 'trip', summary: '去年去了山里', topic: '出行', firstDay: '2025-01-01' };

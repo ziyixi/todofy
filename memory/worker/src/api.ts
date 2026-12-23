@@ -142,7 +142,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MemoryUiService>, Call> = 
     const reader = request.scheduledRun ? SCHEDULE : callerOf(call.request);
     return Promise.resolve(
       env.transact(() => {
-        env.store.countUse(ownerDay(now), reader, query === '' ? 'lists' : 'searches');
+        // Reading an empty memory leaves it empty, so that an older backup that turns up later can still be restored.
+        if (env.store.holdsAny()) env.store.countUse(ownerDay(now), reader, query === '' ? 'lists' : 'searches');
         return query === '' ? wholeList(call, request.scheduledRun) : found(call, query);
       }),
     );

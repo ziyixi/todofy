@@ -64,6 +64,7 @@ const result = {
   compatibilityFlags,
   ...known,
   define,
+  crons: declared.triggers.crons ?? [],
   ...(assets && { assets: { ...assets, directory } }),
   selfHosted: Object.fromEntries(selfHosted),
 };

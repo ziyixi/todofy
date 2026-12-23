@@ -120,4 +120,5 @@ Personal MCP do not offer the tools either.
 
 The Ops status ([ops-v1](../../contracts/ops-v1/README.md)) reports `access_not_configured`, `maintenance_mode`, the
 backup's and the second copy's signals, and `memory_unread`: assistants read the memory before and none has for three
-days. A scheduled run reads it every day, so silence means that the connection is broken.
+days. A scheduled run reads it every day, so silence means that the connection is broken. `maintenance_mode` with
+`store_not_empty` means that an older backup came after the first new memories ([backup.md](backup.md#restore)).

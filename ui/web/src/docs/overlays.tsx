@@ -330,6 +330,12 @@ export const dialog: ComponentDoc = {
         { name: 'title', type: 'ReactNode', note: '标题，也是对话框的名字。' },
         { name: 'footer', type: 'ReactNode', note: '右下角的按钮行。' },
         { name: 'size', type: "'m' | 'l'", default: "'m'", note: 'm 宽 560 px，l 宽 820 px。' },
+        {
+          name: 'buttonsOnly',
+          type: 'boolean',
+          default: 'false',
+          note: '只有底部的按钮能关：没有 ✕，Escape 和点遮罩都不关。里面的东西只显示这一次时用。',
+        },
         { name: 'hideClose / variant / role', type: '', note: '确认框用：不显示 ✕、毛玻璃小卡片、alertdialog。' },
       ],
     },

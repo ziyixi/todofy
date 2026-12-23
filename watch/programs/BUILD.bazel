@@ -1,9 +1,14 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = [
-    "//proto/common/backup/v1",
-    "//proto/watch/ui/v1",
-])
+programs_api(
+    alone = {
+        "DeleteWatch": "永久删除一个监视，连同它的快照和变化记录",
+    },
+    protos = [
+        "//proto/common/backup/v1",
+        "//proto/watch/ui/v1",
+    ],
+)
 
 source_audit_files(patterns = ["**"])

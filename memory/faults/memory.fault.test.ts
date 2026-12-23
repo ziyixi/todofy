@@ -45,6 +45,16 @@ serviceTest('remembers and answers while Storage and R2 fail', async ({ binding,
   expect(await remembered(service)).toContain('- lamp: ');
 });
 
+serviceTest('does not pass for empty while Storage has no Dropbox yet, for a week', async ({ binding, start }) => {
+  expectCall(binding('BACKUP_COPIES')).willRepeatedly(fail('NOT_CONFIGURED'));
+  const service = await start();
+  await expect(remembered(service)).rejects.toThrow();
+  await service.advanceClock(6 * 24 * HOUR);
+  await expect(remembered(service)).rejects.toThrow();
+  await service.advanceClock(2 * 24 * HOUR);
+  expect(await waitFor(() => remembered(service))).toBe('');
+});
+
 serviceTest('keeps what it was told when the machine dies during the backup', async ({ binding, start }) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));
   const service = await start();

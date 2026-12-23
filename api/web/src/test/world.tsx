@@ -6,10 +6,11 @@ import { stubApi, type ApiAnswers, type SeenCall } from '@ziyixi/ui-kit/testing'
 import { vi } from 'vitest';
 import { App } from '../App.tsx';
 
-const method = (name: string, effect: string, verb = 'GET') => ({
-  method: `invented.ui.v1.Service.${name}`,
+const method = (app: string, name: string, effect: string, verb = 'GET', explanation = '') => ({
+  method: `${app}/invented.ui.v1.Service.${name}`,
   effect,
   verb,
+  explanation,
 });
 
 export const DIRECTORY = {
@@ -20,12 +21,16 @@ export const DIRECTORY = {
       title: '信箱',
       personal: true,
       methods: [
-        method('ListLetters', 'read'),
-        method('DeleteLetter', 'delete', 'DELETE'),
-        method('AddAddress', 'page_only', 'POST'),
+        method('letters', 'ListLetters', 'read'),
+        method('letters', 'DeleteLetter', 'delete', 'DELETE', '永久删除一封信'),
+        method('letters', 'AddAddress', 'page_only', 'POST'),
       ],
     },
-    { app: 'links', title: '短链接', methods: [method('ListLinks', 'read'), method('CreateLink', 'change', 'POST')] },
+    {
+      app: 'links',
+      title: '短链接',
+      methods: [method('links', 'ListLinks', 'read'), method('links', 'CreateLink', 'change', 'POST')],
+    },
   ],
 };
 
@@ -40,7 +45,7 @@ export const CALL = {
   name: 'calls/2',
   create_time: '2026-12-22T17:46:00Z',
   program: HELPER.name,
-  method: 'invented.ui.v1.Service.ListLinks',
+  method: 'links/invented.ui.v1.Service.ListLinks',
   http_status: 200,
   duration_ms: 84,
 };

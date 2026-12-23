@@ -41,7 +41,7 @@ and conditions with severities of the app's own.
 ## A store that restores itself (`storeHost`)
 
 An app whose rows are in its Durable Object's own SQLite takes `storeHost` instead: `backupHost`, and before it the way
-back. Books, Piano, Programs, Memory and Traces use it.
+back. Books, Money, Piano, Programs, Memory and Traces use it.
 
 ```ts
 import { storeHost, storeReport } from '@ziyixi/backup-kit/store';
@@ -53,11 +53,22 @@ this.backup = storeHost(ctx.storage, { job, restore: sqlRestore(job), bucket: en
 An empty store that has a backup is an object that lost its data. Its first Alarms fetch the newest second copy when the
 bucket is empty too, look for the newest backup and restore it, so nobody has to notice the loss first. While
 `settling()` the app refuses its calls and starts nothing that writes, or the restore would find the store in use.
+`src/findings.ts` is what a store knows about its own past.
 
-- A Storage that does not answer holds a new store back for `PULL_PATIENCE_MS` (an hour), one that does not know the app
-  not at all. A copy that was found is waited for however long it takes.
-- A backup that cannot be read, and a restore that failed, are tried again every `RESTORE_AGAIN_MS` (an hour), and until
-  then the status says `maintenance_mode`: `storeReport(report, now)` is `backupReport` with that condition.
+- A Storage that does not answer, or is not connected to Dropbox yet, holds a new store back for `PULL_PATIENCE_MS` (an
+  hour), one that does not know the app not at all. Then the app serves its empty store, which goes on asking: a copy
+  that turns up later is restored by itself as long as the store is still empty, however long that takes.
+- What comes by itself and comes again later would fill that store before its copy does: a device that syncs, a daily
+  hand-over, a day to archive. The app refuses it while `expecting(now)`, which is `settling()` and, for at most
+  `EXPECT_MS` (seven days), an empty store whose Storage says that it is not connected or is being restored. What must
+  not wait is taken all the same: Traces takes its exports, which are no part of a backup.
+- Rows that came before the copy did are never touched. The status then says `maintenance_mode` with `store_not_empty`,
+  the restore shows as failed with the older backup's name, and `start(<that backup>, now)` puts it in the rows' place:
+  after a backup of those rows, which stays in the bucket like any other. A copy that could not be fetched is reported
+  the same way, with its own code. Both end after 30 days, when the bucket has dropped the older backup.
+- A copy that was found is waited for however long it takes. A backup that cannot be read, and a restore that failed, are
+  tried again every `RESTORE_AGAIN_MS` (an hour), and until then the status says `maintenance_mode`:
+  `storeReport(report, now)` is `backupReport` with that condition.
 - `report(now)` carries the job's record too, which Home's page 后台任务 shows; without the time it leaves the record out.
 - `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all.
   `storeBackupHandlers(error)` (`@ziyixi/backup-kit/store-api`) answers both as the shared API `common.backup.v1`.
@@ -146,7 +157,7 @@ With `files` it first copies the files the manifest names back into the app's bu
 that is there already stays, and one whose copy is gone or differs is counted, not written. A drill only reads the copies, and
 one that is gone or differs fails it (`evidence_mismatch`).
 
-A restore goes only into an empty store and, until it is done, the app refuses every other call and runs nothing else
+A restore goes only into an empty store (or, with `replace`, over the rows the owner gives up for it) and, until it is done, the app refuses every other call and runs nothing else
 (`restoreUnfinished`, `restoreDue`). One step per Alarm loads up to `RESTORE_STEP_BYTES` (4 MiB) of rows from at most
 `RESTORE_STEP_PARTS` (20) parts: each part's SHA-256 and row count are checked, its rows inserted (by rowid with their
 rowids, by key as they are), read back and compared byte for byte, and the cursor moves, in one transaction. A failed

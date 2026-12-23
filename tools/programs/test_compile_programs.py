@@ -25,8 +25,24 @@ def manifest(**plugin: object) -> dict:
     }
 
 
-def table(*packages: str, image: dict = IMAGE, **plugin: object) -> dict:
-    return compile_programs.compiled_table(manifest(**plugin), list(packages or ["watch.ui.v1"]), image)
+# What these packages have that is given one at a time.
+ALONE = {
+    "watch.ui.v1": {"DeleteWatch": "删除一个监视"},
+    "books.ui.v1": dict.fromkeys(["CreateBook", "FinishUpload", "ConvertBook", "DeleteMark"], "虚构的说明"),
+}
+
+
+def table(
+    *packages: str,
+    image: dict = IMAGE,
+    alone: dict[str, str] | None = None,
+    leave_out: list[str] | None = None,
+    **plugin: object,
+) -> dict:
+    named = list(packages or ["watch.ui.v1"])
+    if alone is None:
+        alone = {name: text for package in named for name, text in ALONE.get(package.partition("=")[0], {}).items()}
+    return compile_programs.compiled_table(manifest(**plugin), named, image, alone=alone, leave_out=leave_out or [])
 
 
 def with_options(name: str, options: dict) -> dict:
@@ -128,6 +144,23 @@ class CompileProgramsTest(unittest.TestCase):
         pause["options"][EFFECT] = "EFFECT_READ"
         methods = {item["method"]: item["effect"] for item in table(image=image)["methods"]}
         self.assertEqual(methods[f"{WATCH}.PauseWatch"], "read")
+
+    def test_what_is_given_on_its_own_says_in_chinese_what_it_does(self) -> None:
+        methods = {item["method"].rpartition(".")[2]: item for item in table()["methods"]}
+        self.assertEqual(methods["DeleteWatch"]["explanation"], "删除一个监视")
+        self.assertNotIn("explanation", methods["UpdateWatch"])
+        for alone in ({}, {"DeleteWatch": "Deletes a watch."}):
+            with self.assertRaisesRegex(MethodsError, "say in Chinese what DeleteWatch does"):
+                table(alone=alone)
+        with self.assertRaisesRegex(MethodsError, "UpdateWatch is not one method"):
+            table(alone={"DeleteWatch": "删除一个监视", "UpdateWatch": "改一个监视"})
+
+    def test_what_the_app_refuses_from_everyone_is_left_out(self) -> None:
+        listed = [item["method"].rpartition(".")[2] for item in table(leave_out=["PauseWatch"])["methods"]]
+        self.assertNotIn("PauseWatch", listed)
+        self.assertIn("GetWatch", listed)
+        with self.assertRaisesRegex(MethodsError, "no method Gone"):
+            table(leave_out=["Gone"])
 
     def test_a_methods_options_say_which_grant_opens_it_and_whether_it_is_sent_again(self) -> None:
         for name, options, effect, repeatable in (

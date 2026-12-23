@@ -1,6 +1,12 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = ["//proto/todofy/ui/v1"])
+programs_api(
+    alone = {
+        "RecomputeReport": "重新生成一份每日摘要或推荐任务，会花钱",
+        "ReconcileMailEvent": "决定一封卡住的邮件怎么处理；要它重写摘要会花钱",
+    },
+    protos = ["//proto/todofy/ui/v1"],
+)
 
 source_audit_files(patterns = ["**"])

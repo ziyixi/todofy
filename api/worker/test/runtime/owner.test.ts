@@ -18,6 +18,19 @@ describe('the programs', () => {
       expect(await entry.refusal(entry.api.rotateProgramKey({ name: `programs/${'0'.repeat(32)}` }))).toBe('NOT_FOUND');
     }));
 
+  it('change in what the update names, and in nothing without a name', () =>
+    withEntry(async (entry) => {
+      const { name } = await entry.program({ readApps: ['watch'] });
+      await entry.api.updateProgram({ program: { name, stopped: true }, updateMask: { paths: ['stopped'] } });
+      const renamed = { name, title: 'Another name' };
+      expect(await entry.refusal(entry.api.updateProgram({ program: renamed }))).toBe('BAD_REQUEST');
+      expect(await entry.api.updateProgram({ program: renamed, updateMask: { paths: ['title'] } })).toMatchObject({
+        ...renamed,
+        stopped: true,
+        grant: { readApps: ['watch'] },
+      });
+    }));
+
   it('are 50 at most', () =>
     withEntry(async (entry) => {
       await Promise.all(Array.from({ length: 50 }, () => entry.program({})));
@@ -43,7 +56,7 @@ describe('the calls', () => {
         { program: two.name, httpStatus: 200, replayed: true },
         { program: two.name, httpStatus: 200, replayed: false },
         { program: one.name, httpStatus: 0, refusal: 'NOT_GRANTED' },
-        { program: one.name, method: 'watch.ui.v1.WatchUiService.GetWatch', refusal: '' },
+        { program: one.name, method: 'watch/watch.ui.v1.WatchUiService.GetWatch', refusal: '' },
       ]);
       expect(JSON.stringify(calls, (_, value: unknown) => String(value))).not.toContain('secret');
       const first = await list({ program: one.name, pageSize: 1 });

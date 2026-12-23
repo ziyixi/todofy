@@ -149,6 +149,11 @@ export class Store extends MeteredStore {
   // ---- how it is used ------------------------------------------------------------------------------------------------
 
   /** Counts one call of `reader`, and forgets the counts that are too old. */
+  /** Whether there is any memory, a retired one included. */
+  holdsAny(): boolean {
+    return this.one('SELECT 1 AS found FROM memories LIMIT 1') !== undefined;
+  }
+
   countUse(day: string, reader: string, use: Use): void {
     const one = (kind: Use): number => (kind === use ? 1 : 0);
     this.run(

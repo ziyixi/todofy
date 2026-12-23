@@ -20,7 +20,8 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
 - **The API is `money.ui.v1`** and the hand-over `money.feed.v1`: change `proto/money/` first and run its lint, API lint
   and breaking checks.
 - **Backup** ([`docs/backup.md`](docs/backup.md)): `worker/src/backup.ts` only sets up the shared packages. A new table is
-  in every backup by itself and needs a primary key; a change of a table raises `SCHEMA_VERSION`. While a restore is
-  unfinished nothing else is answered.
+  in every backup by itself and needs a primary key; a change of a table raises `SCHEMA_VERSION`. A lost ledger
+  restores itself, and until it has, nothing else is answered; a hand-over must never be the first row of a ledger that
+  still waits for its copy (`expecting` in `state.ts`).
 - **Deployed by Deploy only**, through `deploy/deploy-vars.mjs`; no `--remote` commands and no paid product.
 - Run `bazel test //money:check`. A change to a table also changes [`docs/design.md`](docs/design.md) "Storage".

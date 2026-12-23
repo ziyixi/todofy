@@ -8,7 +8,13 @@ const NOW = Date.parse('2026-12-22T20:00:00Z');
 const BACKUP = { status: 'ok', last_backup_at: NOW - 7_200_000, last_key: 'backups/x/', since: 0 } as const;
 
 const read = (facts: Partial<AppFacts>) => {
-  const known = { host: 'memory.example.test', access: true, restoring: false, readDay: '2026-12-22' };
+  const known = {
+    host: 'memory.example.test',
+    access: true,
+    restoring: false,
+    unrestored: null,
+    readDay: '2026-12-22',
+  };
   const status = appStatus({ ...known, backup: BACKUP, copy: null, verify: null, ...facts }, NOW);
   fromWire(OpsStatusSchema, status as never, { strict: true });
   return { ...status, codes: status.signals.map(({ code }) => code) };

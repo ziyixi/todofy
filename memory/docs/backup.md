@@ -31,7 +31,14 @@ The object restores itself. An empty one looks for the newest backup in its buck
 newest copy back from Dropbox; until then every call answers `RESTORE_RUNNING`. A restore that failed is tried again every
 hour, and Home shows `maintenance_mode`.
 
-A restore fills only an empty store. To name another backup than the newest, call it before the object has data:
+On a new account every call waits like this for up to a week while Storage says that it has no Dropbox yet: an assistant
+would believe an empty memory, and what it saves would stand in the backup's way. A Storage that does not answer at all
+keeps the memory closed for an hour, and a copy that comes later is still restored while the memory is empty. What was
+saved first stays: Home shows `maintenance_mode` with `store_not_empty`, and the status names the older backup under
+`restore`. The call below with that name puts it in place, after a backup of what was saved
+([backup-kit](../../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)).
+
+The call also takes another backup than the newest, before the object has data:
 
 ```sh
 cloudflared access login https://memory.ziyixi.science

@@ -114,7 +114,6 @@ API_PACKAGES = {
     "mailsort/tiers/v1": _api(files = ["tiers"], imports = ["common/wire/v1"], wire = True),
     "mailsort/ui/v2": _api(
         files = [
-            "consolidation",
             "errors",
             "label",
             "mailsort_ui_service",

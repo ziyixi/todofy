@@ -148,7 +148,7 @@ message CreateProgramRequest {
 message UpdateProgramRequest {
   // The program; its name says which.
   Program program = 1 [(google.api.field_behavior) = REQUIRED];
-  // What changes: `title`, `grant`, `stopped`. Unset: the fields that `program` sets (AIP-134).
+  // What changes: `title`, `grant`, `stopped`. BAD_REQUEST without one: a new name alone would start a stopped program.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 

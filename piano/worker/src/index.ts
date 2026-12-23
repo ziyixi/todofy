@@ -7,6 +7,7 @@
  * `PianoApi` is what the page does, for another Worker of the account: the entry programs call (../../programs).
  * `Ops` is Home's view of the app: its own configuration, how many pieces there are and the backup, never a title.
  */
+import '@ziyixi/tracing/worker';
 import { STRICT_CSP } from '@ziyixi/edge-auth';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { shellAssets } from '@ziyixi/ui-shell/inject';

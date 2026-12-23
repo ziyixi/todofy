@@ -47,7 +47,7 @@ service BackupService {
       post: "/api/v1/{name=backupStatus}:restoreBackup"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_OPERATE;
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,backup";
   }
 }

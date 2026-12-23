@@ -1,0 +1,193 @@
+/**
+ * The whole rebuild: an account with every app, a day of its life, its end, and a new account that has only the code and
+ * what is in Dropbox. docs/rebuild.md is the same order for a person. REBUILD_ONLY=money,links looks at these apps only.
+ */
+import { readFileSync } from 'node:fs';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import type { WorkerLaunch } from '../../service-kit/testing/src/worker.ts';
+import { newestBackup, type AppRebuild } from './account.ts';
+import { Cloud } from './cloud.ts';
+import { Dropbox } from './dropbox.ts';
+import { missing, objectTables, type Lost, type Tables } from './state.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** In real time. */
+const TIMEOUT = 10 * MINUTE;
+/** The releases come first; signing in, the VPS and connecting Dropbox take the owner this long. */
+const OWNER_NEEDS = 3 * HOUR;
+/** Once Dropbox is connected everything is back within this much of the account's time. */
+const PATIENCE = 6 * HOUR;
+
+const only = (process.env['REBUILD_ONLY'] ?? '').split(',').filter((name) => name !== '');
+const launches = (process.env['REBUILD_LAUNCHES'] ?? '')
+  .split(' ')
+  .map((path) => (JSON.parse(readFileSync(path, 'utf8')) as { worker: WorkerLaunch }).worker);
+const FOLDER = resolve('tools/rebuild-drill/apps');
+const files = (await readdir(FOLDER)).filter((name) => name.endsWith('.ts')).sort();
+const modules = await Promise.all(
+  files.map(async (name) => Object.values((await import(join(FOLDER, name))) as Record<string, AppRebuild>)),
+);
+const apps = modules.flat().filter(({ name }) => only.length === 0 || only.includes(name));
+
+/** What the report says of one app. Times are the account's. */
+interface Note {
+  /** The copy it came back from, and how old that was when the account ended. */
+  copy?: string;
+  copyAgeHours?: number;
+  /** After Dropbox was connected: its copy was in the new bucket; the owner's step was taken; it served again. */
+  pulledMinutes?: number;
+  askedMinutes?: number;
+  backMinutes?: number;
+  problem?: string;
+}
+
+const dropbox = new Dropbox();
+const before = new Map<string, Tables>();
+const after = new Map<string, Tables>();
+const notes = new Map<string, Note>(apps.map(({ name }) => [name, {}]));
+const noteOf = (app: AppRebuild): Note => notes.get(app.name) ?? {};
+let root = '';
+let old: Cloud | undefined;
+let fresh: Cloud;
+
+const started = Date.now();
+const say = (what: string): void => {
+  process.stdout.write(`${((Date.now() - started) / 1000).toFixed(1)} s  ${what}\n`);
+};
+const round = (value: number): number => Math.round(value * 10) / 10;
+
+/** The owner's click in the Storage console, and Dropbox's answer. */
+async function connectDropbox(account: Cloud): Promise<void> {
+  const storage = account.client('storage', StorageUiService);
+  const { authorizeUrl } = await storage.connectDropbox({ name: 'dropbox', appKey: 'syntheticappkey' });
+  const state = new URL(authorizeUrl).searchParams.get('state') ?? '';
+  const back = await account.fetch('storage', `/api/dropbox/callback?state=${state}&code=synthetic-code`);
+  expect(back.status).toBe(303);
+}
+
+/** Reads what every app holds and stops the account. */
+async function snapshot(account: Cloud, into: Map<string, Tables>): Promise<void> {
+  const workers = apps.filter(({ tables }) => tables === undefined);
+  for (const app of apps) into.set(app.name, await (app.tables ?? ((from) => from.tables(app.name)))(account));
+  await account.stop();
+  for (const { name } of workers)
+    for (const [table, rows] of await objectTables(account.folder, name)) into.get(name)?.set(table, rows);
+}
+
+const copyOf = ({ namespace, newest = newestBackup }: AppRebuild) => newest([...dropbox.files(namespace).keys()]);
+
+/** A day of the old account, then its end: only Dropbox is left. */
+async function oldAccount(): Promise<number> {
+  const account = new Cloud({ folder: join(root, 'old'), launches, hosts: dropbox.hosts });
+  old = account;
+  await account.start();
+  await connectDropbox(account);
+  const filled = account.now;
+  for (const app of apps) await app.fill(account);
+  say(`the old account runs with data: ${account.workers.join(', ')}`);
+  await account.pass(DAY + 2 * HOUR);
+  const copied = (app: AppRebuild): boolean => (copyOf(app)?.time ?? 0) > filled;
+  await account
+    .until('every second copy', () => apps.every(copied), 2 * HOUR)
+    .catch((error: unknown) => say(String(error)));
+  const end = account.now;
+  for (const app of apps) {
+    const copy = copyOf(app);
+    if (copy === undefined) continue;
+    Object.assign(noteOf(app), { copy: copy.backup, copyAgeHours: round((end - copy.time) / HOUR) });
+  }
+  await snapshot(account, before);
+  for (const { end: gone } of apps) await gone?.();
+  await rm(account.folder, { recursive: true });
+  say('the old account is gone');
+  return end;
+}
+
+/** One look at an app that is not back yet: its copy, the owner's step, whether it serves. */
+async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
+  const note = noteOf(app);
+  const { name, bucket = 'BACKUPS', restore } = app;
+  try {
+    if (restore !== undefined && note.askedMinutes === undefined && note.copy !== undefined) {
+      const there = await fresh.files(name, bucket);
+      if (!there.some(({ key }) => key === `${note.copy ?? ''}manifest.json`)) return false;
+      note.pulledMinutes = minutes;
+      note.askedMinutes = minutes;
+      await restore(fresh, note.copy);
+    }
+    if (!(await app.restored(fresh))) return false;
+    note.backMinutes = minutes;
+    delete note.problem;
+    return true;
+  } catch (error) {
+    note.problem = String(error);
+    return false;
+  }
+}
+
+async function newAccount(startsAt: number): Promise<void> {
+  fresh = new Cloud({ folder: join(root, 'new'), launches, hosts: dropbox.hosts, startsAt });
+  await fresh.start();
+  await fresh.pass(OWNER_NEEDS - HOUR);
+  for (const app of apps) await app.early?.(fresh);
+  await fresh.pass(HOUR);
+  await connectDropbox(fresh);
+  const connected = fresh.now;
+  say('the new account runs, with Dropbox');
+  const waiting = new Set(apps);
+  for (let turn = 1; waiting.size > 0 && fresh.now < connected + PATIENCE; turn++) {
+    await fresh.advance(turn % 10 === 0 ? 5 * MINUTE : 1000);
+    for (const app of waiting) if (await follow(app, round((fresh.now - connected) / MINUTE))) waiting.delete(app);
+  }
+  // The apps' own work goes on for a while on what came back.
+  await fresh.pass(2 * HOUR);
+  const names = apps.filter((app) => !waiting.has(app)).map(({ name }) => name);
+  say(`back: ${names.join(', ')}; not back: ${[...waiting].map(({ name }) => name).join(', ') || 'none'}`);
+}
+
+beforeAll(async () => {
+  await dropbox.open();
+  root = await mkdtemp(join(tmpdir(), 'rebuild-'));
+  const end = await oldAccount();
+  await newAccount(end + HOUR);
+}, TIMEOUT);
+
+afterAll(async () => {
+  await old?.stop();
+  await fresh.stop();
+  for (const { end } of apps) await end?.();
+  await dropbox.close();
+  await rm(root, { recursive: true, force: true });
+});
+
+test.for(apps)('$name works on what came back', async (app) => {
+  expect(noteOf(app)).toMatchObject({ copy: expect.any(String) as string, backMinutes: expect.any(Number) as number });
+  await app.works(fresh);
+});
+
+test('every row is back, or the drill says why not', async () => {
+  await snapshot(fresh, after);
+  const report = apps.map(({ name, lost = {} }) => {
+    const had = before.get(name) ?? new Map<string, string[]>();
+    const gone: Lost = missing(had, after.get(name) ?? new Map());
+    const rows = Object.fromEntries([...had].map(([table, all]) => [table, all.length]));
+    const unexplained = [...gone.keys()].filter((table) => !(table in lost));
+    const cameBack = Object.keys(lost).filter((table) => !gone.has(table));
+    return { name, ...notes.get(name), rows, gone: Object.fromEntries(gone), unexplained, cameBack };
+  });
+  const text = `${JSON.stringify(report, null, 1)}\n`;
+  const folder = process.env['TEST_UNDECLARED_OUTPUTS_DIR'];
+  if (folder !== undefined) {
+    await writeFile(join(folder, 'report.json'), text);
+    await writeFile(join(folder, 'new-account.log'), fresh.logs.join('\n'));
+  }
+  process.stdout.write(text);
+  expect(report.flatMap(({ name, unexplained }) => unexplained.map((table) => `${name}: ${table}`))).toEqual([]);
+  expect(report.flatMap(({ name, cameBack }) => cameBack.map((table) => `${name}: ${table}`))).toEqual([]);
+});

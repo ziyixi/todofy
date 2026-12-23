@@ -6,7 +6,7 @@
  * - `report()`: when an assistant last read the memory and the backup's facts, for the Ops status.
  *
  * Its one Alarm takes the backup's next step. While it is not known whether the data has to be restored, every call but
- * the backup's own is refused with RESTORE_RUNNING.
+ * the backup's own is refused with RESTORE_RUNNING: an assistant that reads an empty memory would believe it.
  */
 import { DurableObject } from 'cloudflare:workers';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
@@ -25,8 +25,8 @@ const answer = objectApi<HandlerState>(
   API,
   ownerApi(BackupService, backupHandlers),
   ownerApi(MemoryUiService, handlers, {
-    ready({ env }) {
-      if (env.backup.settling()) throw memoryError('RESTORE_RUNNING');
+    ready({ env, now }) {
+      if (env.backup.expecting(now)) throw memoryError('RESTORE_RUNNING');
     },
   }),
 );

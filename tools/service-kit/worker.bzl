@@ -404,6 +404,8 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
             protos = protos,
             self_hosted = self_hosted,
             vars = {"ACCESS_OWNER": "owner@example.com", "BUILD_SHA": "test", "DEV_AUTH_BYPASS": "true"} | vars,
+            # The rebuild drill runs the apps' services together.
+            visibility = _own(app) + ["//tools/rebuild-drill:__pkg__"],
             web = web,
             worker = worker_name or app,
         )

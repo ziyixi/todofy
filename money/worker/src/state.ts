@@ -8,20 +8,23 @@
  *   Access, Origin and CSRF;
  * - `report()`: when the last hand-over was accepted and the backup's facts, for the Ops status.
  *
- * Its one Alarm runs the backup's steps (backup.ts) and asks for no data. While a restore is unfinished, a hand-over is
- * refused as `unavailable` and the owner API answers RESTORE_RUNNING, but for the backup's status and the restore.
+ * Its one Alarm runs the backup's steps (backup.ts) and asks for no data. While it is not known whether the ledger has to
+ * be restored, a hand-over is refused as `unavailable` and the owner API answers RESTORE_RUNNING, but for the backup's own
+ * calls. A hand-over also waits while Storage has no Dropbox to look in: it comes again the next day, and before that it
+ * would be the ledger that keeps the old one from coming back.
  */
 import { DurableObject } from 'cloudflare:workers';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type * as wire from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { MoneyUiService } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
 import { alarmLate } from '@ziyixi/worker-jobs';
 import { objectApi, ownerApi } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, handlers, type ApiState } from './api.ts';
-import { LedgerBackup, type BackupReport } from './backup.ts';
+import { moneyBackup } from './backup.ts';
 import type { Env } from './env.ts';
 import { replaceLedgerDays, replaceNetWorthDays, type FeedAnswer } from './feed.ts';
-import { ALARM_STEP_MS } from './limits.ts';
+import { ALARM_RETRY_MS, ALARM_STEP_MS } from './limits.ts';
 import { API, moneyError } from './reasons.ts';
 import { Store } from './store.ts';
 
@@ -30,70 +33,76 @@ const answer = objectApi<ApiState>(
   ownerApi(BackupService, backupHandlers),
   ownerApi(MoneyUiService, handlers, {
     ready: ({ env }) => {
-      if (env.backup.restoring()) throw moneyError('RESTORE_RUNNING');
+      if (env.backup.settling()) throw moneyError('RESTORE_RUNNING');
     },
   }),
 );
 
 /** What the Ops status reads (ops-status.ts). */
-export interface StateReport extends BackupReport {
+export interface StateReport extends StoreReport {
   readonly feedTime: number | null;
 }
 
 export class MoneyState extends DurableObject<Env> {
-  private readonly store: Store;
-  private readonly backup: LedgerBackup;
+  private readonly api: ApiState;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.store = new Store(ctx.storage.sql);
-    this.backup = new LedgerBackup(ctx.storage, env.BACKUPS, env.BACKUP_COPIES);
+    const { storage } = ctx;
+    const store = new Store(storage.sql);
+    this.api = {
+      store,
+      transact: (fn) => storage.transactionSync(fn),
+      backup: moneyBackup(storage, env.BACKUPS, env.BACKUP_COPIES),
+      arm: () => this.arm(Date.now()),
+    };
     void ctx.blockConcurrencyWhile(async () => {
-      this.store.migrate();
+      store.migrate();
       // The first Alarm, one that was lost, and one set before a release that moved the next step forward.
-      if (await alarmLate(ctx.storage, this.due())) await this.arm(Date.now());
+      if (await alarmLate(storage, this.api.backup.due(Date.now()))) await this.arm(Date.now());
     });
   }
 
-  private transact = <T>(fn: () => T): T => this.ctx.storage.transactionSync(fn);
-
-  /** When the backup's next step is due; Infinity when none is. */
-  private due(): number {
-    return this.backup.due(Date.now());
-  }
-
-  /** Sets the Alarm for the backup's next step, never before `notBefore`; none when nothing is due. */
-  private async arm(notBefore: number): Promise<void> {
-    const due = this.due();
-    if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, notBefore));
-    else await this.ctx.storage.deleteAlarm();
+  /** Sets the Alarm for the backup's next step, never before `earliest`; none when nothing is due. */
+  private async arm(earliest: number): Promise<void> {
+    const due = this.api.backup.due(Date.now());
+    await (due === Infinity ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(Math.max(due, earliest)));
   }
 
   override async alarm(): Promise<void> {
-    await this.backup.step(Date.now());
-    await this.arm(Date.now() + ALARM_STEP_MS);
+    let next = ALARM_STEP_MS;
+    try {
+      await this.api.backup.step(Date.now());
+    } catch (error) {
+      // The bucket or Storage did not answer where a step has no retry of its own.
+      console.log(JSON.stringify({ alarm: { error: error instanceof Error ? error.name : 'unknown' } }));
+      next = ALARM_RETRY_MS;
+    }
+    await this.arm(Date.now() + next);
+  }
+
+  private handOver<T>(
+    take: (store: Store, input: unknown, now: number) => FeedAnswer<T>,
+    input: unknown,
+  ): FeedAnswer<T> {
+    const now = Date.now();
+    if (this.api.backup.expecting(now)) return { refused: 'unavailable' };
+    return this.api.transact(() => take(this.api.store, input, now));
   }
 
   replaceLedgerDays(input: unknown): FeedAnswer<wire.ReplaceLedgerDaysResponse> {
-    if (this.backup.restoring()) return { refused: 'unavailable' };
-    return this.transact(() => replaceLedgerDays(this.store, input, Date.now()));
+    return this.handOver(replaceLedgerDays, input);
   }
 
   replaceNetWorthDays(input: unknown): FeedAnswer<wire.ReplaceNetWorthDaysResponse> {
-    if (this.backup.restoring()) return { refused: 'unavailable' };
-    return this.transact(() => replaceNetWorthDays(this.store, input, Date.now()));
+    return this.handOver(replaceNetWorthDays, input);
   }
 
   report(): StateReport {
-    return { feedTime: this.store.feedTime(), ...this.backup.report(Date.now()) };
+    return { feedTime: this.api.store.feedTime(), ...this.api.backup.report(Date.now()) };
   }
 
   override fetch(request: Request): Promise<Response> {
-    return answer(request, {
-      store: this.store,
-      transact: this.transact,
-      backup: this.backup,
-      restoreStarted: () => this.arm(Date.now()),
-    });
+    return answer(request, this.api);
   }
 }

@@ -1,7 +1,8 @@
 /**
  * What programs can be given (proto/api/catalog/v1): every method of every app that has the plugin `programs`, as the
  * build compiled them from the protos (tools/programs/README.md). A method is found here by its name or by the request
- * that calls it, the same way the app's own transcoder finds it (proto/ts/http-path.ts).
+ * that calls it, the same way the app's own transcoder finds it (proto/ts/http-path.ts). Its name begins with the app,
+ * because several apps answer the same service, such as common.backup.v1.BackupService.
  */
 import { CatalogSchema, type App, type Catalog, type Method } from '@ziyixi/proto/api/catalog/v1/catalog_pb';
 import {
@@ -22,6 +23,9 @@ export interface Found {
   readonly method: Method;
 }
 
+/** `watch/watch.ui.v1.WatchUiService.GetWatch`: what a grant, the record and an agent call a method. */
+export const nameOf = ({ app, method }: Found): string => `${app.app}/${method.method}`;
+
 interface Route extends Found {
   readonly template: PathTemplate;
 }
@@ -33,7 +37,9 @@ const APPS = new Map<string, { readonly app: App; readonly routes: readonly Rout
   }),
 );
 const METHODS = new Map<string, Found>(
-  CATALOG.apps.flatMap((app) => app.methods.map((method): [string, Found] => [method.method, { app, method }])),
+  CATALOG.apps.flatMap((app) =>
+    app.methods.map((method): [string, Found] => [nameOf({ app, method }), { app, method }]),
+  ),
 );
 
 export const appNamed = (id: string): App | undefined => APPS.get(id)?.app;
