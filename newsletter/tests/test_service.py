@@ -14,8 +14,6 @@ import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
 import newsletter.app as app
 import newsletter.cli as cli
-import newsletter.deployment_api as deployment_api
-import newsletter.drain as drain
 import newsletter.editor as editor
 import newsletter.errors as errors
 import newsletter.rendering as rendering
@@ -408,8 +406,7 @@ def test_http_surface_matches_shared_proto(settings):
     assert methods == set(_OPERATIONS) | {
         ("GET", "/healthz"),
         ("GET", "/v1/editions/{edition_id}/preview"),
-        ("GET", "/internal/deployment/drain"),
-        ("POST", "/internal/deployment/drain/{action}"),
+        ("POST", "/internal/deployment/drain"),
         ("GET", "/internal/monitoring/status"),
         ("GET", "/internal/monitoring/daily-run"),
     }
@@ -429,8 +426,6 @@ def test_retired_routes_have_no_authenticated_alias(settings, role):
             ("POST", "/v1/inbox/query"),
             ("POST", "/v1/editions"),
             ("POST", "/v1/render"),
-            ("POST", f"/v1/runs/{_RUN_ID}/retry-stories"),
-            ("POST", f"/v1/editions/{_RUN_ID}/send-verification"),
         ):
             response = client.request(method, path, headers=headers(role))
             assert response.status_code == 404
@@ -656,33 +651,6 @@ async def test_workspace_failure_isolated_to_one_edition(
     assert await worker.step() is True
     assert store.get(next_edition["id"])["state"] == "ready"
     assert store.get(edition["id"])["state"] == "failed"
-
-
-@pytest.mark.asyncio
-async def test_deployment_api_object_and_known_error_mappings():
-    assert deployment_api._object([("request_key", "k1")]) == {
-        "request_key": "k1"
-    }
-    with pytest.raises(ValueError, match="Duplicate deployment field"):
-        deployment_api._object([("request_key", "k1"), ("request_key", "k2")])
-
-    draining = await deployment_api.known_error(
-        None, drain.DrainError("deployment_draining")
-    )
-    assert draining.status_code == 503
-    assert draining.headers["Retry-After"] == "30"
-    assert json.loads(draining.body) == {"error": "deployment_draining"}
-
-    invalid = await deployment_api.known_error(
-        None, drain.DrainError("deployment_invalid_key")
-    )
-    assert invalid.status_code == 400
-    assert "Retry-After" not in invalid.headers
-
-    conflict = await deployment_api.known_error(
-        None, drain.DrainError("deployment_key_conflict")
-    )
-    assert conflict.status_code == 409
 
 
 def test_task_healthy_detects_terminated_worker_and_rejects_runs(settings):

@@ -6,7 +6,7 @@ untrusted schema and an authorizer that refuses every action but reading,
 inside one read transaction, then closed. It never takes the service's
 ``store.lock``, writes nothing (not even ``monitoring_unknowns``, which the
 monitoring snapshot inserts) and registers no deployment activity, so reads
-stay available while a release has frozen the engine's work. Queries are
+stay available while a stop has closed the engine's admission. Queries are
 bounded and keyed: a month of editions, one run's rows, every run's scalars,
 and JSON extracted in SQL rather than whole frozen inputs.
 

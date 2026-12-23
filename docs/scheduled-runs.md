@@ -19,6 +19,10 @@ jobs and the Workers' schedules, by Home. No set starts, checks or makes up anot
 The table is [tools/scheduled-runs/runs.toml](../tools/scheduled-runs/runs.toml); a changed time changes there and in
 the project's scheduled task together.
 
+One more scheduled task stands outside the table: four times a day (4:43, 10:43, 16:43 and 22:43 Pacific) a thread brings
+the hand-over folder on the owner's Mac up to date, so that another agent can go on when Claude's quota is out. It keeps
+no record and no missed one is made up, because the next comes six hours later.
+
 ## Begin, check, end
 
 A scheduled task's "succeeded" only says that a thread opened. In December 2026 the model quota was out for four days,
@@ -84,3 +88,7 @@ These hold for every runbook of the table, whichever file a runbook was written 
   coordinator (`message_coordinator`), in one message, each with its evidence and why the run did not do it. A Codex run
   records each with Personal MCP `inbox_add` (`kind: "suggestion"` or `"rule_candidate"`, the runbook's `source`,
   generic wording, a stable `dedupe_key`). Neither asks the owner anything, and neither widens what a run may change.
+- **Open suggestions** in that inbox are the weekly upkeep's to follow up, in its CI part: `inbox_list`
+  (`kind: "suggestion"`), then `inbox_resolve` with `done` and the pull request in `note` for each one that main has
+  carried out, checked in the code. The others go to the coordinator with the run's own. It never approves or dismisses
+  one.

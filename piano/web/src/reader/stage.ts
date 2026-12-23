@@ -93,7 +93,25 @@ export class Stage {
 
   /** The bars on the half that is being played, or all of a passage. */
   get bars(): readonly number[] {
-    const rows = this.layout.panes[this.at] ?? [];
+    return this.barsOn(this.at);
+  }
+
+  /**
+   * The bars that are played without a turn: those of a passage, or of all pieces and movements the half being played
+   * has bars of, when they are on the screen to their last bar. Null where somebody who plays has to turn.
+   */
+  get still(): readonly number[] | null {
+    const { bars } = this;
+    if (this.range !== null) return bars;
+    const shown = new Set(this.shown.flatMap((pane) => this.barsOn(pane)));
+    const [from] = movementOf(this.score, bars[0] ?? 0);
+    const [, to] = movementOf(this.score, bars.at(-1) ?? 0);
+    const all = Array.from({ length: to - from + 1 }, (_, k) => from + k);
+    return all.every((bar) => shown.has(bar)) ? all : null;
+  }
+
+  private barsOn(pane: number): number[] {
+    const rows = this.layout.panes[pane] ?? [];
     return rows.flatMap(({ first, last }) => Array.from({ length: last - first + 1 }, (_, k) => first + k));
   }
 

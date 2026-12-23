@@ -235,7 +235,7 @@ def create_app(
         lambda: not start_worker or task_healthy(app),
         content_config_dir=settings.content_config_dir,
     )
-    app.exception_handler(drain.DrainError)(deployment_api.known_error)
+    app.exception_handler(drain.DrainError)(deployment_api.draining)
     app.middleware("http")(_private_responses)
     app.exception_handler(contracts.ContractError)(_known_error)
     app.exception_handler(store.StoreError)(_known_error)
@@ -264,10 +264,6 @@ async def _approval(
     if value["id"] != edition_id:
         raise store.StoreError(
             "conflict", "Body ID must match the resource path"
-        )
-    if request.headers.getlist("x-newsletter-verification-after"):
-        raise store.StoreError(
-            "invalid_argument", "Verification requires the maintenance CLI"
         )
     return value
 

@@ -243,7 +243,6 @@ const commands: Record<string, () => Promise<void>> = {
     const d = await deps();
     const result = await gate(d, {
       operation: op,
-      legacyRepository: process.env.WEBSITE_LEGACY_REPOSITORY || undefined,
       bootstrapApproval: process.env.WEBSITE_BOOTSTRAP_APPROVAL || undefined,
       siteUrl: siteUrl(),
     });

@@ -12,12 +12,13 @@ public key in `src/manifest.json`; the private half was never kept).
 | `src/sw.ts` | The service worker: every listener at the top level, focus/capture queue, independent settings writes, the one-minute `tick` |
 | `src/browser.ts`, `src/probe-script.ts` | Orion/iOS top-frame identity and visibility, MV2 file injection |
 | `src/focus.ts`, `src/visits.ts` | The focus state machine and visits (§3.2, §3.3) |
-| `src/capture.ts`, `src/capture-script.ts`, `src/page-text.ts` | Captures and the script injected into one document (§3.4) |
+| `src/capture.ts`, `src/capture-script.ts`, `src/page-text.ts`, `src/screenshot.ts` | Captures, the script injected into one document, and the image with its preview (§3.4) |
 | `src/page.ts` | What is recorded of a URL and title, through `../shared/` (§3.5-§3.7) |
 | `src/db.ts`, `src/store.ts` | The IndexedDB (open visits, outbox, token) and the chrome.storage records |
 | `src/upload.ts` | Batches, gzip, every answer (an `unsupported_item` held for a newer recall, not lost), the heartbeat, the badge (§3.8, §3.9) |
 | `src/update.ts` | The self-update check through `BUILD` (§3.10) |
-| `src/options.*`, `src/settings.ts` | The options page: server, token, device label, the upload's state |
+| `src/options.*`, `src/options-view.ts`, `src/settings.ts` | The options page: server, token, device label, the upload's state |
+| `src/diagnostic.ts` | The phone's one-time capture check ([mobile](../docs/mobile.md#手机采集诊断)) |
 | `scripts/build.mjs`, `scripts/install.mjs` | Bazel build action, explicit `npm run install-extension` operator |
 
 The uploads are `recall.ingest.v1` wire JSON, typed by the generated `ingest_wire.ts` (types only, nothing in the
@@ -31,8 +32,8 @@ tested as the Release `recall-extension-v<version>` (the repository's Releases p
 both zips' build provenance (`actions/attest-build-provenance`), which `install-extension --release` verifies. A version is published once (CI skips a
 tag that exists) and CI never deletes one. A build whose files match the latest release's, apart from the version and
 commit stamped into `manifest.json`, publishes nothing, so a dependency-only change does not ship an empty version. Nothing personal is in a build: recall's host is public and the token
-is pasted into the installed extension, so a download cannot write to recall. CI also keeps every commit's build,
-branches included, as the artifact `recall-extension-<sha>` for 30 days; the release job publishes that artifact, so a
+is pasted into the installed extension, so a download cannot write to recall. A CI run that builds the extension, on a
+branch too, keeps it as the artifact `recall-extensions-<sha>` for 7 days; the release job publishes that artifact, so a
 release holds exactly the files CI tested.
 
 ## iPhone: Orion
@@ -87,8 +88,8 @@ The output is `bazel-bin/recall/extension/dist/`, containing desktop/Orion folde
 a stable development identity; the release build stamps the selected source SHA. Do not run installation merely
 to verify a build. [Workspace setup](../../docs/dependencies.md) describes the pinned Bazel prerequisite.
 
-`install-extension --dev` also takes a build folder or zip, or the CI artifact `recall-extension-<sha>.zip` as
-downloaded, unverified; it needs no dependency installation beyond `gh` for `--release`. It unpacks beside the target, checks the files, the
+`install-extension --dev` also takes a build folder or zip, such as the `recall-extension-<short sha>.zip` inside the CI
+artifact, unverified; it needs no dependency installation beyond `gh` for `--release`. It unpacks beside the target, checks the files, the
 version and the key, swaps the folders with two renames (the old one becomes `~/recall-extension.prev`) and writes
 `BUILD` last. The running extension reloads into the new build on its next tick, so an update needs nothing from the
 owner. Keep the folder outside Google Drive (a cloud-only file there would fail to load) and in the same place, so
@@ -98,7 +99,7 @@ The owner's part, clicks only and once, after the first install:
 
 1. Chrome → `chrome://extensions` → turn on **开发者模式** (Developer mode) → **加载已解压的扩展程序** (Load unpacked) →
    choose the folder (`~/recall-extension`; `⌘⇧G` types a path in the picker).
-2. recall → 设置 → **插件口令** → **生成**, then **复制** (the token is shown this once).
+2. recall → 设置 → **插件口令** → type a name → **添加口令**, then **复制** (the token is shown this once).
 3. Click the extension's icon (Chrome's puzzle-piece menu → recall): its options page opens. The server is already
    `https://recall.ziyixi.science`; paste the token, set the device label (`MacBook · 工作`), **保存**.
 

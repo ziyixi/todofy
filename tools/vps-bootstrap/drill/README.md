@@ -20,23 +20,23 @@ the machine, a download or the install, has judged nothing, and CI tries it once
    opens that file (its own tables appear beside the drill table).
 3. A backup Job made from the `platform-backup` CronJob writes one new complete backup whose drill rows match.
 4. The platform namespace's [workload admission policy](../../../platform/k3s/admission/README.md), which the install
-   applied with the foundation and bound with Deny, holds on a real node ([admission_drill.py](admission_drill.py)):
-   it compiled without type warnings and the node supports `supplementalGroupsPolicy`; every Deployment with replicas
-   is ready; a Pod from every workload template of the bundle and of this commit's service kustomizations (Codex
-   gateway and KV store included, which the drill bundle leaves out) is admitted in a server dry run; one Job from
-   each CronJob but `platform-backup` (its Job already ran) starts its Pod and is deleted; the bundle's repair Job is
-   admitted; and every crafted case of [admission_cases.py](../../../platform/checks/admission_cases.py) gets the
-   answer it names, a root Pod, a root init container, a root CronJob template, a missing `runAsGroup`, a privileged
-   container, an unconfined AppArmor profile, a system-bus mount without the observer's profile, a writable libexec
-   mount, an unlisted host port and a probe naming a host among the refused, each by its code. A root ephemeral
-   container is refused on a Pod that never runs. Nothing a case describes is created, and no Pod of the services
-   tunnel (scaled to none) runs: its template gets the server dry run only. Last, this commit's policy with one allowlist changed applies over the installed one as a release
-   delivers it (server-side, under the release identity's field manager, with no forced conflicts) in a server dry
-   run: the install created the policy and its binding under that manager.
-5. Flux ([flux_drill.py](flux_drill.py)): both controllers run, every release's source and `Kustomization` exists, and
-   each release's manifests of this commit are accepted in a server dry run as the ServiceAccount Flux applies them
-   with, in place of the installer's fields as its takeover does, so a kind its Role lacks or a Pod a policy refuses
-   fails here. The drill's bundle suspends the releases: what they would fetch is production's.
+   applied with the foundation and bound with Deny, holds on a real node ([admission_drill.py](admission_drill.py)): it
+   compiled without type warnings and the node supports `supplementalGroupsPolicy`; every Deployment with replicas is
+   ready; a Pod from every workload template of the bundle and of this commit's service kustomizations (those of the
+   services the drill bundle leaves out included) is admitted in a server dry run; one Job from each CronJob but
+   `platform-backup` (its Job already ran) starts its Pod and is deleted; and every crafted case of
+   [admission_cases.py](../../../platform/checks/admission_cases.py) gets the answer it names, a root Pod, a root init
+   container, a root CronJob template, a missing `runAsGroup`, a privileged container, an unconfined AppArmor profile, a
+   system-bus mount without the observer's profile, a writable host path, an unlisted host port and a probe naming a
+   host among the refused, each by its code. A root ephemeral container is refused on a Pod that never runs. Nothing a
+   case describes is created, and no Pod of the services tunnel (scaled to none) runs: its template gets the server dry
+   run only. Last, this commit's policy with one allowlist changed applies over the installed one as a release delivers
+   it (server-side, under the release identity's field manager, with no forced conflicts) in a server dry run: the
+   install created the policy and its binding under that manager.
+5. Flux ([flux_drill.py](flux_drill.py)): both controllers run, every release's `Kustomization` exists, and each
+   release's manifests of this commit are accepted in a server dry run as the ServiceAccount Flux applies them with, in
+   place of the installer's fields as its takeover does, so a kind its Role lacks or a Pod a policy refuses fails here.
+   The drill's bundle suspends the releases: what they would fetch is production's.
 6. Every service the bundle leaves out, one after the other ([services_drill.py](services_drill.py)): applied from its
    generated manifest with this commit's image, it becomes ready, so its program runs with the variables Kubernetes
    sets, the volumes and the Secrets of a real cluster; a Job from each of its CronJobs succeeds; and its Pod is gone
@@ -76,8 +76,9 @@ Everything is synthetic and nothing reaches production:
   it the node address's 443, because some hosted runners have a program of their own on that port. The KV store's key
   opens a second namespace there, empty at first.
 - [fake_router.py](fake_router.py) answers the one Router call Newsletter makes before it starts (its startup check
-  lists the Router's models and needs both of its own), over HTTPS on the node address with a certificate from a CA
-  made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage would.
+  lists the Router's models and needs the ones its settings name), over HTTPS on the node address with a certificate
+  from a CA made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage
+  would.
 - [newsletter_settings.py](newsletter_settings.py) installs this commit's `newsletter/content-config` in the empty
   settings volume, from one more init container in the pod that otherwise reads the published settings from GitHub's
   public API. That API's hourly limit belongs to an address, and a hosted runner shares its address.
@@ -85,9 +86,11 @@ Everything is synthetic and nothing reaches production:
 The drill's copy of the bundle differs in `runtime.json`, `foundation.json` and `flux-releases.json` only: the releases
 and every CronJob are suspended (nothing backs up or reports on a schedule), the observer's report URL is a reserved
 `.invalid` name instead of the Fleet host (the admission phase starts one observer Job, whose report reaches nothing),
-the backup pod's Storage origin is the fake on the node address, Newsletter's and the backup pod trust the run's CA
-file (`SSL_CERT_FILE`, from a ConfigMap the foundation adds, mounted read-only) instead of the public roots, and
-Newsletter's settings come from a second ConfigMap through one more init container. Every pod keeps the settings the admission policy requires: no host network and no host directory beyond the policy's list.
+the backup pod's Storage origin is the fake on the node address, the services tunnel is scaled to none, Newsletter
+asks the addresses of its synthetic settings, Newsletter's and the backup pod trust the run's CA file (`SSL_CERT_FILE`,
+from a ConfigMap the foundation adds, mounted read-only) instead of the public roots, and Newsletter's settings come
+from a second ConfigMap through one more init container. Every pod keeps the settings the admission policy requires: no
+host network and no host directory beyond the policy's list.
 Restore and backup use the same pod spec, as in production.
 
 ## Not covered

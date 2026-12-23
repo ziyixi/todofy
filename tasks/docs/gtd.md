@@ -9,8 +9,8 @@ re-planning queue. Plan keeps planning, Goals keeps result progress, and Focus k
   (by week for a month). It links to the detailed tabs.
 - **Completion** keeps parent Task context, expandable Steps, current child progress and completion dates.
   Routine has a separate section.
-- **Time** contains the former Focus Week/Month statistics: time by saved area, daily bars or a monthly calendar,
-  and recorded time/current estimates grouped by task. Only Steps roll into their direct parent; an executable
+- **Time** shows time by saved area, daily bars or a monthly calendar, and recorded time/current estimates grouped
+  by task. Only Steps roll into their direct parent; an executable
   Task/Subtask keeps its own title and estimate.
 
 Tabs share dates and area; switching tabs reuses the period answer. Selecting a day opens
@@ -50,13 +50,12 @@ denominator. Existing imported history, task IDs and old GTD day rows remain int
 Root proto defines one owner-authenticated, read-only `GetGtdReport`, for 1–31 account-local days and optional
 Work/Personal filtering. Five indexed D1 statements return daily counts, totals, membership and at most 100
 related task rows. Summary totals include the full matching period; the UI states when details are limited.
-The report does not read Mail. The day counts (`gtd_days`) are still written daily for
-Ops; `ListGtdDays` and `ListWeeklyReviews` had no caller left and were retired (`proto/retired.json`), with no
-410 route: a stale tab gets the reload prompt from `x-tasks-build`. `GetWeeklyReview` remains.
+The report does not read Mail. The day counts (`gtd_days`) are written daily for Ops, and Plan's review checklist reads
+one week with `GetWeeklyReview`; no method lists either.
 
 `gtd_week_commitments` retains membership in the same transaction as task create/update. The small
-`gtd_reporting` singleton holds capture start. Existing day-queue rows provide Step membership; there is no new
-per-day ledger, event system, service or scheduler. Both tables participate in existing backup/restore.
+`gtd_reporting` singleton holds capture start. Existing day-queue rows provide Step membership; there is no
+per-day ledger, event system, service or scheduler. Both tables are in the [backup](backup.md).
 
 `GtdPage` owns shared range/filter reads; `gtd/` contains metrics, parent/Step presentation and Time rendering.
 The page remains a lazy chunk. Failed range changes never display the old totals as the new selected range.

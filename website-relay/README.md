@@ -25,8 +25,10 @@ GitHub cannot be read nothing is asked for, and the next look decides.
 [`wrangler.toml`](wrangler.toml) contains the target repository, workflow and website hostname, and the hourly look.
 The daily time is `schedule` in `app.toml`; a new minute also changes the look's, and CI says so.
 The only Worker secret is `GITHUB_DISPATCH_TOKEN`: a fine-grained GitHub token scoped to the target
-repository with **Actions: read and write** and **Deployments: read**. Set credentials through the
-[bootstrap inputs](../tools/cloud-bootstrap/README.md); do not put them in committed configuration.
+repository with **Actions: read and write** and **Deployments: read**. It comes from the GitHub secret
+`WEBSITE_RELAY_WORKER_SECRETS`, a copy of its 1Password item ([secrets](../docs/ci-cd.md#secrets-from-1password)); a new
+account gets it from the [bootstrap inputs](../tools/cloud-bootstrap/README.md). Do not put it in committed
+configuration.
 
 ## Status and requests
 

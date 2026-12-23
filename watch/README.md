@@ -38,7 +38,7 @@ HTTP 是默认抓取方式；浏览器模式保存渲染内容与截图，使用
 
 私有 WatchApi 按 binding 的 read/read-write 权限开放。助理能用的方法和字段写在 [`assistant/tools.toml`](assistant/tools.toml)，
 用法写在旁边的 `guide.md`（[做法](../tools/assistant/README.md)）；要同时动工作记录的几个工具仍在 Personal MCP。
-拿到钥匙的程序经[程序入口](../api/README.md)走同一个 WatchApi，页面能做的都能做。
+拿到钥匙的程序经[程序入口](../api/README.md)走同一个 WatchApi，页面能做的除了恢复备份都能做。
 助理指派的 Watch 可选择 `notify_policy=NONE`：仍记录变化/健康事件，但不创建 Tasks 通知。Intent 和判断关联在 Work；不据此自动改变抓取基线或学习忽略规则。
 
 普通通知只含 owner 命名、触发类型/次数和 Watch 链接，不带页面正文、截图或监视 URL。摘要/紧急通知沿用原有
@@ -46,15 +46,17 @@ TaskInbox 日额度和冻结 request ID。确认回调、形成任务与助理�
 
 ## 维护
 
-Worker 只做鉴权和对象调用；DO/私有 R2 保存状态与证据，定时工作只用 Alarm。日备份包括所有表及引用的证据，
-恢复只进入空存储，不重放旧通知。Home 的 `backup_now`（ops.catalog.v1）排队同样的一次手动备份，下一个 Alarm
-步开始；只保留最新一份（不限年龄，下一次 `backup_now` 取代它），不占 30 份定时轮转。见[备份/恢复](docs/backup.md)。
+Worker 只做鉴权和对象调用；DO/私有 R2 保存状态与证据，定时工作只用 Alarm。日备份包括除缓存外的所有表及引用的证据，
+恢复只进入空存储，不重放旧通知；Home 的 `backup_now` 另做一次手动备份。见[备份/恢复](docs/backup.md)。
 Home 的 `pause_checks`（T2）到期前暂停全部定时检查和待确认变化的复查，owner 的立即检查、通知和备份照常；它不改任何
 监视，到期或提前结束后 owner 暂停的监视保持暂停。
 
 构建、类型、单元和真实 workerd/CPU 由 Bazel 检查，`faults/` 另让正式产物在 Tasks、证据桶、Storage、Home 或某个网站一直
-不回话时继续检查别的监视（[写法](../docs/service-kit.md#tests-with-faults)）；测试只访问合成页面。交互开发保持 local-only
-绑定和原假站点；生产只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），在 Tasks 就绪后上传已检查的完整产物并核对对账。
+不回话时继续检查别的监视（[写法](../docs/service-kit.md#tests-with-faults)）；测试只访问合成页面。
+
+本机试用：把 `.dev.vars.example` 复制成 `.dev.vars`，在 `worker/` 里运行 `node test/runtime/serve-fake-sites.ts`（假站点）
+和 `npm run dev`，打开 http://127.0.0.1:8791。
+生产只由 Deploy 工作流发布，顺序见[规则](AGENTS.md)，合并见[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)。
 
 停用/删除是单独的业务和数据决定：先暂停抓取/通知，保留恢复需要的数据与清单，再按明确计划处理资源。普通
 代码回退使用 Git/Actions，不回退单个 Worker 或直接删除对象。
