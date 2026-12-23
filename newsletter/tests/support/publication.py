@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import newsletter.contracts as contracts
 import newsletter.rendering as rendering
+import newsletter.store as newsletter_store
 import newsletter.types as types
 import newsletter.workflow.components as components
 import newsletter.workflow.publication as publication
@@ -180,17 +181,28 @@ def delivery_receipt(
         rendered=rendered,
     )
     if state != "not_requested":
-        reserve = (
-            store.reserve_verification_send
-            if verification
-            else store.reserve_send
-        )
-        reserve(
-            {
-                "id": issue["id"],
-                "request_key": "send-" + run_id,
-                "expected_render_hash": rendered["render_hash"],
-            }
-        )
+        key, digest = "send-" + run_id, rendered["render_hash"]
+        if verification:
+            # As the retired send of a corrected issue stored it.
+            with store.transaction():
+                store.db.execute(
+                    "INSERT INTO verification_sends VALUES(?,?,?,?,?,?)",
+                    (
+                        issue_date,
+                        issue["id"],
+                        key,
+                        digest,
+                        "synthetic-original",
+                        newsletter_store.now(),
+                    ),
+                )
+        else:
+            store.reserve_send(
+                {
+                    "id": issue["id"],
+                    "request_key": key,
+                    "expected_render_hash": digest,
+                }
+            )
         store.finish(issue["id"], delivery_state=state)
     return issue

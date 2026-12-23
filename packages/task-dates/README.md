@@ -1,6 +1,6 @@
 # Task dates
 
-The Tasks Worker and its import tool use this package to parse scheduled dates and advance supported
+The Tasks Worker uses this package to parse scheduled dates and advance supported
 recurrence rules. It wraps the pinned `chrono-node` and `rrule` packages with the app's calendar-date and
 timezone semantics. It owns no storage, network calls or scheduler.
 
@@ -8,8 +8,10 @@ timezone semantics. It owns no storage, network calls or scheduler.
 that schedule after completion. Unsupported rules reject instead of silently changing a task's meaning.
 Text that counts from this moment ("in 2 hours", "now") needs the current time, on the reference day; without it,
 or on another day, it is refused.
-The imported rules include fixed annual dates such as `every 1st Jan` and named biweekly dates such as
-`every 2 weeks Tue`. `every 30th` uses February's last day (28 or 29), then returns
+The rules are intervals of days, weeks, months or years, named weekdays, `every weekday`, aliases such as `daily` and
+`quarterly`, an RRULE without an end or a time of day, fixed annual dates such as `every 1st Jan` and named biweekly
+dates such as `every 2 weeks Tue`. `every day`, `every week` and an interval written with `every!` count from the
+completion; the others keep their calendar. `every 30th` uses February's last day (28 or 29), then returns
 to the 30th in March; completing it late skips past occurrences and keeps the fixed monthly schedule.
 `clampMonthEnd` gives typed or imported monthly and yearly interval rules (`every month`, `quarterly`,
 `every year`) anchored after the 28th the same last-day behaviour, so a rule on the 31st or on Feb 29 never

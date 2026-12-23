@@ -91,6 +91,12 @@ def one(run_jobs, runs=None, links=None):
     return status, fields["verdict"], fields["run"]
 
 
+def ancestry(answers, commit, head, status="ahead"):
+    """Let GitHub's comparison say how the head stands to the commit (ahead: it contains it)."""
+    answers.answers[f"repos/{PRIVATE_REPO}/compare/{commit}...{head}?per_page=1&page=2"] = {"status": status}
+    return answers
+
+
 class AuditTests(unittest.TestCase):
     def test_a_pin_run_green_apart_from_the_pin_job_before_the_merge_is_ok(self):
         status, lines = audit(Answers([pull()], [run(1, "p1")], {"p1": HEAD}, {1: pin_jobs()}))
@@ -162,10 +168,78 @@ class AuditTests(unittest.TestCase):
             pull(2, "f" * 40, merged_at="2026-12-10T05:00:00Z", updated_at="2026-12-09T05:00:00Z"),
         ]
         runs = [run(1, "p1")]
-        status, lines = audit(Answers(pulls, runs, {"p1": HEAD}, {1: pin_jobs()}))
+        answers = ancestry(Answers(pulls, runs, {"p1": HEAD}, {1: pin_jobs()}), OTHER, HEAD, "diverged")
+        status, lines = audit(answers)
         self.assertEqual(status, 1)
         self.assertEqual([line.split()[1] for line in lines[:-1]], ["private_pr=5", "private_pr=7"])
         self.assertEqual(lines[-1], f"PRIVATE_MERGE_AUDIT_SUMMARY since={SINCE} merged=2 ok=1 flagged=1")
+
+    def carried(self, runs, run_jobs, carrier_merged_at="2026-12-10T09:59:59Z", links=None):
+        """Pull request 5 (HEAD, merged at 10:00) and an approved one, 6 (OTHER, pinned by p6)."""
+        links = {"p6": OTHER, **(links or {})}
+        return Answers([pull(), pull(6, OTHER, merged_at=carrier_merged_at)], runs, links, run_jobs)
+
+    def lines_for(self, answers):
+        """The exit status and what the audit says of pull request 5 after its head."""
+        status, lines = audit(answers)
+        line = next(line for line in lines if " private_pr=5 " in line)
+        return status, line.partition(f" head={HEAD} ")[2], lines[-1].partition(" merged=")[2]
+
+    def test_a_head_inside_an_approved_head_checked_before_the_merge_is_covered(self):
+        answers = ancestry(self.carried([run(6, "p6")], {6: pin_jobs()}), HEAD, OTHER)
+        self.assertEqual(self.lines_for(answers), (0, f"verdict=OK run=6 covered_by={OTHER}", "2 ok=2 flagged=0"))
+        # Its own red run does not matter then: the carrier's run checked what reached the private main.
+        red = pin_jobs(**{"Bazel (python)": job("Bazel (python)", "failure")})
+        answers = self.carried([run(1, "p1"), run(6, "p6")], {1: red, 6: pin_jobs()}, links={"p1": HEAD})
+        self.assertEqual(
+            self.lines_for(ancestry(answers, HEAD, OTHER)),
+            (0, f"verdict=OK run=6 covered_by={OTHER}", "2 ok=2 flagged=0"),
+        )
+
+    def test_a_head_inside_a_later_checked_head_only_is_flagged(self):
+        later = "2026-12-10T12:00:00Z"
+        created_late = self.carried([run(6, "p6", created_at="2026-12-10T10:30:00Z")], {6: pin_jobs()}, later)
+        self.assertEqual(
+            self.lines_for(ancestry(created_late, HEAD, OTHER)),
+            (1, "verdict=NO_PIN_RUN run=none", "2 ok=1 flagged=1"),
+        )
+        # Created before the merge, but still running then: green only for the later merge.
+        late = job("Bazel (python)", completed="2026-12-10T10:20:00Z")
+        gate = job("CI gate", "failure", started="2026-12-10T10:21:00Z", completed="2026-12-10T10:21:10Z")
+        slow = pin_jobs(**{"Bazel (python)": late, "CI gate": gate, "Website deploy": None})
+        unfinished = self.carried([run(6, "p6")], {6: slow}, later)
+        self.assertEqual(
+            self.lines_for(ancestry(unfinished, HEAD, OTHER)),
+            (1, "verdict=NO_PIN_RUN run=none", "2 ok=1 flagged=1"),
+        )
+
+    def test_a_head_no_approved_head_contains_is_flagged(self):
+        flagged = (1, "verdict=NO_PIN_RUN run=none", "2 ok=1 flagged=1")
+        for status in ("diverged", "behind"):
+            answers = ancestry(self.carried([run(6, "p6")], {6: pin_jobs()}), HEAD, OTHER, status)
+            self.assertEqual(self.lines_for(answers), flagged)
+
+    def test_a_flagged_head_covers_nothing(self):
+        red = pin_jobs(**{"Bazel (python)": job("Bazel (python)", "failure")})
+        answers = ancestry(self.carried([run(6, "p6")], {6: red}), HEAD, OTHER)
+        self.assertEqual(self.lines_for(answers), (1, "verdict=NO_PIN_RUN run=none", "2 ok=0 flagged=2"))
+
+    def test_the_nearest_merge_is_named_and_the_others_are_not_asked(self):
+        far = "f" * 40
+        answers = Answers(
+            [pull(), pull(6, OTHER, merged_at="2026-12-10T09:59:59Z"), pull(7, far, merged_at="2026-12-10T10:00:30Z")],
+            [run(6, "p6"), run(7, "p7")],
+            {"p6": OTHER, "p7": far},
+            {6: pin_jobs(), 7: pin_jobs()},
+        )
+        self.assertEqual(
+            self.lines_for(ancestry(answers, HEAD, OTHER)),
+            (0, f"verdict=OK run=6 covered_by={OTHER}", "3 ok=3 flagged=0"),
+        )
+
+    def test_an_ancestry_github_cannot_tell_clears_nothing(self):
+        with self.assertRaises(private_merge.GitHubError):
+            audit(self.carried([run(6, "p6")], {6: pin_jobs()}))
 
     def test_no_merge_reads_no_runs(self):
         status, lines = audit(Answers([], [], {}, {}))

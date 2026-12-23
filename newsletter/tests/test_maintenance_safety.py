@@ -1,20 +1,16 @@
-"""Offline maintenance, delivery-ledger and structural-boundary regressions."""
+"""Offline status, delivery-ledger and structural-boundary regressions."""
 
-import argparse
 import asyncio
 import sqlite3
 
 import pytest
 
-import newsletter.adapters as adapters
 import newsletter.admin as admin
 import newsletter.collection.repository as repository
 import newsletter.contracts as contracts
 import newsletter.delivery as delivery
 import newsletter.ownership as ownership
-import newsletter.settings as settings
 import newsletter.store as store
-import newsletter.worker as worker
 import scripts.check_python_structure as structure
 import tests.support.workflow_state as workflow_state
 
@@ -56,69 +52,6 @@ def test_pending_queue_is_idle_but_running_or_submitting_work_is_busy(
     assert admin.status(tmp_path)["counts"]["editions"] == 1
     database.finish(edition["id"], state="queued", delivery_state="submitting")
     assert admin.status(tmp_path)["counts"]["delivery"] == 1
-
-
-def test_busy_maintenance_refuses_before_opening_store_or_recovery(
-    database, tmp_path, monkeypatch
-):
-    edition = _ready(database, "active")
-    database.finish(edition["id"], delivery_state="submitting")
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Busy maintenance opened or recovered mutable state")
-
-    monkeypatch.setattr(store.Store, "__init__", forbidden)
-    monkeypatch.setattr(store.Store, "recover", forbidden)
-    configured = settings.Settings(
-        data_dir=tmp_path, editor_token="e" * 32, send_token="s" * 32
-    )
-    with pytest.raises(RuntimeError, match="active work"):
-        admin.execute(argparse.Namespace(operation="retry-stories"), configured)
-    assert database.get(edition["id"])["delivery_state"] == "submitting"
-
-
-def test_verification_cli_never_recovers_or_constructs_a_worker(
-    database, tmp_path, monkeypatch
-):
-    original = _ready(database, "original")
-    database.reserve_send(workflow_state.approval(original, "normal"))
-    database.finish(original["id"], delivery_state="simulated")
-    corrected = _ready(database, "corrected")
-    queued_packet = workflow_state.packet(database, "pending")
-    pending = database.prepare(
-        workflow_state.request("pending", [queued_packet])
-    )
-    sent = []
-
-    class Mail:
-        def __init__(self, directory):
-            assert directory == tmp_path / "outbox"
-
-        async def send(self, edition, key):
-            sent.append((edition["id"], key))
-            return {"delivery_state": "simulated", "provider_message_id": ""}
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Maintenance recovered state or constructed a worker")
-
-    monkeypatch.setattr(adapters, "FakeMail", Mail)
-    monkeypatch.setattr(store.Store, "recover", forbidden)
-    monkeypatch.setattr(worker.Worker, "__init__", forbidden)
-    configured = settings.Settings(
-        data_dir=tmp_path, editor_token="e" * 32, send_token="s" * 32
-    )
-    args = argparse.Namespace(
-        operation="send-verification",
-        edition_id=corrected["id"],
-        expected_render_hash=corrected["rendered"]["render_hash"],
-        request_key="explicit-check",
-        after_verification=None,
-    )
-    assert admin.execute(args, configured)["delivery_state"] == "simulated"
-    assert admin.execute(args, configured)["delivery_state"] == "simulated"
-    assert len(sent) == 1
-    assert database.get(pending["id"])["state"] == "queued"
-    assert database.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 1
 
 
 async def test_concurrent_same_key_observes_reservation_without_second_send(

@@ -22,7 +22,6 @@ CI_REUSE_MODE = "optional CI rollback switch (unset = tree reuse, sha = exact-SH
 DASHBOARD_PASSKEY_RECOVERY = "optional emergency passkey recovery toggle (unset = off)"
 VPS_BOOTSTRAP_CERT = "optional owner HPKE MLKEM768-X25519 recipient public key for encrypted credential handoffs"
 WEBSITE_BOOTSTRAP_APPROVAL = "optional one-time website bootstrap approval flag"
-WEBSITE_LEGACY_REPOSITORY = "optional legacy website repository compatibility variable"
 
 [app_secrets]
 "fleet:REPORT_HMAC_KEY_PREVIOUS" = "optional temporary rotation-window secret for Fleet report HMAC rollover"

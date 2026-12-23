@@ -1,4 +1,4 @@
-"""One process owns mutable Newsletter state, including maintenance commands."""
+"""One process owns mutable Newsletter state."""
 
 from collections.abc import Iterator
 import contextlib
@@ -10,7 +10,7 @@ import stat
 
 @contextlib.contextmanager
 def exclusive_store(data_dir: pathlib.Path) -> Iterator[None]:
-    """Hold the same nonblocking data-directory lock for service or maintenance.
+    """Hold the nonblocking data-directory lock of the service.
 
     This only owns the lock: it never opens/recovers the database or starts
     workers. The caller closes its database before leaving the context.
@@ -22,7 +22,7 @@ def exclusive_store(data_dir: pathlib.Path) -> Iterator[None]:
         Ownership of the directory for the lifetime of this context.
 
     Raises:
-        RuntimeError: Another service/maintenance process already holds it.
+        RuntimeError: Another service process already holds it.
         OSError: The lock is inaccessible or is a symbolic link.
     """
     data_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -39,7 +39,7 @@ def exclusive_store(data_dir: pathlib.Path) -> Iterator[None]:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError(
-                "Newsletter data is busy; stop its service before maintenance"
+                "Newsletter data is busy; its service is still running"
             ) from None
         yield
     finally:

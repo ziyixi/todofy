@@ -19,7 +19,8 @@ Every tool stands on [`restore-kit.mts`](restore-kit.mts), the steps they all ta
 - **Choosing a backup.** `chosenBackup` takes `--backup <prefix>`, or the backup that the bucket's `latest.json` names.
   `fetchParts` fetches only keys inside that prefix.
 - **Owner-only files outside the repository.** `privateDirectory` creates a download directory and `privateText`
-  writes an output file. Neither will write inside the repository, and `privateText` never overwrites a file.
+  writes an output file. Neither will write inside the repository, and `privateText` never overwrites a file. Tasks'
+  annual goals import (`tasks/tools/prepare-goals-import.ts`) writes its SQL with it too.
 - **Checking parts.** `familyRows` reads a family's gzip NDJSON parts from a download and checks each one against its
   manifest entry: present, SHA-256, readable, row count, row width and the family's total. It also refuses a key that
   would leave the directory or the backup.

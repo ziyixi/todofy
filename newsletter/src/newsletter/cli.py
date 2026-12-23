@@ -92,7 +92,7 @@ async def demo(output: pathlib.Path) -> pathlib.Path:
 
 
 def main() -> None:
-    """Dispatch server, offline demo, token generation or locked maintenance."""
+    """Dispatch server, offline demo, token generation or maintenance."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     server = commands.add_parser("serve", help="Start one private HTTP service")
@@ -106,7 +106,7 @@ def main() -> None:
         "token",
         help="Print one service token; use distinct editor/send values",
     )
-    admin.configure(commands.add_parser("admin", help="Explicit maintenance"))
+    admin.configure(commands.add_parser("admin", help="Beside the service"))
     args = parser.parse_args()
     if args.command == "serve":
         console_port = os.getenv("NEWSLETTER_CONSOLE_PORT", "0").strip()

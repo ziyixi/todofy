@@ -172,7 +172,7 @@ async def service_lifespan(
             )
             store.recover()
             store.deployment.recover()
-            store.deployment.reopen_after_stop()
+            store.deployment.reopen_admission()
             # A process must not advertise readiness with broken enabled
             # dependencies.
             app.state.preflight = await preflight.preflight(
