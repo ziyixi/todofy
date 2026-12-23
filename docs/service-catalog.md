@@ -712,8 +712,9 @@ budget) from [tools/new-app/template](../tools/new-app/template), then runs ever
 `pnpm install --lockfile-only`. Nothing outside `<id>/` is edited by hand: `//tools/new-app:new_app_test` makes an app
 on a staged copy of the files the generators read and fails when `new_app.py` itself changes a file outside its
 directory, or when a check of the generated files fails. `--target vps` writes a Go program on the VPS instead, from
-[tools/new-app/template-vps](../tools/new-app/template-vps) (`:new_vps_app_test`). The app's README lists what follows (its Access application, then its
-`[platform]` capabilities once it holds data). For any other service:
+[tools/new-app/template-vps](../tools/new-app/template-vps) (`:new_vps_app_test`). The Worker template declares its owner Access application.
+After Infra apply creates it, follow the app's README to record the identities and audience. Declare the app's
+`[platform]` capabilities once it holds data. For any other service:
 
 1. Add an application-owned manifest and, for Cloudflare, the committed production config and its
    normal deploy wrapper, declared on the shared core `tools/cloud-config/worker-deploy.mjs` (as Watch's
