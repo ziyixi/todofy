@@ -20,6 +20,7 @@
  * The retention window and the lists share the settings' etag: each saves on top of the other's last change.
  */
 import type { ArchiveConsumer, DropboxBackup, ServiceStatus, Settings } from '@ziyixi/proto/recall/ui/v1/status_pb';
+import { EMPTY_SEARCH, toUrl } from '../query.ts';
 import { api } from '../api.ts';
 import { card, disclosure, kpi, meter, segmented } from '../components.ts';
 import { el, fill, kitButton, kitIcon, kitIconButton, selectField, textField, toast } from '@ziyixi/ui-dom';
@@ -187,20 +188,28 @@ function connectBackup(ctx: ViewContext, backup: DropboxBackup | undefined): HTM
     autocapitalize: 'none',
     value: backup?.appKey ?? '',
   });
-  const connect = async () => {
+  const submit = kitButton('连接', () => void connect());
+  async function connect() {
+    if (submit.disabled) return;
     const appKey = field.value.trim();
     if (appKey === '') {
       toast('先粘贴 Dropbox 应用的 App key', { tone: 'info' });
       return;
     }
-    await act(
+    submit.disabled = true;
+    submit.textContent = '正在连接…';
+    const answer = await act(
       (requestId) => api.connectDropboxBackup({ name: 'dropboxBackup', appKey, requestId }),
       '正在前往 Dropbox…',
       (answer) => {
         ctx.host.navigate(answer.authorizeUrl);
       },
     );
-  };
+    if (!answer) {
+      submit.disabled = false;
+      submit.textContent = '连接';
+    }
+  }
   field.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
@@ -232,12 +241,7 @@ function connectBackup(ctx: ViewContext, backup: DropboxBackup | undefined): HTM
       ),
       el('li', {}, '复制同一页的 App key，粘贴到这里，点 连接，在 Dropbox 里允许'),
     ),
-    el(
-      'div',
-      { class: 'actions' },
-      textField(field),
-      kitButton('连接', () => void connect()),
-    ),
+    el('div', { class: 'actions' }, textField(field), submit),
   ].filter((node): node is HTMLElement => node !== null);
 }
 
@@ -503,7 +507,8 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       list === 'siteOnly'
         ? { siteOnly: [...lists.siteOnly, value], noText: without('noText') }
         : { siteOnly: without('siteOnly'), noText: [...lists.noText, value] };
-    void saveLists(view, next, `已添加 ${value}（${LIST_NAMES[list]}）`, true);
+    const note = list === 'siteOnly' ? '。之前的页面仍保留，可在查找里逐页删除。' : '';
+    void saveLists(view, next, '已添加 ' + value + '（' + LIST_NAMES[list] + '）' + note, true);
   };
   field.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
@@ -518,6 +523,9 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       { class: 'hint' },
       '只记网站：只记录访问时间和网站，不记标题和路径（自己的银行、私人网站）。不存正文：记录访问时间、网址和标题，不保存正文和截图。',
     ),
+    lists.siteOnly.length
+      ? el('p', { class: 'hint' }, '名单只影响以后访问的内容。之前的页面仍保留，可在查找里逐页删除。')
+      : null,
     rows.length === 0 ? null : el('ul', { class: 'patterns' }, ...rows),
     el('div', { class: 'actions' }, textField(field), choice, kitButton('添加', add)),
     builtinLists(settings),
@@ -589,6 +597,16 @@ function patternRows(view: DenylistView, lists: Record<List, readonly string[]>)
         'li',
         {},
         el('span', { class: 'mono' }, pattern),
+        name === 'siteOnly'
+          ? el(
+              'a',
+              {
+                href: toUrl({ ...EMPTY_SEARCH, site: pattern.split('/')[0] ?? '' }),
+                'aria-label': '查找 ' + pattern + ' 的过往页面',
+              },
+              '查找',
+            )
+          : null,
         el('span', { class: 'chip muted' }, LIST_NAMES[name]),
         kitIconButton(
           kitIcon('close'),

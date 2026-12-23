@@ -391,11 +391,31 @@ describe('a large first upload', () => {
   });
 
   it('writes it in passes of at most the subrequests a pass may make, each file once, newest day first', async () => {
+    const first = start + DAYS * DAY;
+    dropbox.failNext('/2/files/download', () => new Response('', { status: 503 }));
+    expect(await h.step(first)).toMatchObject({ archive: 'retry', next: first + MINUTE });
+    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup?.errorCode).toBe(
+      'dropbox_unavailable',
+    );
+
     let passes = 0;
     let result;
     do {
       const before = dropbox.calls.length;
-      result = await h.step(start + DAYS * DAY + passes * MINUTE);
+      result = await h.step(first + (passes + 1) * MINUTE);
+      if (passes === 0) {
+        expect(result.archive).toBe('more');
+        expect(dropbox.files.size).toBeGreaterThan(0);
+        expect(dropbox.files.has('/state.json')).toBe(false);
+        const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
+        expect(status.dropboxBackup).toMatchObject({ errorCode: '', syncedSeq: 0 });
+        expect(status.textRetentionPausedReason).not.toBe('dropbox_failing');
+        expect(
+          await h.sql(
+            "SELECT key FROM meta WHERE key IN ('archive_failures','archive_retry_asked','archive_retry_ms')",
+          ),
+        ).toEqual([]);
+      }
       expect(dropbox.calls.length - before).toBeLessThanOrEqual(ARCHIVE_SUBREQUESTS);
       passes += 1;
     } while (result.archive === 'more' && passes < 50);

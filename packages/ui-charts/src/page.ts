@@ -135,6 +135,10 @@ export function chartBox(drawing: Drawing): HTMLElement & { readonly chart: Char
 /** A one-time value can require an explicit action inside the window. */
 type DetailTitle = string | { readonly title: string; readonly buttonsOnly: boolean };
 
+/** A router that already gives the open detail a history entry can own its dismissal. */
+type OpeningTitle =
+  DetailTitle | { readonly title: string; readonly buttonsOnly: false; readonly closeRoute: () => void };
+
 export interface DetailWindow {
   /** Shows other content in the same window (another day was picked inside it). */
   readonly show: (title: DetailTitle, ...body: Child[]) => void;
@@ -148,7 +152,7 @@ export interface DetailWindow {
  * phone), its chart first. Escape, the ✕, a press outside and the browser's Back close it and give the focus back.
  * Picking inside it changes its content; windows never stack.
  */
-export function openDetail(title: DetailTitle, ...body: Child[]): DetailWindow {
+export function openDetail(title: OpeningTitle, ...body: Child[]): DetailWindow {
   const opener = document.activeElement;
   const name = el('h2', { class: 'pc-dialog-title', id: 'pc-detail-title' });
   const close = el('button', {
@@ -206,7 +210,7 @@ export function openDetail(title: DetailTitle, ...body: Child[]): DetailWindow {
     if (buttonsOnly) event.preventDefault();
   });
   onScrimPress(dialog, dismiss);
-  const closed = closeOnBack(dismiss);
+  const closed = typeof title === 'object' && 'closeRoute' in title ? title.closeRoute : closeOnBack(dismiss);
   dialog.addEventListener('close', () => {
     closed();
     dialog.remove();

@@ -1,7 +1,7 @@
 import { rangeSpan } from '@ziyixi/ui-charts';
-import { Board, DayHistory, DayRecords, Facts, Panel } from '@ziyixi/ui-charts/react';
+import { Board, DayHistory, DayRecords, Facts, Panel, useDayClock } from '@ziyixi/ui-charts/react';
 import { LinkButton, Segmented } from '@ziyixi/ui-kit';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useEventDays, useEventHours, useEventList } from '../api/queries';
 import type { MailEvent } from '../api/types';
@@ -23,7 +23,7 @@ const NO_EVENTS: readonly MailEvent[] = [];
 /** The page's place in its address: the time it reads (?range=7d), what it is narrowed to, the open event. */
 function usePlace() {
   const [query, setQuery] = useSearchParams();
-  const [now] = useState(() => Date.now());
+  const [now] = useDayClock();
   const range = query.get('range') ?? '30d';
   const go = useCallback(
     (change: Readonly<Record<string, string>>, replace: boolean) =>

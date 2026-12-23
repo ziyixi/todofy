@@ -4,8 +4,8 @@
  * its budget; a retired device stops warning), an unknown path, `/` focusing the search box, a page's detail over the tab it came from, and back.
  */
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
-import { FakeServer, HOUR, MINUTE, NOW, page, pageId, textOf } from './test/fakeServer.ts';
-import { open, press } from './test/helpers.ts';
+import { FakeServer, HOUR, MINUTE, NOW, page, pageId, textOf, visit } from './test/fakeServer.ts';
+import { buttonNamed, open, press, testHost } from './test/helpers.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function settled(): Promise<void> {
@@ -15,6 +15,47 @@ async function settled(): Promise<void> {
 const line = (root: HTMLElement) =>
   [...root.querySelectorAll('.status-line > span')].map((node) => [node.textContent, node.className]);
 const DAY = 24 * HOUR;
+
+describe('returning to the diary', () => {
+  it('refreshes the local day and the header when the diary is visible again', async () => {
+    const fake = new FakeServer();
+    let now = NOW;
+    const root = await open(fake, '/day/2026-10-09', { ...testHost(), now: () => now });
+    expect(buttonNamed(root, '后一天').disabled).toBe(true);
+    const before = fake.calls.length;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settled();
+    expect(fake.calls).toHaveLength(before);
+    now += DAY;
+    vi.stubGlobal('scrollY', 128);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settled();
+    expect(buttonNamed(root, '后一天').disabled).toBe(false);
+    expect(document.documentElement.scrollTop).toBe(128);
+    expect(buttonNamed(root, '今天').disabled).toBe(false);
+    expect(fake.calls.length).toBeGreaterThan(before);
+  });
+
+  it('leaves a field in hand alone and refreshes after a few minutes on return', async () => {
+    const fake = new FakeServer();
+    let now = NOW;
+    fake.pages = [page('a', { site: 'docs.example.org', title: '合成页面' })];
+    fake.visits = [visit('a', [['09:20', '09:55']], { site: 'docs.example.org', title: '合成页面' })];
+    const root = await open(fake, '/', { ...testHost(), now: () => now });
+    const field = root.querySelector('input');
+    if (!field) throw new Error('missing search');
+    const before = fake.calls.length;
+    field.focus();
+    now += 6 * MINUTE;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settled();
+    expect(fake.calls).toHaveLength(before);
+    field.blur();
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settled();
+    expect(fake.calls.length).toBeGreaterThan(before);
+  });
+});
 
 describe('the shell', () => {
   it("has the 阅读 suite's bar, the quiet status line, and answers an unknown path", async () => {

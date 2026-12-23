@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { rangeSpan } from '@ziyixi/ui-charts';
+import { useDayClock } from '@ziyixi/ui-charts/react';
 import { useSearchParams } from 'react-router';
 import { filterOf } from '../api/client';
 
@@ -43,8 +44,7 @@ const FIRST_PAGE = { page: '', at: '' };
 export function useInboxPlace() {
   const [params, setParams] = useSearchParams();
   const [cursorHistory, setCursorHistory] = useState<string[]>([]);
-  // The clock the days are counted from: when the page opened or was last refreshed.
-  const [clock, setClock] = useState(() => Date.now());
+  const [clock, tick] = useDayClock();
   // A page's token holds for the days it was made for alone, so a later page keeps its clock beside the token: it can
   // be read again tomorrow. A token without one is not used.
   const at = Number(params.get('at'));
@@ -80,7 +80,7 @@ export function useInboxPlace() {
     selected: params.get('selected'),
     update,
     setRange,
-    tick: () => setClock(Date.now()),
+    tick,
     clear: () => {
       setCursorHistory([]);
       setParams({});

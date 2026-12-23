@@ -5,7 +5,17 @@
 import { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import { Book_Failure, Book_State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
-import { blackhole, callReal, expect, expectCall, fail, reply, serviceTest, waitFor } from '@ziyixi/service-test';
+import {
+  blackhole,
+  callReal,
+  expect,
+  expectCall,
+  fail,
+  reply,
+  serviceTest,
+  untilUtc,
+  waitFor,
+} from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
@@ -170,7 +180,14 @@ serviceTest(
   },
 );
 
-backupFaults({ fill: addBook });
+backupFaults({
+  fill: async (service) => {
+    // The suite advances a day after filling, then retries twice a minute apart. At noon the 07:29 UTC
+    // backup is due but well inside its 24-hour window for both retries.
+    await service.advanceClock(untilUtc('12:00'));
+    await addBook(service);
+  },
+});
 loginFaults('https://books.ziyixi.science/', ({ binding }) => {
   expectCall(binding('SHELL')).willRepeatedly(reply([]));
 });

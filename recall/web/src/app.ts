@@ -18,9 +18,10 @@ import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { mountSuiteBar } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
 import { emptyState } from './components.ts';
-import { parseDay } from './day.ts';
+import { dayKey, parseDay } from './day.ts';
 import { confirmMessage, el, toastRegion, typing, type ConfirmOptions } from '@ziyixi/ui-dom';
 import { statusParts } from './health.ts';
+import type { WindowChoice } from './views/windows.ts';
 import { renderOverview } from './views/overview.ts';
 import { renderPage } from './views/page.ts';
 import { renderSearch } from './views/search.ts';
@@ -73,6 +74,12 @@ export interface ViewContext {
   readonly onLeave: (cleanup: () => void) => void;
   /** How the view takes what it keeps of itself when the owner leaves it for another page (to come back to it). */
   readonly keep: (snapshot: () => unknown) => void;
+  /** Only the overview has a drill-down history. Its content stays in this tab's bounded memory. */
+  readonly windows: {
+    readonly push: (choice: WindowChoice) => void;
+    readonly close: () => void;
+    readonly restored: () => Kept['detail'];
+  };
   /** What the view kept of itself in this history entry, when back returns to it; undefined on a fresh visit. */
   readonly restored: () => unknown;
 }
@@ -80,6 +87,7 @@ export interface ViewContext {
 /** What a history entry keeps when the owner leaves it: where the page was scrolled, and its view's snapshot. */
 interface Kept {
   readonly scrollY: number;
+  readonly detail?: { readonly choice: WindowChoice; readonly depth: number; readonly scrollTop: number };
   readonly view: unknown;
 }
 
@@ -148,6 +156,43 @@ function mountShell(root: HTMLElement, route: () => string, go: (path: string) =
   return { main, bar, line };
 }
 
+const RETURN_REFRESH_MS = 5 * 60_000;
+
+/** The shell owns Back, the search shortcut and refresh on return to a stale diary. */
+function watchNavigation(
+  { main, host, go }: ViewContext,
+  lastRender: () => number,
+  restore: (foreground: boolean) => void,
+) {
+  // A UI mounted again (a test's next page) leaves the one before it deaf.
+  window.addEventListener('popstate', () => {
+    if (main.isConnected) restore(false);
+  });
+  // A phone can resume the same tab days later. Let an open dialog or unfinished search keep its DOM.
+  document.addEventListener('visibilitychange', () => {
+    if (!main.isConnected || document.hidden || !/^\/(?:day\/[^/]+)?$/.test(window.location.pathname)) return;
+    const now = host.now();
+    const renderedAt = lastRender();
+    if (dayKey(now) === dayKey(renderedAt) && now - renderedAt < RETURN_REFRESH_MS) return;
+    if (
+      document.querySelector('dialog[open], .pc-pop') ||
+      document.activeElement?.closest('input,textarea,select,[contenteditable]') ||
+      main.querySelector<HTMLInputElement>('.search-form input')?.value
+    )
+      return;
+    restore(true);
+  });
+  // `/` anywhere focuses the search box (on 搜索 itself, or after opening it).
+  document.addEventListener('keydown', (event) => {
+    if (!main.isConnected || event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey || typing(event))
+      return;
+    event.preventDefault();
+    const focusBox = () => document.querySelector<HTMLInputElement>('#q')?.focus();
+    if (window.location.pathname === '/search') focusBox();
+    else void go('/search').then(focusBox);
+  });
+}
+
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
 export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
   window.history.scrollRestoration = 'manual';
@@ -159,6 +204,8 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
   let leaving: (() => void)[] = [];
   const kept = new Map<string, Kept>();
   let snapshot: (() => unknown) | null = null;
+  let renderedAt = host.now();
+  let detail: Kept['detail'];
   let restoring: Kept | undefined;
 
   // A page is marked under the view it was opened from, which its own path does not say; an unknown path marks nothing.
@@ -184,10 +231,12 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
 
   /** Renders the current path; `restore` (back or forward) draws the view from what its entry kept, if anything. */
   const render = async (restore = false): Promise<void> => {
+    renderedAt = host.now();
     for (const cleanup of leaving) cleanup();
     leaving = [];
     snapshot = null;
     restoring = restore ? kept.get(entryKey()) : undefined;
+    detail = restoring?.detail;
     readStatus();
     // A page's text reads best in a narrow column; everything else takes the shared full width.
     main.classList.toggle('wide', !window.location.pathname.startsWith('/pages/'));
@@ -204,13 +253,23 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     restoring = undefined;
     if (back !== undefined) scrollPage(back.scrollY);
   };
-  const go = (path: string): Promise<void> => {
-    kept.set(entryKey(), { scrollY: window.scrollY, view: snapshot?.() });
+  const remember = (scrollTop = document.querySelector('dialog[open]')?.scrollTop ?? 0) => {
+    kept.set(entryKey(), {
+      scrollY: window.scrollY,
+      view: snapshot?.(),
+      ...(detail ? { detail: { ...detail, scrollTop } } : {}),
+    });
     for (const key of kept.keys()) {
       if (kept.size <= KEPT_ENTRIES) break;
       kept.delete(key);
     }
+  };
+  const push = (path: string) => {
+    remember();
     window.history.pushState({ from: current, key: crypto.randomUUID() }, '', path);
+  };
+  const go = (path: string): Promise<void> => {
+    push(path);
     scrollPage(0);
     return render();
   };
@@ -237,20 +296,29 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     keep: (take) => {
       snapshot = take;
     },
+    windows: {
+      push: (choice) => {
+        const path = window.location.pathname + window.location.search;
+        // A shared site link also needs a plain overview underneath it.
+        if (!detail && new URLSearchParams(window.location.search).has('site')) ctx.replace('/');
+        push(path);
+        detail = { choice, depth: (detail?.depth ?? 0) + 1, scrollTop: 0 };
+        remember(0);
+      },
+      close: () => {
+        if (detail) window.history.go(-detail.depth);
+      },
+      restored: () => restoring?.detail,
+    },
     restored: () => restoring?.view,
   };
-  // A UI mounted again (a test's next page) leaves the one before it deaf.
-  window.addEventListener('popstate', () => {
-    if (root.isConnected) void render(true);
-  });
-  // `/` anywhere focuses the search box (on 搜索 itself, or after opening it).
-  document.addEventListener('keydown', (event) => {
-    if (!root.isConnected || event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey || typing(event))
-      return;
-    event.preventDefault();
-    const focusBox = () => document.querySelector<HTMLInputElement>('#q')?.focus();
-    if (current === 'search' && window.location.pathname === '/search') focusBox();
-    else void go('/search').then(focusBox);
-  });
+  watchNavigation(
+    ctx,
+    () => renderedAt,
+    (foreground) => {
+      if (foreground) remember();
+      void render(true);
+    },
+  );
   return render();
 }

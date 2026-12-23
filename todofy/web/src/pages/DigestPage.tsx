@@ -5,7 +5,16 @@ import { useSearchParams } from 'react-router';
 import { useDailyMetrics, useOverview, useReports } from '../api/queries';
 import { idOf, type LatestReports, type MetricDay } from '../api/types';
 import { ErrorPanel, Loading } from '../components/ui';
-import { digestFacts, digestSteps, lastCounted, latencySpark, mailColumns, tokenSpark, tokensOf } from '../lib/digest';
+import {
+  digestFacts,
+  digestSteps,
+  lateReportTitle,
+  lastCounted,
+  latencySpark,
+  mailColumns,
+  tokenSpark,
+  tokensOf,
+} from '../lib/digest';
 import { formatCompact, formatDuration } from '../lib/format';
 import { DigestDetail, RankedTasks, StatusBadge, type Opened } from './digestDetail';
 import { RecomputeDialog, type ReportChoice } from './RecomputeDialog';
@@ -24,14 +33,14 @@ interface PanelProps {
 }
 
 /** Today's report, cut to the panel; the window has all of it. */
-function ReportPanel({ reports, onOpen, onAgain }: PanelProps) {
+function ReportPanel({ reports, onOpen, onAgain, lateTitle }: PanelProps & { lateTitle: string | undefined }) {
   const report = reports.summary;
   return (
     <Panel
-      title="今天的日报"
+      title={lateTitle ?? '今天的日报'}
       note="每日简报读的就是这一份"
       span={4}
-      aside={report === undefined ? undefined : <StatusBadge report={report} />}
+      aside={report === undefined ? undefined : <StatusBadge report={report} late={Boolean(lateTitle)} />}
     >
       {report === undefined ? (
         <>
@@ -42,6 +51,7 @@ function ReportPanel({ reports, onOpen, onAgain }: PanelProps) {
         <>
           <p className="pre digest-text digest-cut">{report.summary}</p>
           <LinkButton onClick={onOpen}>看全文</LinkButton>
+          {lateTitle && <LinkButton onClick={() => onAgain('summary')}>现在生成日报</LinkButton>}
         </>
       )}
     </Panel>
@@ -75,11 +85,13 @@ function RecommendationPanel({ reports, onOpen, onAgain }: PanelProps) {
 function DigestBoard({
   days,
   reports,
+  lateTitle,
   onOpen,
   onAgain,
 }: {
   days: readonly MetricDay[];
   reports: LatestReports;
+  lateTitle: string | undefined;
   onOpen: (opened: Opened) => void;
   onAgain: (kind: ReportChoice) => void;
 }) {
@@ -105,7 +117,12 @@ function DigestBoard({
       >
         <Chart drawing={drawings.mail} />
       </Panel>
-      <ReportPanel reports={reports} onOpen={() => onOpen({ kind: 'summary' })} onAgain={onAgain} />
+      <ReportPanel
+        reports={reports}
+        lateTitle={lateTitle}
+        onOpen={() => onOpen({ kind: 'summary' })}
+        onAgain={onAgain}
+      />
       <Figure
         title="写一份摘要要多久"
         number={half === undefined ? '—' : formatDuration(half)}
@@ -150,6 +167,7 @@ function useOpened(days: readonly MetricDay[]) {
 
 export function DigestPage() {
   const reports = useReports();
+  const lateTitle = lateReportTitle(reports.data?.summary, reports.dataUpdatedAt);
   const metrics = useDailyMetrics();
   const overview = useOverview();
   const days = metrics.data ?? NO_DAYS;
@@ -176,11 +194,12 @@ export function DigestPage() {
       ) : reports.isError ? (
         <ErrorPanel error={reports.error} onRetry={() => void reports.refetch()} />
       ) : (
-        <DigestBoard days={days} reports={reports.data} onOpen={setOpened} onAgain={makeAgain} />
+        <DigestBoard days={days} reports={reports.data} lateTitle={lateTitle} onOpen={setOpened} onAgain={makeAgain} />
       )}
       {opened === null ? null : (
         <DigestDetail
           opened={opened}
+          lateTitle={lateTitle}
           days={days}
           reports={reports.data}
           onPick={pickDay}
