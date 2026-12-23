@@ -3,13 +3,13 @@
   "convergence": {
     "api": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "books": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
@@ -23,7 +23,7 @@
     },
     "dashboard": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
       "state": "due"
     },
     "fleet": {
@@ -38,28 +38,28 @@
     },
     "links": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "mailsort": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "model-router": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "money": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "newsletter": {
       "desired": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
@@ -73,13 +73,13 @@
     },
     "personal-mcp": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "piano": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "platform": {
       "desired": "5c4428f5439ddce611216f06c3aac7ea90b15722",
@@ -88,7 +88,7 @@
     },
     "private": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7fa3129468d3fb5aa1745432eaefa53231d61481",
+      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
       "state": "due"
     },
     "recall": {
@@ -103,23 +103,23 @@
     },
     "storage": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "tasks": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "todofy": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "d1569987aca9b873dc95dba9bf82398308d24897",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "traces": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "ui": {
       "desired": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
@@ -128,8 +128,8 @@
     },
     "watch": {
       "desired": "0cf4e851f4000843f26574117b0456657e5f9086",
-      "observed": "7e2f8dbdf87f08e23f84f296c3f49f77d57c13c4",
-      "state": "due"
+      "observed": "0cf4e851f4000843f26574117b0456657e5f9086",
+      "state": "converged"
     },
     "website": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
@@ -152,7 +152,7 @@
     "tree": "94d434a8b435b534fd47079310a05421898b4dd8"
   },
   "holds": [],
-  "run": 51224535383,
+  "run": 51227813463,
   "units": {
     "api": {
       "kind": "worker",
