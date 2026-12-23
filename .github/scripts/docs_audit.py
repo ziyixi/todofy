@@ -44,6 +44,7 @@ from test_rules_registry import AGENTS, REGISTRY, citation_problems, load
 from test_wrangler_configs import TOGGLES, assert_dev_commands_pin_their_origin, dev_commands
 from workflow_sources import effective_ci
 
+AGENTS_MAX_BYTES = 24_000
 MIGRATION = re.compile(r"(?:[\w.-]+/)*migrations/\d{4}_[A-Za-z0-9_]+\.sql")
 
 
@@ -286,6 +287,23 @@ class DocLinks(unittest.TestCase):
 
 class AgentIndex(unittest.TestCase):
     """Rule DOCS: link the instructions from the root AGENTS.md index; copy CLAUDE.md beside each AGENTS.md."""
+
+    def assert_fits(self, data: bytes) -> None:
+        self.assertLessEqual(
+            len(data),
+            AGENTS_MAX_BYTES,
+            "DOCS: shorten the root AGENTS.md and link to the detailed instructions in their owning guides",
+        )
+
+    def test_root_instruction_size(self) -> None:
+        self.assert_fits((REPO / AGENTS).read_bytes())
+
+    def test_root_instruction_budget_counts_utf8_bytes(self) -> None:
+        boundary = ("规则" * 3_999 + "abcde" + "\n").encode("utf-8")
+        self.assertEqual(len(boundary), 24_000)
+        self.assert_fits(boundary)
+        with self.assertRaisesRegex(AssertionError, "DOCS"):
+            self.assert_fits(boundary + b"x")
 
     def test_agents_indexes_every_agent_instruction(self) -> None:
         problems = agent_index_problems(tracked_files(), read_file)

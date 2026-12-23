@@ -10,13 +10,18 @@ import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { Code } from '@ziyixi/proto/rpc-status';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { addBook, ready, reasonOf, startHarness, type Harness } from './harness.ts';
+import { readPage } from '../../ai/read-page.ts';
+import { APART } from '../../src/limits.ts';
+import { addBook, ready, reasonOf, sha256, startHarness, type Harness } from './harness.ts';
 
 const A = 'invented-book-a';
-const PICTURE = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+/** A greyscale JPEG frame header. */
+const jpeg = (width: number, height: number) =>
+  new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0]);
+const PICTURE = jpeg(500, 2000);
 const BLOCKS = [
   { kind: 'heading', text: 'One', level: 1, continued: false, box: [] },
-  { kind: 'picture', text: '', level: 0, continued: false, box: [100, 200, 900, 500] },
+  { kind: 'picture', text: '', level: 0, continued: false, box: [50, 400, 450, 2010] },
 ];
 const USAGE = { available: true, inputTokens: 4000, outputTokens: 900, estimatedCostMicrousd: 850, billingKind: 'api' };
 
@@ -63,25 +68,37 @@ it('reads a picture once, whatever becomes of the conversion, and says what it c
   expect(reading).toEqual({
     blocks: [
       { kind: 'heading', text: 'One', level: 1 },
-      { kind: 'picture', box: [100, 200, 900, 500] },
+      { kind: 'picture', box: [100, 200, 900, 1000] },
     ],
   });
   expect(asked[0]).toMatchObject({
-    model: 'openai/gpt-6-luna',
+    model: 'claude-haiku-5-5',
+    effort: 'low',
     feature: 'books.read-page',
-    pictures: [{ mimeType: 'image/jpeg', dataBase64: '/9j/4AECAw==' }],
+    pictures: [{ mimeType: 'image/jpeg', dataBase64: btoa(String.fromCharCode(...PICTURE)) }],
   });
+  expect(asked[0]?.input).toContain('500 pixels wide and 2000 pixels high');
   await h.converter.failBook({ lease, cause: Cause.CONVERTER });
   expect(await (await send(await claim())).json()).toEqual(reading);
   expect(asked).toHaveLength(1);
   expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 850 });
 });
 
+it('turns a wide picture’s pixels into rounded thousandths of each side, stopping at the edges', async () => {
+  says = { output: JSON.stringify({ blocks: [{ ...BLOCKS[1], box: [-1, 150, 1501, 499] }] }), usage: USAGE };
+  const answer = await send(await claim(), jpeg(2000, 500));
+  expect(await answer.json()).toEqual({ blocks: [{ kind: 'picture', box: [0, 300, 751, 998] }] });
+  expect(asked[0]?.input).toContain('2000 pixels wide and 500 pixels high');
+});
+
 it('takes only a picture it can send on, from the converter that has the book', async () => {
   const lease = await claim();
   expect(reasonOf(await (await send('another-lease')).json())).toBe('LEASE_LOST');
   expect(reasonOf(await (await send(lease, new Uint8Array(1_500_001))).json())).toBe('BAD_REQUEST');
+  for (const bad of [new Uint8Array(100), PICTURE.subarray(0, 11), jpeg(500, 0)])
+    expect(reasonOf(await (await send(lease, bad)).json())).toBe('BAD_REQUEST');
   expect(asked).toHaveLength(0);
+  expect(await h.keys('FILES', `${A}/read/`)).toEqual([]);
 });
 
 it('tells a page it cannot read from a reader that is away and from money that is spent', async () => {
@@ -117,7 +134,7 @@ const answered = async () => {
   const { blocks } = await response.json<{ blocks?: { text: string }[] }>();
   return [response.status, blocks?.[0]?.text, asked.map(({ model }) => model)];
 };
-const [USUAL, BETTER] = ['openai/gpt-6-luna', 'openai/gpt-6.1-terra'];
+const [USUAL, BETTER] = ['claude-haiku-5-5', 'claude-sonnet-5-5'];
 
 it('reads a page of words twice, and takes it when both say the same', async () => {
   says = pageOf(LAMP);
@@ -157,14 +174,19 @@ it('pays the usual model once for a page, however long the better one is away', 
   const models = () => asked.map(({ model }) => model);
   says = (nth) => (nth === 1 ? pageOf(LAMP) : away);
   expect(reasonOf(await (await send(lease)).json())).toBe('READER_AWAY');
+  expect(await book()).toMatchObject({ readPageCount: 0, readCostMicrousd: 850 });
+  const digest = sha256(`${sha256(PICTURE)} ${USUAL} low ${BETTER} ${String(APART)} ${readPage.digest}`);
+  const key = `${A}/read/1-${digest}`;
+  expect(await h.keys('FILES', `${A}/read/`)).toEqual([`${key}.draft`]);
   says = (nth) => (nth === 3 ? pageOf(GATE) : away);
   expect(reasonOf(await (await send(lease)).json())).toBe('READER_AWAY');
   expect(reasonOf(await (await send(lease)).json())).toBe('READER_AWAY');
+  expect(await book()).toMatchObject({ readPageCount: 0, readCostMicrousd: 2 * 850 });
   says = pageOf(`${LAMP} So it was.`);
   expect(await (await send(lease)).json()).toMatchObject({ blocks: [{ text: `${LAMP} So it was.` }] });
   expect(models()).toEqual([USUAL, USUAL, USUAL, BETTER, BETTER, BETTER]);
   expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 3 * 850 });
-  expect((await h.keys('FILES', `${A}/read/`)).map((key) => key.split('.').at(-1))).toEqual(['json']);
+  expect(await h.keys('FILES', `${A}/read/`)).toEqual([`${key}.json`]);
 });
 
 it('begins anew with a page nobody could make out', async () => {
