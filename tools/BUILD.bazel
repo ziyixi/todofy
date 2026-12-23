@@ -194,6 +194,7 @@ source_audit_files(
         "//tools/notify/testing:source_audit_files",
         "//tools/programs:source_audit_files",
         "//tools/programs/testing:source_audit_files",
+        "//tools/rebuild-drill:source_audit_files",
         "//tools/rules:source_audit_files",
         "//tools/scheduled-runs:source_audit_files",
         "//tools/service-catalog:source_audit_files",
