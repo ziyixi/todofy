@@ -25,8 +25,11 @@ by Home. None of them is registered, started or made up from here, nor the other
 2. The run fires each `owed` run once by its `trigger_id` and goes on with its own work.
 3. `schedule_finish(task, outcome, code?)` is the last call, also when there was nothing to say.
 
-An assistant whose scheduler is only [an alarm](assistant-switch.md#alarms) calls `schedule_next` instead of the first
-two: it is handed its due and owed tasks one by one.
+For [alarms](assistant-switch.md#alarms), `schedule_next({channel})` replaces the first two steps. An explicit
+channel limits due runs, owed runs and trials to that exact channel. The task that expires soonest comes first.
+A missed run can be made up at the next alarm in the same channel. Each continuation uses the original arguments,
+including after a `schedule_finish` on another connection. A global alarm uses `schedule_next({})` throughout and
+can take work across channels.
 
 Three tasks are recorded by the server itself, from a call only they make, whatever their prompt says: the morning's
 full `day_brief`, the ops round's `ops_checkin` (its start and its end; a check-in Home refuses records nothing) and
@@ -45,7 +48,7 @@ Each task has a rule, set when it is registered:
 | `make_up` | `rerun` (never started, failed, or silent for 90 minutes after its start), `rerun_unstarted` (only when it never started), `none` | `rerun` |
 | `evidence` | The call that proves it runs: `checkin`, `day_brief`, `ops_round`, `ops_brief` | `checkin` |
 
-An owed run is handed to the next task of the assistant that starts, whichever that is: by then there is quota again.
+For a scheduler with one trigger per task, the next task that starts can offer another task’s owed run.
 It is handed out once in 45 minutes until it starts, so a run fired into another empty quota is fired again later, and
 a run starts at most twice. No credential is involved: the assistant fires its own task with its own scheduler tool.
 An assistant can fire only the triggers of its own scheduler, so a task whose assistant is another one is left to that
@@ -64,8 +67,11 @@ then on, one the list leaves out is stopped. The assistant calls it after it cre
 a start answers `sync_due` (a week since the last one). `schedule_list` reads the registry. At most 40 tasks; runs are
 kept for 120 days.
 
-`schedule_set(task, …)` changes one task where the registry is the only schedule: a new one, another time, another rule,
-or a stop.
+`schedule_set(task, …)` adds, changes or stops a task where the registry is the only schedule. An omitted `channel`
+keeps the existing channel or defaults to `own` for a new task. Both `schedule_set` and `schedule_next` use the
+`schedule_sync` channel format of 1–64 ASCII letters, digits, underscores or hyphens. Moving a task keeps its
+assistant, watch start, runs and rule. The move clears that task’s old trials so a new assistant has to prove it can
+run in the new channel.
 
 A task's key is its own, not an assistant's. `assistant` is a short code for whose it is now, or null when that is not
 known, which stops nothing. `assistant_take_over` moves it, and its past runs and rule stay. Only the assistant in charge
