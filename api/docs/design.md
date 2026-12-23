@@ -49,7 +49,7 @@ a dangerous one waits until it is given. A grant that names something the catalo
 1. The address and verb are looked up in the catalog. An unknown address is 404 to a valid key and 401 to anyone else.
 2. `ApiState.admit`, one synchronous step: the program is there and not stopped; its count for this minute; the grant; for
    a change, its `Idempotency-Key`. The call is written down before the app hears of it.
-3. The app answers, within 60 seconds. It gets the program's address, query and body, and none of its headers but the
+3. The app answers, within 60 seconds and with all of its answer; only a file may take longer to arrive. It gets the program's address, query and body, and none of its headers but the
    content type and a file's SHA-256.
 4. `ApiState.settle`: status and duration, and the answer to a change.
 

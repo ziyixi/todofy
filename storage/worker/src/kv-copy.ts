@@ -29,7 +29,7 @@ import {
   readBounded,
   type DrillReason,
 } from './drill.ts';
-import type { Dropbox } from './dropbox.ts';
+import { inTime, type Dropbox } from './dropbox.ts';
 import { hex, providerPath, providerRoot } from './keys.ts';
 import {
   KV_ANY_MANIFEST,
@@ -366,7 +366,7 @@ export function kvDropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, nam
           throw new Error('PROVIDER_RESPONSE_INVALID');
         }
         return (
-          download.response.body ??
+          inTime(download) ??
           new ReadableStream({
             start(controller) {
               controller.close();

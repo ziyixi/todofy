@@ -21,6 +21,7 @@ export type Action<I = never, O = never> =
   | { readonly do: 'real' }
   | { readonly do: 'delay'; readonly ms: number; readonly then: Action<I, O> }
   | { readonly do: 'cut'; readonly bytes: number; readonly then: Action<I, O> }
+  | { readonly do: 'trickle'; readonly then: Action<I, O> }
   | { readonly do: 'crash'; readonly then: Action<I, O> | undefined };
 
 export type HeaderMap = Readonly<Record<string, string>>;
@@ -60,9 +61,11 @@ export function resetConnection(): Action {
   return { do: 'reset' };
 }
 
+const JSON_TYPE: HeaderMap = { 'content-type': 'application/json' };
+
 /** Answers 200 with bytes that are not the documented message. */
 export function garbage(body: string | Uint8Array = '<html>not the answer</html>'): Action {
-  return { do: 'http', status: 200, body, headers: { 'content-type': 'application/json' } };
+  return { do: 'http', status: 200, body, headers: JSON_TYPE };
 }
 
 /** Does `then` after `ms` real milliseconds. */
@@ -73,6 +76,14 @@ export function delay<I, O>(ms: number, then: Action<I, O>): Action<I, O> {
 /** Announces the whole answer, sends its first `bytes` bytes and drops the connection. */
 export function cutAfter<I, O>(bytes: number, then: Action<I, O>): Action<I, O> {
   return { do: 'cut', bytes, then };
+}
+
+/**
+ * Answers at once and never gets to the end: the body comes a byte at a time, and after its last one line breaks follow
+ * for good. No wait between two bytes is long, so only a limit on the whole answer ends it.
+ */
+export function trickle<I, O>(then?: Action<I, O>): Action<I, O> {
+  return { do: 'trickle', then: then ?? { do: 'http', status: 200, body: '', headers: JSON_TYPE } };
 }
 
 /**

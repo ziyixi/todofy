@@ -33,6 +33,37 @@ it('limits every call of a bucket, which still sees its own `this`', async () =>
   await refused;
 });
 
+/** What `dripping` was asked: Node forgets a Request nobody holds, and its signal with it. */
+const asked: Request[] = [];
+/** Another Worker whose answer begins at once and never ends, unless its caller leaves. */
+const dripping = {
+  fetch: (sent: Request): Promise<Response> => {
+    asked.push(sent);
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{'));
+        sent.signal.addEventListener('abort', () => {
+          controller.error(sent.signal.reason);
+        });
+      },
+    });
+    return Promise.resolve(new Response(body));
+  },
+};
+
+describe.each([
+  ['a limited binding', () => limited('Tasks', dripping, 40)],
+  ['outbound', () => outbound('Tasks', dripping, { attemptMs: 40, deadlineMs: 2000, attempts: 3 })],
+])('an answer that begins and never ends, through %s', (_name, make) => {
+  beforeEach(() => vi.useRealTimers());
+
+  it('ends within the limit as well', async () => {
+    const answer = await make().fetch(new Request('https://tasks.test/x'));
+    expect(answer.status).toBe(200);
+    await expect(answer.text()).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+});
+
 describe('outbound', () => {
   const limits = { attemptMs: 40, deadlineMs: 2000, attempts: 3 };
   const request = (method = 'GET') => new Request('https://storage.test/x', { method });

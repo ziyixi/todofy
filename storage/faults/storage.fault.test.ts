@@ -10,6 +10,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  trickle,
   waitFor,
   type RawReply,
   type RawRequest,
@@ -44,11 +45,11 @@ function dropbox(mockHost: ServiceTestContext['mockHost']) {
     onCall(method).willByDefault(byDefault);
     return { method, answer: byDefault };
   };
-  route(API, '/oauth2/token');
+  const tokens = route(API, '/oauth2/token');
   route(API, '/2/files/get_metadata');
   route(API, '/2/files/list_folder');
   route(CONTENT, '/2/files/download', 'GET');
-  return { fake, uploads: route(CONTENT, '/2/files/upload') };
+  return { fake, tokens, uploads: route(CONTENT, '/2/files/upload') };
 }
 
 /** The owner connects Dropbox and gives an app its key, as the page and the browser do. */
@@ -94,6 +95,24 @@ serviceTest('refuses a write in time while Dropbox is silent, and takes it after
   expect((await write(service, key, 'synthetic')).status).toBe(200);
   expect(await read(service, key)).toBe('synthetic');
 });
+
+serviceTest(
+  "refuses in time while Dropbox's answers trickle in, and goes on afterwards",
+  async ({ mockHost, start }) => {
+    const { fake, tokens, uploads } = dropbox(mockHost);
+    const service = await start({ timeScale: 0.02 });
+    const key = await appKey(service);
+    // The token of a new process: every call waits for this one answer.
+    await service.restart({ timeScale: 0.02 });
+    expectCall(tokens.method).willOnce(trickle(tokens.answer)).willRepeatedly(tokens.answer);
+    expect((await write(service, key, 'synthetic')).status).toBe(503);
+    expectCall(uploads.method).willOnce(trickle()).willRepeatedly(uploads.answer);
+    expect((await write(service, key, 'synthetic')).status).toBe(503);
+    expect(fake.files.has(FILE)).toBe(false);
+    expect((await write(service, key, 'synthetic')).status).toBe(200);
+    expect(await read(service, key)).toBe('synthetic');
+  },
+);
 
 serviceTest('serves files while R2 refuses its own backup, says so, and backs up later', async (test) => {
   dropbox(test.mockHost);

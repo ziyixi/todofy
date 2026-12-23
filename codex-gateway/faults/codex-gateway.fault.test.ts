@@ -9,6 +9,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  trickle,
   waitFor,
   type RawReply,
   type RunningService,
@@ -21,6 +22,8 @@ const CODEX = 'https://codex.example.com';
 const MODEL = 'gpt-6.2-sol';
 const TRACE = '0af7651916cd43dd8448eb211c80319c';
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+/** The issuer's certificates. */
+const KEYS = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256', use: 'sig' }] };
 
 const encoded = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
 
@@ -70,9 +73,7 @@ const refused = (codexErrorInfo: unknown) => ({
 
 /** A signed-in Codex that answers every turn; a test changes what it says. */
 function codex({ mockHost, mockRoute }: ServiceTestContext) {
-  onCall(mockHost(ISSUER, 'GET', '/cdn-cgi/access/certs')).willByDefault(
-    said({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256', use: 'sig' }] }),
-  );
+  onCall(mockHost(ISSUER, 'GET', '/cdn-cgi/access/certs')).willByDefault(said(KEYS));
   const rpc = (method: string) => mockHost(CODEX, 'POST', `/${method}`);
   const says = (method: string, result: unknown) => onCall(rpc(method)).willByDefault(said({ result }));
   says('initialize', { userAgent: 'synthetic/0.179.0 (test)' });
@@ -177,6 +178,16 @@ serviceTest('without the login keys nobody gets in, and the service stays up', a
   });
   expect(await health(service)).toMatchObject({ status: 'ok' });
   await waiting;
+});
+
+serviceTest('login keys that trickle in without an end keep nobody waiting', async (context) => {
+  codex(context);
+  expectCall(context.mockHost(ISSUER, 'GET', '/cdn-cgi/access/certs'))
+    .willOnce(trickle())
+    .willRepeatedly(said(KEYS));
+  const service = await context.start();
+  await expect(generate(service)).rejects.toMatchObject({ status: { reason: 'ACCESS_KEYS_UNAVAILABLE' } });
+  await generate(service);
 });
 
 serviceTest('many turns that think for long do not keep the next caller out', async (context) => {
