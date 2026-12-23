@@ -19,7 +19,7 @@
  *   critical sets critical_at (the brief's new critical item), as the return of a critical condition does whose open
  *   item had recovered. Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A
  *   closed item opens again when its signature changed or its condition had recovered since; a harmless one when its
- *   signature changed or its verdict expired. The attempts stay with the item.
+ *   signature changed or its verdict expired. The attempts stay with the item; its plan, about the last episode, goes.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
  * - A shelved item whose shelving ended returns to needs_owner, and one whose condition rose to critical or was joined
@@ -192,7 +192,7 @@ function withJoined(code: string, evidence: Evidence, joined: string | undefined
  */
 export function reopenJoined(store: ItemStore, item: Item, since: number, now: number): Item {
   const joined = item.code === JOBS_CODE ? Date.parse(item.evidence.times[JOINED_TIME] ?? '') : Number.NaN;
-  return joined > since ? apply(store, item, { kind: 'reopen', joined: true }, now) : item;
+  return joined > since ? apply(store, item, { kind: 'reopen' }, now) : item;
 }
 
 /** Whether a condition seen again reopens its item: closed and changed or recovered, or harmless and changed or out of time. */
@@ -212,7 +212,7 @@ interface Seen {
 
 /** The item with Home's own event for a condition seen again on it: a reopen, or the end of a shelving it outgrew. */
 function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, severity }: Seen): Item {
-  if (reopen) return apply(store, found, { kind: 'reopen', joined }, now);
+  if (reopen) return apply(store, found, { kind: 'reopen' }, now);
   if (found.state === 'shelved' && (joined || (found.severity !== 'critical' && severity === 'critical')))
     return apply(store, found, { kind: 'unshelve', risen: true }, now);
   return found;

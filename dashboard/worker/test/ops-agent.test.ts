@@ -301,6 +301,8 @@ describe("Home's self-test item", () => {
   it("reads an item Home approved by the policy to both connections, the approval in the IDL's fields only", async () => {
     const c = await setUp((value) => {
       ((value.policy as JsonObject).fix_run as JsonObject).auto_approve = true;
+      // The capacity rule asks for a code change here; the fixture's leaves its items to the owner.
+      (((value.rules as JsonObject[])[2] as JsonObject).disposition as JsonObject).plan = 'code_change';
     }, true);
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
