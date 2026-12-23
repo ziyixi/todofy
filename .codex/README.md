@@ -24,20 +24,15 @@ assess changes to existing code for new concepts.
 ## MCP Isolation Boundaries
 
 1. **Unattended fix runs (`codex/ops-fix-*`)**:
-   - Connect ONLY to `mcp-ops` (with `OPS_ACCESS_SERVICE_TOKENS`, or in the scheduled run on the owner's Mac signed in
-     as the owner) and call ONLY `ops_fix_list` and `ops_fix_report`.
+   - Connect ONLY to `mcp-ops` (`OPS_ACCESS_SERVICE_TOKENS`) and call ONLY `ops_fix_list` and `ops_fix_report`.
    - Never connect to `mcp-owner` (`/ops-owner`), the main owner Personal Cloud connector, Gmail, Calendar, Drive,
      Notes, Tasks, Watch, or Recall.
 2. **Unattended maintenance runs (`codex/docs-*`, `codex/deps-*`, `codex/rules-*`, `codex/ci-health-*`,
    `codex/review-*`, `codex/security-*`)**:
-   - Authenticate to the main `mcp` host with `AUTOMATION_ACCESS_SERVICE_TOKENS`, which the Worker confines to
+   - Authenticate to the main `mcp` host ONLY with `AUTOMATION_ACCESS_SERVICE_TOKENS`, which the Worker confines to
      `run_report`, `inbox_add`, `inbox_list`, `inbox_resolve` (`triaged`/`done` only), `graph_review_*`, and
      read-only `cloud_status` / `cloud_app_status`.
-   - The [scheduled runs that Codex does on the owner's Mac](../docs/scheduled-runs.md#codex-does-the-runs) may instead
-     use the connection the owner signed in to in ChatGPT (owner, 2026-12-23). They call ONLY `graph_review_*`,
-     `run_report`, `cloud_status` and `cloud_app_status` there. The Worker does not enforce this list, because it sees
-     the owner; their instructions and the app's per-tool approvals do.
-   - Never access Mail, Tasks, Notes, Watch, Recall, Work, or `/owner/restore`, on either way in.
+   - Never use owner OAuth tokens or access Mail, Tasks, Notes, Watch, Recall, Work, or `/owner/restore`.
 3. **Interactive Dot / ChatGPT sessions**:
    - Follow three-domain isolation: Daily Dot (`mcp` only), Ops Round Dot (`mcp-ops` only), and Ops Brief Dot
      (`mcp-owner` only).
