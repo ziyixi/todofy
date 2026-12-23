@@ -1,16 +1,13 @@
 # Update the private pointer
 
 Branch: codex/entry-amounts
-Status: in-progress
+Status: merged
 Updated: 2026-12-23
+Archived: 2026-12-23
 
 ## Done
 
-Reviewed the starting revision.
-
-## Remaining
-
-Verify the change and update the pointer.
+Advance the private pointer. Details are in the [private handoffs](../../../private/HANDOFF.md).
 
 ## Merge order
 
@@ -18,7 +15,7 @@ Merge the private change first, then the parent pin after its checks pass.
 
 ## Evidence
 
-Local checks are pending. See [private handoffs](../private/HANDOFF.md).
+Local checks passed with fresh test results.
 
 ## After release
 
