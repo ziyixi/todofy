@@ -12,6 +12,11 @@ import {
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
 
+test.afterEach(async ({ page }) => {
+  // A rejected drop starts a list refresh. Let its route finish reading the response before the context closes.
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 const task = (id: string, title: string, fields: Partial<SeedTask> = {}): SeedTask => ({
   id,
   title,
