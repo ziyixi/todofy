@@ -39,11 +39,9 @@ The dashboard, Fleet and Storage suites passed all 62 targets.
 
 ## Integration
 
-The temporary Go files are excluded. This base alone cannot build the observer on macOS because its filesystem
-statistics differ from Linux. The long Unix socket path and the full-disk fault test also fail on this Mac. Land
-the separate platform fixes before this group, then run the host checks and the full drill in Linux CI, including
-the container and AppArmor checks that Bazel skipped here. Follow with the remaining rebuild groups before updating
-the shared recovery runbook.
+The separate platform fixes are on main. With that main integrated, 24 applicable local Bazel targets passed,
+including the full rebuild, observer, bus, fault tests and installation checks. The container and AppArmor checks
+require Linux. Follow with the remaining groups before updating the shared recovery runbook.
 
 ## After release
 
