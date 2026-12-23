@@ -21,8 +21,10 @@ function invalidIn(baseText: string, bytes: number): string {
   return bytes > MAX_PROMPT_BYTES ? '两段文本合计最多 12 KiB（UTF-8），请缩短后保存。' : '';
 }
 
-function stateOf(saved: ClassificationPrompt | null, busy: boolean, dirty: boolean): string {
-  if (saved === null) return busy ? '正在读取提示词…' : '';
+function stateOf(saved: ClassificationPrompt | null, loading: boolean, dirty: boolean): string {
+  // Also over the text of an earlier visit: it takes no typing until it has been read again.
+  if (loading) return '正在读取提示词…';
+  if (saved === null) return '';
   if (dirty) return '有未保存的修改。';
   return saved.updateTime === undefined ? '当前为默认内容，尚未保存。' : `上次保存 ${when(saved.updateTime)}`;
 }
@@ -85,7 +87,7 @@ export function promptCard(): PromptCard {
     size.textContent = `${String(bytes)} / ${String(MAX_PROMPT_BYTES)} 字节（UTF-8）`;
     validation.textContent = invalid;
     validation.hidden = invalid === '';
-    state.textContent = stateOf(saved, busy, dirty);
+    state.textContent = stateOf(saved, busy && !saving, dirty);
   };
 
   const fail = (prefix: string, error: unknown) => {

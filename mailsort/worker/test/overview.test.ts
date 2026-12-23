@@ -179,6 +179,12 @@ describe('mailSummary', () => {
     }
     const summary = mailSummary(s, NOW, DAYS);
     expect([summary.waitingCount, summary.waitingTodayCount]).toEqual([2, 1]);
+    // New mail is unread too and gets into the batch: what waited before the batch began is still today's.
+    s.setMeta('unread_scan', JSON.stringify({ startedAt: NOW - MINUTE, listed: true }));
+    s.run(`INSERT INTO unread_batch (message_id) VALUES ('early')`);
+    queue('early', NOW - 2 * MINUTE);
+    const later = mailSummary(s, NOW, DAYS);
+    expect([later.waitingCount, later.waitingTodayCount]).toEqual([3, 2]);
     expect(summary.decideTime).toEqual(timestampFromMs(NOW - HOUR + 10 * MINUTE));
     expect(mailSummary(store(), NOW, DAYS)).toMatchObject({
       series: [],

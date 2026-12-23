@@ -245,8 +245,21 @@ describe('classification prompt editor', () => {
       etag: 'elsewhere',
     });
     await visit('/labels');
+    const fetcher = globalThis.fetch;
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => (finish = resolve));
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url.includes('/classificationPrompt')) await waiting;
+      return fetcher(url, init);
+    });
     await visit('/settings');
+    // The text of the last visit is there but takes no typing: the card says what it waits for.
+    expect(field(root, 'personal').readOnly).toBe(true);
+    expect(editor(root).textContent).toContain('正在读取提示词…');
+    finish();
+    await settle();
     expect(field(root, 'personal').value).toBe('另一处保存的合成规则。');
+    expect(editor(root).textContent).not.toContain('正在读取提示词…');
   });
 
   it('preserves an unsaved editor instance when the existing mode card reloads settings', async () => {

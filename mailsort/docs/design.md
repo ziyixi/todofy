@@ -231,14 +231,15 @@ refuses every owner mutation but settings with CONSOLIDATION_ACTIVE, so no prior
 (who decided, which tier, where it is), with the hours of the last seven days, the mail per day by tier and the
 busiest senders of 28 days around it. Days and hours are the browser's. A click on a path, a day, an hour or a sender
 opens one window with that part's own chart, then its letters. The window behind 分拣 says first why no mail is sorted
-(the Gmail login is lost, the mode is 关闭) and the one step that changes it; the mode card of 设置 says the same, and
-neither speaks of a next batch then. A board left open is read again when it is shown after five minutes or on a new
-day, and a page that could not be read has 重试.
+(the Gmail login is lost, the mode is 关闭) and the one step that changes it; the mode card of 设置 says the same of a
+lost login, and neither speaks of a next batch then. A board left open is read again when it is shown after five
+minutes or on a new day, and a page that could not be read has 重试.
 
-今天到信 counts mail sorted already and mail that still waits and came since midnight (`waiting_today_count`). The
-owner's batch of old unread mail waits in the same queue but is in neither count: 分拣 names what is left of it. A
-sender's count holds the same mails as the window behind it: the browser's 28 days (`senders_start_time`), mail left in
-Spam too, though nobody is named for spam alone.
+今天到信 counts mail sorted already and mail that still waits and was queued since midnight (`waiting_today_count`). The
+old mail of the owner's unread batch waits in the same queue but is in neither count: 分拣 names what is left of the
+batch. New mail that waited before the batch began is counted as before, though the batch holds it too. A sender's count
+holds the same mails as the window behind it: the browser's 28 days (`senders_start_time`), mail left in Spam too, though
+nobody is named for spam alone.
 
 `SummarizeMail` (`worker/src/overview.ts`) answers the board from the decisions already kept, in a few bounded
 indexed reads: mails per hour of arrival by tier, decider and place, the busiest senders, and today's counts of the two
@@ -257,8 +258,9 @@ safe error and last successful response; configuration presence does not check n
 分级 shows the four queues and explicit unread-batch progress. 设置 shows the catalog model and effort selectors and
 5/15/30/60-minute interval selector, the fresh next-batch time and editable personal rules with a collapsed
 base-prompt field, alongside mode/write controls and undo. Saving updates that card in place; a prompt-load failure
-leaves other settings usable. Unsaved prompt text stays while the app is open, whatever tab is looked at, and the
-browser asks before the page goes. In a range of the owner's own, a day without a time is the whole day at either end. Old examples, model stages and replay results are labelled history.
+leaves other settings usable. Unsaved prompt text stays while Mailsort is open, whatever page of it is looked at, and the
+browser asks before the page goes (Safari on an iPhone does not). In 撤销's own range a day without a time is the whole
+day at either end. Old examples, model stages and replay results are labelled history.
 
 Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget
 warnings apply only while Claude is selected. For seven days after the owner saves the prompt it carries

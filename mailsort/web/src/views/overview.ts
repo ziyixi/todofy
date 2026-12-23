@@ -43,7 +43,7 @@ import {
   type PlaceId,
   type Selection,
 } from '../mail.ts';
-import { classifierDetails, lostLogin, sortingNote } from './classifier.ts';
+import { classifierDetails, loginProblem, sortingNote } from './classifier.ts';
 import { frame } from './common.ts';
 import { HOURS, letters, mailWindow, openAddressed, senderBars, type OpenMail } from './mail-detail.ts';
 
@@ -111,7 +111,8 @@ function waitingText(mail: SummarizeMailResponse, status: ServiceStatus | null):
 }
 
 function sorting({ mail, status }: Page): Standing {
-  if (lostLogin(status) !== null) return { text: 'Gmail 授权失效', state: 'danger' };
+  const problem = loginProblem(status);
+  if (problem !== null) return { text: problem, state: 'danger' };
   if (status?.effectiveMode === Mode.OFF) return { text: '已关闭', state: 'idle' };
   const failing = status !== null && (status.classifier?.lastErrorCode ?? '') !== '';
   return { text: waitingText(mail, status), state: failing ? 'warn' : 'ok' };

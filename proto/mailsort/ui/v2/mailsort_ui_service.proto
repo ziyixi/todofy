@@ -687,7 +687,8 @@ message SummarizeMailResponse {
   // The 8 senders with the most mails since senders_start_time, most first, each counted as InspectMail counts it; a
   // sender of nothing but mail left in Spam is not named.
   repeated MailSender senders = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Mails waiting for the next batch, without those of an unread batch: ServiceStatus.unread_classification counts them.
+  // Mails waiting for the next batch, without the old mail that an unread batch queued: ServiceStatus.unread_classification
+  // counts that.
   int32 waiting_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When the newest decision was made; absent before the first.
   google.protobuf.Timestamp decide_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];

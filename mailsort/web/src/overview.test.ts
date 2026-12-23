@@ -226,12 +226,19 @@ describe('the window', () => {
       'Gmail 授权失效，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify',
       false,
     ],
+    [
+      { authState: ServiceStatus_AuthState.NOT_CONFIGURED },
+      'Gmail 未授权，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify',
+      false,
+    ],
     [{ effectiveMode: Mode.OFF }, '已关闭，新邮件不会分拣：在“分拣设置”里切换模式', false],
     [{ effectiveMode: Mode.SHADOW }, '影子：只判断和记录，不改 Gmail', true],
   ])('says first why mail is not sorted and what to do: %o', async (status, first, batches) => {
     const server = new FakeServer();
     server.status = status;
     const root = await open(server);
+    // The step names the same trouble as the window behind it.
+    expect(texts(root, '.pc-step')[3]).toBe(`④ 分拣${batches ? '2 封等下一批' : (first.split('，')[0] ?? '')}`);
     await press('④ 分拣', root);
     const window_ = dialog();
     expect(window_?.querySelector('.pc-detail')?.firstElementChild?.textContent).toBe(first);

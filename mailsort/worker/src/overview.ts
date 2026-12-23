@@ -28,6 +28,7 @@ import { labelRef } from './model.ts';
 import type { NeighbourCounts } from './neighbours.ts';
 import { bad } from './reasons.ts';
 import type { Store } from './store.ts';
+import { waitingMail } from './unread.ts';
 
 /** 28 local days fit in 29 whole ones, whatever the time zone. */
 const SPAN_MS = 29 * DAY;
@@ -144,19 +145,6 @@ function countHours(store: Store, cte: string, params: readonly (string | number
   );
 }
 
-/**
- * The mail that still waits for the model, and how much of it came since `dayStart`. The owner's unread batch
- * (unread.ts) waits in the same queue, but it is old mail with a progress of its own.
- */
-function waiting(store: Store, dayStart: number): { waitingCount: number; waitingTodayCount: number } {
-  const counted = store.one<{ n: number; today: number }>(
-    `SELECT count(*) AS n, coalesce(sum(p.added_at >= ?), 0) AS today FROM pending p WHERE NOT EXISTS (
-       SELECT 1 FROM unread_batch b WHERE b.message_id = p.message_id AND b.state = 'pending' AND b.ledger_id IS NULL)`,
-    dayStart,
-  );
-  return { waitingCount: counted?.n ?? 0, waitingTodayCount: counted?.today ?? 0 };
-}
-
 /** The caller's local days, as SummarizeMail names them. */
 export interface SummaryDays {
   /** Midnight of today. */
@@ -182,7 +170,8 @@ export function mailSummary(
     series: countHours(store, ALL, span, start),
     // Counted as the window counts them; who only ever wrote to Spam is not somebody to name.
     senders: topSenders(store, ALL, [sendersStart, sendersStart, now + DAY], TOP_SENDERS, 'HAVING min(place) != 3'),
-    ...waiting(store, dayStart),
+    // The owner's batch of old unread mail waits in the same queue, but has a progress of its own.
+    ...waitingMail(store, dayStart),
     ...(newest === undefined ? {} : { decideTime: timestampFromMs(newest.decided_at) }),
     ...neighbours,
   });

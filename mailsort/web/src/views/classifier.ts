@@ -19,12 +19,16 @@ import {
 
 type Classifier = NonNullable<ServiceStatus['classifier']>;
 
-/** Gmail refuses the login, or never had one: what the owner does about it. Null while the login works. */
+/** Gmail refuses the login, or never had one, in the words of the page's status line. Null while the login works. */
+export function loginProblem(status: ServiceStatus | null): string | null {
+  if (status?.authState === ServiceStatus_AuthState.FAILED) return 'Gmail 授权失效';
+  return status?.authState === ServiceStatus_AuthState.NOT_CONFIGURED ? 'Gmail 未授权' : null;
+}
+
+/** The same, with what the owner does about it. */
 export function lostLogin(status: ServiceStatus | null): string | null {
-  const state = status?.authState;
-  if (state !== ServiceStatus_AuthState.FAILED && state !== ServiceStatus_AuthState.NOT_CONFIGURED) return null;
-  const what = state === ServiceStatus_AuthState.FAILED ? 'Gmail 授权失效' : 'Gmail 未授权';
-  return `${what}，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify`;
+  const problem = loginProblem(status);
+  return problem === null ? null : `${problem}，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify`;
 }
 
 const isOff = (status: ServiceStatus | null): boolean => status?.effectiveMode === Mode.OFF;
@@ -37,19 +41,20 @@ export function sortingNote(status: ServiceStatus | null): HTMLElement | null {
 }
 
 /**
- * When the model may decide next. A time that has passed only means that nothing waited then; with the login lost or
- * the mode off there is no next batch to speak of.
+ * When the model may decide next. A time that has passed only means that nothing waited then; with the login lost, the
+ * mode off or no model behind it there is no next batch to speak of.
  */
 export function nextBatchLine(
   status: ServiceStatus | null,
   next: Timestamp | undefined,
   now: number,
 ): HTMLElement | null {
-  if (lostLogin(status) !== null || isOff(status)) return null;
+  if (loginProblem(status) !== null || isOff(status)) return null;
+  const at = ms(next);
+  if (at !== null && at <= now && status?.classifier?.configured === false) return null;
   let text = '下批判断时间尚未提供';
-  if (next !== undefined)
-    text =
-      (ms(next) ?? 0) > now ? `下批判断最早在 ${relative(next, now)}（${when(next)}）。` : '现在有新邮件就会判断。';
+  if (at !== null)
+    text = at > now ? `下批判断最早在 ${relative(next, now)}（${when(next)}）。` : '现在有新邮件就会判断。';
   return el('p', { class: 'hint' }, text);
 }
 
