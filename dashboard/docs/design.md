@@ -1406,8 +1406,10 @@ side by side and one day's course. The tick writes it last, from the same states
 rest count as `other`). When two ticks fall in one slot the worse state stays. An entry without a level of its own (a
 link, an unmonitored one) is left out, and an owner's refresh between ticks writes nothing. Beside them stand the
 status's daily counters, those named `…today…` or `…24h…` (at most sixteen), each at the highest value a tick read that
-day, so a day's count misses at most what came after its last tick; a status read on an earlier day adds none. A tick
-reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.
+day. Home also keeps a half-hour reading for each mapped daily and rolling counter. A rolling counter contributes
+its last reading to a completed day's chart. Its week uses the current reading and the same UTC slot on the previous
+six days, falling back to the saved daily high when a reading is missing. Gauges show only the current value.
+A status read on an earlier day adds none. A tick reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.
 
 ## 22. The overview
 
