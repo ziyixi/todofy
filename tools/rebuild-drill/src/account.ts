@@ -36,6 +36,8 @@ export interface AppRebuild {
    * that syncs. It must not stand in the way of the data that comes back.
    */
   readonly early?: (account: Cloud) => Promise<unknown>;
+  /** For a non-Worker service: its new machine starts before Dropbox is connected, without leaving an empty store. */
+  readonly arrive?: (account: Cloud) => Promise<unknown>;
   /**
    * The owner's own step on the new account once `backup` (backups/<job start>/) is in the new bucket. The drill takes
    * it once and never again, as a person following the runbook would. An app that restores itself has none. A part that
