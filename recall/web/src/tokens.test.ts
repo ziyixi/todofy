@@ -30,6 +30,7 @@ describe('口令列表与改名', () => {
       status: () => Promise.resolve(create(ServiceStatusSchema)),
       onLeave: () => undefined,
       keep: () => undefined,
+      windows: { push: () => undefined, close: () => undefined, restored: () => undefined },
       restored: () => undefined,
     };
     return { box, ctx };
