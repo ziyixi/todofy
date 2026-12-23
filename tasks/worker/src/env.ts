@@ -28,6 +28,8 @@ export interface Env {
   /** The code tree the release's web bundle is stamped with; x-tasks-build answers it (http.ts). */
   BUILD_TREE?: string;
 }
+/** The one jobs object (jobs.ts). */
+export const jobsObject = (env: Env): DurableObjectStub<TaskJobs> => env.JOBS.get(env.JOBS.idFromName('jobs-v1'));
 export function accountZone(env: Env): string {
   return env.TIME_ZONE || 'UTC';
 }

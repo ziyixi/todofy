@@ -57,6 +57,7 @@ ts_source_library(
         "//proto/piano/ui/v1:ts",
         "//proto/recall/ui/v1:ts",
         "//proto/storage/ui/v1:ts",
+        "//proto/tasks/ui/v1:ts",
         "//proto/todofy/ui/v1:ts",
         "//proto/traces/query/v2:ts",
         "//proto/ts:protobuf",

@@ -11,6 +11,9 @@ export function conflict(): never {
 export function precondition(message: string): never {
   throw new RpcError(Code.FAILED_PRECONDITION, 'PRECONDITION_FAILED', message);
 }
+export function restoring(): never {
+  throw new RpcError(Code.UNAVAILABLE, 'RESTORE_RUNNING', 'Tasks is restoring its backup. Please try again shortly.');
+}
 export async function storage<T>(action: () => Promise<T>): Promise<T> {
   try {
     return await action();
