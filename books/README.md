@@ -2,9 +2,9 @@
 
 The owner's PDFs as books: a shelf with folders, pages that turn instead of scroll, text laid out for the screen it is
 on, marks and notes, and the same place on every device. The reader draws its own pages; a PDF is only where the text
-comes from, and its original page is one press away. A scanned book has its pages
-[read by a model](docs/design.md#scanned-books) first, for about 0.12 cent a page, or 1 cent where the print is hard to
-read.
+comes from, and its original page is one press away. For a scanned book,
+[Claude Haiku reads the pages](docs/design.md#scanned-books) and Claude Sonnet checks uncertain readings.
+At 5,000 input and 2,000 output tokens per call, two readings would cost 0.3 US cents and a review another 3 cents.
 
 | Read | For |
 | --- | --- |
@@ -19,7 +19,7 @@ read.
 
 | Path | Holds |
 | --- | --- |
-| `worker/src/` | The Worker: `index.ts` (login, page, status), `machine.ts` (the converter's token), `files.ts` (files between requests and buckets), `state.ts` (the Durable Object), `api.ts`, `lists.ts` and `convert.ts` (the two APIs), `pages.ts` and `readings.ts` (a scanned page, the models that read it and how far they agree), `requests.ts` (what they check), `store.ts` (the tables), `chores.ts`, `backup.ts` |
+| `worker/src/` | The Worker: `index.ts` (login, page, status), `machine.ts` (the converter's token), `files.ts` (files between requests and buckets), `state.ts` (the Durable Object), `api.ts`, `lists.ts` and `convert.ts` (the two APIs), `pages.ts`, `jpeg.ts` and `readings.ts` (a scanned page, its dimensions and how far the readings agree), `requests.ts` (what they check), `store.ts` (the tables), `chores.ts`, `backup.ts` |
 | `worker/ai/` | The prompt that reads a scanned page ([AI kit](../packages/ai-kit/README.md)) |
 | `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
 | `faults/` | The running Worker while the converter, Storage, Home, Access, the Model Router, R2 or the machine fails ([service kit](../docs/service-kit.md)) |
