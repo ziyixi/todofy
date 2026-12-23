@@ -1,7 +1,5 @@
 # The memory Worker, made by tools/new_app.py. Top-level is the sole production source; tools/cloud-config/generate.py
-# writes the account, host and issuer literals. ACCESS_AUDIENCE stays absent until "Infra apply" creates the app's
-# Access application (infra/README.md "Adding an app"): until then every owner request is UNAVAILABLE and the Ops
-# status reports access_not_configured. Owner identities are Worker secrets; never put them here.
+# writes the account, host, issuer and Access AUD literals. Owner identities are Worker secrets; never put them here.
 name = "memory"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
@@ -63,3 +61,4 @@ entrypoint = "ShellApps"
 [vars]
 PUBLIC_HOST = "memory.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
+ACCESS_AUDIENCE = "d11ee15b5dc9d7e3f2ed01c9d68eb7ad23107208389c484d007bf580c9b66004"
