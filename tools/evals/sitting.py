@@ -2,7 +2,8 @@
 
 run.json      what is asked: the feature, split, model, effort, prompt and set, and the requests in order;
 requests/     one JSON file a request, as the model gets it: id, model, effort, system, user, schema, max_output_tokens;
-replies/      <id>.txt with the reply's text, and <id>.usage.json where the transport knows what it cost;
+replies/      <id>.txt with the reply's text, empty when the model gave none to use, and <id>.usage.json where the
+              transport knows what it cost, <id>.failed-<n>.usage.json for a try that failed after it was paid;
 result.json   the scorecard, each question's verdict and the mistakes.
 
 The requests hold the questions' text, mail included, so a sitting lies outside both repositories. A request with a
@@ -23,6 +24,8 @@ from exams import ExamError
 
 REPLY_SECONDS = 600
 ROUTER = "https://models.ziyixi.science"
+# The Router's reasons for a model that ran and gave nothing to use. An application counts such an item as not answered.
+NO_ANSWER = ("MODEL_REFUSED", "MODEL_OUTPUT_LIMIT", "MODEL_INVALID_ANSWER")
 # The Router's own limit for the owner's console is two calls at a time.
 AT_ONCE = {"claude": 4, "api": 2}
 
@@ -33,6 +36,14 @@ class Reply:
 
     text: str
     usage: dict[str, Any]
+
+
+class BilledError(ExamError):
+    """A request that failed after the model was paid."""
+
+    def __init__(self, message: str, usage: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 class Sitting:
@@ -87,13 +98,20 @@ class Sitting:
         partial.write_text(reply.text, encoding="utf-8")
         partial.replace(self._reply(name))
 
+    def bill(self, name: str, usage: dict[str, Any]) -> None:
+        """Stores what a failed try cost; the request is still asked again."""
+        replies = self.directory / "replies"
+        tries = len(list(replies.glob(f"{name}.failed-*.usage.json")))
+        (replies / f"{name}.failed-{tries + 1}.usage.json").write_text(json.dumps(usage), encoding="utf-8")
+
     def replies(self) -> list[dict[str, Any]]:
         """Every request's ids with its reply's text, null where none came."""
         asked = [(one, self._reply(one["id"])) for one in self.plan["requests"]]
         return [{**one, "text": path.read_text(encoding="utf-8") if path.exists() else None} for one, path in asked]
 
     def cost(self) -> float:
-        """What the replies cost in dollars, as the Router billed them; subscription replies cost nothing."""
+        """What the replies and the failed tries cost in dollars, as the Router billed them; the subscription's cost
+        nothing."""
         files = (self.directory / "replies").glob("*.usage.json")
         return sum(json.loads(path.read_text(encoding="utf-8")).get("cost_usd", 0) for path in files)
 
@@ -112,14 +130,15 @@ def by_claude(asked: dict[str, Any]) -> Reply:
     """One reply from the Claude subscription this machine's Claude Code is signed in to.
 
     The exam's prompt replaces Claude Code's own, no tool or customization is loaded, and an API key in the environment
-    is taken away, so a call can never be billed to the API."""
+    is taken away, so a call can never be billed to the API. A feature that names no effort gets the one the Router
+    gives it (model-router/worker/src/providers/claude.ts), not Claude Code's own."""
     environment = {name: value for name, value in os.environ.items() if not name.startswith("ANTHROPIC_")}
     with tempfile.TemporaryDirectory() as empty:
         prompt = Path(empty) / "system.txt"
         prompt.write_text(asked["system"], encoding="utf-8")
         command = ["claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--output-format", "json"]
         command += ["--model", asked["model"], "--system-prompt-file", str(prompt)]
-        command += ["--effort", asked["effort"]] if asked["effort"] else []
+        command += ["--effort", asked["effort"] or ("low" if "haiku" in asked["model"] else "medium")]
         command += ["--json-schema", json.dumps(asked["schema"], ensure_ascii=False)] if asked.get("schema") else []
         done = subprocess.run(
             command,
@@ -184,13 +203,18 @@ def by_api(asked: dict[str, Any]) -> Reply:
             check=False,
         )
     answer = _json(done, "the Model Router")
-    if "output" not in answer:
-        raise ExamError(f"the Model Router refused: {json.dumps(answer)[:300]}")
     usage = answer.get("usage", {})
-    if "estimated_cost_microusd" not in usage:
+    billed = "estimated_cost_microusd" in usage
+    paid = {"cost_usd": usage.get("estimated_cost_microusd", 0) / 1e6, "tokens": usage.get("output_tokens")}
+    reason = answer.get("error", {}).get("reason")
+    if reason in NO_ANSWER:
+        return Reply("", paid | {"no_answer": reason})
+    if "output" not in answer:
+        refused = f"the Model Router refused: {json.dumps(answer)[:300]}"
+        raise BilledError(refused, paid) if billed else ExamError(refused)
+    if not billed:
         raise ExamError("the Model Router did not say what the call cost")
-    cost = usage["estimated_cost_microusd"] / 1e6
-    return Reply(answer["output"], {"cost_usd": cost, "tokens": usage.get("output_tokens")})
+    return Reply(answer["output"], paid)
 
 
 TRANSPORTS: dict[str, Callable[[dict[str, Any]], Reply]] = {"claude": by_claude, "api": by_api}
@@ -211,9 +235,14 @@ def answer_all(sitting: Sitting, by: str, budget: float, say: Callable[[str], No
         failed: ExamError | None = None
         for name, future in running.items():
             try:
-                sitting.keep(name, future.result())
+                reply = future.result()
+                sitting.keep(name, reply)
+                if reason := reply.usage.get("no_answer"):
+                    say(f"request {name} has no answer: {reason}")
             except (ExamError, OSError, subprocess.TimeoutExpired) as error:
                 failed = ExamError(f"request {name}: {error}")
+                if isinstance(error, BilledError):
+                    sitting.bill(name, error.usage)
         if failed:
             raise failed
         say(f"{min(start + width, len(waiting))}/{len(waiting)}")

@@ -41,7 +41,8 @@ python3 tools/evals/run.py compare /tmp/old /tmp/new
 | `hand` | none here | someone who writes `replies/<id>.txt` for each `requests/<id>.json`, such as a Claude session's subagents running on the model under exam; then `run.py score DIR` |
 
 A sitting is a directory outside both repositories (`~/.cache/todofy-evals/`, or `--dir`). A reply that is there is not
-asked again, so a sitting that stopped goes on with the same command.
+asked again, so a sitting that stopped goes on with the same command. A request the model refused, cut off or answered
+out of its format by `api` is not asked again either: its questions count as unanswered, as in production.
 
 ## A set
 
