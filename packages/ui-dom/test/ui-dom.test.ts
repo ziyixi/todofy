@@ -2,6 +2,7 @@
 import { KIT_ICON_PATHS, type KitIconName } from '@ziyixi/ui-kit/plain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  OLD_AFTER_MS,
   TOAST_ACTION_MS,
   TOAST_MS,
   button,
@@ -14,6 +15,7 @@ import {
   kitLink,
   kpi,
   meter,
+  onShownAgain,
   segmented,
   toast,
   toastRegion,
@@ -22,6 +24,7 @@ import {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
@@ -123,8 +126,73 @@ describe('the toast', () => {
     expect(region.textContent).toBe('');
   });
 
+  it('stays where the app put its region while no dialog is open', () => {
+    vi.useFakeTimers();
+    const app = el('div', {}, el('main'), toastRegion());
+    document.body.append(app, el('footer'));
+    toast('已保存');
+    expect(app.lastElementChild?.textContent).toBe('已保存');
+  });
+
+  it('stands in the open dialog, in the top layer, and goes back to the page with it', () => {
+    vi.useFakeTimers();
+    const region = toastRegion();
+    const dialog = el('dialog', { open: true });
+    document.body.append(region, dialog);
+    const layer: string[] = [];
+    Object.assign(region, { showPopover: () => layer.push('show'), hidePopover: () => layer.push('hide') });
+    toast('输入有误', { tone: 'danger' });
+    expect(dialog.contains(region)).toBe(true);
+    expect(region.getAttribute('popover')).toBe('manual');
+    expect(layer).toEqual(['show']);
+    // The dialog is taken out before its close event arrives; what is said in between is not lost.
+    dialog.remove();
+    toast('已保存');
+    expect(region.parentElement).toBe(document.body);
+    expect(region.hasAttribute('popover')).toBe(false);
+    document.body.append(dialog);
+    toast('还有一条');
+    dialog.dispatchEvent(new Event('close'));
+    expect(region.parentElement).toBe(document.body);
+    expect(region.textContent).toBe('还有一条');
+  });
+
   it('does nothing on a page without #toast', () => {
     expect(() => toast('x')).not.toThrow();
+  });
+});
+
+describe('a page left open', () => {
+  const shown = (state: 'visible' | 'hidden') => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it('is read again when it is shown after some minutes or on a new day, and not after a glance elsewhere', () => {
+    let now = new Date(2026, 9, 1, 12, 0).getTime();
+    const read = vi.fn();
+    const stop = onShownAgain(read, () => now);
+    now += OLD_AFTER_MS - 1;
+    shown('hidden');
+    shown('visible');
+    expect(read).not.toHaveBeenCalled();
+    now += 1;
+    shown('hidden');
+    expect(read).not.toHaveBeenCalled();
+    shown('visible');
+    expect(read).toHaveBeenCalledTimes(1);
+    // Just read: the next look starts from here.
+    shown('visible');
+    expect(read).toHaveBeenCalledTimes(1);
+    now = new Date(2026, 9, 1, 23, 59).getTime();
+    shown('visible');
+    now += 2 * 60_000;
+    shown('visible');
+    expect(read).toHaveBeenCalledTimes(3);
+    stop();
+    now += OLD_AFTER_MS;
+    shown('visible');
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });
 

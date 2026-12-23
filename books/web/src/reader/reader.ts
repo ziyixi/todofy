@@ -37,9 +37,6 @@ const FAR = 400;
 /** Where to go: a spot, a letter of the book, or an end of a chapter. */
 type Aim = Spot | 'start' | 'end';
 
-/** A spot whose letter is known: it stays the reader's place, whatever else its page shows. */
-const known = (aim: Aim): Spot | null => (typeof aim === 'string' || aim.letter === 0 ? null : aim);
-
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class Reader {
@@ -60,7 +57,8 @@ export class Reader {
   private way: Spot | null = null;
   /** Page turns the way back stays for. */
   private wayTurns = 0;
-  private opened = { at: 0, spot: null as Spot | null };
+  /** Since when the page is open, in ms; 0 while nobody sees one. */
+  private opened = 0;
   private readTimer: ReturnType<typeof setTimeout> | undefined;
   private fresh: Span[] = [];
 
@@ -106,7 +104,7 @@ export class Reader {
     this.shift(this.leaf, this.page, by);
   }
 
-  /** Shows a page of the open sheet; `at` is a spot already known, which stays as it is. */
+  /** Shows a page of the open sheet; `at` is the reader's place on it when that is known, and stays it. */
   show(page: number, turning = true, at: Spot | null = null): void {
     const { leaf } = this;
     if (leaf === null) return;
@@ -130,6 +128,8 @@ export class Reader {
       leaf = await sheetOf(this.text, chapter);
     } catch {
       toast('这一章没有打开，检查一下网络再翻', { tone: 'danger' });
+      // A finger may have pulled the open page aside.
+      if (mine === this.entering) this.show(this.page, true, this.spot);
       return;
     }
     if (mine !== this.entering) return;
@@ -140,7 +140,7 @@ export class Reader {
     this.leaf = leaf;
     this.frame.leaves.append(leaf.sheet);
     lay(leaf, this.text.lang, setting(), this.geo);
-    const page = this.pageOf(leaf, aim);
+    const { page, spot } = this.find(leaf, aim);
     if (old !== null && way !== 0 && !calm() && !this.geo.upright) {
       // The new sheet comes in from the side while the old one leaves.
       leaf.sheet.style.transition = 'none';
@@ -152,25 +152,32 @@ export class Reader {
       this.show(page);
     } else {
       old?.sheet.remove();
-      this.show(page, false, known(aim));
+      this.show(page, false, spot);
     }
     // The next chapter is there before its first page is asked for.
     void chapterRows(this.text, chapter + 1).catch(() => undefined);
   }
 
-  private pageOf(leaf: Leaf, aim: Aim): number {
-    if (aim === 'start') return 0;
-    if (aim === 'end') return leaf.pages - 1;
+  /** The page an aim is on, and the aim itself when it is a place whose letter is known. */
+  private find(leaf: Leaf, aim: Aim): { readonly page: number; readonly spot: Spot | null } {
+    if (aim === 'start') return { page: 0, spot: null };
+    if (aim === 'end') return { page: leaf.pages - 1, spot: null };
     const page = pageFor(leaf, aim, this.geo);
     const chapter = this.text.chapters[leaf.chapter];
-    if (chapter === undefined) return 0;
+    if (chapter === undefined) return { page: 0, spot: null };
     if (page !== null) {
+      if (aim.letter === 0) return { page, spot: null };
       const there = spotOn(this.text, leaf, page, this.geo);
-      if (aim.letter === 0 || Math.abs(there.letter - aim.letter) < DRIFT) return page;
+      if (Math.abs(there.letter - aim.letter) < DRIFT) return { page, spot: aim };
     }
     // The book was converted again since: its blocks have other names, its letters are about where they were.
     const part = aim.letter === 0 ? 0 : share(aim.letter - chapter.s, Math.max(1, chapter.n));
-    return clamp(Math.floor(part * leaf.pages), 0, leaf.pages - 1);
+    return { page: clamp(Math.floor(part * leaf.pages), 0, leaf.pages - 1), spot: null };
+  }
+
+  /** The chapter a spot is in; its own number may be that of an earlier conversion, which had other chapters. */
+  private chapterOf({ chapter, block, letter }: Spot): number {
+    return block !== '' && chapterOfBlock(this.text, block) === chapter ? chapter : chapterAt(this.text, letter);
   }
 
   /** Sets the sheet again: other letters, another window. The spot stays. */
@@ -179,7 +186,7 @@ export class Reader {
     if (leaf === null || spot === null) return;
     this.geo = geometry(this.frame.stage, this.text.lang, setting());
     lay(leaf, this.text.lang, setting(), this.geo);
-    this.show(pageFor(leaf, spot, this.geo) ?? this.pageOf(leaf, spot), false, spot);
+    this.show(pageFor(leaf, spot, this.geo) ?? this.find(leaf, spot).page, false, spot);
   }
 
   private relayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -215,8 +222,9 @@ export class Reader {
 
   // ---- what was read ----------------------------------------------------------------------------------------------
 
+  /** The page is seen from now on; `first` is what it begins with. */
   private openPage(first: Spot): void {
-    this.opened = { at: Date.now(), spot: first };
+    this.opened = Date.now();
     this.fresh = [];
     clearTimeout(this.readTimer);
     this.readTimer = setTimeout(() => {
@@ -231,10 +239,13 @@ export class Reader {
     }, READ_MS);
   }
 
-  /** Hands over the page's place and how long it was open. */
+  /**
+   * Hands over the reader's place and how long the page was open. The place is the one the page was opened at, not the
+   * page's first words: on another screen those lie before it, and opening a book there would move the reader back.
+   */
   private report(seconds: number): void {
-    const { spot } = this.opened;
-    if (spot === null) return;
+    const { spot } = this;
+    if (spot === null || this.opened === 0) return;
     const { block, offset, chapter, page, letter } = spot;
     const place = { block, offset, chapter, page, letter, finished: this.atEnd, device: deviceName(), at: Date.now() };
     if (block !== '') this.reading.turned(place, this.fresh, seconds);
@@ -244,15 +255,14 @@ export class Reader {
   /** The open page is left: turned, closed or hidden. */
   private leavePage(): void {
     clearTimeout(this.readTimer);
-    const open = Date.now() - this.opened.at;
+    const open = Date.now() - this.opened;
     if (open >= READ_MS) this.report(Math.min(open, STILL_MS) / 1000);
-    this.opened = { at: 0, spot: null };
+    this.opened = 0;
   }
 
   private seen(): void {
     if (document.visibilityState === 'hidden') this.leavePage();
-    else if (this.leaf !== null && this.opened.spot === null)
-      this.openPage(spotOn(this.text, this.leaf, this.page, this.geo));
+    else if (this.leaf !== null && this.opened === 0) this.openPage(spotOn(this.text, this.leaf, this.page, this.geo));
   }
 
   // ---- going somewhere --------------------------------------------------------------------------------------------
@@ -284,16 +294,15 @@ export class Reader {
   }
 
   async open(spot: Spot): Promise<void> {
-    const chapter = clamp(spot.chapter, 0, this.text.chapters.length - 1);
-    const same = spot.block !== '' && chapterOfBlock(this.text, spot.block) === chapter;
-    await this.enter(same ? chapter : chapterAt(this.text, spot.letter), spot);
+    await this.enter(this.chapterOf(spot), spot);
   }
 
   async goTo(spot: Spot, remember = true): Promise<void> {
     if (remember && this.spot !== null) this.offer(this.spot);
-    if (this.leaf !== null && spot.chapter === this.leaf.chapter)
-      this.show(this.pageOf(this.leaf, spot), false, known(spot));
-    else await this.enter(spot.chapter, spot);
+    const chapter = this.chapterOf(spot);
+    if (this.leaf?.chapter !== chapter) return this.enter(chapter, spot);
+    const found = this.find(this.leaf, spot);
+    this.show(found.page, false, found.spot);
   }
 
   goBlock(block: string): Promise<void> {

@@ -42,7 +42,8 @@ Lean proofs over every config:
   Durable Object or an application's `Ops` entrypoint.
 - `private_never_operates`: a private Worker holds none of Home's Durable Object, an `Ops` entrypoint or the agent
   entrypoint.
-- `private_reports_as_itself`, `private_reports_once`: it reports once, as itself, under a name no public Worker has.
+- `private_reports_as_itself`, `private_reports_once`: it reports at most once, as itself, under a name no public Worker
+  has.
 - `private_public_entrypoints_listed`: every public entrypoint it binds is listed, with listed props.
 - Given the premises: `private_never_poses_as_public` (no call it makes carries a public Worker's name),
   `private_inference_is_private` (its model calls spend only private callers' budgets) and `private_backup_namespaces`
@@ -73,10 +74,11 @@ foreign objects, any name, unknown targets, refusing private-to-private bindings
 a different set of configs on at least one world.
 
 `bazel test //contracts/worker-bindings-v1:check` runs the proofs (`contract_proofs`: warnings as errors, no declared
-axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only) and the checker's test. The toolchain is
-Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
+axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only) and the checker's test. The toolchain runs
+on Linux and macOS, x86-64 and arm64 (`@lean_toolchain`); these targets are skipped on other hosts.
 
-Not covered: the parsing of the configs (`private_configs`, `public_surface`), and Access in front of the Workers'
+Not covered: the parsing of the configs (`private_configs`, `public_surface`), the rule that this repository's configs
+bind `TaskInbox` only under their own Worker's name (`inbox_source_findings`), and Access in front of the Workers'
 hosts (`infra/access.tf`).
 
 ## Versioning

@@ -165,6 +165,30 @@ describe('automatic classification interval', () => {
     },
   );
 
+  it('does not name a next batch that lies in the past, or one while the mode is off', async () => {
+    const server = new FakeServer();
+    const passed = {
+      provider: ClassificationProvider.CLAUDE,
+      classificationIntervalMinutes: 15,
+      nextBatchTime: timestampFromMs(NOW - 9 * 3_600_000),
+    };
+    server.status = { classifier: create(ClassifierStatusSchema, { ...passed, configured: true }) };
+    const root = await open(server);
+    expect(interval(root).textContent).toContain('现在有新邮件就会判断。');
+    expect(card(root).textContent).toContain('现在有新邮件就会判断。');
+    expect(root.textContent).not.toContain('下批判断最早在 9 小时前');
+    // Without a model behind it no new mail is judged now.
+    const working = server.status;
+    server.status = { classifier: create(ClassifierStatusSchema, { ...passed, configured: false }) };
+    expect(card(await open(server)).textContent).not.toMatch(/就会判断/);
+    server.status = working;
+    server.settings.mode = Mode.OFF;
+    server.settings.effectiveMode = Mode.OFF;
+    const off = await open(server);
+    expect(interval(off).textContent).not.toMatch(/下批判断|就会判断/);
+    expect(card(off).textContent).not.toMatch(/下批判断|就会判断/);
+  });
+
   it('keeps the saved selection when a save fails', async () => {
     const server = new FakeServer();
     server.settingsSaveFails = true;

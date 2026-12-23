@@ -1465,10 +1465,8 @@ class Workflow(unittest.TestCase):
             CI_VARIABLE,
             "PERSONAL_CLOUD_AUTO_REPAIR",
             "WEBSITE_BOOTSTRAP_APPROVAL",
-            # The credential handoff's HPKE recipient public key (a production environment variable; public by design)
-            # and the website's former repository name.
+            # The credential handoff's HPKE recipient public key (a production environment variable; public by design).
             "VPS_BOOTSTRAP_CERT",
-            "WEBSITE_LEGACY_REPOSITORY",
             # Public Ed25519 verifying key for Ops-Fix-Grant commit trailers (private/ops/fix_gate.py).
             "OPS_FIX_GRANT_PUBLIC_KEY",
         }

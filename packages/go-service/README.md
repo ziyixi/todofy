@@ -14,6 +14,6 @@ The Go half of the [service kit](../../docs/service-kit.md): what every service 
 - `Dependency` calls a service from app.toml's `[[dependencies]]` within its limits. A `Wrap` goes around every attempt.
   `Request.Answers` names a status that is an answer on this route and a failure elsewhere. `OpenAt` takes an origin the
   service read itself, and `OpenObjects` gives a backup its Storage client ([go-jobkit](../go-jobkit/README.md)).
-- `SERVICE_TIME_SCALE`, which only tests set, shortens those limits.
+- `SERVICE_TIME_SCALE`, which only tests set, shortens those limits beyond their first second.
 
 `bazel test //packages/go-service:check` runs its tests; `//kv-store/faults:check` runs the same code in the real program.

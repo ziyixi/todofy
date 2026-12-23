@@ -143,14 +143,6 @@ class WorkflowRepository:
             ).fetchone()
         return row is not None
 
-    def has_edition_binding(self, run_id: str) -> bool:
-        """Check for any edition already bound to this workflow run."""
-        with self.store.lock:
-            row = self.store.db.execute(
-                "SELECT 1 FROM workflow_editions WHERE run_id=?", (run_id,)
-            ).fetchone()
-        return row is not None
-
     def start(
         self,
         run_id: str,

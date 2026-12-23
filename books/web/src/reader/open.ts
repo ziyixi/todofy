@@ -2,7 +2,8 @@
 import { drawStrip, seekOn } from '../charts/strip.ts';
 import { setting } from '../device.ts';
 import { hidePop } from '../pop.ts';
-import { Reading, type Outbox } from '../reading.ts';
+import type { Outbox } from '../outbox.ts';
+import { Reading } from '../reading.ts';
 import { clamp, type Text } from '../text.ts';
 import { frame, type Frame } from './frame.ts';
 import { hands } from './hands.ts';

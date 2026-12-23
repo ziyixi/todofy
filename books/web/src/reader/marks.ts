@@ -3,9 +3,8 @@ import { button, el, kitButton, textField, toast } from '@ziyixi/ui-dom';
 import { keep, lastColour, type MarkColour } from '../device.ts';
 import { hidePop, popAt, type Box } from '../pop.ts';
 import { MARK_COLOURS, NOTE_MAX, QUOTE_MAX, type Mark } from '../reading.ts';
-import { share } from '../text.ts';
 import { firstRect, pageOf } from './geometry.ts';
-import { blockIn, blocksOf, letterAt, lettersBefore, type Leaf } from './position.ts';
+import { blockIn, letterAt, letterOf, lettersBefore, type Leaf } from './position.ts';
 import type { Reader } from './reader.ts';
 
 export const COLOUR_NAMES: Readonly<Record<MarkColour, string>> = {
@@ -258,12 +257,7 @@ export class Marks {
       last = first;
       endOffset = first.textContent.length;
     }
-    const chapter = this.reader.text.chapters[leaf.chapter];
-    const blocks = blocksOf(leaf.text);
-    const outer = blocks.findIndex((block) => block.contains(first));
-    const gone = blocks.slice(0, outer).reduce((sum, block) => sum + block.textContent.length, 0);
-    const all = blocks.reduce((sum, block) => sum + block.textContent.length, 0);
-    const letter = (chapter?.s ?? 0) + Math.round(share(gone + startOffset, all) * (chapter?.n ?? 0));
+    const letter = letterOf(this.reader.text, leaf, first, startOffset);
     const whole = document.createRange();
     whole.setStart(...letterAt(first, startOffset));
     whole.setEnd(...letterAt(last, endOffset));

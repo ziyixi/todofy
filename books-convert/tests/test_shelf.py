@@ -4,6 +4,7 @@ import hashlib
 import itertools
 import json
 import tempfile
+import tomllib
 import unittest
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -12,7 +13,8 @@ from unittest import mock
 import httpx
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
 
-from books_convert.shelf import LeaseLost, Shelf, ShelfError, convert_token
+from books_convert import shelf as subject
+from books_convert.shelf import LeaseLost, Shelf, ShelfError
 
 BOOK = pb.ClaimBookResponse(book_id="b-0123456789", lease="lease-1", part_count=2, size_bytes=9)
 
@@ -43,11 +45,16 @@ class ShelfTest(unittest.TestCase):
         self.addCleanup(shelf.close)
         return shelf
 
-    def test_the_token_is_the_one_the_release_derives(self) -> None:
-        # books/deploy/test/deploy-vars.test.mjs holds the same pair.
-        self.assertEqual(convert_token("ab" * 32), "bkc_jn6Vcbd6Xx25ymWTF5hcWqm9kgdiB31zRrrjEmaNkFs")
-        with self.assertRaises(ShelfError):
-            convert_token("ab")
+    def test_it_waits_as_long_as_app_toml_says(self) -> None:
+        """A program without a library for it states the limits of its calls itself (docs/service-kit.md)."""
+        declared = tomllib.loads((Path(__file__).parents[1] / "app.toml").read_text())["dependencies"]
+        (books,) = (item for item in declared if item["id"] == "books")
+        tries = len(subject.WAITS) + 1
+        whole = tries * subject.WHOLE_SECONDS + sum(subject.WAITS)
+        self.assertEqual(
+            (books["attempts"], books["attempt_ms"], books["deadline_ms"]),
+            (tries, subject.WHOLE_SECONDS * 1000, whole * 1000),
+        )
 
     def test_a_claim_answers_a_book_or_none(self) -> None:
         shelf = self.shelf(

@@ -1,6 +1,6 @@
 /** How much was practised lately, day by day and piece by piece. */
 import type { ColumnSeries } from '@ziyixi/ui-charts';
-import { dayOf, practiceOf, type Piece } from '../piece.ts';
+import { dayOf, practiceDays, practiceOf, type Piece } from '../piece.ts';
 
 /** Five weeks: long enough to see a habit, and each day still wide enough for a finger. */
 export const DAYS = 35;
@@ -32,8 +32,8 @@ export function practiceIn(pieces: readonly Piece[], count: number, now: number)
   const days = lastDays(count, now);
   const rows = pieces
     .map((piece) => {
-      const practice = practiceOf(piece).days;
-      return { title: piece.title, seconds: days.map((day) => practice[day] ?? 0) };
+      const practice = new Map(practiceDays(practiceOf(piece)));
+      return { title: piece.title, seconds: days.map((day) => practice.get(day) ?? 0) };
     })
     .filter(({ seconds }) => sum(seconds) > 0)
     .sort((a, b) => sum(b.seconds) - sum(a.seconds));
@@ -45,13 +45,7 @@ export const totals = ({ days, pieces }: Practice): number[] =>
 
 /** Days in a row with practice, up to today; a day that is not over yet breaks nothing. */
 export function streak(pieces: readonly Piece[], now: number): number {
-  const played = new Set(
-    pieces.flatMap((piece) =>
-      Object.entries(practiceOf(piece).days)
-        .filter(([, seconds]) => seconds > 0)
-        .map(([day]) => day),
-    ),
-  );
+  const played = new Set(pieces.flatMap((piece) => practiceDays(practiceOf(piece)).map(([day]) => day)));
   const from = played.has(dayBack(0, now)) ? 0 : 1;
   let count = 0;
   while (played.has(dayBack(from + count, now))) count++;
@@ -68,12 +62,14 @@ export function blocksOf(seconds: readonly number[], bars: number): number[] {
 }
 
 export const minutes = (seconds: number): number => (seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0);
+/** A value of the chart in words. It is rounded only here, so a day's pieces add up to what is written of the day. */
+export const minuteWords = (value: number): string => `${String(minutes(Math.round(value * 60)))} 分钟`;
 
-/** The chart's series, in minutes: the pieces practised most, then the others together. */
+/** The chart's series, in minutes and parts of them: the pieces practised most, then the others together. */
 export function seriesOf({ days, pieces }: Practice): ColumnSeries[] {
   const whole = pieces.length > NAMED + 1 ? pieces.slice(0, NAMED) : pieces;
   const rest = pieces.slice(whole.length);
-  const inMinutes = (seconds: readonly number[]): number[] => seconds.map(minutes);
+  const inMinutes = (seconds: readonly number[]): number[] => seconds.map((each) => each / 60);
   const named = whole.map(({ title, seconds }) => ({ name: title, values: inMinutes(seconds) }));
   if (rest.length === 0) return named.length > 0 ? named : [{ name: '练琴', values: days.map(() => 0) }];
   const others = days.map((_, k) => sum(rest.map(({ seconds }) => seconds[k] ?? 0)));

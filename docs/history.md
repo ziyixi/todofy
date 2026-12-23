@@ -62,15 +62,16 @@ By the owner's decision of 2026-10-28, the release that merged `claude/retire-br
 data migration: the app, its owner API `brief.ui.v1` (`proto/retired.json`), its CI jobs, Home's tile and Ops
 binding, its Model Router caller entry and the catalog, tool and infrastructure entries. Its source collection lives
 on in Newsletter's researcher, and Newsletter stays the daily briefing. Its Access applications and feedback policy
-leave through `infra/retired.tf`; its Worker script with the Durable Object, and the GitHub `BRIEF_*` settings, are
-deleted by hand. The last commit with Brief's source is `c928f889`; see [Brief (retired)](history/brief.md).
+were deleted through `infra/retired.tf` on 2026-10-29, and its Worker script with the Durable Object and the GitHub
+`BRIEF_*` settings by hand in the same teardown. The last commit with Brief's source is `c928f889`; see
+[Brief (retired)](history/brief.md).
 
 ## Todofy's task writes leave, decided October 21
 
 By the owner's decisions of 2026-10-21, Todofy writes no task: it summarises mail, keeps the summaries and the
 ledger, and serves the newsletter's reports. Tasks converts a mail itself through Todofy's new private `Mail`
 entrypoint (`todofy.mail.v1`, [Mail API](../todofy/docs/mail-api.md)), which replaced `PlusService` and
-`MailReadinessService`; Home sends the daily reminder; Tasks keeps GTD and takes the watch app's task proposals.
+`MailReadinessService`; Home took over the daily reminder; Tasks keeps GTD and takes the watch app's task proposals.
 The morning brief's carryover now lists the mail still awaiting a decision instead of open mail tasks.
 
 The same release removed Todofy's reminder, its GTD ledger (the daily Tasks snapshot, the Sunday review and the
@@ -83,8 +84,8 @@ needs those writes, then drops `task_intents`, `task_intent_tasks`, `gtd_snapsho
 still exports `Intents`, `Planning` and `MailApi` as refusals. The design of the GTD ledger
 (`todofy/docs/gtd-features.md`) and the removed code are at `b9d18aba`.
 
-The release after it (Boundary B's release 2) made Tasks self-sufficient: Tasks backs itself up weekly into its own
-bucket `tasks-backups` from its `TaskJobs` Alarm, and Todofy's weekly job backs up only Todofy's D1, so todofy-core
+The release after it (Boundary B's release 2) made Tasks self-sufficient: Tasks backs itself up into its own
+bucket `tasks-backups` from its `TaskJobs` Alarm, and Todofy's job backs up only Todofy's D1, so todofy-core
 binds no other app and `TasksApi.exportBackup` is gone. Once the one-time Tasks Todofy import had copied the GTD days,
 the weekly reviews, the Mail categories and the routes, its workflow and generator were deleted and Todofy's
 `0015_drop_copied_stores.sql` dropped `gtd_daily`, `gtd_reviews`, `plan_categories` and `plan_settings`
@@ -96,14 +97,14 @@ the weekly reviews, the Mail categories and the routes, its workflow and generat
 By the owner's decision of 2026-10-20, the release that merged `claude/retire-flowday` removed FlowDay completely,
 with no data migration: the app, its owner API `flowday.ui.v1` (`proto/retired.json`), its CI jobs, Home's tile and
 the catalog, tool and infrastructure entries. Its Access applications, their reusable policies and its D1 database
-leave through `infra/retired.tf`; its Worker script and the GitHub `FLOWDAY_*` secrets are deleted by hand. Tasks
+left through `infra/retired.tf`; its Worker script and the GitHub `FLOWDAY_*` secrets were retired by hand. Tasks
 keeps Focus. The last commit with FlowDay's source is `777d5f01`; see [FlowDay (retired)](history/flowday.md).
 
 The same release dropped Todofy's planning store. Tasks holds planning since `tasks/migrations/0006_planning.sql`,
 and the one-time planning import of 2026-10-20 copied the store into it (its last dry run counted 0 pending).
 Todofy's migration `0013_drop_plan_store.sql` drops `plan_task_state`, `plan_tasks`, `plan_edges`, `plan_marks`,
 `plan_notes`, `plus_weeks` and `plus_settings`, and every `plan_settings` row but `todoist.mail`: that row and
-`plan_categories` keep the Mail categories. Todofy's weekly backup no longer copies the dropped tables, and its
+`plan_categories` keep the Mail categories. Todofy's backup no longer copies the dropped tables, and its
 restore tool prints `SKIP <table> (retired)` for them in older backups. The import workflow, its generator and the
 planning-identity cutover tool were deleted after the import; they are at `777d5f01`.
 
@@ -114,25 +115,6 @@ Chrome extension with no compatibility window, together with its CI job, Todofy'
 `/api/plus/*` routes, FlowDay's `FocusEntrypoint` and the nine `PlusService` RPCs only the extension called
 (`proto/retired.json`). Tasks hosts Plan, Focus and Mail natively. The last commit with the extension's source is `69ddb339`; see
 [Todoist Plus (retired)](history/todoist-plus.md).
-
-## October 11 maintenance simplification
-
-`codex/maintenance-simplification` landed as `ccf2c27a12be509cbdeac057f888122da7c1b2d1` after
-[full branch CI 38161463808](https://github.com/ziyixi/todofy/actions/runs/38161463808).
-[Main CI 38162014695](https://github.com/ziyixi/todofy/actions/runs/38162014695) reused the same checked SHA
-and passed. All application releases, image publications, VPS bundle and VPS deployment were skipped.
-
-- HANDOFF now keeps current state and open acceptance; its previous 1,247 lines remain in the dated archive above.
-  Local verification compared the archive with the original text and checked 101 document targets.
-- Thirteen reviewed external test directories keep their checks without selecting production releases. Mixed
-  production changes and unknown paths retain the previous rules; source-import checks enforce the boundary.
-- Native workflow/composite assertions read parsed YAML fields. Formatting changes pass; altered release gates
-  and locks fail. Existing expanded recipe and shell behavior tests remain. Root tests use the existing pinned
-  uv version and pinned PyYAML, without changing application dependencies.
-- Local: 446 repository tests passed (one existing skip), 33 catalog and 17 cloud-config tests passed, targeted
-  actionlint passed, and nine Newsletter tooling tests passed after the installer correction. Independent review
-  also passed 93 targeted tests. An initial branch run caught the root installer violating the existing uv-only
-  workflow check; the final revision uses uv and passed the full gate. No Newsletter runtime or owner settings changed.
 
 ## Imported repositories
 
@@ -169,7 +151,6 @@ Do not delete operational evidence or scripts needed for import, rollback, recov
 Historical procedure from the 2026-09-30 move to committed Wrangler configs. The variables below were retained
 for that cutover's rollback window; this document has not checked whether they still exist. Do not recreate or
 use them without checking the current runbook and obtaining the task's required production authorisation.
-
 
 Before the committed configs, CI generated each config from GitHub variables. These production variables
 are still set but **nothing reads them now**; changing one has no effect (change the committed

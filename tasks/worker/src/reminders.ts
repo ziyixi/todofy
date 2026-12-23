@@ -147,11 +147,10 @@ export function remindersChanged(kv: ReminderKv): boolean {
 async function deliver(env: Env, kv: ReminderKv, sends: Send[], now: number, only?: string): Promise<number> {
   if (!sends.length) return 0;
   const keys = await vapidKeys(kv);
-  const devices = readDevices(kv);
+  const devices = readDevices(kv).filter((device) => only === undefined || device.id === only);
   const gone = new Set<string>();
   let pushes = 0;
   for (const device of devices) {
-    if (only !== undefined && device.id !== only) continue;
     for (const send of sends) {
       if (gone.has(device.id)) break;
       pushes++;
@@ -173,9 +172,16 @@ async function deliver(env: Env, kv: ReminderKv, sends: Send[], now: number, onl
       }
     }
   }
+  // Read again: a device saved or removed while the pushes were on their way stays saved or removed.
+  const pushed = new Map(devices.map((device) => [device.id, device]));
   writeDevices(
     kv,
-    devices.filter((device) => !gone.has(device.id)),
+    readDevices(kv)
+      .filter((device) => !gone.has(device.id))
+      .map((device) => {
+        const { lastPushTime, lastError } = pushed.get(device.id) ?? device;
+        return { ...device, lastPushTime, lastError };
+      }),
   );
   return pushes;
 }

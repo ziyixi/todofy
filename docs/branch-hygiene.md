@@ -26,9 +26,9 @@ It never deletes `main`, `published` (the Newsletter's published configuration),
 state), a protected branch, a branch with an open pull request, or any other branch with commits of its own; a branch
 with no history shared with `main` counts as one. Its job summary lists every branch with its action and reason. The
 private repository runs the same script by the same rules from a workflow of its own (with its own token), so its branch
-names stay in its own Actions. This repository's is scheduled for early Monday (05:17 UTC): GitHub starts schedules up to
-nine hours late, and the run on Monday afternoon (Pacific) reads its result. Of the private one (Monday 23:27 UTC) it
-reads last week's.
+names stay in its own Actions. This repository's is scheduled for early Monday (05:17 UTC), so that the run on Monday
+afternoon (Pacific) can read its result; GitHub starts schedules hours late (up to 20 in December 2026) or not at all,
+and then step 4 dispatches it. Of the private one (Monday 23:27 UTC) it reads last week's.
 
 ## The run
 

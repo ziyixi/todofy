@@ -1,6 +1,6 @@
 /** The front door with synthetic owner checks, a recording object and recording assets (no network, no real JWT). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OwnerAuthentication } from '@ziyixi/edge-auth';
+import type { AccessFailure, OwnerAuthentication } from '@ziyixi/edge-auth';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 import {
   IMMUTABLE,
@@ -147,16 +147,49 @@ describe('createFrontDoor', () => {
       headers: { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
     });
     const relogin = await handle(page, env({ login: { ok: false, failure: 'invalid_token' } }));
-    expect([302, 303, 307, 401]).toContain(relogin.status);
+    expect([relogin.status, relogin.headers.get('location')]).toEqual([303, page.url]);
     expect(relogin.headers.get('content-security-policy')).toContain("default-src 'self'");
     expect(forwarded).toEqual([]);
+  });
+
+  it('answers nothing but /health before the login', async () => {
+    const owned = vi.fn(() => Promise.resolve({ response: new Response('owned') }));
+    const fetch = vi.fn(() => Promise.resolve(new Response('file')));
+    const handle = frontDoor({ owner: owned, assets: () => ({ fetch }) }, ['/api/v1/backupStatus']);
+    const failures: AccessFailure[] = ['invalid_token', 'keys_unavailable', 'not_configured', 'dev_bypass_refused'];
+    for (const failure of failures)
+      for (const path of [
+        '/',
+        '/assets/app-1a2b.js',
+        '/healthz',
+        '/health/',
+        '/api/v2/items',
+        '/api/v1/backupStatus',
+      ]) {
+        const response = await handle(
+          new Request(`https://app.example.com${path}`),
+          env({ login: { ok: false, failure }, manualAlarms: true }),
+        );
+        expect(response.status, `${failure} ${path}`).toBe(failure === 'invalid_token' ? 401 : 503);
+      }
+    expect(owned).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(forwarded).toEqual([]);
+  });
+
+  it('logs which check refused a login, and nothing of the request', async () => {
+    const refused = { ok: false, failure: 'invalid_token', detail: 'expired' } as const;
+    await frontDoor()(new Request('https://app.example.com/api/v2/items?private=1'), env({ login: refused }));
+    expect(logs.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { request_id: expect.any(String) as unknown, status: 401, reason: 'UNAUTHORIZED', detail: 'expired' },
+    ]);
   });
 
   it('forwards the API with the request ID and without the dropped headers', async () => {
     const handle = frontDoor();
     const response = await handle(
       new Request('https://app.example.com/api/v2/items?page=2', {
-        headers: { 'x-synthetic-private': 'forged', 'x-other': 'kept' },
+        headers: { 'x-synthetic-private': 'forged', 'x-synthetic-request-id': 'forged', 'x-other': 'kept' },
       }),
       env(),
     );
@@ -180,20 +213,25 @@ describe('createFrontDoor', () => {
 
   it('checks CSRF and the body size before the body is read, and maps a failed object to UNAVAILABLE', async () => {
     const handle = frontDoor();
-    const mutation = (body: string): Request =>
+    const mutation = (body: string, method = 'POST'): Request =>
       new Request('https://app.example.com/api/v2/items', {
-        method: 'POST',
+        method,
         body,
         headers: { 'content-length': String(body.length) },
       });
-    const csrf = await handle(mutation('{}'), env({ csrf: 'failed' }));
-    expect([csrf.status, await reason(csrf)]).toEqual([403, 'CSRF_FAILED']);
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      const csrf = await handle(mutation('{}', method), env({ csrf: 'failed' }));
+      expect([csrf.status, await reason(csrf)], method).toEqual([403, 'CSRF_FAILED']);
+    }
     const large = await handle(mutation('x'.repeat(17)), env());
     const body = await large.json<{ error: { message: string } }>();
     expect([large.status, body.error.message]).toEqual([400, 'the request body is too large']);
     const down = await handle(mutation('{}'), env({ objectFails: true }));
     expect([down.status, await reason(down)]).toEqual([503, 'UNAVAILABLE']);
     expect(forwarded).toEqual([]);
+    // A body of just the limit goes on, whatever the method.
+    expect((await handle(mutation('x'.repeat(16), 'DELETE'), env())).status).toBe(200);
+    expect(await forwarded[0]?.text()).toBe('x'.repeat(16));
   });
 
   it('answers NOT_FOUND for any other /api path', async () => {
@@ -315,6 +353,11 @@ describe('createFrontDoor', () => {
     expect([page.status, page.headers.get('cache-control')]).toEqual([200, 'no-store']);
     const htmlUnderAssets = await handle(new Request('https://app.example.com/assets/index.html'), env());
     expect(htmlUnderAssets.headers.get('cache-control')).toBe('no-store');
+    const gone = frontDoor({ assets: () => ({ fetch: () => Promise.resolve(new Response('gone', { status: 404 })) }) });
+    const missing = await gone(new Request('https://app.example.com/assets/old-9f8e.js'), env());
+    expect([missing.status, missing.headers.get('cache-control')]).toEqual([404, 'no-store']);
+    const head = await handle(new Request('https://app.example.com/settings', { method: 'HEAD' }), env());
+    expect(head.status).toBe(200);
     const put = await handle(new Request('https://app.example.com/settings', { method: 'PUT', body: 'x' }), env());
     expect([put.status, put.headers.get('allow')]).toEqual([405, 'GET, HEAD']);
     const down = await handle(new Request('https://app.example.com/settings'), env({ assetsFail: true }));

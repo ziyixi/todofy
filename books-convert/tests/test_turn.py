@@ -97,7 +97,11 @@ class TurnTest(unittest.TestCase):
         fake.lost_at, fake.says = lost_at, says or fake.says
         size = len(fake.file)
         book = pb.ClaimBookResponse(
-            book_id="b-0123456789", lease="lease-1", part_count=-(-size // PART), size_bytes=size + missing
+            book_id="b-0123456789",
+            lease="lease-1",
+            part_count=-(-size // PART),
+            size_bytes=size + missing,
+            page_attempts=2,
         )
         shelf = Shelf("https://shelf.test", ["token"], transport=httpx.MockTransport(fake), sleep=lambda _: None)
         self.addCleanup(shelf.close)

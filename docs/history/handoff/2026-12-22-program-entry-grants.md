@@ -37,6 +37,8 @@ The methods of all fourteen apps were read again, a second session reviewed the 
   its code.
 - Watch's test of a hostile reading measures how the CPU time grows with the text. It allowed two seconds on the clock, and a
   runner busy with four tests needed 2.6.
+- Tasks' CPU test gives every first run in an isolate 12 reference ms, as its first request had. Unchanged code read 10.37
+  for the reorder of 100 tasks against 10, and 8.6 to 10.0 in twelve runs here, six of them with the older `worker-kit`.
 
 ## Verified on this machine
 

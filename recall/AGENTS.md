@@ -17,8 +17,8 @@
 - **机器路由与令牌**：只有三条精确的机器路由（`POST /api/machine/v1/batches`、`GET …/changes`、`GET …/blobs/<path>`；
   后两条导出路由只在 Worker 变量 `EXPORT_ROUTES` 为 `on` 时提供，默认关闭，按未知路径答 404，也不签发导出令牌），
   Worker 在请求进入对象业务之前先按各自令牌的 SHA-256 摘要校验（常量时间），其他路径 404、其他方法 405。
-  Access Bypass 应用只放行这三条（`infra/access.tf` 的 `recall_machine`），不得扩大。令牌由 owner 在 设置 → 插件口令
-  生成（`RegenerateMachineToken`，经 Origin 与 CSRF）：RecallState 只存摘要，令牌只在那次响应里出现一次，从不再返回、
+  Access Bypass 应用只放行上传这一条（`infra/access.tf` 的 `recall_machine`），不得扩大。令牌由 owner 在 设置 → 插件口令
+  生成（`CreateMachineToken`、`RegenerateMachineToken`，经 Origin 与 CSRF）：RecallState 只存摘要，令牌只在那次响应里出现一次，从不再返回、
   不进请求日志、不进日志（`tokens.ts`）；重新生成时旧令牌保留 24 小时，泄露时 `revoke_previous` 立即作废，停用即删除。
   Worker 把对象里的摘要在内存里缓存一分钟（被拒的令牌每 10 秒最多再问一次对象）；手工放进 Worker secret 的摘要
   （`INGEST_TOKEN_SHA256` 等）仍然有效，部署不覆盖也不删除（`deploy/test/secrets-kept.test.mjs`）。导出令牌可选：

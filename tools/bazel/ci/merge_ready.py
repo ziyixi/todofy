@@ -24,7 +24,7 @@ when Git merges them without a conflict: that is where two changes most often me
 cap, a lockfile, the same document section). Changes to different files still meet in a check that reads both;
 `main`'s run catches those before anything releases, and the merging session fixes `main` at once.
 
-A private pull request is asked about separately, before the parent's re-pin (`private_merge.py`); `--merge` merges it
+A private pull request is asked about separately, before the parent merges (`private_merge.py`); `--merge` merges it
 when the answer is READY, at exactly the head that was judged:
 
     python3 tools/bazel/ci/merge_ready.py --private-pr <private PR> --pin-pr <parent PR pinning it> \\

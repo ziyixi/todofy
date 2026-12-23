@@ -655,6 +655,12 @@ describe('the monthly read-back of the archive', () => {
     expect(await h.step(now)).toMatchObject({ drill: 'record_missing' });
     dropbox.files.set(DAY_FILE, kept);
     await h.sql(`UPDATE archive_days SET content_hash = ? WHERE day = '2026-10-10'`, dropboxHash(kept));
+    // A read-back that cannot read proves nothing: the finding stays until one passes.
+    dropbox.failNext('/2/files/download', () => new Response('', { status: 503 }));
+    expect(await h.step(now + DRILL_RETRY_MS)).toMatchObject({ drill: 'provider_error' });
+    expect(await signals()).toContain('restore_drill_failed');
+    expect(await h.step(now + 2 * DRILL_RETRY_MS)).toMatchObject({ drill: 'ok' });
+    expect(await signals()).not.toContain('restore_drill_failed');
   });
 
   it('a Dropbox failure is no finding: tried again the next day, stale only after 35 days without a pass', async () => {

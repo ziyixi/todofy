@@ -5,9 +5,29 @@
     {
       "name": "launcher",
       "path": "/_/"
+    },
+    {
+      "name": "deleted",
+      "path": "/_/k/old"
     }
   ],
   "api": {
+    "GET /_/api/v1/links/old": {
+      "status": 200,
+      "body": {
+        "name": "links/old",
+        "target": "https://old.example.com/",
+        "path_mode": "exact",
+        "visibility": "private",
+        "create_time": "2026-09-12T16:20:00Z",
+        "update_time": "2026-09-28T09:05:00Z",
+        "delete_time": "2026-09-28T09:05:00Z",
+        "purge_time": "2026-10-28T09:05:00Z",
+        "etag": "etag-old-2",
+        "revision_id": "1",
+        "revision_create_time": "2026-09-12T16:20:00Z"
+      }
+    },
     "GET /_/api/v1/links?page_size=100": {
       "status": 200,
       "body": {

@@ -14,6 +14,8 @@ export const DEVICES_MAX = 8;
 export const STRETCHES_MAX = 200;
 export const READ_SECONDS_MAX = 3600;
 export const AGE_SECONDS_MAX = 31_536_000;
+/** A device that got no answer may say the same again until then, and it counts once: one can be offline for weeks. */
+export const REQUEST_TTL_MS = 30 * 86_400_000;
 /** Letters between two read stretches that still count as read: the end of a page, a picture's words. */
 export const STRETCH_SLACK = 40;
 
@@ -50,7 +52,7 @@ export const DAY_MS = 86_400_000;
 export const LEASE_MS = 10 * MINUTE_MS;
 /** A conversion that ended without a result is tried this often in all. */
 export const CONVERT_TRIES = 3;
-/** A book that has waited longer for the converter is reported (ops-status.ts). */
+/** A book that has waited longer for the converter, or for a model to read its pages, is reported (ops-status.ts). */
 export const STUCK_MS = 120 * MINUTE_MS;
 /** The largest converted file, and the most of them a book has. */
 export const CONVERTED_FILE_MAX_BYTES = 32 * 1024 * 1024;
@@ -81,6 +83,9 @@ export const FETCH_TRIES = 3;
 export const FETCH_AGAIN_MS = MINUTE_MS;
 /** What a site is told of who asks. */
 export const USER_AGENT = 'Mozilla/5.0 (compatible; ziyixi-books/1.0; personal reading app)';
+
+/** More conversions than a book is given in a day: api.ts counts a new book's from the day it came. */
+export const DAILY_REVISIONS = 100;
 
 /** A deleted book comes back until then. */
 export const PURGE_MS = 30 * DAY_MS;

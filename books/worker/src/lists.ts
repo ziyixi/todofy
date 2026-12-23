@@ -1,6 +1,7 @@
 /**
- * The lists of the owner API (proto/books/ui/v1), a page at a time: the books, the marks, a book's headings and its
- * text. The owner's assistant reads them (../../assistant/tools.toml); the page opens with the whole shelf instead.
+ * What others read of the shelf by the owner API (proto/books/ui/v1): one book, and the lists a page at a time, of the
+ * books, the marks, a book's headings and its text. The owner's assistant reads them (../../assistant/tools.toml); the
+ * page opens with the whole shelf instead.
  */
 import type { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import {
@@ -29,8 +30,8 @@ import {
   PAGE_SECTIONS,
   QUERY_MAX,
 } from './limits.ts';
-import { bookName, markMessage, passageMessage, shelfMessage } from './messages.ts';
-import { bad } from './reasons.ts';
+import { bookName, markMessage, oneBook, passageMessage, shelfMessage } from './messages.ts';
+import { bad, booksError } from './reasons.ts';
 import { bookOf } from './requests.ts';
 import type { BookRow, Store } from './store.ts';
 
@@ -112,9 +113,13 @@ function booksFrom(store: Store, one: BookRow | null, at: At | null): (readonly 
 }
 
 type Call = OwnerCall<ApiState>;
-type Lists = 'listBooks' | 'listMarks' | 'listSections' | 'listPassages';
+type Lists = 'getBook' | 'listBooks' | 'listMarks' | 'listSections' | 'listPassages';
 
 export const listHandlers: Pick<ServiceHandlers<ShapeOf<typeof BooksUiService>, Call>, Lists> = {
+  getBook({ name }, { env: { store } }) {
+    return Promise.resolve(oneBook(store, bookOf(store, name)));
+  },
+
   listBooks({ filter, pageSize, pageToken }, { env: { store } }) {
     const parameters = { list: 'books', filter };
     const words = wordsOf(filter).map((word) => word.toLowerCase());
@@ -178,8 +183,12 @@ export const listHandlers: Pick<ServiceHandlers<ShapeOf<typeof BooksUiService>, 
     const words = wordsOf(filter);
     const size = sizeOf(pageSize, PAGE_PASSAGES);
     const at = placeOf(pageToken, parameters);
+    const one = parentOf(store, parent);
+    // An empty answer would say that the book has no words.
+    if (one !== null && one.revision > 0 && one.indexed === 0)
+      throw booksError('UNAVAILABLE', 'the paragraphs are still being read in');
     const found: { readonly book: BookRow; readonly row: ReturnType<Store['passages']>[number] }[] = [];
-    for (const [book, after] of booksFrom(store, parentOf(store, parent), at)) {
+    for (const [book, after] of booksFrom(store, one, at)) {
       const where = { words, after, from: startLetter, to: endLetter };
       found.push(...store.passages(book.id, where, size + 1 - found.length).map((row) => ({ book, row })));
       if (found.length > size) break;

@@ -18,29 +18,22 @@ import { seedWorstWeek, WEEK_ENTRIES, WEEK_STEPS } from './focus-week.ts';
 import { startHarness } from './harness.ts';
 
 /**
- * The request bounds, in reference milliseconds. An isolate's first authenticated request (the Access key import, the
- * codec's and the handlers' first run) is one number per isolate, and GitHub runners read such cold runs up to about
- * 1.3 times the reference once scaled (tools/workerd-cpu/README.md). Against the old bound of Free's 10 ms, the medians
- * read 9.88-10.47 for the GTD month and 9.64-10.03 for the annual goal catalog on runners between 2026-12-03 and
- * 2026-12-10 (four failures of unchanged code), 7.85-9.75 for the fullest Focus week, 8.30-8.66 for a page of planned
- * tasks, 7.74-8.21 for Home's Ops.status() and 6.39-6.99 for the task page. So that first request gets 12 ms: room for
- * the runners' cold readings, while 5 ms more work still fails the heaviest first requests and every warm median's
- * 8 ms. The account is on Workers Paid since 2026-11-24 and the apps keep Free-level budgets: every other first run
- * stays below Free's 10 ms and every warm median below 8.
+ * The request bounds, in reference milliseconds. What an isolate runs for the first time (the Access key import, the
+ * codec, a handler) is one number per isolate, and GitHub runners read such cold runs up to about 1.3 times the
+ * reference once scaled (tools/workerd-cpu/README.md). Against the old bound of Free's 10 ms, unchanged code read
+ * 9.88-10.47 for the GTD month and 9.64-10.03 for the annual goal catalog on runners between 2026-12-03 and 2026-12-10,
+ * and 10.37 for the reorder of 100 tasks on 2026-12-23 (8.6-10.0 in twelve runs on one machine). So every first run gets
+ * 12 ms: room for the runners' cold readings, while 5 ms more work still fails the heaviest ones and every warm
+ * median's 8 ms.
  */
-const FIRST_REQUEST_BOUND_MS = 12;
-const COLD_BOUND_MS = 10;
+const FIRST_BOUND_MS = 12;
 const WARM_BOUND_MS = 8;
 
 /** Holds a test's measurements to the request bounds; `firstRequest` labels the isolate's first request (one run). */
 function expectRequestBounds(measurements: Iterable<Measurement>, firstRequest: string): void {
-  for (const measurement of measurements) {
-    if (measurement.label === firstRequest) {
-      assertBelow(measurement.label, measurement.first, FIRST_REQUEST_BOUND_MS);
-    } else {
-      assertBelow(`${measurement.label}: first run`, measurement.first, COLD_BOUND_MS);
-      assertBelow(`${measurement.label}: warm median`, measurement.median, WARM_BOUND_MS);
-    }
+  for (const { label, first, median } of measurements) {
+    assertBelow(`${label}: first run`, first, FIRST_BOUND_MS);
+    if (label !== firstRequest) assertBelow(`${label}: warm median`, median, WARM_BOUND_MS);
   }
 }
 

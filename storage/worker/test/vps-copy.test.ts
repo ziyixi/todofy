@@ -187,12 +187,14 @@ class Bucket implements CopyBucket {
     this.objects.set(key, data);
   }
 
+  /** Seven keys a page, so that a listing takes several and a copy's keys lie on two. */
   list(options?: R2ListOptions): Promise<R2Objects> {
-    const objects = [...this.objects.keys()]
-      .filter((key) => key.startsWith(options?.prefix ?? ''))
-      .sort()
-      .map((key) => ({ key }));
-    return Promise.resolve({ objects, truncated: false, delimitedPrefixes: [] } as unknown as R2Objects);
+    const left = [...this.objects.keys()]
+      .filter((key) => key.startsWith(options?.prefix ?? '') && key > (options?.cursor ?? ''))
+      .sort();
+    const objects = left.slice(0, 7).map((key) => ({ key }));
+    const more = left.length > 7 ? { truncated: true, cursor: objects.at(-1)?.key } : { truncated: false };
+    return Promise.resolve({ objects, ...more, delimitedPrefixes: [] } as unknown as R2Objects);
   }
 
   delete(keys: string | string[]): Promise<void> {

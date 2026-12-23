@@ -4,6 +4,7 @@
  * guardrails or a passkey answer. A code not listed here is shown as it is, never guessed.
  */
 import type { OpsActivity, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { reasonText } from './jobs';
 import { APP_ERRORS, type Tone } from './labels';
 import type { PasskeyFailure } from './passkey';
 
@@ -374,5 +375,42 @@ export function failedJobs(code: string, metrics: Readonly<Record<string, number
     if (alias === undefined) return [];
     const why = reason === undefined ? null : `${JOB_REASONS[reason] ?? reason}（退出码 ${String(value)}）`;
     return [{ metric, name: alias.replaceAll('_', '-'), why }];
+  });
+}
+
+/** The Model Router's callers that are no application of their own (its budget.json), by the names its pages use. */
+const CALLERS: Readonly<Record<string, string>> = {
+  'private-jobs': '私有批量任务',
+  'private-app': '私有应用',
+  console: '模型页面的试运行',
+};
+
+export interface NamedMetric {
+  readonly metric: string;
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * The metrics whose names say something themselves: `reason_<code>` of the failed jobs, by their own records
+ * (contracts/fleet-report-v1), and `caller_<caller>` of the callers at their monthly cap, with the percentage of it that
+ * they used (contracts/ops-v1). `nameOf` names an application.
+ */
+export function namedMetrics(
+  code: string,
+  metrics: Readonly<Record<string, number>>,
+  nameOf: (app: string) => string,
+): NamedMetric[] {
+  return Object.entries(metrics).flatMap(([metric, value]): NamedMetric[] => {
+    if (code === 'workload_job_failed' && metric.startsWith('reason_')) {
+      const jobs = value > 1 ? `，${String(value)} 个任务` : '';
+      return [{ metric, label: '任务记下的原因', value: `${reasonText(metric.slice('reason_'.length))}${jobs}` }];
+    }
+    if (code === 'caller_spend_limit' && metric.startsWith('caller_')) {
+      const caller = metric.slice('caller_'.length).replaceAll('_', '-');
+      const name = Object.hasOwn(CALLERS, caller) ? (CALLERS[caller] as string) : nameOf(caller);
+      return [{ metric, label: '到了上限的调用方', value: `${name}：用了上限的 ${String(value)}%` }];
+    }
+    return [];
   });
 }

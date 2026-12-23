@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './app.ts';
 import { keep } from './device.ts';
 import { network } from './network.ts';
 import { withCaches } from './test/caches.ts';
-import { HILL, LAKE, lake, manifest, shelf } from './test/library.ts';
+import { hill, HILL, lake, LAKE, manifest, shelf } from './test/library.ts';
 import { refusal, serve, type Answer, type Asked } from './test/server.ts';
 
 const DAYS = `GET /api/v1/shelf:queryReadingDays?start_day=2026-11-23&end_day=2026-12-22`;
@@ -47,11 +47,21 @@ const shows = (text: string): Promise<void> =>
 const field = (): HTMLInputElement =>
   document.querySelector<HTMLInputElement>('input[type=search]') ?? expect.unreachable();
 
+/** What the page of a test listens to: it would follow the address of the next one. */
+const listening: Parameters<typeof removeEventListener>[] = [];
 beforeEach(() => {
+  const listen = window.addEventListener.bind(window);
+  vi.stubGlobal('addEventListener', (...to: Parameters<typeof addEventListener>) => {
+    listening.push(to);
+    listen(...to);
+  });
   vi.setSystemTime(Date.UTC(2026, 11, 22, 18));
   vi.stubGlobal('scrollTo', () => undefined);
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   network.state = 'here';
+});
+afterEach(() => {
+  for (const to of listening.splice(0)) removeEventListener(...to);
 });
 
 describe('the page', () => {
@@ -113,6 +123,76 @@ describe('the page', () => {
   });
 });
 
+describe('opening a book', () => {
+  const press = (): void => document.querySelector<HTMLButtonElement>('[aria-label="打开《The Lake》"]')?.click();
+  const opening = (): string => document.querySelector('.opening')?.textContent ?? '';
+
+  it('is told once it takes longer than a moment, and no more when it failed', async () => {
+    let answer: (file: Response) => void = () => undefined;
+    const coming = new Promise<Response>((resolve) => (answer = resolve));
+    await open('', '每天读了多久', { [`GET /files/${LAKE}/2/book.json`]: () => coming });
+    press();
+    await vi.waitFor(() => expect(opening()).toBe('正在打开《The Lake》…'));
+    answer(refusal(404, 'NOT_FOUND'));
+    await vi.waitFor(() => expect(document.querySelector('.pc-toast')).not.toBeNull());
+    expect([opening(), location.hash]).toEqual(['', '']);
+  });
+
+  it('is not told any more when the owner turned to something else', async () => {
+    await open('', '每天读了多久', { [`GET /files/${LAKE}/2/book.json`]: () => new Promise(() => undefined) });
+    press();
+    await vi.waitFor(() => expect(opening()).not.toBe(''));
+    location.hash = 'settings';
+    await shows('把 PDF 转成书');
+    expect(opening()).toBe('');
+  });
+});
+
+describe('a folder', () => {
+  const inside = { folder: { folder_id: 'f-water', title: '水', books: [lake.name] } };
+  const withFolder = { 'GET /api/v1/shelf': { ...shelf, items: [inside, { book: `books/${HILL}` }] } };
+  const tiles = (): (string | null)[] => [...document.querySelectorAll('.tile b')].map((each) => each.textContent);
+
+  it('has an address, so that one step back is the whole shelf', async () => {
+    await open('', '每天读了多久', withFolder);
+    const before = history.length;
+    document.querySelector<HTMLButtonElement>('[aria-label="打开文件夹“水”"]')?.click();
+    await vi.waitFor(() => expect(tiles()).toEqual(['The Lake']));
+    expect([location.hash, history.length]).toEqual(['#folder/f-water', before + 1]);
+    history.back();
+    await vi.waitFor(() => expect(tiles()).toHaveLength(2));
+  });
+
+  it('is what a book that does not open leads back to', async () => {
+    await open('#folder/f-water', '全部的书', withFolder);
+    location.hash = 'book/b-9';
+    await shows('书架上没有这本书');
+    expect(location.hash).toBe('#folder/f-water');
+  });
+
+  it('that is gone leads to the shelf', async () => {
+    await open('#folder/f-gone', '每天读了多久', withFolder);
+    expect(location.hash).toBe('');
+  });
+});
+
+it('says of a file that did not get there whole how it goes on', async () => {
+  const coming = { ...hill, name: 'books/b-1f', title: 'new', state: 'uploading', progress_percent: 0 };
+  const book = { ...coming, part_size_bytes: 8, update_time: '2026-12-22T17:59:59Z' };
+  const answers: Record<string, Answer> = {
+    ...ANSWERS,
+    'GET /api/v1/shelf': { ...shelf, items: [...shelf.items, { book: book.name }], books: [...shelf.books, book] },
+    'PUT /upload/b-1f/0': () => refusal(403, 'CSRF_FAILED'),
+  };
+  const words = (): string => document.querySelector('.tile[data-id="b-1f"] small')?.textContent ?? '';
+  await open('', '正在上传 0%', answers);
+  serve(new Proxy(answers, { get: (all, key: string) => (key.startsWith('POST /api/v1/books?') ? book : all[key]) }));
+  const input = document.querySelector<HTMLInputElement>('input[type=file]') ?? expect.unreachable();
+  Object.defineProperty(input, 'files', { value: [new File(['%PDF-1.7 0123'], 'new.pdf')] });
+  input.dispatchEvent(new Event('change'));
+  await vi.waitFor(() => expect(words()).toBe('没有传完，再选一次这个文件会接着传'));
+});
+
 describe('without a network', () => {
   const shelved = { 'GET /api/v1/shelf': shelf, [DAYS]: ANSWERS[DAYS] ?? {} };
   const without = (...paths: string[]): Record<string, Answer> =>
@@ -156,6 +236,14 @@ describe('without a network', () => {
     expect(left).toHaveBeenCalledOnce();
     document.querySelector<HTMLButtonElement>('.notice button')?.click();
     expect(left).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the answer that came after the last one stood in for it', async () => {
+    await open('', '每天读了多久');
+    const renamed = { ...shelf, books: [{ ...lake, title: 'The Other Lake' }] };
+    serve({ ...ANSWERS, 'GET /api/v1/shelf': renamed });
+    network.onLate('/api/v1/shelf');
+    await shows('The Other Lake');
   });
 
   it('says in the settings which books are on this device, and takes one away', async () => {

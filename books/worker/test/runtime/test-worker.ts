@@ -21,6 +21,7 @@ const TABLES = [
   'leftovers',
   'jobs',
   'passages',
+  'requests',
 ];
 
 export class BooksState extends ShippedState {
@@ -42,6 +43,9 @@ export class BooksState extends ShippedState {
     this.ctx.storage.sql.exec(`UPDATE leftovers SET due_at = due_at - ?`, ms);
     this.ctx.storage.sql.exec(`UPDATE sources SET due_at = due_at - ?`, ms);
     this.ctx.storage.sql.exec(`UPDATE jobs SET lease_until = lease_until - ?, queued_at = queued_at - ?`, ms, ms);
+    this.ctx.storage.sql.exec(`UPDATE jobs SET away_since = away_since - ? WHERE away_since > 0`, ms);
+    this.ctx.storage.sql.exec(`UPDATE requests SET at = at - ?`, ms);
+    this.ctx.storage.sql.exec(`UPDATE meta SET value = value - ? WHERE key = 'converter_seen'`, ms);
     await this.ctx.storage.setAlarm(Date.now());
   }
 }

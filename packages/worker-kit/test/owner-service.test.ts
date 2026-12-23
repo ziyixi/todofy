@@ -118,7 +118,8 @@ describe('an owner app from its proto', () => {
   });
 
   it('lets a Durable Object answer the API, with what the object gives its handlers', async () => {
-    const api = { domain: HOST, reasons: { CLOSED: { code: Code.UNAVAILABLE, message: 'closed', zh: '关了' } } };
+    const reasons = { CLOSED: { code: Code.UNAVAILABLE, message: 'closed', zh: '关了' } };
+    const api = { domain: HOST, maxBodyBytes: 32, reasons };
     const seen: unknown[] = [];
     const answer = objectApi<{ readonly names: readonly string[] }>(
       api,
@@ -139,12 +140,27 @@ describe('an owner app from its proto', () => {
       ),
     );
     let names = ['one', 'two'];
-    const object = { fetch: (request: Request) => answer(request, { names }) };
+    let reached = 0;
+    const object = {
+      fetch: (request: Request) => {
+        reached += 1;
+        return answer(request, { names });
+      },
+    };
     const app = ownerService<Env>({ ...api, app: 'synthetic', api: { object: () => object }, pages: () => object });
     const get = (path: string) => app.fetch(new Request(`${LOCAL}/api/v1/${path}`), local);
     expect(await (await get('operations/a')).json()).toEqual({ name: 'operations/a' });
     expect(seen).toEqual([[['one', 'two'], expect.stringMatching(/^[0-9a-f]{16}$/)]]);
     expect((await get('nothing')).status).toBe(404);
+    // The Worker refuses a body whose length is over the app's limit, the object one that came without a length.
+    const cancel = (length: object, body: string) => {
+      const headers = { origin: LOCAL, 'content-type': 'application/json', 'x-csrf-token': '1', ...length };
+      return app.fetch(new Request(`${LOCAL}/api/v1/operations/a:cancel`, { method: 'POST', headers, body }), local);
+    };
+    reached = 0;
+    expect([(await cancel({ 'content-length': '33' }, '{}'.padEnd(33))).status, reached]).toEqual([400, 0]);
+    expect([(await cancel({}, '{}'.padEnd(33))).status, reached]).toEqual([400, 1]);
+    expect([(await cancel({}, '{}'.padEnd(32))).status, reached]).toEqual([200, 2]);
     names = [];
     const closed = await get('operations/a');
     expect([closed.status, await reason(closed)]).toEqual([503, 'CLOSED']);
@@ -176,6 +192,11 @@ describe('an owner app from its proto', () => {
       'machine',
       "default-src 'self'",
     ]);
+    // On another host they are nobody's, and only the word `true` turns local development on.
+    for (const DEV_AUTH_BYPASS of ['', 'false', '1'])
+      expect(
+        (await app.fetch(new Request('https://other.example.com/api/machine'), { ...env, DEV_AUTH_BYPASS })).status,
+      ).toBe(404);
     expect((await get('/file', env)).status).toBe(401);
     expect(await (await get('/file')).text()).toBe('file');
     const refused = await get('/api/v1/operations/one');
@@ -222,7 +243,7 @@ describe('an owner app from its proto', () => {
     const body = new ReadableStream({
       pull: (controller) => {
         controller.enqueue(new Uint8Array(16).fill(32));
-        sent += 1;
+        if ((sent += 1) === 100) controller.close();
       },
     });
     const large = await send('operations/a:cancel', { method: 'POST', headers, body, duplex: 'half' } as RequestInit);

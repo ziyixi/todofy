@@ -2,15 +2,15 @@
 import { board, facts, panel, type Fact } from '@ziyixi/ui-charts';
 import { el, emptyState, kitButton, textField } from '@ziyixi/ui-dom';
 import type { Book } from '@ziyixi/proto/books/ui/v1/library_pb';
-import type { Outbox } from '../reading.ts';
-import { dayOf } from '../reading.ts';
+import type { Outbox } from '../outbox.ts';
+import { dayOf } from '../outbox.ts';
 import { fold, FOLDER, isFolder, moveInto, putBefore, putInside, rename, type FolderItem } from './arrange.ts';
 import { daysChart, secondsOf } from './days.ts';
-import { dragging, type Drop } from './drag.ts';
+import { dragging, lifted, type Drop } from './drag.ts';
 import { hero } from './hero.ts';
 import { idOf, lastPlace, type Library } from './library.ts';
 import { bookMenu, newFolder } from './menu.ts';
-import { bookTile, folderTile, type TileActions } from './tiles.ts';
+import { bookTile, folderTile, showTiles, type Tile, type TileActions } from './tiles.ts';
 import { timeWords } from './words.ts';
 
 const FOLDER_TITLE_MAX = 60;
@@ -32,12 +32,22 @@ function factsOf(library: Library, now: number): readonly Fact[] {
   return all.filter((fact) => fact !== null);
 }
 
+/** Where the shelf leads: each of these has an address of its own. */
+export interface Ways {
+  readonly book: (id: string) => void;
+  /** Into a folder; null for the whole shelf. */
+  readonly folder: (id: string | null) => void;
+  /** The folder of this address is gone. */
+  readonly lost: () => void;
+  /** Offers the ways to add a book, beside `anchor`. */
+  readonly add: (anchor: HTMLElement) => void;
+}
+
 export class ShelfPage {
   readonly root = el('div', { class: 'shelf' });
   private readonly library: Library;
   private readonly outbox: Outbox;
-  private readonly open: (id: string) => void;
-  private readonly add: (anchor: HTMLElement) => void;
+  private readonly ways: Ways;
   private readonly top = el('div');
   private readonly head = el('div', { class: 'folder-head' });
   private readonly grid = el('ul', { class: 'grid', 'aria-label': '书架上的书' });
@@ -50,11 +60,10 @@ export class ShelfPage {
   /** The folder and name the line over it was drawn from. */
   private headKey = '';
 
-  constructor(library: Library, outbox: Outbox, open: (id: string) => void, add: (anchor: HTMLElement) => void) {
+  constructor(library: Library, outbox: Outbox, ways: Ways) {
     this.library = library;
     this.outbox = outbox;
-    this.open = open;
-    this.add = add;
+    this.ways = ways;
     this.root.append(this.top, this.head, this.grid);
     dragging(
       this.grid,
@@ -67,22 +76,23 @@ export class ShelfPage {
     return this.library.items.filter(isFolder).find(({ id }) => id === this.inside) ?? null;
   }
 
-  /** Shows the whole shelf again. */
-  leaveFolder(): void {
-    this.inside = null;
-    this.draw();
+  /** Shows a folder's inside from the next drawing on; null for the whole shelf. */
+  enter(folder: string | null): void {
+    this.inside = folder;
   }
 
-  private showFolder(id: string, name = false): void {
-    this.inside = id;
-    this.naming = name ? id : null;
-    this.draw();
+  /** Opens a folder that was just made, to give it a name. */
+  private name(id: string): void {
+    this.naming = id;
+    this.ways.folder(id);
   }
 
-  private dropped(id: string, drop: Drop): void {
+  private dropped(id: string, drop: Drop | null): void {
     const { library } = this;
     const { items } = library;
-    if ('out' in drop) void library.arrange(moveInto(items, id, null));
+    // What came while the tile was lifted was not drawn.
+    if (drop === null) this.draw();
+    else if ('out' in drop) void library.arrange(moveInto(items, id, null));
     else if ('before' in drop) {
       const { folder } = this;
       const next = folder === null ? putBefore(items, id, drop.before) : putInside(items, folder.id, id, drop.before);
@@ -91,15 +101,18 @@ export class ShelfPage {
     else {
       const folder = newFolder();
       void library.arrange(fold(items, id, drop.on, folder));
-      this.showFolder(folder.id, true);
+      this.name(folder.id);
     }
   }
 
   draw(): void {
     const { library, folder } = this;
-    if (folder === null) this.inside = null;
+    if (folder === null && this.inside !== null) {
+      this.inside = null;
+      this.ways.lost();
+    }
     if (library.shelved.length === 0) {
-      const start = kitButton('添加书', () => this.add(start), { kind: 'primary' });
+      const start = kitButton('添加书', () => this.ways.add(start), { kind: 'primary' });
       this.top.replaceChildren(
         emptyState('书架还是空的', '把 PDF 拖进这个窗口，或者选文件、给一个网址。转成能翻页的书一般要几分钟。', start),
       );
@@ -113,19 +126,22 @@ export class ShelfPage {
     this.drawFolder(folder);
     const actions: TileActions = {
       opens: (book) => library.opens(book),
-      open: (id) => (id.startsWith(FOLDER) ? this.showFolder(id) : this.open(id)),
+      arrives: (book) => library.arrives(book),
+      open: (id) => (id.startsWith(FOLDER) ? this.ways.folder(id) : this.ways.book(id)),
       menu: (id, anchor) => {
         const book = library.books.get(id);
-        if (book !== undefined) bookMenu(library, book, anchor, (made) => this.showFolder(made, true));
+        if (book !== undefined) bookMenu(library, book, anchor, (made) => this.name(made));
       },
     };
     const bookOf = (id: string): Book[] => {
       const book = library.books.get(id);
       return book === undefined || book.deleteTime !== undefined ? [] : [book];
     };
+    if (lifted(this.grid)) return;
     const items = folder === null ? library.items : folder.books;
-    this.grid.replaceChildren(
-      ...items.flatMap((item) =>
+    showTiles(
+      this.grid,
+      items.flatMap((item): Tile[] =>
         isFolder(item)
           ? [folderTile(item, item.books.flatMap(bookOf), actions)]
           : bookOf(item).map((book) => bookTile(book, actions)),
@@ -152,7 +168,7 @@ export class ShelfPage {
           ? null
           : panel(
               { title: lastPlace(current) === null ? '可以开始读' : '接着读', span: 7 },
-              hero(current, this.outbox, this.open),
+              hero(current, this.outbox, this.ways.book),
             ),
         panel({ title: '每天读了多久', span: current === null ? 12 : 5 }, daysChart(library, now)),
       ),
@@ -184,7 +200,7 @@ export class ShelfPage {
     });
     this.head.dataset['out'] = '';
     this.head.replaceChildren(
-      kitButton('‹ 全部的书', () => this.leaveFolder(), { kind: 'quiet' }),
+      kitButton('‹ 全部的书', () => this.ways.folder(null), { kind: 'quiet' }),
       textField(name),
       el('span', { class: 'quiet' }, '把书拖到这一行，就移出文件夹'),
     );

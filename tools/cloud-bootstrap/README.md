@@ -2,7 +2,7 @@
 
 从 [重建手册](../../docs/rebuild.md) 开始。这里说明私有文件和命令；全新环境从空数据库部署，不导入旧邮件、任务或网站内容历史。
 
-需要 Python 3.11+、OpenTofu 1.13.12、已登录的 `gh`，以及仓库固定的 Cloudflare provider 5.25.0。所有命令在仓库根目录执行。脚本复用 `infra/*.tf`，不会另外维护一套资源创建实现。
+需要 Python 3.13+、OpenTofu 1.13.12、已登录的 `gh`，以及仓库固定的 Cloudflare provider 5.25.0；`secrets` 与 `finalize` 还需要已登录的 `op`。所有命令在仓库根目录执行。脚本复用 `infra/*.tf`，不会另外维护一套资源创建实现。
 
 ## 私有文件
 
@@ -47,6 +47,7 @@ API token 通过 `cloudflare_api_token_file` 读取现有正规凭据文件：�
 | Zone | Zone Read | 核对域名与所属账户 |
 | Zone | Workers Routes Edit | Worker 自定义域名与 routes |
 | Zone | DNS Read | hostname guard 检查新自定义域名的现有记录 |
+
 bootstrap 不启用 R2 计费或改收信子域 DNS；这些是主手册中的首次网页步骤。
 复用已有 token 时保留原权限、有效期和 IP 限制，只补缺项。无需 token 管理权限或 Global API key。
 
@@ -70,7 +71,7 @@ bootstrap 不启用 R2 计费或改收信子域 DNS；这些是主手册中的�
 
 网站内容读取凭据 `WEBSITE_NOTION_TOKEN` / `WEBSITE_NOTION_DATA_SOURCE_ID` 放在私有输入的 `github_secrets`，只交给 Actions。Relay 仅持有该仓库的 GitHub token，需 Actions Read/Write 和 Deployments Read；bootstrap 不代替正规授权。
 
-示例 Newsletter 使用 `mock`、禁真实发送。真实内容生成必须在它的专用 PVC 完成 Codex ChatGPT 登录；不是填写 API key。真实发送还需 Resend API key 和收发地址。相关步骤见主手册，mock 健康不代表真实内容生成或发信验收。
+示例 Newsletter 使用 `mock`、禁真实发送。真实内容生成经 Codex gateway，要先在它的卷里完成 Codex ChatGPT 登录；不是填写 API key。真实发送还需 Resend API key 和收发地址。相关步骤见主手册，mock 健康不代表真实内容生成或发信验收。
 
 ## 全新账户
 
@@ -92,9 +93,9 @@ python3 tools/cloud-bootstrap/bootstrap.py secrets --mode fresh \
 `prepare` 返回 `missing` 列表时，把列出的 `<Worker>.<binding>` 填进私有 `worker_secrets`。生成出的 prepared 文件已保留随机 key，补齐后使用它运行 `check`；不要覆盖或重新生成已使用的 key。
 
 `cloud` 先验证 token 所属账户、zone 和 workers.dev 子域，再创建私有 state 桶并运行同一 HCL。已有对象的任何 update/delete 都会拒绝。成功后导出公开 AUD/D1/owned ID 并正常生成配置；部署 token、connector token 和其他机器身份的服务令牌只写回私有文件，
-其中 Home 的平台运维令牌和 Personal MCP 接受的运维令牌 ID 由 `secrets` 写进各自的 Worker secrets（新账户用新值，沿用环境保留已配置的值）。失败可以从同一 prepared 文件继续，不创建另一套资源。
+其中部署 token、Personal MCP 接受的运维令牌 ID 与 CI 访问 Kubernetes API 的令牌再由 `secrets` 存进 GitHub secrets（新账户用新值；沿用环境保留已配置的值，部署 token 除外）。失败可以从同一 prepared 文件继续，不创建另一套资源。
 
-`secrets` 把 GitHub secrets 经 `op` 的 stdin 写进各自的 1Password 条目（`config/github-secrets.toml` 未列的名字只留在私有文件），GitHub 还没有同步用的服务账号令牌时新建一个，再启动 Secrets sync 复制到 GitHub（[tools/github-secrets](../github-secrets/README.md)）；它输出 VPS bootstrap 使用的私有 JSON。仅创建缺失的 operation variables：Mail Hero 投递暂停、Todofy 处理暂停、Mailsort 模式上限为 `off`、Model Router 不维护；VPS 自动发布、自动修复、网站定时更新初始关闭。已有暂停/维护值不覆盖。缺失的 `production` 限定 main；已有环境保护不修改。
+`secrets` 把 GitHub secrets 经 `op` 的 stdin 写进各自的 1Password 条目（`config/github-secrets.toml` 未列的名字只留在私有文件），GitHub 还没有同步用的服务账号令牌时新建一个，再启动 Secrets sync 复制到 GitHub（[tools/github-secrets](../github-secrets/README.md)）；它输出 VPS bootstrap 使用的私有 JSON。仅创建缺失的 operation variables（`github_config.py`）：Mail Hero 投递暂停、Todofy 处理暂停、Mailsort 模式上限为 `off`、各应用不在维护中；VPS 自动发布、自动修复和 Home 的 passkey 登记初始关闭。已有的值不覆盖，只有由密钥算出的公钥 `OPS_FIX_GRANT_PUBLIC_KEY` 每次重写。缺失的 `production` 限定 main；已有环境保护不修改。
 
 随后按主手册提交公开配置，分支通过 `CI gate` 后合入 main（[合并绿色分支](../../docs/ci-cd.md#merging-a-green-branch)），Actions 构建镜像和固定 bundle。
 将新镜像设为公开，再下载该 bundle 执行一次 VPS bootstrap，最后启动首次 VPS 发布。
@@ -105,7 +106,7 @@ python3 tools/cloud-bootstrap/bootstrap.py finalize --mode fresh \
   --private-file ~/.config/personal-cloud/prepared.json --create-pr
 ```
 
-该命令要求当前 HEAD 对应全部应用的最近成功发布，并核对 live Worker deployment/bindings。它捕获首次 DO ID、添加精确邮件 rule、更新 `INFRA_TFVARS`，创建仅公开 inventory/生成文件的 PR，并显式触发全量 CI。审核通过后合并一次，常规 main CI 补齐 Home。已有 DO ID 与 live 不同会停止，不自动改基线。
+该命令要求绑定 Durable Object 的每个应用最近一次成功发布都是当前 HEAD，并核对 live Worker deployment/bindings。它捕获首次 DO ID、添加精确邮件 rule、更新 `INFRA_TFVARS`，创建仅公开 inventory/生成文件的 PR，并显式触发全量 CI。审核通过后合并一次，随后的 Deploy 补齐 Home。已有 DO ID 与 live 不同会停止，不自动改基线。
 
 正式打开处理/发送、VPS 发布和自动修复前，完成主手册的验收。GitHub 上已有 operation variables 的作用域保持原样，修改时使用对应 repo/environment 范围。
 
@@ -142,37 +143,26 @@ python3 tools/cloud-bootstrap/bootstrap.py plan --mode adopt \
 
 ## 日常漂移
 
-`Personal cloud reconcile` 自动修复仅限专用 runtime CNAME 指回同一个 Tunnel、已认证 loopback ingress。认证策略、IdP、邮件 rule、资源 ID、create/delete 和未知 provider shape 都进入人工审核。
-
-检查输出 `state`，并在 Infrastructure 摘要中给出 Infra apply 可直接使用的 `expect`（动作计数和计划指纹）。其他变更由 Infra auto apply 在对账之后自动应用（删除、替换、移除或重建已消失的对象除外）；停下的计划审阅地址表后在 main 上运行 Infra apply，它重新计划，动作和指纹完全一致才应用。正常邮件写入造成的无变更 D1 大小差异不影响指纹。根域邮件 DNS、其他 tunnel、其他账号资源不进入修复范围。
+环境建好后的对账、自动修复范围、Infra auto apply 与 Infra apply 见 [infra README](../../infra/README.md#drift-report-ci)，
+每日用空 state 演练新账户首次计划的 `fresh_drill.py` 也写在那里。
 
 出现权限错误时，在正规 Cloudflare/GitHub 登录页补足对应权限后重新运行原命令，不要把 token 发到聊天，也不要继续尝试绕过。输出只含固定错误码、缺失名称、状态和公开 PR URL；它不证明新账户的真实邮件、Codex 登录或端到端业务已验收。
 
-每日和每次 `check`/`repair` 的同一 Infrastructure job 另跑一次新账户演练（`fresh_drill.py`）：按 `fresh` 模式渲染同样的
-HCL，在一个从不写入的 state 键上从空状态计划，只接受全部 create（不导入、不改已有对象、不越出 apply 允许的类型）。
-它不应用、不查重名，失败以固定代码让该 job 失败（[infra README](../../infra/README.md#drift-report-ci)）。
-
 ## 向现有账户新增应用
 
-`extend` 复用既有加密 state，只允许显式列出的新资源被创建。私有输入沿用 `adopt` 的值，增加
-`create_addresses`，例如 Tasks 的两个地址：
+新应用的资源通常在合入 main 后由 Infra auto apply 创建（[做法](../../infra/README.md#adding-an-app)）。要在合并前从本机创建，
+用 `extend`：它复用既有加密 state，只允许显式列出的新资源被创建。私有输入沿用 `adopt` 的值，增加 1 到 10 个
+`create_addresses`，例如：
 
 ```json
-["cloudflare_d1_database.app[\"tasks\"]", "cloudflare_zero_trust_access_application.owner[\"tasks\"]"]
+["cloudflare_d1_database.app[\"<应用>\"]", "cloudflare_zero_trust_access_application.owner[\"<应用>\"]"]
 ```
 
-先运行 `bootstrap.py plan --mode extend --private-file <文件>`，核对 `creates` 只有预期地址，再以相同输入
-运行 `cloud --mode extend`。已有资源的更新、删除、替换仍被拒绝；没有原 state 也会停止。不会生成或读取
-VPS 的 connector 材料，不修改其他应用的秘密。新应用的 Worker 继续保持 CI check-only，直到记录了真实
-数据库和 Access 身份，并完成自己的发布准备。
-
-Watch 的页面证据桶沿用同一流程。现有账户的私有输入保留原认证和 `infra_values`，仅将
-`create_addresses` 设为 `["cloudflare_r2_bucket.app[\"watch-evidence\"]"]`，然后依次运行：
-
 ```sh
-python3 tools/cloud-bootstrap/bootstrap.py plan --mode extend --private-file <现有私有输入文件>
+python3 tools/cloud-bootstrap/bootstrap.py plan --mode extend --private-file <私有输入文件>
 python3 tools/cloud-bootstrap/bootstrap.py cloud --mode extend --private-file <同一个私有输入文件>
 ```
 
-先核对计划只有这一个桶的创建，再运行 `cloud`。它创建私有桶、保留既有资源；不启用 R2 计费、
-不升级 Workers 方案。桶已创建并验证后，才让 Watch 的发布（Deploy）绑定它；`BROWSER` 由同次 Worker 发布绑定。
+先核对 `plan` 的 `creates` 只有预期地址，再运行 `cloud`。已有资源的更新、删除、替换仍被拒绝，没有原 state 也会停止。
+它不生成或读取 VPS 的 connector 材料，不修改应用的 secrets，不启用 R2 计费；新资源的身份写回 `config/resources.toml` 并重新生成配置，
+提交后应用才能绑定它们。

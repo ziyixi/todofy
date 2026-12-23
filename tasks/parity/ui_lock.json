@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "21e017d641df1ad2", "mac": "08639fb741b7060c", "one_sided": "web: The new buttonsOnly of the web Dialog is for a window that shows a new key once; no window of Tasks uses it"},
+  "kit": {"web": "40d1c2a618d2ae29", "mac": "08639fb741b7060c", "one_sided": "web: The web's own: a message stands in the browser's top layer above an open dialog, and buttonsOnly is for a window that shows a new key once. The Mac app shows its messages in its own window and has no such window."},
 
   "lists": {"web": "3c4e3fbdb08f6a88", "mac": "a3db37f84d81906c"},
 

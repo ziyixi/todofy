@@ -200,7 +200,7 @@ describe('budget and health pages', () => {
     mockApi({
       'GET /api/v1/serviceStatus': overview({ switches: { ...overview().switches, processing_paused: true } }),
     });
-    renderApp('/health');
+    renderApp('/status');
     const worker = await screen.findByRole('region', { name: 'Worker' });
     expect(within(worker).getByRole('link')).toHaveAttribute(
       'href',
@@ -212,7 +212,7 @@ describe('budget and health pages', () => {
 
   it('shows the reason when the status cannot be read', async () => {
     mockApi({ 'GET /api/v1/serviceStatus': apiError(503, 'UNAVAILABLE', 'req-ov') });
-    renderApp('/health');
+    renderApp('/status');
     expect(await screen.findByRole('alert')).toHaveTextContent('req-ov');
   });
 });
@@ -239,7 +239,7 @@ describe('more page', () => {
       within(main)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['/budget', '/health', '/setup']);
+    ).toEqual(['/budget', '/status', '/setup']);
   });
 });
 

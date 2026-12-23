@@ -2,6 +2,7 @@
 import { Book_Failure as Failure, Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { addBook, convertNext, ready, reasonOf, rejection, startHarness, until, type Harness } from './harness.ts';
+import { DAILY_REVISIONS } from '../../src/limits.ts';
 
 const A = 'invented-book-a';
 const AT = 'https://papers.example.net/one.pdf';
@@ -42,6 +43,36 @@ describe('a book from a web address', () => {
     // The same address again is the same book.
     expect(await add()).toMatchObject({ state: State.READY });
     expect(h.logs.join('\n')).not.toContain('papers.example.net');
+  });
+
+  it('is one book for whoever gives the address, without a title or an ID', async () => {
+    const given = () => h.api.createBook({ book: { sourceUri: ' papers.example.net/one.pdf#page=2 ' } });
+    const { name } = await given();
+    expect(name).toMatch(/^books\/b-[0-9a-f]{20}$/);
+    expect(await given()).toMatchObject({ name, title: 'one', sourceUri: AT });
+    expect((await h.api.getShelf({ name: 'shelf' })).books).toHaveLength(1);
+    // A file of a device has no name but the one its page gives it.
+    expect(await refusal(h.api.createBook({ book: { title: 'one', sizeBytes: 5 } }))).toBe('BAD_REQUEST');
+  });
+
+  it('can be waited for alone, and its text is there or said to be on its way', async () => {
+    await add();
+    await reaches(State.WAITING);
+    await convertNext(h);
+    const one = () => h.assistant.getBook({ name: `books/${A}` });
+    expect(await one()).toMatchObject({ state: State.READY });
+    const seen: string[] = [];
+    await until('the text', async () => {
+      const text = await h.assistant
+        .listPassages({ parent: `books/${A}` })
+        .catch((error: unknown) => reasonOf(error) ?? '');
+      seen.push(typeof text === 'string' ? text : String(text.passages.length));
+      return typeof text !== 'string';
+    });
+    expect(new Set(seen.slice(0, -1))).toEqual(new Set(seen.length > 1 ? ['UNAVAILABLE'] : []));
+    expect(Number(seen.at(-1))).toBeGreaterThan(0);
+    await h.api.deleteBook({ name: `books/${A}` });
+    expect(await refusal(one())).toBe('NOT_FOUND');
   });
 
   it('takes no part from the page, and no end of an upload', async () => {
@@ -94,7 +125,7 @@ describe('a book from a web address', () => {
   });
 
   it('has a public address, no size yet, and an ID of its own', async () => {
-    for (const address of ['https://10.0.0.1/a.pdf', 'file:///etc/passwd', 'one.pdf', `${AT}?${'a'.repeat(2000)}`])
+    for (const address of ['https://10.0.0.1/a.pdf', 'file:///etc/passwd', 'one', `${AT}?${'a'.repeat(2000)}`])
       expect(await refusal(add(address)), address).toBe('ADDRESS_REFUSED');
     expect(await refusal(add(AT, 5))).toBe('BAD_REQUEST');
     await addBook(h, A);
@@ -102,14 +133,18 @@ describe('a book from a web address', () => {
   });
 });
 
-it('keeps the file of a book that is added again after it was purged', async () => {
+it('keeps the file of a book that is added again after it was purged, and gives its text a new address', async () => {
   await addBook(h, A);
+  await convertNext(h);
   await h.api.deleteBook({ name: `books/${A}` });
   await h.state('shift', 31 * DAY);
   await until('the purge', async () => (await book()) === undefined);
   await addBook(h, A);
   await h.state('shift', 36 * DAY);
   await until('the converter’s turn', async () => (await convertNext(h)) === A);
+  // A device may still keep the old text under its address, for a year: a book counts on from the day it came, and the
+  // one before it came a month ago or more.
+  expect((await book())?.revision).toBeGreaterThan((Math.floor(Date.now() / DAY) - 1) * DAILY_REVISIONS);
   await h.state('shift', 36 * DAY);
   await until('the search', async () => (await h.api.searchPassages({ query: 'Threads' })).books.length === 1);
   expect((await h.fetch(`/originals/${A}`)).status).toBe(200);

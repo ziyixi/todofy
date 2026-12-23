@@ -22,6 +22,7 @@ describe('an address', () => {
     'https://localhost/',
     'https://printer/',
     'https://nas.local/',
+    'https://metadata.google.internal/',
     'https://mine.example/',
     'https://app.mine.example./',
     'https://x.account.workers.dev/',

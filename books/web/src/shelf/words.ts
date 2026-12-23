@@ -20,11 +20,12 @@ export const failureWords = (book: Book): string =>
     ? '这个网址打开的不是 PDF'
     : (FAILURES[book.failure] ?? '没有转成');
 
-/** Where a book is on its way to a text; empty once it can be read. */
-export function stateWords(book: Book): string {
+/** Where a book is on its way to a text; empty once it can be read. `arrives`: its file is still being uploaded. */
+export function stateWords(book: Book, arrives: boolean): string {
   switch (book.state) {
     case Book_State.UPLOADING:
-      if (book.sourceUri === '') return `正在上传 ${String(book.progressPercent)}%`;
+      if (book.sourceUri === '')
+        return arrives ? `正在上传 ${String(book.progressPercent)}%` : '没有传完，再选一次这个文件会接着传';
       return book.progressPercent === 0 ? '正在下载' : `正在下载 ${String(book.progressPercent)}%`;
     case Book_State.WAITING:
       return readable(book) ? '等着重新转' : '排队等着转';
@@ -44,7 +45,7 @@ export function placeWords(book: Book): string {
   return place.finished ? '读完了' : percent(progress(book));
 }
 
-export const bookWords = (book: Book): string => stateWords(book) || placeWords(book);
+export const bookWords = (book: Book, arrives: boolean): string => stateWords(book, arrives) || placeWords(book);
 
 /** A size as a person says it. */
 export function sizeWords(bytes: number): string {

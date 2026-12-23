@@ -2,8 +2,7 @@
 
 Zero-dependency RFC 9180 HPKE envelope tool using Go's standard library `crypto/hpke`
 (`MLKEM768-X25519` + `HKDF-SHA256` + `AES-256-GCM`). Both CI credential export
-(`infra/scripts/platform_export.py`) and local owner decryption use this binary; a private application's image carries
-it too, which is why its target is public.
+(`infra/scripts/platform_export.py`) and local owner decryption use this binary.
 
 ## Commands
 

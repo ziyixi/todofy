@@ -80,7 +80,8 @@ must answer differently on at least one case. They cover:
 - `contract_proofs`: warnings as errors, no declared axioms, and every theorem on `propext`, `Quot.sound` and
   `Classical.choice` only.
 
-The toolchain is Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
+The toolchain runs on Linux and macOS, x86-64 and arm64 (`@lean_toolchain`); these targets are skipped on other
+hosts.
 
 Not covered: the token's bytes (header, encoding, signature, keys and their cache), token reading (header, cookie,
 size), and the policy strings' validation beyond who is configured. The verifier's own tests in `access.test.ts` cover

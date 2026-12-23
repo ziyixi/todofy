@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OBJECTIVE_LIMIT, KEY_RESULT_LIMIT, type ObjectiveRow, type KeyResultRow } from '../worker/src/goal-model.ts';
 import { checkedGoalUrl, validateKeyResult, validateObjective } from '../worker/src/goal-validation.ts';
-import { privateText } from './todoist-export.mjs';
+import { appDirectory, privateText } from '../../tools/backup-restore/restore-kit.mts';
 
 export class GoalImportError extends Error {}
 type Input = Record<string, unknown>;
@@ -132,7 +132,7 @@ async function main() {
   if (outputIndex >= 0) {
     const output = args[outputIndex + 1];
     if (!output) throw new GoalImportError('GOAL_IMPORT_OUTPUT_REQUIRED');
-    await privateText(output, goalImportStatements(plan).join('\n') + '\n');
+    await privateText(appDirectory(import.meta.url), output, goalImportStatements(plan).join('\n') + '\n');
   }
   console.log(
     JSON.stringify({

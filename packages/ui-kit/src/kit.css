@@ -1129,15 +1129,22 @@
 
 /* ---- Toasts ------------------------------------------------------------------------------------------------ */
 
+/* Over an open dialog it is a popover (above.ts): what the browser gives one (a box, a frame, a ground) is taken off. */
 .pc-toast-region {
   position: fixed;
-  right: 0;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  left: 0;
+  inset: auto 0 max(20px, env(safe-area-inset-bottom));
   z-index: 1100;
   display: grid;
   justify-items: center;
   gap: 8px;
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
   pointer-events: none;
 }
 
@@ -1163,7 +1170,9 @@
   --pc-icon-color: var(--pc-info-mark);
 }
 
+/* A long text wraps, its action does not: on a phone 撤销 broke in two beside one. */
 .pc-toast > .pc-link {
+  flex: none;
   font-weight: 600;
 }
 

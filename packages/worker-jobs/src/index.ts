@@ -208,7 +208,11 @@ export class ScheduledJob {
     const slots = this.slots();
     const last = slots.at(-1);
     if (!last) return 0;
-    return Math.min(nextSlot(this.job, last.at) ?? Infinity, ...slots.filter(open).map((slot) => slot.next));
+    const waiting = slots.filter(open);
+    // The others wait for the slot under way, also when their time has come.
+    const underWay = waiting.filter((slot) => slot.state === 'running');
+    const turns = underWay.length > 0 ? underWay : waiting;
+    return Math.min(nextSlot(this.job, last.at) ?? Infinity, ...turns.map((slot) => slot.next));
   }
 
   /** Owes one more slot, at the current minute: a run on demand. The next look runs it. */

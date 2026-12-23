@@ -1,8 +1,9 @@
 # Backup and restore
 
 Tasks' D1 holds the only copy of every task, project and completion. Two copies protect it: D1 Time Travel
-(7 days on Workers Free) for a recent mistake, and Tasks' own daily backup in its private R2 bucket `tasks-backups`
-for older points and a lost database. Home can also ask for one manual backup a day ([below](#manual-backup-backup_now)).
+(30 days on Workers Paid) for a recent mistake, and Tasks' own daily backup in its private R2 bucket `tasks-backups`
+for older points and a lost database, copied on to Dropbox ([below](#second-copy)). Home can also ask for one manual
+backup a day ([below](#manual-backup-backup_now)).
 
 ## What the daily backup holds
 
@@ -17,31 +18,24 @@ secret, credential or binding to another app; "Infra apply" created the bucket (
   `backups/<job start>/manifest.json`, written after every part. The manifest (format `tasks-d1-backup-v1`) has a
   `tasks` section: the applied migration, Tasks' change sequence when the job planned and when it ended, and each
   table with its columns, key, row count and the SHA-256 of every part. Then `latest.json` names the new backup.
-- Every table a restore needs is included: projects, sections, labels, filters, tasks, completions, request
-  receipts; since `0005_focus.sql`, Focus's day queues (`day_steps`), time records (`focus_entries`) and the one
-  timer (`focus_timer`); and since `0006_planning.sql`, each task's planning columns, its dependencies
-  (`task_dependencies`), the weekly goals (`weekly_bets`) and Plan's lane orders (`plan_board`); and since
-  `0008_mail_gtd_inbox.sql`, the mail categories (`mail_settings`), the GTD days (`gtd_days`), the weekly reviews
-  (`weekly_reviews`), TaskInbox's routes (`task_inbox_routes`) and its daily counts (`task_inbox_days`).
-  Goals' Objective/KR/progress tables and Task/Bet references are included as well; older backups restore them empty.
-  `task_labels` and the change feed are left out, because inserts rebuild them.
+- Every table a restore needs is included (`BACKUP_TABLES`): projects, sections, labels, filters, tasks with their
+  planning columns, dependencies, completions and request receipts; the Goals tables; Plan's weekly goals and lane
+  orders; Focus's day queues, time records and timer; the mail categories, the GTD days, the weekly commitments and
+  reviews; and TaskInbox's routes and daily counts. `task_labels` and the change feed are left out, because inserts
+  rebuild them.
 - A job runs in steps a second apart, each at most 4 MiB of rows stored as one part per table, then the manifest. A
   failed step runs again a minute later from the parts stored so far; three failed steps in a row fail the try; the
   next one starts over an hour later, until the next day's backup takes its place.
 - After each new backup the newest 42 complete daily ones stay (six weeks), with the newest manual one and the one the
   newest passed restore drill proved. Every other complete backup and every incomplete prefix older than the new one
-  are deleted. A job never rewrites a complete backup.
+  are deleted. A job never rewrites another backup; its last step, tried again after a failure, may write its own
+  manifest once more.
 - Home's Tasks tile shows the last backup's age (`backup_age_seconds`), and raises `backup_stale` (critical: no
   complete backup for 3 days) and `backup_failed` (warning: the last job failed).
 
 Owner edits continue while a job runs (about a minute), so the copy is a fuzzy snapshot: an edit made meanwhile may
 or may not be in it. The restore tool warns when the manifest's two change sequences differ, and it refuses a backup
 whose live rows reference rows it lacks. The bucket holds task content: keep it private.
-
-Until Tasks backed itself up, Todofy's weekly job copied Tasks' D1 into `todofy-backups`
-(`backups/<job start>/tasks/` and its manifest's `tasks` section). Those backups rotate out of Todofy's bucket
-within six weeks; until then `download --bucket todofy-backups --backup backups/<job start>` restores one the same
-way.
 
 ## Manual backup (`backup_now`)
 
@@ -81,36 +75,31 @@ every part must exist and match the manifest's size, SHA-256 and row count.
   verification failed the warning `backup_verify_failed`, whose metrics count each problem by its code. The result
   stays in the jobs object (`verify`, beside the backup's state) until the next verification ends.
 
-A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
-that as below.
+A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds. Storage's
+monthly [restore drill](../../storage/docs/restore-drill.md) also loads every row of the newest second copy, into scratch
+tables without Tasks' schema; only a rehearsal of the runbook below shows that a restore succeeds
+([locally](#rehearse-locally)).
 
 ## Second copy
 
-The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`tasks`, `tasks-copies`; the shared `@ziyixi/backup-copy`), so a loss of the account's R2
-leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
+The newest complete backup, daily or manual, also goes to Dropbox, through Storage's `BackupObjects` binding
+`BACKUP_COPIES` (props `tasks`, `tasks-copies`), so a loss of the account's R2 leaves a copy elsewhere. The jobs object's
+Alarm copies it under its keys in `tasks-backups`, the manifest last, never while a backup job runs. The shared
+[`@ziyixi/backup-copy`](../../packages/backup-copy/README.md) has the steps, retries and codes, and
+[second copies](../../docs/backup-second-copies.md) the layout and which older copies stay.
 
-- After a backup completes, daily or manual, the jobs object's Alarm copies it a second apart, never while a backup job
-  runs: each step at most 10 objects or 32 MiB, its parts table by table and the manifest last, each under its key in
-  `tasks-backups` (`backups/<job start>/...`). A copy is complete only once its manifest is
-  there. Storage is create-only: a key already there with the same content is taken as copied, one with other content
-  ends the copy `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it
-  stopped at, reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended
-  failed is tried again from there an hour later, three times for a backup.
 - The jobs object's status reports `second_copy`: `not_configured` (no binding), `waiting`, `copying`, `ok` or `failed`
   with its code. Home's Tasks status reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed,
-  and the warnings `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last
-  three days). Without the binding nothing is copied or reported. Its state is the jobs object's key `second_copy`,
-  never in D1.
+  and the warnings `second_copy_failed` (its code counted), `second_copy_stale` (no copy of a backup from the last three
+  days) and `second_copy_missing` (a check found the newest copy no longer whole). Its state is the jobs object's key
+  `second_copy`, never in D1.
 - **New account.** Before its first copy the object checks the namespace (the package's
-  [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
-  like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
-  that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
-  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
-  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
-  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days (the copies older releases kept under `manual/` stay); for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
+  [pull-back](../../packages/backup-copy/README.md#pull-back)): when the new bucket lacks the newest complete copy, it
+  puts that copy back under the same keys, so the restore below finds it.
+- For an older copy, download its `backups/<job start>/` into a bucket and restore as below. The copies older releases
+  kept under `manual/` stay.
 
-## Recent mistake: Time Travel (within 7 days)
+## Recent mistake: Time Travel (within 30 days)
 
 From `tasks/worker`, find the time just before the mistake and restore the database in place:
 
@@ -126,8 +115,7 @@ npx wrangler d1 time-travel restore DB --timestamp <RFC 3339 time> --config ../w
 afterwards.
 
 1. Do not edit in Tasks or Plan until step 7. No other writer needs pausing: Watch's notifications retry their frozen
-   requests, and the GTD day and the weekly review are idempotent. A task a machine
-   writer creates before the switch is in the old database only.
+   requests, and the GTD day is idempotent. A task a machine writer creates before the switch is in the old database only.
 2. From `tasks/worker`, create the new database: `npx wrangler d1 create tasks-restore`. It prints the new id.
 3. From `tasks/`, download the newest backup. `download` reads `latest.json`, fetches the manifest and every part with
    `wrangler r2 object get` and checks each against the manifest; `--backup backups/<job start>` picks an older
@@ -151,24 +139,17 @@ afterwards.
    path inside the repository and an existing file. Never copy `tasks/wrangler.toml` for this: its
    `database_id` is the live database. `sql` checks every part again and writes one
    `INSERT ... ON CONFLICT DO NOTHING` per row, parents first, so a re-run after a partial load is safe. Triggers
-   rebuild `task_labels`, `project_archived` and the change feed. The backed-up timer, lane orders and mail
-   categories replace the idle timer, empty board and empty categories the migrations seed. A backup made before `0005_focus.sql` has no Focus tables: `sql`
-   says so in a `NOTE` line, they restore empty with the idle timer, and `verify` expects 0, 0 and 1 rows in them. A
-   backup made before `0006_planning.sql` has no planning: its tasks take the columns' defaults (no stage,
-   unassigned, no flags), and the three planning tables restore as migrated (0, 0 and 1 rows), named in a `NOTE`
-   line. The planning facts of that time were in Todofy's planning store, which Todofy's migration
-   `0013_drop_plan_store.sql` dropped; Todofy's backups made before it still hold them as files, and its restore
-   tool leaves those tables out.
-   A backup made before `0007_timer_pause.sql` has no `focus_timer.paused_at`: the timer restores without it, so a
-   paused session resumes now. A backup made before `0008_mail_gtd_inbox.sql` has none of its five tables: they
-   restore as migrated (no mail categories, 1 row in `mail_settings` and none in the others), named in a `NOTE`
-   line.
+   rebuild `task_labels`, `project_archived` and the change feed. The backed-up timer, lane orders, mail
+   categories and reporting start replace the rows the migrations seed. A backup made before a migration restores what
+   that migration added as migrated: `sql` names the missing tables in a `NOTE` line, and `verify` expects them empty,
+   with their seeded rows. The tool's header says what each migration added.
    `verify` ends with `verify PASS`.
 5. Switch the Tasks Worker to the new database. This step is not rehearsed, and a push alone does not do it:
    the release's preflight finds the live `DB` binding on the old id and stops (`STATEFUL_BINDING_CHANGED`
    needs a manual change).
    - Set the `tasks` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
-     `python3 tools/cloud-config/generate.py` (it rewrites `tasks/wrangler.toml`) and commit without pushing.
+     `python3 tools/cloud-config/generate.py` (it rewrites `tasks/wrangler.toml` and the other copies of the id) and
+     `python3 tools/service-catalog/inventory.py --generate` (Home's inventory), and commit all of it without pushing.
      The committed `database_name` stays `tasks`, because wrangler binds the database by its id.
    - From a clean checkout of that commit, deploy Tasks once by hand as `tools/cloud-release/release.py`
      does, but without `--secrets-file`, so the Worker keeps its secrets:
@@ -190,8 +171,9 @@ afterwards.
      to step 6 only then.
    - Push the commit to `main`. Its preflight now finds the binding it expects and releases the same code.
    - `infra/` still holds the old database as `cloudflare_d1_database.app["tasks"]`, so the reconcile
-     reports the id difference, and the new database as unregistered, until the infra state is moved
-     to it ([import notes](../../infra/README.md#outputs)). Keep the old database until then.
+     reports the id difference, and the new database as unregistered, until the infra state is moved to
+     it (the [bootstrap](../../tools/cloud-bootstrap/README.md)'s `--mode adopt` imports an existing id for an address
+     the state lacks). Keep the old database until then.
 6. Open Plan: the restored tasks carry their planning facts and dependencies. Mail links of tasks created after
    the backup point at tasks the restored database lacks; converting such a Mail item creates a new Inbox task.
 7. Open Mail and GTD: Mail lists the pending mail and the categories, and GTD the restored completions and time.
@@ -201,9 +183,6 @@ afterwards.
 Keep the old database until the restored one has run for a while, then delete it on purpose
 (`npx wrangler d1 delete <old name>`); it holds task content too.
 
-A Todoist re-import ([import.md](import.md)) is not a recovery path. It only rebuilds the state of the
-2026-10-17 cutover, and every native task, edit and completion since then would be lost.
-
 ## Rehearse locally
 
 The same commands work on a local copy: pass `--local --persist-to "$PRIV/d1"` in place of `--remote` to
@@ -211,20 +190,16 @@ The same commands work on a local copy: pass `--local --persist-to "$PRIV/d1"` i
 reads a local bucket. `tasks/worker/test/runtime/backup.test.ts` runs a real backup from the jobs object,
 downloads it with wrangler, restores it into a new local D1 and compares it row for row; `bazel test //tasks/tools:backup_restore_test` covers the tool on synthetic data, in both manifest formats.
 
-## One-time planning import
+## One-time Todoist import
 
-Until the release that added `0006_planning.sql`, Todofy kept each task's planning facts, the dependencies, the
-weekly goals and Plan's lane orders. Right after that release, on 2026-10-20, the owner ran the one-time Tasks
-planning import, which copied them into Tasks; its last dry run counted 0 pending. Its workflow, generator and tests
-were then deleted; they are at `777d5f01` (`git show 777d5f01:tasks/tools/planning-import.ts`). Todofy's migration
-`0013_drop_plan_store.sql` dropped the store it read.
+On 2026-10-17 the owner's Todoist account was imported once into the empty database and compared with its source
+([verification](verification.md)). What it left in the rows:
 
-## One-time Todofy import
+- Projects, sections, labels, filters and tasks keep their Todoist IDs. A label that only old completions still named
+  got the ID `imported-label-<SHA-256 of its name>`.
+- Imported completions have `imported = 1`. They are history only: a task's count is `completed_base_count`, the
+  count Todoist gave, plus its completions made in Tasks.
+- `requests` holds one row `native-import` with the snapshot's digest.
 
-Until the release that added `0008_mail_gtd_inbox.sql`, Todofy kept the GTD days and weekly reviews, the Mail
-categories and, as frozen rows, the projects its daily reminder and review went to. Right after that release the owner
-ran the one-time Tasks Todofy import, a dispatched workflow whose generator copied every day and review Tasks lacked,
-the categories whose labels were live (once, keeping their IDs) and the routes `home` and `review`. The next release,
-pushed once the import's apply run had passed `--expect-none` (nothing pending), deleted the workflow, the generator
-and their tests and dropped Todofy's copies (`0015_drop_copied_stores.sql`); `git log -- tasks/tools/todofy-import.ts`
-finds them.
+The exporter, the generator, their tests and their guide were then deleted;
+`git log -- tasks/tools/todoist-export.mjs tasks/docs/import.md` finds them.

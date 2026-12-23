@@ -23,7 +23,7 @@ edit time it had when the sync last wrote it.
 | --- | --- | --- |
 | Item changed | Reads that item and writes the secret | green |
 | Secret changed or deleted on GitHub since the last write | Writes the item's value back | red: `SECRETS_SYNC_EDITED_ON_GITHUB` / `SECRETS_SYNC_DELETED_ON_GITHUB` |
-| The file names a secret with no item | Leaves GitHub as it is | red: `SECRETS_SYNC_MISSING_ITEM` |
+| The file names a secret with no item, or with more than one | Leaves GitHub as it is | red: `SECRETS_SYNC_MISSING_ITEM` / `SECRETS_SYNC_DUPLICATE_ITEM` |
 | An `[optional]` secret with no item and no GitHub copy | Nothing | green |
 | GitHub has a secret the file does not name | Leaves it | red: `SECRETS_SYNC_UNMANAGED` |
 | A copy in the other scope | Leaves it | red: `SECRETS_SYNC_WRONG_SCOPE` |
