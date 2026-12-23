@@ -90,7 +90,9 @@ export class Marks {
 
   read(node: SVGElement, reader: Reader): void {
     let index = reader.start;
+    let spot: Point | undefined;
     const show = (next: number, at?: Point) => {
+      spot = at;
       index = Math.max(0, Math.min(reader.count - 1, next));
       const { tip, at: place } = reader.read(index);
       node.setAttribute('aria-valuenow', String(index));
@@ -112,7 +114,11 @@ export class Marks {
       },
     );
     node.addEventListener('click', () => {
-      if (reader.pick === undefined) return;
+      if (reader.pick === undefined) {
+        // A finger has left by the time its tap is a click, which took the reading away.
+        show(index, spot);
+        return;
+      }
       hideTip();
       reader.pick(index);
     });
@@ -122,6 +128,13 @@ export class Marks {
   /** Moves a reader to `index`, its tip beside the pointer. */
   point(node: SVGElement, index: number, at: Point): void {
     this.#readings.get(node)?.(index, at);
+  }
+
+  /** Lets the pointer move a reader: `indexAt` finds the reading under it. A finger that taps never moves, so its touch counts. */
+  follow(node: SVGElement, indexAt: (event: PointerEvent) => number): void {
+    const read = (event: PointerEvent) => this.point(node, indexAt(event), { x: event.clientX, y: event.clientY });
+    node.addEventListener('pointerdown', read);
+    node.addEventListener('pointermove', read);
   }
 
   /** Which mark holds the focus, or -1. */

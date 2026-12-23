@@ -12,7 +12,9 @@ also write a second copy of their backups through the [`BackupObjects`](#backupo
 
 The separate Dropbox app uses `files.metadata.read`, `files.content.read` and `files.content.write` with offline PKCE,
 and `account_info.read` only to show the account's space ([below](#dropbox-space)). The callback is
-`/api/dropbox/callback`. Existing Recall connections, files and archive contracts are independent. Disconnecting
+`/api/dropbox/callback`. It always sends the browser back to the console: with no connection made, to
+`/?dropbox=<denied|expired|failed>#space`, where the page says which it was. The address never carries anything Dropbox
+answered. Existing Recall connections, files and archive contracts are independent. Disconnecting
 revokes this connection and retains files. There is no delete-object endpoint: objects leave only through the
 [manifest cleanup](#manifest-cleanup). If Dropbox already revoked the
 authorization, disconnecting removes the local connection, and connecting replaces it.
@@ -140,7 +142,8 @@ queue, also while the line waits. A rate limit one of them meets makes the line 
 `storage_writes_paused` and `storage_write_refused` carry seconds and the number of waiting commits only.
 
 Owner HTTP is `storage.ui.v1` under `/api/v1/`, behind edge-auth. Mutations require the exact Origin,
-`X-CSRF-Token: 1` and JSON. Newly created application keys are returned once; listings and replays return metadata.
+`X-CSRF-Token: 1` and JSON. Newly created application keys are returned once; listings and replays return metadata, so
+after a lost answer the console offers to revoke that key and make another.
 Settings include the Storage reason and time of the newest error Dropbox answered, never provider content.
 Absent objects and create conflicts are ordinary answers and are not recorded. A new or removed connection clears it.
 Settings also carry the connection time, the last success and the last successful write; an error newer than the
@@ -151,7 +154,8 @@ the same reason within a minute is written with the counters, so its time stays 
 ## Owner console and counters
 
 The console (`web/`, plain DOM on the shared charts, kit and shell packages, served as static assets behind the owner's
-login) loads with one `GetOverview` call and never polls; 刷新 reads it again. Its three pages are part of the
+login) loads with one `GetOverview` call and never polls; 刷新 reads it again, and so does coming back to a page that is
+older than five minutes. Its three pages are part of the
 个人控制台 suite's 存储 tab, whose fourth, 备份, is Home's:
 
 | Page | What it shows                                                                                                                                                                                                                   |
@@ -251,7 +255,7 @@ folders, which show where the bytes are and where they grew. Totals keep the fir
 each a scan meets; any others count only in the totals above them. Starting while a scan runs answers that scan, and a
 running scan that has not moved for ten minutes can be started again. Totals of a running or failed scan are partial.
 A new or removed connection forgets the scan, and a running one stops, since its totals describe that connection's App
-folder. The console does not poll; 刷新 shows progress.
+folder. The console does not poll; 看进度 in the scan's window reads it again.
 
 ## Quota
 

@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { tabLeaves } from './keys.ts';
 import { place, type Rect } from './place.ts';
 
 export type Anchor = RefObject<HTMLElement | null> | Rect;
@@ -36,7 +37,8 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
 /**
  * A frosted-glass panel floating beside its anchor, above everything (a portal into <body>, or into the open dialog
  * the anchor sits in): the frame of the kit's menus, selects and date panels. It flips above the anchor when there is
- * more room there and stays 8 px inside the window. Escape, a press outside and focus leaving it close it.
+ * more room there and stays 8 px inside the window. Escape, a press outside and focus leaving it close it; Tab past its
+ * last stop goes on from the trigger, as if the panel were not there.
  */
 export function Popover({ open, anchor, onClose, align = 'start', children, className, style, ...rest }: PopoverProps) {
   const panel = useRef<HTMLDivElement>(null);
@@ -95,6 +97,13 @@ export function Popover({ open, anchor, onClose, align = 'start', children, clas
       close('outside');
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' && tabLeaves(node, event.shiftKey)) {
+        // The panel is the last thing in the page, so the browser's own Tab would start the page again: it runs from
+        // the trigger instead.
+        if ('current' in anchor) anchor.current?.focus({ preventScroll: true });
+        close('blur');
+        return;
+      }
       if (event.key !== 'Escape' || event.isComposing) return;
       // The popover closes first; a dialog under it stays open.
       event.preventDefault();

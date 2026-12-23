@@ -3,10 +3,12 @@
  * switcher row, any other namespace by its own), the operations, and what a failure's code means and asks for.
  */
 import type { State } from '@ziyixi/ui-charts';
+import { Client_Access as Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { UsageCount_Operation } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import type { ShellApp } from '@ziyixi/ui-shell';
 
 const APPS: Readonly<Record<string, string>> = {
+  api: '程序入口',
   books: '书架',
   code: '代码',
   'code-backup': '代码',
@@ -48,6 +50,16 @@ export const FIXED_KEYS: Readonly<Record<string, string>> = {
   'clients/code-backup': '代码备份（系统密钥）',
 };
 
+/** What a key may do, as the form that makes it, the lists and the failures call it. */
+export const ACCESS = {
+  [Access.READ_ONLY]: '只读',
+  [Access.APPEND]: '读取和新建',
+  [Access.READ_WRITE]: '读取和写入',
+} as const;
+
+/** What an app does at a full quota, as its setting and the failures call it. */
+export const AT_QUOTA = { on: '照常写入', off: '停止写入' } as const;
+
 const FOLDERS: Readonly<Record<string, string>> = {
   '': '不在文件夹里的',
   '.storage-cleanup': '清理清单',
@@ -77,7 +89,11 @@ const REASONS: Readonly<Record<string, readonly ['danger' | 'warn', string, stri
   INSUFFICIENT_SPACE: ['danger', 'Dropbox 空间不足', '释放 Dropbox 空间后，写入会自动恢复，不用重新连接。'],
   CONNECTION_INVALID: ['danger', 'Dropbox 授权失效', '断开后重新连接 Dropbox；应用密钥和文件不受影响。'],
   NOT_CONFIGURED: ['danger', '还没有连接 Dropbox', '连接之前，所有应用的读写都会失败。'],
-  QUOTA_EXCEEDED: ['danger', '备份额度满了', '“满了就停”的应用写不进来；调高额度（最多 500 GB）或减少占用后自动恢复。'],
+  QUOTA_EXCEEDED: [
+    'danger',
+    '备份额度满了',
+    `设成“${AT_QUOTA.off}”的应用写不进来；调高额度（最多 500 GB）或减少占用后自动恢复。`,
+  ],
   UNAVAILABLE: ['warn', 'Dropbox 暂时限流或不可用', '通常会自行恢复；应用等一会儿会再试。'],
   PROVIDER_RESPONSE_INVALID: ['warn', 'Dropbox 的回答看不懂', '看“活动”里最近的失败。'],
   BAD_REQUEST: ['warn', '请求格式不对', '检查那个应用发来的参数。'],
@@ -88,7 +104,11 @@ const REASONS: Readonly<Record<string, readonly ['danger' | 'warn', string, stri
   UPLOAD_TOO_LARGE: ['warn', '文件超过 32 MiB', '拆开后再写入。'],
   WRITE_PRECONDITION_REQUIRED: ['warn', '写入缺少条件', '写入必须说明是新建，还是改哪个版本。'],
   READ_ONLY: ['warn', '只读密钥想写入', '看看那个应用是不是用错了密钥。'],
-  WRITE_MODE_NOT_ALLOWED: ['warn', '追加密钥想改写', '追加密钥只能新建，只能改写创建时列出的键。'],
+  WRITE_MODE_NOT_ALLOWED: [
+    'warn',
+    `“${ACCESS[Access.APPEND]}”的密钥想改写`,
+    '这种密钥只能新建，只能改写创建时列出的键。',
+  ],
   CURSOR_INVALID: ['warn', '翻页失效', '从第一页重新列出。'],
   RANGE_NOT_SATISFIABLE: ['warn', '读取的范围超出文件', '检查请求的 Range。'],
   INTERNAL: ['warn', '存储服务内部出错', '看 Worker 日志。'],

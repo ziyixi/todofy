@@ -180,7 +180,7 @@ export const segmented: ComponentDoc = {
   examples: [
     {
       title: '两到四个选项',
-      note: '凹下的轨道里一个浮起的白色药丸。选项要短，一两个词。',
+      note: '凹下的轨道里一个浮起的白色药丸。选项要短，一两个词；手机上放不下就换行。',
       Demo: Views,
       code: `const [view, setView] = useState<'list' | 'board'>('list');
 
@@ -418,7 +418,7 @@ export const select: ComponentDoc = {
   ],
   access: [
     '按钮的读屏名字是“标签：当前值”。',
-    '打开后焦点在选中项；上下键、Home、End 和输入首字母移动，Enter 选择，Escape 关闭并回到按钮。',
+    '打开后焦点在选中项；上下键、Home、End 和输入首字母移动，Enter 选择，Escape 关闭并回到按钮，Tab 关闭并到按钮的下一项。',
   ],
 };
 

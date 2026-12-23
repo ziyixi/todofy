@@ -3,9 +3,10 @@ import { Board, Chart, Detail, Facts as Line, Figure, Legend, Panel } from '@ziy
 import { useMemo, useState } from 'react';
 import type { OpsView, RegistryEntry } from '../../../worker/src/api-types.ts';
 import type { AppBackup } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { toApiError } from '../api/client';
 import { useBackupOverview, useBackupStatus } from '../api/queries';
 import { BackupExtraFacts } from '../components/AppSections';
-import { Fact, Facts, Pill, Time } from '../components/ui';
+import { Fact, Facts, Notice, Pill, Time } from '../components/ui';
 import { appBackup, homeBackup, NOT_REPORTED, type BackupState } from '../lib/backup';
 import { formatRelative } from '../lib/format';
 import type { Tone } from '../lib/labels';
@@ -124,6 +125,10 @@ function Ages({ rows, now, onPick }: { rows: readonly Row[]; now: Date; onPick: 
 
 const LONGEST = 4;
 
+/** When the newest backup that was read back came through; undefined for one that did not. */
+const passedAt = (extra: AppBackup | undefined): string | null | undefined =>
+  extra?.backup?.verification?.result === 'passed' ? extra.backup.verification.end_time : undefined;
+
 /** How long ago something was, the longest first. */
 function agesOf(
   rows: readonly Row[],
@@ -154,6 +159,7 @@ function Have({
   parts,
   total,
   recent,
+  unread = false,
 }: {
   title: string;
   sub: string;
@@ -161,11 +167,13 @@ function Have({
   total: number;
   /** Counts only what is no older than this many hours. */
   recent?: number;
+  /** The answer it counts is not there: nobody knows how many, which is not none. */
+  unread?: boolean;
 }) {
   const drawing = useMemo(() => bars({ label: title, parts: parts.slice(0, LONGEST) }), [title, parts]);
   const have = recent === undefined ? parts.length : parts.filter(({ value }) => value <= recent).length;
   return (
-    <Figure title={title} number={String(have)} unit={`/ ${String(total)} 个应用`} sub={sub} span={4}>
+    <Figure title={title} number={unread ? '—' : String(have)} unit={`/ ${String(total)} 个应用`} sub={sub} span={4}>
       {parts.length === 0 ? null : <Chart drawing={drawing} />}
     </Figure>
   );
@@ -197,10 +205,23 @@ function BackupWindow({ row, now, onClose }: { row: Row; now: Date; onClose: () 
  * reported.
  */
 export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsView; now: Date }) {
-  const own = useBackupStatus(true).data;
-  const apps = useBackupOverview(true).data?.apps;
+  const status = useBackupStatus(true);
+  const copies = useBackupOverview(true);
+  const own = status.data;
+  const apps = copies.data?.apps;
+  // The charts' clock is the newest answer's: they repaint when the page reads again, not every few seconds.
+  const answered = Math.max(Date.parse(ops.generated_at), status.dataUpdatedAt, copies.dataUpdatedAt);
+  const at = useMemo(() => new Date(answered), [answered]);
   const [picked, setPicked] = useState<string | null>(null);
   const { shown, unlisted } = useMemo(() => read(registry, ops, own, apps ?? []), [registry, ops, own, apps]);
+  const have = useMemo(
+    () => ({
+      made: agesOf(shown, ({ backup }) => backup.at, at, setPicked),
+      copied: agesOf(shown, ({ extra }) => extra?.backup?.second_copy?.copy_time, at, setPicked),
+      checked: agesOf(shown, ({ extra }) => passedAt(extra), at, setPicked),
+    }),
+    [shown, at],
+  );
   const attention = shown.filter(({ backup }) => backup.tone === 'warn' || backup.tone === 'danger');
   const row = shown.find(({ entry }) => entry.id === picked);
   return (
@@ -219,32 +240,25 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
           ...unlisted.map(({ why, names }) => ({ name: why, value: `${String(names.length)} 个` })),
         ]}
       />
+      {copies.isError && apps === undefined ? (
+        <Notice tone="warn">读不到第二副本和读回校验的记录：{toApiError(copies.error).message}</Notice>
+      ) : null}
       <Board>
-        <Ages rows={shown} now={now} onPick={setPicked} />
-        <Have
-          title="一天之内备份过"
-          sub="下面是隔得最久的几个"
-          parts={agesOf(shown, ({ backup }) => backup.at, now, setPicked)}
-          total={shown.length}
-          recent={26}
-        />
+        <Ages rows={shown} now={at} onPick={setPicked} />
+        <Have title="一天之内备份过" sub="下面是隔得最久的几个" parts={have.made} total={shown.length} recent={26} />
         <Have
           title="有第二副本"
           sub="在另一家存着的一份，隔得最久的几个"
-          parts={agesOf(shown, ({ extra }) => extra?.backup?.second_copy?.copy_time, now, setPicked)}
+          parts={have.copied}
           total={shown.length}
+          unread={apps === undefined}
         />
         <Have
           title="读回来校验过"
           sub="把备份读回来核对，隔得最久的几个"
-          parts={agesOf(
-            shown,
-            ({ extra }) =>
-              extra?.backup?.verification?.result === 'passed' ? extra.backup.verification.end_time : undefined,
-            now,
-            setPicked,
-          )}
+          parts={have.checked}
           total={shown.length}
+          unread={apps === undefined}
         />
       </Board>
       {unlisted.length === 0 ? null : (

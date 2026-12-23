@@ -7,12 +7,14 @@ import { Board, Chart, Facts, Legend, Panel } from '@ziyixi/ui-charts/react';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import type { CloudflareView, HomeView, RegistryEntry } from '../../../worker/src/api-types.ts';
-import { useReleaseHistory, useSystemOverview } from '../api/queries';
+import { useReleaseHistory, useSystemOverview, useView } from '../api/queries';
+import { entryStates } from '../lib/entry-status';
 import { lastDays, standing, stateRuns, stretches, type Day, type Stretch } from '../lib/overview';
 import { countedStop, dayIndex, releaseRun, releasesByEntry, troubledHours } from '../lib/past';
 import { appGroups, appHash, type Reg } from '../lib/registry';
 import type { Release } from '../lib/release-history';
 import { requestsBy, type AppRequests } from '../lib/usage';
+import { ChecksStopped } from './ChecksStopped';
 import { EntryWindow, type Picked } from './EntryWindow';
 
 /** One app as the board draws it. */
@@ -69,6 +71,7 @@ function Lanes({ rows, days, now, onDay }: LanesProps) {
             { name: '正常', colour: 'ok-soft' },
             { name: '小问题', colour: 'warn' },
             { name: '中断', colour: 'danger' },
+            { name: '读不到', colour: 'neutral' },
             { name: '上线', colour: 1 },
           ]}
         />
@@ -81,15 +84,37 @@ function Lanes({ rows, days, now, onDay }: LanesProps) {
 
 const SHOWN = 5;
 
+/** Whether the answer a card is made of was read, could not be, or is on its way. */
+type Answer = 'read' | 'failed' | 'pending';
+const answerOf = (query: { readonly data: unknown; readonly isError: boolean }): Answer =>
+  query.data !== undefined ? 'read' : query.isError ? 'failed' : 'pending';
+
+interface LeadersProps {
+  title: string;
+  note: string;
+  /** Said when the answer was read and nobody leads; never for one that was not. */
+  empty: string;
+  answer: Answer;
+  parts: Share[];
+}
+
 /** The apps that lead in one thing, largest first. */
-function Leaders({ title, note, empty, parts }: { title: string; note: string; empty: string; parts: Share[] }) {
+function Leaders({ title, note, empty, answer, parts }: LeadersProps) {
   const drawing = useMemo(
     () => bars({ label: title, parts: parts.toSorted((a, b) => b.value - a.value).slice(0, SHOWN) }),
     [title, parts],
   );
   return (
     <Panel title={title} note={note} span={4}>
-      {parts.length === 0 ? <p className="empty">{empty}</p> : <Chart drawing={drawing} />}
+      {answer === 'pending' ? (
+        <div className="skeleton-line" aria-hidden="true" />
+      ) : answer === 'failed' ? (
+        <p className="empty">读不到，过一会儿再看。</p>
+      ) : parts.length === 0 ? (
+        <p className="empty">{empty}</p>
+      ) : (
+        <Chart drawing={drawing} />
+      )}
     </Panel>
   );
 }
@@ -108,6 +133,31 @@ const share = (rows: readonly Row[], value: (row: Row) => number, text: (value: 
       pick: open(row.entry.id),
       ...text(amount, row),
     }));
+
+/** Who leads in requests today, and in trouble and releases over the two weeks. */
+const leadingOf = (rows: readonly Row[]) => ({
+  requests: share(
+    rows,
+    (row) => row.requests?.requests ?? 0,
+    (value, row) => {
+      const errors = row.requests?.workers.reduce((sum, worker) => sum + worker.errors, 0) ?? 0;
+      return { text: count(value), ...(errors > 0 ? { sub: `错 ${count(errors)}` } : {}) };
+    },
+  ),
+  troubled: share(
+    rows,
+    (row) => troubledHours(row.past ?? []),
+    (value, row) => ({
+      text: hoursText(value),
+      colour: (row.past ?? []).some(({ state }) => state === 'danger') ? 'danger' : 'warn',
+    }),
+  ),
+  released: share(
+    rows,
+    (row) => row.releases.length,
+    (value) => ({ text: `${String(value)} 次` }),
+  ),
+});
 
 function rowsOf(
   reg: Reg,
@@ -135,23 +185,29 @@ function rowsOf(
 export function AppsBoard({
   reg,
   home,
-  cloudflare,
+  now,
   failure,
 }: {
   reg: Reg;
   home: HomeView | undefined;
-  cloudflare: CloudflareView | undefined;
+  now: Date;
   failure: (error: unknown) => ReactNode;
 }) {
   const query = useSystemOverview();
-  const history = useReleaseHistory().data;
+  const releases = useReleaseHistory();
+  // The same read as the page's (one query): here for whether it failed.
+  const usage = useView('cloudflare', true);
+  const history = releases.data;
+  // A view without a single reading of the usage knows no requests, not none.
+  const cloudflare = usage.data?.usage.fetched_at == null ? undefined : usage.data;
   const overview = query.data;
   const generated = overview?.generated_at;
   // The chart's clock is the answer's: it repaints when the page reads again, not every few seconds.
   const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
   const days = useMemo(() => lastDays(at), [at]);
-  const released = useMemo(() => releasesByEntry(reg, history), [reg, history]);
+  const released = useMemo(() => releasesByEntry(reg, history, days), [reg, history, days]);
   const rows = useMemo(() => rowsOf(reg, overview, released, cloudflare), [reg, overview, released, cloudflare]);
+  const leading = useMemo(() => leadingOf(rows), [rows]);
   const [picked, setPicked] = useState<Picked | null>(null);
   const onDay = useCallback(
     (entry: RegistryEntry, moment: number) =>
@@ -165,7 +221,9 @@ export function AppsBoard({
   );
   const requests = rows.reduce((sum, row) => sum + (row.requests?.requests ?? 0), 0);
   const ids = new Set(rows.map((row) => row.entry.id));
-  const levels = home?.entries.filter((state) => ids.has(state.id)).map((state) => state.level);
+  // With Home's own, which the home view leaves out.
+  const states = entryStates(reg.entries, home);
+  const levels = states?.filter((state) => ids.has(state.id)).map((state) => state.level);
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">应用</h1>
@@ -180,6 +238,7 @@ export function AppsBoard({
           },
         ]}
       />
+      <ChecksStopped states={states} now={now} />
       {query.isError && overview === undefined ? failure(query.error) : null}
       <Board>
         <Lanes rows={rows} days={days} now={at} onDay={onDay} />
@@ -187,37 +246,22 @@ export function AppsBoard({
           title="今天谁的请求最多"
           note="UTC 的今天到现在"
           empty="今天还没有请求。"
-          parts={share(
-            rows,
-            (row) => row.requests?.requests ?? 0,
-            (value, row) => {
-              const errors = row.requests?.workers.reduce((sum, worker) => sum + worker.errors, 0) ?? 0;
-              return { text: count(value), ...(errors > 0 ? { sub: `错 ${count(errors)}` } : {}) };
-            },
-          )}
+          answer={usage.data !== undefined && cloudflare === undefined ? 'failed' : answerOf(usage)}
+          parts={leading.requests}
         />
         <Leaders
           title="两周里谁不顺"
           note="小问题和中断加起来多久"
           empty="两周里都正常。"
-          parts={share(
-            rows,
-            (row) => troubledHours(row.past ?? []),
-            (value, row) => ({
-              text: hoursText(value),
-              colour: (row.past ?? []).some(({ state }) => state === 'danger') ? 'danger' : 'warn',
-            }),
-          )}
+          answer={answerOf(query)}
+          parts={leading.troubled}
         />
         <Leaders
           title="两周里谁上线最多"
           note="一次上线算一次"
           empty="还没有上线的记录。"
-          parts={share(
-            rows,
-            (row) => row.releases.length,
-            (value) => ({ text: `${String(value)} 次` }),
-          )}
+          answer={answerOf(releases)}
+          parts={leading.released}
         />
       </Board>
       {picked === null || overview === undefined ? null : (

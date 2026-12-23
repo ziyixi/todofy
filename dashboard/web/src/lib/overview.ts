@@ -79,25 +79,38 @@ export function within(all: readonly Stretch[], day: Pick<Day, 'from' | 'to'>): 
 
 const hours = (ms: number): string => {
   const value = Math.max(0.5, Math.round((ms / 3_600_000) * 2) / 2);
+  if (value >= 48) return `${count(Math.round(value / 24))} 天`;
   return value < 1 ? '半小时' : `${count(value)} 小时`;
 };
 const lasting = (parts: readonly Stretch[], state: Trouble): number =>
   parts.filter((part) => part.state === state).reduce((sum, part) => sum + part.to - part.from, 0);
 
-/** One day of an entry as a cell: its worst state, and for how long. */
-export function dayCell(all: readonly Stretch[], day: Day): { readonly state: CellState; readonly text: string } {
+/**
+ * One day of an entry (or any span) as a cell: its worst state, and for how long. A day that was mostly not read is not
+ * fine: nobody knows how it was.
+ */
+export function dayCell(
+  all: readonly Stretch[],
+  day: Pick<Day, 'from' | 'to'>,
+): { readonly state: CellState; readonly text: string } {
   const parts = within(all, day);
   if (parts.length === 0) return { state: 'unknown', text: '没有记录' };
   const [danger, warn] = [lasting(parts, 'danger'), lasting(parts, 'warn')];
+  const [ok, unread] = [lasting(parts, 'ok'), lasting(parts, 'unknown')];
+  const read = danger + warn + ok;
+  if (read === 0) return { state: 'unknown', text: '状态读不到' };
+  // The running half hour may have no letter yet: only a whole one missing counts.
+  const gap = day.to - day.from - read - unread;
+  const missing = gap < HALF_HOUR ? 0 : gap;
+  const seen: CellState = danger > 0 ? 'danger' : warn > 0 ? 'warn' : ok < unread + missing ? 'unknown' : 'ok';
   const words = [
+    ...(seen === 'ok' ? ['正常'] : []),
     ...(danger > 0 ? [`中断约 ${hours(danger)}`] : []),
     ...(warn > 0 ? [`小问题约 ${hours(warn)}`] : []),
-  ].join('，');
-  if (danger > 0) return { state: 'danger', text: words };
-  if (warn > 0) return { state: 'warn', text: words };
-  return parts.some((part) => part.state === 'ok')
-    ? { state: 'ok', text: '正常' }
-    : { state: 'unknown', text: '状态读不到' };
+    ...(unread > 0 ? [`读不到约 ${hours(unread)}`] : []),
+    ...(missing > 0 ? [`约 ${hours(missing)}没有记录`] : []),
+  ];
+  return { state: seen, text: words.join('，') };
 }
 
 const STATE_COLOUR = { ok: 'ok-soft', warn: 'warn', danger: 'danger', unknown: 'neutral' } as const;

@@ -19,6 +19,8 @@
  * - Two relations between fields, checked whatever the reader knows: Field.present_when (a field has a value whenever a
  *   bool field of its message is true) and Message.any_match (one field of each group has a value that matches the
  *   group's format), the latter after the message's fields.
+ * - A partial read (the resource of an update with a field mask) names the REQUIRED fields the sender left out: they
+ *   keep their stored value, so no rule reads them, nor an any_match group that needs one.
  *
  * The rules are read from the descriptors (getOption) once per field and cached; a regular expression is
  * compiled once per format. A message whose type reaches no rule (isRuleless; most API answers) is not walked at
@@ -249,19 +251,22 @@ interface Context {
   readonly lenient: boolean;
   /** Paths of enum values the read did not know (lenient only). */
   readonly unrecognized: ReadonlySet<string>;
+  /** Paths of the REQUIRED fields a partial read's sender left out: there is nothing of them to check. */
+  readonly absent: ReadonlySet<string>;
 }
 
 /**
  * The first rule `r` breaks, as `<path>: <rule>`, or null. `lenient`: a lenient read, or the write of a message read
  * so (open allowed lists are not checked). `unrecognized` lists the paths a lenient read skipped
- * (wire-json.ts ReadResult.unrecognized); a write passes none.
+ * (wire-json.ts ReadResult.unrecognized), `absent` those a partial read's sender left out; a write passes neither.
  */
 export function ruleViolation(
   r: ReflectMessage,
   lenient: boolean,
   unrecognized: readonly string[] = [],
+  absent: readonly string[] = [],
 ): string | null {
-  return checkMessage(r, '', { lenient, unrecognized: new Set(unrecognized) });
+  return checkMessage(r, '', { lenient, unrecognized: new Set(unrecognized), absent: new Set(absent) });
 }
 
 const ordered = new WeakMap<DescMessage, readonly DescField[]>();
@@ -347,10 +352,12 @@ function checkMessage(r: ReflectMessage, path: string, context: Context): string
     if (!context.unrecognized.has(at)) variant = wireName(discriminator.enum, r.get(discriminator));
   }
   for (const field of ruledFields(r.desc)) {
-    const violation = checkField(r, field, join(path, field.name), variant, context);
+    const at = join(path, field.name);
+    const violation = context.absent.has(at) ? null : checkField(r, field, at, variant, context);
     if (violation !== null) return violation;
   }
   for (const group of anyMatch) {
+    if (group.fields.some((f) => context.absent.has(join(path, f.name)))) continue;
     // A group names strings that are REQUIRED or declared `optional` (wire_rules.py): an implicit one always has a
     // value, an `optional` one only when set.
     if (

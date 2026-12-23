@@ -2,15 +2,15 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { describe, expect, it } from 'vitest';
-import { healthy } from '../test/fixtures';
+import { healthy, type Scenario } from '../test/fixtures';
 import { usageHistory } from '../test/ops-fixtures';
 import { apiError, freezeClock, json, renderApp, serve, type Call } from '../test/harness';
 
 const section = (name: string) => screen.getByRole('region', { name });
 
-async function show(other: (call: Call) => Response = () => json({})): Promise<Call[]> {
+async function show(other: (call: Call) => Response = () => json({}), scenario = healthy()): Promise<Call[]> {
   freezeClock();
-  const calls = serve({ ...healthy() }, other);
+  const calls = serve(scenario, other);
   renderApp('#/usage');
   await screen.findByRole('region', { name: '明细' });
   return calls;
@@ -62,8 +62,8 @@ describe("an allowance's window", () => {
   });
 });
 
-async function showWindows(other?: (call: Call) => Response): Promise<HTMLElement> {
-  await show(other);
+async function showWindows(other?: (call: Call) => Response, scenario?: Scenario): Promise<HTMLElement> {
+  await show(other, scenario);
   const parts = within(section('明细')).getByRole('group', { name: '明细' });
   await userEvent.setup().click(within(parts).getByRole('button', { name: '预期窗口' }));
   return section('预期用量窗口');
@@ -92,12 +92,63 @@ describe('the windows of expected usage', () => {
     const user = userEvent.setup();
     await user.click(within(cards[0] as HTMLElement).getByRole('button', { name: '现在结束' }));
     const dialog = await screen.findByRole('dialog', { name: '现在结束这个窗口？' });
-    await user.click(within(dialog).getByRole('button', { name: '确认' }));
+    expect(within(dialog).getByRole('button', { name: '留着' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: '现在结束' }));
     expect(await within(windows).findByText('窗口已结束。')).toBeInTheDocument();
     expect(ended[0]?.path).toBe('/api/v1/usageWindows/w-synthetic-open:end');
     expect(JSON.parse(ended[0]?.body ?? '{}')).toEqual({
       request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
     });
+  });
+
+  it('deletes a window that has not begun, with buttons that say what they do', async () => {
+    const [open] = usageHistory().windows;
+    const later = { ...open!, starts_at: '2026-10-02T12:00:00.000Z', ends_at: '2026-10-03T12:00:00.000Z' };
+    const ended: Call[] = [];
+    const windows = await showWindows(
+      (call) => {
+        ended.push(call);
+        return json({ window: null });
+      },
+      { ...healthy(), usageHistory: { ...usageHistory(), windows: [later] } },
+    );
+    const user = userEvent.setup();
+    const card = () => within(windows).getByRole('button', { name: '删除' });
+    await user.click(card());
+    // The button in focus keeps the window: nothing is sent.
+    const dialog = await screen.findByRole('dialog', { name: '删除这个窗口？' });
+    expect(within(dialog).queryByRole('button', { name: /取消|确认/ })).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(ended).toHaveLength(0);
+    await user.click(card());
+    const again = await screen.findByRole('dialog', { name: '删除这个窗口？' });
+    await user.click(within(again).getByRole('button', { name: '删除' }));
+    expect(await within(windows).findByText('已删除这个还没开始的窗口。')).toBeInTheDocument();
+    expect(ended).toHaveLength(1);
+  });
+
+  it('says how long a window may be before anything is sent, and offers no later day', async () => {
+    const added: Call[] = [];
+    const windows = await showWindows((call) => {
+      added.push(call);
+      return json({ window: usageHistory().windows[0] });
+    });
+    const user = userEvent.setup();
+    await user.click(within(windows).getByText('登记窗口'));
+    const form = within(windows).getByRole('form', { name: '登记窗口' });
+    // It starts on 9/30 at 01:00: 10/14 is the last day offered.
+    await user.click(within(form).getByLabelText('结束日期'));
+    const days = await screen.findByRole('grid', { name: '结束日期' });
+    const day = (date: string) => days.querySelector(`[data-day="${date}"]`) as HTMLElement;
+    expect(day('2026-10-15')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(day('2026-10-14'));
+    const hour = within(form).getByRole('textbox', { name: '结束时间：时' });
+    await user.clear(hour);
+    await user.type(hour, '02');
+    await user.click(within(form).getByRole('button', { name: '登记' }));
+    expect(await within(form).findByText('一个窗口最长 14 天。')).toBeInTheDocument();
+    expect(added).toHaveLength(0);
   });
 
   it("registers the owner's window: a line with its expected extra, or every line without one", async () => {

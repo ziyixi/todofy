@@ -1,0 +1,27 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/browser:defs.bzl", "browser_test")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+package(default_visibility = ["//ui:__subpackages__"])
+
+# What only a real browser shows of the kit, on the built site: a finger's reach, where Tab goes, how a time is typed.
+browser_test(
+    name = "browser_test",
+    config = "playwright.config.mjs",
+    data = ["//ui/web:bundle"],
+    env = {"UI_DIST": "$(rootpath //ui/web:bundle)"},
+    playwright = "//:node_modules/@playwright/test",
+    spec = "kit.spec.mjs",
+)
+
+scripts_lint()
+
+test_suite(
+    name = "check",
+    tests = [
+        ":browser_test",
+        ":lint",
+    ],
+)
+
+source_audit_files(patterns = ["**"])

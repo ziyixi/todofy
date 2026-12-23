@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -66,6 +66,19 @@ describe('select', () => {
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard('{End}{Enter}');
     expect(onPick).toHaveBeenCalledWith('home');
+  });
+
+  it('closes on Tab and lets the browser go on from the trigger', async () => {
+    const onPick = vi.fn();
+    render(<AreaSelect onPick={onPick} />);
+    const trigger = screen.getByRole('button', { name: '范围：全部' });
+    trigger.focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    // Not prevented: the browser's own Tab then runs, from the trigger.
+    expect(fireEvent.keyDown(screen.getByRole('option', { name: '工作' }), { key: 'Tab' })).toBe(true);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(trigger).toHaveFocus();
+    expect(onPick).not.toHaveBeenCalled();
   });
 
   it('can be drawn plain, as its value alone, and still opens its list', async () => {
@@ -148,6 +161,15 @@ describe('menus', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  it('closes on Tab, and the focus goes on from its button', async () => {
+    render(<MenuButton label="更多" icon={<svg />} items={items(() => {})} />);
+    const button = screen.getByRole('button', { name: '更多' });
+    await userEvent.click(button);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Tab', shiftKey: true });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
   it('opens on a right click at the pointer', async () => {
     const onDelete = vi.fn();
     function Row() {
@@ -196,6 +218,20 @@ describe('dialogs, confirmations and toasts', () => {
     fireEvent.pointerDown(dialog);
     fireEvent.click(dialog);
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("closes with the browser's Back, and stays on the page", async () => {
+    const onClose = vi.fn();
+    window.history.pushState(null, '', '#/settings');
+    document.body.click();
+    render(
+      <Dialog open title="设置" onClose={onClose}>
+        内容
+      </Dialog>,
+    );
+    window.history.back();
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(window.location.hash).toBe('#/settings');
   });
 
   it('with buttonsOnly is closed by its own buttons alone', () => {

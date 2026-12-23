@@ -1,5 +1,8 @@
 /** What the pages draw from an overview: the days, the copies' cells, the totals, the room left and the requests. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { BackupCopy_DrillState as Drill } from '@ziyixi/proto/storage/ui/v1/history_pb';
+import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 import { bytes, percent, shortDay, utcDays } from './format.ts';
 import {
@@ -136,6 +139,16 @@ describe('names', () => {
       '样例 data',
       'other',
     ]);
+  });
+
+  it('has a name for every app whose copies Storage keeps', () => {
+    const { vars } = parse(readFileSync(join(import.meta.dirname, '../../wrangler.toml'), 'utf8')) as {
+      readonly vars: Readonly<Record<string, string>>;
+    };
+    const kept = JSON.parse(vars.BACKUP_ROLLING_RETENTION ?? '[]') as string[];
+    const written = Object.values(JSON.parse(vars.BACKUP_OBJECT_CALLERS ?? '{}') as Record<string, string>);
+    expect(kept.length).toBeGreaterThan(10);
+    expect([...kept, ...written].filter((namespace) => appName(namespace, []) === namespace)).toEqual([]);
   });
 
   it('tells a rate limit from an outage and shows a code it does not know', () => {

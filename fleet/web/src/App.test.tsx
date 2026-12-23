@@ -1,64 +1,12 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fromWire } from '@ziyixi/proto/wire-json';
-import {
-  FleetStatusSchema,
-  ListJobRunsResponseSchema,
-  ListNodesResponseSchema,
-  SummarizeNodeMetricsRequest_Range as Range,
-  SummarizeNodeMetricsResponseSchema,
-} from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
-import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
-import { App } from './App.tsx';
+import { SummarizeNodeMetricsRequest_Range as Range } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import { client } from './api.ts';
-import { daySummary, INVENTORY, JOB_RUNS, NODE } from './test/nodes.ts';
+import { DAY, MINUTE } from './server.ts';
+import { enter, figure, leave, mock, NOW, OLD_STATUS, REPORT, show, STATUS } from './test/page.tsx';
 
-const REPORT = { ...fixture, workload_inventory: INVENTORY };
-const STATUS = {
-  name: 'fleetStatus',
-  generate_time: '2026-10-03T00:06:00Z',
-  receive_time: '2026-10-03T00:05:02Z',
-  freshness: 'fresh',
-  changes: [],
-  build_sha: '1'.repeat(40),
-  report: REPORT,
-};
-
-beforeEach(() => {
-  vi.useFakeTimers({ now: Date.parse('2026-10-03T00:06:00Z'), shouldAdvanceTime: true });
-});
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.useRealTimers();
-  window.location.hash = '';
-});
-
-function mock({ status = STATUS, nodes = [NODE], runs = JOB_RUNS }: Record<string, unknown> = {}) {
-  vi.spyOn(client, 'getFleetStatus').mockResolvedValue(fromWire(FleetStatusSchema, status).message);
-  vi.spyOn(client, 'listNodes').mockResolvedValue(fromWire(ListNodesResponseSchema, { nodes }).message);
-  const summarize = vi
-    .spyOn(client, 'summarizeNodeMetrics')
-    .mockResolvedValue(fromWire(SummarizeNodeMetricsResponseSchema, daySummary()).message);
-  const list = vi
-    .spyOn(client, 'listJobRuns')
-    .mockResolvedValue(fromWire(ListJobRunsResponseSchema, { job_runs: runs }).message);
-  return { summarize, list };
-}
-
-function show(): ReturnType<typeof userEvent.setup> {
-  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={query}>
-      <App />
-    </QueryClientProvider>,
-  );
-  return userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
-}
-
-const figure = (name: string): HTMLElement => screen.getByRole('region', { name });
+beforeEach(enter);
+afterEach(leave);
 
 describe('the server page', () => {
   it('says nothing ran yet instead of drawing an empty page', async () => {
@@ -85,7 +33,7 @@ describe('the server page', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
   });
   it('shows an old report as history: every step unknown, and a line that says so', async () => {
-    mock({ status: { ...STATUS, freshness: 'missing', receive_time: '2026-10-02T20:00:00Z' } });
+    mock({ status: OLD_STATUS });
     show();
     expect(await screen.findByText(/不代表现在/)).toBeVisible();
     const marks = within(screen.getByRole('list', { name: '服务器各部分' })).getAllByRole('img');
@@ -139,9 +87,59 @@ describe('the server page', () => {
   });
   it('opens the longer history on its own page', async () => {
     mock();
-    window.location.hash = '#/resources';
-    show();
+    show('#/resources');
     expect(await screen.findByRole('region', { name: '各应用的内存' })).toBeVisible();
     expect(screen.queryByRole('list', { name: '服务器各部分' })).toBeNull();
+  });
+  it('says on the history page, too, that the server fell silent', async () => {
+    mock({ status: OLD_STATUS });
+    show('#/resources');
+    expect(await screen.findByText(/最近一次上报在 4 小时前/)).toBeVisible();
+  });
+  it('goes on counting while reads fail, and says from when the shown answer is', async () => {
+    const { read } = mock();
+    show();
+    const marks = (): (string | undefined)[] =>
+      within(screen.getByRole('list', { name: '服务器各部分' }))
+        .getAllByRole('img')
+        .map((mark) => mark.dataset['state']);
+    await screen.findByRole('list', { name: '服务器各部分' });
+    expect(marks()).toContain('ok');
+    read.mockRejectedValue(new Error('unreachable'));
+    await act(() => vi.advanceTimersByTimeAsync(15 * MINUTE));
+    expect(await screen.findByText(/不代表现在/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(/下面是 10\/\d \d\d:06 读到的/);
+    expect(screen.getByText('最近上报').lastElementChild).toHaveTextContent(/^1\d 分钟前$/);
+    expect(new Set(marks())).toEqual(new Set(['unknown']));
+    // What it had stays on the page.
+    expect(figure('最近 24 小时')).toHaveTextContent('Newsletter 引擎');
+  });
+  it('opens a moment of the last week again from its address, and shows the way to an older one', async () => {
+    mock();
+    show(`#/at/${String((NOW - 3 * DAY) / 1000)}`);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('heading', { name: '这时在跑的任务' })).toBeVisible();
+    expect(within(dialog).getAllByText('Newsletter 引擎')).toHaveLength(2);
+    act(() => {
+      window.location.hash = `#/at/${String((NOW - 8 * DAY) / 1000)}`;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByText(/这个时间不在最近 7 天里/)).toBeVisible();
+    expect(screen.getByRole('link', { name: '到“资源”看更早的历史' })).toHaveAttribute('href', '#/resources');
+  });
+  it('keeps what jobs did before when a report could not read the list of them', async () => {
+    const inventory = { state: 'unavailable', workloads: [], jobs: [] };
+    mock({ status: { ...STATUS, report: { ...REPORT, workload_inventory: inventory } } });
+    show();
+    const load = await screen.findByRole('region', { name: '最近 24 小时' });
+    await waitFor(() => expect(load).toHaveTextContent('Newsletter 引擎'));
+    expect(load).toHaveTextContent('这次上报里没有读到清单');
+    expect(load).not.toHaveTextContent('还没有任务的运行记录');
+    expect([...load.querySelectorAll('.pc-chart-name')].map((name) => name.textContent)).toContain('备份');
+    const strip = within(screen.getByRole('list', { name: '服务器各部分' }));
+    expect(strip.getByRole('button', { name: /定时任务/ }).querySelector('.pc-state')).toHaveAttribute(
+      'data-state',
+      'unknown',
+    );
   });
 });

@@ -27,11 +27,11 @@ import { LevelMark } from '../components/status';
 import { Button, More, Notice, Time } from '../components/ui';
 import {
   formatBytesDecimal,
-  formatClock,
   refreshDeclinedText,
   refreshWaitText,
   formatCpu,
   formatDayHour,
+  formatDayTime,
   formatNumber,
   formatPercent,
   formatUtcDay,
@@ -48,7 +48,7 @@ import {
   workerOf,
   type Reg,
 } from '../lib/registry';
-import { coloursOf, requestsBy } from '../lib/usage';
+import { coloursOf, requestsBy, unreadUsage } from '../lib/usage';
 
 const DAY_MS = 86_400_000;
 
@@ -832,13 +832,16 @@ function usageFacts(usage: CloudflareViewData['usage'], plan: QuotaPlan, now: Da
       ? [{ name: '账期', value: `${formatUtcDay(start)} 到 ${formatUtcDay(end)}` }]
       : []),
     ...(plan === 'paid' && left !== null ? [{ name: '还剩', value: `${String(Math.max(0, left))} 天` }] : []),
-    { name: '预计', value: over.length === 0 ? '都够用' : `${over.join('、')}会超` },
+    {
+      name: '预计',
+      value: over.length > 0 ? `${over.join('、')}会超` : unreadUsage(usage, now) === null ? '都够用' : '—',
+    },
     {
       name: '读取于',
       value:
         usage.fetched_at === null
           ? '还没有读到过'
-          : `${formatClock(usage.fetched_at)}${usage.status === 'ok' ? '' : `，${status.label}`}`,
+          : `${formatDayTime(usage.fetched_at, now)}${usage.status === 'ok' ? '' : `，${status.label}`}`,
     },
   ];
 }

@@ -18,7 +18,7 @@ import {
 } from '../lib/requests';
 import { parseHash, routeHash, type RequestsRoute } from '../router';
 import { healthy, NOW } from '../test/fixtures';
-import { freezeClock, renderApp, serve } from '../test/harness';
+import { apiError, freezeClock, instead, json, onlyOnce, PATHS, renderApp, serve } from '../test/harness';
 import { keptRequests, MAIL_TRACE, requestCounts, requestWork } from '../test/requests-fixtures';
 
 afterEach(() => {
@@ -231,6 +231,44 @@ describe('请求追踪', () => {
     });
     renderApp('#/requests/time/all');
     expect(await within(await region('每一次')).findByRole('button', { name: /收信|写摘要/ })).toBeInTheDocument();
+  });
+
+  it('asks once for a next page that fails, and leaves the next try to the reader', async () => {
+    freezeClock();
+    serve(healthy());
+    const calls = instead(PATHS.requests, (call) =>
+      call.path.includes('page_token=next')
+        ? apiError(409, 'aborted', '读取失败')
+        : json({ requests: [], next_page_token: 'next' }),
+    );
+    const failed = () => calls.filter(({ path }) => path.includes('page_token=next')).length;
+    renderApp('#/requests/time/all');
+    const list = await region('每一次');
+    expect(await within(list).findByRole('alert')).toHaveTextContent('读不到：读取失败');
+    await userEvent.click(within(list).getByRole('button', { name: '再往前看' }));
+    await waitFor(() => expect(within(list).getByRole('button', { name: '再往前看' })).toBeInTheDocument());
+    // Long enough for a page that asks again by itself to ask many times.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(failed()).toBe(2);
+  });
+
+  it('says that the counts could not be read again, and how old the ones shown are, in the header too', async () => {
+    freezeClock();
+    const base = healthy();
+    const home = { ...base.home, refresh: { ...base.home.refresh, next_refresh_at: NOW.toISOString() } };
+    serve({ ...base, home });
+    instead(
+      PATHS.requestCounts,
+      onlyOnce(() => requestCounts(keptRequests(now), new URLSearchParams(), now)),
+    );
+    renderApp('#/requests');
+    const list = await region('每一次');
+    const refresh = screen.getByRole('button', { name: '刷新' });
+    // Just read, whatever the age of Home's last tick.
+    expect(refresh).toHaveAccessibleDescription(/^数据 ?刚刚$/);
+    await userEvent.click(refresh);
+    expect(await screen.findByText(/自动更新失败：读取失败/)).toHaveTextContent('下面显示的是 刚刚 的数据。');
+    expect(list).toBeInTheDocument();
   });
 
   it('opens a line as a timeline, by service or by step', async () => {

@@ -118,7 +118,7 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     expect(view.changes[1]?.code).toBe('resolved_daemon_ssh_failed');
   });
 
-  it('lists the runs of the jobs a report names, and refuses a malformed parent', async () => {
+  it('lists the runs of the jobs a report names, or of the recorded ones without its list, and refuses a malformed parent', async () => {
     const { env, state } = createFleetState({ DEV_AUTH_BYPASS: 'true', DEV_NOW: '2026-10-03T00:00:00Z' });
     const row = { state: 'ready', readiness_probe: false, active_count: 0 };
     const text = JSON.stringify({
@@ -156,6 +156,21 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     expect(await names('jobs/gone/runs')).toEqual([]);
     for (const path of ['jobs/Alpha/runs', 'jobs/-/runs?page_token=next', 'jobs/-/runs?page_size=-1'])
       expect((await read(path)).status).toBe(400);
+    // What was recorded stays when the next report could not read the list, or read a part of it.
+    let sequence = fixture.sequence;
+    const report = (workload_inventory: unknown) => {
+      sequence += 1;
+      const next = JSON.stringify({ ...fixture, sequence, workload_inventory });
+      state.accept(next, hashText(next), NOW);
+    };
+    report({ state: 'unavailable', workloads: [], jobs: [] });
+    expect(await names('jobs/-/runs')).toEqual(['beta', 'alpha']);
+    expect(await names('jobs/-/runs?start_time=2026-10-02T20:30:00Z')).toEqual(['beta']);
+    const alpha = { ...row, workload_key: 'alpha', last_schedule_time: '2026-10-02T20:00:00Z' };
+    report({ state: 'truncated', workloads: [], jobs: [alpha] });
+    expect(await names('jobs/-/runs')).toEqual(['alpha', 'beta']);
+    report({ state: 'observed', workloads: [], jobs: [alpha] });
+    expect(await names('jobs/-/runs')).toEqual(['alpha']);
   });
 
   it('keeps when a workload’s running release changed, and nothing while it could not be verified', () => {

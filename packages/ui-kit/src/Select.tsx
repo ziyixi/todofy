@@ -129,7 +129,6 @@ function OptionList<T extends string | number>({
         active={active}
         onActive={setActive}
         onPick={pick}
-        onLeave={() => onClose('blur')}
       />
     </Popover>
   );

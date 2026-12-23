@@ -1,22 +1,22 @@
 /** The server's first screen: the load and who was running on one time axis, where the memory goes, four figures.
  * Under it, the map of what goes on inside. */
 import { useMemo, useState } from 'react';
-import { ring, seriesColour, timeline, type TimelineSeries } from '@ziyixi/ui-charts';
-import { Board, Chart, Facts, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
+import { ring, timeline, type TimelineSeries } from '@ziyixi/ui-charts';
+import { Board, Chart, Facts, Panel, Steps } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import type { FleetStatus } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_wire';
 import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import type { Node } from '@ziyixi/proto/fleet/ui/v1/node_wire';
 import { RANGE_LABELS, useGrid, useRuns } from './data.ts';
 import { DetailWindow } from './details/DetailWindow.tsx';
-import type { ServerData } from './details/shared.tsx';
+import { OldNotice, type ServerData } from './details/shared.tsx';
 import { Figures } from './Figures.tsx';
 import { ago, bytes, duration, percent, time } from './format.ts';
 import { serverLanes } from './lanes.ts';
 import { useOpened, type Opened } from './links.ts';
 import { filesystemPercent, fullest, latestValues, memoryPercent, nodeFreshness, type Grid } from './metrics.ts';
 import { ServerMap } from './ServerMap.tsx';
-import { DAY, HOUR, memoryUse, moments, serverApps, serverSteps, type Run } from './server.ts';
+import { DAY, HOUR, listGap, memoryUse, moments, serverApps, serverSteps, type Run } from './server.ts';
 
 type WindowName = 'day' | 'week';
 const LENGTHS: Readonly<Record<WindowName, number>> = { day: DAY, week: 7 * DAY };
@@ -38,6 +38,8 @@ export interface OverviewProps {
   readonly nodes: readonly Node[] | undefined;
   readonly nodesError: boolean;
   readonly now: number;
+  /** When `view` was read. What the page asks for follows it, not the clock: while reads fail it keeps what it has. */
+  readonly readAt: number;
 }
 
 export function Overview(props: OverviewProps) {
@@ -53,13 +55,15 @@ export function Overview(props: OverviewProps) {
   return <Server {...props} report={report} />;
 }
 
-function Server({ view, report, nodes, nodesError, now }: OverviewProps & { report: HostReport }) {
+function Server({ view, report, nodes, nodesError, now, readAt }: OverviewProps & { report: HostReport }) {
   const { opened, open, close } = useOpened();
   const [name, setName] = useState<WindowName>('day');
+  // A moment picked in the longer window: its address opens it again, also after a reload.
+  if (name === 'day' && opened?.kind === 'moment' && opened.at < now - LENGTHS.day) setName('week');
   const node = nodes?.find((each) => each.name === `nodes/${report.host_key}`) ?? nodes?.[0];
   const { data: grid, failed } = useGrid(node?.name, name);
-  const { data: runs, failed: runsFailed } = useRuns('-', { since: now - LENGTHS[name] });
-  const apps = useMemo(() => serverApps(report), [report]);
+  const { data: runs, failed: runsFailed } = useRuns('-', { since: readAt - LENGTHS[name] });
+  const apps = useMemo(() => serverApps(report, runs ?? []), [report, runs]);
   const values = useMemo(() => latestValues(node), [node]);
   const data: ServerData = useMemo(
     () => ({
@@ -83,7 +87,9 @@ function Server({ view, report, nodes, nodesError, now }: OverviewProps & { repo
     ...step,
     pick: () => open(BEHIND[index] ?? { kind: 'host' }),
   }));
+  const gap = listGap(report);
   const trouble = [
+    ...(gap === null ? [] : [`这次上报里${gap}`]),
     ...(failed || nodesError ? ['负载曲线暂时读不到'] : []),
     ...(runsFailed ? ['任务的运行记录暂时读不到'] : []),
   ];
@@ -91,10 +97,9 @@ function Server({ view, report, nodes, nodesError, now }: OverviewProps & { repo
     <>
       <Facts items={factsOf({ view, node, values, now })} />
       {fresh ? null : (
-        <p role="status" className="notice">
-          最近一次上报在 {ago(view.receive_time, now)}
-          ：下面是当时的样子，不代表现在。可能是服务器、网络或上报程序出了问题。
-        </p>
+        <OldNotice view={view} now={now}>
+          可能是服务器、网络或上报程序出了问题。
+        </OldNotice>
       )}
       <Steps label="服务器各部分" items={steps} />
       <Board>
@@ -148,13 +153,6 @@ function factsOf({
   ];
 }
 
-/** The lines' colours, named above the chart where it is too narrow to name them at their ends. */
-const LINES = [
-  { name: 'CPU', colour: 1 },
-  { name: '内存', colour: seriesColour(1) },
-  { name: '磁盘', colour: 'neutral' },
-] as const;
-
 /** CPU, memory and the fullest filesystem as shares, so one scale carries all three. */
 function shareLines(grid: Grid, disk: string | undefined): TimelineSeries[] {
   const lines = [
@@ -198,14 +196,7 @@ function LoadChart({ data }: { data: ServerData }) {
       ...(series.length === 0 ? {} : { lines: { at, height: 176, max: 100, format, series, pick } }),
     });
   }, [view, apps, runs, grid, values, from, now, open]);
-  return (
-    <>
-      <div className="narrow-only">
-        <Legend items={LINES} />
-      </div>
-      <Chart drawing={drawing} />
-    </>
-  );
+  return <Chart drawing={drawing} />;
 }
 
 function MemoryRing({ data }: { data: ServerData }) {

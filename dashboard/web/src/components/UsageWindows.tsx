@@ -37,6 +37,10 @@ function windowState(window: UsageWindow, now: Date): { tone: 'info' | 'neutral'
   return new Date(window.starts_at) > now ? { tone: 'neutral', label: '未开始' } : { tone: 'info', label: '进行中' };
 }
 
+/** What ending an open window does: one that has not begun is deleted. The card and its dialog say the same word. */
+const endWord = (window: UsageWindow, now: Date): '删除' | '现在结束' =>
+  windowState(window, now).label === '未开始' ? '删除' : '现在结束';
+
 /**
  * 预期用量窗口 (docs/design.md §20): the stretches of usage expected to be high, and the form that adds one. Its form
  * keeps what was typed while the page reads again and while another part of 明细 is shown.
@@ -49,7 +53,7 @@ export function UsageWindows({ windows, now }: { windows: readonly UsageWindow[]
     if (ending === null) return;
     end.mutate(ending.name, {
       onSuccess: (answer) =>
-        setMessage({ ok: true, text: answer.window === null ? '已取消这个还没开始的窗口。' : '窗口已结束。' }),
+        setMessage({ ok: true, text: answer.window === null ? '已删除这个还没开始的窗口。' : '窗口已结束。' }),
       onError: (error) => setMessage({ ok: false, text: `操作失败：${errorText(error)}` }),
       onSettled: () => setEnding(null),
     });
@@ -89,7 +93,7 @@ export function UsageWindows({ windows, now }: { windows: readonly UsageWindow[]
                 </p>
                 {window.open ? (
                   <Button onClick={() => setEnding(window)} disabled={end.isPending}>
-                    {state.label === '未开始' ? '取消' : '现在结束'}
+                    {endWord(window, now)}
                   </Button>
                 ) : null}
               </li>
@@ -108,23 +112,23 @@ export function UsageWindows({ windows, now }: { windows: readonly UsageWindow[]
       </details>
       {ending ? (
         <Modal
-          title={windowState(ending, now).label === '未开始' ? '取消这个窗口？' : '现在结束这个窗口？'}
+          title={`${endWord(ending, now)}这个窗口？`}
           busy={end.isPending}
           onClose={() => !end.isPending && setEnding(null)}
           footer={
             <>
               <Button disabled={end.isPending} onClick={() => setEnding(null)} data-autofocus>
-                取消
+                留着
               </Button>
               <Button disabled={end.isPending} onClick={confirm}>
-                确认
+                {endWord(ending, now)}
               </Button>
             </>
           }
         >
           <p>
-            {windowState(ending, now).label === '未开始'
-              ? '这个窗口还没开始，会被删除。'
+            {endWord(ending, now) === '删除'
+              ? '它还没开始，删掉以后不留记录。'
               : '窗口从现在起结束，预计增量按已经过去的部分缩小；之后这项额度的异常照常生成事项。'}
           </p>
         </Modal>
@@ -163,6 +167,10 @@ function WindowForm({ now }: { now: Date }) {
     }
     if (endsAt <= startsAt) {
       setMessage({ ok: false, text: '结束时间要晚于开始时间。' });
+      return;
+    }
+    if (endsAt.getTime() - startsAt.getTime() > WINDOW_MAX_DAYS * 24 * HOUR_MS) {
+      setMessage({ ok: false, text: `一个窗口最长 ${String(WINDOW_MAX_DAYS)} 天。` });
       return;
     }
     if (expected !== null && (!Number.isFinite(expected) || expected < 0)) {
@@ -209,6 +217,7 @@ function WindowForm({ now }: { now: Date }) {
           showLabel
           value={end.day}
           min={start.day}
+          max={shiftDay(start.day, WINDOW_MAX_DAYS)}
           onChange={(day) => setEnd({ ...end, day })}
         />
         <TimeField label="结束时间" value={end.time} onChange={(time) => setEnd({ ...end, time })} />

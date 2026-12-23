@@ -2,12 +2,12 @@ import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { HomeView as HomeViewData, ShellFields } from '../../worker/src/api-types.ts';
-import { ApiError } from './api/client';
 import { useOpsInbox, useRefreshHome, useRegistry, useView } from './api/queries';
 import { AttentionStrip } from './components/AttentionStrip';
 import { AttentionFeedback, AttentionProvider } from './components/AttentionActions';
 import { ownerWaiting } from './components/OpsCards';
-import { Button, Notice, useNow } from './components/ui';
+import { errorMessage, PageAge, PageUnread, ReadAgain, ViewLoading } from './components/PageRead';
+import { Button, useNow } from './components/ui';
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format';
 import type { Reg } from './lib/registry';
 import { TAB_VIEW, useRoute, type Route } from './router';
@@ -22,11 +22,6 @@ import { ItemsView } from './views/ItemsView';
 import { OverviewView } from './views/OverviewView';
 import { RequestsView } from './views/RequestsView';
 import { SchedulesView } from './views/SchedulesView';
-
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message;
-  return '加载失败，请稍后重试';
-}
 
 /** When the shown data was last produced by a tick or an owner refresh. */
 function dataAt(shell: ShellFields): string | null {
@@ -55,6 +50,8 @@ export function App() {
   // only waits for Home to close it (its condition recovered, a security item too) asks nothing, so it does not count.
   const owner = inbox.data ? ownerWaiting(inbox.data) : undefined;
   const shell: ShellFields | undefined = active.data;
+  const [pageAge, setPageAge] = useState<string | null>();
+  const age = pageAge === undefined && shell !== undefined ? dataAt(shell) : (pageAge ?? null);
   const main = useRef<HTMLElement>(null);
   const firstView = useRef(true);
 
@@ -79,33 +76,32 @@ export function App() {
       <a className="skip-link" href="#main" onClick={skipToMain}>
         跳到主要内容
       </a>
-      <SuiteBar app="home" route={tab === 'home' ? '/#/' : `/#/${tab}`}>
-        <TopRefresh shell={shell} home={home.data} now={now} />
+      <SuiteBar
+        app="home"
+        route={tab === 'home' ? '/#/' : `/#/${tab}`}
+        count={owner && { path: '/#/items', many: owner.count, words: `${String(owner.count)} 件等你` }}
+      >
+        <TopRefresh at={age} home={home.data} now={now} />
       </SuiteBar>
 
       <AttentionFeedback />
       <main id="main" ref={main} tabIndex={-1} aria-busy={active.isFetching}>
-        {registry.isPending ? <ViewLoading /> : null}
-        {registry.isError && !registry.data ? (
-          <div className="load-error">
-            <Notice tone="danger" alert>
-              无法加载页面配置：{errorMessage(registry.error)}
-            </Notice>
-            <Button onClick={() => void registry.refetch()}>重试</Button>
-          </div>
-        ) : null}
         {registry.data ? (
-          <Page
-            route={route}
-            page={page}
-            registry={registry.data}
-            views={views}
-            active={active}
-            inbox={inbox}
-            owner={owner}
-            now={now}
-          />
-        ) : null}
+          <PageAge.Provider value={setPageAge}>
+            <Page
+              route={route}
+              page={page}
+              registry={registry.data}
+              views={views}
+              active={active}
+              inbox={inbox}
+              owner={owner}
+              now={now}
+            />
+          </PageAge.Provider>
+        ) : (
+          <PageUnread query={registry} failed="无法加载页面配置" />
+        )}
       </main>
 
       <footer className="footer small muted">
@@ -139,6 +135,16 @@ interface TabContentProps {
   now: Date;
 }
 
+/** Over the shown tab: that its view could not be read, or not again. */
+function ViewUnread({ route, active, inbox, now }: Pick<TabContentProps, 'route' | 'active' | 'inbox' | 'now'>) {
+  if (active.isError && !active.data) return <PageUnread query={active} failed="无法加载数据" />;
+  // One item stands on its own answer, which it speaks for itself.
+  if (route.view === 'items' && route.item !== undefined) return null;
+  // 事项 stands on the inbox too.
+  const shown = route.view === 'items' && !active.isError ? inbox : active;
+  return <ReadAgain query={shown} at={shown.data?.generated_at} now={now} />;
+}
+
 /** The shown tab, with its view's load failure if any. */
 function TabContent({ route, page, registry, views, active, inbox, owner, now }: TabContentProps) {
   const { home, flows, cloudflare, ops } = views;
@@ -146,20 +152,7 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
   const shell: ShellFields | undefined = active.data;
   return (
     <>
-      {active.isError && active.data ? (
-        <Notice tone="warn" alert>
-          自动更新失败：{errorMessage(active.error)}。下面显示的是 {formatRelative(active.data.generated_at, now)}{' '}
-          的数据。
-        </Notice>
-      ) : null}
-      {active.isError && !active.data ? (
-        <div className="load-error">
-          <Notice tone="danger" alert>
-            无法加载数据：{errorMessage(active.error)}
-          </Notice>
-          <Button onClick={() => void active.refetch()}>重试</Button>
-        </div>
-      ) : null}
+      <ViewUnread route={route} active={active} inbox={inbox} now={now} />
       {tab === 'home' ? (
         <OverviewView
           reg={registry}
@@ -199,32 +192,30 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
         <CloudflareView registry={registry} cloudflare={cloudflare.data} focus={route.script} now={now} />
       ) : null}
       {tab === 'backups' && ops.data ? <BackupsView registry={registry} ops={ops.data} now={now} /> : null}
-      {tab === 'releases' && home.data ? <ReleasesView registry={registry} now={now} /> : null}
     </>
   );
 }
 
 /**
- * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, 后台任务 the applications', and start
- * at their facts line; the others are Home's views.
+ * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, 后台任务 the applications' and 发布
+ * the ledger, and start at their facts line; the others are Home's views.
  */
 function Page(props: TabContentProps) {
-  const { route } = props;
-  const tab = route.view;
-  if (route.view === 'requests') return <RequestsView registry={props.registry} route={route} now={props.now} />;
-  if (tab === 'jobs') return <JobsView registry={props.registry} now={props.now} />;
-  if (tab !== 'schedules' && tab !== 'agreements') return <TabContent {...props} />;
-  return <div>{tab === 'schedules' ? <SchedulesView /> : <AgreementsView />}</div>;
-}
-
-function ViewLoading() {
-  return (
-    <div className="view-loading" role="status">
-      <span className="visually-hidden">正在加载</span>
-      <div className="skeleton-block" aria-hidden="true" />
-      <div className="skeleton-block" aria-hidden="true" />
-    </div>
-  );
+  const { route, registry, now } = props;
+  switch (route.view) {
+    case 'requests':
+      return <RequestsView registry={registry} route={route} now={now} />;
+    case 'jobs':
+      return <JobsView registry={registry} now={now} />;
+    case 'releases':
+      return <ReleasesView registry={registry} now={now} />;
+    case 'schedules':
+      return <SchedulesView now={now} />;
+    case 'agreements':
+      return <AgreementsView now={now} />;
+    default:
+      return <TabContent {...props} />;
+  }
 }
 
 /**
@@ -232,11 +223,12 @@ function ViewLoading() {
  * data at most once a minute), then the visible view. Disabled until the Worker's window opens.
  */
 function TopRefresh({
-  shell,
+  at,
   home,
   now,
 }: {
-  shell: ShellFields | undefined;
+  /** From when the shown data is; null while that is not known. */
+  at: string | null;
   home: HomeViewData | undefined;
   now: Date;
 }) {
@@ -245,7 +237,6 @@ function TopRefresh({
   const [clock, setClock] = useState(() => Date.now());
   const nextAt = home ? new Date(home.refresh.next_refresh_at).getTime() : 0;
   const waiting = nextAt > Math.max(clock, now.getTime());
-  const at = shell ? dataAt(shell) : null;
 
   // Re-enable the button exactly when the Worker's one-per-minute refresh window opens.
   useEffect(() => {

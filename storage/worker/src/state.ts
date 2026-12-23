@@ -1059,8 +1059,9 @@ export class StorageState extends DurableObject<Env> {
       if (url.pathname.startsWith('/api/storage/v1/')) return await this.machine(request);
       if (restoreUnfinished(this.ctx.storage) && !RESTORE_PATHS.has(url.pathname)) restoreRunning();
       if (url.pathname === '/api/dropbox/callback' && request.method === 'GET') {
-        await this.dropbox.callback(url.searchParams);
-        return new Response(null, { status: 303, headers: { location: '/' } });
+        const outcome = await this.dropbox.finishConnect(url.searchParams);
+        const location = outcome === 'connected' ? '/' : `/?dropbox=${outcome}#space`;
+        return new Response(null, { status: 303, headers: { location } });
       }
       const context: OwnerContext = {
         store: this.store,

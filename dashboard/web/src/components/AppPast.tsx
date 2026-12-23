@@ -102,6 +102,7 @@ export function AppPast(props: AppPastProps) {
             { name: '正常', colour: 'ok-soft' },
             { name: '小问题', colour: 'warn' },
             { name: '中断', colour: 'danger' },
+            { name: '读不到', colour: 'neutral' },
           ]}
         />
       }

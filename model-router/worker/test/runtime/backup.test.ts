@@ -161,7 +161,8 @@ it('ends what is too old at its slot, once a day, and backs up again after it', 
 
 it('fails, and says so, rather than leave out a text its request says is kept', async () => {
   await request('lost', { generation: {}, content_available: true }, { text: false, expires: 10 * DAY });
-  const report = await run(Date.now() + 2 * DAY, Date.now() + 2 * DAY + 60 * MINUTE);
+  // The test before backs up for a slot at most 25 h 10 min from now, so the next one is due at most 70 min after two days.
+  const report = await run(Date.now() + 2 * DAY, Date.now() + 2 * DAY + 120 * MINUTE);
   expect(report.backup?.status).toBe('failed');
   const { signals } = await h.status();
   expect(signals.map((signal) => signal.code)).toContain('backup_failed');

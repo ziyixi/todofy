@@ -12,8 +12,9 @@ const { vars } = parse(readFileSync(new URL('../wrangler.toml', import.meta.url)
 export default defineConfig({
   // The page opens from the device, and a new release shows at the next open (packages/offline-shell).
   plugins: [react(), offlineShell({ waits: false })],
-  // @ziyixi/ui-kit is linked from the workspace with React as a peer: one copy of React, the app's own.
-  resolve: { dedupe: ['react', 'react-dom'] },
+  // @ziyixi/ui-kit and @ziyixi/query-kit are linked from the workspace with React and TanStack Query as peers: one
+  // copy of each, the app's own (a second TanStack Query would hold a second QueryClient context).
+  resolve: { dedupe: ['react', 'react-dom', '@tanstack/react-query'] },
   // Public navigation (Home, the Newsletter console), declared in ../wrangler.toml, never written in UI source.
   define: {
     'import.meta.env.VITE_HOME_URL': JSON.stringify(vars.HOME_URL),

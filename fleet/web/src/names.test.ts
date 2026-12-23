@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ShellApp } from '@ziyixi/ui-shell';
-import { appTitle, changeWords, failureWords, isTunnel, jobKind, partTitle } from './names.ts';
+import { appOfAlias, appTitle, changeWords, failureWords, isTunnel, jobKind, partTitle } from './names.ts';
 
 // A made-up private row, as a page load would carry it.
 const ROW = { id: 'sample-console', name: '样例应用', host: 'sample' } as ShellApp;
@@ -11,6 +11,12 @@ describe('names of what a report lists', () => {
     expect(appTitle('sample', [ROW])).toBe('样例应用');
     expect(appTitle('sample', [])).toBe('sample');
     expect(appTitle('-', [ROW])).toBe('未归属应用');
+  });
+  it('finds the app of a job by its alias alone', () => {
+    const of = (key: string) => appOfAlias(key, [ROW]);
+    expect(of('kv-store-backup')).toBe('kv-store');
+    expect(of('sample-restore-drill')).toBe('sample');
+    expect(of('constructor-backup')).toBe('-');
   });
   it('reads what a workload is from the part after its app', () => {
     expect(partTitle('sample', 'sample')).toBe('主服务');

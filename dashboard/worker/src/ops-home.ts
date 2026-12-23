@@ -44,7 +44,7 @@ import {
   type Item,
   type PlanOption,
 } from './items/schema.ts';
-import { BRIEF_READS_KEY, type ItemStore } from './items/store.ts';
+import { BRIEF_READS_KEY, ENDED_STATES, type ItemStore } from './items/store.ts';
 import {
   INCIDENT_ITEM,
   type Guardrails,
@@ -244,6 +244,15 @@ function passkeyActivity(readRows: ReadRows, now: number): W.PasskeyActivity[] {
   });
 }
 
+/** Where a page of ended items goes on: after the item of this id, which ended at this time. */
+const ENDED_TOKEN = /^(M-\d+)@(\d{1,15})$/;
+
+function parseEnded(token: string): Pick<Item, 'number' | 'state_at'> | null {
+  const [, id = '', at = ''] = ENDED_TOKEN.exec(token) ?? [];
+  const number = parseItemId(id);
+  return number === null ? null : { number, state_at: Number(at) };
+}
+
 /** Critical first, then the longest waiting. */
 function urgency(a: Item, b: Item): number {
   const critical = Number(b.severity === 'critical') - Number(a.severity === 'critical');
@@ -336,8 +345,8 @@ export class OpsHome {
   }
 
   /**
-   * ListOpsItems: a page by number, of the open items or those in `state`, of one group's apps when `domain` names it;
-   * the token is the last item's number.
+   * ListOpsItems: a page of the open items or those in `state`, of one group's apps when `domain` names it. By number,
+   * the token being the last item's; those that ended by when, the last one first (ENDED_TOKEN).
    */
   list(
     { state, domain }: { readonly state: string | undefined; readonly domain: string | undefined },
@@ -345,21 +354,27 @@ export class OpsHome {
     pageToken: string,
   ): HomeAnswer<W.ListOpsItemsResponse> {
     const limit = pageSize <= 0 || pageSize > PAGE_MAX ? PAGE_MAX : pageSize;
-    const after = pageToken === '' ? 0 : parseItemId(pageToken);
-    if (after === null) return refusal('invalid_input');
-    const found = this.deps.inbox.list({
-      ...(state === undefined ? {} : { state: state as Item['state'] }),
-      ...(domain === undefined ? {} : { apps: sourcesOf(this.deps.registry, domain) }),
-      after,
-      limit,
-    });
+    const apps = domain === undefined ? {} : { apps: sourcesOf(this.deps.registry, domain) };
+    const ended = ENDED_STATES.find((each) => each === state);
+    let found: Item[];
+    if (ended === undefined) {
+      const after = pageToken === '' ? 0 : parseItemId(pageToken);
+      if (after === null) return refusal('invalid_input');
+      const only = state === undefined ? {} : { state: state as Item['state'] };
+      found = this.deps.inbox.list({ ...only, ...apps, after, limit });
+    } else {
+      const before = pageToken === '' ? undefined : parseEnded(pageToken);
+      if (before === null) return refusal('invalid_input');
+      found = this.deps.inbox.ended({ state: ended, ...apps, ...(before === undefined ? {} : { before }), limit });
+    }
     const page = found.slice(0, limit);
     const last = page[page.length - 1];
+    const token = (item: Item): string => (ended === undefined ? item.id : `${item.id}@${String(item.state_at)}`);
     return {
       ok: true,
       value: answer(ListOpsItemsResponseSchema, {
         ops_items: page.map((item) => this.summaryOf(item)),
-        next_page_token: found.length > limit && last !== undefined ? last.id : '',
+        next_page_token: found.length > limit && last !== undefined ? token(last) : '',
       } satisfies W.ListOpsItemsResponse),
     };
   }

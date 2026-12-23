@@ -1,6 +1,7 @@
 /** Keeping other apps' files while Dropbox, R2, Access or Home fails: the production bundle and its real storage. */
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
+import { Namespace_Tier } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import {
   blackhole,
   callReal,
@@ -83,6 +84,26 @@ serviceTest("keeps an app's file and its key over a restart", async ({ mockHost,
   expect((await write(service, key, 'synthetic')).status).toBe(200);
   await service.restart();
   expect(await read(service, key)).toBe('synthetic');
+});
+
+serviceTest('takes each setting of a namespace alone, as the page sends it', async ({ mockHost, start }) => {
+  dropbox(mockHost);
+  const service = await start();
+  await appKey(service);
+  const owner = service.client(StorageUiService);
+  const name = 'namespaces/sample';
+  const settings = { tier: Namespace_Tier.A, cleanupEnabled: false };
+  expect(
+    await owner.updateNamespace({ namespace: { name, tier: Namespace_Tier.A }, updateMask: { paths: ['tier'] } }),
+  ).toMatchObject(settings);
+  for (const cleanupEnabled of [true, false]) {
+    // The page holds the whole namespace; its client puts only the masked field on the wire.
+    const namespace = { name, tier: Namespace_Tier.A, cleanupEnabled };
+    expect(await owner.updateNamespace({ namespace, updateMask: { paths: ['cleanup_enabled'] } })).toMatchObject({
+      ...settings,
+      cleanupEnabled,
+    });
+  }
 });
 
 serviceTest('refuses a write in time while Dropbox is silent, and takes it afterwards', async ({ mockHost, start }) => {

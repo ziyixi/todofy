@@ -4,6 +4,7 @@ package(default_visibility = ["//visibility:private"])
 
 worker_app(
     checks = [
+        "//ui/browser:check",
         "//ui/faults:check",
         "//ui/web:check",
     ],

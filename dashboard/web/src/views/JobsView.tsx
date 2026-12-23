@@ -12,12 +12,15 @@ import { Board, Chart, Detail, Facts as Line, Legend, Panel, DetailRows } from '
 import { useMemo, useState } from 'react';
 import type { DeclaredJob } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
 import { useJobOverview } from '../api/queries';
-import { Empty, Fact, Facts, Notice, Pill, Time } from '../components/ui';
+import { PageUnread, ReadAgain } from '../components/PageRead';
+import { Empty, Fact, Facts, Pill, Time } from '../components/ui';
 import {
   everyText,
+  keptSince,
   nextOf,
   reasonText,
   RUN_WORDS,
+  RUNS_KEPT,
   runsOf,
   standingOf,
   tookText,
@@ -29,7 +32,7 @@ import { appHash, domainsOf, entryOf, nameOf, type Reg } from '../lib/registry';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-/** A daily job keeps eight runs: the axis holds the last seven days, and today's times still to come. */
+/** The record of a daily job fills the axis: seven days, and today's times still to come. */
 const DAYS_SHOWN = 7;
 const TROUBLES_SHOWN = 8;
 const LONGEST_SHOWN = 8;
@@ -93,6 +96,14 @@ function markOf(run: Run, title: string, pick: () => void): TimelineRun {
   };
 }
 
+/** The part of the axis whose runs a job's record no longer holds: a band, so that it does not read as not run. */
+function goneOf(declared: DeclaredJob, from: number, pick: () => void): TimelineRun[] {
+  const since = keptSince(declared);
+  if (since === null || since <= from) return [];
+  const rows = [{ name: at(since), value: `这以前的没有保留，只留最近 ${String(RUNS_KEPT)} 次` }];
+  return [{ from, to: since, colour: 'quiet', tip: { title: declared.title, rows }, pick }];
+}
+
 function laneOf({ declared, group, runs, standing }: Row, from: number, to: number, pick: () => void): TimelineLane {
   const next = nextOf(declared);
   const coming: TimelineRun[] =
@@ -104,13 +115,17 @@ function laneOf({ declared, group, runs, standing }: Row, from: number, to: numb
     group,
     note: standing.tone === 'ok' && next !== null ? `下次 ${clock(next)}` : standing.label,
     pick,
-    runs: [...runs.filter((run) => run.due >= from).map((run) => markOf(run, declared.title, pick)), ...coming],
+    runs: [
+      ...goneOf(declared, from, pick),
+      ...runs.filter((run) => run.due >= from).map((run) => markOf(run, declared.title, pick)),
+      ...coming,
+    ],
   };
 }
 
 type Open = (job: string) => void;
 
-/** Every job on one time axis: each scheduled time by how it ended. */
+/** Every job on one time axis: each scheduled time by how it ended. `now` is when the records were read. */
 function RunsPanel({ rows, now, open }: { rows: readonly Row[]; now: number; open: Open }) {
   const drawing = useMemo(() => {
     const [from, to] = [now - DAYS_SHOWN * DAY_MS, now + DAY_MS];
@@ -122,6 +137,7 @@ function RunsPanel({ rows, now, open }: { rows: readonly Row[]; now: number; ope
       lanes: rows.map((row) => laneOf(row, from, to, () => open(row.declared.id))),
     });
   }, [rows, now, open]);
+  const cut = rows.some(({ declared }) => (keptSince(declared) ?? 0) > now - DAYS_SHOWN * DAY_MS);
   return (
     <Panel
       title="最近 7 天跑得怎样"
@@ -131,6 +147,7 @@ function RunsPanel({ rows, now, open }: { rows: readonly Row[]; now: number; ope
           items={[
             ...LEGEND.map((kind) => ({ name: RUN_WORDS[kind], colour: COLOURS[kind] })),
             { name: '下一次', colour: 'neutral' },
+            ...(cut ? [{ name: '更早的没有保留', colour: 'quiet' as const }] : []),
           ]}
         />
       }
@@ -183,9 +200,9 @@ function TroublePanel({ rows }: { rows: readonly Row[] }) {
     .toSorted((a, b) => b.due - a.due)
     .slice(0, TROUBLES_SHOWN);
   return (
-    <Panel title="不顺利的几次" note="没有一次就做完的" span={6}>
+    <Panel title="不顺利的几次" note={`没有一次就做完的；每个任务只留最近 ${String(RUNS_KEPT)} 次`} span={6}>
       {troubles.length === 0 ? (
-        <Empty>最近每次都一次做完</Empty>
+        <Empty>留着的每次都一次做完</Empty>
       ) : (
         <DetailRows items={troubles.map(({ text, words }) => [text, words] as const)} />
       )}
@@ -236,17 +253,13 @@ export function JobsView({ registry, now }: { registry: Reg; now: Date }) {
   const query = useJobOverview();
   const [picked, setPicked] = useState<string | null>(null);
   const rows = useMemo(() => rowsOf(registry, query.data?.jobs ?? []), [registry, query.data]);
-  if (query.data === undefined)
-    return query.isError ? (
-      <Notice tone="warn">后台任务的记录这次没有读到，稍后会再读。</Notice>
-    ) : (
-      <Empty>正在读后台任务的记录</Empty>
-    );
+  if (query.data === undefined) return <PageUnread query={query} failed="读不到后台任务的记录" />;
   const row = rows.find(({ declared }) => declared.id === picked);
   const unseen = rows.filter(({ declared }) => declared.job === undefined);
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">后台任务</h1>
+      <ReadAgain query={query} at={query.dataUpdatedAt} now={now} />
       <Line
         items={[
           { name: '任务', value: `${String(rows.length)} 个` },
@@ -255,7 +268,7 @@ export function JobsView({ registry, now }: { registry: Reg; now: Date }) {
         ]}
       />
       <Board>
-        <RunsPanel rows={rows} now={now.getTime()} open={setPicked} />
+        <RunsPanel rows={rows} now={query.dataUpdatedAt} open={setPicked} />
         <TookPanel rows={rows} open={setPicked} />
         <TroublePanel rows={rows} />
       </Board>

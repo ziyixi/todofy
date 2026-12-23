@@ -562,7 +562,7 @@ describe('the view', () => {
               verified_at: '2026-12-14T09:00:00Z',
               run_id: '4100',
               action: 'deferred',
-              reason: 'quiet_window',
+              reason: 'hold',
               duration_s: 0,
             },
             [idBeta]: {
@@ -612,9 +612,9 @@ describe('the view', () => {
       state: 'in_sync',
       source: sha(3),
       desired: sha(1),
-      defer_reason: 'quiet_window',
+      defer_reason: 'hold',
       last_action: 'deferred',
-      last_reason: 'quiet_window',
+      last_reason: 'hold',
     });
     expect(view.units.find((row) => row.unit === 'demo-beta')).toMatchObject({
       kind: 'private',

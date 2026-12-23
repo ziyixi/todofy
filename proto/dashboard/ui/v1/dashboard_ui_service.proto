@@ -472,8 +472,8 @@ service DashboardUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // The inbox's items (AIP-132, AIP-158), by number: the open ones, or those in `state`. Home's self-test item is
-  // left out.
+  // The inbox's items (AIP-132, AIP-158): the open ones, or those in `state`, by number; the closed and the harmless
+  // ones by when they ended, the last one first. Home's self-test item is left out.
   rpc ListOpsItems(ListOpsItemsRequest) returns (ListOpsItemsResponse) {
     option (google.api.http) = {get: "/api/v1/opsItems"};
     option (google.api.method_signature) = "";

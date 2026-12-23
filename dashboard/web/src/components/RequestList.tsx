@@ -91,16 +91,16 @@ function More({ query, last, now }: Pick<Props, 'query' | 'now'> & { last: numbe
 
 export function ListPanel({ query, span, now, open, ...shown }: Props) {
   const { reg, route, counts, narrow } = shown;
-  const { data, hasNextPage, isFetching, fetchNextPage } = query;
+  const { data, hasNextPage, isFetching, isError, fetchNextPage } = query;
   const groups = useMemo(
     () => groupsOf({ reg, counts }, data?.pages ?? [], span, open),
     [reg, counts, data, span, open],
   );
-  // A page may only say where to go on: at a day that is still in the archive.
+  // A page may only say where to go on: at a day that is still in the archive. After a failure the reader asks again.
   const empty = data?.pages.at(-1)?.requests.length === 0;
   useEffect(() => {
-    if (empty && hasNextPage && !isFetching) void fetchNextPage();
-  }, [empty, hasNextPage, isFetching, fetchNextPage]);
+    if (empty && hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [empty, hasNextPage, isFetching, isError, fetchNextPage]);
   const words = conditionWords(reg, route);
   const last = data?.pages.at(-1)?.requests.at(-1);
   return (
@@ -127,13 +127,13 @@ export function ListPanel({ query, span, now, open, ...shown }: Props) {
         </>
       }
     >
-      {query.isError ? (
+      {isError ? (
         <Notice tone="danger" alert>
           读不到：{toApiError(query.error).message}
         </Notice>
       ) : null}
       {groups.length > 0 ? <Records label="请求" groups={groups} figures={['用时']} /> : null}
-      {groups.length === 0 && !isFetching && !query.isError && !hasNextPage ? <Empty>没有这样的请求。</Empty> : null}
+      {groups.length === 0 && !isFetching && !isError && !hasNextPage ? <Empty>没有这样的请求。</Empty> : null}
       <div className="requests-more">
         <More query={query} last={last === undefined ? (span?.[1] ?? now) : Date.parse(last.start_time)} now={now} />
       </div>

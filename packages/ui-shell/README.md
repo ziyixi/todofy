@@ -23,7 +23,9 @@ import { hashRoute } from '@ziyixi/ui-shell'
 - **The suite's bar** (`SuiteBar` in React; `mountSuiteBar({ app, route, go })` for a plain DOM app, whose `paint()`
   moves the marks after a route change): the switcher, the tabs, the page's own status and actions at the right end, and
   the current tab's pages in a slim row under the bar. The marks move without redrawing the links, so a tab chosen by
-  keyboard keeps the focus. On a phone the tabs are a bar at the bottom.
+  keyboard keeps the focus. On a phone the tabs are a bar at the bottom, and a toast stands above it. In React, `count`
+  (`path`, `many`, `words`) puts a number beside one of the app's own pages and beside the tab that holds it; 0 puts
+  none.
 - **App switcher** (`mountAppSwitcher`, `AppSwitcher` in React; an app outside the suites mounts it in its own bar):
   the name of the current suite, or of the app itself, as a button. It opens one row for each suite and each app outside
   them, by the owner's groups (做事, 邮件, 信息, 钱, 平台: an app's `domain`), a line between two groups and a group's

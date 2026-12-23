@@ -111,7 +111,8 @@ export function Space() {
       <section className="section" aria-label="控件尺寸">
         <h2 className="section-title">控件尺寸</h2>
         <p className="section-lead">
-          和 Mac 应用同一组数字。手指点的屏幕（pointer: coarse）自动换成触屏的尺寸，颜色不变。
+          和 Mac 应用同一组数字。手指点的屏幕（pointer:
+          coarse）自动换成触屏的尺寸，颜色不变；分段、圆钮、勾选框这些更小的看起来不变，周围一圈也能点。
         </p>
         <Table label="控件尺寸令牌" head={['令牌', '鼠标', '触屏', '用在']}>
           {CONTROLS.map((control) => (

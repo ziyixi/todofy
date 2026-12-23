@@ -1,9 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { OpsStatus } from '../../../worker/src/api-types.ts';
 import { healthy, NOW, status, type Scenario } from '../test/fixtures';
 import { freezeClock, renderApp, serve, PATHS } from '../test/harness';
+import { BackupsView } from './BackupsView';
 
 /** mail-hero's backup past its age, Todofy's last job failed, the watch app reports none, Fleet unread. */
 function mixed(): Scenario {
@@ -128,7 +130,31 @@ describe('备份', () => {
     const calls = serve({ ...healthy(), overview: null });
     renderApp('#/backups');
     await waitFor(() => expect(calls.some((call) => call.path === PATHS.backupOverview)).toBe(true));
+    // Not read is not none: the cards count nothing, and the page says why.
+    expect(await screen.findByText(/^读不到第二副本和读回校验的记录：/)).toBeInTheDocument();
+    for (const name of ['有第二副本', '读回来校验过'])
+      expect(screen.getByRole('region', { name })).toHaveTextContent(/— \/ \d+ 个应用/);
     expect(await openBackup(user, '个人控制台')).not.toHaveTextContent(/副本|校验|演练/);
+  });
+
+  it('keeps its charts as they are drawn while the clock goes on, until it reads again', async () => {
+    freezeClock();
+    const scenario = mixed();
+    serve(scenario);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (now: Date) => (
+      <QueryClientProvider client={client}>
+        <BackupsView registry={scenario.registry} ops={scenario.ops} now={now} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(NOW));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const papers = () => [...document.querySelectorAll('.pc-chart-paper')];
+    const drawn = papers();
+    expect(drawn.length).toBeGreaterThan(1);
+    // A repaint would close the tip the owner is reading: every chart is still the same element.
+    rerender(page(new Date(NOW.getTime() + 15_000)));
+    expect(papers().map((paper) => drawn.indexOf(paper))).toEqual(drawn.map((_, index) => index));
   });
 
   it("shows each backup's second copy and newest verification as the overview answers them", async () => {

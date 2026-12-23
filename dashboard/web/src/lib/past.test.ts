@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NOW } from '../test/fixtures';
+import { healthy, NOW } from '../test/fixtures';
 import { appRecord, itemSummary } from '../test/ops-fixtures';
-import { backupRuns, dayIndex, handled, itemRun, operationRuns, releaseRun, troubledHours } from './past';
+import { releaseHistory } from '../test/overview-fixtures';
+import {
+  backupRuns,
+  dayIndex,
+  handled,
+  itemRun,
+  operationRuns,
+  releaseRun,
+  releasesByEntry,
+  troubledHours,
+} from './past';
 import { lastDays } from './overview';
 
 // The tests' zone is Asia/Shanghai: NOW is 01:00 on 9-30 there.
@@ -28,6 +38,15 @@ describe('an app’s two weeks', () => {
     expect([first.shape, first.colour, first.tip.note]).toEqual(['dot', 1, '上线']);
     const third = releaseRun('网页监视', { ...release, attempt: 3 } as Parameters<typeof releaseRun>[1], NOW);
     expect([third.shape, third.colour, third.tip.note]).toEqual(['diamond', 'warn', '上线，第 3 次才成功']);
+  });
+
+  it('count the releases of the days shown only, though the history goes back a day further', () => {
+    const history = releaseHistory();
+    const [today, , last] = history.commits;
+    // 9/17 is the first day shown; the history still holds 9/16.
+    const before = { ...last!, units: [{ unit: 'mail-hero', live_at: '2026-09-16T15:59:00.000Z', attempt: 1 }] };
+    const found = releasesByEntry(healthy().registry, { ...history, commits: [today!, last!, before] }, lastDays(NOW));
+    expect(found.get('mail-hero')?.map((release) => release.commit.source)).toEqual([last!.source, today!.source]);
   });
 
   it('draw every run of its operations, one that was refused as trouble', () => {

@@ -47,8 +47,9 @@ An app uses it in one of two ways:
 What the page then does (`src/answers.ts`, `src/quick.ts`):
 
 - **The first read of an address in a page load is answered with the kept answer** while the service is asked. When what
-  came differs, the page reads again and is given what just came. A page that draws itself anew does so once, when all of
-  its reads are there, and never while a field is in hand or an open window holds typed words.
+  came differs, the page reads again and is given what just came, also for its reads that are not kept, so that none is
+  asked once more for each kept answer that is replaced. A page that draws itself anew does so once, when all of its
+  kept reads are there, and never while a field is in hand or an open window holds typed words.
 - **A read that failed does not leave the kept answer standing** as if it were current: once the other reads are there,
   the page starts from nothing and says what is wrong, as it does without kept answers.
 - **What is kept is the answer as it came,** in this browser's cache of this site: 7 days at most, 80 answers. Any change

@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "40d1c2a618d2ae29", "mac": "d18b5dfd8d368ff8", "one_sided": "mac: The Mac's dialog now stays open while its save runs, as the web's Dialog already does with busy. The web's own: a message stands in the browser's top layer above an open dialog, and buttonsOnly is for a window that shows a new key once."},
+  "kit": {"web": "570b4db7a4fa0b7b", "mac": "d18b5dfd8d368ff8", "one_sided": "web: Only how the browser answers: Back closes an open window, a message stands above it and keeps its action in one piece, a set time is typed over, Tab goes on from the trigger, a wide row of choices wraps on a phone, a finger has more room to press, and buttonsOnly is for a window that shows a new key once. Nothing at rest looks different, and the Mac has no Back, no touch screen, no phone width, no such window and its own focus order."},
 
   "lists": {"web": "ba501a12248ebede", "mac": "6a18f2e3c0bb7dc1"},
 

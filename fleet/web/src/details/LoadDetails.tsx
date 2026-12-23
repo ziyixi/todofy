@@ -164,7 +164,14 @@ export function MomentDetail({ data, at }: { data: ServerData; at: number }) {
   const active = runs.filter(
     (run) => run.from < at + step && (run.to ?? (run.state === 'running' ? now : run.from)) >= at,
   );
-  if (cpu === null || memory === null) return <p className="pc-detail-lead">这个时间不在{data.window}里。</p>;
+  if (cpu === null || memory === null) {
+    return (
+      <p className="pc-detail-lead">
+        {grid === null ? '这时的负载还没有读到。' : `这个时间不在${data.window}里。`}
+        <a href="#/resources">到“资源”看更早的历史</a>
+      </p>
+    );
+  }
   return (
     <>
       <p className="pc-detail-lead">

@@ -4,16 +4,16 @@
  */
 import { dayGroups, shortDay, type RecordGroup, type RecordRow, type State } from '@ziyixi/ui-charts';
 import { Records } from '@ziyixi/ui-charts/react';
-import type { OpsItemSummary } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { OpsInbox, OpsItemSummary } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { formatClock, formatDayTime, formatDuration } from '../lib/format';
 import { reasonLabel } from '../lib/labels';
 import { itemIdOf, ITEM_STATE } from '../lib/ops-labels';
 import { itemOver } from '../lib/past';
 import { nameOf, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
-import { conditionRecovered } from './OpsCards';
+import { awaitsClose, conditionRecovered } from './OpsCards';
 
-/** How it stands: an open item by how bad it is, one that is over quietly. */
+/** How it stands: an open item by how bad it is; one that is over, and one that only informs, quietly. */
 const stateOf = (item: OpsItemSummary): State =>
   itemOver(item) || item.state === 'shelved'
     ? 'idle'
@@ -21,16 +21,17 @@ const stateOf = (item: OpsItemSummary): State =>
       ? 'danger'
       : item.severity === 'warning'
         ? 'warn'
-        : 'ok';
+        : 'idle';
 
-/** Its one line of reason, and what else the owner should know before opening it. */
+/** Its one line of reason, and what else the owner should know before opening it: a sentence with its full stop stays one. */
 function words(item: OpsItemSummary, now: Date): string {
-  return [
-    item.conclusion ?? reasonLabel(item.code),
+  const reason = item.conclusion ?? reasonLabel(item.code);
+  const rest = [
     ...(item.security ? ['安全类'] : []),
     ...(item.shelved_until === null ? [] : [`搁置到 ${formatDayTime(item.shelved_until, now)}`]),
     ...(!itemOver(item) && conditionRecovered(item) ? ['条件已恢复'] : []),
   ].join('，');
+  return rest === '' || /[。！？.!?…]$/.test(reason) ? `${reason}${rest}` : `${reason}，${rest}`;
 }
 
 /** `timed`: under its day, so its clock is enough; else its day too. */
@@ -54,17 +55,20 @@ export function ItemRecords({
   items,
   now,
   label,
+  policy = 'active',
   withApp = true,
 }: {
   reg: Reg;
   items: readonly OpsItemSummary[];
   now: Date;
   label: string;
+  /** Without one it can use, Home closes no recovered item by itself: that one waits for the owner too. */
+  policy?: OpsInbox['policy'] | undefined;
   /** Off on an app's own page, where every item is its own. */
   withApp?: boolean;
 }) {
   const newest = items.toSorted((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at));
-  const waits = (item: OpsItemSummary) => item.state === 'needs_owner' && !conditionRecovered(item);
+  const waits = (item: OpsItemSummary) => item.state === 'needs_owner' && !awaitsClose(item, policy);
   const count = (own: readonly OpsItemSummary[]) => `${String(own.length)} 件`;
   const row = (item: OpsItemSummary, timed: boolean) => rowOf(reg, item, now, withApp, timed);
   const waiting = newest.filter(waits);
