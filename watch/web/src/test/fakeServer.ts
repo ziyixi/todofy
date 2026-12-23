@@ -389,12 +389,13 @@ export async function mount(
   server: FakeServer,
   path: string,
   wait: (ms: number) => Promise<void> = () => new Promise(() => undefined),
+  now: () => number = () => NOW,
 ): Promise<HTMLElement> {
   server.install();
   window.history.replaceState(null, '', path);
   const root = document.createElement('div');
   document.body.append(root);
-  await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true), wait });
+  await mountApp(root, { now, confirm: () => Promise.resolve(true), wait });
   return root;
 }
 
