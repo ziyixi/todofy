@@ -280,7 +280,8 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || overview === null) return;
     stamp();
-    const inHand = document.activeElement?.matches('input:not([type="checkbox"])') === true;
+    const { activeElement: held } = document;
+    const inHand = held instanceof HTMLInputElement && held.type !== 'checkbox';
     if (!inHand && Date.now() - ms(overview.generateTime) >= STALE) void reload();
   });
 
