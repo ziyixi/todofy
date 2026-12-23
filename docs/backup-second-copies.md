@@ -136,24 +136,27 @@ is what failed) resumes where it stopped with one `stat`, and an unfinished list
 
 ## Pull-back on a new account
 
-Before its first copy, each TypeScript app but Mail Hero checks its namespace once for a copy its bucket lacks
-([`@ziyixi/backup-copy`'s pull-back](../packages/backup-copy/README.md#pull-back)): it lists `backups/` (one `list` per
-100 objects, at most 10 a step) for the newest complete copy and reads nothing more when the bucket holds that copy's
-manifest, which is the case on an account that has its buckets. On a new account the bucket is empty: the app reads
-that copy back (`get`: one per object, its size and Dropbox content hash checked) and puts it into the bucket under
-the same keys, the manifest last, then `latest.json` when the bucket has none. A copy that stays damaged through three
-tries, an hour apart, gives way to the one before it. So after a move the restore finds the
-backup in R2 as it did on the old account. Books, Memory, Money, Piano, Programs and Traces start it by themselves
-([`storeHost`](../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)), the owner starts it for the
-others. An app that backed itself up on the new account first keeps its `latest.json`: name the pulled
-`backups/<job start>/` in the restore then.
+Before its first copy, each copied TypeScript app checks its namespace once for a copy its bucket lacks: the shared
+[`@ziyixi/backup-copy`](../packages/backup-copy/README.md#pull-back) apps list `backups/` (one `list` per 100 objects,
+at most 10 a step), Mail Hero lists `snapshots-v2/` (`mail-hero/worker/src/native-restore-copy.ts`), and Storage checks
+`storage-copies` once Dropbox is connected (`storage/worker/src/backup.ts`). When the bucket already holds that newest
+complete copy's manifest, nothing more is read. On a new account the bucket is empty: the app reads that copy back
+(`get`: one per object, its size and checksum checked) and puts it into the bucket under the same keys, the manifest
+last, then `latest.json` when the bucket has none. A copy that stays damaged through three tries, an hour apart, gives
+way to the one before it. Each copied Cloudflare app — Books, Memory, Money, Piano, Programs, Traces, Links, Tasks,
+Todofy, Home, Mailsort, Personal MCP, Watch, Mail Hero and Storage — holds writes while empty and restores itself
+automatically once the copy is pulled back (Books, Memory, Money, Piano, Programs, Traces, Home, Mailsort, Personal MCP
+and Watch via [`storeHost`](../packages/backup-kit/README.md#a-store-that-restores-itself-storehost); Links, Tasks and
+Todofy via `d1StoreHost`; Mail Hero via `native-restore.ts`; Storage via its own restore job). The synthetic account
+[rebuild drill](../tools/rebuild-drill/README.md) exercises this end to end across all of them.
 
-The apps are released before Storage has a Dropbox connection (its own restore comes first,
-[step by step](../storage/docs/backup.md#step-by-step)), so the check waits for it: one `list` every five minutes on the
-object's first day, then one an hour (24 Durable Objects requests a day and app), until it is answered, no copy before
-that, and `second_copy_failed` on Home names what it waits for (`storage_not_connected`, `storage_restoring`,
-`list_failed`). Connected on the first day, the copies are back within minutes. Mail Hero (its snapshots keep their object
-files under `objects/`) has no pull-back yet; download its copy by hand.
+The apps are released before Storage has a Dropbox connection, so the check waits for the owner to connect Dropbox in
+Storage's console: one `list` every five minutes on the object's first day, then one an hour (24 Durable Objects
+requests a day and app), until it is answered, no copy before that, and `second_copy_failed` on Home names what it waits
+for (`storage_not_connected`, `storage_restoring`, `list_failed`). Connected on the first day, Storage restores its own
+state from `storage-copies` and the other apps' copies and stores come back within minutes. Manual offline restore from
+a downloaded copy remains documented in each app's backup guide (including Mail Hero's) for historical or out-of-band
+recovery.
 
 ## Objects per daily backup
 
@@ -166,9 +169,9 @@ manifest; an empty table writes no part.
 | Watch, Books, Piano, Traces | besides, each file its manifest names (`packages/backup-kit/src/files.ts`, the app's `backup.ts`) | `1 + P + E_new`: the files the last complete copy did not name (all `E` of them in an object's first copy) |
 | Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/worker/src/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects`: the object files the namespace does not hold yet (raw originals, parsed bodies, attachments and frozen payloads of the new mail) |
 
-Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
-Model Router's request log is B tier, so neither is copied. The private application and Newsletter are not Workers
-and do not reach `BackupObjects`.
+Storage keeps its own second copy in `storage-copies` (without Dropbox credentials) alongside its R2 backup so a fresh
+account restores Storage state automatically after Dropbox is reconnected; Model Router's request log is B tier and is
+not copied. The private application and Newsletter are not Workers and do not reach `BackupObjects`.
 
 ## The daily estimate
 
