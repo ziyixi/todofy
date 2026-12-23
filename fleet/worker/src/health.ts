@@ -169,12 +169,12 @@ const WORKLOAD_CODES: ReadonlySet<string> = new Set([
   'workload_image_pull_failed',
 ]);
 
-/** ops-v1 allows a signal 12 metrics: `workload_job_failed` names at most this many failed jobs beside its count. */
-const NAMED_JOBS_MAX = 11;
+/** ops-v1 allows a signal 12 metrics: what `workload_job_failed` says beside its count, the failed jobs first. */
+const NAMED_MAX = 11;
 const METRIC_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
 /**
- * The failed jobs by alias, as `job_<alias>` metrics (hyphens as underscores, the first NAMED_JOBS_MAX in alias
+ * The failed jobs by alias, as `job_<alias>` metrics (hyphens as underscores, the first `max` in alias
  * order), so Home's item says which job failed without a look at the cluster; the count still counts them all. When
  * the observer read why the last run ended, the name says it (`job_<alias>_<last_failure>`, such as
  * `job_sample_backup_oom_killed`) and the value is the exit code; otherwise the value is 1.
@@ -190,10 +190,26 @@ function namedJobs(jobs: readonly WorkloadObservation[], max: number): Record<st
 }
 
 /**
+ * Why the failed jobs failed in their own words, as `reason_<code>` metrics with how many of them ended so: a job on the
+ * framework (docs/jobs.md) records a code for its run (`model_unusable`), where the cluster only knows that it exited.
+ * The newest run that says something counts; one that succeeded since leaves nothing to say.
+ */
+function jobReasons(jobs: readonly WorkloadObservation[], max: number): Record<string, number> {
+  const counts = new Map<string, number>();
+  for (const { job } of jobs) {
+    const run = job?.recent_runs?.find(({ state, error }) => state === 'succeeded' || error !== undefined);
+    if (run?.error?.reason === undefined) continue;
+    const name = `reason_${run.error.reason}`;
+    if (METRIC_NAME.test(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return Object.fromEntries([...counts].slice(0, max));
+}
+
+/**
  * `workload_unready` (after the grace, by when the code last appeared anywhere: a second app's workload going unready
  * while one already is warns at once), `workload_job_failed` and `workload_image_pull_failed` (a Pod waiting on its
  * image, after the same grace, so a registry hiccup that the next pull clears passes quietly), each with its count;
- * `workload_job_failed` also names the failed jobs (namedJobs).
+ * `workload_job_failed` also names the failed jobs (namedJobs) and, with room left, their reasons (jobReasons).
  */
 function workloadSignals(
   report: Report,
@@ -213,7 +229,8 @@ function workloadSignals(
     signals.push({ code: 'workload_unready', severity: Severity.WARNING, metrics: { count: notReady } });
   if (failed > 0) {
     const run = app === 'newsletter' ? stoppedRun(report.newsletter, failedJobs) : {};
-    const metrics = { count: failed, ...namedJobs(failedJobs, NAMED_JOBS_MAX - Object.keys(run).length), ...run };
+    const named = { ...namedJobs(failedJobs, NAMED_MAX - Object.keys(run).length), ...run };
+    const metrics = { count: failed, ...named, ...jobReasons(failedJobs, NAMED_MAX - Object.keys(named).length) };
     signals.push({ code: 'workload_job_failed', severity: Severity.WARNING, metrics });
   }
   if (pulls > 0 && settled('workload_image_pull_failed'))

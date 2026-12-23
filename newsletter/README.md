@@ -4,8 +4,7 @@
 
 源码现位于 Todofy monorepo 的 `newsletter/`，仍作为独立 VPS 服务和
 `ghcr.io/ziyixi/todofy-newsletter` 镜像发布。原部署与数据不会因入仓自动切换；
-来源与迁移边界见 [入仓记录](docs/import-source.md)，发布前使用
-[持久排空合同](docs/deployment-drain.md)。
+来源与迁移边界见 [入仓记录](docs/import-source.md)。
 
 Newsletter 是一个可自托管的私人日报服务。它按你设定的方向搜集资料，筛选选题、阅读来源、核对信息，再写成带背景解释和参考链接的邮件。重点是讲清楚**发生了什么、与过去有什么不同、为什么值得关注**，让你不用逐篇点开原文，也能有所收获。
 
@@ -49,7 +48,7 @@ make demo
 本 monorepo 的生产部署使用独立 Newsletter 镜像与 k3s：怎么运行写在 [app.toml](app.toml) 的 `[deployment]`，
 [k3s 清单](../platform/k3s/newsletter/)由它生成，GitHub Actions 的 Deploy 经 [Flux](../platform/flux/README.md) 发布。
 从[个人云重建指南](../docs/rebuild.md)和[一次性 VPS bootstrap](../tools/vps-bootstrap/README.md)开始；
-发布排空见[部署合同](docs/deployment-drain.md)。旧 self-host-on-vultr Compose 路径只作为迁移历史，
+停止前的排空见[排空合同](docs/deployment-drain.md)。旧 self-host-on-vultr Compose 路径只作为迁移历史，
 本目录的 `compose.yaml` 仅供本地演示。
 
 首次部署需要准备：
@@ -119,7 +118,7 @@ CI 的完整检查在仓库根运行 `bazel test //newsletter:check`。发布产
 - [开发指南](docs/development.md)：代码分工、检查规则和扩展方法。
 - [工作流说明](docs/workflow.md)：采编、保存进度、失败处理和 token 统计。
 - [内容评测](docs/evaluation.md)：比较选题和写作质量，不把测试通过当成内容好。
-- [维护指南](docs/maintenance.md)：停机维护、备份、升级和回退。
-- [发布排空](docs/deployment-drain.md)：关闭接单、保留队列、冻结与显式恢复。
+- [维护指南](docs/maintenance.md)：只读检查、备份、升级和回退。
+- [停止前的排空](docs/deployment-drain.md)：关闭接单、保留队列、重启后自己恢复。
 
-维护命令与服务共用目录锁。发送结果不明时，应先核对记录，不能换请求键或删除账本来重发。
+发送结果不明时，应先核对记录，不能换请求键或删除账本来重发。

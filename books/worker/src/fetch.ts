@@ -6,11 +6,10 @@
 import { sha256Hex } from '@ziyixi/backup-kit';
 import { Book_Failure as Failure, Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { within } from '@ziyixi/worker-kit/dependency';
-import { publicRedirect, publicUrl, type UrlPolicy } from '@ziyixi/worker-kit/public-url';
-import { OWN_SUFFIXES } from './deployment.ts';
+import { publicRedirect, publicUrl } from '@ziyixi/worker-kit/public-url';
+import { RULE } from './address.ts';
 import { originalsPrefix, partKey } from './files.ts';
 import {
-  ADDRESS_MAX,
   ANSWER_WAIT_MS,
   FETCH_AGAIN_MS,
   FETCH_MS,
@@ -22,14 +21,10 @@ import {
 } from './limits.ts';
 import type { BookRow, PartRow, SourceRow, Store } from './store.ts';
 
-const RULE: UrlPolicy = { allowHttp: true, own: OWN_SUFFIXES, max: ADDRESS_MAX };
 const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 /** A PDF says what it is within its first letters. */
 const HEAD_BYTES = 1024;
 const SIGN = '%PDF-';
-
-/** The address as the shelf keeps it, or null for one it does not ask. */
-export const addressOf = (text: string): string | null => publicUrl(text, RULE)?.href ?? null;
 
 /** There is no file to be had: for good, or worth another try. */
 export class NotFetched extends Error {

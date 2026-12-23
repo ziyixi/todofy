@@ -184,11 +184,6 @@ alias(
 )
 
 alias(
-    name = "evaluate_prompts",
-    actual = "//newsletter/scripts:evaluate_prompts",
-)
-
-alias(
     name = "format",
     actual = "//newsletter/checks:format",
 )

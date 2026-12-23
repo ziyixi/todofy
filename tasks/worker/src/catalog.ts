@@ -51,7 +51,7 @@ export async function getCatalog(db: D1Database, zone: string, now = Date.now(),
     taskCounts: includeTaskCounts ? await catalogCounts(db, { projects, labels, filters }, zone, now) : [],
   });
 }
-export function validateCatalogFields(table: CatalogTable, row: CatalogRow): void {
+function validateCatalogFields(table: CatalogTable, row: CatalogRow): void {
   if (
     !row.title.trim() ||
     row.title.length > (table === 'projects' || table === 'sections' ? 200 : 100) ||

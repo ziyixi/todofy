@@ -13,7 +13,7 @@ changed no real task unless noted.
 - Native planning conversion matched every frozen planning choice field by field, retired only the exact replaced
   technical labels and filters, and left the task count unchanged. Pending legacy Mail stayed visible for the owner;
   no real mail was converted or deleted for acceptance. Day queues and time references matched their baseline.
-- Real D1 refuses a seven-way compound identity SELECT, so the [import runbook](import.md) reads each table on its
+- Real D1 refuses a seven-way compound identity SELECT, so the comparison read each table on its
   own, and source activity in bounded seven-day windows. Local SQLite and endpoint reads alone do not prove a complete
   migration; the private identity and digest comparison did.
 - One synthetic production task was created, edited, reloaded and soft-deleted; imported tasks were not edited.

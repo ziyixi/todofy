@@ -1,7 +1,6 @@
 """Durable collection runs and their frozen instruction snapshots."""
 
 import json
-from typing import cast
 import uuid
 
 import newsletter.collection.instructions as newsletter_collection_instructions
@@ -59,18 +58,18 @@ class RunRepository:
     ) -> types.Payload:
         """Atomically queue a bounded run and its frozen execution inputs."""
         with self.store.transaction():
-            return self.start_in_transaction(
+            return self._start_in_transaction(
                 request, instructions, workflow_snapshot=workflow_snapshot
             )
 
-    def start_in_transaction(
+    def _start_in_transaction(
         self,
         request: types.Payload,
         instructions: list[newsletter_collection_instructions.Instruction],
         *,
         workflow_snapshot: types.Payload | None = None,
     ) -> types.Payload:
-        """Create a run inside a caller-owned transaction or continuation."""
+        """Create a run; the caller holds the transaction."""
         if previous := self.existing(request):
             return previous
         count = self.store.db.execute(
@@ -130,17 +129,6 @@ class RunRepository:
                 (run_id,),
             ).fetchone()
         return _decode_object(row[0]) if row else None
-
-    def instruction_snapshot(self, run_id: str) -> list[types.Payload]:
-        """Read exact stored instructions for a source-run integrity audit."""
-        with self.store.lock:
-            row = self.store.db.execute(
-                "SELECT instructions FROM collection_runs WHERE id=?",
-                (run_id,),
-            ).fetchone()
-        if row is None:
-            raise newsletter_store.StoreError("not_found", "Run not found")
-        return cast(list[types.Payload], json.loads(row[0]))
 
     def get(self, run_id: str) -> types.Payload:
         """Read a run receipt or raise not_found without constructing a run."""

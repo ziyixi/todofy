@@ -113,7 +113,6 @@ jobs:
           DEPLOY_STATE_VAR_VPS_BOOTSTRAP_CERT: ${{ vars.VPS_BOOTSTRAP_CERT }}
           DEPLOY_STATE_VAR_VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}
           DEPLOY_STATE_VAR_WEBSITE_BOOTSTRAP_APPROVAL: ${{ vars.WEBSITE_BOOTSTRAP_APPROVAL }}
-          DEPLOY_STATE_VAR_WEBSITE_LEGACY_REPOSITORY: ${{ vars.WEBSITE_LEGACY_REPOSITORY }}
         run: python3 tools/deploy-state/state.py --variables --publish --github-output "$GITHUB_OUTPUT"
 
   # A setting in a new format waits for the release that reads it (docs/ci-cd.md, Settings). Once the record names

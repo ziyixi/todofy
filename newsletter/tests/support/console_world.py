@@ -38,7 +38,6 @@ import newsletter.workflow.definition as definition
 import newsletter.workflow.publication as publication
 import newsletter.workflow.repository as workflow_repository
 import newsletter.workflow.state as workflow_state
-import newsletter.workflow.story_replay_repository as replays
 import tests.support.content as content
 
 Payload = dict[str, Any]
@@ -641,7 +640,6 @@ def build(root: pathlib.Path, *, archive: bool = True) -> World:
     workflow_repository.WorkflowRepository(store)
     workflow_state.WorkflowState(store)
     publication.PublicationRepository(store)
-    replays.StoryReplayRepository(store)
     notes_archive.NotesArchive(
         notion_journal.NotionJournal(store, include_personal=False),
         notes_archive.TodofyArchive(

@@ -90,16 +90,16 @@ column/event/resource identities remain stable even when their display or curren
 ## Tasks and planning
 
 Tasks owns task/project/label/filter content, history, planning facts/dependencies, Plan, Goals, Focus, timers and GTD.
-Its desktop PWA reads generated APIs and bounded pages, with details loaded on demand. It has no bidirectional
-Todoist writes; the old account is a migration source.
+Its desktop PWA reads generated APIs and bounded pages, with details loaded on demand. No code reads or
+writes Todoist.
 
 Todofy keeps mail/summary data. Tasks reads its private Mail entry and creates a task only on explicit conversion.
 An app sends the owner a reminder through create-only TaskInbox under its own name (`packages/notify-kit`; Watch).
 Personal MCP uses its declared generic Tasks API access. A drag into a day changes the execution queue, not the real
 due date or Deadline.
 
-Planning components/date rules are packages, not services. The [Tasks design](../tasks/docs/design.md),
-[import](../tasks/docs/import.md) and [backup](../tasks/docs/backup.md) own task semantics and recovery.
+Planning components/date rules are packages, not services. The [Tasks design](../tasks/docs/design.md) and
+[backup](../tasks/docs/backup.md) own task semantics and recovery.
 
 ## Home
 

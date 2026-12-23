@@ -17,7 +17,6 @@ import newsletter.workflow.nodes as nodes
 import newsletter.workflow.publication as publication
 import newsletter.workflow.sources as sources
 import newsletter.workflow.story_editor as story_editor
-import newsletter.workflow.story_replay as story_replay
 
 
 def freeze_publication(
@@ -85,11 +84,6 @@ class StoryNodes(nodes.EditorialNodes):
         self, kind: str, ctx: engine.NodeContext, path: pathlib.Path
     ) -> Any:
         """Dispatch story nodes and delegate common editorial stages."""
-        if (
-            "story_replay" in ctx.run_inputs
-            and kind in story_replay.REUSABLE_TYPES
-        ):
-            return story_replay.StoryReplay(self.store).replay(ctx)
         if kind == "history":
             return await self._story_history(ctx, path)
         if kind == "story_plan":
