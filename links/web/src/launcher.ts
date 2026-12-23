@@ -131,7 +131,8 @@ export function formValues(link: Link | null, key = ''): FormValues {
     target: link.target,
     mode: modeName(link.pathMode),
     visibility: link.visibility === Link_Visibility.PUBLIC ? 'public' : 'private',
-    description: link.description,
+    // On one line, as the input holds it: an import can bring a line break, which is not something typed.
+    description: link.description.replace(/\s*[\r\n]\s*/g, ' '),
     tags: link.tags.join(', '),
     expire: link.expireTime === undefined ? '' : dateInput(link.expireTime),
   };

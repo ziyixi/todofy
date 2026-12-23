@@ -198,6 +198,8 @@ class Launcher {
   private showDeleted = false;
   private selected = 0;
   private form: FormState | null = null;
+  /** The form whose save is on its way. */
+  private saving: FormState | null = null;
 
   readonly search = el('input', {
     type: 'search',
@@ -456,15 +458,16 @@ class Launcher {
     return sameValues(values, this.form.opened) ? null : { ...this.form, values };
   }
 
-  /** Before the open form goes away unsaved: 撤销 brings it back as it was. */
+  /** Before the open form goes away unsaved: 撤销 brings it back as it was. A save on its way tells its own end. */
   private keepDraft(): void {
     const draft = this.draft();
-    if (draft === null) return;
-    const back = () => {
-      this.showForm(draft);
-      this.focusForm();
-    };
-    this.showToast('已关闭，填的内容没有保存', back, 'info');
+    if (draft === null || this.saving === this.form) return;
+    this.showToast('已关闭，填的内容没有保存', () => this.reopen(draft), 'info');
+  }
+
+  private reopen(draft: FormState): void {
+    this.showForm(draft);
+    this.focusForm();
   }
 
   private dismissForm(): void {
@@ -519,32 +522,49 @@ class Launcher {
   }
 
   private async submit(node: HTMLFormElement, error: HTMLElement, save: HTMLButtonElement): Promise<void> {
-    if (this.form === null) return;
+    const { form } = this;
+    if (form === null) return;
     const values = readForm(node);
     const fields = linkFields(values);
     error.replaceChildren();
     if (fields === null) return void error.append('标签只能用小写字母、数字和连字符，最多 8 个');
-    if (this.form.mode === 'create' && !isNewKey(values.key))
+    if (form.mode === 'create' && !isNewKey(values.key))
       return void error.append('短链接名只能用小写字母、数字和连字符（不能以连字符开头），且不能是保留名');
     const misplaced = targetProblem(values);
     if (misplaced !== '') return void error.append(misplaced);
     save.disabled = true;
+    this.saving = form;
+    // Another form, or a new search, may stand there by the time the answer comes: it stays, with what is typed in it.
+    const close = () => {
+      if (this.form !== form) return;
+      this.closeForm();
+      if (form.mode === 'create') this.search.value = '';
+    };
     try {
-      if (this.form.mode === 'create') await this.create(values.key, fields);
-      else await this.update(this.form.link as Link, fields);
+      if (form.mode === 'create') await this.create(values.key, fields, close);
+      else await this.update(form.link as Link, fields, close);
     } catch (thrown) {
-      this.handleFormError(thrown, values, error);
+      if (this.form === form) this.handleFormError(thrown, values, error);
+      else this.saveFailed({ ...form, values }, thrown);
     } finally {
       save.disabled = false;
+      if (this.saving === form) this.saving = null;
     }
   }
 
-  private async create(key: string, fields: LinkFields): Promise<void> {
+  /** A save that failed after its form was closed or replaced: the toast says so and brings the form back. */
+  private saveFailed(form: FormState, thrown: unknown): void {
+    toast(`s/${form.values.key} 没有保存：${errorMessage(thrown)}`, {
+      tone: 'danger',
+      action: { label: '重新打开', run: () => this.reopen(form) },
+    });
+  }
+
+  private async create(key: string, fields: LinkFields, close: () => void): Promise<void> {
     const requestId = newRequestId();
     const created = await withRetry(() => api.createLink({ link: fields, linkId: key, requestId }));
     this.upsert(created);
-    this.closeForm();
-    this.search.value = '';
+    close();
     this.render();
     this.showToast(`已创建 s/${key}`, async () => {
       const undoId = newRequestId();
@@ -553,14 +573,14 @@ class Launcher {
     });
   }
 
-  private async update(link: Link, fields: LinkFields): Promise<void> {
+  private async update(link: Link, fields: LinkFields, close: () => void): Promise<void> {
     const requestId = newRequestId();
     const updated = await withRetry(() =>
       api.updateLink({ link: { ...fields, name: link.name, etag: link.etag }, requestId }),
     );
     this.upsert(updated);
     this.render();
-    this.closeForm();
+    close();
     if (updated.revisionId === link.revisionId) return this.showToast('没有改动', undefined, 'info');
     this.showToast(`已保存 s/${keyOf(link)}`, () => this.rollback(link, updated));
   }
@@ -603,17 +623,21 @@ class Launcher {
     this.renderForm({ mode: 'edit', link: current, opened, values, note: [] }, problem(both));
   }
 
-  /** That a link is deleted, with 恢复它; `then` gets it restored. */
+  /** That a link is deleted, with 恢复它; `then` gets it restored, unless its form was closed or replaced meanwhile. */
   private deletedReason(link: Link, then: (restored: Link) => void): (Node | string)[] {
-    const restore = kitButton(
-      '恢复它',
-      () => {
-        this.undelete(link)
-          .then(then)
-          .catch((error: unknown) => this.showError(error));
-      },
-      { size: 's' },
-    );
+    const run = async () => {
+      const { form } = this;
+      restore.disabled = true;
+      try {
+        const restored = await this.undelete(link);
+        if (this.form === form) then(restored);
+        else this.showToast(`已恢复 s/${keyOf(link)}`);
+      } catch (error) {
+        restore.disabled = false;
+        this.showError(error);
+      }
+    };
+    const restore = kitButton('恢复它', () => void run(), { size: 's' });
     return [`s/${keyOf(link)} 已删除，30 天内可以恢复。`, restore];
   }
 
@@ -700,6 +724,7 @@ class Launcher {
   }
 
   private onPageKey(event: KeyboardEvent): void {
+    if (event.isComposing) return;
     if (event.key === '/' && !typing(event)) {
       event.preventDefault();
       this.search.focus();
@@ -715,6 +740,10 @@ class Launcher {
     });
     this.search.addEventListener('keydown', (event) => this.onSearchKey(event));
     document.addEventListener('keydown', (event) => this.onPageKey(event));
+    // Enter in the search box, or a closed tab, ends the page and a filled form with it: the browser asks first.
+    window.addEventListener('beforeunload', (event) => {
+      if (this.draft() !== null) event.preventDefault();
+    });
     this.createButton.addEventListener('click', () => {
       if (this.draft()?.mode === 'create') return this.focusForm();
       const query = parseQuery(this.search.value);

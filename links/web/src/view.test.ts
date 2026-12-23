@@ -107,8 +107,9 @@ const valueOf = (root: HTMLElement, name: string) => root.querySelector<HTMLInpu
 const title = (root: HTMLElement) => root.querySelector('main h2')?.textContent;
 const problem = (root: HTMLElement) => root.querySelector('.error')?.textContent ?? '';
 
-const toast = (root: HTMLElement) =>
-  root.parentElement?.querySelector('#toast')?.textContent ?? root.querySelector('#toast')?.textContent ?? '';
+const toastRegionOf = (root: HTMLElement) =>
+  (root.parentElement?.querySelector('#toast') ?? root.querySelector('#toast')) as HTMLElement;
+const toast = (root: HTMLElement) => toastRegionOf(root)?.textContent ?? '';
 
 describe('the launcher', () => {
   it('lists every link, filters as you type, and opens the best match with the typed path', async () => {
@@ -284,12 +285,73 @@ describe('the launcher', () => {
   });
 
   it('closes a form nothing was typed in without a word', async () => {
-    const { root } = await mount(new FakeServer([link('gh')]));
+    // An imported description may hold a line break, which the input drops by itself.
+    const { root } = await mount(new FakeServer([link('gh', { description: 'first\nsecond' })]));
     button(root, '新建').click();
     button(row(root, 'gh'), '编辑').click();
     button(root.querySelector('form') as HTMLElement, '取消').click();
     expect(root.querySelector('form')).toBeNull();
     expect(toast(root)).toBe('');
+  });
+
+  it('leaves another form alone when a slow save is answered, and offers one back that was refused', async () => {
+    const server = new FakeServer([link('gh', { description: 'old' }), link('mail')]);
+    const { root } = await mount(server);
+    /** Saves `description` on gh with a slow answer, and fills mail's form before it comes. */
+    const saveThenEdit = async (description: string) => {
+      let answer = () => {};
+      server.slow = new Promise((resolve) => (answer = resolve));
+      button(row(root, 'gh'), '编辑').click();
+      fill(root, { description });
+      submit(root);
+      button(row(root, 'mail'), '编辑').click();
+      // The save tells its own end, so nothing is called unsaved yet.
+      expect(toast(root)).not.toContain('没有保存');
+      fill(root, { description: 'typed meanwhile' });
+      answer();
+      await settle();
+    };
+    await saveThenEdit('new');
+    await until(() => toast(root).includes('已保存 s/gh'));
+    expect([title(root), valueOf(root, 'description')]).toEqual(['编辑 s/mail', 'typed meanwhile']);
+    button(root.querySelector('form') as HTMLElement, '取消').click();
+
+    server.links.set('gh', link('gh', { description: 'theirs', etag: 'etag-other', revisionId: '9' }));
+    toastRegionOf(root).replaceChildren();
+    await saveThenEdit('precious');
+    await until(() => toast(root).includes('s/gh 没有保存'));
+    expect([title(root), valueOf(root, 'description')]).toEqual(['编辑 s/mail', 'typed meanwhile']);
+    button(document, '重新打开').click();
+    expect([title(root), valueOf(root, 'description')]).toEqual(['编辑 s/gh', 'precious']);
+    expect(toast(root)).toContain('已关闭，填的内容没有保存');
+  });
+
+  it('lets the browser ask before the page goes only while a form holds something typed', async () => {
+    const listen = vi.spyOn(window, 'addEventListener');
+    const { root } = await mount(new FakeServer([link('gh')]));
+    const leave = listen.mock.calls.find(([name]) => name === 'beforeunload')?.[1] as (event: Event) => void;
+    const asks = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      leave(event);
+      return event.defaultPrevented;
+    };
+    expect(asks()).toBe(false);
+    button(row(root, 'gh'), '编辑').click();
+    expect(asks()).toBe(false);
+    fill(root, { description: 'typed' });
+    expect(asks()).toBe(true);
+    button(root.querySelector('form') as HTMLElement, '取消').click();
+    expect(asks()).toBe(false);
+  });
+
+  it('leaves Escape to an input method that is composing', async () => {
+    const { root } = await mount(new FakeServer([link('gh')]));
+    button(row(root, 'gh'), '编辑').click();
+    const input = root.querySelector('[name="description"]') as HTMLElement;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }));
+    expect(title(root)).toBe('编辑 s/gh');
+    press(input, 'Escape');
+    expect(root.querySelector('form')).toBeNull();
   });
 
   it('does not undo an edit over a later change made elsewhere: it shows the current link', async () => {
@@ -365,6 +427,26 @@ describe('the launcher', () => {
     submit(root);
     await until(() => root.querySelector('form') === null);
     expect(server.links.get('mail')).toMatchObject({ description: 'mine', deleteTime: undefined });
+  });
+
+  it('leaves a form that was opened while 恢复它 waited for its answer', async () => {
+    const server = new FakeServer([link('gh'), link('mail')]);
+    const { root } = await mount(server);
+    button(row(root, 'gh'), '编辑').click();
+    server.links.set('gh', link('gh', { etag: 'etag-gone', deleteTime: timestampFromMs(NOW) }));
+    submit(root);
+    await until(() => problem(root).includes('s/gh 已删除'));
+    let answer = () => {};
+    server.slow = new Promise((resolve) => (answer = resolve));
+    const restore = button(root.querySelector('.error') as HTMLElement, '恢复它');
+    restore.click();
+    // A second press would be refused: the link is not deleted any more.
+    expect(restore.disabled).toBe(true);
+    button(row(root, 'mail'), '编辑').click();
+    fill(root, { description: 'typed meanwhile' });
+    answer();
+    await until(() => toast(root).includes('已恢复 s/gh'));
+    expect([title(root), valueOf(root, 'description')]).toEqual(['编辑 s/mail', 'typed meanwhile']);
   });
 
   it('offers to restore a deleted key instead of creating it', async () => {

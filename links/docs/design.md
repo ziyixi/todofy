@@ -206,13 +206,16 @@ One screen (`web/src/view.ts`): a sticky search box (focused on load, `/` focuse
 (exact key, key prefix, key substring, then description, target and tags), Enter opens the best match with the typed
 rest (`gh ziyixi/todofy` opens `/gh/ziyixi/todofy`), arrow keys move the selection, which stays in sight. Each row: the
 key, public or private, expired or deleted, the description and target; 复制 (the short URL), 编辑, 删除 or 恢复. A key
-that does not exist is offered as 新建. Enter on a key that the list does not have opens it all the same: the list may be
-on its way, have failed, or be older than the link, and the server sends a key that is free or deleted back to
+that does not exist is offered as 新建. Enter on a key that nothing in the list matches opens it all the same: the list
+may be on its way, have failed, or be older than the link, and the server sends a key that is free or deleted back to
 `/_/k/<key>`, whose form gives the reason first, right under its title (还不存在, 已过期, 已删除 with 恢复它). A list that
 could not be read says so with 重试; 还没有短链接 stands only for a list that came back empty.
 
 Every change shows a toast with 撤销. So does a form that is closed, or replaced by another, with something typed in it:
-撤销 brings it back as it was, and 新建 over a filled new form only goes back to that form. A `{path}` that does not fit
+撤销 brings it back as it was, and 新建 over a filled new form only goes back to that form. Before the page itself goes
+(Enter in the search box, a closed tab) the browser asks while a form holds something typed (Safari on an iPhone does
+not). A save answered after its form was closed leaves the form that is open then alone; one that failed says so and
+offers its form back (重新打开). A `{path}` that does not fit
 the chosen 路径 is refused in the form with its own words. An edit of a link that changed meanwhile (`ETAG_MISMATCH`)
 keeps the fields typed in, takes the others from the current link and names those changed in both; one of a link deleted
 meanwhile offers 恢复它 and goes on. After an edit the page is back at the link's row.
