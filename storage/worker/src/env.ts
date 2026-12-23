@@ -22,6 +22,8 @@ export interface Env {
   readonly STORAGE_BACKUPS?: R2Bucket;
   /** BackupObjects' allowlist (backup-objects.ts): a JSON object of calling app to its namespace; absent, no caller. */
   readonly BACKUP_OBJECT_CALLERS?: string;
+  /** Storage's internal second copy, separate from every service binding. */
+  readonly STORAGE_COPY_NAMESPACE?: string;
   /** The copy namespaces whose app may start its own manifest cleanup (BackupObjects `retire`): a JSON array; absent, none. */
   readonly BACKUP_ROLLING_RETENTION?: string;
   /** `on`: the Alarm restores each second copy's (drill.ts) and its own (restore.ts) newest backup into a scratch object monthly. */

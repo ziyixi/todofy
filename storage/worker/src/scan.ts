@@ -116,14 +116,19 @@ export function beginScan(
   return begun;
 }
 
-/** When the scan that repeats by itself is due, with none running: never while disconnected. `reconciled` as the quota's. */
+/**
+ * When the scan that repeats by itself is due, with none running: never while disconnected. `reconciled` as the
+ * quota's; totals set before this connection was made are another account's or a restored backup's, so they wait for
+ * no week.
+ */
 export function repeatDue(store: Pick<Store, 'get' | 'connection'>, reconciled: number): number {
   const connection = store.connection();
   if (connection === null) return Infinity;
+  const connected = connection.connectTime ?? 0;
   return Math.max(
-    reconciled + SCAN_REPEAT_MS,
+    reconciled < connected ? 0 : reconciled + SCAN_REPEAT_MS,
     (storedScan(store)?.end ?? 0) + SCAN_RETRY_MS,
-    (connection.connectTime ?? 0) + SCAN_CONNECTED_MS,
+    connected + SCAN_CONNECTED_MS,
   );
 }
 
