@@ -77,11 +77,11 @@ const storyCount = (issues: readonly FeedIssue[]): number =>
   issues.reduce((sum, { stories }) => sum + stories.length, 0);
 
 /** The list beside the feed: the subjects the loaded issues have, and the tests when there are any. */
-export function feedRail(editions: readonly Edition[]): RailGroup[] {
+export function feedRail(editions: readonly Edition[], month = ''): RailGroup[] {
   const item = (id: string, name: string, stories: number) => ({
     id,
     name,
-    href: issuesHref({ topic: id }),
+    href: issuesHref({ topic: id, month }),
     text: count(stories),
   });
   const subjects = SUBJECTS.map((id) => ({ id, stories: storyCount(feedIssues(editions, id)) }))

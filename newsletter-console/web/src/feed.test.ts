@@ -58,6 +58,7 @@ describe('the feed of stories', () => {
       [[TESTS, '1']],
     ]);
     expect(feedRail(EDITIONS.slice(1))).toHaveLength(1);
+    expect(feedRail(EDITIONS, '2026-09')[0]?.items[0]?.href).toBe('#/issues?topic=world&month=2026-09');
   });
 
   it("finds a story's neighbours over the days, and none for one it does not hold", () => {

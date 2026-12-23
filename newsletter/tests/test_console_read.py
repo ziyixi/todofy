@@ -240,6 +240,21 @@ def _records(world, run_id):
     return [json.loads(row[0]) for row in rows]
 
 
+def test_archived_daily_issues_show_their_leading_section(world):
+    with world.store.transaction():
+        world.store.db.execute(
+            "UPDATE editions SET body=json_set(body,'$.draft.title',"
+            "'每日简报','$.draft.sections[0].heading','合成第一篇') WHERE id=?",
+            (console_world.EDITION_27,),
+        )
+    issue = next(
+        item
+        for item in _archive(world.reader).issues
+        if item.edition.endswith(console_world.EDITION_27)
+    )
+    assert issue.title == "合成第一篇"
+
+
 def test_every_state_an_archived_copy_can_have(world, tmp_path):
     editions = world.reader.list_editions(service_pb.ListEditionsRequest())
     states = {e.name.split("/")[1]: e.archive.state for e in editions.editions}

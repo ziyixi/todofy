@@ -165,13 +165,26 @@ export const openBackup = (day?: string): void => openWindow(backupHref(day));
 const placeKey = (route: Route): string =>
   JSON.stringify({ ...route, open: undefined, day: undefined, time: undefined, part: undefined });
 
+/** Only this history entry owns the extra pages the reader had open. */
+export function savedFeed(): { pages: number; top: number } | undefined {
+  return (window.history.state as { feed?: { pages: number; top: number } } | null)?.feed;
+}
+
+export function returnToFeed(event: { preventDefault: () => void }): void {
+  if ((window.history.state as { fromFeed?: boolean } | null)?.fromFeed) {
+    event.preventDefault();
+    window.history.back();
+  }
+}
+
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => routeOf(window.location.hash));
   useEffect(() => {
     let shown = routeOf(window.location.hash);
     const update = () => {
       const next = routeOf(window.location.hash);
-      if (placeKey(shown) !== placeKey(next)) window.scrollTo({ top: 0 });
+      if (shown.page === 'issues' && next.page === 'issue') window.history.replaceState({ fromFeed: true }, '');
+      if (placeKey(shown) !== placeKey(next) && !(next.page === 'issues' && savedFeed())) window.scrollTo({ top: 0 });
       shown = next;
       setRoute(next);
     };

@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EDITION, fixture, serve, show, world } from './test/world.tsx';
 
 const EDITIONS = '/api/v1/editions';
@@ -12,6 +12,43 @@ interface List {
 }
 
 describe('期刊', () => {
+  it('offers past issue months and keeps the subject when jumping', async () => {
+    const list = fixture<List>('editions');
+    serve(
+      world({
+        [EDITIONS]: { ...list, month: '2026-10', earlier_month: '2026-09' },
+        '/api/v1/archiveStatus': {
+          name: 'archiveStatus',
+          issues: [{ issue_date: '2026-10-27' }, { issue_date: '2026-05-23' }],
+        },
+      }),
+    );
+    show('#/issues?topic=world');
+    fireEvent.click(await screen.findByRole('button', { name: /期刊月份/u }));
+    fireEvent.click(await screen.findByRole('option', { name: /2026年5月/u }));
+    await waitFor(() => expect(window.location.hash).toBe('#/issues?topic=world&month=2026-05'));
+  });
+
+  it('returns from the reader to the same additional days and scroll position', async () => {
+    const list = fixture<List>('editions');
+    const editions = Array.from({ length: 6 }, (_, index) => ({
+      ...list.editions[1],
+      name: index === 5 ? EDITION : 'editions/d' + String(index),
+      issue_date: '2026-10-' + String(29 - index),
+    }));
+    const scroll = vi.fn();
+    vi.stubGlobal('scrollTo', scroll);
+    vi.stubGlobal('scrollY', 712);
+    serve(world({ [EDITIONS]: { month: '2026-10', editions } }));
+    show('#/issues');
+    fireEvent.click(await screen.findByRole('button', { name: '再往前看' }));
+    fireEvent.click(await screen.findByRole('link', { name: '读整期，10月24日' }));
+    fireEvent.click(await screen.findByRole('link', { name: /全部期刊/u }));
+    await screen.findByRole('link', { name: '读整期，10月24日' });
+    expect(window.location.hash).toBe('#/issues');
+    expect(scroll).toHaveBeenLastCalledWith({ top: 712 });
+  });
+
   it('shows the stories as cards under their day: picture, title, subject, source, date and summary', async () => {
     serve(world());
     show('#/issues');
