@@ -177,6 +177,32 @@ the sources itself. A `unittest_test` with `shard_count` is dealt the same way b
 too close to its timeout or holds up the branch runs is split this way, never given a longer timeout; look first for
 work its cases repeat.
 
+## Review checks
+
+The [registry](../tools/rules/rules.toml) owns the repair commands. ESLint suppression pruning and
+`--write-baseline` can only reduce recorded debt. Use `ESLINT_SUPPRESSIONS=all` and Ruff's
+`--write-baseline --all` only to record existing findings for a new rule or package. After a fix, record the lower
+ceiling without adding findings. Use `CSS_CHECK=baseline` only once all new issues are gone because it rewrites
+the entire ledger.
+
+Keep shared settings in `tools/config/`. A TypeScript project sets only its own includes and excludes on top
+of the base config. Applications import the worker, web or scripts preset from `tools/config/eslint.mjs`.
+Add a rule shared by two applications to the preset. Install ESLint and its plugins at the root except for the
+website. Use `package_lint` for shared packages and `scripts_lint` for deployment scripts and tools. A pending
+request's Promise can stop resolving when its client disconnects. Cache resolved values only. Explain any
+exemption that has no request I/O.
+
+The two repositories share the same Ruff configuration via a byte-checked private copy. Keep Newsletter's stricter
+settings and mypy check. A pyproject with `requires-python` sets its own `target-version` to avoid formatting
+for a newer interpreter. For an intentional exception use a narrow `# noqa: <code>` with its reason.
+Use `# shellcheck disable=SCxxxx # reason` directly above an intentional shell exception. Check permissions
+individually in review. The private checks run real shell steps on GNU and BSD systems.
+
+Document the schedule, purpose and watcher of every workflow in `config/github-workflows.toml`. Home uses it to
+detect missed, disabled and failed runs. Keep the workflow inventory current with its generator. Each UI registers
+all pages in the synthetic browser checks. Add missing controls to the shared kit. Reject local copies of existing
+buttons, menus and overlays in review.
+
 ## Setup and dependencies
 
 Install Bazelisk, or put the official Bazel version from `.bazelversion` on `PATH`. Bazelisk uses that version file.

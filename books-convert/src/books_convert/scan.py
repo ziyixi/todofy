@@ -29,9 +29,8 @@ from books_convert.write import write
 
 # A page with fewer letters than this is a picture; the emptiest printed pages of a real text have more.
 LETTERS_MIN = 20
-# The model looks at a picture in squares of 32 pixels, at most 2,500 of them and none past this side: a larger picture
-# would be made smaller, a smaller one would cost less and read worse.
-_SQUARE, _SQUARES, _LONGEST = 32, 2500, 2048
+# Stay within Claude's patch and side limits so the model sees the same pixels as the converter.
+_SQUARE, _SQUARES, _LONGEST = 28, 4784, 2576
 # What the shelf takes (its PAGE_PICTURE_BYTES).
 _PICTURE_BYTES = 1_500_000
 # No letter of a picture has a size: the body type stands for all, and a page is as wide as this many of its letters are
@@ -81,13 +80,14 @@ def picture(page: pymupdf.Page) -> bytes:
     zoom = min(_LONGEST / max(width, height), math.sqrt(_SQUARES / (width * height)) * _SQUARE)
     while math.ceil(width * zoom / _SQUARE) * math.ceil(height * zoom / _SQUARE) > _SQUARES:
         zoom *= 0.995
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
-    drawn = b""
-    for quality in (80, 60, 35):
-        drawn = pix.tobytes("jpeg", jpg_quality=quality)
-        if len(drawn) <= _PICTURE_BYTES:
-            break
-    return drawn
+    while True:
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
+        for quality in (80, 60, 35):
+            drawn = pix.tobytes("jpeg", jpg_quality=quality)
+            if len(drawn) <= _PICTURE_BYTES:
+                return drawn
+        # Fine black-and-white dots can exceed the byte limit even at the lowest quality.
+        zoom *= 0.9
 
 
 def markup(text: str) -> str:

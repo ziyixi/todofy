@@ -19,19 +19,19 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/api.ts` | One handler for each rpc of the owner API |
 | `worker/src/index.ts` `HomeUiApi` | The pages' API for the entry programs call ([programs](../../tools/programs/README.md)); approvals, passkeys and whatever opens more stay on the page (`EFFECT_PAGE_ONLY`) |
 | `faults/` | The real Worker while what it calls is silent, slow, failing or wrong ([service kit](../../docs/service-kit.md#tests-with-faults)) |
-| `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
+| `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-overview.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
 | `worker/src/assistant-records.ts`, `requests.ts` | What the pages of §6.1 and §6.2 read from Personal MCP and the trace store, kept nowhere |
-| `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
-| `worker/src/registry.ts`, `registry-operations.ts`, `registry-jobs.ts`, `registry-types.ts`, `registry-view.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and jobs, and their validation |
+| `worker/src/op-catalog-client.ts` | The operation queue (`op-queue.ts`) calls this client to start and check the registry’s ops.catalog.v1 operations (§12) |
+| `worker/src/registry.ts`, `registry-flows.ts`, `registry-operations.ts`, `registry-jobs.ts`, `registry-types.ts`, `registry-view.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and jobs, and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts`, `github-actions.ts`, `infra-changes.ts` | Bounded provider reads and normalized observations (§4) |
 | `worker/src/usage-carry.ts` | The last storage readings, kept while a new answer has none (§4) |
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy: strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
-| `worker/src/settings.ts` | The policy pushed into Home's D1, and the last one HomeState accepted (§13) |
+| `worker/src/settings.ts`, `fix-splits.ts` | D1 settings and the last policy and directory splits HomeState accepted (§13) |
 | `worker/src/item-codes.ts`, `item-codes.json`, `stage-codes.json` | The item codes Home raises itself, by source, and the codes an app's status carries for its flow stages and the platform; the JSON files are their checked copies that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
@@ -45,7 +45,7 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 ## 2. Configuration and observations
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. Its one D1
-database (`DB`) holds the pushed ops policy only (§13); its one R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's
+database (`DB`) holds the ops policy (§13) and directory splits (§4.3). Its R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's
 own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that creates tasks. The
 website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords (§6.1). Fleet projects
 VPS observations; Home does not command a VPS or use business APIs to infer success.

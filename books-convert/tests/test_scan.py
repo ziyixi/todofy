@@ -3,6 +3,7 @@
 import io
 import json
 import math
+import random
 import re
 import tempfile
 import unittest
@@ -54,12 +55,25 @@ class ScannedBook(unittest.TestCase):
     def test_a_page_is_drawn_as_large_as_the_model_looks(self) -> None:
         doc = pymupdf.open()
         for width, height in ((420, 595), (2480, 3508), (1200, 600), (100, 3000)):
-            drawn = Image.open(io.BytesIO(picture(doc.new_page(width=width, height=height))))
-            squares = math.ceil(drawn.width / 32) * math.ceil(drawn.height / 32)
+            data = picture(doc.new_page(width=width, height=height))
+            self.assertLessEqual(len(data), 1_500_000)
+            drawn = Image.open(io.BytesIO(data))
+            squares = math.ceil(drawn.width / 28) * math.ceil(drawn.height / 28)
             self.assertEqual((drawn.format, drawn.mode), ("JPEG", "L"))
-            self.assertLessEqual(max(drawn.size), 2048)
-            self.assertLessEqual(squares, 2500)
-            self.assertTrue(squares > 2350 or max(drawn.size) > 2000, (width, height, drawn.size))
+            self.assertLessEqual(max(drawn.size), 2576)
+            self.assertLessEqual(squares, 4784)
+            self.assertTrue(squares > 4600 or max(drawn.size) > 2520, (width, height, drawn.size))
+
+    def test_a_noisy_scan_fits_the_shelfs_byte_limit(self) -> None:
+        doc = pymupdf.open()
+        width, height = 2576, 1456
+        page = doc.new_page(width=width, height=height)
+        # A black-and-white scan with a fine, irregular dot pattern is hard to compress.
+        pixels = random.Random(42).randbytes(width * height).translate(bytes([0, 255]) * 128)
+        page.insert_image(page.rect, pixmap=pymupdf.Pixmap(pymupdf.csGRAY, width, height, pixels, False))
+        data = picture(page)
+        self.assertLessEqual(len(data), 1_500_000)
+        self.assertEqual(Image.open(io.BytesIO(data)).format, "JPEG")
 
     def test_the_shelf_gets_its_facts(self) -> None:
         facts = {key: self.about[key] for key in ("title", "lang", "pages", "offset")}

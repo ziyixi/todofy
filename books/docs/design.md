@@ -28,25 +28,26 @@ again; one that never came can be asked for again.
 A file whose pages hold fewer than 20 letters to be seen is a scan (the median of a sample; letters a scanner hid behind
 its picture do not count, for they are often wrong). Its pages are read by a model that takes pictures, one at a time:
 
-1. The converter draws a page in grey, as large as the model looks at (2,500 squares of 32 px), and sends it to the Worker
-   (`ReadPage`, `worker/src/pages.ts`). The Worker asks through the Model Router; the prompt is
-   [`worker/ai/read-page.prompt`](../worker/ai/read-page.prompt). Six pages are read at a time.
-2. The model answers with the page's blocks: headings, text, list items, code, tables, formulas, pictures, captions,
-   notes and running heads, with a box for each table, formula and picture. The converter makes of them what it makes of
-   any page: chapters, paragraphs that go on over a page, notes, and figures cut out of the page. The model's boxes are
-   off by up to a line, so the ink of the page says where a figure or a formula ends (`cut.py`). One box in twenty is
-   that of the piece before, so the page's rows are also dealt out to all pieces in their order, by how much ink so many
-   letters take (`place.py`); a piece the model saw in the rows of another one is cut where its own are, and so is a
-   formula whose box holds much more or less ink than it has letters, such as half a fraction. Lines that touch are two
-   rows, and so are formulas side by side. A formula with no place of its own is set as its words.
-3. A model that cannot make a page out does not say so: it writes something that sounds right, and something else the
-   next time, or one line for ever. So a page of 60 letters or more is read twice (`worker/src/readings.ts`), and where
-   the two differ in more than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten
-   times the price.
-4. A reading is kept (`books-files`, `{book}/read/`) under the picture, the models and the prompt that made it. A
-   conversion that broke off, or one made again, pays only for pages it has not read. While the better model is away, what
-   the usual one said waits beside it (`.draft`), so that sending the page again asks only the better one. A new prompt or
-   model reads anew.
+1. The converter draws each page as a grey JPEG of at most 4,784 squares of 28 pixels, with neither side longer than
+   2,576 pixels. If compression alone cannot bring it under 1,500,000 bytes, the converter draws it smaller. Six pages
+   can be in flight at a time. The Worker (`ReadPage`, `worker/src/pages.ts`) reads the dimensions from the JPEG frame
+   (`worker/src/jpeg.ts`) and sends them with the picture to `claude-haiku-5-5` through the Model Router at low effort
+   ([prompt](../worker/ai/read-page.prompt)). A missing or malformed frame header ends the request before any model call.
+2. The model returns headings, text, list items, code, tables, formulas, pictures, captions, notes and running heads.
+   It gives the boxes of tables, formulas and pictures in pixels from the top left. The Worker rounds each coordinate
+   to thousandths of the corresponding side and clips it to 0–1,000. The converter uses the same units as before.
+   Boxes can be off by a line or cover the preceding block. The ink on the page guides the cut (`cut.py`), and the
+   converter assigns rows to blocks in order using the amount of ink per letter (`place.py`). It uses a block's own
+   rows when a box falls on another block or contains too much or too little ink for a formula, such as half a fraction.
+   Lines that touch count as two rows, as do formulas side by side. A formula with no place of its own appears as text.
+3. An uncertain model can invent plausible text or repeat a line. Haiku reads a page of at least 60 letters twice
+   (`worker/src/readings.ts`). If the readings differ by more than about one letter in thirty, or a reading is unusable,
+   `claude-sonnet-5-5` reviews the same picture at low effort.
+4. The shelf stores completed readings (`.json`) and interim Haiku readings (`.draft`) in `books-files` under
+   `{book}/read/`. Both keys depend on the picture, models, effort, comparison threshold and prompt. If review is
+   interrupted, the next request can ask Sonnet alone. The shelf records each reported cost even when no page is ready.
+   Changing the models, effort or prompt leaves existing books alone. Converting a scan again after a change incurs
+   new charges.
 
 Nobody checks the words against the page, so the page stays one press away as in every book. Nothing the model says is
 trusted: four tags get through, all else is text. A page it cannot read after two tries (the prompt's `ai.attempts`, which
@@ -58,10 +59,13 @@ without a word in it ends as pictures only.
 | The Router, the model or the binding is away | Goes back to the queue for ten minutes and loses no try; `conversion_stuck` reports it after two hours |
 | The month's budget for `books` is spent (`model-router/settings/budget.json`) | Fails and says so; converted again next month, it goes on where it stopped |
 
-Two readings of a page cost about 0.12 cent, the better model's about 1 cent (measured on December 22, 2026). A book of 300
-pages in clear print comes to about 0.4 US dollars; one in small vertical print of a century ago, where most pages need
-the better model, to about 3. The settings page says what was spent, from the table `readings`; the Model Router stops at
-the month's budget. A book with a text of its own asks no model.
+At the [Router's rates](../../model-router/worker/src/providers/pricing.ts), a call with 5,000 input and 2,000 output
+tokens would cost 0.15 US cents for Haiku or 3 cents for Sonnet. Two Haiku readings would cost 0.3 cents, with a review
+adding 3 cents. Real page costs and accuracy with Claude remain to be measured. Settings shows the recorded cost from
+`readings`. The Router enforces the monthly budget. A book with its own text needs no model.
+
+The following measurements are from the previous readers on December 22, 2026. Two readings by OpenAI's gpt-6-luna
+cost about 0.12 US cents and a review by gpt-6.1-terra about 1 cent.
 
 | Compared with the page | gpt-6-luna alone | Its two readings differ by |
 | --- | --- | --- |
@@ -70,7 +74,7 @@ the month's budget. A book with a text of its own asks no model.
 | Vertical Chinese of 1918, a novel it knows, 2,391 characters of true text | about 2 in 100 letters | 3 to 24 |
 | The same print in small type, a report it does not know, 169 characters | 15 to 18 in 100, whole phrases made up | 39; gpt-6.1-terra: 2 in 100 |
 
-A higher effort, wider pictures and parts of a page did not help the cheap model with small old print. The models know
+A higher effort, wider pictures and parts of a page did not help Luna with small old print. The models know
 famous books by heart: one once wrote on past the end of a page. The prompt forbids that, and the converter takes off a
 page's end that the next page opens with.
 

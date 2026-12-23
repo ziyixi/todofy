@@ -12,9 +12,9 @@ for path in "$@"; do
   [[ "$path" == /* && "$path" != //* && "$path" != *$'\n'* ]]
   for attempt in $(seq 1 10); do
     status=0
-    lookup=()
-    if [ -n "${resolvers[resolver]}" ]; then lookup=(--doh-url "${resolvers[resolver]}"); fi
-    answer=$(curl -sS -o /dev/null --max-time 15 --proto '=https' "${lookup[@]}" -w '%{http_code} %{redirect_url}' "https://$host$path" 2>/dev/null) || status=$?
+    options=(-sS -o /dev/null --max-time 15 --proto '=https')
+    if [ -n "${resolvers[resolver]}" ]; then options+=(--doh-url "${resolvers[resolver]}"); fi
+    answer=$(curl "${options[@]}" -w '%{http_code} %{redirect_url}' "https://$host$path" 2>/dev/null) || status=$?
     code=${answer%% *}
     location=${answer#* }
     # curl gave up before the answer was complete, for example when a 302's headers arrived but its body stalled
