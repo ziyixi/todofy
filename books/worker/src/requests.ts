@@ -17,7 +17,7 @@ export function counts(...values: readonly number[]): void {
   if (values.some((value) => value < 0)) bad('a count is negative');
 }
 
-/** A book that is there; `live` for one that is not deleted. */
+/** A book that is there; `live` for one that is not deleted, which most calls are about. */
 export function bookOf(store: Store, name: string, { live = true, pattern = 'books/*' } = {}): BookRow {
   const row = store.book(idsOf(name, pattern)[0] ?? '');
   if (row === undefined || (live && row.deleted_at !== null)) throw booksError('NOT_FOUND');

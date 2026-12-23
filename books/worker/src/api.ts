@@ -31,6 +31,7 @@ import {
   AGE_SECONDS_MAX,
   BLOCK_MAX,
   BOOKS_MAX,
+  DAILY_REVISIONS,
   DAY_MS,
   DAYS_MAX,
   DEVICE_MAX,
@@ -114,7 +115,9 @@ function newBook(id: string, title: string, author: string, sizeBytes: number, n
     pages: 0,
     letters: 0,
     revision: 0,
-    revisions: 0,
+    // The same file may have been here before and purged, and a browser may still keep its files for a year: no
+    // conversion of this book writes where one of that book did.
+    revisions: Math.floor(now / DAY_MS) * DAILY_REVISIONS,
     indexed: 0,
     converted_bytes: 0,
     cover_width: 0,
@@ -292,6 +295,20 @@ function sentPlace(place: Place | undefined): Place {
   return place;
 }
 
+/** Whether a device already said this of `book`, and only its answer was lost. What is new is noted. */
+function heard(store: Store, requestId: string, book: string, now: number): boolean {
+  if (requestId === '') return false;
+  const before = store.request(requestId, now);
+  if (before === undefined) {
+    store.pruneRequests(now);
+    // Its answer is where the devices are by then, so there is none to keep.
+    store.putRequest(requestId, 'recordReading', book, '', now);
+    return false;
+  }
+  if (before.resource !== book) bad('the request_id was used for another book');
+  return true;
+}
+
 /** A mark as it is made, checked. */
 function newMark(mark: Mark, now: number): MarkRow {
   const [book = '', id = ''] = idsOf(mark.name, 'books/*/marks/*');
@@ -330,6 +347,8 @@ const readingHandlers: Pick<
     return Promise.resolve(readingMessage(env.store, book.id));
   },
 
+  // This and the marks also for a book in the bin: a device that was offline when another one deleted it still hands in
+  // what the owner wrote, and it is there when the book comes back.
   recordReading(request, { env, now }) {
     const place = sentPlace(request.place);
     const { stretches, readSeconds, ageSeconds, day } = request;
@@ -342,11 +361,13 @@ const readingHandlers: Pick<
     const { store } = env;
     return Promise.resolve(
       env.transact(() => {
-        const { id: book, letters } = bookOf(store, request.name, { pattern: READING });
+        const { id: book, letters } = bookOf(store, request.name, { live: false, pattern: READING });
+        const answer = () => create(RecordReadingResponseSchema, { places: store.places(book).map(placeMessage) });
         const spans = stretches.map(({ startLetter, endLetter }): Span => {
           if (startLetter < 0 || endLetter <= startLetter) bad('a stretch is not one');
           return [Math.min(startLetter, letters), Math.min(endLetter, letters)];
         });
+        if (heard(store, request.requestId, book, now)) return answer();
         const read = lettersIn(merged(spans, 0));
         store.putPlace({
           book,
@@ -361,7 +382,7 @@ const readingHandlers: Pick<
         });
         if (read > 0) store.putSpans(book, merged([...store.spans(book), ...spans]));
         if (read > 0 || readSeconds > 0) store.addDay({ day, book, seconds: readSeconds, letters: read });
-        return create(RecordReadingResponseSchema, { places: store.places(book).map(placeMessage) });
+        return answer();
       }),
     );
   },
@@ -373,7 +394,7 @@ const readingHandlers: Pick<
     const { store } = env;
     return Promise.resolve(
       env.transact(() => {
-        bookOf(store, bookName(book));
+        bookOf(store, bookName(book), { live: false });
         const kept = store.mark(book, id);
         if (kept === undefined && !allowMissing) throw booksError('NOT_FOUND');
         if (kept === undefined && store.marks(book).length >= MARKS_MAX) throw booksError('TOO_MANY_MARKS');
@@ -388,7 +409,7 @@ const readingHandlers: Pick<
 
   deleteMark(request, { env }) {
     const [book = '', id = ''] = idsOf(request.name, 'books/*/marks/*');
-    if (!env.store.deleteMark(book, id)) throw booksError('NOT_FOUND');
+    if (!env.store.deleteMark(book, id) && !request.allowMissing) throw booksError('NOT_FOUND');
     return Promise.resolve(create(EmptySchema));
   },
 

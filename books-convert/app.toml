@@ -29,8 +29,8 @@ app = "books"
 service = "books.convert.v1.BooksConvertService"
 via = "http"
 name = "BOOKS_ORIGIN"
-attempt_ms = 60000
-deadline_ms = 345000
+attempt_ms = 150000
+deadline_ms = 790000
 attempts = 5
 
 # Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
@@ -58,8 +58,14 @@ cpu = ["50m", "1"]
 memory = ["128Mi", "1792Mi"]
 tmp = "3Gi"
 
-# The Kubernetes Secret that holds each; `?` where the service runs without it.
-[deployment.secrets]
+# Both tokens come from the Fleet report key, which this service must not hold: it reads files of strangers, and the key
+# opens much more on this server.
+[deployment.prepare]
+command = ["python", "-m", "books_convert.tokens"]
+files = { BOOKS_TOKENS_FILE = "books-tokens", TRACES_TOKEN_FILE = "traces-token" }
+
+# The Kubernetes Secret that holds each; `?` where it goes on without it.
+[deployment.prepare.secrets]
 FLEET_REPORT_HMAC_KEY = "fleet-observer-settings"
 FLEET_REPORT_HMAC_KEY_PREVIOUS = "fleet-observer-settings?"
 

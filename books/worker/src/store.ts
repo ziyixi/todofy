@@ -9,10 +9,9 @@ import type { Mark_Color as Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { step } from '@ziyixi/tracing';
 import { MeteredStore } from '@ziyixi/worker-kit/store';
 import type { Item } from './arrangement.ts';
-import { DAY_MS, DEVICES_MAX, MATCHES_COUNTED } from './limits.ts';
+import { DEVICES_MAX, MATCHES_COUNTED, REQUEST_TTL_MS } from './limits.ts';
 import type { Span } from './stretches.ts';
 
-export const SCHEMA_VERSION = 2;
 const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS books (
     id TEXT PRIMARY KEY,
@@ -122,6 +121,21 @@ const SCHEMA_V2: readonly string[] = [
     cost_microusd INTEGER NOT NULL
   ) WITHOUT ROWID`,
 ];
+const SCHEMA_V3: readonly string[] = [
+  // What a device already said of its reading (RecordReading's request_id): said again, it counts nothing.
+  `CREATE TABLE IF NOT EXISTS requests (
+    request_id TEXT PRIMARY KEY,
+    rpc TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    response TEXT NOT NULL,
+    at INTEGER NOT NULL
+  ) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS requests_at ON requests (at)`,
+  // Since when nobody could read the book's scanned pages; 0 while somebody can.
+  `ALTER TABLE jobs ADD COLUMN away_since INTEGER NOT NULL DEFAULT 0`,
+];
+const SCHEMA = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
+export const SCHEMA_VERSION = SCHEMA.length;
 
 /** Tables no backup holds: what is under way, and what the converted files say again. */
 export const DERIVED_TABLES: readonly string[] = ['jobs', 'passages'];
@@ -215,6 +229,7 @@ export interface JobRow extends Row {
   lease: string;
   lease_until: number;
   progress: number;
+  away_since: number;
 }
 export interface Leftover extends Row {
   prefix: string;
@@ -253,18 +268,12 @@ function holding(text: string, words: readonly string[]): { readonly sql: string
 
 export class Store extends MeteredStore {
   constructor(sql: SqlStorage) {
-    // No call of this app logs its answer: each one names what it makes, so repeating it changes nothing more.
-    super(sql, { requestTtlMs: DAY_MS });
+    super(sql, { requestTtlMs: REQUEST_TTL_MS });
   }
 
   /** Creates or upgrades the schema. */
   migrate(): void {
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
-    const version = Number(this.getMeta('schema_version') ?? 0);
-    if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
-    if (version < 2) for (const statement of SCHEMA_V2) this.sql.exec(statement);
-    if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
-    this.takeMeter();
+    this.upgradeSchema(SCHEMA);
   }
 
   /** Writes a whole row of `table`, over the one with its key. */
@@ -414,6 +423,11 @@ export class Store extends MeteredStore {
     this.put('marks', mark);
   }
 
+  /** Forgets the requests too old to be said again. */
+  pruneRequests(now: number): void {
+    this.run(`DELETE FROM requests WHERE at <= ?`, now - REQUEST_TTL_MS);
+  }
+
   deleteMark(book: string, id: string): boolean {
     return this.run(`DELETE FROM marks WHERE book = ? AND id = ?`, book, id) > 0;
   }
@@ -453,12 +467,27 @@ export class Store extends MeteredStore {
     this.run(`DELETE FROM jobs WHERE book = ?`, book);
   }
 
+  /** Notes that somebody reads the book's scanned pages again. */
+  readerBack(book: string): void {
+    this.run(`UPDATE jobs SET away_since = 0 WHERE book = ? AND away_since > 0`, book);
+  }
+
+  /** When the converter last ended its work on a book, whatever came of it; 0 before the first. */
+  converterSeen(): number {
+    return Number(this.getMeta('converter_seen') ?? 0);
+  }
+
+  seeConverter(now: number): void {
+    this.setMeta('converter_seen', String(now));
+  }
+
   /** Puts a book in the converter's queue: its text, if it has one, stays readable. */
   enqueue(book: BookRow, now: number): void {
     // The converter's own steps name the book too, so its trace shows the wait and the work as one.
     step('book.queue', [book.id], () => {
       this.putBook({ ...book, state: State.WAITING, failure: 0, updated_at: now });
-      this.putJob({ book: book.id, queued_at: now, tries: 0, revision: 0, lease: '', lease_until: 0, progress: 0 });
+      const waiting = { tries: 0, revision: 0, lease: '', lease_until: 0, progress: 0, away_since: 0 };
+      this.putJob({ book: book.id, queued_at: now, ...waiting });
     });
   }
 

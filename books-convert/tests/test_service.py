@@ -64,8 +64,9 @@ class ServiceTest(unittest.TestCase):
         events = [call.args[0]["event"] for call in log.call_args_list]
         self.assertEqual(events, ["shelf_away", "gave_up", "converted"], "a shelf that stays away is named once")
 
-    def test_it_does_not_start_without_a_key(self) -> None:
-        for environment in ({}, {"FLEET_REPORT_HMAC_KEY": "short"}):
+    def test_it_does_not_start_without_a_token(self) -> None:
+        # The key itself is of no use to it.
+        for environment in ({}, {"BOOKS_TOKENS_FILE": "/nowhere"}, {"FLEET_REPORT_HMAC_KEY": "ab" * 32}):
             with mock.patch.dict(subject.os.environ, environment, clear=True), mock.patch.object(subject, "log"):
                 self.assertEqual(subject.run(), 1)
 

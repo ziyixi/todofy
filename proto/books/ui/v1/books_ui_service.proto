@@ -33,6 +33,7 @@ import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
@@ -121,7 +122,7 @@ service BooksUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // Puts a deleted book back, first on the shelf (AIP-164).
+  // Puts a deleted book back where it stood on the shelf (AIP-164).
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc UndeleteBook(UndeleteBookRequest) returns (Book) {
@@ -154,7 +155,8 @@ service BooksUiService {
   }
 
   // Keeps the place a device turned to, and adds what was read since its last call (AIP-136). An older place than the
-  // one kept for the device changes nothing but the stretches.
+  // one kept for the device changes nothing but the stretches. Repeating a `request_id` changes nothing (AIP-155), so a
+  // call whose answer was lost is sent again; with another book's it is BAD_REQUEST.
   rpc RecordReading(RecordReadingRequest) returns (RecordReadingResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=books/*/reading}:record"
@@ -348,6 +350,12 @@ message RecordReadingRequest {
   int32 age_seconds = 5 [(google.api.field_behavior) = OPTIONAL];
   // The day on the reader's calendar those seconds count for, YYYY-MM-DD.
   string day = 6 [(google.api.field_behavior) = REQUIRED];
+  // The idempotency key (AIP-155), a UUID4 the device makes once for these stretches and seconds: a repeat within 30
+  // days counts nothing again, whatever its `age_seconds`, and answers where the devices are by then.
+  string request_id = 7 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_info).format = UUID4
+  ];
 }
 
 // Output of RecordReading.
@@ -398,6 +406,8 @@ message DeleteMarkRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "books.ziyixi.science/Mark"
   ];
+  // Succeeds also when the mark is not there (AIP-135): a device may make and delete one before the shelf hears of it.
+  bool allow_missing = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input of ListSections.

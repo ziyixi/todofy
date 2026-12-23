@@ -2,7 +2,8 @@
  * A scanned page read by a model (../../docs/design.md "Scanned books"): the converter sends the page's picture under
  * its lease, the Model Router reads it, and what it read goes back as a message. A page is read twice, and once more by
  * a better model where the two do not say the same. The bucket keeps every reading, so that the same picture is never
- * paid for twice: not when a converter died over the book, nor when it is converted again.
+ * paid for twice: not when a converter died over the book, nor when it is converted again, nor when the better model was
+ * away after the usual one had read it.
  */
 import { AiError, ask, type OutputOf } from '@ziyixi/ai-kit';
 import { sha256Hex } from '@ziyixi/backup-kit';
@@ -12,7 +13,7 @@ import {
   type PageReading,
 } from '@ziyixi/proto/books/convert/v1/books_convert_service_pb';
 import { create } from '@ziyixi/proto/protobuf';
-import { toWire } from '@ziyixi/proto/wire-json';
+import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
 import { readPage } from '../ai/read-page.ts';
 import { booksState, type Env } from './env.ts';
@@ -54,15 +55,54 @@ interface Bill {
   micros: number;
 }
 
+const write = (reading: PageReading): string => JSON.stringify(toWire(PageReadingSchema, reading));
+
+/**
+ * What the usual model said of a page that has no reading yet, undefined for an answer of no use. The bucket holds it
+ * while other looks are under way: when one of them finds nobody, the next send of the page goes on from here.
+ */
+class Draft {
+  private readonly files: R2Bucket;
+  private readonly key: string;
+  private kept = 0;
+  readonly said: (PageReading | undefined)[] = [];
+
+  constructor(files: R2Bucket, key: string) {
+    this.files = files;
+    this.key = key;
+  }
+
+  async load(): Promise<void> {
+    const object = await this.files.get(this.key);
+    const lines = object === null ? [] : (await object.text()).split('\n');
+    for (const line of lines)
+      this.said.push(line === '' ? undefined : fromWire(PageReadingSchema, JSON.parse(line) as never).message);
+    this.kept = lines.length;
+  }
+
+  /** Keeps what was said since it was kept last. */
+  async keep(): Promise<void> {
+    if (this.kept === this.said.length) return;
+    this.kept = this.said.length;
+    await this.files.put(this.key, this.said.map((said) => (said === undefined ? '' : write(said))).join('\n'));
+  }
+
+  /** Forgets it: the page has its reading, or another try begins with nothing. */
+  async drop(): Promise<void> {
+    if (this.kept > 0) await this.files.delete(this.key);
+  }
+}
+
 /**
  * Reads a page; undefined when no model can. One that cannot make a page out says something that sounds right instead,
  * and something else the next time, or it says one line for ever. So it is asked twice, and a better one reads the page
  * where the two differ or one of them is of no use.
  */
-async function read(env: Env, picture: Uint8Array, bill: Bill): Promise<PageReading | undefined> {
+async function read(env: Env, picture: Uint8Array, bill: Bill, draft: Draft): Promise<PageReading | undefined> {
   const ends = Date.now() + readPage.timeoutMs;
   /** One reading; undefined for an answer of no use, and for one that came too late or would. */
   const look = async (model: string, most: number): Promise<PageReading | undefined> => {
+    await draft.keep();
     const left = ends - Date.now();
     if (left < LOOK_MS.least) return undefined;
     try {
@@ -83,21 +123,26 @@ async function read(env: Env, picture: Uint8Array, bill: Bill): Promise<PageRead
       throw error;
     }
   };
-  const first = await look(readPage.model, LOOK_MS.usual);
+  /** The usual model's reading of that number, asked for only once. */
+  const usual = async (nth: number): Promise<PageReading | undefined> => {
+    if (nth >= draft.said.length) draft.said.push(await look(readPage.model, LOOK_MS.usual));
+    return draft.said[nth];
+  };
+  const first = await usual(0);
   if (first !== undefined) {
     const letters = lettersOf(first);
     if (letters.length < CHECKED_LETTERS) return first;
-    const second = await look(readPage.model, LOOK_MS.usual);
+    const second = await usual(1);
     if (second !== undefined && apart(letters, lettersOf(second)) < APART) return first;
   }
   return (await look(CLOSER_MODEL, readPage.timeoutMs)) ?? first;
 }
 
-/** Where the reading of a picture is kept: by everything the answer depends on. */
+/** Where the reading of a picture is kept, without its ending: by everything the answer depends on. */
 async function keyOf(book: string, page: string, picture: Uint8Array<ArrayBuffer>): Promise<string> {
   const by = `${readPage.model} ${CLOSER_MODEL} ${String(APART)} ${readPage.digest}`;
   const asked = new TextEncoder().encode(`${await sha256Hex(picture)} ${by}`);
-  return `${book}/read/${page}-${await sha256Hex(asked)}.json`;
+  return `${book}/read/${page}-${await sha256Hex(asked)}`;
 }
 
 /** The converter's `POST books/{book}/pages/{page}:read`; undefined for any other path. The caller has its token. */
@@ -114,16 +159,22 @@ export async function converterPages(
     return fail(booksError('BAD_REQUEST', 'the picture has no length, or is too large'));
   const picture = new Uint8Array(await request.arrayBuffer());
   const key = await keyOf(book, page, picture);
-  const kept = await env.FILES.get(key);
+  const kept = await env.FILES.get(`${key}.json`);
   if (kept !== null) return { response: new Response(kept.body, { headers: { 'content-type': JSON_TYPE } }) };
   const bill: Bill = { micros: 0 };
+  const draft = new Draft(env.FILES, `${key}.draft`);
   let pages = 0;
   try {
-    const reading = await read(env, picture, bill);
-    if (reading === undefined) return fail(booksError('PAGE_UNREADABLE'));
-    const body = JSON.stringify(toWire(PageReadingSchema, reading));
-    await env.FILES.put(key, body, { httpMetadata: { contentType: JSON_TYPE } });
+    await draft.load();
+    const reading = await read(env, picture, bill, draft);
+    if (reading === undefined) {
+      await draft.drop();
+      return fail(booksError('PAGE_UNREADABLE'));
+    }
+    const body = write(reading);
+    await env.FILES.put(`${key}.json`, body, { httpMetadata: { contentType: JSON_TYPE } });
     pages = 1;
+    await draft.drop();
     return { response: new Response(body, { headers: { 'content-type': JSON_TYPE } }) };
   } catch (error) {
     if (!(error instanceof AiError)) throw error;

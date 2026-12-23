@@ -21,7 +21,7 @@ const BOOK = '([a-z0-9-]{8,40})';
 /** The converter's files: `book.json`, `c012.json`, `f/p12-3.webp`, `p/12.webp`. */
 const PATH = '((?:[a-z]/)?[a-z0-9][a-z0-9-]{0,60}\\.(json|webp))';
 const UPLOAD = new RegExp(`^/upload/${BOOK}/(\\d{1,3})$`);
-const CONVERTED = new RegExp(`^/files/${BOOK}/(\\d{1,6})/${PATH}$`);
+const CONVERTED = new RegExp(`^/files/${BOOK}/(\\d{1,9})/${PATH}$`);
 const ORIGINAL = new RegExp(`^/originals/${BOOK}$`);
 const TYPES: Readonly<Record<string, string>> = { json: 'application/json; charset=utf-8', webp: 'image/webp' };
 const SHA256 = /^[0-9a-f]{64}$/;

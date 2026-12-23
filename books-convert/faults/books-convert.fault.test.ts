@@ -50,7 +50,7 @@ const file = pdf(TEXT);
 const scanned = pdf(SCAN);
 const said = (body: Buffer | string = '{}') => reply<unknown, RawReply>({ body });
 const claimed = (lease: string, sizeBytes = file.length) =>
-  reply({ bookId: 'b-0123456789', lease, partCount: 1, sizeBytes });
+  reply({ bookId: 'b-0123456789', lease, partCount: 1, sizeBytes, pageAttempts: 2 });
 const readings = JSON.stringify({ blocks: [{ kind: 'text', text: LINE.repeat(4) }] });
 
 /** A shelf that gives out a scanned book, and the call that has its page read. */
