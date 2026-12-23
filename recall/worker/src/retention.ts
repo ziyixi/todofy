@@ -23,7 +23,7 @@
  */
 import { archiveConfirmations } from './backup.ts';
 import { deleteBlobs } from './blobs.ts';
-import { deleteIndexRow, writeIndexRow } from './fts.ts';
+import { deleteIndexRow, indexOverBudget, markOldestIndexed, writeIndexRow } from './fts.ts';
 import {
   ALARM_HOUR_UTC,
   DAY,
@@ -49,10 +49,20 @@ export function deletePage(store: Store, pageId: string, now: number): number | 
   if (store.one(`SELECT 1 AS x FROM pages WHERE host_key = ? LIMIT 1`, page.host_key) === undefined) {
     store.run(`DELETE FROM sites WHERE host_key = ?`, page.host_key);
   } else {
+    // Only a removed boundary needs a new time. The archive rebuilds sites from the surviving visits.
     store.run(
-      `UPDATE sites SET visit_count = max(0, visit_count - ?), focus_seconds = max(0, focus_seconds - ?) WHERE host_key = ?`,
+      `UPDATE sites SET visit_count = max(0, visit_count - ?), focus_seconds = max(0, focus_seconds - ?),
+       first_visit_ms = CASE WHEN first_visit_ms = ? THEN
+         (SELECT min(first_visit_ms) FROM pages WHERE host_key = sites.host_key AND visit_count > 0)
+         ELSE first_visit_ms END,
+       last_visit_ms = CASE WHEN last_visit_ms = ? THEN
+         (SELECT max(last_visit_ms) FROM pages WHERE host_key = sites.host_key AND visit_count > 0)
+         ELSE last_visit_ms END
+       WHERE host_key = ?`,
       page.visit_count,
       page.focus_seconds,
+      page.first_visit_ms,
+      page.last_visit_ms,
       page.host_key,
     );
   }
@@ -149,11 +159,6 @@ export async function purgeStep(store: Store, bucket: R2Bucket, transact: <T>(fn
   return store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined;
 }
 
-/** Whether the index holds more than its budget: too much text, or a database past STORAGE_HIGH_MIB. */
-export function indexOverBudget(store: Store): boolean {
-  return store.counter('indexed_text_bytes') > INDEXED_TEXT_BUDGET_BYTES || store.databaseSize > STORAGE_HIGH_MIB * MIB;
-}
-
 /**
  * One step of the index budget: up to DEMOTE_BATCH pages with the oldest indexed texts keep only their title and URL
  * in the index, and oldest_indexed_text_ms records where the text index now starts. Answers whether the index is still
@@ -175,12 +180,7 @@ export function demoteStep(store: Store, now: number): boolean {
     indexed -= page.text_indexed;
   }
   store.addCounter('indexed_text_bytes', indexed - store.counter('indexed_text_bytes'));
-  if (pages.length > 0) {
-    const oldest =
-      store.one<{ ms: number | null }>(`SELECT min(latest_capture_ms) AS ms FROM pages WHERE text_indexed > 0`)?.ms ??
-      null;
-    store.setMeta('oldest_indexed_text_ms', String(oldest ?? now));
-  }
+  if (pages.length > 0) markOldestIndexed(store, now);
   return pages.length > 0 && indexOverBudget(store);
 }
 

@@ -480,7 +480,7 @@ export class Store extends MeteredStore {
     return this.sql.databaseSize;
   }
 
-  /** Runs `fn` outside every meter and the budgets (the workerd suite's seeding and reads). */
+  /** Imported historical rows and the workerd suite's seeding and reads do not spend today's capture quota. */
   unmetered<T>(fn: () => T): T {
     const saved = {
       meter: { ...this.meter },

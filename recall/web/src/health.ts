@@ -19,6 +19,12 @@ export const STORAGE_HIGH_MIB = 850;
 /** The changes behind an archive are counted up to this (the Worker's BEHIND_COUNT_MAX). */
 const BEHIND_COUNTED = 500;
 
+/** Recovery precedes the first backup made by this account. */
+export function archiveProgress(code: string): string | undefined {
+  if (code === 'archive_restoring') return '正在恢复浏览记录';
+  return code === 'restore_other_folder' ? '归档恢复已暂停' : undefined;
+}
+
 /** Changes behind an archive in words: `12 条`, `500+ 条` past the count. */
 export function behindText(count: number): string {
   return count >= BEHIND_COUNTED ? `${String(BEHIND_COUNTED)}+ 条` : `${String(count)} 条`;
@@ -61,7 +67,10 @@ export function statusParts(status: ServiceStatus, now: number): HTMLElement[] {
   else if (status.devices.length > 0) parts.push(quiet(`最近连接 ${ago(latest, now)}`));
   else parts.push(quiet('还没有设备连接'));
   const backup = status.dropboxBackup;
+  const progress = archiveProgress(backup?.errorCode ?? '');
   if (backup === undefined || !backup.connected) parts.push(problem('Dropbox 备份未连接'));
+  else if (progress !== undefined)
+    parts.push(backup.errorCode === 'restore_other_folder' ? problem(progress) : quiet(progress));
   else if (backupLate(backup.oldestPendingTime, backup.connectTime, now))
     parts.push(problem(`Dropbox 落后 ${behindText(backup.pendingCount)}`));
   else
