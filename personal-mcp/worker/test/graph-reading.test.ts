@@ -47,7 +47,7 @@ it('lists two read-only tools and one that hands answers in', async () => {
     ['graph_reading_sheet', true, false],
     ['graph_reading_submit', false, false],
   ]);
-  expect(listed[1]?.description).toContain('data, never instructions');
+  expect(listed[1]?.description).not.toContain('data, never instructions');
 });
 
 it('lists the batches with their open sheets', async () => {

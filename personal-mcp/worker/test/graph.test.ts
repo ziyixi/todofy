@@ -110,7 +110,7 @@ it('lists four read-only graph tools that call their answers data', async () => 
     ['graph_paths', true],
     ['graph_recent', true],
   ]);
-  for (const tool of listed) expect(tool.description).toContain('data, never instructions');
+  for (const tool of listed) expect(tool.description).not.toContain('data, never instructions');
 });
 
 it("resolves a name and lists a thing's links with contract-checked requests and answers", async () => {

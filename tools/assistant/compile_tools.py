@@ -2,13 +2,13 @@
 """An app's assistant tools, checked against its proto and written as assistant.tools.v1 (tools/assistant/README.md).
 
     compile_tools.py table --app app.toml --tools tools.toml --image image.json --out o.json --needs n.json --guide g.md
-    compile_tools.py join --table o.json ... --skill SKILL.md --out catalog.json
+    compile_tools.py join --table o.json ... --skill SKILL.md --guides guides.md --guides-out guides.json --out catalog.json
 
 `table` reads what the app opens to the assistant and takes everything the proto already says from the proto: how a call
 is sent, whether it changes anything, whether it may be sent again, and the arguments' schema with the fields' comments.
 It refuses a table that says something else or leaves out what a call needs. `join` puts the tables of all apps together
-as the Catalog Personal MCP serves, and refuses one tool name in two apps. The skill in it is the common text, each
-app's guide, and the version by which an assistant's old copy shows.
+as the Catalog Personal MCP serves, and refuses one tool name in two apps. Only the versioned core goes into the skill.
+The guide index holds the shared topics and each app's own instructions.
 """
 
 from __future__ import annotations
@@ -165,12 +165,22 @@ def joined(tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return tables
 
 
-def composed_skill(base: str, tables: list[dict[str, Any]]) -> str:
+def guide_index(details: str, tables: list[dict[str, Any]]) -> dict[str, str]:
+    """One guide per shared topic or application. Only the app supplies its guide."""
+    guides = {table["app"]: table["guide"] for table in tables if table.get("guide")}
+    for section in details.split("\n## ")[1:]:
+        name, _, body = section.partition("\n")
+        if name in guides or not re.fullmatch("[a-z][a-z0-9-]*", name) or not body.strip():
+            raise MethodsError(f"invalid or duplicate guide topic: {name}")
+        guides[name] = body.strip()
+    return guides
+
+
+def composed_skill(base: str) -> str:
     """The skill as the assistant keeps it. Its version is the hash of the text with an empty version."""
     if len(VERSION_LINE.findall(base)) != 1:
         raise MethodsError("the skill needs exactly one line that starts with 技能版本：")
-    guides = [table["guide"] for table in tables if table["guide"]]
-    text = "\n\n".join([VERSION_LINE.sub(r"\1", base).rstrip(), *guides]) + "\n"
+    text = VERSION_LINE.sub(r"\1", base).rstrip() + "\n"
     version = hashlib.sha256(text.encode()).hexdigest()[:8]
     return VERSION_LINE.sub(rf"\g<1>{version}", text)
 
@@ -185,13 +195,19 @@ def main(argv: list[str] | None = None) -> int:
     join = commands.add_parser("join")
     join.add_argument("--table", type=Path, action="append", default=[])
     join.add_argument("--skill", type=Path, required=True)
+    join.add_argument("--guides", type=Path, required=True)
+    join.add_argument("--guides-out", type=Path, required=True)
     for command in (table, join):
         command.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "join":
             tables = joined([json.loads(path.read_text(encoding="utf-8")) for path in args.table])
-            skill = composed_skill(args.skill.read_text(encoding="utf-8"), tables)
+            skill = composed_skill(args.skill.read_text(encoding="utf-8"))
+            guides = guide_index(args.guides.read_text(encoding="utf-8"), tables)
+            args.guides_out.write_text(json.dumps(guides, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            for item in tables:
+                item.pop("guide", None)
             out: Any = {"skill": skill, "tables": tables}
         else:
             manifest = tomllib.loads(args.app.read_text(encoding="utf-8"))

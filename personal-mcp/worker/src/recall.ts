@@ -12,7 +12,7 @@ import {
 } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
-import { answer, bindingTransport, UNTRUSTED } from './source-tools.ts';
+import { answer, bindingTransport } from './source-tools.ts';
 
 export interface RecallToolEnv {
   RECALL: Fetcher;
@@ -43,7 +43,8 @@ function registerRecallFinds(server: McpServer, recall: ReturnType<typeof create
     'recall_search',
     {
       title: 'Search Recall',
-      description: `Search recorded pages and their indexed text with explicit filters. query contains words or quoted phrases; site and time filters have their own fields. Results are bounded; candidates_capped means some matches may be missing. Older archived text may have no snippet. Reading never changes the browsing record. ${UNTRUSTED}`,
+      description:
+        'Search the pages the owner visited, by words or "phrases" in their text, site and time. candidates_capped: some matches may be missing.',
       inputSchema: z.strictObject({
         query: z.string().max(200).default(''),
         site: z.string().max(253).default(''),
@@ -76,6 +77,7 @@ function registerRecallFinds(server: McpServer, recall: ReturnType<typeof create
         ).message;
         const page = await recall.searchPages(request);
         const result = toWire(SearchPagesResponseSchema, page);
+        delete result['summary'];
         return { ...result, results: result['results'] ?? [], candidates_capped: page.candidatesCapped };
       }),
   );
@@ -84,7 +86,8 @@ function registerRecallFinds(server: McpServer, recall: ReturnType<typeof create
     'recall_read',
     {
       title: 'Read Recall page and snapshot',
-      description: `Read a page and one bounded page of snapshot metadata. Read the selected document, or the latest capture by default, as plain text. Archived reads use Recall’s verified Dropbox path. Image bytes are omitted. content_error and truncation/archive fields describe incomplete or unavailable content; do not infer success from empty text. ${UNTRUSTED}`,
+      description:
+        'The text of a visited page, the latest capture unless document names one, without images. content_error and truncated say what is missing.',
       inputSchema: z
         .strictObject({
           page: pageName,
@@ -127,7 +130,7 @@ function registerRecallViews(server: McpServer, recall: ReturnType<typeof create
     'recall_activity',
     {
       title: 'Read Recall activity',
-      description: `Read one chronological page of recorded foreground visits, with timestamps, focus duration and device. This is captured history, not a live screen. Follow next_page_token with the same filters. ${UNTRUSTED}`,
+      description: 'What the owner looked at in time order: each visit with its time, focus duration and device.',
       inputSchema: z
         .strictObject({
           start_time: z.iso.datetime({ offset: true }).optional(),
@@ -167,7 +170,8 @@ function registerRecallViews(server: McpServer, recall: ReturnType<typeof create
     'recall_view',
     {
       title: 'View a Recall screenshot',
-      description: `Return one captured viewport screenshot as actual MCP image content with its capture time. Uses the selected snapshot or the latest capture, including verified Dropbox cold reads. Missing images and content_error stay explicit; this never captures a new screen. ${UNTRUSTED}`,
+      description:
+        'The screenshot of a visited page as an image, the latest capture unless document names one. It never takes a new one.',
       inputSchema: z
         .strictObject({ page: pageName, document: documentName.optional() })
         .refine(

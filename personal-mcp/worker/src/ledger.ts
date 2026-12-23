@@ -139,7 +139,10 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
     'ledger_replace_days',
     {
       title: 'Hand the ledger of some days to the money app',
-      description: `Make the money app’s ledger (钱的流向) of the days start_day to end_day exactly what the finance app has now. Those days are replaced whole, so a repeated call changes nothing. Daily: from 13 days ago to today (Pacific). Read every page of the finance app’s transactions of exactly these days with no other filter, pending, excluded and transfers included, and its totals for the same days in a separate call; copy each row’s fields as they are and work nothing out. The app adds the rows up itself and stores nothing when they differ from the totals. At most ${String(MAX_TRANSACTIONS)} rows and 93 days a call: split a longer range. An answer with a missing_range names older days the ledger never received: hand those over next, once. ${PRIVATE}`,
+      description:
+        "Make the money app's ledger of these days exactly what the finance app has. Read all its transactions of these days with no filter, and its totals in a separate call, and copy both as they are. A difference stores nothing. At most 93 days and 500 rows a call. missing_range: hand those days over next, once." +
+        ' ' +
+        PRIVATE,
       inputSchema: z.strictObject({
         start_day: day,
         end_day: day,
@@ -179,7 +182,10 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
     'ledger_replace_net_worth',
     {
       title: 'Hand the net worth of some days to the money app',
-      description: `Make the net worth the money app (钱的流向) holds for the days start_day to end_day exactly these days, as the finance app’s net worth history has them: everything owned and everything owed, copied as they are; leave a day without values out. Daily: the same days as ledger_replace_days. For months long past a month’s last day is enough. At most ${String(MAX_WORTH_DAYS)} days a call. The finance app has no total to check these by: changed_day_count says how many of these days held another value before. A few of the newest are normal. More than three mean that a number was copied wrongly, now or before: read the days again and call once more. ${PRIVATE}`,
+      description:
+        "Make the money app's net worth of these days exactly what the finance app's history has. Leave out a day without values. At most 400 days a call. More than three changed days mean a number was copied wrongly: read again and call once more." +
+        ' ' +
+        PRIVATE,
       inputSchema: z.strictObject({
         start_day: day,
         end_day: day,

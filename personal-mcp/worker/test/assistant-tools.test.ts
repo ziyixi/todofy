@@ -270,6 +270,35 @@ it("keeps a task's text by version", async () => {
   expect(await old('schedule_text_set', { task: 'one-more', text: TEXT })).toEqual({ refused: true });
 });
 
+it('reads the guides on demand and refuses nonexistent topics', async () => {
+  const { next } = setup();
+  for (const topic of [
+    'cloud',
+    'schedule',
+    'work',
+    'tasks',
+    'ops',
+    'watch',
+    'books',
+    'memory',
+    'inbox',
+    'brief',
+    'assistant-change',
+    'mail-recall-notes',
+    'graph',
+    'newsletter',
+    'action-notices',
+  ]) {
+    const answer = await next('guide', { topic });
+    expect(answer['topic'], topic).toBe(topic);
+    expect(answer['text'], topic).toBeTruthy();
+  }
+  const cloud = await next('guide', { topic: 'cloud' });
+  expect(cloud['text']).toContain('memory_look');
+  expect(cloud['text']).toContain('schedule_next({channel})');
+  for (const topic of ['constructor', 'made-up']) expect(await next('guide', { topic })).toEqual({ refused: true });
+});
+
 it('hands the skill over page by page, and marks only the reads as reads', async () => {
   const { records, next } = setup();
   const pages = await Promise.all(
@@ -284,6 +313,7 @@ it('hands the skill over page by page, and marks only the reads as reads', async
     registerAssistantTools(server, records, HOSTS);
   });
   expect(tools.map((tool) => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
+    ['guide', true],
     ['assistant_setup', true],
     ['assistant_check', true],
     ['assistant_take_over', false],
