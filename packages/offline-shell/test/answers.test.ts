@@ -450,10 +450,20 @@ describe('a login that has run out', () => {
     service.set(NOTES, 401);
     const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const page = load();
+    vi.setSystemTime(NOW + 30_000);
     expect((await page.through(get(NOTES))).status).toBe(401);
     expect(page.left).toEqual([]);
     state.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
+    expect(page.left).toHaveLength(1);
+  });
+
+  it('is renewed at once by a page that was opened out of sight, as in a new tab', async () => {
+    service.set(NOTES, 401);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const page = load();
+    void page.read();
+    await settle();
     expect(page.left).toHaveLength(1);
   });
 

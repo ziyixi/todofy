@@ -55,9 +55,10 @@ What the page then does (`src/answers.ts`, `src/quick.ts`):
   by its distance from now, so "the last 24 hours" is found again tomorrow, but only when the page opens and not when its
   clock moves on; a whole or half hour is where a day begins, and stays as it is.
 - **A login that ran out** is found by the page's own reads, since the page came from the device, or by its look for a
-  new release if it has none. It goes to renew it, as a page load did before, unless something is typed, the owner has a
-  window open or nobody is looking. Everything kept is deleted first, since the next login may be another's; a 403 deletes
-  it too. So the service answers **401**, not 403, when it is only the login that is missing.
+  new release if it has none. It goes to renew it, as a page load did before, also when it was opened out of sight; but
+  not while something is typed or the owner has a window open, and one that has long been open waits until somebody looks
+  at it. Everything kept is deleted first, since the next login may be another's; a 403 deletes it too. So the service
+  answers **401**, not 403, when it is only the login that is missing.
 - **A new release** is looked for at each open. While the owner has not touched the page it loads itself again into it, at
   most once a minute; else the next open shows it. A page that is the new release's already, since the network gave it
   after a login, is not loaded twice. Chromium lets a new release take over only once the one before has been idle for
@@ -127,6 +128,15 @@ What the page then does (`src/answers.ts`, `src/quick.ts`):
 Behind Cloudflare Access, `<link rel="manifest">` needs `crossorigin="use-credentials"`, or the browser asks for it
 without the login.
 
+## A file that does not come
+
+In the seconds of a release a page and its files can be of two versions, and the network can lose one. Nothing of the
+app then runs, and the tab would stay blank. So a build has the page run a small script of its own first
+(`src/again.ts`, `assets/again-….js`, written by the plugin in both ways): when the page's script or styles do not come,
+it says so and loads the page again after three seconds, once. A second failure in a row leaves a link to try again,
+never a loop; a page that came whole starts the count anew. For that the app's Worker must answer a missing file under
+`assets/` with an error and never with the page: `shellAssets` of [ui-shell](../ui-shell/README.md) does.
+
 ## What it does
 
 - **A version is whole or it is not there.** Its name is a digest of every built file. It installs only when the page
@@ -152,4 +162,4 @@ without the login.
 The same files give the same `sw.js`, byte for byte, so a release that changes nothing is not offered.
 
 `bazel test //packages/offline-shell:check` runs the type check, lint and tests: the worker in a stand-in browser, the
-page's half and the kept answers in jsdom, and the plugin in real Vite builds.
+page's half, the kept answers and the first script in jsdom, and the plugin in real Vite builds.

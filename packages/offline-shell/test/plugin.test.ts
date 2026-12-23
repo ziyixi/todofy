@@ -6,7 +6,7 @@ import { Script, runInNewContext } from 'node:vm';
 import { build, createServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Build } from '../src/shapes.ts';
-import { offlineShell, type OfflineShellOptions } from '../src/vite.mjs';
+import { againScript, offlineShell, type OfflineShellOptions } from '../src/vite.mjs';
 import { Browser, Site } from './browser.ts';
 
 const SOURCES = {
@@ -84,17 +84,33 @@ describe('a build', () => {
     const { files, told } = await built();
     const assets = [...files.keys()].filter((path) => path.startsWith('/assets/'));
     expect(assets.map((path) => path.replace(/-[\w-]{8}\./, '-HASH.'))).toEqual([
+      '/assets/again-HASH.js',
       '/assets/index-HASH.js',
       // The package's .mjs, by the name every server gives a script's type.
       '/assets/reader-HASH.js',
     ]);
     expect(told.first).toEqual(['/', ...assets, '/icons/icon.svg', '/manifest.webmanifest']);
     expect(told.later).toEqual(['/big/book.bin', '/reader-2.0.1/type/deep/b.pfb', '/reader-2.0.1/wasm/a.wasm']);
-    expect(told.marks).toEqual([assets[0]]);
+    // What another build has too marks none.
+    expect(told.marks).toEqual([assets[1]]);
     expect(files.get('/reader-2.0.1/type/deep/b.pfb')).toBe('font');
     expect(files.get('/reader-2.0.1/type/LICENSE')).toBe('free');
     expect(files.has('/reader-2.0.1/wasm/a_fallback.js')).toBe(false);
-    expect(files.get(assets[0] ?? '')).toContain('/reader-2.0.1/');
+    expect(files.get(assets[1] ?? '')).toContain('/reader-2.0.1/');
+  });
+
+  it('has the page run first what loads it again, under a name that another build has too', async () => {
+    const { files } = await built();
+    const page = files.get('/index.html') ?? '';
+    const { code, fileName } = againScript();
+    expect(files.get(`/${fileName}`)).toBe(code);
+    expect(() => new Script(code)).not.toThrow();
+    // Not deferred: the page's own script must not fail before somebody listens.
+    const at = page.indexOf(`<script src="/${fileName}"></script>`);
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(page.indexOf('type="module"'));
+    write({ 'main.js': 'document.title = "another";' });
+    expect((await built()).files.has(`/${fileName}`)).toBe(true);
   });
 
   it('has the same bytes each time, and another version when a file changes', async () => {

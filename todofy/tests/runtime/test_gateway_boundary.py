@@ -139,15 +139,18 @@ def test_hashed_assets_are_cached_but_the_spa_fallback_is_not(worker: Worker) ->
         assert name == "cache-control" or served.headers[name] == value, name
     assert "frame-ancestors 'none'" in served.headers["content-security-policy"]
 
-    # A missing hashed file gets the SPA's index.html (200): it must not be cached as that file.
+    # The page answers every path but a hashed file that this release does not have: as a script it would fail silently.
     navigate = {"accept": "text/html", "sec-fetch-mode": "navigate"}
-    script = {"accept": "*/*", "sec-fetch-dest": "script"}
-    missing = f"/assets/missing-{uuid.uuid4().hex[:8]}.js"
-    for path, headers in ((missing, script), (missing, navigate), ("/", navigate), ("/attention", navigate)):
-        fallback = worker.owner.get(path, headers=headers)
+    for path in ("/", "/attention"):
+        fallback = worker.owner.get(path, headers=navigate)
         assert fallback.status_code == 200, path
         assert fallback.headers["content-type"].startswith("text/html"), path
         assert_private(fallback)
+    missing = f"/assets/missing-{uuid.uuid4().hex[:8]}.js"
+    for headers in ({"accept": "*/*", "sec-fetch-dest": "script"}, navigate):
+        gone = worker.owner.get(missing, headers=headers)
+        assert (gone.status_code, gone.text) == (404, "Not Found")
+        assert_private(gone)
 
     # Assets exist only on the owner host.
     assert worker.hooks.get(f"/assets/{asset.name}").status_code == 404

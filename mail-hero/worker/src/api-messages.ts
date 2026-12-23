@@ -139,18 +139,19 @@ export function messageConditions(query: MessageFilter): Conditions {
   return { conditions, binds };
 }
 
-export async function listMessages(env: Env, query: MessageQuery): Promise<Page> {
+/** The first `limit` rows of `select` (a SELECT from messages m) from where the page starts, newest first. */
+export function pageRows<T extends object>(env: Env, select: string, query: MessageQuery, limit: number): Promise<T[]> {
   const { conditions, binds } = messageConditions(query);
   if (query.cursor) {
     conditions.push('(m.received_at,m.id)<(?,?)');
     binds.push(query.cursor.time, query.cursor.id);
   }
-  binds.push(query.limit + 1);
-  const items = await rows<MessageRow>(
-    env,
-    `${messageSelect} WHERE ${conditions.join(' AND ')} ORDER BY m.received_at DESC,m.id DESC LIMIT ?`,
-    ...binds,
-  );
+  const where = `WHERE ${conditions.join(' AND ')} ORDER BY m.received_at DESC,m.id DESC LIMIT ?`;
+  return rows<T>(env, `${select} ${where}`, ...binds, limit);
+}
+
+export async function listMessages(env: Env, query: MessageQuery): Promise<Page> {
+  const items = await pageRows<MessageRow>(env, messageSelect, query, query.limit + 1);
   return paged(items.map(messageJSON), query.limit, 'received_at', 'id');
 }
 
