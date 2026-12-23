@@ -4,14 +4,25 @@ import { describe, expect, it } from 'vitest';
 import type { AttentionItem, OpsStatus } from '../../../worker/src/api-types.ts';
 import { analyticsUnavailable, degradedApps, healthy, NOW, status, withCodex, type Scenario } from '../test/fixtures';
 import { appRecord, backupOverview, backupStatus, itemSummary } from '../test/ops-fixtures';
-import { apiError, freezeClock, installAuthenticator, json, openPart, passkeyAnswer, renderApp, SECRET, serve, PATHS } from '../test/harness';
+import {
+  apiError,
+  freezeClock,
+  installAuthenticator,
+  json,
+  openPart,
+  passkeyAnswer,
+  renderApp,
+  SECRET,
+  serve,
+  PATHS,
+} from '../test/harness';
 import { levels, releaseHistory, systemOverview } from '../test/overview-fixtures';
 
 it('waits for the owner before asking for a proof and queuing the exact Storage batch', async () => {
   installAuthenticator();
   const path = '/api/v1/opsInbox:restoreStorageBatch';
   const calls = serve(healthy(), (call) =>
-    call.path === path ? json({ run_id: 'op-synthetic' }) : passkeyAnswer(call) ?? apiError(404, 'not_found'),
+    call.path === path ? json({ run_id: 'op-synthetic' }) : (passkeyAnswer(call) ?? apiError(404, 'not_found')),
   );
   const batch = 'tasks-copies:sample-1';
   renderApp(`#/apps/storage/restore/${batch}`);
@@ -26,7 +37,9 @@ it('waits for the owner before asking for a proof and queuing the exact Storage 
   expect(JSON.parse(assertion?.body ?? '{}')).toEqual({ purpose: { kind: 'restore_trash', batch } });
   const queued = calls.filter((call) => call.path === path);
   expect(queued).toHaveLength(1);
-  expect(JSON.parse(queued[0]?.body ?? '{}')).toMatchObject({ batch, proof: SECRET, request_id: expect.any(String) });
+  const sent = JSON.parse(queued[0]?.body ?? '{}') as Record<string, unknown>;
+  expect(sent).toMatchObject({ batch, proof: SECRET });
+  expect(sent['request_id']).toMatch(/^[\da-f-]{36}$/);
 });
 
 it('can leave a restore link without a proof or a write', async () => {

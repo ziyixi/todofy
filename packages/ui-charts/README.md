@@ -22,7 +22,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 | ----------- | ------------------------------------------------------------------------------------------------------------------- |
 | `columns`   | amounts by day or hour, stacked, up or down, with a dashed limit; `figures` writes them, `cut` tames a huge one     |
 | `history`   | everything kept, and the part of it that is read: columns over a strip whose window is dragged like a stock chart's |
-| `timeline`  | lines (from zero, or from their lowest) over lanes of runs on one time axis, in named groups if any; zoom           |
+| `timeline`  | lines including zero over lanes of runs on one time axis, with named groups and zoom           |
 | `flow`      | where an amount went, column to column (a Sankey diagram)                                                           |
 | `systemMap` | the parts of a system, how each stands now, and what flows between them                                             |
 | `matrix`    | one row per thing, one cell per day, by state; rows may stand in named groups (`title` then says both)              |
@@ -64,15 +64,18 @@ One of many things (an app, a source) is chosen in a `Rail` beside its page (`.p
 - **Hover names, a click opens.** Every mark has a tip; a mark with `pick` opens its detail. A finger taps for the same.
   A detail opens in one window (`Detail`, `openDetail`) with its own chart first; picking inside changes that window,
   and the browser's Back closes it. What a window shows, read again, goes in with `update`, which leaves it scrolled
-  where it was. `DetailRows` are the rows under that chart.
+  where it was. For a value shown only once, `openDetail`, `show` and `update` take `{ title, buttonsOnly: true }`.
+  Only the window's own action can dismiss it. `DetailRows` are the rows under that chart.
 - **One tab stop per chart.** The arrow keys walk its marks by row and column, Enter opens, Escape hides the tip. A
-  line reads point by point as a slider.
+  line reads point by point as a slider. Modified arrows stay with the browser. After a repaint, the focused mark,
+  or the mark a window opened from, keeps its place without scrolling the page.
 - **A cursor follows the hand.** `columns({ cursor })` draws a line that a pointer, a finger or the arrow keys drag from
   column to column. `onMove` runs for every column on the way, so the page can change while it is dragged.
 - **Colour.** A series takes the slots of `SERIES_ORDER` (seven, checked for colour-blind readers); an
   eighth part goes into 其他. Status colours (`ok`, `warn`, `danger`) never stand for a series, and a state also differs
   in shape and in words.
-- **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px, `systemMap` under 720.
+- **Narrow pages.** Columns, grids, lines and flows fit a phone. When a column of a flow has too little room, the
+  full name and number stay in its tip. The final column remains visible. `systemMap` scrolls sideways under 720 px.
   Without room at their right ends, the names of several lines stand over the chart (`lines.named` when the page has its
   own legend); a grid's long group names get a line of their own above their rows.
 - **Motion says something.** Only `systemMap` moves by itself: dots all travel at one speed, closer together where more

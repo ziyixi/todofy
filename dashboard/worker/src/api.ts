@@ -722,7 +722,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     if (request.name !== OPS_INBOX) throw dashboardError('NOT_FOUND');
     const requestId = requiredRequestId(request.requestId);
     const result = await callHome(
-      () => home(ctx.env).restoreStorageBatch(request.batch, request.proof, requestId, requestNow(ctx.env)) as Promise<HomeAnswer<unknown>>,
+      () =>
+        home(ctx.env).restoreStorageBatch(request.batch, request.proof, requestId, requestNow(ctx.env)) as Promise<
+          HomeAnswer<unknown>
+        >,
     );
     return opsAnswer(RestoreStorageBatchResponseSchema, result);
   },

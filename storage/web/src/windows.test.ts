@@ -273,6 +273,27 @@ describe('the windows of the steps', () => {
     expect(server.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
+  it('leaves cleanup off after a move until the owner explicitly switches it back on', async () => {
+    const overview = overviewOf();
+    const namespace = overview.quota!.namespaces.find((item) => item.name === 'namespaces/tasks-copies')!;
+    namespace.cleanupEnabled = false;
+    overview.cleanupBatches[0]!.state = CleanupBatch_State.RESTORED;
+    const server = await open('step/trash', new FakeServer(overview));
+    expect(inside().querySelector('a')).toBeNull();
+    const toggle = inside().querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(toggle?.checked).toBe(false);
+    expect(server.calls.some((call) => call.method === 'PATCH')).toBe(false);
+    toggle?.click();
+    await done();
+    expect(server.calls.filter((call) => call.method === 'PATCH')).toEqual([
+      {
+        method: 'PATCH',
+        path: '/api/v1/namespaces/tasks-copies?update_mask=cleanup_enabled',
+        body: { cleanup_enabled: true },
+      },
+    ]);
+  });
+
   it('show how far a scan has come without closing them', async () => {
     const server = await open('step/scan');
     press('重新核对', inside());

@@ -19,7 +19,9 @@ export function StorageRestore({ batch }: { batch: string }) {
       buttonsOnly={restore.isPending}
       footer={
         <>
-          <Button disabled={restore.isPending} onClick={close}>{restore.isSuccess ? '完成' : '取消'}</Button>
+          <Button disabled={restore.isPending} onClick={close}>
+            {restore.isSuccess ? '完成' : '取消'}
+          </Button>
           {restore.isSuccess ? null : (
             <Button disabled={restore.isPending} kind="primary" onClick={() => restore.mutate(batch)}>
               {restore.isPending ? '正在确认…' : '确认移回'}
@@ -28,7 +30,9 @@ export function StorageRestore({ batch }: { batch: string }) {
         </>
       }
     >
-      <p>命名空间 <code>{namespace}</code>，批次 <code>{manifest}</code></p>
+      <p>
+        命名空间 <code>{namespace}</code>，批次 <code>{manifest}</code>
+      </p>
       {restore.isSuccess ? (
         <p role="status">请求已排队。请在存储的回收站刷新，查看哪些文件已移回。</p>
       ) : (

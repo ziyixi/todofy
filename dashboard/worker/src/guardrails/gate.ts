@@ -405,8 +405,12 @@ export class Guardrails extends GuardOwner {
     const state = this.state();
     if (state.status !== 'approved') return false;
     const offered = lookupOp(state.policy, this.registry, 'storage', 'restore_trash');
-    return offered.ok && offered.op.def.tier === 'T2' && offered.op.def.target === 'manifest' &&
-      offered.op.def.via?.includes('owner_home') === true;
+    return (
+      offered.ok &&
+      offered.op.def.tier === 'T2' &&
+      offered.op.def.target === 'manifest' &&
+      offered.op.def.via?.includes('owner_home') === true
+    );
   }
 
   /** The run, the spent proof and the receipt for a lost answer commit together. */
@@ -416,8 +420,13 @@ export class Guardrails extends GuardOwner {
     now: number,
   ): Promise<Outcome<{ run_id: string }>> {
     if (via !== 'home') return refused('connection_not_allowed');
-    if (!isObject(input) || !isId(input.request_id) || !isStorageBatch(input.batch) ||
-      (input.proof !== undefined && typeof input.proof !== 'string')) return refused('invalid_input');
+    if (
+      !isObject(input) ||
+      !isId(input.request_id) ||
+      !isStorageBatch(input.batch) ||
+      (input.proof !== undefined && typeof input.proof !== 'string')
+    )
+      return refused('invalid_input');
     const op = 'restore_trash';
     const { request_id, batch } = input;
     const digest = await digestOf({ tool: op, batch });
@@ -435,9 +444,23 @@ export class Guardrails extends GuardOwner {
       else {
         const run_id = newId('op');
         this.ledger.record({
-          run_id, at: now, via, lease_id: null, request_id, item: null, rule_id: null, kind: 'run',
-          app: 'storage', op, tier: 'T2', undo: 'manual', target: batch, until: null, params: {},
-          undo_of: null, state: 'queued',
+          run_id,
+          at: now,
+          via,
+          lease_id: null,
+          request_id,
+          item: null,
+          rule_id: null,
+          kind: 'run',
+          app: 'storage',
+          op,
+          tier: 'T2',
+          undo: 'manual',
+          target: batch,
+          until: null,
+          params: {},
+          undo_of: null,
+          state: 'queued',
         });
         this.audit(call, { run_id }, 'ok');
         outcome = { ok: true, run_id };

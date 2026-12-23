@@ -391,6 +391,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
 | Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem, SetOpsSwitch, UndoOpsChange, ClearOpsIncident through the guardrails as `home`, each with its request id, an approval, a switch raised and an incident cleared with a passkey proof (§19) |
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
+| Storage recovery | RestoreStorageBatch queues a single batch after the owner confirms it on Home with a passkey (§19) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 | Job overview | GetJobOverview answers every scheduled job the applications declare ([docs/jobs.md](../../docs/jobs.md)), each with the record its application's last stored status held and Home's own: no app call; refused while a restore is unfinished |
@@ -1288,6 +1289,12 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   for exactly that item and decision). The guardrails spend it last, after every other check and a dry run of the
   inbox's own decision, so a stale page or a draft policy leaves it unspent. How it ended stays under 你的决定; after a
   refusal the page reads the item again, so the next decision is about the newest.
+- **Storage recovery.** The link from 回收站 opens `#/apps/storage/restore/<namespace>:<manifest id>`. Opening it
+  performs no write. The owner checks both identifiers and confirms with a passkey bound to that batch (purpose
+  `restore_trash`). With an approved policy offering the operation, `RestoreStorageBatch` records the proof's use,
+  request receipt and queued T2 run in one transaction. Only Home's page can request it. The existing queue sends
+  `restore_trash` as `owner_home`. Storage checks the batch's current state and reports the outcome. A queued answer
+  only confirms acceptance. The owner can refresh 回收站 for progress and resume cleanup there after the move.
 - **The guard and the quota plan.** Forcing an app's shed is a click; clearing one takes a passkey proof for that app
   (`guard_clear`), and switching the active quota plan one for that plan (`quota_plan`): either changes what the guard
   sheds. HomeState spends the proof after the request id's replay and the guard's own checks.

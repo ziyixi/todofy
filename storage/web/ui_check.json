@@ -4,6 +4,7 @@
   "pages": [
     { "name": "overview", "path": "/#overview" },
     { "name": "app", "path": "/#app/tasks-copies" },
+    { "name": "trash", "path": "/#step/trash" },
     { "name": "keys", "path": "/#keys" },
     { "name": "activity", "path": "/#activity" },
     { "name": "space", "path": "/#space" },

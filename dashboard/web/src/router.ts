@@ -125,6 +125,21 @@ function requestsRoute(rest: string[]): Route {
   return { view: 'requests', ...asked };
 }
 
+/** A valid batch link is a prompt on Storage's page. The old #/ops addresses have no such prompt. */
+function appsRoute(view: 'apps' | 'ops', rest: string[]): Route {
+  const [app, action, batch] = rest;
+  if (
+    view === 'apps' &&
+    rest.length === 3 &&
+    app === 'storage' &&
+    action === 'restore' &&
+    batch !== undefined &&
+    formatMatches(RestoreStorageBatchRequestSchema.file, 'StorageBatch', batch)
+  )
+    return { view: 'apps', app, batch };
+  return rest.length === 1 && app !== undefined && ENTRY_ID.test(app) ? { view: 'apps', app } : { view: 'apps' };
+}
+
 /** The pages with nothing to choose in their address. */
 const PLAIN_VIEWS = ['backups', 'releases', 'jobs', 'schedules'] as const;
 
@@ -141,16 +156,7 @@ export function parseHash(hash: string): Route {
     const script = rest.length === 2 && rest[0] === 'worker' && SCRIPT.test(rest[1] as string) ? rest[1] : undefined;
     return script === undefined ? { view: 'usage' } : { view: 'usage', script };
   }
-  if (view === 'apps' && rest.length === 3 && rest[0] === 'storage' && rest[1] === 'restore') {
-    const batch = rest[2] ?? '';
-    if (formatMatches(RestoreStorageBatchRequestSchema.file, 'StorageBatch', batch))
-      return { view: 'apps', app: 'storage', batch };
-  }
-  if (view === 'apps' || view === 'ops') {
-    // #/apps/<entry>: one app's page. The retired #/ops/<entry> of the Codex detail opens the same page.
-    const app = rest.length === 1 && ENTRY_ID.test(rest[0] as string) ? rest[0] : undefined;
-    return app === undefined ? { view: 'apps' } : { view: 'apps', app };
-  }
+  if (view === 'apps' || view === 'ops') return appsRoute(view, rest);
   if (view === 'requests') return requestsRoute(rest);
   if (view === 'items') return itemsRoute(rest);
   return { view: PLAIN_VIEWS.find((plain) => plain === view) ?? 'home' };

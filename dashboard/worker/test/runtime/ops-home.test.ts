@@ -16,6 +16,7 @@ import {
   FinishPasskeyRegistrationResponseSchema,
   OpsInboxSchema,
   OpsItemSchema,
+  RestoreStorageBatchResponseSchema,
   SetOpsSwitchResponseSchema,
   StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema,
@@ -27,6 +28,7 @@ import type {
   OpsInbox,
   OpsItem,
   PasskeyPurpose,
+  RestoreStorageBatchResponse,
   SetOpsSwitchResponse,
   StartPasskeyAssertionResponse,
   StartPasskeyRegistrationResponse,
@@ -374,8 +376,17 @@ it("checks Origin and the CSRF header on every mutation of the inbox's pages bef
   });
 });
 
+it('does not offer a passkey challenge for a Storage restore under a draft policy', async () => {
+  const home = await start();
+  await registered(home);
+  const challenge = await home.post('/api/v1/passkeyStatus:startPasskeyAssertion', {
+    purpose: { kind: 'restore_trash', batch: 'tasks-copies:sample-1' },
+  });
+  expect(await refusal(challenge)).toMatchObject({ status: 400, code: 'purpose_closed' });
+});
+
 it('queues one restore through Home only after proving that exact batch', async () => {
-  const home = await start({ approved: true });
+  const home = await start({ approved: true, queueProbe: true });
   const authenticator = await registered(home);
   const path = '/api/v1/opsInbox:restoreStorageBatch';
   const batch = 'tasks-copies:sample-1';
@@ -390,11 +401,17 @@ it('queues one restore through Home only after proving that exact batch', async 
   const id = request();
   const first = await restore(batch, proof, id);
   expect(first.status).toBe(200);
-  const run = await first.json();
-  expect(run).toMatchObject({ run_id: expect.any(String) });
+  const run = await answer<RestoreStorageBatchResponse>(first, RestoreStorageBatchResponseSchema);
+  expect(run.run_id).toMatch(/^op-/);
   expect(await (await restore(batch, proof, id)).json()).toEqual(run);
   expect(await refusal(await restore('tasks-copies:sample-2', proof, id))).toMatchObject({ code: 'request_conflict' });
   expect(await refusal(await restore(batch, proof))).toMatchObject({ code: 'proof_used' });
+  const queue = await home.queue();
+  expect(
+    await queue.probeSelect(
+      "SELECT run_id, target, via, tier FROM ops_runs WHERE app = 'storage' AND op = 'restore_trash'",
+    ),
+  ).toEqual([{ run_id: run.run_id, target: batch, via: 'home', tier: 'T2' }]);
   const record = await answer<AppRecord>(await home.fetch('/api/v1/appRecords/storage'), AppRecordSchema);
   expect(record.operations.find(({ id: op }) => op === 'restore_trash')?.runs).toMatchObject([
     { via: 'home', state: 'queued', item: null },

@@ -82,7 +82,9 @@ export function ownerCases(): void {
       const batch = 'tasks-copies:sample-1';
       const proof = await h.proofs.issue({ kind: 'restore_trash', batch });
       for (const via of ['ops', 'ops_owner'] as const)
-        expect(code(await h.guard.restoreStorageBatch(via, signed(1, { batch }, proof), ROUND))).toBe('connection_not_allowed');
+        expect(code(await h.guard.restoreStorageBatch(via, signed(1, { batch }, proof), ROUND))).toBe(
+          'connection_not_allowed',
+        );
       expect(h.proofs.checks).toHaveLength(0);
       expect(h.readRows('SELECT op FROM ops_runs')).toEqual([]);
     });

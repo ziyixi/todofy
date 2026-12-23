@@ -658,7 +658,12 @@ export class HomeState extends HomeTick {
     });
   }
 
-  restoreStorageBatch(batch: string, proof: string | undefined, requestId: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+  restoreStorageBatch(
+    batch: string,
+    proof: string | undefined,
+    requestId: string,
+    at: number | null = null,
+  ): Promise<HomeAnswer<unknown>> {
     return this.serialize(async () => {
       this.refuseWhileRestoring();
       const result = await this.home.restoreStorageBatch(batch, proof, requestId, at ?? Date.now());
