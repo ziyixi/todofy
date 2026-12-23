@@ -57,6 +57,14 @@ describe('findDate', () => {
       expect(findDate([text], NOW), text).toBeNull();
   });
 
+  it('requires actual month names and a calendar day',()=>{
+    expect(findDate(['Market 24, opens 2027-03-18'],NOW)).toBe('2027-03-18');
+    for(const text of ['Decor 12','Marching 4','3 Maybe','Sepia 2','2027年3月','2027-03','2027.3','2027/11'])
+      expect(findDate([text],NOW),text).toBeNull();
+    for(const text of ['9 Sep 2027','Sept. 9, 2027','September 9th 2027'])
+      expect(findDate([text],NOW),text).toBe('2027-09-09');
+  });
+
   it('isDay takes only calendar days as YYYY-MM-DD', () => {
     expect(['2027-03-18', '2028-02-29'].every(isDay)).toBe(true);
     expect(['2027-02-29', '2027-3-18', '18 Mar', ''].some(isDay)).toBe(false);
