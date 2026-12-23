@@ -8,13 +8,13 @@
     },
     "books": {
       "desired": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20",
-      "observed": "5bc5146e6a59ebb32f60e5505d7583b37cd016f9",
-      "state": "due"
+      "observed": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20",
-      "observed": "448756e1d44d5a22756a88552176459d8a97295c",
-      "state": "due"
+      "observed": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20",
+      "state": "converged"
     },
     "codex-gateway": {
       "desired": "448756e1d44d5a22756a88552176459d8a97295c",
@@ -92,8 +92,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20",
-      "observed": "1e9b69664f96b0af5ad612137a84940ce808423f",
+      "desired": "a8c435620dcbfa10dfd9096db0cc6e1aec6905e2",
+      "observed": "c56fea93fc99258493e340ace6aba151e107c9d6",
       "state": "due"
     },
     "recall": {
@@ -151,13 +151,13 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 51271753194,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51271753194",
-    "source": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20",
-    "tree": "7a51d2f5134e1828bd14acaeb69f1014062b77df"
+    "id": 51272305568,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51272305568",
+    "source": "a8c435620dcbfa10dfd9096db0cc6e1aec6905e2",
+    "tree": "a6ef32646cceda0f886c165ec9e585cea2e00a90"
   },
   "holds": [],
-  "run": 51273072831,
+  "run": 51273761752,
   "units": {
     "api": {
       "check": {
@@ -297,8 +297,8 @@
     "private": {
       "gitlink": "24342bab301da344fe9a063f2642e38ab245a597",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51271753194",
-      "source": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51272305568",
+      "source": "a8c435620dcbfa10dfd9096db0cc6e1aec6905e2"
     },
     "recall": {
       "check": {
