@@ -510,7 +510,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
         new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')),
         DOCUMENT_MAX_BYTES,
       );
-      if (plain?.length !== row.text_bytes || (await sha256Hex(plain)) !== row.text_sha256)
+      // Cold archive records can lack the plaintext digest. readContent already checked the stored gzip.
+      if (
+        plain?.length !== row.text_bytes ||
+        ((row.archived_ms === null || row.text_sha256 !== '') && (await sha256Hex(plain)) !== row.text_sha256)
+      )
         throw new DropboxError('blob_corrupt');
       text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(plain);
     } catch (failure) {

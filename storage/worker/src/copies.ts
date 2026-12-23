@@ -1,7 +1,8 @@
 /**
- * The second copies Storage holds and what their restore drills say, for the console: the apps BACKUP_OBJECT_CALLERS
- * admits, the fixed backup clients' copies and, last, Storage's own backup, which has no second copy. Read from the
- * drills' own state (drill.ts, restore.ts, code-backup.ts); nothing here reaches the provider.
+ * The second copies Storage holds and what their restore drills say, for the console: those of the apps
+ * BACKUP_OBJECT_CALLERS admits (Storage's own among them), the fixed backup clients' and, last, Storage's own backup in
+ * its bucket, which its own restore drills. Read from the drills' own state (drill.ts, restore.ts, code-backup.ts);
+ * nothing here reaches the provider.
  */
 import type { DrillRecord } from '@ziyixi/backup-kit';
 import { CODE_CLIENT_ID, CODE_NAMESPACE, type CodeBackupState } from './code-backup.ts';
@@ -13,7 +14,7 @@ export type CopyDrill = 'waiting' | 'passed' | 'failed' | 'elsewhere';
 
 export interface CopyFacts {
   readonly app: string;
-  /** Empty for Storage's own backup. */
+  /** Empty for Storage's own backup in its bucket. */
   readonly namespace: string;
   readonly drill: CopyDrill;
   /** Milliseconds; 0 before the first. */
@@ -96,7 +97,7 @@ function ownCopy(record: DrillRecord): CopyFacts {
   };
 }
 
-/** Every copy in app order, then Storage's own backup. */
+/** Every copy in app order, then Storage's own backup in its bucket. */
 export function copyFacts(sources: CopySources): CopyFacts[] {
   const { callers, drills, vps, kv, code, own } = sources;
   const copies = [...callers].map(([app, namespace]) =>

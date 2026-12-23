@@ -1,7 +1,7 @@
 /**
  * What the daily backup of MailsortState holds (../../docs/backup.md): every table of its SQLite, into the private bucket
  * `mailsort-backups` (binding BACKUPS). The job, its second copy and backup_now are the apps' shared ones
- * (@ziyixi/backup-kit: `sqlBackup`, read by primary key, with manual backups, run by the object's `backupHost`,
+ * (@ziyixi/backup-kit: `sqlBackup`, read by primary key, with manual backups, run by the object's `storeHost`,
  * state.ts); this module holds what is Mailsort's: the format, the rows that are no data and the declared job that says
  * when it runs (jobs.ts).
  *
@@ -18,9 +18,10 @@ import { SCHEMA_VERSION } from './store.ts';
 export const BACKUP_FORMAT = 'mailsort-backup-v2';
 const DATA_META = "key != 'schema_version'";
 /**
- * Rows a new object fills by itself before its setup or restore, by table, as SQL a row matches: history registration,
- * counters, request IDs, and the operation runs Home had refused there. They do not make a store non-empty (which no job
- * backs up: its empty copy would only push out a good one), and a restore deletes them before it loads.
+ * Rows a new object that found no backup fills by itself before its setup, by table, as SQL a row matches: history
+ * registration, counters, request IDs, and the operation runs Home had refused there. They do not make a store non-empty
+ * (which no job backs up: its empty copy would only push out a good one), and a restore the owner still starts then
+ * deletes them before it loads.
  */
 const NO_DATA_ROWS: Readonly<Record<string, string>> = {
   meta: DATA_META,

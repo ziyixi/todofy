@@ -33,7 +33,7 @@ icon = "mail"
 accent = "teal"
 access = true
 # The codes of ops-status.ts: mailsort is in no flow stage.
-app_only_signals = ["backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale", "second_copy_missing", "restore_drill_failed",
+app_only_signals = ["maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale", "second_copy_missing", "restore_drill_failed",
   "restore_drill_stale", "gmail_auth_failed", "gmail_not_configured", "sync_stale", "prompt_changed",
   "claude_not_configured", "claude_auth", "claude_unavailable", "claude_spend_limit",
   "codex_not_configured", "codex_auth", "codex_unavailable", "codex_quota",

@@ -33,6 +33,10 @@ backup bucket 30 a call. A request then answers UNAVAILABLE, and the same `reque
 The jobs object goes on with its other work: a backup, a push or a mail count that got no answer never holds a reminder.
 `bazel test //tasks/faults:check` runs the production bundle while each of them never answers.
 
+On an empty D1, TaskJobs checks the backup bucket and its second copy before admitting task traffic. TaskInbox and
+the task APIs wait for the same recovery decision. The separate Mail proxy keeps its existing authorization.
+[Automatic account recovery](backup.md#automatic-account-recovery) describes the gate and the change feed.
+
 Tasks is the only task source; no consumer reads or writes Todoist. Existing task IDs and planning internal
 IDs survived the cutover.
 
@@ -584,9 +588,10 @@ time]; and a summary of Today [09:00, account-local], skipped when Today is empt
 push go out as one push that names them. Each push carries Today's count for the app's badge; the service worker
 shows every push as a notification (iOS requires it) and a tap opens the task (`?task=`) or Today.
 
-The jobs object (`TaskJobs`) keeps the settings, its self-made VAPID key pair (non-expiring; a 12-hour token signs each
-push), the devices, the cursor and the next time, never in D1 and never in a backup. Its Alarm runs reminders after the
-jobs; with no device nothing reads D1. A due wake reads one D1 batch (three statements) and pushes to at most 20
+D1 stores the owner's preferences in `reminder_settings`. Masked updates change only the selected fields.
+`TaskJobs` keeps the VAPID key pair, device subscriptions, cursor and next delivery time outside the backup.
+Its Alarm runs reminders after the jobs. With no devices, delivery reads nothing. A due wake reads the settings,
+then one D1 batch (three statements), and pushes to at most 20
 endpoints; a wake that pushed leaves the backup's steps to the next wake a second later. A task write through the owner
 API or TasksApi clears the cached next time and wakes the object when a device listens, so an edited time is read
 again, also when the write comes while a wake is pushing or backing up. A timed reminder more than 30 minutes late and a

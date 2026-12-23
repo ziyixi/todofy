@@ -586,8 +586,10 @@ test('a retried event keeps its creation time: pending_stale holds while it wait
 /** MailCoordinator on a SQLite Durable Object storage, with `w`'s D1; `hold` makes the pass's statement wait. */
 function coordinator(w) {
   const db = new DatabaseSync(':memory:');
+  const kept = new Map();
   let alarm = null;
   const storage = {
+    kv: { get: (key) => kept.get(key), put: (key, value) => kept.set(key, value) },
     sql: {
       exec(sql, ...values) {
         const query = db.prepare(sql),

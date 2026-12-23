@@ -7,7 +7,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
 - `history.py`: the releases of the last two weeks, which `releases.json` alone would forget.
-- `desired.py` and `.github/workflows/deploy.yml`: what production should run ([Desired state](#desired-state)).
+- `desired.py`, `same_content.py` and `.github/workflows/deploy.yml` determine [what should run](#desired-state).
 - `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, Deploy, private lane, reconcile, Infra apply
   and Infra auto apply run, every six hours and on demand; on any other branch it only reads and prints.
 - Home's 发布 tab reads the branch (`desired.json` beside `releases.json`) and shows each unit's desired commit next to
@@ -121,6 +121,25 @@ every Deploy release reads what to run.
   (`DEPLOY_IMAGE_UNVERIFIED`), then pins the package's image by that digest. A pinned entry keeps its digest until its
   commit (or `after`) changes; a failed lookup logs `<code> <unit> source=<commit>` and is tried again by the next
   record.
+- **Unchanged public services.** `same_content.py` compares a newly selected push with the verified running
+  release of Books Convert, Codex Gateway, KV Store or Newsletter. The receipt must match the prior desired
+  commit and the exact workload and image digest. A newer pending receipt prevents reuse. The candidate must
+  pass the same image pinning and provenance checks as a normal release.
+  - The ordered layers and runtime configuration must match. The comparison verifies the manifest, configuration
+    and final identity layer against their digests, then ignores only the image revision label and the matching
+    `source_sha` field in that service's `build-info.json`. Access policy, other labels, commands, environment,
+    file permissions and all other layer content still count. The Git identities of the entire
+    `platform/k3s/<unit>` directory and the service's `app.toml` must also match.
+  - When they match, the entry keeps the running source, run and pinned image, and records the newer checked
+    `source` and `run` under `same`. This also keeps the current Pod template and request ID. The next selected
+    commit compares against the running release again. If its receipt ceases to match, the newer source returns
+    to normal pinning. `DEPLOY_DESIRED_SAME` records a match. An unreadable comparison logs a fixed
+    `DEPLOY_DESIRED_UNCOMPARED` code and continues with the normal release.
+  - A change to a Secret reference or version in the release files counts. The four services read existing
+    operator-installed resources. After separate maintenance, use the explicit CI dispatch for a fresh release
+    or the [existing restart procedure](../../docs/ci-cd.md). A dispatch takes the latest selected source
+    and requires fresh verification even if the program is identical. Platform always follows its normal
+    release path because it also updates access and synchronizes a Secret.
 - **The releases** (`release_plan`, written with `--github-output`): for each unit that is `due` or `unknown`,
   `<unit>_deploy=true` and `<unit>_source` (the desired commit).
   - A Worker also gets `<unit>_run`, the run that kept the Worker archive CI built for that commit's tree (a `main` run

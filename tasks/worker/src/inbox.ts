@@ -20,6 +20,7 @@ import type { Env } from './env.ts';
 import { invalid } from './errors.ts';
 import { routedProject } from './inbox-routes.ts';
 import { commit, fingerprint, replay } from './receipts.ts';
+import { checkRestored } from './gate.ts';
 import { MAX_DESCRIPTION, MAX_TITLE } from './task-validation.ts';
 
 /** A Worker's name, as task_inbox_days and task_inbox_routes take it (migrations/0014_task_inbox_any_app.sql). */
@@ -112,7 +113,9 @@ export class TaskInbox extends WorkerEntrypoint<Env, InboxProps> implements wire
       throw new Error('invalid_input' satisfies wire.ErrorCode);
     }
     try {
-      return await createInboxTask(withLimits(this.env).DB, source, request, Date.now());
+      const env = withLimits(this.env);
+      await checkRestored(env);
+      return await createInboxTask(env.DB, source, request, Date.now());
     } catch (error) {
       throw refusal(error);
     }

@@ -137,8 +137,9 @@ ordering. The dated old-client responses were removed on 2026-12-11 ([history](.
 ## 6. Backups, metrics and local harness details
 
 Daily backups freeze their column set, write table parts and the manifest last, and temporarily hold ledger writes.
-Restore into a new empty D1 and verify it before switching bindings under maintenance. Details and actual commands
-are in [setup/recovery](cloudflare-setup.md#7-backups-and-restore). The newest complete backup also goes to Dropbox:
+The coordinator runs the shared D1 host before ledger work, including interrupted summaries, metrics and retention.
+Keep the root `todofy-d1-backup-v1` layout. Keep table removals and stored-value rewrites aligned in the migrations,
+`worker/src/core/sql/restore.ts` and `tools/backup_restore.py`. See [setup/recovery](cloudflare-setup.md#7-backups-and-restore). The newest complete backup also goes to Dropbox:
 the core calls Storage's `BackupObjects` over JS RPC (`BACKUP_COPIES`), never while a backup job holds the ledger and
 only in alarm invocations without a summary or run step. Job, copy and retention are the shared host's
 (`@ziyixi/backup-kit`); `worker/src/runtime/backup.ts` names the tables: a migration that adds one, or a column, adds it

@@ -148,7 +148,7 @@ export class CapacityLedger {
     if (page.truncated) throw new Error('capacity_bootstrap_in_progress');
   }
   /** One full O(active) sum; the running total is adjusted synchronously by every writer. */
-  private recount(): void {
+  recount(): void {
     this.storage.sql.exec(
       `INSERT INTO capacity_totals(id,allocated,checked) SELECT 1,COALESCE(sum(bytes),0),? FROM capacity_allocations WHERE released=0
       ON CONFLICT(id) DO UPDATE SET allocated=excluded.allocated,checked=excluded.checked`,

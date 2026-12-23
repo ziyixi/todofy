@@ -257,7 +257,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAILSORT', guard: false },
     tile_metric: { kind: 'counter', name: 'pending' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale', 'gmail_auth_failed', 'gmail_not_configured', 'sync_stale', 'prompt_changed', 'claude_not_configured', 'claude_auth', 'claude_unavailable', 'claude_spend_limit', 'codex_not_configured', 'codex_auth', 'codex_unavailable', 'codex_quota', 'openai_not_configured', 'openai_auth', 'openai_unavailable', 'google_not_configured', 'google_auth', 'google_unavailable'],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale', 'gmail_auth_failed', 'gmail_not_configured', 'sync_stale', 'prompt_changed', 'claude_not_configured', 'claude_auth', 'claude_unavailable', 'claude_spend_limit', 'codex_not_configured', 'codex_auth', 'codex_unavailable', 'codex_quota', 'openai_not_configured', 'openai_auth', 'openai_unavailable', 'google_not_configured', 'google_auth', 'google_unavailable'],
     order: 9,
   },
   {
@@ -362,7 +362,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'STORAGE', guard: false },
     tile_metric: null,
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale', 'restore_drill_failed', 'restore_drill_stale', 'vps_backup_stale', 'vps_copy_stale', 'kv_backup_stale', 'kv_copy_stale', 'code_backup_stale', 'code_drill_stale', 'copy_retention_failed', 'machine_auth_refused'],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale', 'restore_drill_failed', 'restore_drill_stale', 'vps_backup_stale', 'vps_copy_stale', 'kv_backup_stale', 'kv_copy_stale', 'code_backup_stale', 'code_drill_stale', 'copy_retention_failed', 'machine_auth_refused'],
     order: 35,
   },
   {

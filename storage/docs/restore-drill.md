@@ -20,6 +20,8 @@ Storage's tile.
   and SHA-256 compared; nothing is loaded, and the drill reports no tables or rows.
 - **Storage's own backup.** From its bucket `storage-backups`, the backup `latest.json` names, by Storage's own restore
   (below), once Storage made its first backup.
+- **Storage's own second copy.** From `storage-copies` in Dropbox, through the same bounded scratch check as the
+  other SQL copies. This namespace is internal and has no service binding.
 
 The apps' backup formats share one shape, which is all a drill relies on: a manifest with a `format` of the form
 `<name>-v<n>`, a `tables` list (at the top, or under the one key that holds it, as Tasks' `tasks` and the links app's
@@ -72,7 +74,7 @@ namespace-bound `BackupObjects.provenBackup`. Storage refuses a cleanup that omi
 
 ## Storage's own backup
 
-Storage's own backup is drilled by the code that would restore it after a disaster, not by the generic load above: the
+Storage's primary backup is drilled through the same code as the owner restore. It uses the
 apps' shared drill (`@ziyixi/backup-kit` `drill.ts`) on Storage's restore (`worker/src/restore.ts`, the same
 `RestoreBackup` runs). StorageState's Alarm job `own_drill` starts a drill in a second StorageState named
 `restore-drill-own`, which restores the newest complete backup into its real tables (every part's SHA-256 and row count
@@ -96,8 +98,9 @@ than that the backup is wrong. Ops reports:
   underscores, within ops-v1's 12 metrics), so Home's item says which drill failed and why.
 - `restore_drill_stale` (warning, the same metrics): an app without a passed drill for 35 days, counted from its first
   drill while it has none, or a new app still without a backup 3 days after its first drill (`reason_no_backup`).
-- Counters `drill_<app>_age_hours` for at most 18 apps (ops-v1 allows a status 32 counters); a test keeps the deployed
-  copies within that.
+- Counters `drill_<app>_age_hours` cover up to 17 apps alongside 15 other counters. A test checks the deployed
+  set against the 32-counter limit. Storage reports its two drills together. Either can produce a finding and
+  the older successful check determines the age when both have passed.
 
 The drill state is the KV key `restore_drill` of StorageState (Storage's own drill: `own_restore_drill`), which its
 backup leaves out with the rest of the KV.

@@ -4,17 +4,31 @@
  */
 import { createHash } from 'node:crypto';
 import { ORIGIN, type Cloud } from './cloud.ts';
+import type { Service } from './outside.ts';
 import type { Tables } from './state.ts';
+
+/** The same selection controls fixtures and their expected local bookkeeping. */
+export const chosen = (variable: string): ((name: string) => boolean) => {
+  const names = (process.env[variable] ?? '').split(',').filter((name) => name !== '');
+  return (name) => names.length === 0 || names.includes(name);
+};
 
 export interface AppRebuild {
   /** The app's name in the report; a Worker's is its own name. */
   readonly name: string;
   /** Its namespace in Dropbox. */
   readonly namespace: string;
-  /** Its bucket's binding, where its copy comes back to; `BACKUPS` when it says nothing. */
-  readonly bucket?: string;
+  /** The bucket the copy returns to. Default BACKUPS. Null for an archive read directly from its own folder. */
+  readonly bucket?: string | null;
+  /** Compare every row but omit sample contents from logs and the report. */
+  readonly omitSamples?: boolean;
+  /** Release variables that differ from the fault tests, and loopback services that survive both accounts. */
+  readonly vars?: Readonly<Record<string, string>>;
+  readonly outside?: Readonly<Record<string, Service>>;
   /** Puts data in the way the app gets it: through its own interfaces, every value invented. */
   readonly fill: (account: Cloud) => Promise<unknown>;
+  /** Finish time-sensitive steps before the old account advances another twenty minutes. */
+  readonly beforeJump?: (account: Cloud) => Promise<void>;
   /** Finish due work that changes the old account's rows before recording them for comparison. */
   readonly beforeSnapshot?: (account: Cloud) => Promise<void>;
   /**
@@ -33,11 +47,13 @@ export interface AppRebuild {
   readonly restored: (account: Cloud) => Promise<boolean>;
   /** Uses the app on the data that came back; throws when it does not work. */
   readonly works: (account: Cloud) => Promise<unknown>;
+  /** Exercises that change rows under comparison run after reading the restored account. */
+  readonly afterSnapshot?: (account: Cloud) => Promise<void>;
   /**
    * What does not come back and why that is right, by `<store> <table>` as state.ts names them. A table named here that
    * comes back whole fails the drill, so the list stays true.
    */
-  readonly lost?: Readonly<Record<string, string>>;
+  readonly lost?: Readonly<Record<string, string>> | ((before: Tables) => Readonly<Record<string, string>>);
   /** The newest complete copy among the namespace's keys, for a layout other than the backup kit's. */
   readonly newest?: (keys: readonly string[]) => { readonly backup: string; readonly time: number } | undefined;
   /** For a part that is no Worker (a VPS service): what it holds now. Called before its machine is gone. */

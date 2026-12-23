@@ -6,7 +6,7 @@ import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
-import { mailbox } from './gmail.ts';
+import { mailbox, readyMailbox } from './gmail.ts';
 
 const COUNTED = {
   received_count: 3,
@@ -35,6 +35,7 @@ programsFaults(
   'MailsortUiApi',
   MailsortUiService,
   {
+    ready: readyMailbox,
     read: (api) => api.listLabels({}),
     change: (api) => api.initializePriorities({ requestId: crypto.randomUUID() }),
   },
@@ -43,5 +44,6 @@ programsFaults(
 statusFaults('mailsort', [], mailbox);
 backupFaults({
   others: mailbox,
+  ready: readyMailbox,
   fill: (service) => service.client(MailsortUiService).initializePriorities({ requestId: crypto.randomUUID() }),
 });

@@ -2,19 +2,19 @@
  * Ops (contracts/ops-v1): Home's view of Tasks through its service binding, never a public route. The change feed and the
  * newest GTD day's counts come from one D1 batch, and the jobs object says how its backup does and which Mac app runs
  * (mac-app.ts); asking it arms its Alarm when none is set (jobs.ts), the one write ops-v1 allows. A quiet task list is
- * healthy. There is no guard. With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (op-runs.ts) from
+ * healthy. Maintenance reports a database awaiting restore. With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (op-runs.ts) from
  * the jobs object's run ledger.
  */
-import { backupReport } from '@ziyixi/backup-kit/host';
+import { storeReport } from '@ziyixi/backup-kit/store';
 import { joinParts, type SignalFacts, writeStatus } from '@ziyixi/ops-kit';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { within } from '@ziyixi/worker-kit/dependency';
 import { STATUS_WAIT_MS } from './dependencies.ts';
-import type { Env } from './env.ts';
+import { jobsObject, type Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
-import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
+import type { JobsStatus } from './jobs.ts';
 import { macAppOps } from './mac-app.ts';
 import { CAPABILITIES } from './op-runs.ts';
 
@@ -57,8 +57,6 @@ async function readDatabase({ DB: db }: Env): Promise<{ sequence: number; days: 
   };
 }
 
-const jobsObject = (env: Env): DurableObjectStub<TaskJobs> => env.JOBS.get(env.JOBS.idFromName(JOBS_OBJECT));
-
 /** What a read answers, or null when it fails or takes longer than STATUS_WAIT_MS. */
 const read = <T>(what: string, call: () => Promise<T>): Promise<T | null> =>
   within(what, STATUS_WAIT_MS, Promise.resolve().then(call)).catch(() => null);
@@ -83,9 +81,9 @@ async function status(env: Env): Promise<wire.OpsStatus> {
     const parts = [
       { counters: { database_ready: 1, change_sequence: database.sequence } },
       gtdFacts(database.days, jobs?.since, now),
-      ...(jobs ? [backupReport(jobs.report, now), macAppOps(jobs.mac_app, now)] : []),
+      ...(jobs ? [storeReport(jobs.report, now), macAppOps(jobs.mac_app, now)] : []),
     ];
-    return { modes: MODES, ...joinParts(...parts) };
+    return { modes: { maintenance: jobs?.report.restoring ?? false }, ...joinParts(...parts) };
   });
 }
 

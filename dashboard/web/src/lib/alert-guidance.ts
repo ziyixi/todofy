@@ -181,6 +181,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '把随代码变长的清单从登记信息里拿出来，单独作为一项配置存放，再发布控制台；低于四分之三后自动恢复。',
   ),
   backup_failed: BACKUP_MISSING,
+  maintenance_mode: guide(
+    '应用停着一部分工作：部署开关让它停着，或者它正在取回、恢复自己的备份。指标写着「已有数据，备份没有恢复」时它照常在用，只是新数据先进来了，更早的备份没有进去。',
+    '恢复会自己做完，不用操作。「已有数据，备份没有恢复」要决定一次：换回旧备份就按该应用的备份手册调用一次恢复（会先备份现有数据）；不换就留着新数据，这份备份过期后提醒消失。',
+  ),
   second_copy_failed: SECOND_COPY_LATE,
   second_copy_stale: SECOND_COPY_LATE,
   second_copy_missing: guide(

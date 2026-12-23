@@ -280,6 +280,21 @@ describe('插件口令', () => {
 });
 
 describe('备份到 Dropbox', () => {
+  it('distinguishes archive recovery and an interrupted connection from completed backup', async () => {
+    const fake = new FakeServer();
+    for (const [code, heading, detail] of [
+      ['archive_restoring', '正在恢复浏览记录', '正在恢复访问记录和正文搜索'],
+      ['restore_other_folder', '归档恢复已暂停', '重新连接原来的 Dropbox 应用'],
+    ] as const) {
+      fake.backup.errorCode = code;
+      const root = await open(fake, '/settings');
+      const backup = card(root, '备份到 Dropbox');
+      expect(root.querySelector('.status-line')?.textContent).toContain(heading);
+      expect(backup.textContent).toContain(detail);
+      expect(backup.textContent).not.toContain('已全部备份');
+    }
+  });
+
   it('not connected: the steps at Dropbox with the exact Redirect URI, and 连接 goes to Dropbox with the App key', async () => {
     const fake = new FakeServer();
     fake.backup = create(DropboxBackupSchema, { name: 'dropboxBackup' });

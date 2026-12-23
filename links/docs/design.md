@@ -113,7 +113,9 @@ Every table is backed up daily into the private R2 bucket `links-backups` by the
 `@ziyixi/backup-kit` (`src/backup.ts`): one bounded step per Alarm of the `LinksBackup` object (`src/backup-object.ts`),
 gzip NDJSON parts with their SHA-256 in a manifest, the newest 30 backups kept. Home reads the backup's age and failures through the `Ops` entrypoint (`src/ops.ts`), and can
 start a manual backup there (the ops.catalog.v1 operation `backup_now`, `src/ops-catalog.ts`), kept beside the 30. What
-is copied, the restore into a new database and its rehearsal: [backup](backup.md).
+is copied and how the database restores itself are described in [backup](backup.md).
+The owner and program APIs call `checkRestored` after their existing authorization checks. While an empty database
+waits for its backup or carries the restore marker, the API answers `RESTORE_RUNNING`. Redirects still use one read.
 
 D1 has no interactive transactions, so each write is one batch built from what the request read: every `UPDATE` is
 conditional on the etag it read, every derived row (the revision, the request log entry) is inserted only where the
@@ -193,7 +195,7 @@ The Worker's and the launcher's sizes are held to the guards every app shares (`
 - `worker/test/ops-status.test.ts`: the Ops answers, byte for byte the contract fixtures `OpsStatus/links-ok.json` and
   `OpsStatus/links-degraded.json`.
 - `worker/test/ops-catalog.test.ts`: `app.toml`'s `[[operations]]` against the code's operation table and capability.
-- `tools/test/*.test.mjs`: the restore tool on node:sqlite (download, config, SQL, verify) with stand-ins for wrangler.
+- `//tools/rebuild-drill:drill` recreates an account from synthetic Dropbox copies and tests the first writes.
 - `faults/links.fault.test.ts`: the release bundle while D1, R2, Storage, Access or Home fails.
 - `web/src/*.test.ts` (jsdom): the launcher's logic, the transport (the CSRF header, retries), the page against a fake API
   served by the same shared transcoder, and the no-external-request rules.

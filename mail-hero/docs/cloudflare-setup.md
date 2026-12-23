@@ -84,8 +84,10 @@ UI 在固定 Custom Domain，Worker 另行校验 Access JWT。owner/alias 是同
 
 每日快照的流程、格式、第二副本与接口见[原生备份](native-backup.md)，下载与离线恢复见[恢复工具](../deploy/backup/README.md)。
 
-## 9. 隔离恢复
+## 9. 恢复
 
-使用新空 D1/R2，不绑定真实入站，强制维护和停发。核对同一版本的 schema、对象字节/hash/metadata、最新删除清单和独立恢复凭据，再重建 DO 调度与容量状态。保留 event_id 和冻结 bytes，对不确定交付与消费者账本对账后才安排切换。
+新账户使用新空 D1 和邮件桶，协调器通过存储应用等待 Dropbox 并[自动恢复](native-backup.md#自动恢复)。等待和恢复期间不收件、不投递，原有维护和停发开关始终有效。
+
+隔离演练不绑定真实入站，使用合成邮件和本机接收端。离线恢复到本机时保持停发，核对 schema、对象字节和元数据、最新删除清单及独立恢复凭据。不确定的交付按原 event_id 与消费者账本对账。
 
 stateful binding 切换需独立审核；生产发布只提升同一编译归档，不临时从源码重打包。D1 Time Travel 仅覆盖 D1，同账户桶也不等于账户外恢复。实际恢复、路由切换和 RPO/RTO 单独取证，历史范围见[验收记录](verification-native.md)。

@@ -41,7 +41,7 @@ Off 不执行；Shadow 记录判断但不改 Gmail；Live 应用判断。部署�
 Router 合同调用模型。Gmail 授权是 owner 从本机用 `deploy/mint-token.mjs` 写入的 Worker secret，发布不覆盖，不进入
 GitHub。拿到钥匙的程序经[程序入口](../api/README.md)走同一套 API，页面能做的都能做。
 
-日备份保留完整数据和恢复能力，恢复不重放 Gmail 写入。Home 可经 Ops 的 `backup_now` 另做一份手动备份（只留最新一份，
+空存储先查最新完整备份。恢复期间暂停收件和分拣，恢复后不重放 Gmail 写入。Home 可经 Ops 的 `backup_now` 另做一份手动备份（只留最新一份，
 不占 30 份定时轮转，复制期间流水线暂停）；经 owner 批准还可用 `mode_off`、`mode_live` 改 owner 的模式（与设置相同、
 不会自动恢复；`mode_live` 只能由 owner 在 Home 上发起；生效模式仍不超过部署变量 `MAILSORT_MODE`，上限低于正式时 `mode_live` 被拒绝）。正常发布走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），完成实际配置对账；
 不会改变已保存模型、模式、提示词、额度或已有邮件。

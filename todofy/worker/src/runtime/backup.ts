@@ -6,12 +6,14 @@
  * TodofyCore is the only writer of the tables. While a job runs it takes no other step and refuses the owner's writes, so
  * the rows are all of one moment and the manifest names no change marks. tools/backup_restore.py reads a backup back.
  */
-import { d1Backup, type BackupClock, type D1Table } from '@ziyixi/backup-kit';
-import { backupHost, type BackupReport } from '@ziyixi/backup-kit/host';
+import { d1Backup, d1Gate, type D1BackupConfig, type BackupClock, type D1Table } from '@ziyixi/backup-kit';
+import type { BackupReport } from '@ziyixi/backup-kit/host';
+import { d1StoreHost } from '@ziyixi/backup-kit/d1-store';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob, type Job } from '@ziyixi/worker-jobs';
 import type { OverviewDict } from '../core/owner-ui.ts';
-import type { Env } from '../env.ts';
+import { LEDGER_RESTORE } from '../core/sql/restore.ts';
+import { flag, type Env } from '../env.ts';
 import { nowMs } from './util.ts';
 
 /** Todofy's `[[jobs]]` (app.toml), which `python3 tools/service-catalog/catalog.py` writes here; docs/jobs.md. */
@@ -82,6 +84,8 @@ export const BACKUP_TABLES: readonly D1Table[] = [
 const iso = (ms: number | null | undefined): string | null => (ms ? new Date(ms).toISOString() : null);
 
 export interface LedgerBackup {
+  /** A new or interrupted ledger stays closed until the backup host has accounted for its copy. */
+  serves(): Promise<boolean>;
   /** A job runs: nothing else may write the ledger. */
   holdsLedger(): boolean;
   /** When the job's next step is due, and when that of the job or the second copy is (ms; Infinity for none). */
@@ -116,7 +120,7 @@ export function ledgerBackup(
       look: async (now, work) => (heldUntil() > now ? undefined : own.look(now, work)),
     };
   };
-  const job = d1Backup(env.DB, {
+  const backup: D1BackupConfig = {
     format: 'todofy-d1-backup-v1',
     clock,
     tables: BACKUP_TABLES,
@@ -124,14 +128,29 @@ export function ledgerBackup(
     // Six weeks, which the weekly backups of the former retention reached back.
     keep: 42,
     around: (name, backup, run) => step(`backup.${name}`, [`todofy-${backup}`], run),
-  });
-  const host = backupHost(storage, { job, bucket, copies: env.BACKUP_COPIES });
+  };
+  // The clock and guard inspect the same saved daily job. Only the host runs it.
+  const job = d1Backup(env.DB, backup);
+  const host = d1StoreHost(storage, { db: env.DB, backup, restore: LEDGER_RESTORE, bucket, copies: env.BACKUP_COPIES });
+  const maintenance = d1Gate();
   const jobDue = (): number => job.backupStatus(storage, bucket).due;
 
   return {
+    async serves() {
+      if (!bucket) return true;
+      // A deployment hold permits reads of an existing ledger, but must never initiate a restore.
+      if (flag(env, 'MAINTENANCE_MODE')) return maintenance(env.DB, () => Promise.resolve(false));
+      const ready = await host.serves(nowMs()).catch(() => false);
+      if (!ready) {
+        const next = host.due(nowMs());
+        const armed = await storage.getAlarm();
+        if (armed === null || armed > next) await storage.setAlarm(next);
+      }
+      return ready;
+    },
     holdsLedger: () => bucket !== undefined && job.manualFacts(storage, bucket).active,
     jobDue,
-    due: () => host.due(),
+    due: () => host.due(nowMs()),
     step: () => host.step(nowMs()),
     report: (now) => host.report(now),
     overview() {

@@ -25,6 +25,8 @@
  * One made before 0010_gtd_report.sql restores commitment history empty and starts reporting coverage at restore.
  * One made before 0014_task_places.sql restores no moved occurrences' anchors and no places left: both columns empty.
  *
+ * A copy made before 0015_reminder_settings.sql uses the default reminder preferences.
+ *
  *   node tools/backup-restore.ts download --out <outside>/restore --remote
  *   node tools/backup-restore.ts config --database-name tasks-restore --database-id <uuid> --out <outside>/restore.toml
  *   node tools/backup-restore.ts sql --in <outside>/restore --out <outside>/tasks-restore.sql
@@ -84,6 +86,7 @@ export const RESTORE_ORDER = [
   'weekly_reviews',
   'task_inbox_routes',
   'task_inbox_days',
+  'reminder_settings',
 ];
 /** The tables 0005_focus.sql added. Older backups lack all three; the migration seeds the one timer row. */
 export const FOCUS_TABLES = ['day_steps', 'focus_entries', 'focus_timer'];
@@ -102,6 +105,7 @@ const ADDED = [
   { migration: '0008_mail_gtd_inbox.sql', tables: MAIL_GTD_TABLES },
   { migration: '0009_goals.sql', tables: GOAL_TABLES },
   { migration: '0010_gtd_report.sql', tables: GTD_REPORT_TABLES },
+  { migration: '0015_reminder_settings.sql', tables: ['reminder_settings'] },
 ];
 /** The one row a migration seeds, which a backed-up row of that table replaces. */
 const SEEDED = ['focus_timer', 'plan_board', 'mail_settings', 'gtd_reporting'];

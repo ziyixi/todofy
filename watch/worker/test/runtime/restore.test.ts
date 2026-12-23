@@ -2,10 +2,11 @@
  * docs/backup.md rehearsed with the real WatchState in workerd: a store with watches, changes, notifications, a task
  * request Tasks never created and page evidence (texts and a screenshot) backs itself up from its alarm at the daily
  * slot (owner writes refused meanwhile, Home's view after); tools/backup-restore.ts downloads the backup with wrangler,
- * checks it and uploads it into the bucket of a new namespace; the owner restores it there through the API (the private
+ * checks it and uploads it into the bucket of a new namespace; the owner names it there through the API (the private
  * binding may not, other writes wait); the new store then equals the old one row for row, its empty evidence bucket
  * holds every object byte for byte, and nothing old acts again: no task, no Work report (the event feed's positions
- * expire). An object the Worker no longer addresses stops its alarm. The monthly restore drill restores the newest backup
+ * expire). A new object whose bucket names a newest backup restores it by itself before it looks at a page. An object the
+ * Worker no longer addresses stops its alarm. The monthly restore drill restores the newest backup
  * into the scratch object with this same restore and the store keeps its end. Synthetic pages only.
  */
 import { spawnSync } from 'node:child_process';
@@ -202,6 +203,7 @@ async function restoreIntoNewNamespace() {
     browser: true,
     tasks: true,
     persistTo: target,
+    unsettled: true,
   });
   b = restoreTarget;
   await loadBucket(await b.mf.getR2Bucket('BACKUPS'), join(work, 'upload-files'), BUCKET);
@@ -214,7 +216,7 @@ async function restoreIntoNewNamespace() {
   await b.clock(restoredAt);
   await b.run(restoredAt);
   expect(await b.mf.getR2Bucket('BACKUPS').then((bucket) => bucket.get('latest.json'))).toBeNull();
-  // An upload writes no latest.json: the restore names the backup.
+  // An upload writes no latest.json, so the store looked for the newest backup and found none: the owner names it.
   expect(reasonOf(await rejection(b.backup.restoreBackup({ name: 'backupStatus', backup: '' })))).toBe(
     'BACKUP_NOT_FOUND',
   );
@@ -376,6 +378,43 @@ describe('backup and restore of the real WatchState', () => {
       }
       expect(await h.alarmAt()).not.toBeNull();
     } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe('a new object whose bucket holds a backup', () => {
+  it('restores the newest one by itself, and asks no site and takes no write before that', async () => {
+    const old = await startHarness({ evidence: true, backups: true });
+    const h = await startHarness({ evidence: true, backups: true, unsettled: true });
+    try {
+      old.sites.html(SHOP, shop(0));
+      await old.clock(T0 + HOUR);
+      const watch = { displayName: '合成：水壶', uri: SHOP, checkIntervalMinutes: 60 };
+      await old.api.createWatch({ watchId: 'shop', requestId: op(), watch });
+      await old.run(T0 + HOUR);
+      const from = await old.mf.getR2Bucket('BACKUPS');
+      const to = await h.mf.getR2Bucket('BACKUPS');
+      for (const { key } of (await from.list()).objects)
+        await to.put(key, new Uint8Array((await (await from.get(key))?.arrayBuffer()) ?? new ArrayBuffer(0)));
+
+      const at = T0 + 2 * HOUR;
+      await h.clock(at);
+      const early = h.api.createWatch({ watchId: 'early', requestId: op(), watch });
+      expect(reasonOf(await rejection(early))).toBe('RESTORE_RUNNING');
+      expect((await h.step(at)).job).toBe('restore');
+      expect(await h.opsStatus()).toMatchObject({ health: 'down', modes: { maintenance: true } });
+      let last = await h.step(at + 1000);
+      for (let steps = 2; last.job === 'restore' && steps < 50; steps++) last = await h.step(at + steps * 1000);
+      expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).restore).toMatchObject({
+        state: BackupRestore_State.SUCCEEDED,
+        backup: 'backups/2026-10-01T010000Z/',
+      });
+      expect(await h.opsStatus()).toMatchObject({ modes: { maintenance: false } });
+      expect((await h.api.listWatches({})).watches.map(({ name }) => name)).toEqual(['watches/shop']);
+      expect(h.sites.requests).toEqual([]);
+    } finally {
+      await old.dispose();
       await h.dispose();
     }
   });

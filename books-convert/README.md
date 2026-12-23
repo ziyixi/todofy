@@ -22,14 +22,18 @@ The shelf knows the program by a token derived from the server's report key, whi
 of strangers, so it never has that key: a container of its own runs first and writes the tokens into files (`tokens.py`,
 `[deployment.prepare]` in [app.toml](app.toml)).
 
-A call to the shelf is given up when its answer still comes in after 150 seconds, or falls silent for 60 seconds (120
-for a page that a model reads). A program that gave no sign for four minutes hangs: `/healthz` fails and the cluster
+Each attempt has a 150-second deadline shared by connection setup, token rotation, headers and all body reads.
+The shorter inactivity limit is 60 seconds, or 120 for a page a model reads. A claim gets one attempt. Other calls
+get up to five attempts, including at most 40 seconds of pauses between them. A program that gave no sign for four minutes hangs: `/healthz` fails and the cluster
 starts it again. It first says where it hangs, in its log and as a step
 `hangs.<module>.<function>` in the [traces](../traces/README.md).
 
 The conversion runs in a process of its own with a limit on memory (`apart.py`): a file made to break the PDF library
 ends that process, not the service. That process needs no network: it leaves the pictures of a scanned book in its folder,
-and the service has them read. Nothing of a book is logged.
+and the service has them read. At startup the service removes only its own marked, unlocked conversion directories.
+Unmarked folders from earlier releases stay with their temporary volume. For a text book the service logs `lost`, the rounded count of missing source words
+per thousand measured words. It never logs the words, title, author or notes. This estimate omits running heads,
+printed contents and short fragments, and does not score recognition on scanned pages.
 
 | Path | What it does |
 | --- | --- |
@@ -37,7 +41,7 @@ and the service has them read. Nothing of a book is logged.
 | `turn.py`, `shelf.py`, `tokens.py` | One book from the claim to the last file; the calls to the shelf; the tokens for them |
 | `apart.py`, `write.py`, `files.py` | The process of its own, and the files it leaves |
 | `book.py`, `survey.py`, `stitch.py` | What is true of the whole book: its text size, running heads, chapters, text that goes on over a page |
-| `page.py`, `columns.py`, `flow.py` | One page: columns and reading order, then headings, paragraphs, lists and notes |
+| `upright.py`, `page.py`, `columns.py`, `flow.py` | One page: columns and reading order, then headings, paragraphs, lists and notes |
 | `scan.py` | A scanned book: its pages as pictures, and what a model read off them as blocks |
 | `cut.py`, `place.py` | Where a figure or a formula ends on a scanned page, by its ink; which rows of the page each piece stands in |
 | `tables.py`, `code.py`, `formulas.py`, `shapes.py` | What is not running text. A formula and a figure become a picture, with the formula's letters beside it for the search |
@@ -50,8 +54,13 @@ together.
 ## Limits
 
 In a book with a text, a page without one stays a picture of the page. In a scanned book six pages are read at a time, so
-300 pages take some minutes, most of them the model's. On the service's one core and 1.75 GiB, a book of 883 pages takes
-about a minute, and the largest one measured, 3,251 pages and 7,282 files, seven and a half minutes and 0.75 GiB.
+300 pages take some minutes, most of them the model's. On one core a book of 883 pages took about a minute,
+and one of 3,251 pages and 7,282 files took seven and a half minutes. The conversion process is capped at
+1.25 GiB (`apart.py`). The Pod also needs room for the service itself, as declared in `app.toml`.
+
+For text pages, conversion and rendering use the same orientation. A short sideways page stays a searchable
+picture if the direction is uncertain. Dotted contents entries need ascending page numbers. Surrounding prose
+stays in the book. Crops are scaled to fit the WebP dimensions.
 
 Too large is a book of more than 5,000 pages, one that becomes more than 20,000 files or needs more memory than its
 process has, and one that takes longer than 45 minutes, to which each page of a scanned book adds 30 seconds (`apart.py`,

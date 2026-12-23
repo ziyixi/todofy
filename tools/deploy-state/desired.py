@@ -12,7 +12,8 @@ the dispatch started (the VPS images it built count the same). A unit runs what 
 one the private lane last settled. Each VPS unit also records the image it should run: the one CI published for that
 commit (`ghcr.io/<repository>-<unit>:service-<commit>`, or `<unit>-<commit>` in the platform's package), pinned by
 digest and kept only when its build provenance says main's CI built it from that commit, so a release
-(tools/flux-release) never runs an image another run pushed under that tag.
+(tools/flux-release) never runs an image another run pushed under that tag. A public service with an unchanged
+release can retain the verified running source and image. Its newer checked source and run remain in `same`.
 
 The fold starts from what production runs (the first record, or after a gap in the chain the units the gap could have
 changed: all of them), never from a guess. Output is fixed codes, counts, unit names and public commit IDs only:
@@ -46,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 import releases
+import same_content
 import state
 from api import Api, Reader, ReleaseError
 from deployments import VPS_UNITS
@@ -80,7 +82,7 @@ MANIFESTS = (
 )
 IMAGE = re.compile(r"ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}")
 REGISTRY_SECONDS = 20
-MAX_MANIFEST_BYTES = 1 << 20
+MAX_REGISTRY_BYTES = 1 << 20
 ATTESTATION_SECONDS = 120
 # Home: the private lane also releases it (forward only), so a hold could not keep it in place.
 HOME = "dashboard"
@@ -261,7 +263,12 @@ def dispatched(api: Reader, repository: str, run: Mapping[str, object], known: s
 
 
 def follow_dispatches(
-    desired: dict, runs: list[dict], units_of: Callable[[dict], list[str]], ancestor: Ancestry
+    desired: dict,
+    runs: list[dict],
+    units_of: Callable[[dict], list[str]],
+    ancestor: Ancestry,
+    *,
+    now: datetime | None = None,
 ) -> tuple[dict, list[str]]:
     """Apply the green dispatch runs after `desired["dispatch"]` (the newest one followed), oldest first and at most
     FOLD_MAX. A dispatch asks for its units to be released again after it started (a changed deploy variable, a
@@ -273,10 +280,16 @@ def follow_dispatches(
         named = units_of(run)
         for unit in named:
             current = desired["units"].get(unit, {})
+            if unit in same_content.BUILD_INFO and "same" in current:
+                current = current | current["same"]
             entry = {"kind": kind_of(unit), "source": run["source"], "run": run["run"]}
             if isinstance(current.get("source"), str) and not ancestor(current["source"], run["source"]):
                 entry = {key: current.get(key) for key in ("kind", "source", "run")}
-            desired["units"][unit] = entry | ({"after": run["created"]} if run["created"] else {})
+            after = run["created"]
+            if not after and entry["kind"] == "vps":
+                # An explicit rebuild must still demand a fresh receipt if the run had no usable timestamp.
+                after = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            desired["units"][unit] = entry | ({"after": after} if after else {})
         desired["dispatch"] = run["id"]
         events.append(f"DEPLOY_DESIRED_DISPATCH run={run['id']} units={len(named)}")
     return desired, events
@@ -408,29 +421,47 @@ def read_previous(api: Reader, repository: str) -> dict | None:
     return found
 
 
+def registry_objects(name: str, opener: Callable[..., Any] = urllib.request.urlopen) -> same_content.Read:
+    """One anonymous pull token for a package comparison. Never send it on a blob redirect."""
+    token = None
+
+    def read(kind: str, reference: str) -> bytes:
+        nonlocal token
+        try:
+            if token is None:
+                url = f"https://{REGISTRY}/token?service={REGISTRY}&scope=repository:{name}:pull"
+                with opener(url, timeout=REGISTRY_SECONDS) as answer:
+                    token = json.load(answer)["token"]
+                if not isinstance(token, str) or not token:
+                    raise ValueError
+            headers = {"Accept": MANIFESTS} if kind == "manifests" else {}
+            request = urllib.request.Request(f"https://{REGISTRY}/v2/{name}/{kind}/{reference}", headers=headers)
+            request.add_unredirected_header("Authorization", f"Bearer {token}")
+            with opener(request, timeout=REGISTRY_SECONDS) as answer:
+                named = answer.headers.get("Docker-Content-Digest")
+                body = answer.read(MAX_REGISTRY_BYTES + 1)
+        except urllib.error.HTTPError as error:
+            raise DesiredError("DEPLOY_IMAGE_MISSING" if error.code == 404 else "DEPLOY_IMAGE_UNREADABLE") from None
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, RecursionError):
+            raise DesiredError("DEPLOY_IMAGE_UNREADABLE") from None
+        if len(body) > MAX_REGISTRY_BYTES or (
+            named is not None and named != "sha256:" + hashlib.sha256(body).hexdigest()
+        ):
+            raise DesiredError("DEPLOY_IMAGE_UNREADABLE")
+        return body
+
+    return read
+
+
 def registry_digest(name: str, tag: str, opener: Callable[..., Any] = urllib.request.urlopen) -> str:
-    """The digest of the manifest the registry serves for `<name>:<tag>` (the body's SHA-256, which must be the one the
-    registry names), read with an anonymous pull token (the packages are public). DEPLOY_IMAGE_MISSING when the tag
-    does not exist, DEPLOY_IMAGE_UNREADABLE for any other failure."""
+    """Pin the manifest actually served for the tag, checking the registry's digest if present."""
+    body = registry_objects(name, opener)("manifests", tag)
     try:
-        token_url = f"https://{REGISTRY}/token?service={REGISTRY}&scope=repository:{name}:pull"
-        with opener(token_url, timeout=REGISTRY_SECONDS) as answer:
-            token = json.load(answer)["token"]
-        request = urllib.request.Request(
-            f"https://{REGISTRY}/v2/{name}/manifests/{tag}",
-            headers={"Authorization": f"Bearer {token}", "Accept": MANIFESTS},
-        )
-        with opener(request, timeout=REGISTRY_SECONDS) as answer:
-            named = answer.headers.get("Docker-Content-Digest")
-            body = answer.read(MAX_MANIFEST_BYTES + 1)
         manifest = json.loads(body)
-    except urllib.error.HTTPError as error:
-        raise DesiredError("DEPLOY_IMAGE_MISSING" if error.code == 404 else "DEPLOY_IMAGE_UNREADABLE") from None
-    # http.client.HTTPException: a cut answer (IncompleteRead) or a malformed one, which is not an OSError.
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+    except (ValueError, RecursionError):
         raise DesiredError("DEPLOY_IMAGE_UNREADABLE") from None
     digest = "sha256:" + hashlib.sha256(body).hexdigest()
-    if len(body) > MAX_MANIFEST_BYTES or not isinstance(manifest, dict) or named not in (None, digest):
+    if not isinstance(manifest, dict):
         raise DesiredError("DEPLOY_IMAGE_UNREADABLE")
     return digest
 
@@ -495,6 +526,72 @@ def attach_images(desired: dict, find: Images) -> list[str]:
             entry["image"] = find(unit, entry["source"])
         except DesiredError as error:
             events.append(f"{error} {unit} source={entry['source'][:12]}")
+    return events
+
+
+def is_running(unit: str, entry: Mapping[str, Any], observed: Mapping[str, Any]) -> bool:
+    """An exact, verified receipt for this unit, without a newer pending release."""
+    verified = observed.get("verified_at")
+    source = entry.get("source")
+    after = entry.get("after")
+    return (
+        entry.get("kind") == "vps"
+        and observed.get("kind") == "vps"
+        and isinstance(source, str)
+        and SHA.fullmatch(source) is not None
+        and source == observed.get("source")
+        and "unverified" not in observed
+        and isinstance(verified, str)
+        and INSTANT.fullmatch(verified) is not None
+        and (
+            "after" not in entry
+            or (isinstance(after, str) and INSTANT.fullmatch(after) is not None and verified >= after)
+        )
+        and re.fullmatch(
+            r"releases/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+            str(observed.get("release")),
+        )
+        is not None
+        and pinned(entry.get("image"), unit)
+        and observed.get("images") == {unit: entry["image"].partition("@")[2]}
+    )
+
+
+def restore_unverified_targets(desired: dict, observed: Mapping[str, dict]) -> None:
+    """If the receipt behind an earlier equality is gone, send the newer checked source through normal pinning."""
+    for unit in same_content.BUILD_INFO:
+        entry = desired["units"].get(unit, {})
+        same = entry.get("same")
+        if same is not None and not is_running(unit, entry, observed.get(unit, {})):
+            desired["units"][unit] = {"kind": "vps", "source": same["source"], "run": same["run"]}
+
+
+def keep_running(
+    api: Reader, repository: str, desired: dict, previous: dict | None, observed: Mapping[str, dict]
+) -> list[str]:
+    """Only a newly selected, pinned image may be compared. A dispatch requests a release regardless."""
+    events = []
+    for unit in same_content.BUILD_INFO:
+        before = (previous or {}).get("units", {}).get(unit, {})
+        wanted = desired["units"].get(unit, {})
+        if "after" in wanted or wanted.get("source") == before.get("source") or wanted.get("kind") != "vps":
+            continue
+        if not is_running(unit, before, observed.get(unit, {})) or not pinned(wanted.get("image"), unit):
+            continue
+        name = f"{repository.lower()}-{image_package(ROOT, unit)}"
+        if not all(item["image"].startswith(f"{REGISTRY}/{name}@") for item in (before, wanted)):
+            continue
+        try:
+            if not same_content.same_release(
+                api, repository, unit, registry_objects(name), running=before, wanted=wanted
+            ):
+                continue
+        except (same_content.ContentError, ReleaseError) as error:
+            code = str(error) if isinstance(error, same_content.ContentError) else "SAME_CONTENT_FILES_UNREADABLE"
+            events.append(f"DEPLOY_DESIRED_UNCOMPARED {unit} source={wanted['source'][:12]} {code}")
+            continue
+        desired["units"][unit] = before | {"same": {key: wanted[key] for key in ("source", "run")}}
+        events.append(f"DEPLOY_DESIRED_SAME {unit} source={wanted['source'][:12]} runs={before['source'][:12]}")
     return events
 
 
@@ -660,10 +757,12 @@ def record(
     else:
         known = set(observed) - {PRIVATE}
         desired, followed = follow_dispatches(
-            desired, dispatches, lambda run: dispatched(api, repository, run, known), ancestor
+            desired, dispatches, lambda run: dispatched(api, repository, run, known), ancestor, now=now
         )
         events.extend(followed)
+    restore_unverified_targets(desired, observed)
     events.extend(attach_images(desired, images or registry_images(repository)))
+    events.extend(keep_running(api, repository, desired, previous, observed))
     desired["units"][PRIVATE] = private_unit(desired, lambda tree: private_gitlink(api, repository, tree))
     verdicts = judge(desired, observed, config.holds, ancestor, now)
     identifier, ended, jobs = last_attempts(api, repository, previous, set(verdicts))

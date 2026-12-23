@@ -74,6 +74,7 @@ export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   { source: 'piano', capability: 'restore_drill', from: 'storage', counter: 'drill_piano_age_hours' },
   { source: 'recall', capability: 'restore_drill', from: 'recall', counter: 'restore_drill_age_hours' },
   { source: 'storage', capability: 'backup', from: 'storage', counter: null },
+  { source: 'storage', capability: 'second_copy', from: 'storage', counter: 'second_copy_at_ms' },
   { source: 'storage', capability: 'restore_drill', from: 'storage', counter: 'drill_storage_age_hours' },
   { source: 'tasks', capability: 'backup', from: 'tasks', counter: null },
   { source: 'tasks', capability: 'second_copy', from: 'tasks', counter: 'second_copy_at_ms' },

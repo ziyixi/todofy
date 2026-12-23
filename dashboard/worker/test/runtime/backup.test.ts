@@ -1,13 +1,17 @@
 /**
  * HomeState's backup (src/backup.ts) and restore (src/restore.ts) through the real Worker in workerd, with its bucket
  * bound: a tick arms the Alarm, which backs every table up to the local bucket on the wall clock; GetBackupStatus reports
- * it; a restore into a store with rows is refused; the backup's objects restore into an empty Home (another environment,
- * as after a disaster), which refuses every other call until it is done, verifies every table, moves its attention
- * sequence and its item numbers past the backup's and backs itself up at once; its monthly drill restores the newest
- * backup into the scratch object, which empties itself; and an object the Worker does not route to keeps its Alarm off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the
- * wall clock, so these tests wait for it. Synthetic data only.
+ * it; a restore into a store with rows is refused; an empty Home (another environment, as after a disaster) whose bucket
+ * holds the backup's objects restores them by itself, refuses every other call until it is done, verifies every table,
+ * moves its attention sequence and its item numbers past the backup's and backs itself up at once; its monthly drill
+ * restores the newest backup into the scratch object, which empties itself; and an object the Worker does not route to
+ * keeps its Alarm off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the wall
+ * clock, so these tests wait for it. Synthetic data only.
  */
 import { createHash } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
@@ -34,8 +38,10 @@ const ITEM_NUMBER_GAP = 10_000;
 // The restore drill's scratch object (@ziyixi/backup-kit drill.ts DRILL_OBJECT).
 const DRILL_OBJECT = 'restore-drill-own';
 const harnesses: FlowHarness[] = [];
+const folders: string[] = [];
 afterEach(async () => {
   await Promise.all(harnesses.splice(0).map((harness) => harness.dispose()));
+  await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
 });
 
 interface Manifest {
@@ -55,11 +61,29 @@ interface Manifest {
 /** The bucket of HomeState's binding, as Miniflare gives it to the test. */
 type Bucket = Awaited<ReturnType<Miniflare['getR2Bucket']>>;
 
-async function start(): Promise<{ home: FlowHarness; bucket: Bucket }> {
-  const home = await startFlows({ backups: true });
+async function start(persist?: string): Promise<{ home: FlowHarness; bucket: Bucket }> {
+  const home = await startFlows({ backups: true, ...(persist === undefined ? {} : { persist }) });
   harnesses.push(home);
   answerProbes(home);
   return { home, bucket: await home.mf.getR2Bucket('BACKUPS', 'home') };
+}
+
+/**
+ * A Home that is not new: the rows of a round at `at`, from before its bucket was bound. It has no backup yet, so its
+ * next tick arms the Alarm for one.
+ */
+async function startUsed(at: number): Promise<{ home: FlowHarness; bucket: Bucket }> {
+  const folder = await mkdtemp(join(tmpdir(), 'home-backup-'));
+  folders.push(folder);
+  const before = await startFlows({ persist: folder });
+  answerProbes(before);
+  // A degraded app, so the tick records attention occurrences.
+  await before.answer('mail-hero', 'status', {
+    value: (await fixture('OpsStatus/mail-hero-degraded.json')) as OpsStatus,
+  });
+  await before.tick(at);
+  await before.dispose();
+  return start(folder);
 }
 
 async function backupStatus(home: FlowHarness): Promise<BackupStatus> {
@@ -134,16 +158,12 @@ function sequenceHead(state: unknown[][] | undefined): number {
 }
 
 it('backs HomeState up from its Alarm and restores the newest backup into an empty Home, which then backs itself up', async () => {
-  const source = await start();
+  const source = await startUsed(NOW - HOUR);
   // Nothing before a tick: the Alarm is armed by the first tick after the release that bound the bucket.
   expect(await backupStatus(source.home)).toEqual({
     name: 'backupStatus',
     state: 'never',
     second_copy: { state: 'not_configured' },
-  });
-  // A degraded app, so the tick records attention occurrences.
-  await source.home.answer('mail-hero', 'status', {
-    value: (await fixture('OpsStatus/mail-hero-degraded.json')) as OpsStatus,
   });
   await source.home.tick(NOW - HOUR);
   const backed = await until(source.home, (status) => status.state === 'succeeded');
@@ -274,19 +294,16 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(refused.status).toBe(400);
   expect(await reason(refused)).toBe('STORE_NOT_EMPTY');
 
-  // A new, empty Home whose bucket holds the backup's objects, but one part (the restore stops at it).
+  // A new, empty Home whose bucket holds the backup's objects, but one part: its restore starts by itself and stops there.
   const target = await start();
   const missing = manifest.tables.find((table) => table.name === 'state')?.parts[0]?.key ?? '';
   await copyObjects(source.bucket, target.bucket, missing);
-  const started = await target.home.post(RESTORE, { backup: '' });
-  expect(started.status).toBe(200);
-  const running = JSON.parse(expectWire(BackupStatusSchema, await started.text())) as BackupStatus;
-  expect(running.restore).toMatchObject({ backup: last, state: 'running' });
-  expect(running.restore?.error_code).toBeUndefined();
+  await target.home.tick(NOW - HOUR);
   const stopped = await until(target.home, (status) => status.restore?.error_code === 'part_missing');
-  expect(stopped.restore).toMatchObject({ state: 'running' });
+  expect(stopped.restore).toMatchObject({ backup: last, state: 'running' });
   expect(stopped.restore?.end_time).toBeUndefined();
-  // Until it is done every other call is refused (the private read too: test/restore.test.ts), and a tick calls nothing.
+  // Until it is done every other call is refused (the private read too: test/restore.test.ts), and a tick only asks the
+  // apps for their status, which wakes one that is new as well.
   for (const path of [PATHS.home, PATHS.ops])
     expect(await reason(await target.home.fetch(path))).toBe('RESTORE_RUNNING');
   expect(await reason(await target.home.post(PATHS.refreshHome, {}))).toBe('RESTORE_RUNNING');
@@ -295,11 +312,14 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   );
   await target.home.called();
   await target.home.tick(NOW);
-  expect(await target.home.called()).toEqual([]);
+  expect(await target.home.called()).toEqual(['mail-hero.status', 'todofy.status']);
 
-  // The part is back; repeating the call resumes at once.
+  // The part is back; the owner's call resumes at once.
   await copyObject(source.bucket, target.bucket, missing);
-  expect((await target.home.post(RESTORE, { backup: '' })).status).toBe(200);
+  const resumed = await target.home.post(RESTORE, { backup: '' });
+  expect(resumed.status).toBe(200);
+  const running = JSON.parse(expectWire(BackupStatusSchema, await resumed.text())) as BackupStatus;
+  expect(running.restore).toMatchObject({ backup: last, state: 'running' });
   const done = await until(target.home, (status) => status.restore?.state === 'succeeded');
   expect(done.restore?.error_code).toBeUndefined();
   expect(done.restore?.loaded_part_count).toBe(done.restore?.part_count);
@@ -334,7 +354,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
 }, 120_000);
 
 it("drills its newest backup in the scratch object with Home's own restore, which empties itself", async () => {
-  const { home } = await start();
+  const { home } = await startUsed(NOW - HOUR);
   await home.tick(NOW - HOUR);
   const backed = await until(home, (status) => status.state === 'succeeded');
   const namespace = await home.mf.getDurableObjectNamespace('HOME', 'home');
@@ -368,8 +388,8 @@ it('keeps the Alarm of an object the Worker does not route to off', async () => 
     tick(at: number): Promise<{ ran: boolean }>;
     backupStatus(): Promise<BackupStatus>;
   };
-  // Its tick arms the Alarm (no backup state yet: due at once); the Alarm finds the object retired and stops.
-  expect(await retired.tick(NOW)).toEqual({ ran: true });
+  // Its tick arms the Alarm (nothing known of a backup yet: due at once); the Alarm finds the object retired and stops.
+  expect(await retired.tick(NOW)).toEqual({ ran: false });
   for (let attempt = 0; attempt < 15; attempt++) {
     expect((await retired.backupStatus()).state).toBe('never');
     await new Promise((resolve) => setTimeout(resolve, 200));

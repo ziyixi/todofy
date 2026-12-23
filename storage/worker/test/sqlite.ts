@@ -54,7 +54,7 @@ export function ownerParts(
           quota.scanStarted(scan.id);
         }).scan,
       ),
-    backup: { storage: { kv: { get: () => undefined } } as never, bucket: undefined },
+    backup: () => ({ name: 'backupStatus', state: 'unconfigured' }),
     restoreBackup: () => Promise.resolve({ ok: false, code: 'backup_not_found' }),
   };
 }

@@ -26,7 +26,7 @@ import { card, disclosure, kpi, meter, segmented } from '../components.ts';
 import { el, fill, kitButton, kitIcon, kitIconButton, selectField, textField, toast } from '@ziyixi/ui-dom';
 import { ago, compact, count, monthText, ms } from '../format.ts';
 import type { ViewContext } from '../app.ts';
-import { backupLate, behindText, consumerName, late, STORAGE_HIGH_MIB } from '../health.ts';
+import { archiveProgress, backupLate, behindText, consumerName, late, STORAGE_HIGH_MIB } from '../health.ts';
 import { act, frame } from './common.ts';
 import { paintTokens } from './tokens.ts';
 import { devicesCard } from './devices.ts';
@@ -43,6 +43,8 @@ const BACKUP_ERRORS: Readonly<Record<string, readonly [string, boolean]>> = {
     true,
   ],
   dropbox_full: ['Dropbox 空间不足：腾出空间后会自动继续', true],
+  archive_restoring: ['正在恢复访问记录和正文搜索。已恢复的页面可以先查看。', false],
+  restore_other_folder: ['恢复尚未完成。请断开当前连接，重新连接原来的 Dropbox 应用。', true],
   dropbox_other_feed: [
     '这个 Dropbox 应用文件夹里已有另一份 recall 的归档：新建一个 Dropbox 应用，断开后用它的 App key 连接',
     true,
@@ -220,7 +222,7 @@ function connectBackup(ctx: ViewContext, backup: DropboxBackup | undefined): HTM
     el(
       'p',
       {},
-      '还没有连接。recall 会把归档（访问记录、正文、截图和删除记录）大约每小时写进你自己的 Dropbox 应用文件夹；NAS 再用 Cloud Drives 把它同步下来。连接一次：',
+      '还没有连接。Recall 大约每小时把访问记录、正文、截图和删除记录写入 Dropbox 应用文件夹。NAS 可用 Cloud Drives 同步。重建账户时，连接原来的应用即可恢复记录。请核对网站名单和保留期，再给插件重新授权。',
     ),
     el(
       'ol',
@@ -279,7 +281,8 @@ function connectedBackup(ctx: ViewContext, backup: DropboxBackup, now: number): 
     el(
       'p',
       { class: behind ? 'facts warn' : 'facts' },
-      oldest === null ? '已全部备份' : `待备份 ${behindText(backup.pendingCount)}（最早一条 ${ago(oldest, now)}）`,
+      archiveProgress(backup.errorCode) ??
+        (oldest === null ? '已全部备份' : `待备份 ${behindText(backup.pendingCount)}（最早一条 ${ago(oldest, now)}）`),
     ),
     errorLine(backup),
     el('p', { class: 'hint' }, '只增不删：删除页面后，备份里多一条删除记录，原来的文件留在 Dropbox 里。'),

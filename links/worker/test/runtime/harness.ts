@@ -136,6 +136,14 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           bindings: { ...SYNTHETIC_BINDINGS, ...options.bindings },
           outboundService: (request: Request) => outbound(request),
         },
+        // A program with write access uses the same typed API without a browser's CSRF check.
+        {
+          name: 'links-program',
+          modules: true,
+          compatibilityDate: COMPATIBILITY_DATE,
+          serviceBindings: { API: { name: 'links', entrypoint: 'LinksApi', props: { access: 'read-write' } } },
+          script: `export default { fetch(request, env) { return env.API.fetch(request); } }`,
+        },
         // Home's view: GET answers Ops.status(), /guard its setGuard (which refuses), through the entrypoint; POST /call
         // {method, args} any method, answering {ok} or {error}.
         {
