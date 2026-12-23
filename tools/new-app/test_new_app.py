@@ -37,6 +37,7 @@ EXPECTED = {
         "BUILD.bazel",
         "dashboard/worker/src/registry.ts",
         "dashboard/wrangler.toml",
+        "infra/access.tf",
         "packages/ui-shell/src/apps.ts",
         "pnpm-workspace.yaml",
         "tools/BUILD.bazel",
@@ -151,6 +152,23 @@ def main(target: str, files: list[str]) -> int:
     outside = [path for path in changed(before, after) if not path.startswith(app + "/")]
     expected = [path.format(app=app) for path in EXPECTED[target]]
     problems += [f"{path} is not among the changed files" for path in expected if path not in outside]
+    if target == "cloudflare":
+        bundle = root / app / "index.js"
+        bundle.write_text("export {\n  Ops\n};\n")
+        command = [
+            "tools/service-catalog/service_check.py",
+            f"{app}/app.toml",
+            "--wrangler",
+            f"{app}/wrangler.toml",
+            "--bundle",
+            str(bundle),
+            "--out",
+            f"{app}/service.ok",
+        ]
+        for package in ("edge-auth", "ops-kit", "tracing"):
+            command.extend(["--needs", f"packages/{package}/{package}.needs.json"])
+        if problem := check(root, command):
+            problems.append(problem)
     with ThreadPoolExecutor(2) as pool:
         problems += filter(None, pool.map(lambda command: check(root, command), CHECKS))
 

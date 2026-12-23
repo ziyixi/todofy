@@ -23,6 +23,9 @@ filegroup(
         "//infra:access.tf",
         "//infra:ids.tf",
         "//infra:platform-identity.tf",
+        "//packages/edge-auth:edge-auth_needs",
+        "//packages/ops-kit:ops-kit_needs",
+        "//packages/tracing:tracing_needs",
         "//packages/ui-tokens/src:lib",
         # An app's second Worker: `$(rootpaths)` names the files of `:app_configs`, not the ones they bring along.
         "//todofy/gateway:config",
