@@ -6,6 +6,11 @@
       "name": "home",
       "path": "/",
       "heading": "钱的流向"
+    },
+    {
+      "name": "month-comparison",
+      "path": "/#2026-08/2026-08?compare=before",
+      "heading": "钱的流向"
     }
   ],
   "api": {
