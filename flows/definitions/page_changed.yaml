@@ -1,0 +1,60 @@
+flow: page_changed
+title: 网页变了，帮我看一看
+description: 按监视意图判断变化是否值得看，拿不准时也放进收件箱。
+start:
+  list: watch.ListChanges
+  every: 5m
+  subject: ${item.name}
+  skip: ${item.shadow == true}
+  # Watch owns notifications until both sides have the same cutover time.
+limits: {runs_per_day: 100, model_usd_per_month: 0.5}
+about: ['${steps.page.display_name}', '${item.watch_display_name}']
+steps:
+  - id: page
+    title: 查看监视设置
+    call: watch.GetWatch
+    with: {name: '${item.name | parent}'}
+  - id: policy
+    title: 要提醒吗
+    switch:
+      - label: 不提醒
+        when: ${steps.page.notify_policy == "none"}
+        steps:
+          - {id: muted, title: 记下设置, record: 这个网页设置为不提醒}
+      - label: 直接提醒
+        when: ${steps.page.has_intent == false || item.context_truncated == true || item.context_available == false}
+        steps:
+          - id: direct
+            title: 建任务
+            call: tasks.CreateInboxTask
+            with:
+              title: '看一下 ${steps.page.display_name}'
+              description: '${item.summary}'
+              link: '${item.name | link watch}'
+      - label: 按关注点判断
+        steps:
+          - id: verdict
+            title: 这次变化值得看吗
+            ask: worth-a-look
+            at_most: 10m
+            with:
+              title: '${steps.page.display_name}'
+              intent: '${steps.page.intent}'
+              before: '${item.before_context}'
+              after: '${item.after_context}'
+          - id: tell
+            title: 要建任务吗
+            switch:
+              - when: ${steps.verdict.decision == "ignore"}
+                label: 不值得看
+                steps:
+                  - {id: quiet, title: 记下原因, record: '${steps.verdict.reason}'}
+              - label: 值得看或说不准
+                steps:
+                  - id: notify
+                    title: 建任务
+                    call: tasks.CreateInboxTask
+                    with:
+                      title: '看一下 ${steps.page.display_name}'
+                      description: '${steps.verdict.reason}'
+                      link: '${item.name | link watch}'

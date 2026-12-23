@@ -33,7 +33,7 @@ token、内容和用量（`#/requests/<编号>`）。这一页的一天是浏览
 供应商 key 只在 Router secrets，不进 GitHub、客户端或 VPS。普通调用一次返回最终结果；应用保留自己的
 提示词、预算和业务重试。修改 Router 不会重算邮件、重发 Newsletter 或解除应用暂停。
 
-输入/输出保留 7 天，元数据保留 90 天，代码保留最新 7 份完整的每日备份；Home 的 `backup_now` 可立即另存一份手动备份，
+自动化、Mailsort、书架和私有调用方只保留元数据与用量。其他调用的输入与输出保留 7 天，元数据保留 90 天，代码保留最新 7 份完整的每日备份；Home 的 `backup_now` 可立即另存一份手动备份，
 `pause_background_callers` 可在最长 24 小时内暂停非交互调用方的新推理（owner 控制台照常）。
 详见[接口和数据](docs/design.md)、
 [发布](docs/deployment.md)、[恢复](docs/backup.md)与[验收边界](docs/verification.md)。

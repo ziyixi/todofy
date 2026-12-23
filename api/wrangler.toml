@@ -78,6 +78,12 @@ entrypoint = "FleetApi"
 props = { access = "read" }
 
 [[services]]
+binding = "PROGRAMS_FLOWS"
+service = "flows"
+entrypoint = "FlowsApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "PROGRAMS_LINKS"
 service = "links"
 entrypoint = "LinksApi"

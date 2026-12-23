@@ -1,0 +1,535 @@
+body {
+  margin: 0;
+  background: var(--pc-bg);
+  color: var(--pc-fg);
+  font: var(--pc-text-m)/1.5 var(--pc-font-sans);
+}
+.flow-page {
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.flow-page > * {
+  min-width: 0;
+}
+.flow-page .pc-board {
+  margin-top: 0;
+}
+.flow-page :is(h1, h2, h3, p, pre) {
+  margin: 0;
+}
+.flow-page :is(h1, h2, h3) {
+  line-height: 1.45;
+  font-weight: 650;
+}
+.flow-page h1,
+.flow-page h2,
+.node-name,
+.inline,
+.heading-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.flow-page h1 {
+  font-size: var(--pc-text-l);
+}
+.flow-page h2 {
+  font-size: var(--pc-text-m);
+}
+.flow-page h3 {
+  font-size: var(--pc-text-s);
+}
+.flow-page :where(a:not(.pc-btn)) {
+  color: var(--pc-accent-fg);
+  text-decoration: none;
+}
+.flow-page .flow-title {
+  color: var(--pc-fg);
+}
+.flow-page .flow-title:hover {
+  color: var(--pc-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.heading-line {
+  justify-content: space-between;
+}
+.heading-line > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.muted,
+.hint,
+.node-text small,
+.run-row small,
+.node-name code,
+.heading-line code {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 400;
+}
+.flow-page .hint {
+  margin-top: 2px;
+}
+.flow-page .muted {
+  margin-block: 8px;
+}
+.flow-page .pc-facts {
+  font-variant-numeric: tabular-nums;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+h1 .back {
+  font-size: var(--pc-text-xl);
+  padding-inline: 8px;
+}
+.new-page {
+  width: min(100%, 540px);
+  margin: 4vh auto;
+}
+.new-page .back {
+  margin-bottom: 10px;
+  font-size: var(--pc-text-s);
+}
+.flow-page .back {
+  color: var(--pc-muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+}
+.flow-page .back:hover {
+  color: var(--pc-accent-fg);
+}
+.start-fields {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+.start-fields .pc-btn {
+  min-height: 40px;
+}
+.flow-page code,
+.source {
+  font-family: var(--pc-font-mono);
+}
+.flow-page .source {
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface-2);
+  padding: 12px 14px;
+  margin-top: 8px;
+  font-size: var(--pc-text-s);
+  line-height: 1.65;
+}
+.flow-page .source:focus-visible {
+  outline: 2px solid var(--pc-focus);
+}
+.pc-detail-columns > div,
+.pc-detail-rows li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.node-name {
+  margin: 12px 0;
+  font-weight: 600;
+}
+.node-name code {
+  overflow-wrap: anywhere;
+}
+.branch-to {
+  font-size: var(--pc-text-s);
+}
+.flow-page .pc-panel-body > p {
+  margin-bottom: 10px;
+}
+.big-cost {
+  font-size: var(--pc-text-xl);
+  font-variant-numeric: tabular-nums;
+}
+.select-status {
+  max-width: 100%;
+}
+.select-status .pc-seg {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+/* Each node is part of the diagram. The kit supplies its button and focus ring. */
+.diagram {
+  position: relative;
+  min-width: 0;
+  isolation: isolate;
+  margin-block: 26px 14px;
+}
+.connectors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  max-width: 100%;
+  overflow: visible;
+}
+.route path {
+  fill: none;
+  stroke: var(--pc-chip-fg);
+  stroke-opacity: 0.36;
+  stroke-width: 7;
+}
+.route circle {
+  fill: var(--pc-chip-fg);
+  stroke: var(--pc-surface);
+  stroke-width: 1.5;
+}
+.route[data-used='false'] path {
+  stroke: var(--pc-border-strong);
+  stroke-opacity: 1;
+  stroke-width: 2;
+}
+.node-place {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: var(--pc-radius-m);
+}
+.node-place .pc-btn,
+.trigger {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 5px 8px;
+}
+.node-place .pc-btn[data-kind='quiet'] {
+  border-color: var(--pc-border);
+  background: var(--pc-surface);
+}
+.node-place .pc-btn[data-kind='quiet']:hover {
+  border-color: var(--pc-accent);
+  background: var(--pc-hover);
+}
+.node-place[data-selected='true'] .pc-btn[data-kind='quiet'] {
+  border-color: var(--pc-accent);
+  background: var(--pc-accent-soft);
+}
+.node-place[data-state='4'] .pc-btn[data-kind='quiet'] {
+  border-color: var(--pc-danger-mark);
+  background: var(--pc-danger-bg);
+}
+.node-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.28;
+  overflow: hidden;
+  text-align: left;
+}
+.node-text small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.node-text b {
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.17;
+  max-height: 2.34em;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+  font-weight: 640;
+}
+.node-place[data-used='false'] .node-text b {
+  color: var(--pc-muted);
+  font-weight: 400;
+}
+.node-place .pc-chip {
+  width: 25px;
+  height: 25px;
+}
+.branch {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 100%;
+  padding-inline: 6px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--pc-fg-2);
+  background: var(--pc-surface-2);
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-l);
+  font-size: var(--pc-text-xs);
+}
+.state-symbol {
+  color: var(--pc-ok);
+  margin-left: auto;
+  font-weight: 700;
+}
+.node-place[data-state='1'] .state-symbol {
+  color: var(--pc-accent);
+}
+.node-place[data-state='3'] .state-symbol {
+  color: var(--pc-warn);
+}
+.node-place[data-state='4'] .state-symbol {
+  color: var(--pc-danger);
+}
+
+.run-list {
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+}
+.run-list li {
+  border-top: 1px solid var(--pc-line);
+}
+.run-list .run-row {
+  display: grid;
+  grid-template-columns: 126px 80px minmax(0, 1fr) minmax(0, 1.45fr) 90px;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 4px;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+}
+.run-row:hover {
+  background: var(--pc-hover);
+}
+.result-badge {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--pc-text-xs);
+  font-weight: 500;
+}
+.subject {
+  min-width: 0;
+  font-weight: 550;
+}
+.run-row:hover .subject {
+  color: var(--pc-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.subject small {
+  display: block;
+}
+.when,
+.took,
+.outcome {
+  color: var(--pc-fg-2);
+}
+.took,
+.when {
+  font-variant-numeric: tabular-nums;
+}
+.took {
+  text-align: right;
+}
+.outcome {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 850px) {
+  .run-list .run-row {
+    grid-template-columns: 1fr auto auto;
+    column-gap: 8px;
+  }
+  .run-row .subject,
+  .outcome {
+    grid-column: 1/-1;
+  }
+  .took {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .run-row .result-badge {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .run-row .subject small {
+    display: inline;
+    margin-right: 10px;
+  }
+  .outcome {
+    white-space: normal;
+  }
+}
+@media (max-width: 719px) {
+  .flow-page {
+    padding: 12px;
+    gap: 12px;
+  }
+  .heading-line {
+    gap: 8px;
+  }
+  .new-page {
+    margin-top: 4px;
+  }
+  .diagram {
+    margin-block: 20px 10px;
+  }
+  .node-place .pc-btn,
+  .trigger {
+    padding-inline: 6px;
+    gap: 5px;
+  }
+  .node-place .pc-chip {
+    width: 22px;
+    height: 22px;
+  }
+  .flow-page .pc-detail-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flow-page .pc-panel-head {
+    flex-wrap: wrap;
+  }
+  .when,
+  .took {
+    font-size: var(--pc-text-xs);
+  }
+}
+
+.last-run,
+.recent a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: var(--pc-text-s);
+  padding-block: 6px;
+}
+.recent a {
+  display: grid;
+  gap: 0;
+}
+.flow-page .last-run,
+.flow-page .recent a {
+  color: var(--pc-fg);
+}
+.last-run .when {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+.recent {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.node-next ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.node-next li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--pc-text-s);
+}
+.recent li + li {
+  border-top: 1px solid var(--pc-line);
+}
+.recent strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.recent a > span {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+.last-run:hover span,
+.recent a:hover strong {
+  color: var(--pc-accent-fg);
+}
+.flow-page a:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+.cost-meter {
+  margin-block: 8px 12px;
+  font-size: var(--pc-text-xs);
+}
+.cost-meter > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.cost-meter > div > span:last-child {
+  color: var(--pc-muted);
+  white-space: nowrap;
+}
+@media (min-width: 1240px) {
+  .short-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 30px;
+    align-items: center;
+  }
+  .side-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 27%;
+    gap: 26px;
+    align-items: center;
+  }
+  .short-flow .diagram {
+    margin: 0;
+  }
+}
+
+.flow-page .pc-railed .pc-card > a {
+  font-size: var(--pc-text-s);
+}
+
+.diagram[data-vertical='false'] .trigger {
+  justify-content: flex-end;
+  padding-right: 12px;
+}
+.diagram[data-vertical='true'] .trigger {
+  justify-content: center;
+}
+.node-place[data-small='true'] .pc-btn {
+  gap: 4px;
+  padding-inline: 5px;
+}
+.node-place[data-small='true'] .pc-chip {
+  width: 20px;
+  height: 20px;
+  font-size: var(--pc-text-s);
+}
+.diagram[data-vertical='true'] .node-place[data-small='true'] .pc-chip {
+  display: none;
+}
+.diagram[data-vertical='true'] .node-place[data-small='true'] .node-text small {
+  font-size: var(--pc-text-2xs);
+}

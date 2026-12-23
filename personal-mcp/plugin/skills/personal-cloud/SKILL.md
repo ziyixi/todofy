@@ -25,4 +25,4 @@ description: 用个人云处理任务、计划、专注、邮件、浏览记录�
 `cloud` 服务与闹钟，`memory` 记忆，`tasks` 任务规划，`work` 跨会话接续，`watch` 网页监视，
 `mail-recall-notes` 邮件、浏览和笔记，`books` 书架，`graph` 关系查询，`graph-review` 审阅，
 `brief` 晨报，`newsletter` 每日简报，`schedule` 定时登记，`assistant-change` 助理交接，
-`inbox` 协作收件箱，`runs` 定时维护报告，`ops` 运维，`action-notices` 周期提醒，`ledger` 交账。
+`inbox` 协作收件箱，`runs` 定时维护报告，`ops` 运维，`action-notices` 周期提醒，`ledger` 交账，`flows` 自动化。

@@ -1020,7 +1020,7 @@ Every release unit, as generated:
 | --- | --- | --- |
 | `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books`, `piano`, `api`, `memory` |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books`, `piano`, `api`, `memory`, `flows` |
 | `links` | `links-deploy`, generated | `storage`, `ui` |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` |
 | `website-relay` | `website-relay-deploy`, generated | `ui` |
@@ -1029,7 +1029,7 @@ Every release unit, as generated:
 | `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` |
 | `recall` | `recall-deploy`, generated | `ui` |
 | `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money`, `books`, `memory` |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money`, `books`, `memory`, `flows` |
 | `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` |
 | `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` |
 | `storage` | `storage-deploy`, generated | `ui` |
@@ -1038,8 +1038,9 @@ Every release unit, as generated:
 | `traces` | `traces-deploy`, generated | `storage`, `ui` |
 | `books` | `books-deploy`, generated | `model-router`, `storage`, `ui` |
 | `piano` | `piano-deploy`, generated | `storage`, `ui` |
-| `api` | `api-deploy`, generated | `mail-hero`, `todofy`, `links`, `watch`, `fleet`, `mailsort`, `recall`, `tasks`, `model-router`, `storage`, `ui`, `money`, `books`, `piano` |
+| `api` | `api-deploy`, generated | `mail-hero`, `todofy`, `links`, `watch`, `fleet`, `mailsort`, `recall`, `tasks`, `model-router`, `storage`, `ui`, `money`, `books`, `piano`, `flows` |
 | `memory` | `memory-deploy`, generated | `storage`, `ui` |
+| `flows` | `flows-deploy`, generated | `watch`, `tasks`, `model-router`, `storage`, `ui`, `books` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published, while the repository variable `VPS_DEPLOY_ENABLED` is
 `true`. Website keeps its own content/publication lock.

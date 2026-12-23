@@ -12,6 +12,7 @@ const APPS: Readonly<Record<string, string>> = {
   books: '书架',
   code: '代码',
   'code-backup': '代码',
+  flows: '自动化',
   home: '个人控制台',
   kv: 'KV 存储',
   links: '短链接',

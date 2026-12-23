@@ -1,0 +1,1560 @@
+{
+  "origin": "https://flows.test",
+  "now": "2026-12-22T22:00:00Z",
+  "pages": [
+    {
+      "name": "home",
+      "path": "/",
+      "heading": "自动化"
+    },
+    {
+      "name": "flow",
+      "path": "/flows/paper",
+      "heading": "论文 / PDF 进书架"
+    },
+    {
+      "name": "definition",
+      "path": "/flows/page_changed#source",
+      "heading": "网页变了，帮我看一看"
+    },
+    {
+      "name": "runs",
+      "path": "/#runs",
+      "heading": "运行"
+    },
+    {
+      "name": "nodes",
+      "path": "/#nodes",
+      "heading": "节点"
+    },
+    {
+      "name": "run",
+      "path": "/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001",
+      "heading": "论文 / PDF 进书架"
+    },
+    {
+      "name": "quiet",
+      "path": "/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002",
+      "heading": "网页变了，帮我看一看"
+    },
+    {
+      "name": "failed",
+      "path": "/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003",
+      "heading": "论文 / PDF 进书架"
+    },
+    {
+      "name": "new",
+      "path": "/new#u=https%3A%2F%2Fpapers.example.test%2Fcomputing.pdf",
+      "heading": "论文 / PDF 进书架"
+    },
+    {
+      "name": "running",
+      "path": "/runs/8d5d29a1-3795-4051-afb9-9b72dd79b004",
+      "heading": "论文 / PDF 进书架"
+    }
+  ],
+  "api": {
+    "GET /api/v1/flows": {
+      "status": 200,
+      "body": {
+        "flows": [
+          {
+            "name": "flows/paper",
+            "title": "论文 / PDF 进书架",
+            "description": "给一个链接，放上书架后，附三句话建一条阅读任务。",
+            "start": {
+              "assistant_hint": "以后要读的论文或 PDF。",
+              "title": "收到链接"
+            },
+            "inputs": [
+              {
+                "input": "link",
+                "title": "论文或 PDF 的链接",
+                "kind": "link"
+              }
+            ],
+            "limits": {
+              "runs_per_day": 30,
+              "model_usd_per_month": 0.5
+            },
+            "month_cost_usd": 0.075,
+            "steps": [
+              {
+                "step": "add",
+                "title": "放上书架",
+                "kind": "call",
+                "app": "books",
+                "effect": "spend",
+                "method": "books.CreateBook",
+                "fields": [
+                  {
+                    "field": "source_uri",
+                    "value": "${inputs.link}"
+                  }
+                ]
+              },
+              {
+                "step": "known",
+                "title": "以前放过吗",
+                "kind": "switch"
+              },
+              {
+                "step": "had",
+                "title": "记下原因",
+                "kind": "record"
+              },
+              {
+                "step": "ready",
+                "title": "等书转好",
+                "kind": "wait",
+                "app": "books",
+                "effect": "read",
+                "method": "books.GetBook",
+                "fields": [
+                  {
+                    "field": "name",
+                    "value": "${steps.add.name}"
+                  }
+                ]
+              },
+              {
+                "step": "worked",
+                "title": "转好了吗",
+                "kind": "switch"
+              },
+              {
+                "step": "text",
+                "title": "取正文",
+                "kind": "call",
+                "app": "books",
+                "effect": "read",
+                "method": "books.ListPassages"
+              },
+              {
+                "step": "summary",
+                "title": "写三句话",
+                "kind": "ask",
+                "method": "flows.paper-summary"
+              },
+              {
+                "step": "task",
+                "title": "放进收件箱",
+                "kind": "call",
+                "app": "tasks",
+                "effect": "change",
+                "method": "tasks.CreateInboxTask"
+              },
+              {
+                "step": "failed",
+                "title": "告诉我",
+                "kind": "call",
+                "app": "tasks",
+                "effect": "change",
+                "method": "tasks.CreateInboxTask"
+              }
+            ],
+            "edges": [
+              {
+                "target_step": "add"
+              },
+              {
+                "target_step": "known",
+                "source_step": "add"
+              },
+              {
+                "target_step": "had",
+                "source_step": "known",
+                "label": "已经有了"
+              },
+              {
+                "target_step": "ready",
+                "source_step": "known",
+                "label": "新书"
+              },
+              {
+                "target_step": "worked",
+                "source_step": "ready"
+              },
+              {
+                "target_step": "text",
+                "source_step": "worked",
+                "label": "转好了"
+              },
+              {
+                "target_step": "failed",
+                "source_step": "worked",
+                "label": "没转成"
+              },
+              {
+                "target_step": "summary",
+                "source_step": "text"
+              },
+              {
+                "target_step": "task",
+                "source_step": "summary"
+              }
+            ],
+            "definition": "flow: paper\ntitle: 论文 / PDF 进书架\nstart:\n  assistant: 以后要读的论文或 PDF\ninputs:\n  link: {title: 论文或 PDF 的链接, kind: link}\nlimits: {runs_per_day: 30, model_usd_per_month: 0.5}\nsteps:\n  - id: add\n    title: 放上书架\n    call: books.CreateBook\n    with: {source_uri: ${inputs.link}}"
+          },
+          {
+            "name": "flows/page_changed",
+            "title": "网页变了，帮我看一看",
+            "description": "按关注点判断变化，值得看或拿不准时放进收件箱。",
+            "start": {
+              "method": "watch.ListChanges",
+              "app": "watch",
+              "title": "网页变了",
+              "interval_minutes": 5,
+              "last_answer_time": "2026-12-22T21:58:00Z"
+            },
+            "limits": {
+              "runs_per_day": 100,
+              "model_usd_per_month": 0.5
+            },
+            "month_cost_usd": 0.055,
+            "steps": [
+              {
+                "step": "page",
+                "title": "查看监视设置",
+                "kind": "call",
+                "app": "watch",
+                "method": "watch.GetWatch",
+                "effect": "read",
+                "fields": [
+                  {
+                    "field": "name",
+                    "value": "${item.name | parent}"
+                  }
+                ]
+              },
+              {
+                "step": "policy",
+                "title": "要提醒吗",
+                "kind": "switch"
+              },
+              {
+                "step": "muted",
+                "title": "记下设置",
+                "kind": "record"
+              },
+              {
+                "step": "direct",
+                "title": "建任务",
+                "kind": "call",
+                "app": "tasks",
+                "method": "tasks.CreateInboxTask",
+                "effect": "change",
+                "fields": [
+                  {
+                    "field": "title",
+                    "value": "看一下 ${steps.page.display_name}"
+                  }
+                ]
+              },
+              {
+                "step": "verdict",
+                "title": "这次变化值得看吗",
+                "kind": "ask",
+                "method": "flows.worth-a-look",
+                "fields": [
+                  {
+                    "field": "intent",
+                    "value": "${steps.page.intent}"
+                  }
+                ]
+              },
+              {
+                "step": "tell",
+                "title": "要建任务吗",
+                "kind": "switch"
+              },
+              {
+                "step": "quiet",
+                "title": "记下原因",
+                "kind": "record"
+              },
+              {
+                "step": "notify",
+                "title": "建任务",
+                "kind": "call",
+                "app": "tasks",
+                "method": "tasks.CreateInboxTask",
+                "effect": "change",
+                "fields": [
+                  {
+                    "field": "description",
+                    "value": "${steps.verdict.reason}"
+                  }
+                ]
+              }
+            ],
+            "edges": [
+              {
+                "target_step": "page"
+              },
+              {
+                "target_step": "policy",
+                "source_step": "page"
+              },
+              {
+                "target_step": "muted",
+                "source_step": "policy",
+                "label": "不提醒"
+              },
+              {
+                "target_step": "direct",
+                "source_step": "policy",
+                "label": "直接提醒"
+              },
+              {
+                "target_step": "verdict",
+                "source_step": "policy",
+                "label": "按关注点判断"
+              },
+              {
+                "target_step": "tell",
+                "source_step": "verdict"
+              },
+              {
+                "target_step": "quiet",
+                "source_step": "tell",
+                "label": "不值得看"
+              },
+              {
+                "target_step": "notify",
+                "source_step": "tell",
+                "label": "值得看或说不准"
+              }
+            ],
+            "definition": "flow: page_changed\ntitle: 网页变了，帮我看一看\nstart:\n  list: watch.ListChanges\n  every: 5m\n  subject: ${item.name}\nsteps:\n  - id: page\n    title: 查看监视设置\n    call: watch.GetWatch\n    with: { name: '${item.name | parent}' }\n  - id: policy\n    title: 要提醒吗\n    switch:\n      - when: ${steps.page.notify_policy == \"none\"}\n        label: 不提醒\n        steps:\n          - { id: muted, title: 记下设置, record: 这个网页设置为不提醒 }\n      - when: ${steps.page.intent == \"\"}\n        label: 直接提醒\n        steps:\n          - { id: direct, title: 建任务, call: tasks.CreateInboxTask }\n      - label: 按关注点判断\n        steps:\n          - { id: verdict, title: 这次变化值得看吗, ask: worth-a-look }\n          - id: tell\n            title: 要建任务吗\n            switch:\n              - when: ${steps.verdict.worth == \"no\"}\n                label: 不值得看\n                steps:\n                  - { id: quiet, title: 记下原因, record: '${steps.verdict.reason}' }\n              - label: 值得看或说不准\n                steps:\n                  - { id: notify, title: 建任务, call: tasks.CreateInboxTask }"
+          },
+          {
+            "name": "flows/page_broken",
+            "title": "网页监视坏了",
+            "description": "检查失效或自动暂停时，建一条排查任务。",
+            "start": {
+              "method": "watch.ListWatches",
+              "app": "watch",
+              "title": "监视异常",
+              "interval_minutes": 5
+            },
+            "limits": {
+              "runs_per_day": 20
+            },
+            "steps": [
+              {
+                "step": "task",
+                "title": "放进收件箱",
+                "kind": "call",
+                "app": "tasks",
+                "effect": "change",
+                "method": "tasks.CreateInboxTask"
+              }
+            ],
+            "edges": [
+              {
+                "target_step": "task"
+              }
+            ],
+            "definition": "flow: page_broken\ntitle: 网页监视坏了\nstart:\n  list: watch.ListWatches\nsteps:\n  - id: task\n    call: tasks.CreateInboxTask"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/starters": {
+      "status": 200,
+      "body": {
+        "starters": [
+          {
+            "flow": "flows/paper",
+            "title": "论文 / PDF 进书架",
+            "hint": "想以后读的论文或 PDF，放进书架并建一条阅读任务。",
+            "inputs": [
+              {
+                "input": "link",
+                "title": "论文或 PDF 的链接",
+                "kind": "link"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/paper/runs?page_size=4": {
+      "status": 200,
+      "body": {
+        "runs": [
+          {
+            "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001",
+            "state": "done",
+            "title": "分布式计算笔记",
+            "line": "已上架，阅读任务已放进收件箱",
+            "origin": "share",
+            "create_time": "2026-12-22T21:00:00.000Z",
+            "end_time": "2026-12-22T21:05:15.000Z",
+            "cost_usd": 0.006
+          },
+          {
+            "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003",
+            "state": "failed",
+            "title": "网络系统入门",
+            "line": "没有读到可转换的文件",
+            "origin": "share",
+            "create_time": "2026-12-21T19:00:00.000Z",
+            "end_time": "2026-12-21T19:05:15.000Z",
+            "cost_usd": 0.006,
+            "retryable": true,
+            "current_step": "ready"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/paper/runs?page_size=6": {
+      "status": 200,
+      "body": {
+        "runs": [
+          {
+            "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001",
+            "state": "done",
+            "title": "分布式计算笔记",
+            "line": "已上架，阅读任务已放进收件箱",
+            "origin": "share",
+            "create_time": "2026-12-22T21:00:00.000Z",
+            "end_time": "2026-12-22T21:05:15.000Z",
+            "cost_usd": 0.006
+          },
+          {
+            "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003",
+            "state": "failed",
+            "title": "网络系统入门",
+            "line": "没有读到可转换的文件",
+            "origin": "share",
+            "create_time": "2026-12-21T19:00:00.000Z",
+            "end_time": "2026-12-21T19:05:15.000Z",
+            "cost_usd": 0.006,
+            "retryable": true,
+            "current_step": "ready"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/page_changed/runs?page_size=4": {
+      "status": 200,
+      "body": {
+        "runs": [
+          {
+            "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002",
+            "state": "quiet",
+            "title": "会议截稿日期",
+            "line": "只换了页脚的更新时间",
+            "origin": "flow",
+            "create_time": "2026-12-22T20:00:00.000Z",
+            "end_time": "2026-12-22T20:00:02.600Z",
+            "cost_usd": 0.002
+          },
+          {
+            "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01004",
+            "state": "done",
+            "title": "课程目录",
+            "line": "多了第 9 章，已放进收件箱",
+            "origin": "flow",
+            "create_time": "2026-12-22T17:00:00.000Z",
+            "end_time": "2026-12-22T17:00:02.600Z",
+            "cost_usd": 0.002
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/page_changed/runs?page_size=6": {
+      "status": 200,
+      "body": {
+        "runs": [
+          {
+            "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002",
+            "state": "quiet",
+            "title": "会议截稿日期",
+            "line": "只换了页脚的更新时间",
+            "origin": "flow",
+            "create_time": "2026-12-22T20:00:00.000Z",
+            "end_time": "2026-12-22T20:00:02.600Z",
+            "cost_usd": 0.002
+          },
+          {
+            "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01004",
+            "state": "done",
+            "title": "课程目录",
+            "line": "多了第 9 章，已放进收件箱",
+            "origin": "flow",
+            "create_time": "2026-12-22T17:00:00.000Z",
+            "end_time": "2026-12-22T17:00:02.600Z",
+            "cost_usd": 0.002
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/page_broken/runs?page_size=4": {
+      "status": 200,
+      "body": {
+        "runs": []
+      }
+    },
+    "GET /api/v1/flows/page_broken/runs?page_size=6": {
+      "status": 200,
+      "body": {
+        "runs": []
+      }
+    },
+    "GET /api/v1/flows/-/runs:summarize?time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "days": [
+          {
+            "day": "2026-11-23",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-24",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-25",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-26",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-27",
+            "done_count": 2,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-28",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-29",
+            "done_count": 0,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-30",
+            "done_count": 2,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-01",
+            "done_count": 1,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-02",
+            "done_count": 0,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-03",
+            "done_count": 2,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-04",
+            "done_count": 1,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-05",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-06",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-07",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-08",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-09",
+            "done_count": 2,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-10",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-11",
+            "done_count": 0,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-12",
+            "done_count": 2,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-13",
+            "done_count": 1,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-14",
+            "done_count": 0,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-15",
+            "done_count": 2,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-16",
+            "done_count": 1,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-17",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-18",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-19",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-20",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-21",
+            "done_count": 2,
+            "quiet_count": 0,
+            "failed_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-22",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/paper/runs:summarize?time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "days": [
+          {
+            "day": "2026-11-23",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-24",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-25",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-26",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-27",
+            "done_count": 2,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-28",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-29",
+            "done_count": 0,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-30",
+            "done_count": 2,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-01",
+            "done_count": 1,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-02",
+            "done_count": 0,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-03",
+            "done_count": 2,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-04",
+            "done_count": 1,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-05",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-06",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-07",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-08",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-09",
+            "done_count": 2,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-10",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-11",
+            "done_count": 0,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-12",
+            "done_count": 2,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-13",
+            "done_count": 1,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-14",
+            "done_count": 0,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-15",
+            "done_count": 2,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-16",
+            "done_count": 1,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-17",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-18",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-19",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-20",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-21",
+            "done_count": 2,
+            "quiet_count": 0,
+            "failed_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-22",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/page_changed/runs:summarize?time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "days": [
+          {
+            "day": "2026-11-23",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-24",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-25",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-26",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-27",
+            "done_count": 2,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-28",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-29",
+            "done_count": 0,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-11-30",
+            "done_count": 2,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-01",
+            "done_count": 1,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-02",
+            "done_count": 0,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-03",
+            "done_count": 2,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-04",
+            "done_count": 1,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-05",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-06",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-07",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-08",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-09",
+            "done_count": 2,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-10",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-11",
+            "done_count": 0,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-12",
+            "done_count": 2,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-13",
+            "done_count": 1,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-14",
+            "done_count": 0,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-15",
+            "done_count": 2,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-16",
+            "done_count": 1,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-17",
+            "done_count": 0,
+            "quiet_count": 0,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-18",
+            "done_count": 2,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-19",
+            "done_count": 1,
+            "quiet_count": 2,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-20",
+            "done_count": 0,
+            "quiet_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-21",
+            "done_count": 2,
+            "quiet_count": 0,
+            "failed_count": 1,
+            "cost_usd": 0.005
+          },
+          {
+            "day": "2026-12-22",
+            "done_count": 1,
+            "quiet_count": 3,
+            "cost_usd": 0.005
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/-/runs?page_size=20": {
+      "status": 200,
+      "body": {
+        "runs": [
+          {
+            "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001",
+            "state": "done",
+            "title": "分布式计算笔记",
+            "line": "已上架，阅读任务已放进收件箱",
+            "origin": "share",
+            "create_time": "2026-12-22T21:00:00.000Z",
+            "end_time": "2026-12-22T21:05:15.000Z",
+            "cost_usd": 0.006
+          },
+          {
+            "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002",
+            "state": "quiet",
+            "title": "会议截稿日期",
+            "line": "只换了页脚的更新时间",
+            "origin": "flow",
+            "create_time": "2026-12-22T20:00:00.000Z",
+            "end_time": "2026-12-22T20:00:02.600Z",
+            "cost_usd": 0.002
+          },
+          {
+            "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01004",
+            "state": "done",
+            "title": "课程目录",
+            "line": "多了第 9 章，已放进收件箱",
+            "origin": "flow",
+            "create_time": "2026-12-22T17:00:00.000Z",
+            "end_time": "2026-12-22T17:00:02.600Z",
+            "cost_usd": 0.002
+          },
+          {
+            "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003",
+            "state": "failed",
+            "title": "网络系统入门",
+            "line": "没有读到可转换的文件",
+            "origin": "share",
+            "create_time": "2026-12-21T19:00:00.000Z",
+            "end_time": "2026-12-21T19:05:15.000Z",
+            "cost_usd": 0.006,
+            "retryable": true,
+            "current_step": "ready"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001": {
+      "status": 200,
+      "body": {
+        "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001",
+        "state": "done",
+        "title": "分布式计算笔记",
+        "line": "已上架，阅读任务已放进收件箱",
+        "origin": "share",
+        "create_time": "2026-12-22T21:00:00.000Z",
+        "end_time": "2026-12-22T21:05:15.000Z",
+        "cost_usd": 0.006,
+        "steps": [
+          {
+            "step": "add",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:00:00.000Z",
+            "end_time": "2026-12-22T21:00:01.020Z",
+            "line": "提交到书架",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "known",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:00:01.020Z",
+            "end_time": "2026-12-22T21:00:01.030Z",
+            "line": "这是一份新文件",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "ready",
+            "state": "done",
+            "attempt_count": 5,
+            "start_time": "2026-12-22T21:00:01.030Z",
+            "end_time": "2026-12-22T21:05:05.030Z",
+            "line": "转换完成",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "worked",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:05.030Z",
+            "end_time": "2026-12-22T21:05:05.040Z",
+            "line": "可以阅读",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "text",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:05.040Z",
+            "end_time": "2026-12-22T21:05:05.550Z",
+            "line": "取到了开头几段",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "summary",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:05.550Z",
+            "end_time": "2026-12-22T21:05:13.780Z",
+            "line": "已写好三句话",
+            "cost_usd": 0.006,
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{\"text\":\"合成阅读摘要。\"}"
+          },
+          {
+            "step": "task",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:13.780Z",
+            "end_time": "2026-12-22T21:05:15.000Z",
+            "line": "已放进收件箱",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{\"title\":\"读《分布式计算笔记》\",\"duplicate\":false}"
+          }
+        ],
+        "inputs": {
+          "link": "https://papers.example.test/computing.pdf"
+        },
+        "uri": "https://tasks.flows.test/?task=synthetic"
+      }
+    },
+    "GET /api/v1/flows/-/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001": {
+      "status": 200,
+      "body": {
+        "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01001",
+        "state": "done",
+        "title": "分布式计算笔记",
+        "line": "已上架，阅读任务已放进收件箱",
+        "origin": "share",
+        "create_time": "2026-12-22T21:00:00.000Z",
+        "end_time": "2026-12-22T21:05:15.000Z",
+        "cost_usd": 0.006,
+        "steps": [
+          {
+            "step": "add",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:00:00.000Z",
+            "end_time": "2026-12-22T21:00:01.020Z",
+            "line": "提交到书架",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "known",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:00:01.020Z",
+            "end_time": "2026-12-22T21:00:01.030Z",
+            "line": "这是一份新文件",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "ready",
+            "state": "done",
+            "attempt_count": 5,
+            "start_time": "2026-12-22T21:00:01.030Z",
+            "end_time": "2026-12-22T21:05:05.030Z",
+            "line": "转换完成",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "worked",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:05.030Z",
+            "end_time": "2026-12-22T21:05:05.040Z",
+            "line": "可以阅读",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "text",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:05.040Z",
+            "end_time": "2026-12-22T21:05:05.550Z",
+            "line": "取到了开头几段",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "summary",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:05.550Z",
+            "end_time": "2026-12-22T21:05:13.780Z",
+            "line": "已写好三句话",
+            "cost_usd": 0.006,
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{\"text\":\"合成阅读摘要。\"}"
+          },
+          {
+            "step": "task",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:05:13.780Z",
+            "end_time": "2026-12-22T21:05:15.000Z",
+            "line": "已放进收件箱",
+            "input_json": "{\"title\":\"分布式计算笔记\"}",
+            "output_json": "{\"title\":\"读《分布式计算笔记》\",\"duplicate\":false}"
+          }
+        ],
+        "inputs": {
+          "link": "https://papers.example.test/computing.pdf"
+        },
+        "uri": "https://tasks.flows.test/?task=synthetic"
+      }
+    },
+    "GET /api/v1/flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002": {
+      "status": 200,
+      "body": {
+        "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002",
+        "state": "quiet",
+        "title": "会议截稿日期",
+        "line": "只换了页脚的更新时间",
+        "origin": "flow",
+        "create_time": "2026-12-22T20:00:00.000Z",
+        "end_time": "2026-12-22T20:00:02.600Z",
+        "cost_usd": 0.002,
+        "steps": [
+          {
+            "step": "page",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:00.000Z",
+            "end_time": "2026-12-22T20:00:00.200Z",
+            "line": "读到了关注点",
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "policy",
+            "state": "done",
+            "start_time": "2026-12-22T20:00:00.200Z",
+            "end_time": "2026-12-22T20:00:00.200Z",
+            "line": "按关注点判断"
+          },
+          {
+            "step": "verdict",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:00.200Z",
+            "end_time": "2026-12-22T20:00:02.500Z",
+            "line": "没有日期变化",
+            "cost_usd": 0.002,
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{\"reason\":\"日期没有变\"}"
+          },
+          {
+            "step": "tell",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:02.500Z",
+            "end_time": "2026-12-22T20:00:02.525Z",
+            "line": "不用看",
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "quiet",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:02.525Z",
+            "end_time": "2026-12-22T20:00:02.600Z",
+            "line": "只换了页脚的更新时间",
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{\"reason\":\"内容没有变化\"}"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/-/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002": {
+      "status": 200,
+      "body": {
+        "name": "flows/page_changed/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01002",
+        "state": "quiet",
+        "title": "会议截稿日期",
+        "line": "只换了页脚的更新时间",
+        "origin": "flow",
+        "create_time": "2026-12-22T20:00:00.000Z",
+        "end_time": "2026-12-22T20:00:02.600Z",
+        "cost_usd": 0.002,
+        "steps": [
+          {
+            "step": "page",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:00.000Z",
+            "end_time": "2026-12-22T20:00:00.200Z",
+            "line": "读到了关注点",
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "policy",
+            "state": "done",
+            "start_time": "2026-12-22T20:00:00.200Z",
+            "end_time": "2026-12-22T20:00:00.200Z",
+            "line": "按关注点判断"
+          },
+          {
+            "step": "verdict",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:00.200Z",
+            "end_time": "2026-12-22T20:00:02.500Z",
+            "line": "没有日期变化",
+            "cost_usd": 0.002,
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{\"reason\":\"日期没有变\"}"
+          },
+          {
+            "step": "tell",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:02.500Z",
+            "end_time": "2026-12-22T20:00:02.525Z",
+            "line": "不用看",
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "quiet",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T20:00:02.525Z",
+            "end_time": "2026-12-22T20:00:02.600Z",
+            "line": "只换了页脚的更新时间",
+            "input_json": "{\"title\":\"会议截稿日期\"}",
+            "output_json": "{\"reason\":\"内容没有变化\"}"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003": {
+      "status": 200,
+      "body": {
+        "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003",
+        "state": "failed",
+        "title": "网络系统入门",
+        "line": "没有读到可转换的文件",
+        "origin": "share",
+        "create_time": "2026-12-21T19:00:00.000Z",
+        "end_time": "2026-12-21T19:05:15.000Z",
+        "cost_usd": 0.006,
+        "retryable": true,
+        "current_step": "ready",
+        "steps": [
+          {
+            "step": "add",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-21T19:00:00.000Z",
+            "end_time": "2026-12-21T19:00:01.400Z",
+            "line": "已收到链接",
+            "input_json": "{\"title\":\"网络系统入门\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "known",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-21T19:00:01.400Z",
+            "end_time": "2026-12-21T19:00:01.410Z",
+            "line": "新文件",
+            "input_json": "{\"title\":\"网络系统入门\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "ready",
+            "state": "failed",
+            "attempt_count": 5,
+            "start_time": "2026-12-21T19:00:01.410Z",
+            "end_time": "2026-12-21T19:05:15.000Z",
+            "line": "没有等到转换结果",
+            "input_json": "{\"title\":\"网络系统入门\"}",
+            "output_json": "{}",
+            "failure": "conversion_timeout"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/-/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003": {
+      "status": 200,
+      "body": {
+        "name": "flows/paper/runs/2586cf57-d1c9-447a-b2ad-a6e5dca01003",
+        "state": "failed",
+        "title": "网络系统入门",
+        "line": "没有读到可转换的文件",
+        "origin": "share",
+        "create_time": "2026-12-21T19:00:00.000Z",
+        "end_time": "2026-12-21T19:05:15.000Z",
+        "cost_usd": 0.006,
+        "retryable": true,
+        "current_step": "ready",
+        "steps": [
+          {
+            "step": "add",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-21T19:00:00.000Z",
+            "end_time": "2026-12-21T19:00:01.400Z",
+            "line": "已收到链接",
+            "input_json": "{\"title\":\"网络系统入门\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "known",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-21T19:00:01.400Z",
+            "end_time": "2026-12-21T19:00:01.410Z",
+            "line": "新文件",
+            "input_json": "{\"title\":\"网络系统入门\"}",
+            "output_json": "{}"
+          },
+          {
+            "step": "ready",
+            "state": "failed",
+            "attempt_count": 5,
+            "start_time": "2026-12-21T19:00:01.410Z",
+            "end_time": "2026-12-21T19:05:15.000Z",
+            "line": "没有等到转换结果",
+            "input_json": "{\"title\":\"网络系统入门\"}",
+            "output_json": "{}",
+            "failure": "conversion_timeout"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/flows/-/runs/8d5d29a1-3795-4051-afb9-9b72dd79b004": {
+      "status": 200,
+      "body": {
+        "name": "flows/paper/runs/8d5d29a1-3795-4051-afb9-9b72dd79b004",
+        "state": "running",
+        "title": "合成讲义",
+        "line": "等待书架完成转换",
+        "current_step": "ready",
+        "origin": "page",
+        "create_time": "2026-12-22T21:59:00Z",
+        "next_time": "2026-12-22T22:01:00Z",
+        "steps": [
+          {
+            "step": "add",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:59:00Z",
+            "end_time": "2026-12-22T21:59:01Z"
+          },
+          {
+            "step": "known",
+            "state": "done",
+            "attempt_count": 1,
+            "start_time": "2026-12-22T21:59:01Z",
+            "end_time": "2026-12-22T21:59:02Z"
+          },
+          {
+            "step": "ready",
+            "state": "running",
+            "attempt_count": 2,
+            "start_time": "2026-12-22T21:59:02Z",
+            "line": "等待下一次检查",
+            "input_json": "{\"name\":\"books/example\"}"
+          }
+        ]
+      }
+    }
+  }
+}

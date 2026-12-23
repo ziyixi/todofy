@@ -1,0 +1,17 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/programs:defs.bzl", "programs_api")
+
+programs_api(
+    alone = {
+        "PauseFlow": "暂停流程",
+        "ResumeFlow": "恢复流程",
+        "RetryRun": "重试失败的运行",
+        "StartRun": "启动一次流程运行",
+    },
+    protos = [
+        "//proto/flows/ui/v1",
+        "//proto/common/backup/v1",
+    ],
+)
+
+source_audit_files(patterns = ["**"])

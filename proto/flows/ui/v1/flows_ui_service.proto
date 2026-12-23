@@ -1,0 +1,265 @@
+// The owner API of the app `flows`: the HTTP/JSON interface between its page (flows/web), the owner's assistant and the
+// Worker "flows" (flows/worker), whose Durable Object FlowsState holds every run (flows/docs/design.md).
+//
+// Transport. google.api.http bindings under /api/v1, served by the shared transcoder (proto/ts/http-transcoder.ts, run
+// inside FlowsState) and called through the shared client (proto/ts/http-client.ts). Bodies, query parameters and
+// responses are JSON in the wire JSON profile (proto/README.md). Inputs are read strictly, outputs leniently. Request
+// bodies are at most 64 KiB. Errors: errors.proto and common/errors/v1/errors.proto (the reasons every API shares).
+//
+// Authentication, in front of the transcoder (packages/edge-auth): the page and this API are behind Cloudflare Access,
+// and every route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header, a
+// custom CSRF header and a JSON body. The owner's assistant and programs come over a private service binding instead
+// (the entrypoint FlowsApi).
+//
+// Idempotency. StartRun's request_id becomes the run's ID, so a repeat finds the run. Every other mutation sets a state,
+// so repeating it changes nothing; none has an etag, since the owner is the only one who sets it.
+//
+// buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines: RPC_RESPONSE_STANDARD_NAME and
+// RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard method answers the resource itself, so one message
+// answers several methods; api-linter checks those names instead). Exceptions stay beside each method.
+
+syntax = "proto3";
+
+package flows.ui.v1;
+
+import "common/effect/v1/effect.proto";
+import "flows/ui/v1/flow.proto";
+import "flows/ui/v1/run.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "FlowsUiServiceProto";
+option java_package = "science.ziyixi.flows.ui.v1";
+
+// Which flows there are, and what their runs did.
+// (-- api-linter: core::0121::resource-must-support-get=disabled
+//     aip.dev/not-precedent: ListFlows answers every fact of every flow, a handful; a Get would say nothing more. --)
+service FlowsUiService {
+  option (google.api.default_host) = "flows.ziyixi.science";
+
+  // Every flow with its steps and how it stands (AIP-132), in the order of their titles. One page holds them all.
+  rpc ListFlows(ListFlowsRequest) returns (ListFlowsResponse) {
+    option (google.api.http) = {get: "/api/v1/flows"};
+    option (google.api.method_signature) = "";
+  }
+
+  // The flows the owner's assistant may start, each with when to start it and what it takes (AIP-136).
+  // (-- api-linter: core::0132::http-uri-name=disabled
+  //     aip.dev/not-precedent: a short view of the flows for the assistant, which reads all of it on each call. --)
+  rpc ListStarters(ListStartersRequest) returns (ListStartersResponse) {
+    option (google.api.http) = {get: "/api/v1/starters"};
+    option (google.api.method_signature) = "";
+  }
+
+  // No run of the flow starts any more, whoever asks (AIP-136); the runs under way go on. What was new meanwhile starts
+  // its runs after ResumeFlow.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc PauseFlow(PauseFlowRequest) returns (Flow) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=flows/*}:pause"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
+    option (google.api.method_signature) = "name";
+  }
+
+  // The flow's runs start again (AIP-136).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc ResumeFlow(ResumeFlowRequest) returns (Flow) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=flows/*}:resume"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
+    option (google.api.method_signature) = "name";
+  }
+
+  // Starts a run and answers at once, before its first step has ended (AIP-136): GetRun says how it went. While a run
+  // with the same inputs is under way, or for ten minutes after one started, it answers that run and starts none.
+  // Refused with INVALID_INPUT, NOT_STARTABLE, FLOW_PAUSED or DAILY_LIMIT.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: it answers the run it started, as a Create would. --)
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc StartRun(StartRunRequest) returns (Run) {
+    option (google.api.http) = {
+      post: "/api/v1/{parent=flows/*}/runs:start"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_SPEND;
+    option (google.api.method_signature) = "parent,inputs";
+  }
+
+  // The runs of one flow or of all, the newest first (AIP-132, AIP-158, AIP-160), without their steps.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
+    option (google.api.http) = {get: "/api/v1/{parent=flows/*}/runs"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // How many runs started on each local day under a filter of ListRuns, by how they stand now (AIP-136): the chart over
+  // that list.
+  rpc SummarizeRuns(SummarizeRunsRequest) returns (SummarizeRunsResponse) {
+    option (google.api.http) = {get: "/api/v1/{parent=flows/*}/runs:summarize"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // One run with every step it came to (AIP-131).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetRun(GetRunRequest) returns (Run) {
+    option (google.api.http) = {get: "/api/v1/{name=flows/*/runs/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Goes on with a failed run from the step that gave up, whose tries count anew (AIP-136). NOT_RETRYABLE for any other
+  // run, and for one whose steps' answers are no longer kept.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RetryRun(RetryRunRequest) returns (Run) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=flows/*/runs/*}:retry"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_SPEND;
+    option (google.api.method_signature) = "name";
+  }
+}
+
+// Input of ListFlows.
+message ListFlowsRequest {
+  // Not used: the answer always holds every flow.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Always empty.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListFlows.
+message ListFlowsResponse {
+  // Every flow.
+  repeated Flow flows = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Always empty.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of ListStarters.
+message ListStartersRequest {
+  // Not used: the answer always holds every one.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Always empty.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListStarters.
+message ListStartersResponse {
+  // Every flow the assistant may start and that is not paused.
+  repeated Starter starters = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Always empty.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of PauseFlow.
+message PauseFlowRequest {
+  // flows/{flow}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "flows.ziyixi.science/Flow"
+  ];
+}
+
+// Input of ResumeFlow.
+message ResumeFlowRequest {
+  // flows/{flow}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "flows.ziyixi.science/Flow"
+  ];
+}
+
+// Input of StartRun.
+message StartRunRequest {
+  // flows/{flow}.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "flows.ziyixi.science/Flow"
+  ];
+  // What the flow takes, by the names in its `inputs`, each at most 2,000 characters.
+  map<string, string> inputs = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The idempotency key (AIP-155): a new UUID4 for a new run, the same one when the call is repeated.
+  string request_id = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_info).format = UUID4
+  ];
+  // The page only: the link came from the phone's share menu.
+  bool shared = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of ListRuns.
+message ListRunsRequest {
+  // flows/{flow}, or `flows/-` for every flow.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "flows.ziyixi.science/Run"
+  ];
+  // 1 to 200; 50 when zero.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's next_page_token, with the same other fields.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+  // AIP-160, joined with AND: `state = DONE` (or RUNNING, QUIET, FAILED), `create_time >= "2026-12-01T00:00:00Z"` and
+  // `create_time < "..."`. Anything else is INVALID_ARGUMENT.
+  string filter = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListRuns.
+message ListRunsResponse {
+  // The page, the newest first.
+  repeated Run runs = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The next page's token; empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of SummarizeRuns.
+message SummarizeRunsRequest {
+  // flows/{flow}, or `flows/-` for every flow.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "flows.ziyixi.science/Run"
+  ];
+  // Which runs to count: ListRuns' `filter`, read the same way.
+  string filter = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The time zone of the days, an IANA name such as `America/Los_Angeles`; UTC when empty.
+  string time_zone = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of SummarizeRuns.
+message SummarizeRunsResponse {
+  // Where the days start: when the oldest run kept started, whatever the filter; at most 400 days ago. Unset while there
+  // is none.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The days with a run that matches, the oldest first; a day that is not here has none.
+  repeated RunDay days = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of GetRun.
+message GetRunRequest {
+  // flows/{flow}/runs/{run}. The read also accepts flows/-/runs/{run} and returns its canonical name.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "flows.ziyixi.science/Run"
+  ];
+}
+
+// Input of RetryRun.
+message RetryRunRequest {
+  // flows/{flow}/runs/{run}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "flows.ziyixi.science/Run"
+  ];
+}

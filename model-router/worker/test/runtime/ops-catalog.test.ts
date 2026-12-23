@@ -105,8 +105,9 @@ describe('pause_background_callers through the Ops binding', () => {
     expect(signal?.metrics.seconds_left).toBeGreaterThan(7000);
     expect(paused.health, 'an info signal never degrades').toBe('ok');
 
-    for (const app of ['todofy', 'mailsort']) {
-      const response = await h.caller(app, generate, { model: gemini, input: 'Synthetic paused input' });
+    for (const app of ['todofy', 'mailsort', 'flows']) {
+      const model = app === 'flows' ? 'openai/gpt-6-luna' : gemini;
+      const response = await h.caller(app, generate, { model, input: 'Synthetic paused input' });
       expect(response.status, app).toBe(503);
       expect(Number(response.headers.get('retry-after')), app).toBeGreaterThan(7000);
       expect(await reason(response), app).toBe('MODEL_MAINTENANCE');

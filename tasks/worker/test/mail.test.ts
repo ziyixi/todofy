@@ -1,7 +1,8 @@
 import { create } from '@ziyixi/proto/protobuf';
 import { MailItemSchema } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { expect, test } from 'vitest';
-import { mailTaskIds, mailTaskText, uuid5 } from '../src/mail.ts';
+import { uuid5 } from '@ziyixi/worker-kit/task-input';
+import { mailTaskIds, mailTaskText } from '../src/mail.ts';
 
 test('uuid5 is Python uuid.uuid5(NAMESPACE_URL, name), so the IDs Todofy derived stay the same', async () => {
   expect(await uuid5('汉字')).toBe('7f65845f-c52d-5bfd-97b2-d4215abee53e');

@@ -144,7 +144,8 @@ message RegistryEntry {
         "database",
         "link",
         "eye",
-        "music"
+        "music",
+        "workflow"
       ]
       open: true
     }

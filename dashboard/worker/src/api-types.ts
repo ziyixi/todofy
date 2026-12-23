@@ -217,9 +217,9 @@ export type CanaryState = Omit<CanaryView, 'id'>;
  */
 // BEGIN service-catalog ops-apps
 // prettier-ignore
-export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage' | 'ui' | 'money' | 'traces' | 'books' | 'piano' | 'api' | 'memory';
+export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage' | 'ui' | 'money' | 'traces' | 'books' | 'piano' | 'api' | 'memory' | 'flows';
 // prettier-ignore
-export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PUBLISH' | 'NEWSLETTER' | 'FLEET' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'CODEX_GATEWAY' | 'MODEL_ROUTER' | 'NEWSLETTER_CONSOLE' | 'STORAGE' | 'UI' | 'MONEY' | 'TRACES_OPS' | 'BOOKS' | 'PIANO' | 'API' | 'MEMORY';
+export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PUBLISH' | 'NEWSLETTER' | 'FLEET' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'CODEX_GATEWAY' | 'MODEL_ROUTER' | 'NEWSLETTER_CONSOLE' | 'STORAGE' | 'UI' | 'MONEY' | 'TRACES_OPS' | 'BOOKS' | 'PIANO' | 'API' | 'MEMORY' | 'FLOWS';
 // END service-catalog ops-apps
 
 // ---- transport outside the service --------------------------------------------------------------------------

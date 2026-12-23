@@ -12,6 +12,7 @@ import {
   Newspaper,
   NotebookPen,
   Server,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -27,6 +28,7 @@ const ENTRY_ICONS: Readonly<Record<string, LucideIcon>> = {
   eye: Eye,
   globe: Globe,
   'upload-cloud': CloudUpload,
+  workflow: Workflow,
   newspaper: Newspaper,
   music: Music,
   gauge: Gauge,

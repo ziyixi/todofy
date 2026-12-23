@@ -15,7 +15,7 @@ import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 import { heldNamespaces } from '../src/backup-callers.ts';
 import { parseTarget } from '../src/cleanup.ts';
-import { drilledApps, MAX_APP_COUNTERS } from '../src/drill.ts';
+import { drilledApps, MAX_APP_COUNTERS, SELF_DRILLED } from '../src/drill.ts';
 import { KV_APP } from '../src/kv-backup.ts';
 import {
   OPERATION_TABLE,
@@ -209,8 +209,10 @@ describe('the restore drills in the status', () => {
       VPS_APP,
       KV_APP,
     ]);
-    expect(apps).toContain('storage');
-    expect(apps.length).toBeLessThanOrEqual(MAX_APP_COUNTERS);
+    const counted = apps.filter((app) => !SELF_DRILLED.has(app));
+    expect(counted).toContain('storage');
+    expect(counted).toContain('flows');
+    expect(counted.length).toBeLessThanOrEqual(MAX_APP_COUNTERS);
     const at = NOW - HOUR;
     const passed = { at, ok: true, reason: null, ok_at: at, backup: null, tables: 1, rows: 1, parts: 1, bytes: 1 };
     const copy = { since: at, at, copied: null, run: null, errors: 0, due: NOW };
@@ -238,7 +240,9 @@ describe('the restore drills in the status', () => {
     const counters = full(apps);
     expect(counters.copy_retention_retired).toBe(0);
     expect(counters.second_copy_at_ms).toBe(at);
-    for (const app of apps) expect(counters[`drill_${app.replaceAll('-', '_')}_age_hours`], app).toBe(1);
+    for (const app of counted) expect(counters[`drill_${app.replaceAll('-', '_')}_age_hours`], app).toBe(1);
+    for (const app of SELF_DRILLED)
+      expect(counters[`drill_${app.replaceAll('-', '_')}_age_hours`], app).toBeUndefined();
     const crowd = Array.from({ length: MAX_APP_COUNTERS + 4 }, (_, index) => `app-${String(index)}`);
     expect(Object.keys(full(crowd))).toHaveLength(32);
   });

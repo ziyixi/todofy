@@ -36,6 +36,7 @@ locals {
     "books-files"                 = "books (FILES)"
     "piano-backups"               = "piano (BACKUPS)"
     "api-backups"                 = "api (BACKUPS)"
+    "flows-backups"               = "flows (BACKUPS)"
     "memory-backups"              = "memory (BACKUPS)"
   }
 }

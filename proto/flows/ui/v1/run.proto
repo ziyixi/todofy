@@ -1,0 +1,134 @@
+// One run of a flow: what it was given, what every step did, and how it ended.
+
+syntax = "proto3";
+
+package flows.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "RunProto";
+option java_package = "science.ziyixi.flows.ui.v1";
+
+// A run.
+message Run {
+  option (google.api.resource) = {
+    type: "flows.ziyixi.science/Run"
+    pattern: "flows/{flow}/runs/{run}"
+    singular: "run"
+    plural: "runs"
+  };
+
+  // How it stands (AIP-216).
+  enum State {
+    // Never sent.
+    STATE_UNSPECIFIED = 0;
+    // Under way: a step runs, or waits for its time.
+    STATE_RUNNING = 1;
+    // Ended, and something came of it.
+    STATE_DONE = 2;
+    // Ended, and the owner was left alone; `line` says why.
+    STATE_QUIET = 3;
+    // A step gave up; `line` says which and why.
+    STATE_FAILED = 4;
+  }
+
+  // Who started it.
+  enum Origin {
+    // Never sent.
+    ORIGIN_UNSPECIFIED = 0;
+    // The flow itself, for something new.
+    ORIGIN_FLOW = 1;
+    // The owner, on the page.
+    ORIGIN_PAGE = 2;
+    // The owner, from the phone's share menu.
+    ORIGIN_SHARE = 3;
+    // The owner's assistant.
+    ORIGIN_ASSISTANT = 4;
+  }
+
+  // flows/{flow}/runs/{run}: {run} is a UUID.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // How it stands.
+  State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Who started it.
+  Origin origin = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it is about: a book's title, a page's name.
+  string title = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What came of it in one line, or what it is doing.
+  string line = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it started.
+  google.protobuf.Timestamp create_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it ended.
+  google.protobuf.Timestamp end_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it does its next step, while it waits for a time.
+  google.protobuf.Timestamp next_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The list price of its models, in dollars.
+  double cost_usd = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The step it stands at, or the one that gave up.
+  string current_step = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The address to look at: the task's, the book's or the watched page's app; empty for none.
+  string uri = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // RetryRun may go on with it.
+  bool retryable = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The steps it came to, in order (GetRun, StartRun and RetryRun only: a list leaves them out).
+  repeated RunStep steps = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it was given (GetRun, StartRun and RetryRun only).
+  map<string, string> inputs = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// What one step of a run did.
+message RunStep {
+  // How a step stands.
+  enum State {
+    // Never sent.
+    STATE_UNSPECIFIED = 0;
+    // Its call is under way, or its next try has a time.
+    STATE_RUNNING = 1;
+    // Done.
+    STATE_DONE = 2;
+    // The model was not to be had, so it took the answer the file gives for that.
+    STATE_SUBSTITUTED = 3;
+    // It gave up.
+    STATE_FAILED = 4;
+  }
+
+  // Its name in the flow's file.
+  string step = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How it stands.
+  State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How often it called.
+  int32 attempt_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it began.
+  google.protobuf.Timestamp start_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it was done or gave up.
+  google.protobuf.Timestamp end_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it did, in one line.
+  string line = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why its last try failed, a code such as `timeout`; empty when it did not.
+  string failure = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it sent, as JSON, long texts cut; empty once it is no longer kept.
+  string input_json = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it was answered, as JSON, long texts cut; empty once it is no longer kept.
+  string output_json = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The list price of its model, in dollars.
+  double cost_usd = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The runs that started on one local day, by how they stand now.
+message RunDay {
+  // The day in the time zone asked for, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // DONE.
+  int32 done_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // QUIET.
+  int32 quiet_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // FAILED.
+  int32 failed_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // RUNNING.
+  int32 running_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The list price of their models, in dollars.
+  double cost_usd = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

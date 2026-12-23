@@ -12,7 +12,7 @@ export { Ops } from './ops.ts';
 export class Inference extends WorkerEntrypoint<Env, { app?: string }> {
   override async fetch(request: Request): Promise<Response> {
     const app = this.ctx.props.app;
-    if (!app || !['mailsort', 'todofy', 'books', ...PRIVATE_CALLER_APPS].includes(app))
+    if (!app || !['mailsort', 'todofy', 'books', 'flows', ...PRIVATE_CALLER_APPS].includes(app))
       return errorResponse(
         new RpcError(Code.PERMISSION_DENIED, 'CALLER_NOT_CONFIGURED', 'Model client is not configured.'),
       );

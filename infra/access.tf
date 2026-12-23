@@ -56,6 +56,7 @@ locals {
     "books"              = { name = "books", domain = "books.ziyixi.science", more = [], session = "24h" }
     "home"               = { name = "Home", domain = "home.ziyixi.science", more = [], session = "24h" }
     "fleet"              = { name = "Fleet", domain = "fleet.ziyixi.science", more = [], session = "24h" }
+    "flows"              = { name = "flows", domain = "flows.ziyixi.science", more = [], session = "24h" }
     "links"              = { name = "links", domain = "s.ziyixi.science/_/*", more = ["s.ziyixi.science/_"], session = "168h" }
     "mail-hero"          = { name = "Mail Hero", domain = "mail-hero.ziyixi.science", more = [], session = "24h" }
     "mailsort"           = { name = "mailsort", domain = "sort.ziyixi.science", more = [], session = "24h" }

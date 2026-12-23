@@ -1,0 +1,16 @@
+load("//tools/ai:defs.bzl", "ai_feature")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+ai_feature(
+    name = "paper-summary",
+    unexamined = "New feature without an exam set. Only synthetic calls have been checked. Summary accuracy and coverage remain unscored.",
+    visibility = ["//flows:__subpackages__"],
+)
+
+ai_feature(
+    name = "worth-a-look",
+    unexamined = "New feature without a labelled change set. Only synthetic calls have been checked. Relevance decisions remain unscored before cutover.",
+    visibility = ["//flows:__subpackages__"],
+)
+
+source_audit_files()

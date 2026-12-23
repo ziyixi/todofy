@@ -34,6 +34,8 @@ packages:
   - "dashboard/worker"
   - "fleet/web"
   - "fleet/worker"
+  - "flows/web"
+  - "flows/worker"
   - "links/web"
   - "links/worker"
   - "mail-hero/web"
