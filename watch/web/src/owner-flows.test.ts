@@ -262,3 +262,33 @@ describe('accessibility', () => {
     expect(root.querySelector('button.block.landmark .note')?.textContent).toBe('导航/页眉区，默认不计入');
   });
 });
+
+describe('the search among the watches', () => {
+  it('shows what the box says, whichever answer comes last', async () => {
+    const server = new FakeServer([
+      watch('library', { displayName: '图书馆' }),
+      watch('kettle', { displayName: '水壶' }),
+    ]);
+    const root = await mount(server, '/watches');
+    let answer: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.slow = (path) => (path.includes(encodeURIComponent('图书馆')) ? slow : Promise.resolve());
+    const box = root.querySelector<HTMLInputElement>('input[type="search"]');
+    const type = async (words: string) => {
+      if (box === null) throw new Error('no search box');
+      box.value = words;
+      box.dispatchEvent(new Event('input'));
+      await until(() => server.calls.some(({ path }) => path.includes(encodeURIComponent(words))));
+    };
+    const shown = () => [...root.querySelectorAll('.watch-name')].map((name) => name.textContent);
+    await type('图书馆');
+    await type('水壶');
+    await until(() => shown().length === 1);
+    answer();
+    await settle();
+    await settle();
+    expect(shown()).toEqual(['水壶']);
+  });
+});

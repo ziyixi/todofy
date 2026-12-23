@@ -766,6 +766,8 @@ describe('stage 5: triggers', () => {
     const [small] = await changes('floor');
     expect(small?.state).toBe(Change_State.SUPPRESSED);
     expect(small?.suppressionReason).toBe(Change_SuppressionReason.BELOW_THRESHOLD);
+    // The check found a difference, but no change: only a change says so.
+    expect((await health('floor')).health?.lastOutcome).toBe(WatchHealth_Outcome.FILTERED);
     // The same text again records nothing new.
     await later();
     expect(await changes('floor')).toHaveLength(1);
@@ -833,6 +835,7 @@ describe('stage 6: the confirmation fetch', () => {
     const [flicker] = await changes('flicker');
     expect(flicker?.state).toBe(Change_State.SUPPRESSED);
     expect(flicker?.suppressionReason).toBe(Change_SuppressionReason.FLICKER);
+    expect((await health('flicker')).health?.lastOutcome).toBe(WatchHealth_Outcome.FILTERED);
     expect(await changes('flicker', 'state = NEW')).toEqual([]);
   });
 

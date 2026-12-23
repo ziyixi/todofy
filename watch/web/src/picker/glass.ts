@@ -27,6 +27,8 @@ import {
 const LEAVE_MS = 150;
 /** How many pixels further out each rim looks. */
 const RIMS = [10, 26] as const;
+/** Between the tag and the edge of what is seen. */
+const TAG_GAP = 6;
 
 /** How to aim, in words: a finger does not hover. */
 export const howToPick = () =>
@@ -236,9 +238,21 @@ export class Glass {
     this.halo.style.setProperty('--light-x', px(x));
     this.halo.style.setProperty('--light-y', px(y));
     this.refract([left, top, width, height]);
-    const room = this.element.clientWidth - this.tag.offsetWidth - 6;
-    const tagX = Math.max(6, Math.min(room, left + width / 2 - this.tag.offsetWidth / 2));
-    this.tag.style.transform = `translate(${px(tagX)}, ${px(top > 52 ? top - 46 : bottom + 10)})`;
+    this.placeTag();
+  }
+
+  /** Puts the tag beside the block, but always where it is seen: the picture is larger than its view on a phone. */
+  placeTag(): void {
+    const view = this.element.parentElement;
+    if (this.edges === null || view === null) return;
+    const [left = 0, top = 0, right = 0, bottom = 0] = this.edges.map(({ at }) => at * this.scale);
+    this.tag.style.maxWidth = px(view.clientWidth - 2 * TAG_GAP);
+    const { offsetWidth, offsetHeight } = this.tag;
+    const seen = (at: number, from: number, room: number) =>
+      Math.max(from + TAG_GAP, Math.min(from + room - TAG_GAP, at));
+    const x = seen((left + right - offsetWidth) / 2, view.scrollLeft, view.clientWidth - offsetWidth);
+    const y = seen(top > 52 ? top - 46 : bottom + 10, view.scrollTop, view.clientHeight - offsetHeight);
+    this.tag.style.transform = `translate(${px(x)}, ${px(y)})`;
   }
 
   /** The picture in the glass: larger in the middle, and at each rim as if seen from further out. */

@@ -10,6 +10,7 @@ import { conditionOf, KIND_WORDS, missing, triggerOf } from '../picker/condition
 import { conditionFields, PaceNote, routineFields } from '../picker/fields.ts';
 import { kindOf } from '../picker/geometry.ts';
 import { maskOf, routineInit, routineOf } from '../picker/picks.ts';
+import { ignoredList, type FormOptions } from '../settings.ts';
 import { wordsOf } from '../words.ts';
 
 export const blockOf = (watch: Watch): BlockSource | null => watch.source?.block ?? null;
@@ -114,7 +115,7 @@ function sameBlock(a: Watch, b: Watch): boolean {
 export function blockSettings(
   settings: HTMLElement,
   [watch, block]: readonly [Watch, BlockSource],
-  reload: (saved: boolean) => Promise<void>,
+  { reload, onUnignore }: FormOptions & { readonly reload: (saved: boolean) => Promise<void> },
 ): { readonly take: (watch: Watch) => boolean } {
   let stored = watch;
   let edited = false;
@@ -128,14 +129,22 @@ export function blockSettings(
   name.addEventListener('input', () => {
     edited = true;
   });
+  const ignored = el('div', {});
+  const showIgnored = ({ normalize }: Watch) => {
+    const rows = ignoredList(normalize?.ignoredLines ?? [], onUnignore);
+    fill(ignored, ...rows);
+    ignored.hidden = rows.length === 0;
+  };
+  showIgnored(watch);
   const store = async () => {
     const text = (await latestText(stored)) ?? block.text;
-    const stuck = name.value.trim() === '' ? '起个名字' : missing(condition, text);
+    const before = conditionOf(kind, stored.trigger);
+    const stuck = name.value.trim() === '' ? '起个名字' : missing(condition, text, before);
     if (stuck !== null) {
       toast(`还差一步：${stuck}`, { tone: 'info' });
       return;
     }
-    const trigger = triggerOf(condition, text);
+    const trigger = triggerOf(condition, text, before);
     const init = {
       displayName: name.value.trim(),
       ...(trigger === undefined ? {} : { trigger }),
@@ -179,6 +188,7 @@ export function blockSettings(
         note.show(routine, [kind]);
       }),
       note.element,
+      ignored,
       el('div', { class: 'actions' }, save),
     ),
   );
@@ -186,6 +196,7 @@ export function blockSettings(
     take: (latest) => {
       // Settings changed elsewhere meanwhile are not taken: saving is refused then, and loads them.
       if (edited && sameBlock(stored, latest)) stored = latest;
+      showIgnored(latest);
       return edited;
     },
   };

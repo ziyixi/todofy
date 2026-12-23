@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { ActivitySchema, ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
-import { Watch_Fetcher, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { BlockSource_Kind, Watch_Fetcher, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   averageSeconds,
   changeHours,
@@ -113,22 +113,27 @@ it('draws the watches that changed last first, then quiet ones, the paused at th
 });
 
 it('tells how often and which way a page is read', () => {
+  const byBrowser = { health: { browserRead: true } };
+  const picture = { block: { kind: BlockSource_Kind.PICTURE } };
   const watches = [
     watch('a'),
     watch('b', { checkIntervalMinutes: 60 }),
-    watch('c', { fetcher: Watch_Fetcher.BROWSER }),
+    watch('c', { fetcher: Watch_Fetcher.BROWSER, ...byBrowser }),
     watch('d', { checkIntervalMinutes: 60, source: { json: { path: 'items' } } }),
     watch('e', { state: Watch_State.PAUSED }),
+    // A block that only the browser sees is asked for every hour, and read every six.
+    watch('f', { checkIntervalMinutes: 60, source: picture, ...byBrowser }),
   ];
   expect(intervalCounts(watches)).toEqual([
     [60, 2],
-    [360, 1],
+    [360, 2],
     [1440, 1],
   ]);
-  expect(watches.slice(1, 4).map(methodOf)).toEqual([
+  expect([...watches.slice(1, 4), ...watches.slice(5)].map(methodOf)).toEqual([
     ReadActivity_Method.DIRECT,
     ReadActivity_Method.BROWSER,
     ReadActivity_Method.API,
+    ReadActivity_Method.BROWSER,
   ]);
 });
 
