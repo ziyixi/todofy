@@ -9,7 +9,7 @@ import { api, signedOut } from './api.ts';
 import { stayAwake } from './awake.ts';
 import { DiskError } from './disk.ts';
 import { sign } from './icons.ts';
-import { fits, parcels, READING, readScore, sourceOf, takeIn, type Parcel } from './intake.ts';
+import { contentsOf, fits, parcels, READING, readScore, sourceOf, takeIn, type Parcel } from './intake.ts';
 import { offline } from './offline.ts';
 import { PaperError } from './paper/pdf.ts';
 import type { Piece } from './piece.ts';
@@ -195,7 +195,7 @@ export class App {
       this.say(`正在放进来：${parcel.title}`);
       try {
         // Read here and not with all the others: one that is gone from its cloud folder keeps nobody else away.
-        const files = await Promise.all(parcel.files.map((file) => file.arrayBuffer()));
+        const files = await contentsOf(parcel);
         const piece = await takeIn(parcel, files);
         await this.store.add(piece, files);
         taken.push(piece);

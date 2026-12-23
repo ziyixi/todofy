@@ -16,4 +16,5 @@ worker_sources(
         "//proto/piano/ui/v1:ts",
         "//proto/ts:http-client",
     ],
+    web_types = ["limits.ts"],
 )

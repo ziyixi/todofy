@@ -12,7 +12,7 @@ const COPY: ErrorCopy = {
     BAD_REQUEST: '有一处改动云端读不懂。',
     COUNTS_FULL: '这份谱在太多设备上练过，这台设备练的时间只留在这里。',
     CSRF_FAILED: '页面已过期，刷新后再试。',
-    FILE_TOO_LARGE: '这份谱是空的，或者超过了 256 MB。',
+    FILE_TOO_LARGE: '这份谱是空的，或者超过了 400 张图片或 256 MB。',
     INTERNAL: '云端内部出错，稍后会再试。',
     NOTES_FULL: '这份谱上的批注已经到了上限，新写的只留在这台设备上。',
     PARTS_MISSING: '文件没有传完整，会接着传。',
