@@ -15,6 +15,8 @@ export interface AppRebuild {
   readonly bucket?: string;
   /** Puts data in the way the app gets it: through its own interfaces, every value invented. */
   readonly fill: (account: Cloud) => Promise<unknown>;
+  /** Finish due work that changes the old account's rows before recording them for comparison. */
+  readonly beforeSnapshot?: (account: Cloud) => Promise<void>;
   /**
    * What comes to the app on the new account by itself, before Dropbox is connected: a program's daily call, a device
    * that syncs. It must not stand in the way of the data that comes back.
