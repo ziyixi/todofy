@@ -1,6 +1,6 @@
 # Tested service images
 
-Every app whose `app.toml` says `target = "vps"` has one image, `//<app>:<app>`; CI's image jobs and Deploy's release jobs are generated from the same declaration (`tools/service-catalog/vps_jobs.py`; Platform's Deploy job is written by hand). The images are Linux amd64 OCI archives from the root locks and base images pinned by digest in `MODULE.bazel`; each application's `:check` owns its tests and `:config` exposes static deployment inputs.
+Every app whose `app.toml` says `target = "vps"` has one image, `//<app>:<app>`; CI's image jobs and Deploy's release jobs are generated from the same declaration (`tools/service-catalog/vps_jobs.py`). The images are Linux amd64 OCI archives from the root lock and fixed base; each application's `:check` owns its tests and `:config` exposes static deployment inputs.
 
 Each Linux Docker `:container_test` loads the declared archive, verifies its filesystem/configuration, freezes the actual local image ID and runs the original offline probe. These local, exclusive tests are not cached and receive no host credentials or auth mounts. The ordinary unstamped test image has an explicit zero source identity.
 
@@ -8,4 +8,4 @@ Each Linux Docker `:container_test` loads the declared archive, verifies its fil
 
 Exact-SHA branch reuse additionally requires the unexpired tested archive. Missing material causes a fresh candidate build. Archives are short-lived promotion inputs; production references registry digests. Image publication does not deploy the VPS, collect content or send mail.
 
-Of CI's jobs only the gated publisher has Packages Write (Deploy's VPS jobs have it to push a [release](../flux-release/README.md)); it also attests each pushed digest's build provenance (`publish-image`, with Attestations Write and an OIDC token for the signature). Cloudflare secrets, VPS access, model login and private content do not enter image checks. Actions continues to own publication, deployment ordering and actual delivery verification.
+Only the gated publisher has Packages Write; it also attests each pushed digest's build provenance (`publish-image`, with Attestations Write and an OIDC token for the signature). Cloudflare secrets, VPS access, model login and private content do not enter image checks. Actions continues to own publication, deployment ordering and actual delivery verification.

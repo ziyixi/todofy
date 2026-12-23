@@ -62,7 +62,7 @@ reminderFaults('/api/v1/things', async (service) => {
   answer.
 - `invalid_input` ends a reminder (refused). `daily_limit` waits for the next UTC day: Tasks takes 20 tasks a day of each
   app. Anything else is tried again after 5 minutes, doubling up to 6 hours, and given up after 7 days.
-- A settled row keeps its ID, state and code until 30 days after it was added, not its text. Logs carry IDs, kinds, counts and codes.
+- A settled row keeps its ID, state and code for 30 days, not its text. Logs carry IDs, kinds, counts and codes.
 - For an app that folds several reminders into one: `unsent()` lists the rows Tasks surely never created, `supersede`
   ends them, `slotsTaken` counts today's tasks for a daily limit of its own, and `first` names the kind sent first.
 

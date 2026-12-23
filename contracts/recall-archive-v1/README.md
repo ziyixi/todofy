@@ -6,8 +6,8 @@ rolling window the owner chooses (seven days by default), and writes a durable c
 recall writes it itself: today into the app folder of the owner's own **Dropbox** app, about hourly while there are
 changes, from where the owner's NAS syncs it with its own Dropbox support (UGREEN's Cloud Drives); nothing of recall's
 runs on the NAS or the owner's Mac, and any store that holds files can take Dropbox's place (recall's writer is the
-only part to change). For programs, recall can also serve the same records as one ordered **change feed**, off by default
-(§3). recall owns the contract.
+only part to change). For programs, recall also serves the same records as one ordered **change feed**. recall owns
+the contract.
 
 | File | Purpose |
 | --- | --- |
@@ -106,10 +106,8 @@ the record belongs to; absent for a tombstone), `blobs` (`[]` when none), and on
 
 The archive is the copy to keep. For a program that wants the records as they change (another store, an index), recall
 serves the same records as a feed: two routes on the recall host, outside its owner API, each request with
-`Authorization: Bearer <export token>`. The routes are served only while the Worker variable `EXPORT_ROUTES` is `on`. It
-is not set today, because no consumer reads the feed: both routes then answer 404, like any unknown path. The export
-token reads the feed and nothing else. The owner API makes or renews it (`RegenerateMachineToken`) while the routes are
-on, and recall's 设置 → 插件口令 → 导出口令 stops one that exists; while there is none the routes answer 503.
+`Authorization: Bearer <export token>`. The export token reads the feed and nothing else; the owner makes it in recall's
+设置 → 插件口令 → 导出口令 (optional: recall answers 503 while there is none) and can regenerate or stop it there.
 Only GET; a consumer refuses redirects and sends no cookies.
 
 ### `GET /api/machine/v1/changes?after=<seq>&limit=<n>&consumer=<name>`
@@ -118,7 +116,7 @@ Only GET; a consumer refuses redirects and sends no cookies.
 | --- | --- |
 | `after` | Every change with a seq up to `after` is already durable in the caller's archive; 0 for an empty archive |
 | `limit` | 1 to 500; default 200 |
-| `consumer` | The archive's name, `[a-z][a-z0-9-]{0,31}` (`nas`). recall records each name's latest `after` as that archive's sync position (shown in recall's 设置) and keeps at most 8 names (the one unseen longest goes first), each until it has not pulled for 30 days |
+| `consumer` | The archive's name, `[a-z][a-z0-9-]{0,31}` (`nas`). recall records each name's latest `after` as that archive's sync position (shown in recall's 设置) and keeps at most 8 names (the one unseen longest goes first) |
 
 The answer is a `ChangePage` (`application/json`, `Cache-Control: no-store`): `feed_id`, the feed's identity;
 `changes` with a seq above `after`, in seq order, at most `limit`; `last_seq`, the next request's `after` (the last
@@ -149,8 +147,8 @@ window** moved the text out of Cloudflare. Retention is not a deletion: recall m
 archive (the Dropbox folder of §1) confirmed holding that blob and the day file that names it, so the archive keeps the
 copy at `blobs/<path>`, the record stays live in the feed, and no tombstone follows. A consumer that wants every blob
 copies it while it is recent (the default window is seven days), or reads it from recall's archive. Any other answer, 404
-(a wrong path, a route that does not exist) and 500 (a store that lost the object) included, stops the run without
-advancing the cursor.
+included (a wrong path, a route that does not exist, a store that lost the object), stops the run without advancing
+the cursor.
 
 ### What recall guarantees (the feed and the archive alike)
 
@@ -177,7 +175,7 @@ advancing the cursor.
 ## 4. Another store or consumer
 
 - **Another file store instead of Dropbox.** The layout is the contract; recall's writer (`recall/worker/src/backup.ts`)
-  is the one part that knows Dropbox: three operations (write a file whole, add a file once, read a file back), and no
+  is the one part that knows Dropbox: three operations (write a file whole, add a file once, read `state.json`), and no
   delete. A WebDAV server or an S3-compatible bucket is a writer of those operations.
 - **A program reading the feed.** It pulls `changes?after=<its seq>`, keeps what it needs idempotently (by `id` and
   `seq`), fetches blobs by path and checks their size and `sha256`, follows each tombstone, and remembers `last_seq`;

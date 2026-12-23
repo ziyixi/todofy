@@ -10,13 +10,13 @@ bazel build //platform --platforms=//tools/bazel/images:linux_amd64 --embed_labe
 bazel test //platform:check
 ```
 
-`//platform:bootstrap_bundle` prepares the separate public installer input. Normal publication and deployment stay in Actions. Linux checks require Docker for the offline image probe. `//platform:apparmor_test` compiles the [reviewed AppArmor policy](apparmor/README.md) with Bazel's pinned Ubuntu parser and includes.
+`//platform:bootstrap_bundle` prepares the separate public installer input. Normal publication and deployment stay in Actions. Linux checks require Docker for the offline image probe and a separate privileged, API-only k3s fixture on loopback port 6443. The native k3s test runs the original SSA assertions and removes its unique container and volume. `//platform:apparmor_test` compiles the [reviewed AppArmor policy](apparmor/README.md) with Bazel's pinned Ubuntu parser and includes.
 
 ```mermaid
 flowchart LR
   Deploy[GitHub Actions: Deploy] -->|attested artifact| Registry[GitHub packages]
   Registry --> Flux[Flux in k3s]
-  Flux --> Services[Newsletter, Platform, Codex gateway, KV store, Book conversion]
+  Flux --> Services[Newsletter, Platform, Codex gateway, KV store]
   Services --> Status[Status API]
   Status -->|Access / Tunnel| Deploy
   Services --> Observer[Observer CronJob]
@@ -31,7 +31,7 @@ Deploy waits for them before it records the release. Flux keeps trying a release
 
 | Directory | Responsibility |
 | --- | --- |
-| `go/cmd/platform/` | The image's one program, on the [service framework](../docs/service-kit.md): `status-daemon`, `observer`, `observer-systemd`, `job platform-backup`, `restore`, `rebuild`, `reach`, `trace-token`, `probe` |
+| `go/cmd/platform/` | The image's one program, on the [service framework](../docs/service-kit.md): `status-daemon`, `observer`, `observer-systemd`, `job platform-backup`, `restore`, `rebuild`, `reach`, `trace-token` |
 | `go/status/` | The [status API](go/status/README.md): what the configured workloads run |
 | `go/observer/`, `go/systemd/` | The observer CronJob: read-only observations and signed receipts ([observer](../fleet/docs/observer.md), [host boundary](systemd/README.md)) |
 | `go/backup/` | The daily `platform-backup` job: SQLite snapshots of Newsletter's database into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `platform restore`, which the installer runs on a new disk |
@@ -46,9 +46,8 @@ Deploy waits for them before it records the release. Flux keeps trying a release
 | `../tools/flux-release/` | What Deploy runs around a Flux release: fill in the commit, wait for the running Pod, and the reconcile's comparison |
 | `../tools/vps-bootstrap/` | One-time privileged installer and public bundle preparation |
 
-Newsletter, this runtime, the Codex gateway, the [KV store](../kv-store/README.md) and
-[book conversion](../books-convert/README.md) have separate images and separate releases, each with a directory of its
-own under `k3s/`. The images carry their source SHA and are promoted from the exact
+Newsletter, this runtime, the Codex gateway and the [KV store](../kv-store/README.md) have separate images and separate
+releases, each with a directory of its own under `k3s/`. The images carry their source SHA and are promoted from the exact
 tested image tar; releases name registry digests. The runtime, the observer, the backup job and the cluster's
 Tunnel connector are the platform's release. No application executable or Python dependency is installed on the host. If
 k3s stops, Fleet marks observations stale or missing rather than guessing unit states.
@@ -66,7 +65,7 @@ The KV store has its own volume (`kv-store-data`), path-scoped Access applicatio
 The owner separately authorizes the one-time bootstrap. See [rebuild](../docs/rebuild.md) for configuration, secrets and
 recovery limits.
 Synthetic tests do not prove Codex login, external providers or a live new server.
-Newsletter's config-sync process downloads validated content bundles; it does not reconcile
+The legacy editorial config-sync process downloads validated content bundles; it does not reconcile
 infrastructure or choose executable releases.
 
 The owner-authorized native Actions connection manages cluster-scoped Kubernetes resources and new application

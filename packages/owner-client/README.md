@@ -17,9 +17,6 @@ service.
   the failed Status (the current record an `ETAG_MISMATCH` carries).
 - `errorMessage`, `newRequestId` (AIP-155 UUID4), `listAll` (page tokens, at most `maxPages` pages), `withRetry` (one
   repeat of a transient failure after a pause).
-- `sendParts` (`@ziyixi/owner-client/parts`): a large file sent to the app's Worker in parts, each with its SHA-256
-  ([worker-kit](../worker-kit/README.md) `file-parts` takes them). A part that failed in passing is sent again, at most
-  three times, and the parts the server has are not; Books and Piano use it.
 
 ## What stays in the app
 
@@ -28,9 +25,8 @@ its own list helpers and the views. Nothing here retries an authorization failur
 
 ## Users
 
-The web UIs that name it in their `package.json`: Books, Links, Mailsort, Money, Piano, Programs, Recall, Storage and
-Watch. `web_package` and `web_sources` then copy it next to the app, so `@ziyixi/proto` resolves to the app's own proto
-package.
+The web UIs that name it in their `package.json`: Books, Links, Mailsort, Money, Piano, Recall, Storage and Watch. `web_package` and
+`web_sources` then copy it next to the app, so `@ziyixi/proto` resolves to the app's own proto package.
 
 ## Checks
 

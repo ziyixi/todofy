@@ -15,11 +15,16 @@ with:
 bazel test //tools/worker-test:check
 ```
 
+[`owner-surface.mts`](owner-surface.mts) holds what every owner surface's ops-v1 status test checks the same way:
+synthetic deployed Access settings, each setting that leaves the surface unready, and the host names its page address
+must refuse. The unit tests (`<app>/worker/test/ops-status.test.ts`, and the app template's) import it and carry
+`//tools/worker-test:lib` in their data; `worker_package`'s unit type check reads its declarations.
+
 [`jwt.mts`](jwt.mts) is the synthetic Cloudflare Access issuer the Workers' tests sign an owner's requests with: an RS256
 key made with Web Crypto, its JWKS and `accessClaims` for a login of an hour. The unit and workerd suites that verify
 Access as in production (`<app>/worker/test/**`) import it and carry
 `//tools/worker-test:lib` in their data (a runtime helper library's `deps`); their type checks read its declarations.
 
 [`wrangler-files.mts`](wrangler-files.mts) stands in for `wrangler r2 object` when a runtime test rehearses an app's
-restore tool, `<app>/tools/backup-restore.ts` (Personal MCP, Watch): the real wrangler takes about a second an object,
-so it carries only the manifests, and the parts go through files. `test/wrangler-files.test.mts` checks it.
+restore tool, `<app>/tools/backup-restore.ts` (Personal MCP, Tasks, Watch): the real wrangler takes about a second an
+object, so it carries only the manifests, and the parts go through files. `test/wrangler-files.test.mts` checks it.

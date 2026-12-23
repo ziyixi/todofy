@@ -2,8 +2,8 @@
 
 This directory is **bootstrap-only**. The privileged installer renders `config/cloud.toml`'s
 `vps.namespace` and `vps.state_root`, creates and checks the host directories, then applies this
-resource set once. A release never applies these RBAC, volume or Secret resources: Flux applies each
-service's own manifests ([Flux](../../flux/README.md)).
+resource set once. Normal GitHub releases use the authenticated RuntimeService API; they never
+receive Kubernetes credentials or apply these RBAC, volume or Secret resources.
 
 | Identity | Scope | Permissions |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ The foundation also carries the namespace's [workload admission policy](../admis
 configured namespace by its `kubernetes.io/metadata.name` label: every Pod and Pod template there, the restore Job's
 first, must meet its least-privilege baseline. The installer applies it with the namespace, before any workload, and
 under the field manager the release identity's server-side applies use (`personal-cloud-actions`, not the platform's
-`personal-cloud`): a changed policy [delivered](../admission/README.md#delivery) that way meets no field-ownership conflict.
+`personal-cloud`): later releases deliver the policy that way, so a changed policy meets no field-ownership conflict.
 
 The cross-namespace discovery grant lives only in `../observer-discovery/`. Bootstrap includes those
 canonical resources. An existing cluster receives them through the protected native Actions plan/apply
@@ -33,8 +33,7 @@ No long-lived ServiceAccount Secret or host Kubernetes token is provisioned. The
 observer's separate HMAC credential only submits bounded metadata to Fleet; it has
 no deployment credential. See [ServiceAccount lifecycle](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/).
 
-Five static PV/PVC pairs prebind the exact existing single-node directories; the sixth claim, `kv-store-data` of the
-[KV store](../../../kv-store/README.md), gets its volume from K3s's own `local-path` provisioner:
+Five static PV/PVC pairs prebind the exact existing single-node directories:
 
 | Claim | Path below configured state root | Use |
 | --- | --- | --- |
@@ -58,4 +57,5 @@ Namespace, binding subjects, PV claim namespaces and the admission binding's nam
 rendered configured namespace.
 Host persistent paths must all use the rendered state root. Secrets stay in
 regular private local input files, never these manifests. Applying a bootstrap directory is not a
-verified release: Deploy records one only when the running Pod names the released commit and image.
+verified release; the final GitHub operation must reach `ready` with actual provenance and admission
+restored before being reported successful.

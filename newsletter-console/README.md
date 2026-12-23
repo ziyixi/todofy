@@ -28,8 +28,6 @@ Worker 验证 owner Access 后，经固定路径把有界 GET/HEAD 转发给 New
 - 卡片的图是那一条自己的图表（随期刊冻结，`EditionSection.chart`）；没有图表的由 `Art.tsx` 按栏目画一张，同一条每次都一样。
 - 运行和用量一次读完全部历史（`ListRuns`、`SummarizeModelUsage`），换时间只重画，不翻页；时间写在地址里（`times.ts`）。
 - 选时间的图、一行一条的记录和左边的窄名单都是图表库的共用件，不在这里另写。
-- 打开时先显示浏览器里留着的上一次读数，再换成新的（[offline-shell](../packages/offline-shell/README.md#an-app-that-opens-at-once)）；
-  只留列表和汇总，单期期刊、邮件和单次运行每次都重新读（`web/src/api.ts` 的 `KEPT`）。
 
 备份页回答“都存进思源了吗”：最近存好的一期、一共多少期、有没有没存成的；一格一天的月历、每天新收的材料和最近几期，点一天看
 那天的几期（`#/backup?open=<日期>`）。全部来自 `GetArchiveStatus` 一次读取，那是引擎自己记下的结果，读这一页不访问思源。
@@ -42,4 +40,4 @@ Home 的声明，不新增 service token，也不接收 Home 的其他 secret。
 - [CI/CD](../docs/ci-cd.md)、[资源/首次配置](../docs/rebuild.md)
 
 测试使用合成回答、golden fixtures 和假签发者。正常发布先确保 Newsletter 监听与接口可用，再发布控制台；核对
-匿名 Access 拦截、实际版本和同一 main SHA 的对账。
+匿名 Access 拦截、实际版本和同一 main SHA 的对账。配置已登记后不重复执行旧首次上线清单。

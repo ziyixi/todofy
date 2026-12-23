@@ -22,13 +22,14 @@ original gateway/core harness with real local D1, Durable Objects, alarms, cron,
 pinned Node, workerd and compiled UI are declared inputs. There is no runtime `uv`/pnpm generation or live credential.
 
 CI groups workerd tests serially and retains each test's native JUnit output. Collection/runtime skips fail these
-runtime targets; a successful collect-only or warm-up is not a test pass.
+runtime targets; a successful collect-only or warm-up is not a test pass. The former custom shard planner, duration
+weights and JUnit merger are replaced by Bazel's named test targets and results. Existing assertions and timing
+limits are unchanged.
 
 ## Publication
 
-Only `main` can publish, after the same revision's CI gate, under `todofy-production`. Model Router and Storage,
-which the core binds, release first; Todofy releases before the apps that bind its Mail entrypoint (Tasks, Mail Hero,
-Mailsort and Personal MCP).
+Only `main` can publish, after the same revision's CI gate, under `todofy-production`. Model Router releases first;
+Todofy releases before Tasks, which binds its Mail entrypoint.
 
 The shared Worker recipe checks source and actual configuration under the lock, then verifies/stages the tested
 archive. Wrangler uploads the compiled core and gateway with `--no-bundle`; publication does not rebuild the UI or

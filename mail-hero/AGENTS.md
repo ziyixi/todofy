@@ -23,7 +23,7 @@
 - owner API 为 `mailhero.ui.v2`，使用共享转码器、生成客户端、etag/update_mask/filter 和明确错误原因。Access、Origin、mutation CSRF 在读取正文前验证；字节流下载保留私有响应头。
 - 登录、Origin、CSRF、私有响应头、`/health` 和错误正文都由服务框架的 `ownerService` 提供（`worker/src/owner.ts`），参数是各 owner 应用共用的一套；Mail Hero 只加自己的错误原因、CSP、两条下载和备份机器接口。改前核对[共享 SPEC](../packages/edge-auth/SPEC.md)。
 - D1、R2、协调器和 Storage 的每次调用都有时限（`worker/src/dependencies.ts` 的 `LIMIT_MS`）：Durable Object 的 Alarm 同时只跑一个，一次不回话的调用会拖住所有邮件。新增绑定同时加时限和 `faults/` 里的故障用例。
-- CSRF 是固定非空头。`CREDENTIAL_KEY` 继续承担既有加密和动作签名职责。
+- CSRF 是固定非空头；旧 v1/旧 CSRF 兼容截至日期以根 [历史表](../docs/history.md) 为准，不能提前移除。`CREDENTIAL_KEY` 继续承担既有加密和动作签名职责。
 - 唯一生产来源为 `wrangler.toml` 顶层；不添加 `[env.*]`、`keep_vars` 或并行生产配置。个人值由 secrets-file 注入，运维开关及 BUILD_SHA 经包装器校验。普通 deploy 不得绕过包装器。
 - 暂停投递继续归档；维护模式还停止新入站与管理写入。原生备份租约继续接收下一快照的新邮件，不能与维护模式混用。
 - Home 的 `pause_sending`（ops.catalog.v1，T2）是叠加在 `FORCE_SEND_PAUSED` 和 owner 开关之上的定时暂停：必须带到期时间、最长 24 小时，到期或提前结束后自动恢复，同样只停投递、继续收件解析归档；状态存于协调器 SQLite，不进 D1 和备份。它从不解除或改写部署变量，`FORCE_SEND_PAUSED` 仍是恢复依赖的硬停。

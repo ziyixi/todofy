@@ -2,8 +2,8 @@
 
 What the owner may do to a Todofy mail event. Todofy's ledger (`todofy/worker/src/runtime/ledger.ts`) moves every
 mail event through states as it summarizes it; an event that stops for the owner offers two actions, retry the summary
-or dismiss the event (`core/vocab.ts`'s `allowedActions`, applied by the coordinator's `applyReconcile`). The rules and
-what they guarantee live in one Lean file, [MailEvents.lean](MailEvents.lean). Nothing is generated from Lean: `vocab.ts`
+or dismiss the event (`core/vocab.ts`'s `allowedActions`, applied by the coordinator's `reconcile`). The rules and what
+they guarantee live in one Lean file, [MailEvents.lean](MailEvents.lean). Nothing is generated from Lean: `vocab.ts`
 stays hand-written and its test runs the cases Lean exports.
 
 ## Rules
@@ -42,8 +42,7 @@ first each answer differently on at least one case.
 
 `bazel test //contracts/mail-events-v1:check` runs the proofs (`contract_proofs`: warnings as errors, no declared
 axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only). Todofy's test runs in Todofy's own
-`check`. The toolchain runs on Linux and macOS, x86-64 and arm64 (`@lean_toolchain`); these targets are skipped on
-other hosts.
+`check`. The toolchain is Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
 
 Not covered yet: the coordinator's own moves (`pending` → `summarizing` → `complete`, `failed_summary` or `ignored`)
 and the owner action's replay and version checks, which run on D1.

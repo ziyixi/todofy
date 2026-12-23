@@ -18,10 +18,11 @@ Week commitments, step/Quick trays and calendar cards. This is only Plan visibil
 queues and records. A prerequisite completion makes the newly ready task visible in Parked on the next read.
 
 Start acknowledges a surfaced task with the existing Active flag. Dragging it to a planning stage writes
-that stage and Active together. The condition then stops surfacing it on reload. A manual drop into Parked still
-sets the Parked flag and clears the stage and Active; dragging a manually parked task out clears that flag, and adds
-Active in the same write when its window has opened or its prerequisites are complete, so it does not come straight
-back.
+that stage and Active together. The condition then stops surfacing it on reload. This uses the same
+acknowledgement as the former Start now lane. A manual drop into Parked still sets the Parked flag and clears
+the stage and Active; dragging a manually parked task out clears that flag, and adds Active in the same write
+when its window has opened or its prerequisites are complete, so it does not come straight back. No separate
+Start now column is shown.
 
 Focus's today view counts unarranged ready tasks by deadline or completed-prerequisite reason, among the tasks
 Plan shows in Parked (not under a waiting task, and not committed work, which Committed shows). A task counts once, and not when it or an open descendant is in the
@@ -43,8 +44,8 @@ one-card deduplication, acknowledgement after reload, unchanged dates/queues, re
 Save return navigation. Tests live in the shared planning suite, Tasks' real D1 planning/copy/read-budget
 tests and `tasks/web/test/browser/planning-readiness.spec.ts` plus `task-editor-save.spec.ts`.
 
-Steps, Standalone and Quick set their optional estimate in task details, which Plan and Focus open too; a save keeps
-the same execution kind, parent, flags and calendar clock.
+Steps, Standalone and Quick share the estimate panel in Plan and Focus. Each also exposes its optional
+estimate in task details; a save keeps the same execution kind, parent, flags and calendar clock.
 Quick's configured date/time remains editable; calendar
 cards show the configured wall-clock time in the task's timezone (otherwise the account timezone), else the
 estimate. An untimed Quick without an estimate shows Quick instead of an unknown duration, and missing Quick

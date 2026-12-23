@@ -1,12 +1,11 @@
 # `@ziyixi/backup-copy`
 
-The second copy of an app's newest complete backup, compiled into each TypeScript app that keeps one: from the app's own
-R2 bucket into its own Dropbox namespace through Storage's [`BackupObjects`](../../storage/README.md#backupobjects)
-binding, whose props `{ app, namespace }` and Storage's `BACKUP_OBJECT_CALLERS` allowlist name the namespace. It is
-TypeScript source; `@ziyixi/worker-kit`, for the limit on each call, is its only dependency. An app takes it through
-[`backupHost`](../backup-kit/README.md#the-whole-backup-backuphost); Mail Hero and Money call it themselves.
-[docs/backup-second-copies.md](../../docs/backup-second-copies.md) has the apps, the layout, the request estimate and how
-old copies are retired.
+The second copy of an app's newest complete backup, compiled into each TypeScript app that keeps one (Tasks, Personal
+MCP, the links app, Mailsort, Watch, Mail Hero, Todofy and Home): from the app's own R2 bucket into its own Dropbox namespace through Storage's
+[`BackupObjects`](../../storage/README.md#backupobjects) binding, whose props `{ app, namespace }` and Storage's
+`BACKUP_OBJECT_CALLERS` allowlist name the namespace. It is TypeScript source with no runtime dependency (Web Crypto
+and Streams only); [docs/backup-second-copies.md](../../docs/backup-second-copies.md) has the layout, the request
+estimate and how a later retention would delete a copy.
 
 ## Copying
 
@@ -34,8 +33,8 @@ which the app keeps out of its own backups.
   nothing about the backup, it goes on every `OUTAGE_RETRY_MS` (3 hours): once a long Dropbox outage ends, every app
   catches up within hours, not with its next daily backup. A backup whose retention deleted it while a newer one
   exists is left for that one.
-- An object a source marks `shared` (the files under `evidence/`, Mail Hero's object files: many backups name them) is
-  skipped when the manifest of the last complete copy named it too, so each is copied once.
+- An object a source marks `shared` (Watch's evidence, Mail Hero's object files, which many backups name) is skipped
+  when the manifest of the last complete copy named it too, so each is copied once.
 - An object may have a `target`, its key in the namespace when that is not its key in the bucket: Mail Hero's object
   files, which each snapshot holds under its own prefix and the namespace holds once under `objects/`. A source with a
   `listed` prefix lists that prefix of the namespace (BackupObjects `list`, `LIST_PAGE` objects a page,
@@ -46,10 +45,11 @@ which the app keeps out of its own backups.
   continuation lasts 24 hours), and from the first page only when Storage answers `CURSOR_INVALID`; a job resumed
   after a failure keeps a listing it finished and lists an unfinished one again from the first page.
 
-`partObjects` makes `CopySource.objects` of the parts backup-kit's `manifestParts` read from a manifest: each part's key
-and size, and `too_many_parts` as `too_many_objects`. `evidenceSource(format)` is the source of a manifest that names
-files under `evidence/` besides (Books, Piano, Traces, Watch), each of them `shared`. `manifestJson`, `isRecord` and
-`isCount` are for a manifest an app reads itself (Mail Hero's). `newestOf` gives
+`manifestJson` and `familyParts` read an app's manifest for its `CopySource.objects`: JSON of the app's format, and
+the parts its families (tables, the KV keys) name in order, each under the backup's prefix. An app whose backup-kit
+verification reads its manifest (Tasks, Personal MCP, Home: `manifestParts`) passes those parts to `partObjects`,
+which keeps each part's key and size and answers its `too_many_parts` as `too_many_objects`. `isRecord` and `isCount`
+are the guards these use, for an app's own sections (Watch's evidence, Mail Hero's files). `newestOf` gives
 `CopyDeps.newest` from an app's backup state: its `last_key` and `last_backup_at`, null before the first backup.
 
 ## Pull-back
@@ -74,8 +74,7 @@ caller's own namespace), checks once, before its first copy, for a copy the buck
   `latest.json` at it when the bucket has none. Each object is read through `get`, its size checked against the
   manifest and its Dropbox content hash against Storage's metadata; one the bucket holds with the same size counts as
   pulled, one with another size is `copy_conflict`. The app's own restore then finds the backup as it would have on
-  the old account; starting it stays the owner's step, but for an app on
-  [`storeHost`](../backup-kit/README.md#a-store-that-restores-itself-storehost), which restores itself.
+  the old account; starting it stays the owner's step.
 - Backups the new object made meanwhile are never replaced: a pull writes only absent keys under the copy's own prefix,
   and a `latest.json` that is there keeps naming the newer backup, so the owner's restore then names the pulled one. A
   pull whose parts such a backup's retention deleted (a prefix without its manifest) starts over.
@@ -93,8 +92,8 @@ copy's time and its backup's, and the failed job's code or what the pull-back wa
 `second_copy_stale` (the copied backup older than the app's own `backup_stale` bound, or no copy that long after the
 binding came). Without the binding it reports nothing, nor without facts (null or undefined: the app read none).
 `copySignals` gives the same counters and each warning as an ops-v1 signal with the severity the app passes (its
-proto's `WARNING`, so the package needs no proto), as `backupHost` and Money report them; Mail Hero maps `copyOps` to
-its own signals. `copyStale` says whether `copyOps` warns
+proto's `WARNING`, so the package needs no proto), as Tasks, Personal MCP, the links app, Mailsort and Watch report
+them; Mail Hero, Home and Todofy map `copyOps` to their own signals. `copyStale` says whether `copyOps` warns
 `second_copy_stale`, what an app's backup status shows of its copy.
 
 `@ziyixi/backup-copy/testing` has the test doubles: an in-memory `FakeBackupObjects` and `MemoryKv` for Node, and a

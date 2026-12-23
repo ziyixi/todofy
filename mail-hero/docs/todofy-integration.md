@@ -39,4 +39,4 @@ Ops canary带顶层run_id标记，稳定幂等，沿用真实接管路径。消�
 
 暂停不延长原重试窗口。unknown或冲突必须按原身份与消费者账本对账，不能换键重发。Mail Hero显示“已交付”后的摘要问题由Todofy/Tasks的只读状态与明确动作处理，不回写为Mail Hero投递失败。
 
-两端独立提升已验证的Bazel发布归档，等待同一main SHA门禁；共享使用者按实际依赖闭包选择。当前认证与部署责任见 [Mail Hero CI](ci-cd.md)及[Todofy README](../../todofy/README.md)。日期证据见[历史摘要](verification-native.md)。
+两端独立提升已验证的Bazel发布归档，等待同一main SHA门禁；共享使用者按实际依赖闭包选择。当前认证与部署责任见 [Mail Hero CI](ci-cd.md)及[Todofy README](../../todofy/README.md)。历史2026-09-29切换保留原目标/事件身份，不作为当前线上状态证明；日期证据见[历史摘要](verification-native.md)。

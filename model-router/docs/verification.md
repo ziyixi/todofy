@@ -3,7 +3,8 @@
 What was actually tested, by date. Acceptance uses synthetic inputs and the public `example.org` fixture. It
 reclassified no mail, recomputed no report, created no task, sent no newsletter and changed no business mode or
 existing business budget. Provider keys are Router secrets; spending controls are described in [design](design.md).
-The run-by-run record this page condenses is in the repository history at `4ed50919` (`docs/model-router-verification.md`).
+The run-by-run record this page
+condenses is in the repository history at `4ed50919` (`docs/model-router-verification.md`).
 
 ## Initial rollout
 
@@ -15,8 +16,8 @@ workflow. Two synthetic BGE-M3 inputs returned two finite 1,024-dimension vector
 unknown rather than zero. Todofy's settings select Sol 6.1 for summaries and reports, completed content stays
 frozen, and a synthetic Mail Hero/Todofy canary completed through the normal controller observation.
 Evidence: [release of `dfc814d7`](https://github.com/ziyixi/todofy/actions/runs/40457569495).
-The Newsletter identity may now call Codex and Claude text models only, so a rerun of the Gemini or BGE-M3 checks uses
-the owner's Access identity.
+Since the October 27 cleanup the Newsletter identity may call Codex models only, so a rerun of the Opus, Gemini or
+BGE-M3 checks uses the owner's Access identity.
 
 ## Slim API, console and backups
 

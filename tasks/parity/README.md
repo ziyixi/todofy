@@ -1,7 +1,7 @@
 # Tasks parity: the web and the Mac app stay in step
 
 Tasks has two clients, the web app (`tasks/web` with `packages/planning-ui`) and the Mac app (`tasks/mac`). They do
-the same things and look and behave the same way. These machine checks keep them there; all run in
+the same things and look and behave the same way. Four machine checks keep them there; all run in
 `//tasks/parity:check` (rules TASKS-PARITY and TASKS-UI-PARITY in [tools/rules/rules.toml](../../tools/rules/rules.toml)).
 
 | What | Where | Fails when |
@@ -38,10 +38,6 @@ the same things and look and behave the same way. These machine checks keep them
   too: their change still fails the Tasks check until the Mac follows or the why is recorded.
 - **A shared value** (a size, a time, an order): put it in `fixtures/ui.json`, the web's `src/ui-spec.ts` and the Mac's
   `TasksKit/UiSpec.swift`, and read it from there in both clients' views.
-- **What a batch writes and its Undo gives back** (`fixtures/undo-plan.json`) is a copy of the contract
-  [task-lifecycle-v2](../../contracts/task-lifecycle-v2/README.md), never edited by hand: change the contract, then
-  `bazel build //contracts/task-lifecycle-v2:cases` and
-  `python3 tasks/parity/check_undo_plan.py --cases bazel-bin/contracts/task-lifecycle-v2/cases.json --write`.
 - **A text size**: `fixtures/ui.json` `type` names each text both clients draw (page title, sidebar rows, task rows,
   details title and values, the kit's sizes…) and its size, a CSS pixel to a point. The web declares it as
   `--type-<role>` in `src/styles.css` and its CSS uses `var(--type-<role>)`; the Mac draws `.font(.type(.role))`

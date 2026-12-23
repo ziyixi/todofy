@@ -61,10 +61,10 @@ of a name go to their own column (`withAccount` in `ledger.ts`), and the page sh
 
 ## Limits
 
-`worker/src/limits.ts` has every bound but the 500 rows a hand-over, which the contract states: 93 days a hand-over,
-367 days and 2,000 rows an import (1 MiB), 2,000 rows a page of `SearchTransactions`, 3,661 days of net worth. A year
-is a few thousand rows, so a page load is two or three requests and a few thousand rows read; a daily hand-over writes a
-few hundred rows. The object's Alarm runs only the backup's steps ([backup](backup.md)).
+`worker/src/limits.ts` has every bound: 93 days and 500 rows a hand-over, 367 days and 2,000 rows an import (1 MiB),
+2,000 rows a page of `SearchTransactions`, 3,661 days of net worth. A year is a few thousand rows, so a page load
+is two or three requests and a few thousand rows read; a daily hand-over writes a few hundred rows. The object's Alarm
+runs only the backup's steps ([backup](backup.md)).
 
 ## State for Home
 
@@ -84,8 +84,7 @@ A filled gap or an import does not count as a daily hand-over.
 `web/` is a React page on the shared kits; its charts are drawn with [ui-charts](../../packages/ui-charts/README.md) and
 the app's own five in `web/src/charts`. The Worker stays a store with checks: every sum is made in the browser, in
 `web/src/model`, from the rows of `SearchTransactions` and the days of `QueryNetWorth`. The page reads twenty-four months
-at a time: the twelve on the month strip and the twelve before them to compare with. It opens from the device
-([offline-shell](../../packages/offline-shell/README.md)), but nothing the ledger answers is kept there. It is light only.
+at a time: the twelve on the month strip and the twelve before them to compare with. It is light only.
 
 The first screen holds everything at 1440 by 900: one line of facts, the flow, and under it three small charts in a row
 (the months, why more or less, the net worth). The rest is a click away, in one window at a time, its chart first. The

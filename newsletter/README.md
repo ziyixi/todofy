@@ -2,6 +2,10 @@
 
 把每天值得了解的事，整理成一封中文简报。
 
+源码现位于 Todofy monorepo 的 `newsletter/`，仍作为独立 VPS 服务和
+`ghcr.io/ziyixi/todofy-newsletter` 镜像发布。原部署与数据不会因入仓自动切换；
+来源与迁移边界见 [入仓记录](docs/import-source.md)。
+
 Newsletter 是一个可自托管的私人日报服务。它按你设定的方向搜集资料，筛选选题、阅读来源、核对信息，再写成带背景解释和参考链接的邮件。重点是讲清楚**发生了什么、与过去有什么不同、为什么值得关注**，让你不用逐篇点开原文，也能有所收获。
 
 ## 它能做什么
@@ -41,10 +45,11 @@ make demo
 
 ## 部署自己的日报服务
 
-本 monorepo 的生产部署使用独立镜像 `ghcr.io/ziyixi/todofy-newsletter` 与 k3s：怎么运行写在 [app.toml](app.toml) 的 `[deployment]`，
+本 monorepo 的生产部署使用独立 Newsletter 镜像与 k3s：怎么运行写在 [app.toml](app.toml) 的 `[deployment]`，
 [k3s 清单](../platform/k3s/newsletter/)由它生成，GitHub Actions 的 Deploy 经 [Flux](../platform/flux/README.md) 发布。
 从[个人云重建指南](../docs/rebuild.md)和[一次性 VPS bootstrap](../tools/vps-bootstrap/README.md)开始；
-发布时怎样先排空见[部署合同](docs/deployment-drain.md)。本目录的 `compose.yaml` 仅供本地演示。
+停止前的排空见[排空合同](docs/deployment-drain.md)。旧 self-host-on-vultr Compose 路径只作为迁移历史，
+本目录的 `compose.yaml` 仅供本地演示。
 
 首次部署需要准备：
 
@@ -75,7 +80,7 @@ newsletter-trigger --send --timeout 7200
 
 也可以通过 HTTP 接入。采编和发送是两个独立操作，`POST /v1/runs` 本身不会发信。完整请求示例及权限见 [接口说明](docs/collection-service.md)。
 
-服务自身没有定时任务。现有部署由外部定时器在每日 **06:00（America/Los_Angeles）** 启动，采编预算两小时，调用端最多等待 2.5 小时，为 09:30 前到达留出余量；当天没有产出刊期时，之后每个整点自动重新跑，到 20:00 为止，一天最多五次（[调度](docs/workflow.md)）。外部服务或邮件系统的延迟仍可能影响实际时间。
+服务自身没有定时任务。现有部署由外部定时器在每日 **06:00（America/Los_Angeles）** 启动，采编预算两小时，调用端最多等待 2.5 小时，为 09:30 前到达留出余量；当天没有产出刊期时，之后每个整点自动重新跑，到 20:00 为止（[调度](docs/workflow.md)）。外部服务或邮件系统的延迟仍可能影响实际时间。
 
 ## 调整内容
 
@@ -97,7 +102,7 @@ newsletter-trigger --send --timeout 7200
 ## 开发与维护
 
 项目采用 Python、FastAPI 和 SQLite，使用 uv 管理依赖。SQLite 保存完整运行记录和发送账本，思源笔记里的是便于阅读的副本，不会把手工修改同步回服务。
-Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（owner 2026-12-12；值只写在 [models.yaml](content-config/models.yaml)，代码里没有默认模型），由 VPS 上的 Codex 网关用既有 ChatGPT 登录执行，不用 API key。同一文件按工作设 effort（只限 low/medium/high）：找题用 `low`，选题、写稿、审校及其修订用 `medium`；模型和 effort 都冻结进运行快照。没列出的工作不传 effort，由 Router 选默认值（Codex 保持模型自身默认 `low`，Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。`NEWSLETTER_BATCH=true`（只对 Claude 模型有效；2026-12-12 起 k3s 为 `false`）让这些会话走 Router 的 batch context：请求、搜索和抓取不变，token 半价，每轮提交后每20秒查一次结果；一轮排队超过 `NEWSLETTER_BATCH_PATIENCE_SECONDS`（默认2700）、运行到截止前2400秒、发布开始排空或连续3次查询失败时，关掉该会话并以普通流式会话重跑这次调用；单次查询失败只等下一次查询，调用方本身被拒（认证、权限、额度、参数）才直接失败。所以排队或丢一次查询只多花时间，不丢稿也不卡发布。batch 模式下同一 map 节点的条目一起提交（最多12个并行），节点不再按单次时限截断，由运行预算兜底。
+Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（owner 2026-12-12；值只写在 [models.yaml](content-config/models.yaml)，代码里没有默认模型），由 VPS 上的 Codex 网关用既有 ChatGPT 登录执行，不用 API key；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。同一文件按工作设 effort（只限 low/medium/high，同样冻结进快照）：找题用 `low`，选题、写稿、审校及其修订用 `medium`（2026-12-12 首次 Sol 6.2 运行里 `high` 的写稿常超过5分钟、最长14分钟不回，同一输入 `medium` 约1分钟）；没列出的工作不传 effort，由 Router 选默认值（Codex 保持模型自身默认 `low`，Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。`NEWSLETTER_BATCH=true`（只对 Claude 模型有效；2026-12-12 起 k3s 为 `false`）让这些会话走 Router 的 batch context：请求、搜索和抓取不变，token 半价，每轮提交后每20秒查一次结果；一轮排队超过 `NEWSLETTER_BATCH_PATIENCE_SECONDS`（默认2700）、运行到截止前2400秒、发布开始排空或连续3次查询失败时，关掉该会话并以普通流式会话重跑这次调用；单次查询失败只等下一次查询，调用方本身被拒（认证、权限、额度、参数）才直接失败。所以排队或丢一次查询只多花时间，不丢稿也不卡发布。batch 模式下同一 map 节点的条目一起提交（最多12个并行），节点不再按单次时限截断，由运行预算兜底。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
 
 ```sh
 make check    # Bazel完整检查：Ruff、mypy、结构、测试和离线安装包smoke
@@ -106,15 +111,14 @@ make smoke    # 本地 HTTP 全流程测试，模拟外部服务，不发真实�
 make build    # 构建固定源码身份的Linux OCI镜像归档
 ```
 
-CI 的完整检查在仓库根运行 `bazel test //newsletter:check`。发布产物由 `bazel build //newsletter --platforms=//tools/bazel/images:linux_amd64 --embed_label=<full-commit-sha>` 构建。本地 Compose 使用预先加载的 `todofy-newsletter:bazel` 镜像。
+CI 的完整检查在仓库根运行 `bazel test //newsletter:check`。发布产物由 `bazel build //newsletter --platforms=//tools/bazel/images:linux_amd64 --embed_label=<full-commit-sha>` 构建，Dockerfile 已由声明的 OCI 分层目标替代。本地 Compose 使用预先加载的 `todofy-newsletter:bazel` 镜像。
 
 代码在 `src/newsletter/`，测试及基准材料在 `tests/`，可重复使用的验证工具在 `scripts/`。业务消息继续使用公共 [protos 仓库](https://github.com/ziyixi/protos) 的 Python wheel；模型调用使用仓库根 proto 的共享客户端，Newsletter 不生成 IDL。
 
 - [开发指南](docs/development.md)：代码分工、检查规则和扩展方法。
 - [工作流说明](docs/workflow.md)：采编、保存进度、失败处理和 token 统计。
 - [内容评测](docs/evaluation.md)：比较选题和写作质量，不把测试通过当成内容好。
-- [维护指南](docs/maintenance.md)：停机维护、备份、升级和回退。
-- [发布排空](docs/deployment-drain.md)：关闭接单、保留队列、冻结与显式恢复。
-- [入仓记录](docs/import-source.md)：源码从哪个仓库的哪次提交导入。
+- [维护指南](docs/maintenance.md)：只读检查、备份、升级和回退。
+- [停止前的排空](docs/deployment-drain.md)：关闭接单、保留队列、重启后自己恢复。
 
-维护命令与服务共用目录锁。发送结果不明时，应先核对记录，不能换请求键或删除账本来重发。
+发送结果不明时，应先核对记录，不能换请求键或删除账本来重发。

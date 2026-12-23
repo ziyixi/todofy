@@ -26,7 +26,8 @@ code is written for it, on either side.
    access = "read-write"   # "read" when no tool changes anything
    ```
 
-   and in `<app>/worker/src/BUILD.bazel`, `plugins = ["//<app>/assistant"]`, which brings in the table's own check.
+   and in `<app>/worker/src/BUILD.bazel`, `plugins = ["//<app>/assistant"]`, which brings in the table's own check. An
+   app that is not on the kit's build files yet names `//<app>/assistant:assistant_check` in its `:check` instead.
 
 5. `python3 tools/service-catalog/catalog.py`, which writes Personal MCP's binding to the app into its `wrangler.toml`,
    then `python3 .github/scripts/drift_desired.py`, which tells Home to expect it.

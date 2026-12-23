@@ -60,8 +60,7 @@ broke before, so each package that consumes SEC rows runs `clock_reads_test`
 `accepted_at` must sit in a registered function, one whose test runs these cases, or in the package's baseline of
 older reads, which may only shrink.
 
-The toolchain runs on Linux and macOS, x86-64 and arm64 (`@lean_toolchain`); these targets are skipped on other
-hosts.
+The toolchain is Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
 
 ## Versioning
 

@@ -28,10 +28,11 @@ when that month ends). `//model-router:settings_check` holds every test that rea
 callers' bounds fit the total of the base budget and of each such month, and the Worker's own reader. A budget change is
 a PR that releases nothing: the [Settings](../../.github/workflows/settings.yml) workflow writes the file into the D1
 table `settings` when it reaches `main`, and hourly if the two differ (`tools/push-settings.ts`), and the Worker reads
-the row at most 30 seconds later. A row the Worker cannot read leaves the last good budget in force, and a Worker that
-never accepted one refuses calls, so the writer first has the reader of the release in production read the file, and
-waits for the next release when that one refuses it. No budget passes `TOTAL_CEILING_USD` in `budget.ts`, which only a
-release changes. The Console's monthly spend limit stays the real invoice cap. See [design](design.md#月度预算).
+the row at most 30 seconds later. A row the Worker cannot read leaves the last good budget in force; an isolate that has
+none refuses calls, so the writer first has the reader of the release in production read the file, and waits for the
+next release when that one refuses it. No budget passes `TOTAL_CEILING_USD` in `budget.ts`, which only a release
+changes. A call without reported usage counts its reserved amount; in-flight calls can still differ from the estimate,
+and the Console's monthly spend limit stays the real invoice cap. See [design](design.md#月度预算).
 
 ## Check and publish
 
@@ -45,7 +46,7 @@ original bundle limits. Tests use synthetic providers and read no production req
 `//model-router/faults:check` runs the release bundle while a provider, the Codex gateway, Home, D1, R2 or the Router
 itself fails ([service framework](../../docs/service-kit.md)).
 
-The root Deploy workflow publishes it once the branch passed CI and merged
+Publish through root Actions after the branch passes CI and merges
 ([Merging a green branch](../../docs/ci-cd.md#merging-a-green-branch)). The publisher stages the
 checked compiled archive, validates its config and hostname, applies existing migrations and uploads with
 `--no-bundle`. Operational variables still go through the existing wrapper; a bare Wrangler deploy can erase them

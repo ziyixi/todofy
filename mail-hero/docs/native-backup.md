@@ -36,8 +36,9 @@ manifest 逐个列出邮件文件：逻辑路径 `objects/<原 key 的 sha256>.b
 | 设置 | 来源 | 默认 |
 | --- | --- | --- |
 | `MAIL_HERO_NATIVE_BACKUP_ENABLED` | GitHub production variable，随正常 Actions 发布 | `true` |
-| `NATIVE_BACKUP_MAX_BYTES` | `wrangler.toml` | 一份快照至多5GiB |
+| `NATIVE_BACKUP_MAX_BYTES` | `wrangler.toml` | 单次全部副本5GiB |
 
+既有 `BACKUP_STORE` binding 继续使用。无需新增 secret 或付费产品。
 关闭自动开关不会取消正在进行的复制；仍可明确请求一次备份。
 
 ## 一次执行的流程
@@ -64,13 +65,16 @@ manifest 逐个列出邮件文件：逻辑路径 `objects/<原 key 的 sha256>.b
 
 一次 Alarm 工作满10秒、复制或读回满8MiB后不再开始新的一步（进行中的一步做完，例如一组里最后一个较大的对象）；
 R2/D1调用至多400次（其中D1查询至多20次），剩余额度不够一步时也停下。下一次 Alarm 约1秒后。
+Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudflare服务子请求（D1查询至多50次），
+每次 Alarm 都远低于这些限制。
+预算未用完就接着做下一步：数据库导出页不再限每次8页，对象清单页、删除清单页和引用检查也不再每次一页。
 对象每组6个同时复制：字节已在桶里的每个2次R2调用（读源、读桶里那份），新的5次（再读一次源、写入、读回校验）。完成记录在内存中合并，
 每次 Alarm 结束才把清单保存到 `native-work/<backup-id>/` 的 R2 临时文件，并更新一次 DO 游标。
 两个交替文件保留当前批次与上批次，最终成功或失败清理后移除；不会在最终快照目录增加格式外文件。
+原先逐对象写入、删除的 SQLite 清单不再用于新备份，D1 小分页的导出索引保持不变。
 组内失败不前进游标，已完成文件随该批次保存，重启后接着复制。
 
-合成1,000对象回归约束 Alarm 次数（据此2,500对象仍远在租约内）；另有回归固定每份快照的 DO 写入上限，1,000对象的写入审计用
-`bazel test //mail-hero/worker/test:native-backup-runner-runtime_test --test_env=MAILHERO_BACKUP_QUOTA_AUDIT=1`。
+历史长租约故障与工作清单优化见[写入验收](backup-write-verification.md)。合成2,500对象回归约束分步预算、崩溃续做和原租约，实际自然快照耗时仍单独观察。
 
 临时故障在原租约内重试，超时释放业务暂停；整份失败后隔一小时再试一次，仍失败就等第二天，因为每份快照都会暂停解析和投递。
 owner 在当天计划时间之后请求并完成的快照算作当天那一份，不再重复做。
@@ -95,11 +99,9 @@ owner 在当天计划时间之后请求并完成的快照算作当天那一份�
   结束、从不覆盖；列出命名空间时只比大小，上一份完整复制的 manifest 列出的对象文件直接跳过（同一 key 的字节不变）。
   失败的步骤 1 分钟后从停下的对象重试（先读元数据；列表从停下的那页续列，Storage 答 `CURSOR_INVALID` 才从第一页
   重列），连续 3 次以 `storage_error` 结束；失败的复制 1 小时后从停下处再试（没列完的列表从第一页重列），每份快照
-  3 次；之后若失败在 Storage 或 Dropbox 一侧（`storage_error`、`caller_not_allowed`、`quota_exceeded`），每 3 小时再试一次，
-  其他失败等下一份快照。每次复制开始时先核对上一份完整复制的 manifest 和其中至多 3 个文件还在。
-- Home 的 Mail Hero 卡片在有完整复制后报 `second_copy_at_ms`、`second_copy_backup_at_ms`，并有三个告警：
-  `second_copy_failed`（计入失败码）、`second_copy_missing`（上面的核对发现文件丢失或改变）和 `second_copy_stale`
-  （所复制的快照已超过 `backup_stale` 的 36 小时）。
+  3 次。
+- Home 的 Mail Hero 卡片在有完整复制后报 `second_copy_at_ms`、`second_copy_backup_at_ms`，并有两个告警：
+  `second_copy_failed`（计入失败码）和 `second_copy_stale`（所复制的快照已超过 `backup_stale` 的 36 小时）。
   没有绑定就不复制、不报告。状态在 DO 的键值存储（`second_copy`、`second_copy_newest`），不在任何快照里。
 - 滚动保留在最新 7 份完整快照之外还固定 Storage 最近一次演练通过的快照。每天一次，在 Alarm 没有别的事、副本空闲且最新快照
   已复制完时，列出 `snapshots-v2/`（每步至多 40 页，没列完下一步接着列，只记每份快照的一个文件，要退役的日期再单独列一次），
@@ -143,12 +145,26 @@ owner 在当天计划时间之后请求并完成的快照算作当天那一份�
 
 另有 `GET /writers` 列出 API 写入租约，`POST /reconcile-writer` 只在维护模式下按精确 ID 清理遗留租约。
 请求中断（浏览器关掉、对象重启）留下的租约不用手动清：快照等待写入排空时，超过 15 分钟的租约算遗留，直接删掉再继续。
-快照导出没有对外接口，只由 DO 内的执行器调用。
+旧 v1 收集器的采集接口（begin、status、各导出、finish、cancel）已删除；快照导出只由 DO 内的执行器调用。
 
 [下载/恢复工具](../deploy/backup/README.md)把快照保存到新的私有目录，校验后恢复到隔离目录。
-v2 不需要GPG；旧 v1 加密包仍使用原来的GPG恢复命令。
+新版不需要GPG。旧 v1 加密包仍使用原来的GPG恢复命令。
 恢复保留 event ID/payload、应用及目标停发；取得最新删除清单并对账后，才另行导入新Cloudflare资源。
-真实快照与恢复测试的日期证据见[验收记录](verification-native.md)。
+当前实际部署、成功快照及恢复测试分别记录在 [HANDOFF](../../HANDOFF.md) 所指的 `handoff/` 文件。
 
 私有桶副本可以恢复应用误删/损坏；整个账户迁移需另行下载副本及保存秘密。
-轮转与容量检查用于控制成本，含量和免费额度按账户共享。
+轮转与容量检查用于控制成本，免费额度按账户共享；不自动升级Workers Paid。
+
+## 2026-10-03 历史验收
+
+`5837c0c` 分支及main完整CI通过，Mail Hero/Home发布通过。真实快照于23:06 UTC完成：
+1,031文件、37,723,651字节，完成marker存在、数据库成功时间同步，下次04:17 UTC。
+Home刷新后已清除备份过旧故障。当前数据复制成功，不代表5GiB满量或全新账户恢复演练完成。
+
+## DO 写入验收
+
+同一 workerd 合成数据、同一 DO 连续备份两次：1,000 个 R2 对象的第二次备份，
+DO 写入从 6,434 降至 153（约减少97.6%）；包含索引写入和 `setAlarm`，不只统计 SQL 语句数量。
+这不是生产账单的降幅；真实邮件处理仍会写 DO。R2 调用总量只小幅变化，D1 写入仍为一次 freshness 更新。
+新快照已用现有 Python 恢复工具还原合成邮件、metadata 和原 event ID，恢复后保持停发。
+具体数据、环境与发布记录见 [备份写入验收](backup-write-verification.md)。

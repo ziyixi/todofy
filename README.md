@@ -1,6 +1,6 @@
 # Personal Cloud · 个人云
 
-一套运行在 **Cloudflare** 与单台 **VPS（k3s）** 上的一体化个人云系统，把日常任务规划、邮件处理、浏览归档、网页监视、每日简报、看书练琴、收支流向、个人网站、AI 代理入口与自愈运维放在同一个 Bazel Monorepo 中维护。
+一套运行在 **Cloudflare** 与单台 **VPS（k3s）** 上的一体化个人云系统，把日常任务规划、邮件处理、浏览归档、网页监视、每日简报、个人网站、AI 代理入口与自愈运维放在同一个 Bazel Monorepo 中维护。
 
 [English](README.en.md) · [系统架构](docs/architecture.md) · [文档导航](docs/README.md) · [协作规则](AGENTS.md) · [部署与重建](docs/rebuild.md)
 
@@ -17,14 +17,12 @@ flowchart TB
     Mac["Tasks Mac 原生端"]
     Ext["Chrome / Orion 扩展"]
     Agent["个人助理（可换：Claude Duet、ChatGPT Dot 等）"]
-    Prog["脚本与编码代理"]
   end
 
   subgraph Edge["Cloudflare 业务应用层（Workers / DO / D1 / R2）"]
     Tasks["Tasks（任务 · 规划 · Focus · GTD）"]
     Mail["Mail Hero → Todofy / Mailsort"]
     Knowledge["Recall（浏览记录）· Watch（网页监视）"]
-    Life["Books（书架）· Piano（练琴）· Money（钱的流向）"]
     Public["Website（静态站）· Links（短链接）· UI 组件站"]
     NewsUI["Newsletter Console（只读控制台）"]
   end
@@ -33,8 +31,6 @@ flowchart TB
     MCP["Personal MCP（主工具 + 独立运维连接）"]
     Home["Home（巡检 · 用量 · 金丝雀 · Passkey 审批）"]
     Fleet["Fleet（只读 VPS / k3s 观测）"]
-    API["程序入口（每个程序一把钥匙）"]
-    Traces["Traces（请求追踪）"]
     Router["Model Router（模型网关 · 预算上限）"]
     Storage["Storage（Dropbox 隔离存储 · 第二副本 · 演练）"]
   end
@@ -44,7 +40,6 @@ flowchart TB
     Newsletter["Newsletter 引擎（每日简报）"]
     Codex["Codex Gateway（订阅制结构化推理）"]
     KV["KV Store（共享 KV · Blob · 全文检索）"]
-    Convert["Books Convert（PDF 转成可重排的书）"]
   end
 
   subgraph External["外部依赖"]
@@ -56,18 +51,15 @@ flowchart TB
   Web --> Home
   Web --> Fleet
   Mac --> Tasks
-  Ext --> Knowledge
+  Ext --> Recall
   Agent -->|OAuth MCP| MCP
-  Prog -->|HTTPS / MCP| API
 
   Mail -->|Mail API| Tasks
-  Knowledge -->|Watch 只建不改 TaskInbox| Tasks
+  Watch -->|只建不改 TaskInbox| Tasks
   MCP --> Tasks
   MCP --> Mail
   MCP --> Knowledge
-  MCP --> Life
   MCP --> Home
-  API --> Edge
 
   Edge --> Router
   Edge --> Storage
@@ -80,15 +72,12 @@ flowchart TB
   Storage --> Cloud
 
   NewsUI -->|只读隧道| Newsletter
-  Convert -->|领取待转换的书| Life
   Platform --> Newsletter
   Platform --> Codex
   Platform --> KV
-  Platform --> Convert
   KV -->|只增去重备份| Storage
   Platform -->|HMAC 上报| Fleet
   Fleet --> Home
-  Traces --> Home
   Home -->|Ops Service Binding| Edge
 ```
 
@@ -106,18 +95,16 @@ flowchart TB
 按真实使用流而非目录顺序来看，这套个人云主要承接四条主线：
 
 1. **规划与执行（[Tasks](tasks/README.md)）**
-   - 在 Web PWA（桌面与手机）与原生 macOS App（SwiftUI + WidgetKit + Sparkle 自动更新）中同步管理 Goals、周计划 Plan、Focus 专注计时与 GTD 回顾；两边功能、设计令牌与 Undo 逻辑保持机器检查对等。
+   - 在 Web 桌面 PWA 与原生 macOS App（SwiftUI + WidgetKit + Sparkle 自动更新）中同步管理 Goals、周计划 Plan、Focus 专注计时与 GTD 回顾；两边功能、设计令牌与 Undo 逻辑保持机器检查对等。
 2. **邮件与信息流**
    - **邮件**：[Mail Hero](mail-hero/README.md) 在专用子域收件并归档，经冻结 webhook 投递给 [Todofy](todofy/README.md) 生成摘要与日报；摘要呈现在 Tasks 的 Mail 视图中，由人决定是否收进 Inbox 创建任务。[Mailsort](mailsort/README.md) 独立按阅读时效（P1–P4）分拣 Gmail，不标已读、不删邮件。
    - **每日简报**：[Newsletter](newsletter/README.md) 在 VPS 上每日采编、审校并投递中文简报，[Newsletter Console](newsletter-console/README.md) 只读查看期刊正文、来源漏斗、模型花费与备份状态。
    - **阅读与监视**：[Recall](recall/README.md) 通过 Chrome / Orion 扩展记录浏览时间线、全文搜索与截图，确认归档到 Dropbox 后再释放热存储；[Watch](watch/README.md) 确定性监视网页、订阅与 JSON 变化，保留正文与截图证据并按需向 Tasks 发出防注入通知。
-   - **看书、练琴与记账**：[Books](books/README.md) 把 PDF 变成可重排、可批注的书，各设备接着读；[Piano](piano/README.md) 在 iPad 上看谱、翻页、循环难点，断网也能用；[Money](money/README.md) 每天收一次账，对上总数后画成收支流向图。
    - **对外展示与导航**：[Website](website/README.md) 从 Notion 事务式构建纯静态个人站；[Links](links/README.md) 提供零写入、防枚举短链接与 owner 启动器。
 3. **AI 代理协作（[Personal MCP](personal-mcp/README.md)）**
    - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入个人助理；助理可随时换（见[换一位助理](personal-mcp/docs/assistant-switch.md)）；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
-   - [程序入口](api/README.md) 让脚本与编码代理经 HTTPS 或 MCP 调用各应用的同一套接口：每个程序一把钥匙，只能用给过它的方法。
 4. **控制面、预算与数据安全**
-   - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，敏感审批由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Traces](traces/README.md) 记录每个请求经过哪些服务、每步多久（目前只有 VPS 服务上报）；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
+   - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，敏感审批由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
 
 ---
 
@@ -163,7 +150,7 @@ flowchart TB
 | 目录 | 职责 | 入口文档 |
 | --- | --- | --- |
 | `<app>/` | 独立应用目录：统一暴露 `//<app>`、`//<app>:check`、`:config`、`:release` 与 `app.toml` | [服务目录](docs/service-catalog.md) |
-| `proto/` | 单一 Buf v2 IDL 与自定义 Wire JSON 规范，由 Bazel 生成 TS / Python / Go / Swift / Schema | [proto/README.md](proto/README.md) |
+| `proto/` | 单一 Buf v2 IDL 与自定义 Wire JSON 规范，由 Bazel 生成 TS / Python / Swift / Schema | [proto/README.md](proto/README.md) |
 | `contracts/` | 跨服务接口契约、冻结兼容性 fixture 与 Lean 4 形式化证明契约 | [contracts/README.md](contracts/README.md) |
 | `packages/` | 共享运行时包（`edge-auth`、`backup-kit`、`ops-kit`、`worker-kit`、`model-router-client`、`ai-kit`、`ui-tokens`、`ui-kit`、`ui-dom`、`ui-charts`、`ui-shell`、`offline-shell` 等） | [组件库](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) · [离线可用](packages/offline-shell/README.md) |
 | `infra/` | OpenTofu 管理的 Cloudflare Access / D1 / R2 / Tunnel 配置，远端状态强制加密 | [infra/README.md](infra/README.md) |

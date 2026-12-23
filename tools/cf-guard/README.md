@@ -44,9 +44,7 @@ as space-separated variables:
   route). An allowance covers only its own kind, so allowing a DNS record never also allows taking the
   hostname from another Worker; an entry without a kind is an error (exit 2). An `unchecked` hostname cannot be
   allowed. Resolve the DNS-read failure before publishing. An allowance permits the guard decision only; it does not
-  perform a DNS change or guarantee that Cloudflare accepts the later operation: the Custom Domain API refuses a
-  hostname with a DNS record it did not create (error 100117). Delete such a record right before the deploy, and there
-  is no conflict to allow.
+  perform a DNS change or guarantee that Cloudflare accepts the later operation.
 
 **Read-only, public-log safe.** Only `GET` requests: `/accounts/{A}/workers/domains` (filtered by `service`
 and by `hostname`), and only when needed `/zones` (zone lookup), `/zones/{Z}/dns_records?name=` (for a new

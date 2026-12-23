@@ -1,10 +1,10 @@
 # Backup and restore
 
-The `SubscriptionStore` object's SQLite holds the only copy of the Work memory, the assistant's schedule registry, the
-owner's agreements, the event subscriptions (callback URL and signing secret included), the source cursors, the frozen
-deliveries and the request receipts. The store backs itself up every day into its own private R2 bucket
-`personal-mcp-backups`, all but the push path (the subscriptions and their deliveries), and a restore loads a backup
-into a new, empty store from inside the object; a client subscribes again afterwards.
+The `SubscriptionStore` object's SQLite holds the only copy of the Work memory, the event subscriptions (callback
+URL and signing secret included), the source cursors, the frozen deliveries and the request receipts. The store backs
+itself up every day into its own private R2 bucket `personal-mcp-backups`, all but the push path (the subscriptions and
+their deliveries), and a restore loads a backup into a new, empty store from inside the object; a client subscribes
+again afterwards.
 
 ## What the daily backup holds
 
@@ -16,21 +16,21 @@ status call arms the Alarm when a backup is due, so a quiet store gets its first
 no cron, secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
-  `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private action
-  and newsletter tables, the scheduled runs' reports `run_reports`, the coordination inbox `agent_inbox`, the
-  assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`), which assistant is
-  in charge (`assistant_terms`) and the owner's agreements (`agreements`, `agreement_versions`, `agreement_reviews`),
-  with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`,
-  `newsletter_reminders`). A table added later is backed up without a change to the backup. A refused operation run is a
-  row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each callback URL
-  and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
-  [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not the app's
-  data, `delivery_totals` (counts of deliveries by state), `assistant_clients` (which clients reached which connection:
-  each one's next call writes it again), `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence,
-  see below), Cloudflare's `_cf_*` tables, and the KV keys `backup`, `job:personal-mcp-backup`, `restore` and `verify`
-  (this job's, its clock's, a restore's and a verification's own state), `second_copy` and `second_copy_pull` (below),
-  `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed, which ops-v1 keeps out of
-  backups). The Alarm is not data: a restored store sets its own.
+  `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private
+  action and newsletter tables, the scheduled runs' reports `run_reports`, the assistant's schedule registry
+  (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`), which assistant is in charge (`assistant_terms`)
+  and the owner's agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every
+  KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
+  run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
+  callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
+  [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not
+  the app's data, `delivery_totals` (counts of deliveries by state), `assistant_clients` (which clients reached which
+  connection: each one's next call writes it again),
+  `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
+  tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state),
+  `second_copy` (below), `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed,
+  which ops-v1 keeps out of backups). The Alarm is not data: a
+  restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), `backups/<job start>/kv/<n>.ndjson.gz` (one `[key, value]` per line), then
@@ -48,12 +48,10 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
   repeats from there. Three failed steps in a row fail the try; the next one starts over an hour later,
   until the next day's backup takes its place.
 - **Retention in code.** After each new backup, the newest 30 complete scheduled backups stay, and beside them the
-  newest complete manual one and the one the newest passed [drill](#restore-drill) restored; older ones, and every
-  incomplete prefix older than the new one, are deleted. A job never rewrites a complete backup and never touches
-  another backup's objects. One listing of `backups/` finds the complete and incomplete prefixes, so the cleanup costs a
-  few R2 calls however many backups there are. A store without rows (a new object waiting for its restore) writes no
-  backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule: a stopped job never ages out the last
-  good copies.
+  newest complete manual one; older ones, and every incomplete prefix older than the new one, are deleted. A job never rewrites a complete backup and never touches another
+  backup's objects. One listing of `backups/` finds the complete and incomplete prefixes, so the cleanup costs a few R2
+  calls however many backups there are. A store without rows (a new object waiting for its restore) writes no backup, so `latest.json`
+  keeps naming real data. There is no R2 lifecycle rule: a stopped job never ages out the last good copies.
 - **Ops.** Home's Personal MCP tile shows `backup_age_seconds` and `last_backup_at`, and raises `backup_stale`
   (critical: no complete backup for 3 days, counted from the first job while there is none) and `backup_failed`
   (warning: the last job failed).
@@ -102,23 +100,28 @@ that as below.
 ## Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`personal-mcp`, `personal-mcp-copies`), so a loss of the account's R2 leaves a copy elsewhere
-([second copies](../../docs/backup-second-copies.md)). The store's Alarm makes it after a backup completes, never while a
-backup job runs or a restore is unfinished; the steps, retries and codes are the shared package's
-([copying](../../packages/backup-copy/README.md#copying)).
+`personal-mcp`, `personal-mcp-copies`; the shared `@ziyixi/backup-copy`), so a loss of the
+account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
+- After a backup completes, the store's Alarm copies it a second apart, never while a backup job runs or a restore is
+  unfinished: each step at most 10 objects or 32 MiB, the tables' parts and then the KV keys' in the manifest's order,
+  and the manifest last, each under its key in `personal-mcp-backups`. A copy is complete only once its manifest is
+  there. Storage is create-only: a key already there with the same content is taken as copied, one with other
+  content ends the copy `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the
+  object it stopped at, reading that object's metadata first; three in a row end the copy `storage_error`, and a copy
+  that ended failed is tried again from there an hour later, three times for a backup.
 - The status's `second_copy` is `not_configured` (no binding), `waiting`, `copying`, `ok` or `failed` with its code.
   Home's status reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed, and the warnings
-  `second_copy_failed` (its code counted), `second_copy_missing` (files of a complete copy are gone or changed) and
-  `second_copy_stale` (no copy of a backup from the last three days). Without the binding nothing is copied or reported.
-  Its state is the KV key `second_copy`, which no backup holds and no restore writes; a restore never reads the copy.
+  `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
+  Without the binding nothing is copied or reported. Its state is the KV key `second_copy`, which no backup holds and
+  no restore writes; a restore never reads the copy.
 - **New account.** Before its first copy the object checks the namespace (the package's
-  [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`): when the bucket lacks the
-  newest complete copy, as a new account's empty bucket does, it puts that copy back, so the restore below finds it.
-  Until Storage has restored itself and is connected to Dropbox it tries again every hour and `second_copy_failed` names
-  what it waits for.
-- **Older copies.** Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) says which copies
-  stay; to restore one that is not the newest, download its `backups/<job start>/` into a bucket and restore as below.
+  [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
+  like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
+  that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
+  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
+  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
+  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days; for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
 
 ## Restore drill
 
@@ -137,8 +140,8 @@ backup holds.
   drill failed; its code is the metric, such as `backup_not_found`, `part_missing` or `verification_failed`) and
   `restore_drill_stale` (no passed drill for 35 days, counted from the first drill while none has passed).
 - The scratch is never routed to: it answers only the store's two drill calls, and refuses them on any other object.
-  Nothing is sent and no other app is called: the drill reads `BACKUPS` only. The second copy in Dropbox has Storage's
-  own monthly drill.
+  Nothing is sent and no other app is called: the drill reads `BACKUPS` only. Storage's monthly drill keeps reading the
+  second copy in Dropbox as before.
 
 ## A recent mistake
 
@@ -186,12 +189,11 @@ afterwards.
    ```
 2. Point the app at an empty store.
    - **Same account** (the store's data was lost or damaged): set `STORE_OBJECT` in `worker/src/env.ts` to a new
-     name, for example `owner-2`, and release it like any change. The Worker and Home's Ops now
+     name, for example `owner-2`, and release it through main Actions like any change. The Worker and Home's Ops now
      reach the new object, which is empty; the old object stops its Alarm the next time it fires and keeps its data.
      To go back, release the old name again.
    - **New account or namespace** (after a disaster): the rebuild's release creates the Worker and its namespace, so
-     the `STORE_OBJECT` object is empty. "Infra apply" creates the bucket, and the [second copy](#second-copy) puts the
-     newest backup into it by itself; run step 1 once it is there. Only for another backup, upload the download, parts
+     the `STORE_OBJECT` object is empty. "Infra apply" creates the bucket; put the downloaded backup into it, parts
      first and the manifest last (the tool refuses a bucket that already holds that backup):
      ```sh
      node tools/backup-restore.ts upload --in "$PRIV/restore" --remote
@@ -210,7 +212,10 @@ afterwards.
    ```
    Every `verification` entry has `ok: true` and `restored` equal to `expected`. On `failed`, `error_code` says why
    (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 3's POST to resume. A
-   failed `verification_failed` cannot resume: start again from step 2 with another new name.
+   failed `verification_failed` cannot resume: start again from step 2 with another new name. Workers Free allows
+   100,000 Durable Object rows written a day, and a Work entry also writes index rows: a store larger than
+   that stops at the limit (`insert_failed` or `storage_error`), and the same POST the next day resumes it where it
+   stopped.
 5. Afterwards, the assistant calls the same tools; its connection and Access OAuth are unchanged. Ask it to read
    `work_context` and `work_get` again before it checkpoints, subscribe again to the events a client wants (below),
    and check `connection_status` and Home: a new backup of the restored store appears within a minute.
@@ -242,9 +247,8 @@ afterwards.
   again before it checkpoints; a stale etag is refused.
 - Business notifications between the backup and the restore (see above); the assistant reads current facts through the tools.
 - Business data, which stays in Tasks, Todofy, Recall, Watch and Home and their own backups.
-- The assistants' connections, Access OAuth and secrets: Access and each assistant's vendor hold them; a new account
-  needs the Access applications from `infra/` and the Worker secrets from the normal release, then each assistant
-  connected again.
+- The ChatGPT connection, Access OAuth and secrets: Access and ChatGPT hold the connection; a new account needs the
+  Access application from `infra/` and the Worker secrets from the normal release, then the existing App reconnected.
 
 ## Rehearse locally
 
@@ -253,5 +257,6 @@ Home's status, the tool downloads, verifies and uploads it with wrangler (`--loc
 `--remote`), and the owner call restores it into a new environment, which then serves the same Work, re-baselines its
 business source and replays the Watch feed. `worker/test/runtime/backup.test.ts` restores a larger synthetic store and
 compares every table and KV key row for row, and covers the step budgets, a resumed restore, the backup that waits for
-one, Ops, the restore drill in its scratch object and a retired object. `bazel test //personal-mcp:check` runs them all,
-and `bazel test //personal-mcp/tools:check` the tool's own checks alone.
+one, Ops, the restore drill in its scratch object and a retired object. `bazel test //personal-mcp/tools:check` covers the tool.
+
+The committed synthetic build/test path is `bazel test //personal-mcp:check`. Runtime backup/restore tests and tool checks are selected as leaves from that facade; remote recovery commands above are separate authorized operator work.

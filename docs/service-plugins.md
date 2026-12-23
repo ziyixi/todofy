@@ -4,8 +4,8 @@ A plugin is a feature that two or more services use (a second backup copy, the o
 jobs), brought in with one line. The [service kit](service-kit.md) knows no plugin by name. Adding one to an app, or
 taking it out, changes that app's own files and nothing else. Business logic is never a plugin, and plugins do not
 import each other: the app passes one's result to the other. The one exception is
-[`packages/backup-kit`](../packages/backup-kit/README.md#the-whole-backup-backuphost), which joins `backup`,
-`second_copy` and `status` for the apps that use all three.
+[`@ziyixi/backup-kit/host`](../packages/backup-kit/README.md#the-whole-backup-backuphost), a module of its own that joins
+`backup`, `second_copy` and `status` for the apps that use all three.
 
 ## Use one
 
@@ -16,9 +16,9 @@ import each other: the app passes one's result to the other. The one exception i
    ```
 
    and declares what the plugin needs, such as the [dependency](service-kit.md#calling-another-service) it calls.
-2. The build file brings it in: `plugins = ["//packages/backup-copy"]` in `worker_sources`, in a Go program's
-   `go_service_declaration`, or in a Python program's `python_service_image`. Code that imports a Go or Python plugin
-   also lists it in its `deps`; a Worker lists the package in `package.json`.
+2. The build file brings it in: `plugins = ["//packages/backup-copy"]` in `worker_sources`, or in a Go program's
+   `go_service_declaration`. Code that imports a Go plugin also lists it in its `deps`; a Worker lists the package in
+   `package.json`.
 3. The app calls it where it needs it.
 4. The generated lists follow: `pnpm install --lockfile-only`, `python3 tools/service-catalog/catalog.py` and
    `python3 tools/service-catalog/rebuild_order.py --write`.
@@ -38,16 +38,14 @@ plugin to the apps in this repository whose app.toml names it.
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
 | `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md), Python [`packages/py-tracing`](../packages/py-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求追踪 |
 | `ai` | [`packages/ai-kit`](../packages/ai-kit/README.md) | A model call from one file: prompt, model, output form, test questions |
-| `jobs` | [`packages/worker-jobs`](../packages/worker-jobs/README.md), Go [`packages/go-jobkit`](../packages/go-jobkit/README.md) | [Timed and long work](jobs.md), which goes on where it stopped |
-| `settings` | [`packages/settings-kit`](../packages/settings-kit/README.md) | [Values that reach it apart from its releases](ci-cd.md#settings), read while it runs |
+| `jobs` | [`packages/go-jobkit`](../packages/go-jobkit/README.md) | Timed and long work of a Go service, which goes on where it stopped |
 | `assistant` | [`tools/assistant`](../tools/assistant/README.md) | Its functions as tools of the owner's assistant |
 | `programs` | [`tools/programs`](../tools/programs/README.md) | Everything its page can do, for programs that the owner gave a key |
 
 ## Write one
 
 The proto comes first: write the plugin's interface, let its users read it, then write the code. An existing package
-that fits is used as it is ([framework interfaces](../proto/README.md#framework-interfaces)). A plugin without an
-interface of its own gives the reason as `without_proto` in the place of `proto`.
+that fits is used as it is ([framework interfaces](../proto/README.md#framework-interfaces)).
 
 A plugin whose code is the same for every app is declared once, in its own package:
 
@@ -61,14 +59,8 @@ service_plugin(
     fakes = "//tools/notify/testing",
     needs = {
         "plugin": "notifications",
-        "resources": [{"kind": "service", "name": "TASKS", "entrypoint": "TaskInbox"}],
-        "dependencies": [{
-            "app": "tasks",
-            "service": "tasks.inbox.v1.TaskInboxService",
-            "attempt_ms": 10000,
-            "deadline_ms": 10000,
-            "attempts": 1,
-        }],
+        "dependencies": [{"app": "tasks", "service": "tasks.inbox.v1.TaskInboxService", "attempts": 1}],
+        "exports": ["Ops"],
     },
     visibility = ["//visibility:public"],
 )
@@ -106,8 +98,8 @@ are for now.
 | Work of its own | A function the app calls in its alarm; it answers when it wants to run next | A subcommand's function |
 | Its own answers | An exported class, or routes the app adds | Routes on the app's `http.ServeMux` |
 
-Fakes live in `tools/<name>/testing/index.ts` (`notify` for `notifications`) with `service_fakes()` as the whole build
-file; tests import them as `@ziyixi/service-test/<name>`. Workers and Go programs use the same ones.
+Fakes live in `tools/<plugin>/testing/index.ts` with `service_fakes()` as the whole build file; tests import them as
+`@ziyixi/service-test/<plugin>`. Workers and Go programs use the same ones.
 
 ## When it is done
 

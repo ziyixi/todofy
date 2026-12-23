@@ -65,8 +65,7 @@ differently on at least one case.
 
 `bazel test //contracts/mailsort-lifecycle-v1:check` runs the proofs (`contract_proofs`: warnings as errors, no declared
 axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only). Mailsort's replay runs in Mailsort's
-own `check`. The toolchain runs on Linux and macOS, x86-64 and arm64 (`@lean_toolchain`); these targets are skipped
-on other hosts.
+own `check`. The toolchain is Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
 
 Not covered: label merges and aliases, spam rescue, the unread batch, write limits, Gmail failures after the first
 write, and a mail the owner archives or moves to the Inbox by hand. A review answer given after a

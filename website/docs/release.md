@@ -117,10 +117,10 @@ A rerun has a new `run_attempt`, with its own receipt. Lost create responses are
 
 ## Manual operations
 
-- **bootstrap:** first release, with no release records in this repository. With
-  `WEBSITE_LEGACY_REPOSITORY`, import its last successful registry. Otherwise set the production variable
-  `WEBSITE_BOOTSTRAP_APPROVAL` to the canonical origin. For an intentionally empty first collection,
-  use `allow_empty=true` and confirmation `bootstrap:<configured website host>:allow-empty`.
+- **bootstrap:** first release, with no release records in this repository. It starts from an empty
+  content registry and needs the production variable `WEBSITE_BOOTSTRAP_APPROVAL` set to the canonical
+  origin. For an intentionally empty first collection, use `allow_empty=true` and confirmation
+  `bootstrap:<configured website host>:allow-empty`.
 - **recovery:** verify that production serves the latest recorded version or its previous accepted
   version; refuse any other identity. Then run a complete release, always rebuilding.
 - **force_build:** explicitly rebuild/redeploy an unchanged identity. Baseline checks still apply.

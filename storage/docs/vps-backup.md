@@ -1,12 +1,11 @@
 # The VPS backup
 
 The VPS keeps one SQLite database of the platform's services that nothing else holds: Newsletter's (its runs, editions,
-feedback and delivery ledger; the owner's notes hold only copies of its materials and editions). Once a day the
-`platform-backup` CronJob (`platform/k3s/platform/backup.yaml`) writes it, in the shared backup format, into Storage's
-namespace `vps-copies`. Backups made up to 2026-12-22 also hold the platform's own ledger (`platform/…`: the receipts of
-the retired operations channel and the releases a daemon made before Flux). Storage reports a missing backup, copies
-each one into its own R2 bucket ([the second copy](#the-second-copy)) and drills the newest one monthly, as it does for
-every other copy it holds.
+feedback and delivery ledger; the owner's notes hold only copies of its materials and editions). Once a day
+the `platform-backup` CronJob (`platform/k3s/platform/backup.yaml`) writes it, in the shared backup format, into
+Storage's namespace `vps-copies`. Backups from before 2027 also hold the platform's own ledger (`platform/…`: the
+receipts of the retired operations channel and the releases a daemon made before Flux). Storage reports a missing backup, copies each one into its own R2 bucket (the second
+copy, below) and drills the newest one monthly, as it does for every other copy it holds.
 
 ## The job
 
@@ -58,18 +57,13 @@ Dropbox holds the backups; Storage keeps a second copy with another provider, in
 (`worker/src/vps-copy.ts`). When a batch commits a backup's `manifest.json`, StorageState's Alarm copies the newest
 complete backup of `vps-copies` into the bucket under the same keys behind `vps-copies/`: the parts in bounded steps,
 each streamed from Dropbox into R2 with its size and SHA-256 checked against the manifest (R2 checks the SHA-256 too),
-then the manifest, so a prefix without it is incomplete. It keeps the newest 7 complete copies and the one the newest
-passed drill proved, and deletes older and abandoned ones there; nothing in Dropbox is changed. A failed step is tried
-again from the same part, a minute later, waiting twice as long each time up to 6 hours; without a commit it looks again
-daily. Storage's own backups (`backups/`, `latest.json`) share the bucket and never see these keys.
+then the manifest, so a prefix without it is incomplete. It keeps the newest 7 complete copies and deletes older and
+abandoned ones there; nothing in Dropbox is changed. A failed step is tried again from the same part, a minute later,
+waiting twice as long each time up to 6 hours; without a commit it looks again daily. Storage's own backups (`backups/`,
+`latest.json`) share the bucket and never see these keys.
 
 Ops reports `vps_copy_age_hours` (hours since the newest copy completed) and the warning `vps_copy_stale` (metric
 `has_copy`) once a newer backup has waited 3 days for its copy. Both need the VPS backup key and the bucket.
-
-The [KV store](../../kv-store/README.md)'s backups in `kv-copies` are copied into the same bucket behind `kv-copies/`
-(`worker/src/kv-copy.ts`): each `objects/<sha256>` once, then the manifest that names it. The newest 7 base manifests and
-the drill-proven one stay, with their deltas and every object they name. Ops reports `kv_copy_age_hours` and
-`kv_copy_stale` under the same 3-day rule.
 
 ## Restore
 

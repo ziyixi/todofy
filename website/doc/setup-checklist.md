@@ -23,9 +23,9 @@ Translation pages have distinct slugs and one published page per language/key. T
 publication date, while RSS keeps one item per language. A date without a time means UTC midnight.
 
 Slugs must be unique, including historical ownership; do not reassign an old slug to another article. Reserved routes
-include `about`, `api`, `blog`, `build-info`, `cv`, `feed`, `publication-state`, `publications`, `robots` and `sitemap`.
-The content registry keeps slug redirects and feed identities across releases. A Notion view filter does not limit
-publication: the reader validates the entire configured data source.
+include `about`, `api`, `blog`, `build-info`, `cv`, `feed`, `publications`, `robots` and `sitemap`. The content registry
+keeps slug redirects and feed identities across releases. A Notion view filter does not limit publication: the reader
+validates the entire configured data source.
 
 Only Published pages whose date has arrived appear. Explicit Draft or archived withdrawal is supported. A previously
 non-empty collection becoming empty requires complete positive withdrawal evidence, or an explicit allow-empty
@@ -54,8 +54,8 @@ These modes need no Notion token and are never production fallbacks.
 
 ## Supported body and media
 
-Paragraphs, H1–H3, rich text, nested lists, quotes, dividers, code, equations, images, simple tables, toggles, callouts
-and bookmarks are supported. To-dos are read only; columns stack on narrow screens. Toggle headings preserve their level
+Paragraphs, H1–H3, rich text, nested lists, quotes, code, equations, images, simple tables, toggles, callouts and
+bookmarks are supported. To-dos are read only; columns stack on narrow screens. Toggle headings preserve their level
 and anchors. At most one top-level table-of-contents block selects the article's TOC location. Link previews become
 ordinary safe links. Uploaded files, PDF, audio and video are captured as site assets; external embeds use supported
 HTTPS players or ordinary links. Arbitrary HTML and scripts are not rendered.

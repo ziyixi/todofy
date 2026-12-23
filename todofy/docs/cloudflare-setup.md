@@ -50,24 +50,29 @@ for at most 36 hours since the last complete one. An object that lost its state 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
 `todofy`, `todofy-copies`), so a loss of the account's R2 leaves a copy elsewhere: the shared host copies it part by part,
 the manifest last, in alarm invocations that run no summary or run step, never while a backup holds the ledger
-([second copies](../../docs/backup-second-copies.md), which also say how long
-[the copies stay](../../docs/backup-second-copies.md#rolling-retention)). The state of the backup and of its copy is in
-the object's key-value store, which no backup holds. On a new account the host
-[puts the newest copy back](../../packages/backup-copy/README.md#pull-back) into the empty bucket; for an older one,
-download the namespace's `backups/<job start>/` into a bucket. Then restore as below.
+([second copies](../../docs/backup-second-copies.md)). The state of the backup and of its copy is in the object's
+key-value store, which no backup holds. Storage's
+[rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest
+one a drill proved, and retires older ones into the namespace's trash for 14 days. To restore from it, download the
+namespace's `backups/<job start>/` into a bucket and restore as below.
 
-Rows that D1 retention deletes (legacy text by `expires_at` or `LEGACY_TEXT_RETENTION_DAYS`, reports after 90 days,
-owner actions after 180, the hours of failed logins after 30; never a summary, which only the owner deletes) stay in
-the backups made before the deletion until those rotate out: about 6 weeks while backups succeed, longer while they
-fail. A restore brings such rows back; the next daily retention tick deletes the ones whose time has passed again.
-The same holds for the summaries the owner deletes in Tasks' Mail
-([mail-api.md](mail-api.md#writes-without-receipts)); a restore brings those back too.
+Before Tasks backed itself up, each backup also held the Tasks app's D1 (`backups/<job start>/tasks/` and the
+manifest's `tasks` section). Tasks now keeps its own daily backups in its own bucket
+([tasks/docs/backup.md](../../tasks/docs/backup.md)), and its restore tool also reads those older backups until they
+rotate out; `download` below fetches Todofy's parts only.
+
+Rows that D1 retention deletes (legacy text by `expires_at` or `TODOFY_LEGACY_TEXT_RETENTION_DAYS`,
+reports after 90 days, owner actions after 180; since 2026-10 no summary, which only the owner deletes) stay in the backups made before the deletion until those
+rotate out: about 6 weeks while backups succeed, longer while they fail. A restore brings such rows back;
+the next daily retention tick deletes the ones whose time has passed again. The same holds for the summaries
+the owner deletes in Tasks' Mail ([mail-api.md](mail-api.md#writes-without-receipts)); a restore brings those back too.
 
 Summaries are the one table that now only grows by itself: about 100 rows a day of a few KB (the subject, a
-summary of up to 64 KiB, usually 1-3 KB, and the brief) is roughly 40-70 MB a year in a database it shares with
-`mail_events` and the rest. Deleting a mail in Tasks' Mail deletes its summary; a mail
-converted to a task, or whose task is deleted, keeps its row. Home raises `d1_storage_high` when the database passes the
-`max_gb` that [app.toml](../app.toml) declares for it.
+summary of up to 64 KiB, usually 1-3 KB, and the brief) is roughly 40-70 MB a year in the database's 500 MB,
+which it shares with `mail_events` and the rest. Deleting a mail in Tasks' Mail deletes its summary; a mail
+converted to a task, or whose task is deleted, keeps its row. Watch the database size in the dashboard once a year;
+the unused partial index `summaries_expiring` (the old 90-day sweep's) still costs one index write a row,
+and a later migration may drop it.
 
 Backups consume the account's shared D1/R2 allowance. Use Home's observed usage rather than old volume forecasts.
 For a recent mistake, D1 Time Travel is the first option; complete backups cover older points or a lost database.
@@ -79,8 +84,7 @@ unfinished one ends `failed`/`maintenance`. `TODOFY_PROCESSING_PAUSED` stays the
 operation's hold only adds to it.
 
 Restore into a new, empty database (with `--local --persist-to <dir>` the same commands work on a
-local copy). The bucket's `latest.json` names the newest backup (e.g. `backups/2026-10-04T100002Z/`), and the R2
-dashboard lists the others:
+local copy). The backup's key is on the health page (e.g. `backups/2026-10-04T100002Z/`):
 
 ```sh
 npx wrangler d1 create todofy-restore        # prints the new database's id
@@ -103,9 +107,8 @@ restore SQL would go into production), and its relative `migrations_dir` fails o
 `download` checks every part against the manifest's SHA-256 and row counts, `sql` checks them again,
 and `verify` compares the restored row counts with the manifest and checks that the backup's migration
 is applied. `migrations apply` applies every migration in the current tree, which may be newer than the
-backup; that is fine because the restore SQL names its columns, leaves out the tables a later migration dropped
-(`SKIP <table> (retired)`) and ends with the later rewrites of stored values the tool knows (`ROW_REWRITES`), and
-`verify` then reports `PASS schema_version <backup's> (later migrations applied: ...)`. One caveat: any other
+backup; that is fine because migrations are additive and the restore SQL names its columns, and
+`verify` then reports `PASS schema_version <backup's> (later migrations applied: ...)`. One caveat: a
 later migration that rewrites existing rows (a backfill) does not run on rows restored after it. If one
 exists, check out the commit whose newest migration matches the manifest's `schema_version`, apply
 migrations and restore there, then apply the remaining migrations from the current tree.
@@ -113,30 +116,21 @@ migrations and restore there, then apply the remaining migrations from the curre
 
 The `restore/` files hold mail content: keep them owner-only and delete them afterwards.
 
-To switch production to the restored database ([the gateway contract](gateway-contract.md#4-storage-and-lifecycle)
-explains why only one coordinator may use a database at a time):
+To switch production to the restored database (gateway-contract.md §6.5 explains why only one
+coordinator may use a database at a time):
 
-1. Set `TODOFY_MAINTENANCE_MODE=true` on GitHub and in `config/github-variables.toml`, and republish Todofy (CI and
-   deploy with `app=todofy`, [CI/CD](../../docs/ci-cd.md#workflows-at-a-glance)): the gateway refuses webhooks (Mail
+1. Set `TODOFY_MAINTENANCE_MODE=true` and run the workflow on `main`: the gateway refuses webhooks (Mail
    Hero retries) and owner writes, and the object stops ledger work. Mail that arrives from here on is
    held by Mail Hero, not lost.
 2. Restore and `verify` as above until it prints `PASS`.
-3. Set the `todofy` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
-   `python3 tools/cloud-config/generate.py` (it rewrites `wrangler.toml` and the other copies of the id; the committed
-   `database_name` stays `todofy`) and `python3 tools/service-catalog/inventory.py --generate` (Home's inventory), and
-   commit all of it without pushing. A push alone does not switch the database: the release's preflight finds the live `DB`
-   binding on the old id and stops (`STATEFUL_BINDING_CHANGED` needs a manual change). So deploy the core once by hand
-   from a clean checkout of that commit, as step 5 of the
-   [Links restore](../../links/docs/backup.md#full-restore-into-a-new-database) does for its Worker: here with
-   `//todofy`, from `todofy/worker`, without `--assets` (the core has none), and with `TODOFY_MAINTENANCE_MODE=true` and
-   `TODOFY_PROCESSING_PAUSED` set for the wrapper. Then push; the release finds the binding it expects. This step is not
-   rehearsed.
-4. Set `TODOFY_MAINTENANCE_MODE=false` the same way as in step 1. Mail Hero redelivers what it
+3. Commit the restored database's `database_id` (and `database_name` if it has another name) to
+   `[[d1_databases]]` in `wrangler.toml` on `main`; that push checks and deploys Todofy. Its
+   `migrations apply` finds every migration already applied.
+4. Set `TODOFY_MAINTENANCE_MODE=false` and run the workflow on `main`. Mail Hero redelivers what it
    held during maintenance. Events Todofy acknowledged after the backup was taken are not in the
    restored database, and Mail Hero does not send an acknowledged event again: compare with Mail Hero's
-   deliveries (or the old database, while it exists) before deciding whether any matter. Check
-   what needs attention on the 事件 page (`/events?state=attention&range=all`): a row that was mid-step in the
-   backup, if any, is recovered as after a crash
+   deliveries (or the old database, while it exists) before deciding whether any matter. Check the
+   attention page: a row that was mid-step in the backup, if any, is recovered as after a crash
    (`summarizing` → `pending`).
 5. Keep the old database until the restored one has run for a while, then delete it
    (`npx wrangler d1 delete <old name>`) on purpose; it holds mail content too.

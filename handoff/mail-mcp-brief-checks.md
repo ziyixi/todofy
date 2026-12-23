@@ -2,14 +2,16 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-22
+Updated: 2026-12-21
 Area: personal-mcp, todofy, dashboard, mail-hero, mailsort, recall, tasks
 Check: owner: check a normal brief, the quiet path, and the next intake and backup cycles
 
 ## Brief and mail
 
-- A full `day_brief` returns every section with no unavailable source. Light mode returns `none` when nothing needs
-  attention. Routine weeks add no action notice. The morning brief groups mail without asking about each message.
+- Refresh the connector catalog and current assistant instructions. Confirm `day_brief`, `plan_set_bet` and
+  `mail_dismiss` are available. A full `day_brief` returns every section with no unavailable source. Light mode
+  returns `none` when nothing needs attention. Routine weeks add no action notice. The morning brief groups mail
+  without asking about each message.
 - Check `needs_action` on a normal list and compare `needs_action_only` with the count. Receipts, promotions and
   orders ending a sentence or line with “无需操作。” should drop out. Dismissal leaves the summary readable.
   Observe automatic dismissal after 72 hours, allowing for batches of 100. Report a false dismissal by event ID
@@ -29,5 +31,5 @@ Check: owner: check a normal brief, the quiet path, and the next intake and back
 - Verify `tasks_list` or `plan_get` through the connector with no Tasks error in `connection_status`.
 - Compare the next backup manifest with `SCHEMA_VERSION` in `personal-mcp/worker/src/backup.ts`. It must omit
   subscriptions and deliveries. Confirm the monthly restore drill succeeds.
-- Install the next Recall extension release after verifying its ZIP attestations. Verify Access sign-in on affected
-  applications.
+- Check Recall's release probe with export routes off, no export token control in Settings, and installation of
+  the next extension release after verifying its ZIP attestations. Verify Access sign-in on affected applications.

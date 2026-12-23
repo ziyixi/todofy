@@ -20,9 +20,8 @@ Worker hosts `TodofyCore`, the single D1 writer and scheduler. Daily backups go 
 - Mail Hero: `POST /hooks/mail` on a configured hooks host, with its existing Bearer credential.
 - Newsletter: summary/recommendation endpoints on the hooks host, with Basic authentication; with the same
   credential, the hooks host relays its edition headlines and its reads of the owner's feedback and dated tasks to
-  Personal MCP, and its archive copies to a private application.
-- Tasks, Personal MCP, Mail Hero and Mailsort: the private [Mail entrypoint](docs/mail-api.md), each with the access
-  its binding declares.
+  Personal MCP.
+- Tasks and Personal MCP: the private [Mail entrypoint](docs/mail-api.md), with their declared read/write access.
 
 The owner selects mail and report models separately in settings. Changes apply to future calls; completed mail stays
 frozen. Provider keys belong only to Model Router. The existing daily token budget keeps its physical legacy name,
@@ -64,4 +63,4 @@ Tasks deploys afterwards. Require matching main publication and Personal cloud r
 
 `worker/src/core/` contains pure rules; `worker/src/runtime/` contains the DO, SQL, scheduling and model bridge.
 `gateway/` and `web/` own transport and UI; `migrations/`, `tools/`, `deploy/` and `docs/` hold schema, operations and
-runbooks.
+runbooks. The retired Go/Python/Todoist-write implementations remain in Git history, not as alternate runtime paths.

@@ -9,7 +9,7 @@ messages/routes are defined in root proto; this document describes the internal 
 | Gateway `todofy` | Core `todofy-core` |
 | --- | --- |
 | Owner/hooks hosts, Access, CSRF, machine credentials, assets, cron | No public routes; one SQLite-backed `TodofyCore`, instance `inbox-v1` |
-| `COORDINATOR`, `ASSETS`, Analytics Engine; Personal MCP's and a private application's relays (`NEWSLETTER_NOTES`, `NEWSLETTER_ARCHIVE`), Home's app switcher (`SHELL`) | D1 `DB`, private backup R2, Analytics Engine; Model Router, Storage's second copy (`BACKUP_COPIES`), a private application (`NOTES_ARCHIVE`) |
+| `COORDINATOR`, `ASSETS`, Analytics Engine | D1 `DB`, private backup R2, Model Router service binding, Analytics Engine |
 | Owner identity and machine credential digests | No provider key or task-service credential |
 | No D1 access | All ledger/model/scheduling work |
 
@@ -39,8 +39,8 @@ declares. A call that fails or does not answer in time is `unavailable` (503), w
   then relay to Personal MCP's `NewsletterBridge` (`NEWSLETTER_NOTES`), never to the core: the owner's feedback for
   the newsletter's next selection, and a delivered edition's headlines (JSON, at most 64 KiB, the path's date wins).
   Personal MCP keeps and validates both; its `invalid_input` is 400 `invalid_request`, any other failure 503.
-- `GET /api/newsletter/context` is the same relay for the newsletter's reminders: the tasks of today and the two weeks
-  after it that have a time or a real deadline, what is planned for today, and what the owner settled about reminders
+- `GET /api/newsletter/context` is the same relay for the newsletter's reminders: today's and the coming week's tasks
+  that have a time or a real deadline, and what the owner settled about reminders
   (`personal-mcp/worker/src/newsletter-context.ts`). It carries task titles, so the gateway never logs it; a source
   Personal MCP cannot read is named in `unavailable`, and a failed call is 503.
 - `POST /api/newsletter/archive` validates the same Basic credential, then relays one archive copy (notes.v1
@@ -121,9 +121,8 @@ through except list pages, where it adds the opaque page token. Page tokens are 
 Owner mutations use their existing etag/request-ID receipts. Maintenance and a backup's ledger hold refuse writes
 without bypassing those rules.
 
-Mail returns `{ok:wire_json}` or `{error,retry_after}`. The access of the caller's binding (`read`, `triage` or
-`read-write`) is checked before body parsing. Tasks creates its own deterministic task, then marks mail converted;
-Todofy performs no task write.
+Mail returns `{ok:wire_json}` or `{error,retry_after}`. The entrypoint's immutable read/write access is checked before
+body parsing. Tasks creates its own deterministic task, then marks mail converted; Todofy performs no task write.
 
 Ops returns `{ok:value}` or its bounded contract error (getOpRun also `not_found`). Home uses only its same-account
 binding. Guarding optional backup/retention/metrics work does not stop ingestion, summaries, canaries or report
@@ -175,6 +174,7 @@ needs a compatible staged release. See [CI/CD](ci-cd.md).
 Published DO migration tags are storage history. Core `v2` renamed `TodofyCoordinator` to `TodofyCore`; gateway `v2`
 deleted its retired coordinator. Keep those tags on reverts and do not restore an old coordinator export. A fresh
 account's complete migration path is a separate rebuild exercise; local dry-run does not prove provider acceptance.
+The old single-Python-Worker cutover/rollback procedures are historical, available in Git, and are not current runbooks.
 
 ## 6. Tests and local development
 
@@ -184,11 +184,11 @@ bazel test //todofy/tests/runtime:runtime_tests --local_test_jobs=1
 bazel test //todofy/gateway:check
 ```
 
-The original paired workerd scenarios exercise the real core and gateway, the Mail entrypoint, local D1/DO, alarms,
-routing, Access, stream limits, crash recovery and assets. They use declared Node/workerd/UI inputs and synthetic
-upstreams.
+The original paired workerd scenarios exercise real core/gateway/Tasks bindings, local D1/DO, alarms, routing, Access,
+stream limits, crash recovery and assets. They use declared Node/workerd/UI inputs and synthetic upstreams.
 A skipped runtime case fails its target. Production responses remain pre-encoded to avoid decoding large reports or
 legacy text again.
 
 Interactive local development keeps the original local-only configs and host pinning described in
-[developer notes](dev-notes.md). It does not publish production configuration.
+[developer notes](dev-notes.md). It does not publish production configuration. Old experiments and microbenchmark
+measurements remain in Git/dated [verification](verification.md); source tests own current limits.

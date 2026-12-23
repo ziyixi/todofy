@@ -5,7 +5,6 @@ import type { DeploymentRow, DeploymentState, GitHubClient } from "./github";
 import {
   EMPTY_STATE_TEXT,
   GateStateSchema,
-  LegacyPayloadSchema,
   parsePayload,
   ReleasePayloadSchema,
   sameIdentity,
@@ -82,10 +81,9 @@ export type GateResult =
 async function latestSuccessful(
   github: GitHub,
   rows: DeploymentRow[],
-  repository?: string,
 ): Promise<DeploymentRow | undefined> {
   for (const row of rows) {
-    if ((await github.latestState(row.id, repository)) === "success") return row;
+    if ((await github.latestState(row.id)) === "success") return row;
   }
   return undefined;
 }
@@ -101,41 +99,14 @@ function baselineFromPayload(deploymentId: string, payload: ReleasePayload): Gat
   };
 }
 
-/**
- * The first release in this repository continues the content registry of the last successful
- * Vercel-era release (slug history and feed GUIDs), read from the old repository's public
- * GitHub Deployments. Without one, an empty registry needs the protected approval variable.
- */
-async function bootstrapBaseline(
-  deps: ReleaseDeps,
-  options: { legacyRepository?: string; bootstrapApproval?: string; siteUrl: string },
-): Promise<GateState["baseline"]> {
-  if (options.legacyRepository) {
-    const rows = await deps.github.releaseRecords(options.legacyRepository);
-    const row = await latestSuccessful(deps.github, rows, options.legacyRepository);
-    if (row) {
-      const payload = LegacyPayloadSchema.parse(
-        typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload,
-      );
-      if (payload.verificationContract.canonicalOrigin !== options.siteUrl) {
-        fail("The legacy release record belongs to another canonical origin.");
-      }
-      deps.log(
-        `bootstrap continues the content registry of ${options.legacyRepository} release record ${row.id}`,
-      );
-      return {
-        deploymentId: `legacy:${options.legacyRepository}#${row.id}`,
-        identity: null,
-        workerVersionId: null,
-        liveOrigin: null,
-        contentRegistry: payload.contentRegistry,
-        verificationContract: null,
-      };
-    }
-  }
+/** A first release starts from an empty content registry, which needs the protected approval variable. */
+function bootstrapBaseline(options: {
+  bootstrapApproval?: string;
+  siteUrl: string;
+}): GateState["baseline"] {
   if (options.bootstrapApproval !== options.siteUrl) {
     fail(
-      `No legacy release record to continue; an empty-registry bootstrap additionally requires the production variable WEBSITE_BOOTSTRAP_APPROVAL=${options.siteUrl}.`,
+      `bootstrap starts from an empty registry and requires the production variable WEBSITE_BOOTSTRAP_APPROVAL=${options.siteUrl}.`,
     );
   }
   return {
@@ -152,7 +123,6 @@ export async function gate(
   deps: ReleaseDeps,
   options: {
     operation: Operation;
-    legacyRepository?: string;
     bootstrapApproval?: string;
     siteUrl: string;
   },
@@ -168,7 +138,7 @@ export async function gate(
         schemaVersion: 2,
         operation,
         blocking: null,
-        baseline: await bootstrapBaseline(deps, options),
+        baseline: bootstrapBaseline(options),
       }),
     };
   }
@@ -204,7 +174,7 @@ export async function gate(
   const baseline = earlier
     ? baselineFromPayload(String(earlier.id), parsePayload(earlier.payload))
     : blocking.operation === "bootstrap"
-      ? await bootstrapBaseline(deps, options)
+      ? bootstrapBaseline(options)
       : fail("recovery could not find an earlier successful website-release record.");
   return {
     bootstrapRequired: false,

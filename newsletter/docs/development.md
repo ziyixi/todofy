@@ -6,16 +6,16 @@
 
 | 想改什么 | 从哪里开始 | 不该顺带做什么 |
 | --- | --- | --- |
-| 收集题材、信源、读者偏好 | `newsletter/content-config/` | 不把个性化内容硬编码进路由 |
+| 收集题材、信源、读者偏好 | 仓库根目录的 `content-config/` | 不把个性化内容硬编码进路由 |
 | 接口、鉴权、响应 | `app.py`、`contracts.py` | 路由不创建供应商或持有自己的数据库 |
 | 启动、依赖检查、资源关闭 | `lifecycle.py`、`preflight.py` | 不在 import 时登录、联网或启动 worker |
 | 停机维护与投递账本 | `admin.py`、`ownership.py`、`delivery.py` | 不另建恢复worker、不绕过目录锁或发送审批 |
 | 采集、整期状态流转 | `collection/`、`workflow/pipeline.py` | 不绕过冻结的证据/投递策略或直接发送 |
 | 选题采编、独立审校 | `workflow/story_editor.py`、`story_nodes.py` | 不把私有事件交给公开研究 |
 | 版本/checkpoint、确定性拼版 | `workflow/publication.py` | 不将未审内容或被明确撤回的版本自动提升为已核实 |
-| 统一模型调用、离线演示总编 | `editor.py` | 不因一个选题没有过审就扣下整期 |
+| 统一模型调用、离线演示总编 | `editor.py` | 不把旧整期HOLD重新施加到新选题流程 |
 | 模型结构、JSON和工作目录 | `model_schema.py`、`model_io.py` | 不从另一个角色的 schema 内层取字段，不借用其私有 helper |
-| 邮件、预览、图表 | `rendering.py`、`email_templates.py`、`figures.py` | 不让排版依赖 HTTP app，不执行模型 HTML |
+| 邮件、预览、图表 | `rendering.py`、`email_templates.py`、`charts.py` | 不让排版依赖 HTTP app，不执行模型 HTML |
 | 供应商、事务与队列 | `adapters.py`、`todofy.py`、`store.py`、`worker.py` | 不为未来假设的后端建立通用框架 |
 
 除第一行外，路径均相对于 `src/newsletter/`。包内 `instructions/` 只供离线演示的假流程；提示词、政策、模板、流程和模型只在 `content-config/`，测试用的一份固定样本在 `tests/fixtures/content-config/`。新增供应商先实现现有 Protocol，再在 `lifecycle.py` 显式选择；同步补 settings 校验、启用时的 preflight 和离线故障测试。新增公开字段先改公共 proto，由公共仓库生成、验证并发布 `ziyixi-protos` GitHub Release wheel，再更新 newsletter 的精确版本/URL/uv 锁；本仓库不生成或复制 protobuf。
@@ -58,7 +58,7 @@ make build
 - `scripts/check_python_structure.py` 静态解析 AST，不导入应用：拒绝跨模块私有
   对象导入、直接从测试模块借构件、核心层依赖 HTTP/CLI、嵌套三元和裸 `except`。
   `BaseException` 仅允许清理/持久化后无条件原样抛出，不能吞取消或终止。
-- mypy 检查手写源码、脚本、`faults/` 及 `tests/support/`，要求类型签名、容器类型参数，
+- mypy 检查手写源码、脚本及 `tests/support/`，要求类型签名、容器类型参数，
   检查未类型化调用、返回 Any、无效 ignore、不可达分支及严格相等性。
 
 故障测试在 [`faults/`](../faults/newsletter.fault.test.ts)（写法见
@@ -82,14 +82,14 @@ schema、模板安全与冻结配置校验仍留在各自调用边界。
 `make proto-check` 验证已安装 `ziyixi-protos==0.1.0.dev7` 的代码、stub、descriptor、来源清单和发行版本，不需要另一个仓库或 protoc。公共包通过 `import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2` 使用；类型随公共 wheel 分发。不要改生成文件、重新加入 `src/newsletter/generated/`，或把生产依赖改为本地 `path`/editable。protobuf 的 HTTP/wire 字段语义及 schema 顺序仍须回归；生成文件的 Python 模块名或虚拟 proto 文件路径不等于业务消息包名。
 
 公共服务只有 `StartRun`、`GetRun`、`GetEdition`、`SendEdition`；健康检查与冻结预览
-是另外两个只读 HTTP 入口。维护命令不回到 HTTP 层，参数和停机要求见
-[维护说明](maintenance.md)。
+是另外两个只读 HTTP 入口。维护见[维护说明](maintenance.md)。
 
-GitHub wheel URL 属于 `tool.uv.sources`，不是 PyPI 索引。只把 newsletter wheel 交给普通 `pip install`，无法自动发现这个仅在 GitHub 发布的依赖；部署使用本仓库的 `uv.lock`。Bazel wheel smoke 使用声明的锁定运行依赖层和五个共享/应用 wheel，在源码目录外的新空环境中验证分包、资源和合成 demo，不调用安装解析器或下载。
+GitHub wheel URL 属于 `tool.uv.sources`，不是 PyPI 索引。只把 newsletter wheel 交给普通 `pip install`，无法自动发现这个仅在 GitHub 发布的依赖；部署使用本仓库的 `uv.lock`。Bazel wheel smoke 使用声明的锁定运行依赖层和三个共享/应用 wheel，在源码目录外的新空环境中验证分包、资源和合成 demo，不调用安装解析器或下载。
 
 移动渲染逻辑时，保留改动前的 HTML/text/hash 并逐字比较。模型流程重构同时比较提示词、公共模型参数和 schema 字段顺序，不能只看新代码自己的测试是否通过。
 
 源码与资源在 src/，回归在 tests/，可重复运行的验证工具在 scripts/。本机缓存、dist、demo 和一次性对比证据只进被忽略的 `.artifacts/`；保留一个 `.venv`。凭据、登录缓存、真实服务数据与预览使用仓库和同步盘之外的私有目录。不要把临时调查脚本提升为长期工具，除非确实需要重复运行。
 
 现行操作说明放在 `docs/`，提示词回归基准放在 `tests/fixtures/editorial/`。
-内容质量对比使用 `scripts/evaluate_prompts.py`，方法见 [内容评测](evaluation.md)。
+旧验收报告和未采用的提示词保留在 Git 历史，不与现行说明混放。
+人工评审内容的标准见 [内容评测](evaluation.md)。

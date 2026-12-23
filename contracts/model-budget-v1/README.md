@@ -33,8 +33,8 @@ What it buys:
   `months` may give one UTC month (`YYYY-MM`) its own total, provider stops and callers' caps and yield levels
   (`budget.ts` `callerBudget`, `providerStop`); every other month keeps the base amounts, so an owner's one-month raise
   ends on its own when the month does.
-- Implementation: `budget.ts` `admit`, used by `generation.ts` for every generation on a limited provider and every
-  private batch. `//model-router/worker/test:budget_test` checks it on every case below;
+- Implementation: `budget.ts` `admit`, used by `engine.ts` for every generation on a limited provider and every private
+  batch. `//model-router/worker/test:budget_test` checks it on every case below;
   `//model-router/worker/test:settings_test` checks that budget.json names exactly the callers the Router admits.
 - Gate: `Gate.lean` + `budget_facts.py` + `budget_gate.py`, run as `//model-router:budget_gate_test` (the Router's own
   check, since shared code names no application): for the base budget and every month under `months`, each on its
@@ -83,15 +83,10 @@ in-flight limits of 1 and 12, with spend and in-flight counts below, at and abov
 the cap admits, no in-flight limit, in-flight at the limit admits, no spend check, reservation ignored, reservation may
 fill the cap, reserved calls take a slot).
 
-The same file holds 150 multi-step ledger traces (30 of ordinary calls only, 120 with reserved batches among them), each
-step with the admission and the ledger after it; `//model-router/worker/test:budget-contract_test` replays them against
-the Router's own store. The exporter also refuses traces that miss one of seven broken ledgers or end above the month
-bound.
-
 `bazel test //contracts/model-budget-v1:check` runs the proofs: warnings as errors, no declared axioms, every theorem
-on Lean's three standard axioms only. The toolchain runs on Linux and macOS, x86-64 and arm64 (`@lean_toolchain`);
-these targets are skipped on other hosts.
+on Lean's three standard axioms only. Linux x86-64 only (`@lean_toolchain`).
 
 ## Versioning
 
-Changing the rule is a new contract version (`model-budget-v2`), with its own cases.
+Changing the rule is a new contract version (`model-budget-v2`), with its own cases. v1 gained reserved calls before
+its first consumer read its cases.

@@ -18,7 +18,7 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 ## What Renovate does
 
 - It opens or updates branches once a month, on its first Monday between 00:00 and 05:59 Pacific, and only for releases
-  at least 3 days old (`minimumReleaseAge`; pnpm itself refuses releases younger than a day). Security fixes (OSV and
+  at least 3 days old (`minimumReleaseAge`; pnpm 11 itself refuses releases younger than a day). Security fixes (OSV and
   GitHub advisories) skip both and open at once, labelled `security`, but only for packages the workspace names itself:
   Renovate's OSV alerts cover direct dependencies only, so an advisory on a transitive package in `pnpm-lock.yaml` opens
   no pull request. The daily [Dependency audit](../.github/workflows/dependency-audit.yml) catches those: its failed run
@@ -53,14 +53,14 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Playwright, Protobuf, googleapis | Versions coupled to checksummed downloads or to `proto/buf.lock` | Weekly run |
 | GitHub Actions in the release recipe | `worker-release.yml` and `.github/actions/` | Weekly run |
 | Mac app packages | `tasks/mac/project.yml` (built outside the CI gate) | Weekly run |
-| Cloudflare provider | `infra/versions.tf`, with the provider archives in `MODULE.bazel`; waits for approval on the dashboard | Weekly run, only with a zero-diff plan |
+| Cloudflare provider | `infra/versions.tf`; waits for approval on the dashboard | Weekly run, only with a zero-diff plan |
 | Cluster cloudflared image | `platform/k3s/platform/services-tunnel.yaml` tag + digest; the platform's release rolls it with `maxUnavailable: 0` | Renovate |
 | Flux | `platform/flux/controllers` (the vendored install, the two image digests) and the CLI in `.github/actions/deploy-flux`, then Private administration applies it ([README](../platform/flux/README.md#installing-and-changing-it)) | Weekly run |
-| K3s and the other pins of `platform/versions.json` | A K3s bump changes three things in one commit: the version and its three SHA-256s in `platform/versions.json`, and the tag and digest of the upgrade Job's image in `platform/k3s/platform/host-upgrade/k3s.yaml` (`docker.io/rancher/k3s-upgrade`, the same version with `-` for `+`). The private fixture test's K3s image digest moves with it. `//platform/tests/flux` refuses a mismatch and the `Clean VPS drill` really upgrades a machine to it; once merged, the platform's release carries the Job and the host moves by itself ([K3s](../platform/flux/README.md#k3s)). One minor at a time and never back: Renovate proposes each K3s minor as its own `k3s-io/k3s` dashboard entry, apart from the host binaries group (`groupName: null` with `separateMultipleMinor`, branch `renovate/k3s-io-k3s-1.N.x`), and the weekly run approves only the next minor, after moving `FROM` in the drill's `k3s_upgrade.py` when the minor changes. No host installs the `kubectl` and `cloudflared` entries, but the runners of the private operations download both to reach the cluster's API, so neither may go | Weekly run |
+| K3s and the other pins of `platform/versions.json` | A K3s bump changes three things in one commit: the version and its SHA-256 in `platform/versions.json`, and the tag and digest of the upgrade Job's image in `platform/k3s/platform/host-upgrade/k3s.yaml` (`docker.io/rancher/k3s-upgrade`, the same version with `-` for `+`). The private fixture test's K3s image digest moves with it. `//platform/tests/flux` refuses a mismatch and the `Clean VPS drill` really upgrades a machine to it; once merged, the platform's release carries the Job and the host moves by itself ([K3s](../platform/flux/README.md#k3s)). One minor at a time and never back: Renovate proposes each K3s minor as its own `k3s-io/k3s` dashboard entry, apart from the host binaries group (`groupName: null` with `separateMultipleMinor`, branch `renovate/k3s-io-k3s-1.N.x`), and the weekly run approves only the next minor, after moving `FROM` in the drill's `k3s_upgrade.py` when the minor changes. No host installs the `kubectl` and `cloudflared` entries, but the runners of the private operations download both to reach the cluster's API, so neither may go | Weekly run |
 
 Renovate does not touch the private submodule's gitlink, the private repository's container image pins, the notebook
-library's compatibility floors (`packages/research-datasets`), `requires-python`, the image base digests (Python and
-distroless) or the checksummed downloads in `MODULE.bazel`; the weekly run moves those.
+library's compatibility floors (`packages/research-datasets`), `requires-python`, the Python image base digest or the
+checksummed downloads in `MODULE.bazel`; the weekly run moves those.
 
 `test_dependency_workspaces` fails while `uv.lock` was not resolved from the current pins, and rules_js fails if the
 lock ever holds two Vitest versions (`MODULE.bazel` hoists Vitest by name): a half-done upgrade is red, never
@@ -103,7 +103,7 @@ push to it.
    branch as a commit of its own:
    - `uv.lock` not resolved from the pins: `uv lock`;
    - `MODULE.bazel.lock` (Bazel's `--lockfile_mode=error`): `bazel mod deps --lockfile_mode=update`;
-   - formatting after a formatter bump: `pnpm format`, or `ruff format` on the files it flags;
+   - formatting after a formatter bump: `pnpm format`, or `ruff format --line-length 120` on the files it flags;
    - a `use_repo` list after a Go module bump: `bazel mod tidy`.
 
    Once the head commit is green, squash-merge it yourself (Renovate stops updating a branch someone else pushed to).
@@ -143,8 +143,7 @@ push to it.
      ([Workspace dependencies](dependencies.md)). While `aspect_rules_ts` does not list the version, the upgrade also
      rewrites `tools/bazel/rules_ts_typescript_*.patch` with the version's integrities from `pnpm-lock.yaml`.
    - **pnpm and uv:** `packageManager` and its pin in `test_dependency_workspaces`; uv's `required-version`.
-   - **Playwright:** the WebKit builds in `MODULE.bazel` and the Chromium archives in
-     `tools/bazel/browser/repositories.bzl` (URL and SHA-256) follow the new version's browser list.
+   - **Playwright:** the WebKit builds in `MODULE.bazel` (URL and SHA-256) follow the new version's browser list.
    - **googleapis:** Go's genproto and api-linter (it compiles its own copy of googleapis) with `proto/buf.lock`
      (`//proto:api_lint_test`).
    - **Protobuf:** Python's runtime with the `protobuf` Bazel module that generates the code.
@@ -152,10 +151,9 @@ push to it.
      Workers deploy; when unsure, add it ([CI/CD](ci-cd.md)).
    - **AppArmor:** update the Ubuntu amd64 package in [the repository rule](../platform/apparmor/repository.bzl)
      and its SHA-256 in `MODULE.bazel` together. Run `//platform:apparmor_test` on Linux x86-64.
-   - **Checksummed downloads in `MODULE.bazel`** (kubectl, OpenTofu with `.opentofu-version`): check upstream and move
-     URL and SHA-256 together.
-   - **Cloudflare provider:** `infra/versions.tf`, `infra/.terraform.lock.hcl` and the archives in `MODULE.bazel` move
-     together, only with a zero-diff infrastructure plan; otherwise leave it on the dashboard.
+   - **Checksummed downloads in `MODULE.bazel`** (kubectl, OpenTofu with `.opentofu-version`, the Noto CJK package):
+     check upstream and move URL and SHA-256 together.
+   - **Cloudflare provider:** only with a zero-diff infrastructure plan; otherwise leave it on the dashboard.
 6. **Leave the lists clean.** Before the report, list the open pull requests and issues whose author is
    `renovate[bot]`. Each pull request ends merged or closed in this run:
    - merged when it is green (step 3 or 4 made it so);

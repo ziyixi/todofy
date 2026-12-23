@@ -6,8 +6,7 @@ Install directly into Google Colab or any Python 3.11+ environment:
 pip install -q "https://github.com/ziyixi/todofy/archive/594cda47f5f134e4bf19cbbfe6f80cd1b4d4696d.zip#subdirectory=packages/research-datasets"
 ```
 
-This command pins a reviewed source commit that holds SDK 2.8.3; what the later versions below add needs a newer
-commit. The archive installation needs no GitHub login.
+This command pins the reviewed source commit. The archive installation needs no GitHub login.
 The client reads immutable datasets and verifies downloaded parts against their frozen manifest.
 
 Provide your complete read endpoint, dataset UUID and bearer key. The endpoint and UUID below are synthetic.
@@ -287,12 +286,12 @@ than one extractor version.
 The SEC filing date, public instant and decision rules are the Lean contract
 [research-clock-v1](../../contracts/research-clock-v1/README.md), and `tests/test_clock_contract.py` runs every case it
 exports (2014–2030) against `sec_filing_date_from_acceptance`, `sec_public`, `sec_public_fallback`, `public_clocks` and
-`asof_join` on a frozen calendar. `us_federal_holidays` lists every weekday EDGAR closed in that range, including
+`asof_join` on a frozen calendar. `us_federal_holidays` now lists every weekday EDGAR closed in that range, including
 days of mourning (2018-12-05, 2025-01-09) and closures by executive order (2014-12-26, 2018-12-24, 2019-12-24,
 2020-12-24, 2024-12-24, 2025-12-24, 2025-12-26, 2026-12-24), and `nyse_holidays` adds NYSE's unscheduled closures
 (2012-10-29/30, 2018-12-05, 2025-01-09). Both only matter where a row has no `filing_date` or a date lies outside the dataset's frozen
-calendar; frozen data are unchanged. A new closure goes into the contract's `calendar.txt` first, and the test fails
-until these helpers agree.
+calendar; frozen data are unchanged (2.9.0 shipped it without a version change). A new closure goes into the
+contract's `calendar.txt` first, and the test fails until these helpers agree.
 
 `clock_reads_test` holds the package to the same rule: `clock_reads.json` registers the functions that turn
 `accepted_at` into the public instant and run the contract's cases (`release_features._sec_public_series` and
@@ -403,6 +402,9 @@ baseline with `python3 ../../tools/clock-reads/check_clock_reads.py clock_reads.
   `provenance_columns=True` adds the selected facts' provenance and the ratio inputs.
 - `tests/bench_panel.py` times event features, fundamentals and weekly/daily panels on synthetic data
   (`python -m tests.bench_panel [securities] [sessions]`).
+- Upgrading from 1.x: pass `time_policy`; decisions are 06:00 New York on the entry session; labels default to
+  horizons 5, 21, 63, 126 with total returns when the version has them; versions without point-in-time membership need
+  `allow_static_universe=True` for labels.
 
 ### 2.1.0
 
@@ -479,8 +481,8 @@ baseline with `python3 ../../tools/clock-reads/check_clock_reads.py clock_reads.
   days of the prior-year anniversary.
   `observed_content` requires the validated quarter end in the extraction fact. `release_eps_sue_rw` is reserved
   and stays missing until the reader can verify comparable per-share bases.
-- `panel(..., include_release=False)` keeps release extraction features off by default, and accepts `True` (the
-  manifest's default extractor version) or an explicit `extractor_version` string.
+- `panel(..., include_release=False)` keeps release extraction features off by default until a production extractor
+  version is published in the manifest, and accepts `True` or an explicit `extractor_version` string.
 
 ### 2.3.1
 
@@ -543,7 +545,7 @@ baseline with `python3 ../../tools/clock-reads/check_clock_reads.py clock_reads.
   `reaction_1d_ready` and `reaction_3d_ready` masks, and `MacroStore`) align each sample `(asset_id, signal_session)`
   without truncating sequence length or overwriting restated fiscal periods.
 - Pluggable feature registry (`@register_feature_group`, `FEATURE_GROUPS`, `FeatureGroupSpec`, `GroupBuildContext`,
-  `group_columns`) organizes the feature groups across price dynamics, point-in-time fundamentals, valuation,
+  `group_columns`) organizes 15 default feature groups across price dynamics, point-in-time fundamentals, valuation,
   earnings PEAD/SUE, typed SEC events, decaying news intensity, macro regimes, insider flow, short interest, filing text
   change, and release guidance extractions.
 - Declarative YAML training recipes (`default_training_recipe.yaml`, `validate_recipe`, `audit_features`,
@@ -556,7 +558,7 @@ baseline with `python3 ../../tools/clock-reads/check_clock_reads.py clock_reads.
 - `FundStore` now drives `IssuerStateMachine` directly across all duration and balance-sheet channels, fixing concept
   mappings (`eps_diluted`, `equity_parent`, `shares_outstanding_cover`), deriving Q2–Q4 quarters (including `FY - Q1..Q3`
   Q4 derivation), and applying causal point-in-time split adjustments to per-share and share-count channels.
-- `EventStore` switches SEC events to the manifest's fine-grained `event_kinds`, records `event_date_ordinals`, excludes news
+- `EventStore` switches SEC events to the 48 fine-grained `event_kinds`, records `event_date_ordinals`, excludes news
   sources (`alpaca_news`, `finnhub_news`) by default (`include_news=False`), fixes the 1-session post-event reaction
   offset with market-adjusted benchmark residuals, and scopes `extraction_facts` by `default_extractor_version` and
   verified date-bounded `issuer_history` intervals.

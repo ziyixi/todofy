@@ -31,18 +31,17 @@ its picture do not count, for they are often wrong). Its pages are read by a mod
 1. The converter draws a page in grey, as large as the model looks at (2,500 squares of 32 px), and sends it to the Worker
    (`ReadPage`, `worker/src/pages.ts`). The Worker asks through the Model Router; the prompt is
    [`worker/ai/read-page.prompt`](../worker/ai/read-page.prompt). Six pages are read at a time.
-2. The model answers with the page's blocks: headings, text, list items, code, tables, formulas, pictures, captions,
-   notes and running heads, with a box for each table, formula and picture. The converter makes of them what it makes of
-   any page: chapters, paragraphs that go on over a page, notes, and figures cut out of the page. The model's boxes are
-   off by up to a line, so the ink of the page says where a figure or a formula ends (`cut.py`). One box in twenty is
-   that of the piece before, so the page's rows are also dealt out to all pieces in their order, by how much ink so many
-   letters take (`place.py`); a piece the model saw in the rows of another one is cut where its own are, and so is a
-   formula whose box holds much more or less ink than it has letters, such as half a fraction. Lines that touch are two
-   rows, and so are formulas side by side. A formula with no place of its own is set as its words.
+2. The model answers with the page's blocks: headings, text, list items, code, tables, formulas, captions, notes, running
+   heads, and boxes where pictures are. The converter makes of them what it makes of any page: chapters, paragraphs that
+   go on over a page, notes, and figures cut out of the page. The model's boxes are off by up to a line, so the ink of
+   the page says where a figure or a formula ends (`cut.py`). One box in twenty is that of the piece before, so the
+   page's rows are also dealt out to all pieces in their order, by how much ink so many letters take (`place.py`); a
+   piece the model saw in the rows of another one is cut where its own are, and so is a formula whose box holds much
+   more or less ink than it has letters, such as half a fraction. Lines that touch are two rows, and so are formulas side
+   by side. A formula with no place of its own is set as its words.
 3. A model that cannot make a page out does not say so: it writes something that sounds right, and something else the
-   next time, or one line for ever. So a page of 60 letters or more is read twice (`worker/src/readings.ts`), and where
-   the two differ in more than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten
-   times the price.
+   next time, or one line for ever. So a page is read twice (`worker/src/readings.ts`), and where the two differ in more
+   than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten times the price.
 4. A reading is kept (`books-files`, `{book}/read/`) under the picture, the models and the prompt that made it. A
    conversion that broke off, or one made again, pays only for pages it has not read. A new prompt or model reads anew.
 

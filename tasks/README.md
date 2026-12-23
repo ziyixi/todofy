@@ -1,7 +1,6 @@
 # Tasks
 
-个人任务与执行规划，有网页端和原生 [Mac 端](mac/README.md)，两端功能与界面[保持一致](parity/README.md)。
-Tasks 拥有任务、项目、标签、历史、Plan、Focus、Goals 和 GTD。
+个人任务与执行规划，替代旧 Todoist/扩展组合。Tasks 拥有任务、项目、标签、历史、Plan、Focus、Goals 和 GTD。
 Todofy 保留邮件，Tasks 的 Mail 页只在你确认转换时创建任务。
 
 ```sh
@@ -23,7 +22,7 @@ Parked 待安排，不发送定时提醒。保存主任务关闭详情；保存�
 
 可安装桌面 PWA，也可加到 iPhone 主屏：手机宽度下是底部标签栏（Inbox、Today、Upcoming、Focus、More）、
 浮动＋按钮的快速新建、底部弹层的任务详情（下拉关闭）和下拉刷新。任务数据与写入仍需在线。
-通知（侧栏的 Notifications，手机上在 More 里，逐台设备开启）：有时间的任务按设定提前量推送，每天早上推送 Today 摘要，图标角标是 Today 的数量；
+通知（More › Notifications，逐台设备开启）：有时间的任务按设定提前量推送，每天早上推送 Today 摘要，图标角标是 Today 的数量；
 Worker 自己发 Web Push（[设计](docs/design.md#reminders)），iPhone 需从主屏图标打开（iOS 16.4 起）才能开启。
 评论、附件、协作指派、外部日历和语音不在本应用范围内。
 
@@ -32,14 +31,12 @@ Worker 自己发 Web Push（[设计](docs/design.md#reminders)），iPhone 需�
 Worker/D1 是权威状态；前端只用根 proto API。任务、规划属性和依赖共享同一个资源/etag。列表分页且有索引，
 计时动画不轮询服务器。应用用 create-only TaskInbox 发提醒（来源是绑定里写的应用自己的名字，Tasks 不列名单；现在是 Watch 和一个私有应用）；私人 MCP 用声明的 TasksApi 权限。
 
-正常发布只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入）；
-Mac 端由自己的工作流构建并发布为 GitHub Release。测试使用合成数据，覆盖真实 D1、请求重放、编辑、循环、父子关系、
-拖动、计时和浏览器界面。
+正常发布只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），保留现有依赖顺序、迁移和生产对账。测试使用合成数据，覆盖真实
+D1、请求重放、编辑、循环、父子关系、拖动、计时和浏览器界面。
 
 - [设计和界面](docs/design.md)、[批准的视觉基准](design-qa.md)、[协作规则](AGENTS.md)
 - [Goals](docs/goals.md)、[GTD](docs/gtd.md)、[规划就绪与导航](docs/planning-readiness.md)
-- [导入](docs/import.md)、[备份/恢复](docs/backup.md)、[验收边界](docs/verification.md)
+- [备份/恢复](docs/backup.md)、[验收边界](docs/verification.md)
 
-从 Todoist 导入的任务 ID 和历史保持不变；不读写 Todoist。交互式本地开发先运行合成服务器
-`node worker/test/runtime/dev-server.ts`（8798 端口），再用 `web/` 的 `dev` 命令打开页面，它把 `/api` 转给前者；
-构建/检查脚本委托 Bazel。工具与依赖安装见[根指南](../docs/dependencies.md)。
+从 Todoist 迁入的任务 ID 和历史保持不变；没有代码再读写 Todoist。交互式本地开发使用原 local-only 合成服务器和应用
+`dev` 命令，构建/检查脚本委托 Bazel。工具与依赖安装见[根指南](../docs/dependencies.md)。

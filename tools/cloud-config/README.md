@@ -17,18 +17,17 @@ bazel test //tools/cloud-config:check
 Each app manifest's `workers.hosts` declares relative host labels. An empty label means the zone itself; an
 empty list means the Worker has no Custom Domain. Generation applies these labels to the configured zone and
 updates each application's existing sole production `wrangler.toml`. It also updates public URLs and hook
-allowlists, Access issuer/AUD, account and D1 IDs, Fleet's node key, the Website canonical origin, and each VPS
-service's `image` in its `app.toml`: `ghcr.io/<repository>-<app>`, or the platform's package for a service that keeps
-its images there.
+allowlists, Access issuer/AUD, account and D1 IDs, Fleet's node key, the Website canonical origin, and the
+Newsletter/Platform images (`ghcr.io/<repository>-newsletter` and `ghcr.io/<repository>-platform`).
 A Worker's further Access connection (an `[[access]]` rule of kind `connection`,
 [service catalog](../../docs/service-catalog.md)) gets its host in `<NAME>_HOST` and its own recorded audience in
 `<NAME>_ACCESS_AUDIENCE`, which stays empty until the exporter records it. A new app's Worker has no
-`ACCESS_AUDIENCE` until its Access application exists: the recorded audience of a Worker of
+`ACCESS_AUDIENCE` until the Infra apply that creates its Access application: the recorded audience of a Worker of
 that name adds it as the last field of `[vars]`. Every recorded audience must be taken by a Worker's
 `ACCESS_AUDIENCE`, a connection's audience or a baked consumer; any other fails generation.
 
-Watch and Books each receive a generated deployment module containing the zone and exact workers.dev suffix that
-their URL policy must refuse. Runtime apps do not import this tool or one another. Stable protocol names, authentication
+Watch receives its own generated deployment module containing the zone and exact workers.dev suffix that its
+URL policy must refuse. Runtime apps do not import this tool or one another. Stable protocol names, authentication
 domain separation strings, historical fixtures and frozen event bytes keep their existing identity.
 
 Generation also writes Home's private `resource-identities.ts`, `infra/platform-identity.tf` public DNS locals,
@@ -63,9 +62,8 @@ up or create a Cloudflare workers.dev subdomain. Bootstrap must first provision 
 ## Worker secrets
 
 Each app manifest lists its Worker's `personal_secrets`, `manual_secrets` and `optional_secrets`, containing binding
-names only; `owner_machine_secrets` names those only the owner puts, which no GitHub map or deploy ever holds.
-`cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with `github_secret`, `required`
-and `optional` lists. The generator writes each Worker's entry to its own public
+names only. `cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with
+`github_secret`, `required` and `optional` lists. The generator writes each Worker's entry to its own public
 manifest, `tools/cloud-config/secrets/<worker>.json` (`worker_secret_manifests` in `generate.py`, kept out of
 `cloud_profile.py` because the VPS release identity also reads that module), one Bazel target per file
 (`//tools/cloud-config/secrets:<worker>`) that the Worker's deploy library depends on, so one Worker's
@@ -87,8 +85,8 @@ precedence. A supplied map must contain all required bindings after that merge.
 without a map and without that flag retain their previous behavior.
 
 Todofy's core uses `TODOFY_CORE_WORKER_SECRETS`; its gateway uses `TODOFY_WORKER_SECRETS`. Home uses
-`DASHBOARD_WORKER_SECRETS`, and the website relay uses `WEBSITE_RELAY_WORKER_SECRETS`. Names these maps may still
-hold after they retired are listed in `worker-secrets.mjs` (`RETIRED`), which drops them and never uploads them.
+`DASHBOARD_WORKER_SECRETS`, and the website relay uses `WEBSITE_RELAY_WORKER_SECRETS`, whose older
+maps may still hold the retired Notion inputs, which `worker-secrets.mjs` drops (`RETIRED`) and never uploads.
 Wrappers use `BUILD_SOURCE_SHA` when supplied, otherwise `GITHUB_SHA`, and require a full lowercase 40-hex SHA.
 Both the normal release and a repair can therefore report the exact source they built. A wrapper that also injects
 `BUILD_TREE` (Tasks) reads only `BUILD_SOURCE_TREE`, the selected source's code tree that `worker-release.yml` exports,
@@ -102,16 +100,16 @@ unset (a previous key slot), derived secrets, owner-only secrets, how each commi
 under its usual names, so CI, the app's tests and `drift_desired.py` still use the app's own `deploy/deploy-vars.mjs`.
 This core and `worker-secrets.mjs` belong to the shared Worker release recipe (`//tools/cloud-release:worker_recipe`),
 not to the wrappers' Bazel libraries: no wrapper library depends on them, and the tests that load a wrapper list them
-as data. A change to either selects those tests and the recipe, so only the recipe's canary is really released, and CI
-runs every other Worker's check-only preflight first ([CI/CD](../../docs/ci-cd.md#what-runs)). Compiled
+as data. A change to either selects those tests and the recipe, so CI really releases only the recipe's canary and
+runs every other Worker's check-only preflight before its deploys ([CI/CD](../../docs/ci-cd.md#what-runs)). Compiled
 artifacts and real provider readback remain separate release gates.
 
 What every app's wrapper and committed config are checked for the same way lives in `tests/`, beside the core's own
 tests: `deploy-vars-cases.mjs` (the input marker, the build commit, the owner's secrets file, the committed-resource
 guard, the refused commands, the command line end to end and owner-machine secrets) and `wrangler-config-cases.mjs`
 (known top-level keys, observability, entry and assets, public vars, the development config and settings, and the
-workerd compatibility date). An app's `deploy/test/deploy-vars.test.mjs` and `wrangler-config.test.mjs` call the
-cases with their own facts and keep the rest, so the app's check still proves its own wrapper and config. They are
+workerd compatibility date). Each app's `deploy/test/deploy-vars.test.mjs` and `wrangler-config.test.mjs` call the
+cases with their own facts and keep the rest, so each app's check still proves its own wrapper and config. They are
 test data only (`//tools/cloud-config/tests:app_cases`), never part of the release recipe.
 
 A Worker whose owner is another Worker's declares `identity_from = "<worker>"` and only `ACCESS_OWNER` (and optional
@@ -119,8 +117,7 @@ A Worker whose owner is another Worker's declares `identity_from = "<worker>"` a
 validates that map against the source's declared names, which its own manifest carries as `source`, and takes only
 those two keys from it (`worker-secrets.mjs`), under the source's
 identity secrets as the source's own deploy merges them, so none of the source's other bindings can reach it; and
-bootstrap never writes a map for it. Storage, the Newsletter console and every app `tools/new_app.py` starts borrow
-Home's.
+bootstrap never writes a map for it. The Newsletter console borrows Home's.
 
 The optional Access application/policy maps and `managed_ids` remain an inventory for explicit infrastructure
 adoption. `managed_ids` accepts only the fixed OpenTofu addresses declared in `MANAGED_ADDRESSES`, with nonzero

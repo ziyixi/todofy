@@ -56,5 +56,5 @@ Changed releases verify the complete route contract before and after publication
 rollback path. Live deployment verification is the uncached `bazel run //website/tests/e2e:verify_deployment` operator and
 requires an explicit URL and expected build identity.
 
-Notion is read only. The production environment supplies the website reader and Cloudflare credentials; neither
-snapshots nor credentials are committed.
+Notion is read only. Public Notion buttons and status write-back are retired. The production environment supplies
+the website reader and Cloudflare credentials; neither snapshots nor credentials are committed.

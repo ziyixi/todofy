@@ -21,4 +21,3 @@ Check: owner: none; an agent looks at Home's backup items for piano after four d
   Storage's next monthly drill.
 - Never tried on an iPad itself: the pencil, a pedal, the screen that stays on, the metronome's sound with the silent
   switch on ([web/README.md](../piano/web/README.md)).
-- Never tried with a real photograph of an open book: only simulated ones were read.

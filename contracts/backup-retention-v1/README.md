@@ -46,11 +46,11 @@ instead of days fail too.
 [implementations.json](implementations.json) lists every cleanup: where it deletes (`bucket` or the second `copy`),
 the applications it serves, its `keep`, whether it pins the drill-proven copy and the test that runs the cases. Each
 test also checks its entry against its code, and `.github/scripts/test_backup_cleanups.py` checks every entry's
-source and test files. That test also finds every TypeScript, JavaScript or Python file that deletes from a backup
-bucket by its shape (a delete through a bucket-like receiver in an app that declares `[platform.backup]`, in a file
-naming that binding or named for backups, and shared packages about backups): each must be a cleanup's source, an
-`executors` entry (it deletes only what a registered cleanup chose) or an `other_deleters` entry with a reason, so a
-new deletion path cannot skip the contract.
+source and test files. That test also finds every file that deletes from a backup bucket by its shape (a delete
+through a bucket-like receiver in an app that declares `[platform.backup]`, in a file naming that binding or named
+for backups, and shared packages about backups): each must be a cleanup's source, an `executors` entry (it deletes
+only what a registered cleanup chose) or an `other_deleters` entry with a reason, so a new deletion path cannot skip
+the contract.
 
 Every cleanup runs the cases today; the one waiver left is Model Router's proven copy (above).
 
@@ -61,8 +61,8 @@ every app.toml `[platform]` block, Storage's `BACKUP_ROLLING_RETENTION` and the 
 - `backup.registered`: an application whose bucket or rolling second copy loses old copies with no registered
   cleanup;
 - `backup.checked`: a registered cleanup whose test does not run the cases yet;
-- `backup.proven-copy`: an application drilled from copies that a registered cleanup rotates out without pinning the
-  drill-proven copy (a never-deleted second copy elsewhere does not excuse it);
+- `backup.proven-copy`: an application drilled from copies a cleanup rotates out, with no never-deleted second copy
+  and no cleanup that pins the drill-proven copy;
 - `backup.drilled`: a stateful application without a restore drill.
 
 `platform_holds` (by `decide`) proves every finding is waived in [exceptions.toml](exceptions.toml) and every waiver is
@@ -71,8 +71,8 @@ declaration or a new cleanup is checked the moment it lands; the facts are gener
 
 `bazel test //contracts/backup-retention-v1:check` runs the proofs (`contract_proofs`: warnings as errors, no declared
 axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only) and the gate.
-Each application's cleanup test runs in that application's own `check`. The toolchain runs on Linux and macOS, x86-64
-and arm64 (`@lean_toolchain`); these targets are skipped on other hosts.
+Each application's cleanup test runs in that application's own `check`. The toolchain is Linux x86-64 only
+(`@lean_toolchain`), so these targets are skipped on other hosts.
 
 ## Versioning
 

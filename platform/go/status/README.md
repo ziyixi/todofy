@@ -49,7 +49,7 @@ the runtime host: Deploy and the reconcile read it there without a kubeconfig, S
 ```
 
 The current profile is [`runtime.json`](../../k3s/platform/runtime.json). `tools/service-catalog/catalog.py` writes a
-row for each service made from a `[deployment]`; the platform's row and the Newsletter's `adapter` are kept by hand.
+row for each service made from a `[deployment]`; the rows of the platform and the Newsletter are kept by hand.
 
 Adapters are `newsletter`, `personal-cloud`, `service` or `deployment`. `service` asks
 `http://<deployment>:8080/healthz` (`SERVICES_ORIGIN`), which answers `service` (the deployment's name), `status`,

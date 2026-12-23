@@ -24,14 +24,12 @@ python3 tools/evals/run.py compare /tmp/old /tmp/new
 ```
 
 - `--model` and `--effort` try another model. Without them the exam asks as production does.
-- `--replace` tries another text for one part of the prompt: a partial of the feature's `.prompt` file, or a part the
-  set's `exam.py` names. Only the first kind refuses a name it does not have.
+- `--replace` tries another text for one part of the prompt; an unknown part is refused with the names there are.
 - `--split dev` questions are for changing a prompt: their mistakes are printed. `hold` questions (the default) only
   judge: their mistakes stay in the sitting's `result.json`, and a prompt changed after reading them has used them up.
 - `compare` counts the questions only one of the two got right and says whether that could be luck. The `±` beside a
   score is luck too: two scores closer than that are the same score.
-- `PASSED` means above the pass line in the set's `exam.toml`, in a whole `hold` or `all` sitting (no `--limit`). The
-  exit code of a finished sitting is 0 only then, or for `--split dev`.
+- `PASSED` means above the pass line in the set's `exam.toml`. The exit code is 0 only then.
 - `--scorecard FILE` records the result in a JSON list, one entry a feature, model and effort.
 
 ## Who answers
@@ -66,5 +64,5 @@ the application's own code, so an exam never tests a copy. [adapter.py](adapter.
 A new feature gets a set in the same way: 50 questions or more, a pass line a little under what production's model
 reaches, and a third of the questions or more held back.
 
-Exams need Python 3.14, Node 26, `pnpm install` and `node proto/tools/ensure.mjs`; `private/evals/README.md` has the
+Exams need Python 3.13, Node 24, `pnpm install` and `node proto/tools/ensure.mjs`; `private/evals/README.md` has the
 commands of the sets that need more.

@@ -3,10 +3,8 @@
 The `platform.runtime.v1` API observes explicitly configured workloads independently of their business code. Source:
 [`runtime.proto`](../../proto/platform/runtime/v1/runtime.proto) and
 [`runtime_service.proto`](../../proto/platform/runtime/v1/runtime_service.proto). The generated
-[`JSON Schema`](platform-runtime-v1.schema.json) publishes one `$defs` entry per message. The generated
-types are the application contract, in Go (the service and the observer), Python (Deploy's reader,
-[`tools/flux-release`](../../tools/flux-release/README.md)) and TypeScript (Fleet); do not maintain competing
-dictionaries or DTOs.
+[`JSON Schema`](platform-runtime-v1.schema.json) publishes one `$defs` entry per message. Generated Python
+and TypeScript types are the application contract; do not maintain competing dictionaries or DTOs.
 
 | Method | HTTP | Response |
 | --- | --- | --- |
@@ -16,10 +14,9 @@ dictionaries or DTOs.
 
 [Flux](../../platform/flux/README.md) releases the workloads; this API only reports what runs.
 
-Read-only node/workload observations are served over the private in-cluster transport and, for Deploy and the
-reconcile, behind Cloudflare Access on the runtime host. The API never accepts shell commands, YAML, paths, URLs,
-namespaces, provider object names, mutable tags or image repositories. Configuration maps public aliases to reviewed
-private adapters.
+Read-only node/workload observations are restricted to the private node/observer path. The API never accepts shell
+commands, YAML, paths, URLs, namespaces, provider object names, mutable tags or image repositories. Configuration maps
+public aliases to reviewed private adapters.
 Unknown resources return standard `google.rpc.Status`/`NOT_FOUND`; malformed names/body values are
 `INVALID_ARGUMENT`. Requests and replies are generated snake_case wire JSON. They exclude owner names,
 hostname/IP, raw provider objects, credentials, logs and exception messages. Node snapshots contain at most
@@ -40,18 +37,20 @@ object/target is absent; `unknown` means a read or verification failed. `observe
 observation, including missing/unknown results. Consumers compute staleness separately; an authenticated
 HTTP response or signed Fleet receipt does not prove that the observations are current or healthy.
 
-The Go service ([runtime status](../../platform/go/status/README.md), on [go-service](../../packages/go-service/README.md))
-answers through handlers generated from the IDL's HTTP bindings and decodes each request strictly. The shared wire codec
-checks every value rule before an answer leaves it. Deploy's reader and Fleet decode strictly; the observer's client
-keeps no unrecognized field. Cross-field invariants (matching names/keys, uniqueness, desired/actual evidence,
-generation and freshness) are semantic checks of the adapter/consumer, in addition to the schema's shape/bounds.
-Synthetic fixtures cover a verified ready release, absent actual evidence with unknown generation, and an explicitly
-missing workload.
+The Python service creates generated dataclasses and serializes with
+`ziyixi_proto.wire_json.to_wire`; route metadata comes from generated `runtime_service_pb.HTTP_BINDINGS`,
+with bounded request matching/decoding in shared `http_routes`. Its `decode_json_body` rejects duplicate
+JSON keys at any depth before `decode_request` maps the generated HTTP body/path/query fields. Errors use shared `rpc_status`, the Python
+twin of the existing TypeScript Google RPC transport. Before returning it verifies its complete response through the shared
+strict codec. Consumers use `from_wire(..., strict=True)` and retain no unrecognized fields. Cross-field
+invariants (matching names/keys, uniqueness, desired/actual evidence, generation and freshness) are semantic
+checks of the adapter/consumer, in addition to the schema's shape/bounds. Synthetic fixtures cover a verified
+ready release, absent actual evidence with unknown generation, and an explicitly missing workload.
 
-Fleet embeds `NodeStatus` in `HostReport` rather than copying release acknowledgement fields. One Go program and
-image, `platform`, contains both the status daemon and the bounded observer, which run as separate Kubernetes
-workloads. The observer is a five-minute CronJob with `Forbid` concurrency and independent state storage; neither
-component installs application executables on the host.
+Fleet embeds `NodeStatus` in `HostReport` rather than copying release acknowledgement fields. The independent
+`platform` Python package and image contain both the status daemon and bounded observer as Kubernetes
+container workloads. The observer is a five-minute CronJob with `Forbid` concurrency and independent
+state storage; neither component installs application executables or Python dependencies on the host.
 If k3s cannot run it, Fleet marks the absent/stale observation; it cannot infer fresh system daemon state.
 Newsletter remains a separate image and adapter. Adding a workload requires a bounded configuration entry and adapter, not a new
 protocol or a daemon import of that application's implementation.

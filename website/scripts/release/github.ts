@@ -36,8 +36,7 @@ function newestFirst<T extends { id: number; created_at: string }>(rows: T[]): T
 
 /**
  * The few GitHub REST calls a release makes, with the job's GITHUB_TOKEN (deployments: write,
- * contents: read). Records of a repository other than `repository` (the legacy import) are read
- * with the same token, which can read any public repository.
+ * contents: read).
  */
 export class GitHubClient {
   constructor(
@@ -53,16 +52,11 @@ export class GitHubClient {
     }
   }
 
-  get repository(): string {
-    return this.options.repository;
-  }
-
-  async request<T>(method: string, path: string, body?: unknown, repository?: string): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     // Only the steps that read or write release records get the token (website-release.yml).
     if (!this.options.token) throw new Error("GITHUB_TOKEN is not available to this step.");
-    const repo = repository ?? this.options.repository;
     const response = await (this.options.fetchImpl ?? fetch)(
-      `${this.options.apiUrl}/repos/${repo}${path}`,
+      `${this.options.apiUrl}/repos/${this.options.repository}${path}`,
       {
         method,
         headers: {
@@ -83,15 +77,13 @@ export class GitHubClient {
     return (await response.json()) as T;
   }
 
-  async all<T>(path: string, repository?: string): Promise<T[]> {
+  async all<T>(path: string): Promise<T[]> {
     const separator = path.includes("?") ? "&" : "?";
     const rows: T[] = [];
     for (let page = 1; page <= 100; page += 1) {
       const batch = await this.request<unknown>(
         "GET",
         `${path}${separator}per_page=100&page=${page}`,
-        undefined,
-        repository,
       );
       if (!Array.isArray(batch)) throw new Error("GitHub returned a non-array page.");
       rows.push(...(batch as T[]));
@@ -101,17 +93,16 @@ export class GitHubClient {
   }
 
   /** website-release records, newest first. */
-  async releaseRecords(repository?: string): Promise<DeploymentRow[]> {
+  async releaseRecords(): Promise<DeploymentRow[]> {
     const rows = await this.all<DeploymentRow>(
       `/deployments?environment=${RELEASE_ENVIRONMENT}&task=${RELEASE_TASK}`,
-      repository,
     );
     return newestFirst(rows);
   }
 
-  async latestState(deploymentId: number | string, repository?: string): Promise<string> {
+  async latestState(deploymentId: number | string): Promise<string> {
     const statuses = newestFirst(
-      await this.all<StatusRow>(`/deployments/${deploymentId}/statuses`, repository),
+      await this.all<StatusRow>(`/deployments/${deploymentId}/statuses`),
     );
     const latest = statuses[0]?.state;
     if (latest === "inactive") {

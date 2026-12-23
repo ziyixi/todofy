@@ -15,9 +15,6 @@ Storage's tile.
   native snapshots ([below](#native-snapshots): Mail Hero's).
 - **The VPS's backup.** Once its first backup committed, the newest in `vps-copies` as the app `vps`
   ([VPS backup](vps-backup.md)).
-- **The KV store's backup.** Once its first backup committed, the newest base manifest in `kv-copies`
-  (`manifests/<time>-base.json`) as the app `kv`: every content-addressed object it names is read through and its size
-  and SHA-256 compared; nothing is loaded, and the drill reports no tables or rows.
 - **Storage's own backup.** From its bucket `storage-backups`, the backup `latest.json` names, by Storage's own restore
   (below), once Storage made its first backup.
 
@@ -27,13 +24,12 @@ The apps' backup formats share one shape, which is all a drill relies on: a mani
 `[key, value]` rows. A part is gzip text, one JSON array per line, as wide as its table's columns; a value is null, a
 number, a string, `{"blob": base64}`, `{"base64": base64}` (Watch) or `{"real": "Infinity"}`. A manifest may also name
 files that many backups share, kept once under `evidence/` (`evidence: {root, objects: [{key, bytes, sha256}]}`: Watch's
-page copies, Books' PDFs, Piano's scores, the trace store's day files); these are checked, not loaded
-(`worker/src/drill-evidence.ts`).
+page copies, the trace store's day files); these are checked, not loaded (`worker/src/drill-evidence.ts`).
 
 ## How a drill runs
 
-StorageState's Alarm runs the drill as one of the jobs of `worker/src/schedule.ts`: one bounded step per invocation,
-never during a restore.
+StorageState's Alarm runs the drill as one more job beside the backup, the object scan and a manifest cleanup
+(`worker/src/schedule.ts`): one bounded step per invocation, never during a restore.
 
 1. **Plan.** The newest complete backup's manifest is read (at most 8 MiB) and planned: every table, every part, at most
    10,000 parts and 5,000,000 rows (`too_large`), at most 64 tables of at most 100 columns. The scratch is emptied.

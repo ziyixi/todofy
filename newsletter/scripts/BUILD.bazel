@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("@rules_python//python:defs.bzl", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "pytest_test")
 
@@ -66,14 +66,6 @@ pytest_test(
     },
     imports = ["."],
     deps = ["@python_deps//packaging"],
-)
-
-py_binary(
-    name = "evaluate_prompts",
-    srcs = ["evaluate_prompts.py"],
-    legacy_create_init = False,
-    main = "evaluate_prompts.py",
-    deps = ["//newsletter/src/newsletter:library"],
 )
 
 filegroup(

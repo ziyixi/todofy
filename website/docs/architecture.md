@@ -1,6 +1,6 @@
 # Architecture
 
-Two Cloudflare Workers, deployed from GitHub Actions. Visitor requests use static
+Two Cloudflare Workers on Workers Free, deployed from GitHub Actions. Visitor requests use static
 assets only. The relay dispatches a daily content sync and accepts the Home owner's manual sync through
 a private service binding; only Actions reads Notion and builds the website.
 
@@ -45,34 +45,35 @@ retired. Do not restore their routes or touch the apex mail records when changin
   `build-info.json`, `publication-state.json`, `feed.xml`, `sitemap.xml`, `robots.txt`, `404.html`. All
   routes are static (`dynamicParams = false`, `force-static` route handlers).
 - The Worker has no script (`wrangler.toml` has no `main`). Requests for static assets are free and do not
-  count as Worker requests or CPU. `html_handling = "auto-trailing-slash"` serves
+  count against the Workers Free request or CPU limits. `html_handling = "auto-trailing-slash"` serves
   `/blog` from `blog.html`; the trailing-slash form of every canonical page and feed path (`/blog/`,
-  `/blog/<slug>/`, `/feed.xml/`, …) is a **308** from `_redirects` (below), and only
+  `/blog/<slug>/`, `/feed.xml/`, …) is a **308** from `_redirects` (below), as on Vercel, and only
   `.html` forms such as `/blog.html` get html_handling's 307. `not_found_handling = "404-page"` answers
   unknown paths with `404.html` and status 404. `finalize.ts` removes Next's internal `_not-found` copy,
   so `/_not-found` is a 404 too.
-- **Accepted, because only a Worker script could change it**: `/404` answers the not-found page with
-  status **200** (auto-trailing-slash serves `404.html` for it; the page is `noindex`); `OPTIONS` answers
-  405 (simple cross-origin GETs need no preflight); the former Vercel site's `/_next/image?url=…` URLs
-  answer 404 (`_redirects` cannot match a query string).
+- **Known differences from Vercel** (accepted): `/404` answers the not-found page with status **200**
+  (auto-trailing-slash serves `404.html` for it; only a Worker script could change that; the page is
+  `noindex`); `OPTIONS` answers 405 instead of 204 (simple cross-origin GETs need no preflight); old
+  `/_next/image?url=…` URLs answer 404 (see Images).
 - `workers_dev = false` and `preview_urls = false`: no `*.workers.dev` copy and no public per-version URL.
 - **Headers** (`out/_headers`, from [`scripts/export/site-files.ts`](../scripts/export/site-files.ts)):
-  on every path Referrer-Policy, X-Content-Type-Options, X-Frame-Options DENY, Permissions-Policy,
-  `Strict-Transport-Security: max-age=63072000` (the zone's own HSTS is off; no includeSubDomains or
-  preload, other subdomains are separate apps) and `Access-Control-Allow-Origin: *` (browser-based feed
-  readers rely on it); `no-store` on `/build-info.json` and `/publication-state.json` (the release
-  verifier and the Home status reader read them and refuse cached answers);
-  `application/rss+xml; charset=utf-8` on `/feed.xml`; `immutable` on the content-addressed
+  exactly the headers `next.config.ts headers()` sent on Vercel on every path (Referrer-Policy,
+  X-Content-Type-Options, X-Frame-Options DENY, Permissions-Policy), plus
+  `Strict-Transport-Security: max-age=63072000` (what Vercel sent; the zone's own HSTS is off; no
+  includeSubDomains or preload, other subdomains are separate apps) and `Access-Control-Allow-Origin: *`
+  (Vercel sent it on every static response; browser-based feed readers rely on it); `no-store` on `/build-info.json` and
+  `/publication-state.json` (the release verifier and the Home status reader read them and refuse cached
+  answers); `application/rss+xml; charset=utf-8` on `/feed.xml`; `immutable` on the content-addressed
   `/_next/static/*`, `/media/*` and `/_img/*`.
 - **Redirects** (`out/_redirects`): the snapshot's slug-change and configured redirects as literal 308
-  rules, each also in its trailing-slash form (`/blog/old/` → new slug), plus `<path>/ → <path>` 308 for
-  every canonical page, post and feed path (validated again: no placeholders or splats, internal
-  targets, at most 2,000 lines). Redirects run before assets and html_handling. A lowercase
-  percent-encoded old URL first gets the platform's 307 to the uppercase form, then the 308. Rules here
-  cannot match a host, so the apex is not redirected: it serves the same pages, whose canonical links
-  name `www` (see Hostnames).
+  rules, each also in its trailing-slash form (`/blog/old/` → new slug; Vercel reached it through its own
+  slash 308), plus `<path>/ → <path>` 308 for every canonical page, post and feed path (validated again: no
+  placeholders or splats, internal targets, at most 2,000 lines). Redirects run before assets and
+  html_handling. A lowercase percent-encoded old URL first gets the platform's 307 to the uppercase form,
+  then the 308. Rules here cannot match a host, so the apex is not redirected: it serves the same pages,
+  whose canonical links name `www` (see Hostnames).
 - **Limits** checked by `scripts/export/finalize.ts`: at most 20,000 files per version and every file
-  under 25 MiB. The Notion media downloader caps video and attachments at
+  under 25 MiB (Workers Free static assets). The Notion media downloader caps video and attachments at
   24 MiB (images 20 MiB) to stay below it.
 
 ## Images
@@ -95,7 +96,11 @@ variants at build time ([`scripts/images/prepare.ts`](../scripts/images/prepare.
   not re-encoded; an AVIF with such data is. An image attached as a file block is treated the same; video, audio,
   PDF and other attachments are published as uploaded. Recorded dimensions are what a browser shows: one frame, after
   the orientation is applied.
-- The Open Graph image is the original portrait PNG (crawlers fetch it rarely).
+- The Open Graph image is still the original portrait PNG (crawlers fetch it rarely).
+- Old image URLs: Vercel's pages referenced `/_next/image?url=…&w=…&q=75`; those URLs answer 404 after the
+  cutover (`_redirects` cannot match a query string). Only image-search entries and external hotlinks to
+  them break; every page links the new `/_img/` variants. Keeping them would need a small Worker script
+  (`run_worker_first` on `/_next/image`) that maps `url=` to the original or a variant; accepted as is.
 
 ## Release state
 
@@ -107,7 +112,8 @@ the route contract. See [`release.md`](release.md).
 ## Daily content sync
 
 The relay dispatches one ordinary release per day. Home offers **立即同步** for a quicker update. Both
-use the same release workflow and concurrency lock as code pushes. The relay does not need a
+use the same release workflow and concurrency lock as code pushes. There is no Notion change detector,
+public webhook button, status-only workflow or GitHub fallback schedule. The relay does not need a
 Notion token; Draft/Published and content remain in the Actions snapshot pipeline.
 
 The complete snapshot is hashed on every release, including child blocks and media. A matching identity
@@ -116,11 +122,11 @@ successful only after the live hostname serves the verified release. GitHub run 
 receipts, the accepted release ledger and live identity are read together to show actual progress and
 failures in Home. See [release stages and receipt contract](release.md).
 
-## Costs
+## Costs (Workers Free)
 
-Static asset requests are free and do not run Worker code. The relay has one scheduled invocation an hour
+Static asset requests are free and do not run Worker code. The relay has one daily scheduled invocation
 plus owner actions/status reads. Notion content downloads and builds run in GitHub Actions on standard
-public-repository runners.
+public-repository runners. No new Durable Object or paid scheduling service is required.
 
 Analytics is not part of the site's configured visitor path. Adding a beacon requires a separate owner decision.
 

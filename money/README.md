@@ -31,8 +31,7 @@ Older history comes once from the owner's export file, on the page.
 | `web/src/model/` | What the page computes: the ledger's rows, savings, the flow, the comparison, net worth, the export file |
 | `web/src/charts/` | The drawings only this app has: the month strip, columns around zero, the bridge, the two halves, one dot a payment |
 | `web/src/` | The page: `App.tsx`, a file a panel, `Details.tsx` (the windows behind every mark, made of `parts.tsx`), `Import.tsx`; `test/sample.ts` is the invented ledger |
-| `programs/` | The API that the owner's programs may call ([tools/programs](../tools/programs/README.md)) |
-| `deploy/` | The deploy variables' guard |
+| `deploy/` | The deploy variables' guard and the bundle size check |
 
 ## Checks
 

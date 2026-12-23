@@ -24,18 +24,20 @@ source packages. Existing public build and operator entrypoints stay available.
 The shared definitions in `tools/bazel/` cover Python test runners, project-scoped JS/browser tests, Wrangler archives,
 source copies and public source audits. BUILD files still declare business dependencies, fixtures and execution limits.
 Test helpers' `project` is the original runtime working directory, independent of the test target's owning package.
-Each BUILD file of a Worker app is one call of `tools/service-kit/worker.bzl`, which writes the targets below it:
-`worker_app` in the app's root, `worker_code`, `worker_sources` and `worker_tests` under `worker/`, `worker_deploy` and
-`worker_faults` ([Service kit](service-kit.md)); a call lists only what differs per app. (Mail Hero's `worker/test`
-still lists its targets itself.) `worker_code` wraps `worker_package` (`tools/bazel/worker.bzl`): it links the workspace
-packages the Worker's `package.json` names (as `:<kit>_types_link`) and puts them, with the common npm and proto inputs,
-in every type check, the lint and the smoke test. A Worker's `tsconfig.json` extends the shared flags in
+An owner-app Worker's root package (`<app>/worker/BUILD.bazel`) is one `worker_package` call
+(`tools/bazel/worker.bzl`): it links the workspace packages the app imports (`kits`, as `:<kit>_types_link`) and puts
+them, with the common npm and proto inputs, in every type check, the lint and the smoke test; the call lists only what
+differs per app. It reads the conventional targets of `<app>/worker/test`: `types_srcs`, `runtime_types_srcs`,
+`lint_sources`, `lint_data`, `test_support`, `runtime_helpers`, `source_runtime_tsconfig_json` and the suites `check`,
+`unit_tests` and `runtime_tests`. Converting a package keeps the Worker's code; a link that takes the conventional name
+changes only the source paths in the bundle's comments. A Worker's `tsconfig.json` extends the shared flags in
 `tools/config/tsconfig.worker.json` and lists only what it includes; `worker_package` gives that base to the type checks
 (as a `ts_config` dependency of `:worker_config`), the lint and `application_sources`, so every action that reads the
-Worker's `tsconfig.json` also has the file it extends. `.github/scripts/test_tsconfig_strictness.py` holds every
-tsconfig (with what it extends) to the compiler options both bases turn on (`strict`, `noUncheckedIndexedAccess`,
-`noFallthroughCasesInSwitch`, unused names, `verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`);
-`tsconfig_strictness_baseline.json` holds the gaps of older projects (none now) and only shrinks.
+Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps
+its own. `.github/scripts/test_tsconfig_strictness.py` holds every tsconfig (with what it extends) to the compiler
+options both bases turn on (`strict`, `noUncheckedIndexedAccess`, `noFallthroughCasesInSwitch`, unused names,
+`verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`); `tsconfig_strictness_baseline.json` lists the gaps
+of older projects and only shrinks.
 
 Every rule that a machine checks is registered in `tools/rules/rules.toml`: an id, the files that define it, the
 checks that enforce it, the ledgers that freeze findings older than the rule and the fix. A check names its rule
@@ -51,9 +53,9 @@ Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` f
 `web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
 (`tools/bazel/lint/defs.bzl`) puts `//tools/config:eslint_preset` and the packages it imports from the root
 `package.json` in every lint's inputs, so a rule added to a preset reaches every app's lint without BUILD edits.
-All three presets fail on a disable comment that no longer suppresses anything, and the lint fails on any warning. `web`
+Both presets fail on a disable comment that no longer suppresses anything, and the lint fails on any warning. `web`
 adds React's rules of hooks with the React Compiler's checks and jsx-a11y's recommended rules (both only look at
-components, hooks and JSX). They hold code to the same size ceilings: complexity 20, nesting depth 4, 1,000
+components, hooks and JSX). All three hold code to the same size ceilings: complexity 20, nesting depth 4, 1,000
 lines per file, 120 lines per function and 5 parameters (test files may run long functions and nest callbacks);
 Ruff's shared config holds Python to complexity 20, 80 statements per function and 5 positional parameters. Code that
 predates the ceilings keeps its findings frozen in the ledgers below. A shared package lints with one
@@ -88,10 +90,9 @@ blame view skips; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes
 
 CSS has one check for the whole repository, `//tools/css:check` (`tools/css/check.mjs`, over every CSS file outside the
 website): the same Prettier layout, and stylelint's recommended rules plus the design system's, so a colour comes from
-`@ziyixi/ui-tokens` (a hex value, a named colour or a colour function only in `packages/ui-tokens/src/tokens.css`),
-no declaration is `!important` and no file asks for `prefers-color-scheme`. Older findings are frozen per file and rule
-in `tools/css/stylelint_baseline.json`; only a rise fails. `pnpm format` or
-`CSS_CHECK=format bazel run //tools/css:check` formats the files;
+`@ziyixi/ui-tokens` (a hex value, a named colour or a colour function only in `packages/ui-tokens/src/tokens.css`)
+and no declaration is `!important`. Older findings are frozen per file and rule in `tools/css/stylelint_baseline.json`;
+only a rise fails. `pnpm format` or `CSS_CHECK=format bazel run //tools/css:check` formats the files;
 `CSS_CHECK=baseline bazel run //tools/css:check` rewrites the ledger with today's counts whole, so run it only after
 a fix, with nothing new found.
 
@@ -162,20 +163,23 @@ audits across package boundaries explicitly, and its companion `doc_audit_files`
 children's. The root's `AUDIT_ROOTS` builds both `//:repository_audit_files` (the whole-repository audits) and
 `//:repository_doc_files` (`docs_test` only), so a documentation edit does not reselect the whole-repository audits.
 Target Determinator also reselects every target of a rule whose `.bzl` file, or a file it loads, changed. The Website
-release depends on rules in `website/bazel.bzl`, so an edit to that file publishes the Website; its source and audit
-groups are in `website/sources.bzl`, which may change without a release. `tools/bazel/audit/sources.bzl` still holds an
-older `source_audit_files` that emits no `doc_audit_files`; `test_audit_sources` refuses a BUILD file that loads it.
+release depends on rules in `website/bazel.bzl`, which loads `tools/bazel/audit/sources.bzl`, so an edit to either file
+publishes the Website; their older, unused audit macros stay until a Website change edits them anyway. A package
+that still loads `source_audit_files` from `sources.bzl` (one added on an older base, for example) emits no
+`doc_audit_files`, so its parent's group names a missing target and analysis fails; `test_audit_sources` names
+such a BUILD file. Load the macro from `audit_files.bzl` when rebasing a branch that adds an audit package.
 `.github/scripts/test_*.py` runs in three targets, split by what a module reads, so that a change selects only the
 checks it can alter: `//.github/scripts:ci_test` the modules that read only `.github`, `tools`, `config` and the root's
 files (`CI_TESTS` in the BUILD), `python_types_test` mypy over the packages' Python (`//:repository_python_files`, from
 the macro's third group `python_audit_files`), and `audit_test` everything else, on every source. A new module joins
 `audit_test`. In `ci_test` a case that lists the repository, or a directory its manifest leaves out, fails instead of
-passing on what is missing. `audit_test` and `ci_test` each run as four shards on the runner's cores (`shard_count`):
-`bazel_test.py` deals each class's cases across the shards from an offset the class name fixes, and every shard stages
-the sources itself. A `unittest_test` with `shard_count` is dealt the same way by `tools/bazel/python/unittest_main.py`
-(a shard with no case fails), as `//packages/research-datasets/tests:reader_test` is over three shards. A test that runs
-too close to its timeout or holds up the branch runs is split this way, never given a longer timeout; look first for
-work its cases repeat.
+passing on what is missing. An application's TypeScript change used to run all of it, about 240 s of work, and now runs
+about 60 s. `audit_test` and `ci_test` each run as four shards on the runner's cores (`shard_count`): `bazel_test.py`
+deals each class's cases across the shards from an offset the class name fixes, and every shard stages the sources
+itself. A `unittest_test` with `shard_count` is dealt the same way by `tools/bazel/python/unittest_main.py` (a shard
+with no case fails), as `//packages/research-datasets/tests:reader_test` is over three shards. A test that runs too
+close to its timeout or holds up the branch runs is split this way, never given a longer timeout; look first for work
+its cases repeat, as `//proto/scripts:rules_selftest` did when it compiled the module once per case.
 
 ## Setup and dependencies
 
@@ -235,7 +239,7 @@ that `main`.
 | Target | Result |
 | --- | --- |
 | `//tasks`, `//mailsort`, other Worker app roots | Compiled Worker, assets and deployment inputs in a release archive |
-| `//newsletter`, `//platform`, `//codex-gateway`, `//kv-store`, `//books-convert` | Independent Linux OCI image archives |
+| `//newsletter`, `//platform`, `//codex-gateway`, `//kv-store` | Independent Linux OCI image archives |
 | `//recall:recall` | Recall Worker/owner UI archive |
 | `//recall:extension_artifact` | Chrome and Orion builds and their ZIPs |
 | `//website` | Static export from an explicitly supplied prepared-content repository |
@@ -256,7 +260,7 @@ the default unconfigured input deliberately fails when someone tries to build a 
 
 Libraries follow actual imports. Existing circular imports stay together. Test files declare their source closure,
 fixtures, config and tools; whole-Worker runtime tests depend on the whole Worker they execute, and their harnesses
-share the bundle, log, migration and Status helpers of `tools/worker-test` (`worker_tests` adds it), whose
+share the bundle, log, migration and Status helpers of `tools/worker-test` (`workerd_vitest_test` adds it), whose
 synthetic Access issuer the unit suites list as data too; the apps' deploy wrapper and committed-config tests share the
 cases of `//tools/cloud-config/tests:app_cases` the same way. Tests keep their original assertions and limits. Package-scoped proto providers preserve the wire profile and frozen contract bytes;
 raw developer materialization and Python wheels consume those providers rather than running another generator.
@@ -269,8 +273,8 @@ fixed Target Determinator. Work is grouped into a small execution matrix. There 
 Release facades are tagged `release:<kind>:<app>`. A shared release recipe is a filegroup tagged `recipe:<kind>` that
 no release facade depends on; each Worker release names the Worker recipe with `recipe-user:worker`, and exactly one,
 Newsletter console, also carries `recipe-canary:worker`. None of those tags contains `release:`, so
-`attr(tags, "release:", //...)` still lists only release facades. A recipe change selects the recipe instead of every
-Worker; [CI/CD](ci-cd.md#what-runs) says what then releases.
+`attr(tags, "release:", //...)` still lists only release facades. A recipe change selects the recipe instead of all 14
+Workers; [CI/CD](ci-cd.md#what-runs) says what then releases.
 
 Bazel caches reusable test/build actions; CPU and live integration checks execute as required. Source identities are
 terminal inputs. Actions keeps repository/action caches by platform and execution group. Release jobs, and the
@@ -282,5 +286,8 @@ Docker remains a host prerequisite. The [AppArmor compile check](../platform/app
 parser and policy includes. Provider credentials, deployment locks, infrastructure apply, production verification and repair remain
 Actions/operator operations. A successful build does not prove a live rollout.
 
+The initial migration is recorded in [October 30 history](history/handoff-2026-10-30.md#full-bazel-migration);
+[October 31 history](history/handoff-2026-10-31.md#bazel-package-ownership-and-shared-build-recipes) covers package ownership
+and build-equivalence checks.
 [HANDOFF](../HANDOFF.md) says where current work and separate business/recovery checks are: one `handoff/<slug>.md`
 per branch or follow-up, checked by `//handoff:check`.
