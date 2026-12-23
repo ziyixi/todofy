@@ -1,4 +1,6 @@
 /** The converter while the shelf is silent, answers nonsense, drops a file half way, takes the book back or has nobody to read a scanned page, and while it is itself told to stop or killed. */
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { BooksConvertService, FailBookRequest_Cause } from '@ziyixi/proto/books/convert/v1/books_convert_service_pb';
 import {
   atLeast,
@@ -84,6 +86,8 @@ serviceTest('takes a book, hands over its files and says that it is done', async
   const service = await start(context);
   const { input } = await books.finishBook.called();
   expect(input.letterCount).toBeGreaterThan(2000);
+  await service.logged(/"lost":\s*\d+/u);
+  expect(service.output).not.toContain(LINE);
   expect(input.fileCount).toBe(put.calls.length);
   expect(put.calls.map((call) => call.input.path.split('/').at(-1))).toContain('book.json');
   for (const call of [...part.calls, ...put.calls]) {
@@ -184,6 +188,30 @@ serviceTest('gives the book back when it is told to stop', async (context) => {
   const { code, tookMs } = await service.stop();
   expect(code).toBe(0);
   expect(tookMs).toBeLessThan(10_000);
+});
+
+serviceTest('removes abandoned downloads after three interrupted conversions', async (context) => {
+  const { books, part } = shelf(context);
+  const last = context.mockRoute('books', 'GET', '/api/convert/v1/books/b-0123456789/parts/1');
+  const lease = (n: number) =>
+    reply({ bookId: 'b-0123456789', lease: 'lease-' + String(n), partCount: 2, sizeBytes: 2_000_000, pageAttempts: 2 });
+  expectCall(books.claimBook).willOnce(lease(1)).willOnce(lease(2)).willOnce(lease(3));
+  expectCall(part)
+    .times(3)
+    .willRepeatedly(said(Buffer.alloc(1_000_000)));
+  expectCall(last).times(3).willRepeatedly(blackhole());
+  const service = await start(context);
+  const pending = async () => (await readdir(service.dataDir)).filter((name) => name.startsWith('book-'));
+  for (let run = 1; run <= 3; run++) {
+    await last.called(run);
+    await service.kill();
+    const folders = await pending();
+    expect(folders).toHaveLength(1);
+    expect((await stat(join(service.dataDir, folders[0] ?? '', 'file.pdf'))).size).toBe(1_000_000);
+    await service.restart({ timeScale: 0.02 });
+  }
+  await books.claimBook.called(4);
+  expect(await pending()).toEqual([]);
 });
 
 serviceTest('begins anew after it was killed with a book in hand', async (context) => {

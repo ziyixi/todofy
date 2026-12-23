@@ -4,12 +4,15 @@ A call that did not arrive, or that the shelf could not answer just now, is sent
 one of them but ClaimBook means the same the second time, and a claim whose answer was lost ends with its lease.
 """
 
+import asyncio
 import contextlib
 import hashlib
 import re
+import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import httpx
@@ -66,42 +69,60 @@ class Shelf:
         origin: str,
         tokens: Sequence[str],
         *,
-        transport: httpx.BaseTransport | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
         beat: Callable[[], None] = lambda: None,
     ) -> None:
         self._tokens, self._sleep, self._beat = list(tokens), sleep, beat
-        self._http = httpx.Client(
+        self._http = httpx.AsyncClient(
             base_url=origin,
             transport=transport,
             # Cloudflare turns away the names that HTTP libraries give themselves.
             headers={"user-agent": "todofy-books-convert/1"},
         )
 
-    def close(self) -> None:
-        """Let go of the connections."""
-        self._http.close()
+        # Page readers share a connection pool. Its loop can cancel a stalled read at the absolute deadline.
+        self._loop = asyncio.new_event_loop()
+        self._stop = asyncio.Event()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
 
-    def _whole(self, request: httpx.Request) -> httpx.Response:
-        """The answer with all of its body, or a timeout after WHOLE_SECONDS."""
-        ends, body = time.monotonic() + WHOLE_SECONDS, bytearray()
-        with contextlib.closing(self._http.send(request, stream=True)) as answer:
-            for piece in answer.iter_bytes():
-                body += piece
-                if time.monotonic() > ends:
-                    raise httpx.ReadTimeout("the answer drips", request=request)
-        return httpx.Response(answer.status_code, content=bytes(body))
+    def _serve(self) -> None:
+        with asyncio.Runner(loop_factory=lambda: self._loop) as runner:
+            runner.run(self._stop.wait())
+            runner.run(self._http.aclose())
+
+    def close(self) -> None:
+        """Let go of the connections and cancel outstanding page reads."""
+        self._loop.call_soon_threadsafe(self._stop.set)
+        self._thread.join()
+
+    async def _whole(self, request: httpx.Request, ends: float) -> httpx.Response:
+        """The remaining attempt budget includes headers, every body read and token rotation."""
+        body = bytearray()
+        try:
+            async with asyncio.timeout_at(ends):
+                async with contextlib.aclosing(await self._http.send(request, stream=True)) as answer:
+                    async for piece in answer.aiter_bytes():
+                        # Buffered pieces may not yield control to the timer.
+                        if monotonic() >= ends:
+                            raise TimeoutError
+                        body += piece
+                return httpx.Response(answer.status_code, content=bytes(body))
+        except TimeoutError as error:
+            raise httpx.ReadTimeout("shelf deadline exceeded", request=request) from error
 
     def _once(
         self, method: str, path: str, headers: dict[str, str], body: bytes | None, *, slow: bool
     ) -> httpx.Response:
+        ends = monotonic() + WHOLE_SECONDS
         for token in list(self._tokens):
             with call("books", alone=False) as attempt:
                 sent = {**headers, **attempt.headers, "authorization": f"Bearer {token}"}
                 timeout = _READING if slow else _USUAL
                 request = self._http.build_request(method, PREFIX + path, content=body, headers=sent, timeout=timeout)
                 self._beat()
-                answer = self._whole(request)
+                answer = asyncio.run_coroutine_threadsafe(self._whole(request, ends), self._loop).result()
                 attempt.answered(answer.status_code)
             if answer.status_code != 401:
                 # The one that opened it goes first from now on.

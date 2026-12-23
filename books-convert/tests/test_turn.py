@@ -112,6 +112,7 @@ class TurnTest(unittest.TestCase):
     def test_a_book_arrives_whole(self) -> None:
         fake, line = self.take(books.small_book)
         self.assertEqual((line["event"], line["pages"]), ("converted", 8))
+        self.assertEqual(line["lost"], 0)
         (facts,) = fake.said("books:finish")
         self.assertEqual((facts["title"], facts["file_count"]), ("The Keeper's Book", len(fake.files)))
         self.assertLessEqual({"book.json", "find.json", "cover.webp", "c000.json", "p/8.webp"}, set(fake.files))
@@ -155,7 +156,9 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(line["at"], "size")
 
     def test_a_process_that_dies_fails_the_book_only(self) -> None:
-        with mock.patch.object(subject.sys, "executable", "/bin/false"):
+        failed = shutil.which("false")
+        self.assertIsNotNone(failed)
+        with mock.patch.object(subject.sys, "executable", failed):
             fake, line = self.take(books.small_book)
         self.assertEqual((line["cause"], line["at"]), ("CONVERTER", "exit 1"))
         self.assertEqual(len(fake.said("books:fail")), 1)
