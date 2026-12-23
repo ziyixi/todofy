@@ -193,6 +193,8 @@
     min-height: 40px;
   }
   .notice {
+    /* Over the More sheet, where a project can be archived: Undo is in the notice. */
+    z-index: 13;
     bottom: calc(var(--phone-bottom) + 86px);
   }
   /* So does a session's timer bar (planning-ui's own rule loads later, so this one names the shell too), and a page

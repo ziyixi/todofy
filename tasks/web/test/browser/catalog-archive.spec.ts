@@ -73,3 +73,21 @@ test('an archived project offers Unarchive instead of adding to it', async ({ pa
   const id = await added.getAttribute('data-task-id');
   expect(await readTask(request, id!)).toMatchObject({ project_id: child.id, section_id: section.id });
 });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('archiving from the More sheet shows its notice over the sheet, with Undo in reach', async ({
+    page,
+    request,
+  }) => {
+    const project = await createResource(request, 'projects', { title: `Synthetic pocket ${crypto.randomUUID()}` });
+    await page.goto('/#/inbox');
+    await page.getByRole('navigation', { name: 'Pages', exact: true }).getByRole('button', { name: 'More' }).click();
+    await archive(page, project.title);
+    await expect(page.locator('.notice')).toContainText(`${project.title} archived`);
+    // A tap reaches what is drawn on top: with the sheet over it, Undo would never be clicked.
+    await page.locator('.notice').getByRole('button', { name: 'Undo', exact: true }).tap();
+    await expect(link(page, project.title)).toBeVisible();
+  });
+});
