@@ -108,9 +108,12 @@ describe('定时任务', () => {
       await user.click(await screen.findByRole('option', { name }));
     };
     expect(await screen.findByText('3 个，都是助理的')).toBeInTheDocument();
+    const timeline = within(screen.getByRole('region', { name: '今天跑了哪些' }));
+    expect(timeline.getByText('Team_A-1')).toBeInTheDocument();
+    expect(timeline.getByText('B')).toBeInTheDocument();
     const since = screen.getByRole('region', { name: '离上次真正做成多久' });
-    expect(within(since).getByRole('button', { name: /Team_A-1.*上午检查/u })).toBeVisible();
-    expect(within(since).getByRole('button', { name: /B.*午间检查/u })).toBeVisible();
+    expect(within(since).getByRole('button', { name: /上午检查.*Team_A-1/u })).toBeVisible();
+    expect(within(since).getByRole('button', { name: /午间检查.*B/u })).toBeVisible();
     await choose('Team_A-1');
     expect(await screen.findByText('1 个，都是助理的')).toBeVisible();
     expect(screen.queryByRole('button', { name: /午间检查/u })).toBeNull();

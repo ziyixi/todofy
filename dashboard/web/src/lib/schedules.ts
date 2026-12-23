@@ -13,7 +13,7 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 export const DAYS_SHOWN = 14;
 
-export const taskLabel = (task: ScheduledTask): string => (task.channel ? `${task.channel} · ${task.name}` : task.name);
+export const taskLabel = (task: ScheduledTask): string => (task.channel ? `${task.name} · ${task.channel}` : task.name);
 
 /** How a run counts on the page. */
 export type Kind = 'ok' | 'back' | 'missed' | 'owed' | 'running' | 'later';

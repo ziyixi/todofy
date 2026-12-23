@@ -87,7 +87,10 @@ export function lanesOf(
   return tasks.map((task) => {
     const pick = () => open({ task: task.task });
     return {
-      name: taskLabel(task),
+      // Group short channels beside their tasks. The chart clips row names on narrow screens but not group labels.
+      ...(task.channel && task.channel.length <= 8
+        ? { group: task.channel, name: task.name }
+        : { name: taskLabel(task) }),
       pick,
       runs: slotsBetween([task], from, to).flatMap((slot) => marksOf(slot, pick)),
       ...(note === undefined ? {} : { note: note(task) }),

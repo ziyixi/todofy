@@ -229,7 +229,11 @@ function ReasonsPanel({ tasks, now }: { tasks: readonly ScheduledTask[]; now: nu
 function SchedulesPage({ registry }: { registry: ReadSchedulesResponse }) {
   const [opened, open] = useState<Opened | null>(null);
   const now = Date.parse(registry.generated_at);
-  const tasks = useMemo(() => registry.tasks.filter((task) => task.enabled), [registry]);
+  const tasks = useMemo(
+    () =>
+      registry.tasks.filter((task) => task.enabled).sort((a, b) => (a.channel ?? '').localeCompare(b.channel ?? '')),
+    [registry],
+  );
   const today = useMemo(() => slotsBetween(registry.tasks, dayStart(now), nextDay(dayStart(now))), [registry, now]);
   const extra = (['running', 'owed'] as const).filter((kind) => countKind(today, kind) > 0);
   const silent = tasks.filter((task) => task.watched_since === null).length;
@@ -283,14 +287,16 @@ function ByChannel({ registry }: { registry: ReadSchedulesResponse }) {
   return (
     <>
       {channels.some((name) => name !== UNLABELLED) ? (
-        <Select<string>
-          label="频道"
-          showLabel
-          value={active}
-          options={[{ value: '', label: '全部' }, ...channels.map((name) => ({ value: name, label: name }))]}
-          onChange={pick}
-          size="s"
-        />
+        <div className="filters">
+          <Select<string>
+            label="频道"
+            showLabel
+            value={active}
+            options={[{ value: '', label: '全部' }, ...channels.map((name) => ({ value: name, label: name }))]}
+            onChange={pick}
+            size="s"
+          />
+        </div>
       ) : null}
       <SchedulesPage registry={shown} />
     </>
