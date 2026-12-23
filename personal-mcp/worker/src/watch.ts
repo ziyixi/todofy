@@ -10,7 +10,7 @@ import { ListChangesResponseSchema, WatchUiService } from '@ziyixi/proto/watch/u
 import { WatchSchema, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { SnapshotSchema, SnapshotImageSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
-import { answer, bindingTransport, UNTRUSTED } from './source-tools.ts';
+import { answer, bindingTransport } from './source-tools.ts';
 import { workIdSchema, workError } from './work-model.ts';
 import type { WorkStore } from './work-store.ts';
 
@@ -31,6 +31,7 @@ const source = z.union([
       include_selectors: z.array(selector).max(10).optional(),
       exclude_selectors: z.array(selector).max(10).optional(),
       keep_links: z.boolean().optional(),
+      keep_landmarks: z.boolean().optional(),
     }),
   }),
   z.strictObject({ feed: z.strictObject({ include_summaries: z.boolean().optional() }) }),
@@ -52,6 +53,7 @@ const trigger = z.union([
   z.strictObject({
     number: z.strictObject({
       label: z.string().max(100).optional(),
+      direction: z.enum(['up', 'down']).optional(),
       upper_threshold: z.number().optional(),
       lower_threshold: z.number().optional(),
       change_percent: z.number().min(0).max(10000).optional(),
@@ -108,50 +110,54 @@ function registerWatchCreate(server: McpServer, { client, work, beforeCreate }: 
     {
       title: 'Create a watch for work',
       description:
-        'Create a dedicated watch and attach it to an open work record. Preview first. HTTP is the default; browser uses Watch’s existing availability and quota limits. Captured evidence changes reach the assistant independently of business triggers; the assistant judges relevance. Notifications go through work.attention without creating Tasks. Retry with the same request_id and settings.',
+        'After watch_preview, create a watch for an open work. Reuse the same request_id and settings on retry. Evidence goes to the work. No Tasks item is created.',
       inputSchema: z.strictObject({ work_id: workIdSchema, request_id: z.uuid(), ...settings }),
       annotations: write,
     },
     (input) =>
-      answer('WATCH', async () => {
-        let current = work.get({ work_id: input.work_id }).work;
-        if (!['active', 'waiting'].includes(current.state))
-          workError('WORK_CLOSED', 'Create watches only for open work.');
-        const expectedName = `watches/w-${input.request_id}`;
-        if (
-          current.links.length >= 32 &&
-          !current.links.some((link) => link.type === 'watch' && link.ref === expectedName)
-        )
-          workError('WORK_LINK_LIMIT', 'This work already has 32 links. Review them before creating another watch.');
-        await beforeCreate();
-        const { work_id, request_id, ...config } = input;
-        const saved = await client.createWatch({
-          requestId: request_id,
-          watchId: `w-${request_id}`,
-          watch: fromWire(WatchSchema, { ...config, notify_policy: 'none' }, { strict: true }).message,
-        });
-        current = work.get({ work_id }).work;
-        if (!current.links.some((link) => link.type === 'watch' && link.ref === saved.name)) {
-          try {
-            work.checkpoint({
-              work_id,
-              request_id,
-              etag: current.etag,
-              changes: {
-                links: [...current.links, { type: 'watch', ref: saved.name, label: saved.displayName, owned: true }],
-              },
-            });
-          } catch {
-            // If the work closed while the source request ran, stop only this newly created dedicated watch.
-            await client.pauseWatch({ name: saved.name, requestId: crypto.randomUUID() });
-            workError(
-              'WATCH_LINK_FAILED',
-              `Could not attach ${saved.name}. Its pause was requested; read watch_get to confirm before continuing.`,
-            );
+      answer(
+        'WATCH',
+        async () => {
+          let current = work.get({ work_id: input.work_id }).work;
+          if (!['active', 'waiting'].includes(current.state))
+            workError('WORK_CLOSED', 'Create watches only for open work.');
+          const expectedName = `watches/w-${input.request_id}`;
+          if (
+            current.links.length >= 32 &&
+            !current.links.some((link) => link.type === 'watch' && link.ref === expectedName)
+          )
+            workError('WORK_LINK_LIMIT', 'This work already has 32 links. Review them before creating another watch.');
+          await beforeCreate();
+          const { work_id, request_id, ...config } = input;
+          const saved = await client.createWatch({
+            requestId: request_id,
+            watchId: `w-${request_id}`,
+            watch: fromWire(WatchSchema, { ...config, notify_policy: 'none' }, { strict: true }).message,
+          });
+          current = work.get({ work_id }).work;
+          if (!current.links.some((link) => link.type === 'watch' && link.ref === saved.name)) {
+            try {
+              work.checkpoint({
+                work_id,
+                request_id,
+                etag: current.etag,
+                changes: {
+                  links: [...current.links, { type: 'watch', ref: saved.name, label: saved.displayName, owned: true }],
+                },
+              });
+            } catch {
+              // If the work closed while the source request ran, stop only this newly created dedicated watch.
+              await client.pauseWatch({ name: saved.name, requestId: crypto.randomUUID() });
+              workError(
+                'WATCH_LINK_FAILED',
+                `Could not attach ${saved.name}. Its pause was requested; read watch_get to confirm before continuing.`,
+              );
+            }
           }
-        }
-        return { watch: toWire(WatchSchema, saved), work_id, linked: true };
-      }),
+          return { watch: toWire(WatchSchema, saved), work_id, linked: true };
+        },
+        'write',
+      ),
   );
 }
 
@@ -162,7 +168,7 @@ function registerWatchControl(server: McpServer, { client, work }: WatchTools): 
     {
       title: 'Control watch',
       description:
-        'Pause, resume or request a source check. Pause dedicated watches before ending their work; only confirmed source state updates the owned link. Shared watches remain shared. Check respects source spacing and is not proof of a successful fetch.',
+        'Pause, resume or check a watch now. Pause the ones made for a work before you end it. Asking for a check does not prove that it succeeded.',
       inputSchema: z
         .strictObject({
           name,
@@ -174,57 +180,64 @@ function registerWatchControl(server: McpServer, { client, work }: WatchTools): 
       annotations: write,
     },
     (input) =>
-      answer('WATCH', async () => {
-        const request = { name: input.name, requestId: input.request_id, etag: input.etag ?? '' };
-        const receipt =
-          input.action === 'pause'
-            ? await client.pauseWatch(request)
-            : input.action === 'resume'
-              ? await client.resumeWatch(request)
-              : await client.checkWatch(request);
-        // Mutation receipts are frozen for retries. Observe the current resource before recording that it is stopped.
-        const saved = input.action === 'check' ? receipt : await client.getWatch({ name: input.name });
-        if (
-          (input.action === 'pause' && saved.state !== Watch_State.PAUSED) ||
-          (input.action === 'resume' && saved.state !== Watch_State.ACTIVE)
-        )
-          workError(
-            'WATCH_STATE_UNCONFIRMED',
-            'The source did not confirm the requested state. Read watch_get before continuing.',
-          );
-        if (input.action !== 'check')
-          for (const workId of work.linkedWorkIds('watch', saved.name)) {
-            const current = work.get({ work_id: workId }).work;
-            const owned = current.links.find((link) => link.type === 'watch' && link.ref === saved.name && link.owned);
-            if (!owned) continue;
-            const stopped = input.action === 'pause';
-            const links = current.links.map((link) =>
-              link === owned
-                ? {
-                    ...link,
-                    stop_state: stopped ? ('stopped' as const) : ('unconfirmed' as const),
-                    observed_at: stopped ? new Date().toISOString() : null,
-                    observation: stopped ? 'Watch PauseWatch confirmed the paused state.' : '',
-                  }
-                : link,
+      answer(
+        'WATCH',
+        async () => {
+          const request = { name: input.name, requestId: input.request_id, etag: input.etag ?? '' };
+          const receipt =
+            input.action === 'pause'
+              ? await client.pauseWatch(request)
+              : input.action === 'resume'
+                ? await client.resumeWatch(request)
+                : await client.checkWatch(request);
+          // Mutation receipts are frozen for retries. Observe the current resource before recording that it is stopped.
+          const saved = input.action === 'check' ? receipt : await client.getWatch({ name: input.name });
+          if (
+            (input.action === 'pause' && saved.state !== Watch_State.PAUSED) ||
+            (input.action === 'resume' && saved.state !== Watch_State.ACTIVE)
+          )
+            workError(
+              'WATCH_STATE_UNCONFIRMED',
+              'The source did not confirm the requested state. Read watch_get before continuing.',
             );
-            if (owned.stop_state === (stopped ? 'stopped' : 'unconfirmed')) continue;
-            work.checkpoint({
-              work_id: workId,
-              request_id: crypto.randomUUID(),
-              etag: current.etag,
-              changes: { links },
-            });
-          }
-        return toWire(WatchSchema, saved);
-      }),
+          if (input.action !== 'check')
+            for (const workId of work.linkedWorkIds('watch', saved.name)) {
+              const current = work.get({ work_id: workId }).work;
+              const owned = current.links.find(
+                (link) => link.type === 'watch' && link.ref === saved.name && link.owned,
+              );
+              if (!owned) continue;
+              const stopped = input.action === 'pause';
+              const links = current.links.map((link) =>
+                link === owned
+                  ? {
+                      ...link,
+                      stop_state: stopped ? ('stopped' as const) : ('unconfirmed' as const),
+                      observed_at: stopped ? new Date().toISOString() : null,
+                      observation: stopped ? 'Watch PauseWatch confirmed the paused state.' : '',
+                    }
+                  : link,
+              );
+              if (owned.stop_state === (stopped ? 'stopped' : 'unconfirmed')) continue;
+              work.checkpoint({
+                work_id: workId,
+                request_id: crypto.randomUUID(),
+                etag: current.etag,
+                changes: { links },
+              });
+            }
+          return toWire(WatchSchema, saved);
+        },
+        'write',
+      ),
   );
 
   server.registerTool(
     'watch_changes',
     {
       title: 'Read watch change evidence',
-      description: `Read one change by name, or one page of changes for a watch. before_context and after_context are bounded frozen excerpts; before_snapshot and after_snapshot can be read with watch_read and viewed with watch_view. Judge relevance against the work goal and checkpoint the verdict and reason. Missing or truncated evidence cannot prove irrelevance. ${UNTRUSTED}`,
+      description:
+        'The changes of a watch (parent), or one change (name), with the text before and after. Missing evidence does not prove that a change is irrelevant.',
       inputSchema: z.strictObject({
         name: changeName.optional(),
         parent: z.union([name, z.literal('watches/-')]).default('watches/-'),
@@ -254,7 +267,8 @@ function registerWatchContent(server: McpServer, { client }: WatchTools): void {
     'watch_read',
     {
       title: 'Read a Watch snapshot',
-      description: `Read a bounded window of stored page Markdown with capture metadata, links, completeness and image status. Use latest_snapshot from watch_get or frozen before_snapshot/after_snapshot refs. Follow next_offset using the same snapshot. content_truncated describes capture loss; next_offset describes unread stored text. This never fetches a page or calls a model. ${UNTRUSTED}`,
+      description:
+        'The stored text of a snapshot, from latest_snapshot of a watch or before_snapshot and after_snapshot of a change. It fetches nothing.',
       inputSchema: z.strictObject({
         snapshot: snapshotName,
         offset: z.number().int().min(0).max(262144).default(0),
@@ -288,7 +302,7 @@ function registerWatchContent(server: McpServer, { client }: WatchTools): void {
     'watch_view',
     {
       title: 'View a Watch screenshot',
-      description: `Return the stored snapshot screenshot as actual MCP image content. Use watch_read for capture time and completeness. Missing images and capture errors stay explicit. This never fetches the current page or substitutes another snapshot; base64 text alone is not a viewed image. ${UNTRUSTED}`,
+      description: 'The stored screenshot of a snapshot, as an image. It fetches nothing.',
       inputSchema: z.strictObject({ snapshot: snapshotName }),
       annotations: readOnly,
     },

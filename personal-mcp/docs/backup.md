@@ -26,7 +26,7 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
   and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
   [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not the app's
   data, `delivery_totals` (counts of deliveries by state), `assistant_clients` (which clients reached which connection:
-  each one's next call writes it again), `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence,
+  each one's next call writes it again), `assistant_tool_counts` (daily usage counters), `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence,
   see below), Cloudflare's `_cf_*` tables, and the KV keys `backup`, `job:personal-mcp-backup`, `restore` and `verify`
   (this job's, its clock's, a restore's and a verification's own state), `second_copy` and `second_copy_pull` (below),
   `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed, which ops-v1 keeps out of

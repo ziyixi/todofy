@@ -300,5 +300,7 @@ def worker_package(
             "src/**",
             "test/**",
         ],
-        deps = [worker + "/src:source_audit_files"] + ([worker + "/test:source_audit_files"] if has_tests else []),
+        deps = [worker + "/src:source_audit_files"] +
+               ([worker + "/test:source_audit_files"] if has_tests else []) +
+               [check.split(":")[0] + ":source_audit_files" for check in checks if check.startswith(worker + "/")],
     )

@@ -249,7 +249,11 @@ export function newKeyDetail(page: Page, show: (detail: Detail) => void): Detail
       requestId = newRequestId();
       show({ title, body: [box] });
     };
-    show({ title: '新密钥', body: client.apiKey === '' ? lost(page, client, anew) : issued(page, client.apiKey) });
+    show({
+      title: '新密钥',
+      buttonsOnly: client.apiKey !== '',
+      body: client.apiKey === '' ? lost(page, client, anew) : issued(page, client.apiKey),
+    });
   };
   const box = form(
     () => void submit(),

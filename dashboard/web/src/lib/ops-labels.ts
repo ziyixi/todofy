@@ -320,6 +320,7 @@ const PASSKEY_PURPOSES: Readonly<Record<string, string>> = {
   remove_passkey: '移除通行密钥',
   register_passkey: '登记新的通行密钥',
   quota_plan: '切换用量方案',
+  restore_trash: '移回回收站里的文件',
   guard_clear: '解除降载',
   undo: '撤销改动',
   decide: '关闭或搁置事项',

@@ -71,16 +71,18 @@ def assistant_tools(proto, name = "assistant"):
         without_proto = "the app calls nothing; its table is an assistant.tools.v1.ToolTable, which Personal MCP reads",
     )
 
-def assistant_catalog(name, apps, skill, visibility = None):
-    """Personal MCP's side: `<name>.json`, the assistant.tools.v1.Catalog with every app's table and guide."""
+def assistant_catalog(name, apps, skill, guides, visibility = None):
+    """Personal MCP's side: `<name>.json`, the catalog and its separately served guide index."""
     tables = ["//%s/assistant:tools.json" % app for app in sorted(apps)]
     _compile(
         name = name + "_json",
-        srcs = tables + [skill],
-        outs = [name + ".json"],
+        srcs = tables + [skill, guides],
+        outs = [name + ".json", "assistant-guides.json"],
         arguments = ["join"] + ["--table=$(execpath %s)" % table for table in tables] + [
             "--skill=$(execpath %s)" % skill,
+            "--guides=$(execpath %s)" % guides,
+            "--guides-out=$(execpath assistant-guides.json)",
             "--out=$(execpath %s.json)" % name,
         ],
     )
-    ts_source_library(name = name, srcs = [name + ".json"], visibility = visibility)
+    ts_source_library(name = name, srcs = [name + ".json", "assistant-guides.json"], visibility = visibility)

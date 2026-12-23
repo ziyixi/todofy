@@ -348,7 +348,7 @@ it('backs up every table and KV key in bounded steps, then restores them row for
     started_at: new Date(SLOT).toISOString().replace('.000', ''),
     trigger: 'scheduled',
     excluded: {
-      tables: ['delivery_totals', 'subscriptions', 'deliveries', 'assistant_clients'],
+      tables: ['delivery_totals', 'subscriptions', 'deliveries', 'assistant_clients', 'assistant_tool_counts'],
       kv: [
         'backup',
         'restore',
@@ -365,9 +365,15 @@ it('backs up every table and KV key in bounded steps, then restores them row for
   expect(manifest.tables.map((table) => table.name)).toEqual(
     Object.keys(source).filter(
       (name) =>
-        !['delivery_totals', 'subscriptions', 'deliveries', 'assistant_clients', 'sqlite_sequence', 'kv'].includes(
-          name,
-        ),
+        ![
+          'delivery_totals',
+          'subscriptions',
+          'deliveries',
+          'assistant_clients',
+          'assistant_tool_counts',
+          'sqlite_sequence',
+          'kv',
+        ].includes(name),
     ),
   );
   await expectBackupRows(rt, manifest, source);

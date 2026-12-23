@@ -9,6 +9,7 @@ assistant_catalog(
     name = "assistant-catalog",
     apps = PLUGIN_APPS.get("assistant", []),
     skill = "//personal-mcp/plugin:skill",
+    guides = "//personal-mcp/plugin:guides.md",
 )
 
 worker_sources(

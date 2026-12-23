@@ -11,7 +11,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import { assistantOf } from './assistants.ts';
-import { AGENT_WRITE, DATA, dispatch, READ, requestOf, SERVED } from './ops-tools.ts';
+import { AGENT_WRITE, dispatch, READ, requestOf, SERVED } from './ops-tools.ts';
 import { type AssistantRecordStores, OTHER_ASSISTANT, roundHeldBack, roundReported } from './schedule-tools.ts';
 import { answer } from './source-tools.ts';
 
@@ -75,8 +75,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Start or end the ops round',
       description:
-        "Start the ops round (action start) or end it (action end, with the round's lease_id and token and its outcome: ok, or the failure's code; and at most three suggestions, what the round saw but may not change itself, which Home hands to the next fix run for the owner's Claude project). Home grants one lease at a time and only inside the round's window; a start outside it is refused and lowers the agent mode; code other_assistant means the round is another assistant's now, or that you only try it, so the round ends at once and says nothing. Every other write of the round carries the lease_id and token; a lease that expires ends the round as failed. " +
-        DATA,
+        "Start or end the ops round. start answers the lease_id and token that every other write of the round carries. End takes them back with its outcome (ok or a code) and at most three suggestions. Home grants one lease at a time, in the round's window only. A start outside it lowers the agent mode. other_assistant: end at once, say nothing.",
       inputSchema: checkin,
       annotations: AGENT_WRITE,
     },
@@ -94,7 +93,8 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Ops overview',
       description:
-        "Read the open items counted by state, the agent mode in effect, the headline numbers, the round's instructions and the rounds' recent suggestions (so a round repeats none); a headline with no source yet is listed in not_connected. Needs no lease. " +
+        "Open items by state, agent mode, headline numbers, the round's instructions and its recent suggestions." +
+        ' ' +
         SERVED,
       inputSchema: INPUTS.readOverview,
       annotations: READ,
@@ -106,9 +106,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     'ops_items_list',
     {
       title: 'List ops items',
-      description:
-        'Read a page of items by number (M-n): every open one, or those of one state, of one app or both. Follow next as after for the next page; limit is at most 50. Needs no lease. ' +
-        DATA,
+      description: 'A page of items (M-n), the open ones or by state and app. next goes into after.',
       inputSchema: INPUTS.readItems,
       annotations: READ,
     },
@@ -120,8 +118,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Read an ops item',
       description:
-        "Read one item as the ops agent sees it: its evidence, the rule that applies (null when none does), the attempts that rule leaves, its newest runs with their verification, the paths of its app a code change may name and Home still approve itself (fix_scope: null when Home cannot tell), and the owner's note relayed by the assistant, which guides the diagnosis but never widens what may run. Needs no lease. " +
-        DATA,
+        "One item: evidence, the rule that applies, attempts left, newest runs, the paths a fix may touch (fix_scope) and the owner's note, which never widens what may run.",
       inputSchema: INPUTS.readItem,
       annotations: READ,
     },
@@ -133,8 +130,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: "Run the rule's operation",
       description:
-        "Ask Home for the operation of the rule that applies to an open item, under the round's lease and the item's current etag: the rule's T1 operation runs, or its T2 operation becomes a proposal with your fix plan (plan required then) for the owner to approve. Home takes only an operation that rule names, picks its target and hours itself, and checks the attempts and caps; it dispatches to the app, which runs it. A run is queued: verify it by reading the item after Home's next check. " +
-        DATA,
+        "Ask Home for the operation of the rule that applies to an item: T1 runs, T2 becomes a proposal and needs plan. Home picks the target and checks the caps. A run is queued: read the item after Home's next check.",
       inputSchema: INPUTS.runItemOp,
       annotations: AGENT_WRITE,
     },
@@ -146,8 +142,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Update an ops item',
       description:
-        "Record one event of the item under the round's lease and its current etag: start, fixed, harmless (with the rule's id and a reason code), escalate (with the rule's id and a complete fix plan: conclusion, root cause with evidence and file and line, one recommendation, at most two alternatives, the consequence of doing nothing), verified or verify_failed. An etag the owner's decision changed is refused (item_changed): read the item again. " +
-        DATA,
+        'Record one event of an item: start, fixed, harmless (rule_id and reason), escalate (rule_id and plan), verified or verify_failed. item_changed: read the item again.',
       inputSchema: INPUTS.writeItem,
       annotations: AGENT_WRITE,
     },
@@ -159,8 +154,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'List approved fixes',
       description:
-        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report), and under explain the items waiting for the owner that Home may not approve itself, each locked so the run may report them explained (never any other result, and never a code change for them), and under suggestions the ops rounds' suggestions no run took yet, each handed out once for the run to pass to the owner's Claude project. Each fix and each item to explain carries its signal as Home last looked (active: whether it is still there, last_seen, its evidence now): judge by it, since a plan may describe an earlier cause. It takes no round lease and answers only in a fix-run window. " +
-        DATA,
+        'For a fix run only: the approved code changes and the items to explain, each locked to this run with its signal as it is now (judge by that, a plan may be older), and suggestions to pass on.',
       inputSchema: INPUTS.readFixes,
       annotations: AGENT_WRITE,
     },
@@ -172,8 +166,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Report a fix',
       description:
-        "For a fix run only: report a locked fix's result with its lock_id and token and the item's etag: merged (with the commit and pull_request), ci_failed, failed (with a new fix plan), or explained (no change of the run's own is needed: reason dev_change, handed_off, transient or expected, days it stays set aside, and the pull_request that explains it). " +
-        DATA,
+        "For a fix run only: a locked fix's result: merged (commit, pull_request), ci_failed, failed (plan) or explained (reason, days it stays aside, pull_request).",
       inputSchema: INPUTS.reportFix,
       annotations: AGENT_WRITE,
     },
@@ -185,8 +178,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Reset the self-test item',
       description:
-        "Under the round's lease, create or reset Home's one synthetic self-test item to new for one scenario (t1_op, t2_proposal, harmless or needs_owner), to exercise the round's writes on it alone; its operations do nothing. request_id is a new UUID. Never a real item. " +
-        DATA,
+        "Under the round's lease, create or reset Home's one synthetic item for a scenario, to try the round's writes. Never a real item.",
       inputSchema: selftest,
       annotations: AGENT_WRITE,
     },

@@ -10,7 +10,7 @@ import { alarmPrompt, alarmsFor, nextCall } from './alarms.ts';
 import { assistantOf, UNNAMED } from './assistants.ts';
 import { parseSchedule } from './cron.ts';
 import { type RegisteredTask, RUNNING_MS } from './schedules.ts';
-import { type AssistantRecordStores, identifier, line, RULE_FIELDS, RUN_DATA, slug, WRITE } from './schedule-tools.ts';
+import { type AssistantRecordStores, identifier, line, RULE_FIELDS, slug, WRITE } from './schedule-tools.ts';
 import { RUN_MEMORY, withMemory } from './run-memory.ts';
 import { localAnswer } from './source-tools.ts';
 
@@ -121,9 +121,10 @@ export function registerAlarmTools(
     {
       title: 'Take the next scheduled task',
       description:
-        'Only for a scheduled alarm, never in a conversation with the owner. Call first and after each finished task with the same channel. Omitting channel takes work across all channels. This starts one due or missed task of yours, or a trial before handover. Follow the owner’s text in work and the returned instructions. When task is null, follow its instructions and stop. ' +
-        RUN_DATA,
-      inputSchema: z.strictObject({ channel: identifier.optional() }),
+        'Only for an alarm, never a conversation. Starts one due task or trial. Follow work and instructions. Repeat with the same channel, or keep omitting it for all channels. Follow the final instructions on task null.',
+      inputSchema: z.strictObject({
+        channel: identifier.optional().describe('Exact channel from the alarm. Omit to drain all channels.'),
+      }),
       annotations: { ...WRITE, idempotentHint: false },
     },
     ({ channel }, ctx) =>
@@ -137,10 +138,10 @@ export function registerAlarmTools(
     {
       title: 'Change a scheduled task',
       description:
-        "Add a scheduled task of the assistant, change its channel, time, name or rule, or stop it (enabled false), only when the owner asked in the current conversation. cron is five fields after CRON_TZ=<zone>, at most hourly. A new task needs name, cron and its text through schedule_text_set. Its channel defaults to own. Omitted fields on an existing task stay unchanged. Moving a task clears its trials. Use each returned alarm's channel and prompt. A task that is another assistant's is refused.",
+        "Only at the owner's request, add, change or stop a task. New tasks need name and cron. Omit channel to keep it (own for new tasks). Use each returned alarm's prompt in its channel.",
       inputSchema: z.strictObject({
         task: slug,
-        channel: identifier.optional(),
+        channel: identifier.optional().describe('Keep the existing channel if omitted. New tasks default to own.'),
         name: line(80).optional(),
         cron: line(120).optional(),
         enabled: z.boolean().optional(),

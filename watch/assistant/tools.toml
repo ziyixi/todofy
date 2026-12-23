@@ -7,21 +7,21 @@ service = "watch.ui.v1.WatchUiService"
 name = "watch_list"
 title = "List watches"
 method = "ListWatches"
-description = "Read a page of existing watches. Attach an existing watch as a shared work link; preserve its notification settings and ownership."
+description = "The watches there are, with health and settings."
 fields = ["filter", "page_size", "page_token"]
 
 [[tools]]
 name = "watch_get"
 title = "Read watch"
 method = "GetWatch"
-description = "Read the source-owned settings, actual check times and health. Broken, paused and never checked do not mean no change."
+description = "One watch: settings, real check times and health. Paused, broken or never checked does not mean nothing changed."
 fields = ["name"]
 
 [[tools]]
 name = "watch_preview"
 title = "Preview a watch"
 method = "PreviewWatch"
-description = "Fetch and extract the selected region before creating a watch. If the requested condition is already true, act on that evidence now. Source robots rules, cached reads and fetch spacing still apply; no model is called."
+description = "Fetch and extract a page before creating or changing a watch. If already true, tell the owner. Follow the existing scope."
 untrusted = true
 fields = [
   "watch.name",
@@ -47,7 +47,7 @@ fields = [
 name = "watch_update"
 title = "Update watch"
 method = "UpdateWatch"
-description = "Change only the supplied settings using the current watch etag. Existing notification policy and unrelated settings are preserved. Source changes follow Watch's native baseline rules; intent changes alone do not reset the comparison."
+description = "Change only the supplied settings using the current etag. Keep notifications and retry with the same request_id and input."
 fields = [
   "watch.name",
   "watch.etag",

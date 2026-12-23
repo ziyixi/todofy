@@ -79,14 +79,18 @@ class CompileToolsTest(unittest.TestCase):
         with self.assertRaisesRegex(MethodsError, "a_get is in watch and in other"):
             compile_tools.joined([one, {**one, "app": "other"}])
         base = "# Skill\n\n技能版本：00000000（原样留着）\n"
-        skill = compile_tools.composed_skill(base, [one, table(READ)])
-        self.assertTrue(skill.endswith("## Watches\n\nLook first.\n"))
+        skill = compile_tools.composed_skill(base)
+        self.assertNotIn("Look first.", skill)
         self.assertRegex(skill, r"(?m)^技能版本：[0-9a-f]{8}（原样留着）$")
-        self.assertNotEqual(skill.split("\n")[2], compile_tools.composed_skill(base, []).split("\n")[2])
+        self.assertNotEqual(skill, compile_tools.composed_skill(base + "A change to the core."))
+        guides = compile_tools.guide_index("# Guides\n## cloud\nCloud text", [one])
+        self.assertEqual(guides, {"watch": "## Watches\n\nLook first.", "cloud": "Cloud text"})
+        with self.assertRaisesRegex(MethodsError, "duplicate guide"):
+            compile_tools.guide_index("# Guides\n## watch\nDuplicate", [one])
         # What stands on the version line does not count, so the source may hold anything there.
-        self.assertEqual(skill, compile_tools.composed_skill(base.replace("00000000", ""), [one]))
+        self.assertEqual(skill, compile_tools.composed_skill(base.replace("00000000", "")))
         with self.assertRaisesRegex(MethodsError, "exactly one line"):
-            compile_tools.composed_skill("# Skill\n", [])
+            compile_tools.composed_skill("# Skill\n")
 
 
 if __name__ == "__main__":
