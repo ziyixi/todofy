@@ -33,7 +33,14 @@ On a new disk, before any workload starts, the installer runs the daily backup C
 `platform-restore` (`platform restore`): when Newsletter's database is absent, the newest complete
 [off-site backup](../../storage/docs/vps-backup.md) is downloaded, checked and rebuilt in place (`state_restore`
 `restored`); with no backup recorded it starts empty (`nothing_recorded`); with a database present, migrated or kept, it
-reads nothing (`current`). A failure stops the install before Newsletter starts (`STATE_RESTORE_FAILED`).
+reads nothing (`current`). A failed attempt prints a code as `state_restore`. The installer checks again every minute
+for up to an hour on `list_refused` or `storage_unreachable`, allowing time to connect Dropbox or finish releasing
+Storage. Other failures and an expired wait stop the install before Newsletter starts (`STATE_RESTORE_FAILED`).
+After correcting the cause, repeat the same command.
+
+A restored Newsletter database needs the original live settings. With mock settings the installer stops before rollout
+(`RESTORED_NEWSLETTER_NEEDS_LIVE_SETTINGS`). Check the mail provider, sender and recipient before resuming. The
+engine also checks the original delivery settings at startup.
 
 The installer then starts Newsletter and Platform from the bundle, with Newsletter's daily trigger suspended, and
 applies Flux's controllers and releases last (`flux` `applied`). From then on Flux applies whatever Deploy published for

@@ -33,7 +33,7 @@ Deploy waits for them before it records the release. Flux keeps trying a release
 | --- | --- |
 | `go/cmd/platform/` | The image's one program, on the [service framework](../docs/service-kit.md): `status-daemon`, `observer`, `observer-systemd`, `job platform-backup`, `restore`, `rebuild`, `reach`, `trace-token`, `probe` |
 | `go/status/` | The [status API](go/status/README.md): what the configured workloads run |
-| `go/observer/`, `go/systemd/` | The observer CronJob: read-only observations and signed receipts ([observer](../fleet/docs/observer.md), [host boundary](systemd/README.md)) |
+| `go/observer/`, `go/systemd/` | The observer CronJob: read-only observations and signed receipts ([observer](../fleet/docs/observer.md), [host boundary](systemd/README.md)). A new disk starts its sequence from the current Unix minute so five-minute reports can resume after a disk loss. |
 | `go/backup/` | The daily `platform-backup` job: SQLite snapshots of Newsletter's database into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `platform restore`, which the installer runs on a new disk |
 | `go/kube/`, `go/newsletter/` | The read-only Kubernetes client, and Newsletter's monitoring routes |
 | `go/reach/` | What the installer asks of the Pod network from inside the daemon's container: the API server, the cluster's DNS and each fixed resolver |
