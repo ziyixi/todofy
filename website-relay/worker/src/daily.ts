@@ -31,9 +31,9 @@ export interface DailyLook {
 export function dailyState(runs: readonly RunSummary[], checks: readonly Receipt[], now: number): DailyState {
   const slot = newestSlot(JOB, now) ?? now;
   const since = runs.filter((run) => Date.parse(run.createdAt) >= slot);
-  if (since.some((run) => ACTIVE_STATUSES.has(run.status))) return 'under_way';
   const green = (id: number) => runs.every((run) => run.id !== id || run.conclusion === 'success');
   if (checks.some((check) => Date.parse(check.checkedAt ?? '') >= slot && green(check.runId))) return 'done';
+  if (since.some((run) => ACTIVE_STATUSES.has(run.status))) return 'under_way';
   return since.length >= TRIES || now >= slot + JOB.giveUpHours * HOUR_MS ? 'given_up' : 'owed';
 }
 

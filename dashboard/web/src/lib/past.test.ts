@@ -110,13 +110,14 @@ describe('an app’s two weeks', () => {
       { day: '2026-09-29', value: 1 },
     ];
     const throughput = { unit: '封', last_day: 1, last_week: 4, days, hours: [] };
-    expect(handled(throughput, 0)).toEqual({
+    expect(handled({ ...throughput, days: days.slice(0, 2) }, 0, NOW)?.values).toEqual([3, 0]);
+    expect(handled(throughput, 0, NOW)).toEqual({
       unit: '封',
       at: [at('2026-09-27T12:00:00Z'), at('2026-09-28T12:00:00Z')],
       values: [3, 0],
     });
-    expect(handled(throughput, at('2026-09-28T00:00:00Z'))).toBeNull();
-    expect(handled(null, 0)).toBeNull();
+    expect(handled(throughput, at('2026-09-28T00:00:00Z'), NOW)).toBeNull();
+    expect(handled(null, 0, NOW)).toBeNull();
   });
 });
 

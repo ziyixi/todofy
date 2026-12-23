@@ -79,6 +79,24 @@ describe('what the day still owes', () => {
     // A check whose run has left the page of runs that is read still counts.
     expect(dailyState(yesterday, [receipt(2, '2026-10-05T10:41:00Z')], NOW)).toBe('done');
   });
+  it('keeps the completed daily check while an unrelated push runs later', () => {
+    const submitted = ran(2, '2026-10-05T10:17:03Z');
+    const push = ran(3, '2026-10-05T19:55:00Z', { status: 'in_progress', conclusion: null });
+    const now = Date.parse('2026-10-05T20:12:00Z');
+    const checks = [receipt(2, '2026-10-05T10:18:00Z'), receipt(1, '2026-10-04T10:18:00Z')];
+    expect(dailyState([push, submitted], checks, now)).toBe('done');
+    const report = dailyReport([push, submitted], checks, now);
+    const morning = Date.parse('2026-10-06T08:44:00Z');
+    expect(dailyReport([push, submitted], checks, morning).recent_runs?.[0]?.state).toBe('succeeded');
+    expect(report.late).toBe(false);
+    expect(report.recent_runs?.[0]).toMatchObject({
+      state: 'succeeded',
+      attempt_count: 1,
+      end_time: '2026-10-05T10:18:00.000Z',
+    });
+    expect(dailyState([push], [receipt(3, '2026-10-05T20:10:00Z')], now)).toBe('under_way');
+  });
+
   it('waits for a run that is queued or running', () => {
     const queued = ran(2, '2026-10-05T10:17:03Z', { status: 'queued', conclusion: null });
     expect(dailyState([queued, ...yesterday], [], NOW)).toBe('under_way');
