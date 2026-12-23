@@ -1,8 +1,9 @@
 """Durable deployment admission gate and local activity receipts.
 
-The service's exclusive process lock proves old processes have stopped before
-startup recovers abandoned leases. A frozen receipt never asserts that unknown
-provider outcomes succeeded, and queued DAG continuations remain intact.
+A stopping process closes the gate and its successor reopens it. The service's
+exclusive process lock proves old processes have stopped before startup recovers
+abandoned leases. Queued DAG continuations and unknown provider outcomes stay as
+they were.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import asyncio
 from collections.abc import Iterator
 import contextlib
 import contextvars
-import json
 import logging
 from typing import TYPE_CHECKING
 import uuid
@@ -25,8 +25,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The keys a stopping process closes admission under (`newsletter admin drain
-# stop`). Its successor reopens them; a release's or a pause's key stays.
+# How a closing's key starts. An older version reopens only such a key.
 STOP_PREFIX = "stop-"
 # How often an ended activity's unconfirmed Close is retried, and how long one
 # attempt may wait. A context always ends at its own lifetime (at most 840 s),
@@ -71,10 +70,10 @@ def register_model_context(name: str) -> None:
 
 
 def draining() -> bool:
-    """Whether a deployment closed admission while the current activity runs.
+    """Whether a stop closed admission while the current activity runs.
 
     Work that only waits (a queued batch turn) stops waiting then, so the
-    release is not held behind a provider's queue.
+    stop is not held behind a provider's queue.
     """
     current = _CURRENT.get()
     if current is None:
@@ -97,15 +96,11 @@ def confirm_model_context_closed(name: str) -> None:
 
 
 class DrainError(Exception):
-    """A safe machine-readable deployment conflict."""
-
-    def __init__(self, code: str) -> None:
-        self.code = code
-        super().__init__(code)
+    """New work was refused: the process is stopping."""
 
 
 class DeploymentDrain:
-    """Serialize admission and freeze against the authoritative SQLite owner."""
+    """Serialize admission and a stop against the authoritative SQLite owner."""
 
     def __init__(self, store: storage.Store) -> None:
         self.store = store
@@ -127,8 +122,8 @@ class DeploymentDrain:
     def recover(self) -> None:
         """Mark old leases interrupted only under the exclusive process lock.
 
-        One whose model context may still be open stays in the way of a
-        release until ``confirm_closing`` has the Router's word for it.
+        One whose model context may still be open counts as in flight until
+        ``confirm_closing`` has the Router's word for it.
         """
         with self.store.transaction():
             self.store.db.execute(
@@ -141,11 +136,16 @@ class DeploymentDrain:
                 f"AND NOT EXISTS ({_OPEN_CONTEXTS})"
             )
 
-    def reopen_after_stop(self) -> None:
-        """Reopen a gate the stopped predecessor closed for its own exit."""
-        key = self._active_key()
-        if key is not None and key.startswith(STOP_PREFIX):
-            self.resume(key)
+    def reopen_admission(self) -> None:
+        """Reopen the gate; only a stopped predecessor ever closes it."""
+        with self.store.transaction():
+            self.store.db.execute(
+                "UPDATE deployment_drains SET state='resumed' WHERE "
+                "request_key=(SELECT request_key FROM deployment_gate)"
+            )
+            self.store.db.execute(
+                "UPDATE deployment_gate SET request_key=NULL WHERE singleton=1"
+            )
 
     @contextlib.contextmanager
     def activity(self, kind: str, *, required: bool = True) -> Iterator[bool]:
@@ -160,7 +160,7 @@ class DeploymentDrain:
                 )
         if blocked:
             if required:
-                raise DrainError("deployment_draining")
+                raise DrainError
             yield False
             return
         token = _CURRENT.set((self, lease))
@@ -199,8 +199,8 @@ class DeploymentDrain:
     async def confirm_closing(self, client: models.ModelClient) -> None:
         """Retry Close for ended activities and finish the confirmed ones.
 
-        Their local work is over, here or in a process that died; a release
-        still waits for them, because only the Router's Close confirms that
+        Their local work is over, here or in a process that died; they still
+        count as in flight, because only the Router's Close confirms that
         the remote context stopped. All are asked at once, so a silent Router
         takes one attempt's time and no more.
         """
@@ -254,66 +254,21 @@ class DeploymentDrain:
                     logger, phase="model_cleanup_retry", error=exc
                 )
 
-    def begin(self, key: str) -> dict[str, object]:
-        """Close admission durably, returning the same operation on retries."""
-        self._validate_key(key)
+    def close_admission(self) -> dict[str, object]:
+        """Close admission until the next process starts; its status so far."""
         with self.store.transaction():
-            existing = self._operation(key)
-            if existing is not None:
-                return existing
-            if self._active_key() is not None:
-                raise DrainError("deployment_conflict")
-            self.store.db.execute(
-                "INSERT INTO deployment_drains VALUES (?,'draining',NULL)",
-                (key,),
-            )
-            self.store.db.execute(
-                "UPDATE deployment_gate SET request_key=? WHERE singleton=1",
-                (key,),
-            )
-            return self._status(key)
-
-    def freeze(self, key: str) -> dict[str, object]:
-        """Freeze after activities and submitting ledgers are empty."""
-        self._validate_key(key)
-        with self.store.transaction():
-            operation = self._operation(key)
-            if operation is None or self._active_key() != key:
-                raise DrainError("deployment_conflict")
-            if operation["state"] == "frozen":
-                return operation
-            status = self._status(key)
-            if status["busy"]:
-                raise DrainError("deployment_busy")
-            status["state"] = "frozen"
-            self.store.db.execute(
-                "UPDATE deployment_drains SET state='frozen',receipt=? "
-                "WHERE request_key=?",
-                (json.dumps(status, sort_keys=True), key),
-            )
-            return status
-
-    def resume(self, key: str) -> dict[str, object]:
-        """Reopen matching admission without resolving interrupted history."""
-        self._validate_key(key)
-        with self.store.transaction():
-            operation = self._operation(key)
-            if operation is None:
-                raise DrainError("deployment_conflict")
-            active = self._active_key()
-            if active is not None and active != key:
-                raise DrainError("deployment_conflict")
-            if operation["state"] != "resumed":
+            if self._active_key() is None:
+                key = STOP_PREFIX + str(uuid.uuid4())
                 self.store.db.execute(
-                    "UPDATE deployment_drains SET state='resumed' "
-                    "WHERE request_key=?",
+                    "INSERT INTO deployment_drains VALUES (?,'draining',NULL)",
                     (key,),
                 )
                 self.store.db.execute(
-                    "UPDATE deployment_gate SET request_key=NULL "
-                    "WHERE singleton=1"
+                    "UPDATE deployment_gate SET request_key=? "
+                    "WHERE singleton=1",
+                    (key,),
                 )
-            return self._status(key)
+            return self._status(self._active_key())
 
     def status(self) -> dict[str, object]:
         """Read a consistent, content-free snapshot of the current gate."""
@@ -321,7 +276,7 @@ class DeploymentDrain:
             return self._status(self._active_key())
 
     def closed(self) -> bool:
-        """Whether a deployment holds the gate (draining or frozen)."""
+        """Whether a stopping process closed the gate."""
         return self._active_key() is not None
 
     def _active_key(self) -> str | None:
@@ -329,18 +284,6 @@ class DeploymentDrain:
             "SELECT request_key FROM deployment_gate WHERE singleton=1"
         ).fetchone()
         return str(row[0]) if row[0] is not None else None
-
-    def _operation(self, key: str) -> dict[str, object] | None:
-        row = self.store.db.execute(
-            "SELECT state,receipt FROM deployment_drains WHERE request_key=?",
-            (key,),
-        ).fetchone()
-        if row is None:
-            return None
-        if row[0] == "frozen":
-            value: dict[str, object] = json.loads(row[1])
-            return value
-        return self._status(key)
 
     def _count(self, table: str, predicate: str) -> int:
         # All callers supply fixed identifiers and predicates, never HTTP data.
@@ -409,10 +352,3 @@ class DeploymentDrain:
             "unknown": unknown,
             "queued": queued,
         }
-
-    @staticmethod
-    def _validate_key(key: str) -> None:
-        if not 1 <= len(key) <= 128 or any(
-            not 33 <= ord(char) <= 126 for char in key
-        ):
-            raise DrainError("deployment_invalid_key")

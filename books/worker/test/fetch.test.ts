@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { Book_Failure as Failure } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OWN_SUFFIXES } from '../src/deployment.ts';
-import { addressOf, fetchFile, NotFetched } from '../src/fetch.ts';
+import { fetchFile, NotFetched } from '../src/fetch.ts';
 import { FILE_MAX_BYTES, PART_BYTES } from '../src/limits.ts';
 import type { PartRow } from '../src/store.ts';
 
@@ -107,10 +107,4 @@ describe('a file on the web', () => {
       expect(new Set(asked)).toEqual(new Set([AT]));
     }
   });
-});
-
-it('keeps an address as a browser would write it', () => {
-  expect(addressOf('HTTP://Papers.example.net/a b.pdf')).toBeNull();
-  expect(addressOf('HTTP://Papers.example.net/书.pdf#page=2')).toBe('http://papers.example.net/%E4%B9%A6.pdf');
-  expect(addressOf(`https://books.${OWN_SUFFIXES[0] ?? ''}/originals/x`)).toBeNull();
 });

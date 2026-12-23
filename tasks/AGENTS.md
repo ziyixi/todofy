@@ -37,10 +37,9 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   side: [parity/README.md](parity/README.md).
 - The page and its files open from the device (`@ziyixi/offline-shell`); task data is always read online. Do not add
   offline writes or private-data caching without a real need.
-- Todoist is not a task source; no app code reads or writes it (only the finished import's [tools](docs/import.md) can
-  read it).
-- Preserve imported IDs, archived state, history and source completion counts. API access and a green build
-  do not prove complete migration. Keep private snapshots outside the public repository.
+- Todoist is not a task source; no code reads or writes it.
+- Preserve imported IDs, archived state, history and source completion counts
+  ([what they are](docs/backup.md#one-time-todoist-import)).
 - Tasks backs itself up daily into its own bucket `tasks-backups` with the shared backup (`@ziyixi/backup-kit`'s
   `backupHost` in `worker/src/jobs.ts`), keeping the newest 42; `backup_verify` only reads them back. A migration that
   adds a table or column updates `worker/src/backup.ts` (its runtime test compares the schema) and

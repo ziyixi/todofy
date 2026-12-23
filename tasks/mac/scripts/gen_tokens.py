@@ -24,7 +24,7 @@ COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 HEX = re.compile(r"^#([0-9a-fA-F]{6})$")
 REFERENCE = re.compile(r"^var\(--([a-z0-9-]+)\)$")
 LENGTH = re.compile(r"^(\d+(?:\.\d+)?)(px|rem|ms)$")
-NAMED = re.compile(r"\{ key: '([a-z_]+)', name: '([^']+)', hex: '#([0-9a-f]{6})' \}")
+NAMED = re.compile(r"\{ name: '([^']+)', hex: '#([0-9a-f]{6})' \}")
 
 
 def block_after(text: str, start: int) -> str:
@@ -110,7 +110,7 @@ def render(tokens_css: str, tasks_css: str, colors_ts: str) -> str:
     named = NAMED.findall(colors_ts)
     if not named:
         raise ValueError("no colours in colors.ts")
-    for _key, display, hex_value in named:
+    for display, hex_value in named:
         lines.append(f'        ("{display}", "{hex_value}"),')
     lines += [
         "    ]",

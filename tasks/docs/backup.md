@@ -183,12 +183,23 @@ afterwards.
 Keep the old database until the restored one has run for a while, then delete it on purpose
 (`npx wrangler d1 delete <old name>`); it holds task content too.
 
-A Todoist re-import ([import.md](import.md)) is not a recovery path. It only rebuilds the state of the
-2026-10-17 cutover, and every native task, edit and completion since then would be lost.
-
 ## Rehearse locally
 
 The same commands work on a local copy: pass `--local --persist-to "$PRIV/d1"` in place of `--remote` to
 `migrations apply`, `execute` and `verify`, and any new UUID as the database id; `download --local --persist-to <dir>`
 reads a local bucket. `tasks/worker/test/runtime/backup.test.ts` runs a real backup from the jobs object,
 downloads it with wrangler, restores it into a new local D1 and compares it row for row; `bazel test //tasks/tools:backup_restore_test` covers the tool on synthetic data, in both manifest formats.
+
+## One-time Todoist import
+
+On 2026-10-17 the owner's Todoist account was imported once into the empty database and compared with its source
+([verification](verification.md)). What it left in the rows:
+
+- Projects, sections, labels, filters and tasks keep their Todoist IDs. A label that only old completions still named
+  got the ID `imported-label-<SHA-256 of its name>`.
+- Imported completions have `imported = 1`. They are history only: a task's count is `completed_base_count`, the
+  count Todoist gave, plus its completions made in Tasks.
+- `requests` holds one row `native-import` with the snapshot's digest.
+
+The exporter, the generator, their tests and their guide were then deleted;
+`git log -- tasks/tools/todoist-export.mjs tasks/docs/import.md` finds them.

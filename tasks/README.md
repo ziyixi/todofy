@@ -38,8 +38,8 @@ Mac 端由自己的工作流构建并发布为 GitHub Release。测试使用合�
 
 - [设计和界面](docs/design.md)、[批准的视觉基准](design-qa.md)、[协作规则](AGENTS.md)
 - [Goals](docs/goals.md)、[GTD](docs/gtd.md)、[规划就绪与导航](docs/planning-readiness.md)
-- [导入](docs/import.md)、[备份/恢复](docs/backup.md)、[验收边界](docs/verification.md)
+- [备份/恢复](docs/backup.md)、[验收边界](docs/verification.md)
 
-从 Todoist 导入的任务 ID 和历史保持不变；不读写 Todoist。交互式本地开发先运行合成服务器
+从 Todoist 导入的任务 ID 和历史保持不变；没有代码再读写 Todoist。交互式本地开发先运行合成服务器
 `node worker/test/runtime/dev-server.ts`（8798 端口），再用 `web/` 的 `dev` 命令打开页面，它把 `/api` 转给前者；
 构建/检查脚本委托 Bazel。工具与依赖安装见[根指南](../docs/dependencies.md)。

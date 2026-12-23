@@ -25,8 +25,8 @@ Newsletter's SQLite database is authoritative for every answer. The documents in
 its consumer (`newsletter/src/newsletter/notes_archive.py`) sends each issue and material after the fact, and nothing is
 read back, so an edit made in the notes does not return. The archive's state in these answers is what the consumer
 recorded when a copy was acknowledged or failed; answering never calls the notes application. The console takes
-no lock of the engine and registers no deployment activity, so its reads stay available while a release has frozen the
-engine's work.
+no lock of the engine and registers no deployment activity, so its reads stay available while a stop has closed the
+engine's admission.
 
 ## Transport and authentication
 

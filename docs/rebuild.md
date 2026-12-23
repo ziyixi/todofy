@@ -103,7 +103,7 @@ state 桶先于 backend 初始化。收信 Worker 尚未存在时，精确收信
 Website 首次需要内容身份初始化：设置 `WEBSITE_BOOTSTRAP_APPROVAL` 为配置中的准确网站 URL，
 运行 **Website release**，选择 `operation=bootstrap`，confirmation 填 `bootstrap:<网站主机名>`。
 全新空内容集合可勾选 `allow_empty`，此时 confirmation 必须为 `bootstrap:<网站主机名>:allow-empty`。
-`WEBSITE_LEGACY_REPOSITORY` 仅恢复旧网站发布记录时填写，空环境留空。首次内容要求见 [Website 发布](../website/docs/release.md)。
+首次内容要求见 [Website 发布](../website/docs/release.md)。
 网站读取凭据只交给 Actions；网站同步 Worker 只需要目标仓库的 Actions 读写和 Deployments 只读令牌。
 每日同步的时间写在 `website-relay/app.toml` 的 `[[jobs]]`（10:17 UTC），`website-relay/wrangler.toml` 的触发器只负责每小时看一次；无需 Notion 按钮或状态字段。
 Home 的“立即同步”与每日同步共享现有发布队列，真实检查和上线状态见 [网站同步运行说明](../website-relay/README.md)。
@@ -186,7 +186,7 @@ Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 
 清单分支通过 `CI gate` 后按[合并绿色分支](ci-cd.md#merging-a-green-branch)合入。保留环境用 `adopt`；已有 DO 身份不匹配会停止。
 核对 Access、Fleet/Home、Mail Hero 后，按应用开启初始暂停开关，最后设置源邮箱转发。
 真实收信、配置的任务来源写入（当前为 Tasks）、Newsletter 发送和网站内容分别验收。
-Tasks 的服务与数据边界见 [设计](../tasks/docs/design.md)；已有任务迁移按 [导入与切换](../tasks/docs/import.md)核对后再启用写入。
+Tasks 的服务与数据边界见 [设计](../tasks/docs/design.md)；恢复已有任务按[备份与恢复](../tasks/docs/backup.md)核对后再启用写入。
 
 新环境的邮件链路准备好后，关闭 bootstrap 创建的两个暂停变量，并发布使其生效：
 
@@ -313,7 +313,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | 应用 | 恢复来源和边界 |
 | --- | --- |
 | Mail Hero | [每日 R2 副本](../mail-hero/docs/native-backup.md)；保留事件、对象和投递身份 |
-| Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最近 42 份每日备份（六周），另有最新 1 份手动备份；核对任务 ID、完成次数和邮件引用。重新导入旧 Todoist 不是当前恢复路径 |
+| Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最近 42 份每日备份（六周），另有最新 1 份手动备份；核对任务 ID、完成次数和邮件引用 |
 | Mailsort | [每日完整 DO 备份](../mailsort/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；只恢复空对象，在途写入转为历史，不重放 Gmail 副作用 |
 | Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、定时任务登记、约定和游标；订阅与待投递的事件不恢复，客户端要重新订阅，业务来源从当前状态继续，不重放缺失历史 |
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |
