@@ -1,8 +1,8 @@
 # Scheduled runs
 
-The scheduled runs of the owner's Claude project: which there are, who does them, how each records that it was done,
-who starts a missed one again, and how the weekly upkeep does four runbooks in one go. Seventeen a week, few enough
-that a week without anyone's changes stays quiet (owner, 2026-12-22).
+The scheduled runs of the owner's Claude project: which there are, how each records that it was done, who starts a
+missed one again, and how the weekly upkeep does four runbooks in one go. Seventeen a week, few enough that a week
+without anyone's changes stays quiet (owner, 2026-12-22).
 
 Only this set is the project's. The personal assistant's scheduled tasks have a registry of their own; GitHub
 workflows are listed in [config/github-workflows.toml](../config/github-workflows.toml) and watched, like the server's
@@ -19,24 +19,9 @@ jobs and the Workers' schedules, by Home. No set starts, checks or makes up anot
 The table is [tools/scheduled-runs/runs.toml](../tools/scheduled-runs/runs.toml); a changed time changes there and in
 the project's scheduled task together.
 
-One more scheduled task stands outside the table: four times a day (4:43, 10:43, 16:43 and 22:43 Pacific) a thread brings
-the hand-over folder on the owner's Mac up to date, so that another agent can go on when Claude's quota is out. It keeps
-no record and no missed one is made up, because the next comes six hours later.
-
-## Codex does the runs
-
-For a trial period Codex does all five runs, whether or not Claude has quota (owner, 2026-12-23). They are scheduled in
-the ChatGPT desktop app on the owner's Mac, at the times of the table. Once Codex has one, the project's own task of the
-same name is switched off, not deleted, so that a run has one owner; until then the project's task still does it. What
-differs from the rest of this page and from the runbooks:
-
-- Instructions, clones and records are in the hand-over folder on that Mac, not in the repositories. The records there
-  use the same `runs.py` with `--state`; the thread that keeps the folder copies them to the project's shared folder.
-- Branches are `codex/…`: `ops-fix-*`, `review-*`, `deps-*`, `ci-health-*`, `docs-*` and `security-*`. The weekly upkeep
-  opens one pull request for CI and one for documents, because the checks know these prefixes.
-- A suggestion goes into the folder's log, from where the thread takes it to the coordinator. The report stays
-  `run_report`.
-- The connections and tools a run may use: [Codex session policy](../.codex/README.md#mcp-isolation-boundaries).
+One more scheduled task stands outside the table: twice a day (10:43 and 22:43 Pacific) a thread brings the hand-over
+folder up to date, so that another agent can go on when Claude's quota is out. It keeps no record and no missed one is
+made up, because the next comes twelve hours later.
 
 ## Begin, check, end
 
