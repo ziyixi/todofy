@@ -208,6 +208,13 @@ export class FakeDropbox {
     return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } });
   }
 
+  /** The drill runs two Dropbox apps on the same loopback hosts. Only this app's calls belong here. */
+  async accepts(request: Request): Promise<boolean> {
+    if (new URL(request.url).pathname === '/oauth2/token')
+      return new URLSearchParams(await request.clone().text()).get('client_id') === this.appKey;
+    return this.bearer(request) !== null;
+  }
+
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const endpoint = url.pathname;

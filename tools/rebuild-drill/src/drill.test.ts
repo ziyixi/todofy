@@ -147,7 +147,7 @@ async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
   const { name, bucket = 'BACKUPS', restore, tables } = app;
   try {
     if (restore !== undefined && note.askedMinutes === undefined && note.copy !== undefined) {
-      if (tables === undefined) {
+      if (tables === undefined && bucket !== null) {
         const there = await fresh.files(name, bucket);
         if (!there.some(({ key }) => key === `${note.copy ?? ''}manifest.json`)) return false;
         note.pulledMinutes = minutes;
@@ -220,9 +220,10 @@ test.for(apps)('$name works on what came back', async (app) => {
 
 test('every row is back, or the drill says why not', async () => {
   await snapshot(fresh, after);
-  const report = apps.map(({ name, lost = {} }) => {
+  const report = apps.map(({ name, lost = {}, omitSamples }) => {
     const had = before.get(name) ?? new Map<string, string[]>();
     const gone: Lost = missing(had, after.get(name) ?? new Map());
+    if (omitSamples) for (const [table, entry] of gone) gone.set(table, { ...entry, sample: '' });
     const rows = Object.fromEntries([...had].map(([table, all]) => [table, all.length]));
     const unexplained = [...gone.keys()].filter((table) => !(table in lost));
     const cameBack = Object.keys(lost).filter((table) => !gone.has(table));

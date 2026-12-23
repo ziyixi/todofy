@@ -24,6 +24,7 @@
 import { Severity, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { statusSignal as signal, writeStatus } from '@ziyixi/ops-kit';
+import { readRestore } from './archive-restore.ts';
 import { LOST_REASONS } from './ingest.ts';
 import { connected, drillReport, waitingSince } from './backup.ts';
 import { activePause } from './ops-catalog.ts';
@@ -111,6 +112,7 @@ export function recallStatus(store: Store, host: string | null, now: number): wi
       const found = signals(store, now);
       const today = store.usage(utcDay(now));
       const drillAge = drillReport(store, now).passedAgeHours;
+      const restore = readRestore(store);
       return {
         modes: { maintenance: false },
         signals: found,
@@ -120,6 +122,7 @@ export function recallStatus(store: Store, host: string | null, now: number): wi
           rows_written_today: today.rows_written,
           rows_read_today: today.rows_read,
           ...(drillAge === null ? {} : { restore_drill_age_hours: drillAge }),
+          ...(restore === null ? {} : { restoring: restore.phase === 'done' ? 0 : 1, restore_unread: restore.unread }),
         },
       };
     },

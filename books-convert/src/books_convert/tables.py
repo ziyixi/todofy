@@ -334,6 +334,8 @@ def _row(
     while k < width:
         if k in placed:
             span, lines = placed[k]
+            # A wider line of a stacked label cannot cover the next cell in this row.
+            span = min([span, *(other - k for other in placed if other > k)])
             row.append(Cell(re.sub(r"\s+", " ", cell_html(lines)).strip(), head, cols=span))
             k += span
         else:
