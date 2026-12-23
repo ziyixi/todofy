@@ -129,9 +129,11 @@ describe('a picked block', () => {
     serve(rent('3,900 yuan'), price('3,900 yuan'));
     await watchOf('plain');
     const created = clock;
+    expect((await health('plain'))?.browserRead).toBe(true);
     expect(await next('plain')).toEqual(BY_BROWSER);
     expect(clock - created).toBe(MINUTE);
     expect(await blockRow('plain')).toMatchObject({ selector: PRICE, via: 'http' });
+    expect((await health('plain'))?.browserRead).toBe(false);
     // Every change is looked for in the block only.
     serve(rent('3,900 yuan').replace('Ask at the desk', 'Ring twice'), price('3,900 yuan'));
     expect(await next('plain')).toMatchObject({ http: 0 });
@@ -168,6 +170,7 @@ describe('a picked block', () => {
     await watchOf('scripted', { checkIntervalMinutes: 60 });
     await settled('scripted');
     expect((await blockRow('scripted'))?.via).toBe('browser');
+    expect((await health('scripted'))?.browserRead).toBe(true);
     const last = clock;
     expect(await next('scripted')).toEqual(BY_BROWSER);
     expect(clock - last).toBeGreaterThan(5 * HOUR);

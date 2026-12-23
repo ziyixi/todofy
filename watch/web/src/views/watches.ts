@@ -16,6 +16,13 @@ import type { ViewContext } from '../app.ts';
 import { blockNow, blockOf } from './block.ts';
 import { CHANGED, FILTERED, openPage } from './windows.ts';
 
+/** What a check that could read the page found. */
+const FOUND: Partial<Record<WatchHealth_Outcome, string>> = {
+  [WatchHealth_Outcome.CHANGED]: '有变化',
+  [WatchHealth_Outcome.FILTERED]: '只有噪声',
+  [WatchHealth_Outcome.NOT_MODIFIED]: '未修改（304）',
+};
+
 /** A watch's last check in words. */
 export function lastCheck(watch: Watch, now: number): string {
   const health = watch.health;
@@ -24,14 +31,8 @@ export function lastCheck(watch: Watch, now: number): string {
     return `${blockOf(watch) === null ? '换了要读的' : '换了一块'}，等下一次检查`;
   if (health.lastOutcome === WatchHealth_Outcome.FAILED)
     return `${relative(health.lastCheckTime, now)}：${failureText(health.lastFailure, health.lastHttpStatus)}`;
-  const outcome =
-    health.lastOutcome === WatchHealth_Outcome.CHANGED
-      ? '有变化'
-      : health.lastOutcome === WatchHealth_Outcome.NOT_MODIFIED
-        ? '未修改（304）'
-        : '无变化';
   const subject = watch.fetcher === Watch_Fetcher.BROWSER ? '正文比较' : '检查';
-  return `${relative(health.lastCheckTime, now)}${subject}：${outcome}`;
+  return `${relative(health.lastCheckTime, now)}${subject}：${FOUND[health.lastOutcome] ?? '无变化'}`;
 }
 
 /** The watch's changes, day by day, as a strip without an axis; null: it had none. */

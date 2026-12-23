@@ -258,9 +258,13 @@ describe('watches and health', () => {
       watch('broken', failed(FailureReason.HTTP_ERROR, Watch_State.BROKEN)),
       watch('blocked', failed(FailureReason.CHALLENGE_PAGE)),
       watch('spa', failed(FailureReason.JS_QUOTA_EXHAUSTED)),
+      watch('counter', { health: { lastCheckTime: timestampFromMs(NOW), lastOutcome: WatchHealth_Outcome.FILTERED } }),
     ]);
     const root = await mount(server, '/watches');
-    await until(() => root.querySelectorAll('article.watch').length === 4);
+    await until(() => root.querySelectorAll('article.watch').length === 5);
+    // Only a visitor counter moved.
+    expect(text(root)).toContain('检查：只有噪声');
+    expect(text(root)).not.toContain('检查：有变化');
     expect(text(root)).toContain('网站返回错误（HTTP 500）');
     expect(text(root)).toContain('今日 JS 配额已用完');
     root.querySelector<HTMLAnchorElement>('nav a[href="/status"]')?.click();

@@ -76,6 +76,7 @@ import { changeMessage, watchMessage, withBackoff } from './model.ts';
 import type { Comparison } from './preview.ts';
 import { REASONS, watchError } from './reasons.ts';
 import type { ChangeStateName, Store, WatchRow } from './store.ts';
+import { taskCounts } from './tasks.ts';
 
 /** What every handler gets from WatchState. */
 export interface ApiContext {
@@ -169,6 +170,11 @@ function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch
     ctx.now,
   );
   result.latestSnapshot = latestEvidence(ctx.store, row.id);
+  if (result.health !== undefined)
+    result.health.browserRead =
+      result.source?.block === undefined
+        ? result.fetcher === Watch_Fetcher.BROWSER
+        : ctx.store.block(row)?.via !== 'http';
   // Up to 4,000 characters that only Watch can read: another app's caller gets the block without them.
   if (ctx.privateApi === true && result.source?.block !== undefined) result.source.block.fingerprint = '';
   return result;
@@ -713,6 +719,7 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
   const ledger = ctx.store.ledger(utcDay(ctx.now));
   const alarm = await ctx.alarmAt();
   const lastAlarm = ctx.store.getMeta('last_alarm_at');
+  const tasks = taskCounts(ctx.store, ctx.now);
   return create(ServiceStatusSchema, {
     name: 'serviceStatus',
     activeWatchCount: rows.filter((row) => row.state === 'active').length,
@@ -721,6 +728,9 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     newChangeCount: counts.confirmed,
     pendingChangeCount: counts.pending,
     suppressedChangeCount: counts.suppressed,
+    sentTaskCount: tasks.sent,
+    waitingChangeCount: tasks.waiting,
+    unsentTaskCount: tasks.unsent,
     browserEnabled: ctx.configEnv.browserEnabled,
     browserUsedMs: ledger.browser_ms,
     browserLimitMs: BROWSER_DAILY_MS,

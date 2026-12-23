@@ -72,7 +72,9 @@ const mark = (scope: ParentNode, name: string) => {
 const press = (element: Element) => element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
 it('says in one screen what is watched, what changed and what could not be read', async () => {
-  const root = await mount(server(), '/');
+  const fake = server();
+  fake.tasks = { sentTaskCount: 1, waitingChangeCount: 2 };
+  const root = await mount(fake, '/');
   const facts = root.querySelector('.pc-facts')?.textContent ?? '';
   expect(facts).toContain('在盯 3 个页面');
   expect(facts).toContain('今天检查 12 次');
@@ -84,7 +86,7 @@ it('says in one screen what is watched, what changed and what could not be read'
     '2 / 3 正常',
     '今天 2 处不同',
     '1 处是噪声',
-    '1 处，写进 Tasks',
+    '写进 Tasks 1 条，2 处等每日摘要',
   ]);
   expect(steps[1]?.dataset.state).toBe('warn');
   expect([...root.querySelectorAll('.pc-panel-title')].map((title) => title.textContent)).toEqual([
@@ -96,6 +98,23 @@ it('says in one screen what is watched, what changed and what could not be read'
   expect(root.querySelector('.overview')?.textContent).toContain('0.4 秒');
   // Read or not, the latest changes; only the unread one is marked.
   expect(root.querySelectorAll('.overview .unread')).toHaveLength(1);
+});
+
+it('says what became of the tasks: one that Tasks did not take is no success', async () => {
+  const told = async (tasks: FakeServer['tasks']) => {
+    const fake = server();
+    fake.tasks = tasks;
+    const step = [...(await mount(fake, '/')).querySelectorAll<HTMLElement>('.pc-step')].at(-1);
+    return [step?.querySelector('span')?.textContent, step?.dataset.state];
+  };
+  expect(await told({ sentTaskCount: 1, waitingChangeCount: 1, unsentTaskCount: 2 })).toEqual([
+    '2 条没进 Tasks',
+    'warn',
+  ]);
+  expect(await told({ waitingChangeCount: 1 })).toEqual(['1 处等每日摘要', 'ok']);
+  expect(await told({ sentTaskCount: 3 })).toEqual(['写进 Tasks 3 条', 'ok']);
+  // A change of a watch that keeps to itself is no task.
+  expect(await told({})).toEqual(['今天没有', 'ok']);
 });
 
 it('opens a page on the day picked, in one window that a pick inside changes', async () => {

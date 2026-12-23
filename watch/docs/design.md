@@ -392,6 +392,9 @@ for source `watch` only; `proto/tasks/inbox/v1`):
 - **Delivery**: the shared outbox ([packages/notify-kit](../../packages/notify-kit/README.md)). Each request is frozen
   in `intents` with the events it took and sent with exactly those bytes until Tasks answers, so a lost answer never
   makes a second task; its retries, limits, retention, status facts and logs are the package's. The digest goes first.
+- **What the owner sees of it**: `serviceStatus` counts the tasks written today, the confirmed changes that wait for the
+  digest, and what Tasks did not take (tried and still open, or refused or given up today); the first screen's step 通知
+  says so, the last one as a warning (`tasks.ts` `taskCounts`).
 
 Without the binding (local development, most workerd tests) there is no sink and the outbox only fills; the change
 inbox is always how the owner sees what changed.
