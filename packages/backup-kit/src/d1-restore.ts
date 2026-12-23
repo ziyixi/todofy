@@ -38,6 +38,8 @@ export interface D1RestoreConfig {
    * a database that holds nothing else is empty, and they make way for the backup's rows of their table.
    */
   readonly seeds?: Readonly<Record<string, string>>;
+  /** Retired table names and the migrations that removed them. Only older backups can contain these. */
+  readonly retiredTables?: Readonly<Record<string, string>>;
   /**
    * SQL once every row is in, in the transaction that ends the restore, with no trigger firing: tables a backup leaves
    * out because others tell what is in them, and rows of a moment later than the rest.
@@ -238,7 +240,7 @@ interface Target {
 
 /** The database's part of a backup's manifest, or what is wrong with it. */
 async function readSection(
-  { db, backup }: Target,
+  { db, backup, config }: Target,
   bucket: R2Bucket,
   prefix: string,
 ): Promise<D1Section | D1RestoreRefusal> {
@@ -266,13 +268,18 @@ async function readSection(
     )
   )
     return 'backup_unsupported';
-  const migration = await db
-    .prepare('SELECT id = (SELECT max(id) FROM d1_migrations) AS current FROM d1_migrations WHERE name = ?')
-    .bind(section.schema_version)
-    .first<{ current: number }>();
-  if (migration === null || !matchesLayout(section.tables, backup.tables, migration.current === 1))
-    return 'backup_unsupported';
-  return section;
+  const applied = (await db.prepare('SELECT name FROM d1_migrations ORDER BY id').all<{ name: string }>()).results.map(
+    (row) => row.name,
+  );
+  const migration = applied.indexOf(section.schema_version);
+  if (migration < 0) return 'backup_unsupported';
+  // Skip only a table removed after this particular backup. A current snapshot must be complete.
+  const tables = section.tables.filter(({ name }) => {
+    const removed = config.retiredTables?.[name];
+    return removed === undefined || applied.indexOf(removed) <= migration;
+  });
+  if (!matchesLayout(tables, backup.tables, migration === applied.length - 1)) return 'backup_unsupported';
+  return { ...section, tables };
 }
 
 /** A previous migration may lack later tables and columns. Keys and restore order must still agree. */

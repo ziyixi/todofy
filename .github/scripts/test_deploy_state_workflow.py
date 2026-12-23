@@ -334,6 +334,36 @@ class DeployWorkflow(unittest.TestCase):
         self.assertEqual(attest["subject-digest"], "${{ steps.push.outputs.digest }}")
         self.assertEqual(attest["push-to-registry"], "true")
 
+    def test_content_comparison_is_limited_to_public_image_and_manifest_releases(self):
+        """Extra release inputs or a Secret synchronization require another decision before a rollout can be omitted."""
+        for directory in ("tools/deploy-state", "tools/cloud-release"):
+            if str(REPO / directory) not in sys.path:
+                sys.path.insert(0, str(REPO / directory))
+        import same_content
+
+        self.assertEqual(set(same_content.BUILD_INFO), set(VPS_UNITS) - {"platform"})
+        self.assertIn("services-tunnel-secret", self.jobs["platform-deploy"]["needs"])
+        self.assertIn("observer-access", self.jobs["platform-deploy"]["needs"])
+        action = workflow_data(REPO / ".github/actions/deploy-flux/action.yml")
+        inputs = {"unit", "source-sha", "image", "platform-access-client-id", "platform-access-client-secret"}
+        self.assertEqual(set(action["inputs"]), inputs)
+        steps = action["runs"]["steps"]
+        reads = [step["name"] for step in steps if "inputs.platform-access-" in str(step)]
+        self.assertEqual(reads, ["Wait until the cluster runs the release"])
+        self.assertEqual(steps[0]["with"]["sparse-checkout"], "/platform/k3s/${{ inputs.unit }}/")
+        for unit, path in same_content.BUILD_INFO.items():
+            with self.subTest(unit=unit):
+                job = self.jobs[unit + "-deploy"]
+                self.assertTrue(set(job["needs"]).isdisjoint({"services-tunnel-secret", "observer-access"}))
+                self.assertEqual(set(job["steps"][-1]["with"]), inputs)
+                build = (REPO / unit / "BUILD.bazel").read_text()
+                self.assertNotRegex(build, r"\brelease_inputs\s*=")
+                override = re.search(r'build_info\s*=\s*"([^"]+)"', build)
+                self.assertEqual(path, override[1] if override else f"opt/{unit}/build-info.json")
+        kit = (REPO / "tools/service-kit/python_image.bzl").read_text()
+        self.assertEqual(re.findall(r"release_inputs\s*=\s*\[([^\]]*)\]", kit), ['":declaration"'])
+        self.assertIn('service_check(name = "declaration", app = "app.toml"', kit)
+
     def test_the_record_names_each_controlled_units_release_and_holds_home_for_the_private_lane(self):
         """The record job's outputs are release_plan's, per controlled unit; Home also needs its private source
         released, and a failed read of that counts as pending (Home stays due)."""
