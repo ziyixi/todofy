@@ -1,9 +1,9 @@
 {
   "catalog": {"web": "df0828d07d684883", "mac": "949b2a166759bb9c"},
 
-  "date.panel": {"web": "ab997e4771cca89c", "mac": "5366c0b2b62774a7"},
+  "date.panel": {"web": "1154a0cb2e558a8e", "mac": "5366c0b2b62774a7", "one_sided": "web: The browser number field now accepts an empty draft while typing, as KitNumberField already does on Mac."},
 
-  "focus": {"web": "0b4236b9d64e90f4", "mac": "5c5f74c1064f900c"},
+  "focus": {"web": "1f9a8bf46e23307b", "mac": "527acb2009ae3e7b"},
 
   "goals": {"web": "cc8f48f94e5e2cdb", "mac": "b2ace2e16912de5b"},
 
@@ -17,9 +17,9 @@
 
   "plan": {"web": "fc3072bc45aed01c", "mac": "d2c4859bb7230687"},
 
-  "settings": {"web": "af8750453ed653bd", "mac": "04688ce762f99700", "one_sided": "web: Only the web's dialog showed the browser's own text for a change that did not reach Tasks; the Mac's Settings already says it in Tasks' words"},
+  "settings": {"web": "486f80d09e2ef91b", "mac": "04688ce762f99700", "one_sided": "web: Web retains confirmed settings on a failed write as NativeSurfaces.saveReminders already does. The device list is web only."},
 
-  "shell": {"web": "63fa01eaf49d1575", "mac": "43f24d9952461a4f"},
+  "shell": {"web": "02d009668d0f0c14", "mac": "43f24d9952461a4f", "one_sided": "web: The web header owns the Completed checkbox. FocusPage.swift makes the corresponding dated link change on Mac."},
 
   "task.details": {"web": "5e34a84b02bcfeb0", "mac": "8ac7fec3b3063b69"},
 

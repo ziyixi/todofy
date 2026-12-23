@@ -29,10 +29,12 @@ afterEach(() => {
 it("says a change that did not reach Tasks in Tasks' words, not the browser's", async () => {
   vi.spyOn(api, 'updateReminderSettings').mockRejectedValue(new TypeError('Failed to fetch'));
   render(<NotificationsDialog onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Summary of Today' }));
+  const reminder = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Summary of Today' });
+  fireEvent.click(reminder);
   expect((await screen.findByRole('alert')).textContent).toBe(
     'Could not confirm this change. Check your connection and try again.',
   );
+  expect(reminder.checked).toBe(true);
 });
 
 it('says that notifications are not allowed when the browser refuses them', async () => {

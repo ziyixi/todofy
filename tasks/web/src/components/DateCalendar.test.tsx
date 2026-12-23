@@ -2,10 +2,24 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DateCalendar } from './DateCalendar';
 import { SchedulePicker } from './SchedulePicker';
+import { RecurrencePicker } from './RecurrencePicker';
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+it('allows clearing and retyping a weekly interval without prepending a one', () => {
+  const change = vi.fn();
+  render(<RecurrencePicker value="every week" date="2026-10-17" disabled={false} onChange={change} />);
+  const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Repeat interval' });
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field.value).toBe('');
+  fireEvent.change(field, { target: { value: field.value + '3' } });
+  expect(change).toHaveBeenLastCalledWith('every! 3 weeks');
+  fireEvent.change(field, { target: { value: '491' } });
+  fireEvent.blur(field);
+  expect(change).toHaveBeenLastCalledWith('every! 365 weeks');
 });
 
 it('chooses the exact date across month and DST boundaries', () => {

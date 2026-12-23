@@ -407,6 +407,62 @@ describe('catalog order', () => {
     expect((await add('filters', { title: 'Synthetic filter', query: 'today' })).sort_order).toBe(1);
   });
 
+  test('renaming a label and project keeps exact filter terms pointing at the same tasks', async () => {
+    const label = await add('labels', { title: 'Synthetic East' });
+    const project = await add('projects', { title: 'Synthetic West' });
+    const filter = await add('filters', { query: '(@synthetic EAST & #Synthetic West) | @Synthetic Easter' });
+    const saved = await add('tasks', { project_id: project.id, label_ids: [label.id] });
+    const read = async () =>
+      (await harness.fetch('/api/tasks/v1/tasks?view=filter&filter_id=' + filter.id)).json<{
+        tasks?: { id: string }[];
+      }>();
+    expect((await read()).tasks?.map((task) => task.id)).toEqual([saved.id]);
+    await edit('labels', label, { title: 'Synthetic North' });
+    await edit('projects', project, { title: 'Synthetic South' });
+    expect((await read()).tasks?.map((task) => task.id)).toEqual([saved.id]);
+    expect(await harness.db.prepare('SELECT query,revision FROM filters WHERE id=?').bind(filter.id).first()).toEqual({
+      query: '(@Synthetic North & #Synthetic South) | @Synthetic Easter',
+      revision: 3,
+    });
+    const stale = await harness.mutate(
+      'PATCH',
+      `/api/tasks/v1/filters/${filter.id}?request_id=${randomUUID()}&etag=${filter.etag}&update_mask=query`,
+      { query: '@Synthetic East' },
+    );
+    expect(stale.status).toBe(409);
+  });
+
+  test('a shared project term keeps both projects, and an operator cannot change a saved query', async () => {
+    const first = await add('projects', { title: 'Shared Place' });
+    await add('projects', { title: 'Shared Place' });
+    const filter = await add('filters', { query: '!#Shared Place' });
+    const renamed = await edit('projects', first, { title: 'Second Place' });
+    const refused = await harness.mutate(
+      'PATCH',
+      `/api/tasks/v1/projects/${first.id}?request_id=${randomUUID()}&etag=${renamed.etag}&update_mask=title`,
+      { title: 'Third | all' },
+    );
+    expect(refused.status).toBe(400);
+    expect(await harness.db.prepare('SELECT title FROM projects WHERE id=?').bind(first.id).first()).toEqual({
+      title: 'Second Place',
+    });
+    expect(await harness.db.prepare('SELECT query,revision FROM filters WHERE id=?').bind(filter.id).first()).toEqual({
+      query: '!(#Shared Place | #Second Place)',
+      revision: 2,
+    });
+  });
+
+  test('a filter preview identifies an unknown label or project', async () => {
+    for (const [term, expected] of [
+      ['@Absent', 'Unknown label @Absent'],
+      ['#Absent', 'Unknown project #Absent'],
+    ] as const) {
+      const response = await harness.fetch('/api/tasks/v1/tasks?view=filter&query=' + encodeURIComponent(term));
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain(expected);
+    }
+  });
+
   test('a second label of one name is refused in words', async () => {
     await add('labels', { title: 'Synthetic family' });
     const again = await harness.mutate('POST', `/api/tasks/v1/labels?request_id=${randomUUID()}`, {
