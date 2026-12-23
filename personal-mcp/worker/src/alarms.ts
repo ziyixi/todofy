@@ -14,8 +14,9 @@ const SPAN_MS = WEEKS * 7 * 24 * 60 * MINUTE;
 export const SHARED_MINUTES = 10;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** Names the tool, not the connection: a client may call the connection anything, and nobody is there to tell it. */
 export const ALARM_PROMPT =
-  '这是我的定时闹钟。调用 Personal Cloud 的 schedule_next，照返回的 instructions 做这一件；做完再调用一次，直到 task 是 null 就结束。没有要说的就什么都不要说。读不到 Personal Cloud 时只说一句「读不到 Personal Cloud，定时任务这次没做」。';
+  '这是我的定时闹钟。调用我的个人云连接里的工具 schedule_next（连接叫什么名字都行，认这个工具名），照返回的 instructions 做这一件；做完再调用一次，直到 task 是 null 就结束。没有要说的就什么都不要说。找不到或调用不了这个工具时只说一句「读不到个人云，定时任务这次没做」。';
 
 export interface Alarm {
   /** HH:MM in `time_zone`. */

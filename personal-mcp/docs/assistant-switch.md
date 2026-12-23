@@ -6,8 +6,9 @@ needs is held here and served over standard MCP, so a new one is set up by readi
 ## How to switch
 
 1. The owner adds the three connections to the new assistant and signs in. Only the owner can: each vendor puts it in
-   its own settings page, and the login is Access's.
-2. The owner tells it: **「你来接手做我的个人助理：读 Personal Cloud 的 assistant_setup，照着做。」** It keeps the skill
+   its own settings page, and the login is Access's. The server knows a connection by its address, so any name will do:
+   ChatGPT refuses "Personal Cloud", and it is "Todofy Cloud" there.
+2. The owner tells it: **「你来接手做我的个人助理：调用工具 assistant_setup，照着做。」** It keeps the skill
    and the agreements, sets its alarms and calls `assistant_check` after each step, which names what is still missing.
 3. Its alarms hand it one trial of each scheduled task ([trials](#trials)), while the last assistant goes on doing the
    real ones. When every one was finished, it asks 「要现在换过来吗」.

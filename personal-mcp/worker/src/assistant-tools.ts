@@ -45,8 +45,8 @@ function skillPage(page: number): Record<string, unknown> {
 
 export const SETUP_INSTRUCTIONS = [
   '主人要你接手做个人助理时才照这里做。每做完一步就调用一次 assistant_check，看还差什么；你做不了的那一步，用一句话告诉主人该点哪里。',
-  '1. 连接：connections 里的三个地址各是一个连接，都要连上。加连接和登录只有主人能点，把缺的地址原样给他。',
-  '2. 技能：用 part 为 skill 从第 1 页读到最后一页（pages），按顺序原样拼成一份，存成你自己的技能，名字 personal-cloud。你存不了技能时，在长期记忆或规则里记一句：用 Personal Cloud 之前先读 assistant_setup 的 skill。',
+  '1. 连接：connections 里的三个地址各是一个连接，都要连上。加连接和登录只有主人能点，把缺的地址原样给他。连接在你这边叫什么名字都行，认地址：说明和技能里写的 Personal Cloud 就是第一个。',
+  '2. 技能：用 part 为 skill 从第 1 页读到最后一页（pages），按顺序原样拼成一份，存成你自己的技能，名字 personal-cloud。你存不了技能时，在长期记忆或规则里记一句：用个人云的工具之前先读 assistant_setup 的 skill。技能里的 Personal Cloud 照你这边的连接名字改写，别的一个字不改。',
   '3. 记忆：主人的长期记忆在 Personal Cloud，不在你自己那里。用 memory_look 读一遍，约定另用 agreements_list 读。你自己的记忆或给你的固定说明里只留一句：涉及主人本人、他的人和事、偏好或以前的决定时，先调 memory_look 再回答；主人说了长期有用的，当场用 memory_save 记下。',
   '4. 别的服务：每个任务的做法（schedule_text_get）里点名的外部连接，例如记账，也要在你这边连上，各读一次确认读得到。',
   '5. 闹钟：alarms 里每一条建一个你自己的定时任务，时间照抄，提示词都用 alarm_prompt 原样，一个字不改。不要按任务一个个建：到点该做哪一件、怎么做，由 schedule_next 现发，漏掉的也由下一个闹钟补上。能建的数量不够时先建前面几条，把没建的时间告诉主人。你的定时任务默认会在写入前等人点头的话，请主人把这三个连接设成不用每次问，不然没人在时会停在那里。',
