@@ -23,6 +23,6 @@ import { openPage, useChange, useMutation } from '@ziyixi/query-kit';
 - **The test** (`test/mutation.test.tsx`) renders outside `act()`, as a browser does: inside `act()` React flushes
   passive effects before the mutation starts and TanStack's own hook would pass. Against TanStack's hook it fails with
   `expected [ 'a then a' ] to deeply equal [ 'b then b' ]`.
-- **Linking.** An app lists `"@ziyixi/query-kit": "workspace:*"` in its package.json. TanStack Query is the package's own dependency at the catalog version, so it resolves to the
-  app's copy; the app's Vite config also dedupes `@tanstack/react-query` with React, so there is one QueryClient
-  context.
+- **Linking.** An app lists `"@ziyixi/query-kit": "workspace:*"` in its package.json. TanStack Query is the package's own
+  dependency at the catalog version, so it resolves to the app's copy and there is one QueryClient context; Home, Model
+  Router and Todofy also dedupe `@tanstack/react-query` with React in their Vite config.
