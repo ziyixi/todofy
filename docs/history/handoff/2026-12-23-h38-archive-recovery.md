@@ -48,9 +48,9 @@ their next upload. The overview distinguishes a restore from a completed backup.
 
 ## Merge order and remaining work
 
-Use the shared drill infrastructure first, including the corrected test clock, loopback routing, pre-snapshot
-cleanup and post-comparison work. Retain the current browsing context and the handling of partial backup progress.
-Run the combined drill again after integrating the branches. The account-wide runbooks follow separately.
+The shared drill now includes #1219 and the corrected test clock. On this combined main, the uncached Recall,
+rebuild, handoff, documentation and audit checks passed all 38 targets. All eleven participants returned and all
+13 drill cases passed. The combined drill ran without a filter. The account-wide runbooks follow separately.
 
 ## After release
 
