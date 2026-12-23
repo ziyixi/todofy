@@ -82,6 +82,10 @@ under the same parent, and a section by its heading among its project's sections
 `sort_order` write with Undo moves it. On the web Space on the link or heading picks it up for the arrow keys. A finger
 does not drag them: it scrolls the sidebar and opens the menu.
 
+Archiving a project takes its subprojects out of sight with it: the notice counts them and offers Undo, Archived projects
+lists them under it, and no picker offers one of them for a task. The page of such a project has Unarchive in place of
+Add task, Section and the section tools, since the Worker refuses a task there; a new task started from it goes to Inbox.
+
 A list seen before shows its last rows at once while it is read again: the first page of the last 20 lists stays in
 memory, never on disk, and a write changes a task in all of them. A return to a list makes the one read it always made.
 Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
@@ -117,9 +121,9 @@ order independently of the main view's sort selection; dragging cannot convert a
 Lists and child editors use the existing dnd-kit version. A six-pixel mouse movement starts a drag from
 the title or row surface; other controls keep their ordinary clicks. A floating preview follows the pointer
 and animates on drop. The handle remains for keyboard use. Main-list row edges insert before/after at
-the target's parent level; the middle moves under that task and opens its child branch. Known descendant
-targets are disabled; the existing Worker rejects cycles. Only drop saves a narrow etag-checked update,
-never pointer movement. No new backend method, schema or persistent drag state is needed.
+the target's parent level; the middle moves under that task and opens its child branch. A section without
+rows takes a task dropped on it. Known descendant targets are disabled; the existing Worker rejects cycles.
+Only drop saves a narrow etag-checked update, never pointer movement. No new backend method, schema or persistent drag state is needed.
 
 Nested rows use indentation for parent context without repeating the parent title at the right. A normal
 row has one completion circle, with a tick on hover/focus. The header's Select button, Select task in the menu,
@@ -138,9 +142,9 @@ is gone, and Complete one that is already completed, and does the rest.
 
 Add task fills in what its page shows: a project page's project, a label page's label, today on Today, and on Upcoming
 the first day shown (today, once that day is over). A project's page lists every section with its heading, empty ones
-too, and beside each heading Edit section and Add task to that section. The notice after adding says where the task
-went ("Added to Work › Drafts") with Undo and Open, since the list shown may not be the one it went to
-(`parity/fixtures/task-capture.json`).
+too, and beside each heading Edit section and Add task to that section (not while the project is archived). The notice
+after adding says where the task went ("Added to Work › Drafts") with Undo and Open, since the list shown may not be the
+one it went to (`parity/fixtures/task-capture.json`).
 
 Enter in the name saves and keeps the dialog: a new task's form keeps its project, date, labels and other values with an
 empty name and description for the next one and counts what it added; a saved task shows Saved. Enter that an input

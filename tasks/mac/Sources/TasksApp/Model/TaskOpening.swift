@@ -92,6 +92,8 @@ extension AppModel {
             if !open.edit.isNew { closeEditor { self.addTask() } }
             return
         }
+        // An archived project takes no tasks: one added from its page starts in Inbox.
+        if route.page == .project, ArchivedProjects.keeping(route.id, in: catalog.projects) != nil { return openNew() }
         openNew(NewTask.pageDefaults(page: route.page.rawValue, id: route.id, upcomingDate: effectiveUpcomingDate, today: today))
     }
 

@@ -198,7 +198,7 @@ struct TaskMenuPanel: View {
     }
 }
 
-/// Inbox, then open projects (and the current one if archived), each followed by its open sections.
+/// Inbox, then active projects (and the current one if archived), each followed by its open sections.
 struct ProjectChoice: Identifiable, Hashable {
     var projectId: String
     var sectionId: String
@@ -217,7 +217,8 @@ enum ProjectChoices {
         let inbox = catalog.projects.first(where: \.inbox)
         var result = [ProjectChoice(projectId: inbox?.id ?? "", sectionId: "", title: "Inbox", icon: "tray", iconColor: Palette.tasksBlue)]
         // As the web's ProjectPicker: a project is a # in its colour, a section a list in its project's colour.
-        for project in catalog.projects where !project.inbox && (!project.archived || project.id == current) {
+        let active = Set(ArchivedProjects.active(catalog.projects).map(\.id))
+        for project in catalog.projects where !project.inbox && (active.contains(project.id) || project.id == current) {
             let color = project.color.isEmpty ? Palette.tasksGrey : Theme.color(hex: project.color)
             result.append(ProjectChoice(projectId: project.id, sectionId: "", title: project.title, icon: "number", iconColor: color))
             for section in catalog.sections where section.projectId == project.id && !section.archived {

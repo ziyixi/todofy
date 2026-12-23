@@ -34,7 +34,7 @@ struct TaskListPage: View {
                         }
                         groups
                         if !model.loading, model.listError.isEmpty, !model.catalogLoading, model.tasks.isEmpty, sections.isEmpty { empty }
-                        if model.route.page != .completed {
+                        if model.route.page != .completed, archived == nil {
                             // feature: task.add
                             Button {
                                 model.addTask()
@@ -109,15 +109,23 @@ struct TaskListPage: View {
         .padding(.bottom, model.route.page == .upcoming ? 1 : 25)
     }
 
-    /// Today's date and how many tasks are open, an archived project's note, or a plain count.
+    /// The archived project that keeps the shown one out of sight: itself, or one above it.
+    private var archived: Project? {
+        model.route.page == .project ? ArchivedProjects.keeping(model.route.id, in: model.catalog.projects) : nil
+    }
+
+    /// Today's date and how many tasks are open ("100+ tasks" while more can be loaded, nothing when none could be
+    /// read), an archived project's note, or a plain count.
     private var subtitle: String {
+        if let archived { return archived.id == model.route.id ? "Archived project" : "Archived with \(archived.title)" }
         let open = model.tasks.filter { !$0.completed }.count
-        let count = open == 1 ? "1 task" : "\(open) tasks"
+        let more = !model.nextPage.isEmpty
+        let read = model.listError.isEmpty || !model.tasks.isEmpty
+        let count = !read ? "" : (open == 1 && !more ? "1 task" : "\(open)\(more ? "+" : "") tasks")
+        let tail = count.isEmpty ? "" : " · \(count)"
         switch model.route.page {
-        case .today: return "\(TaskDates.longDate(model.today)) · \(count)"
-        case .upcoming: return "\(TaskDates.weekRange(model.effectiveUpcomingDate)) · \(count)"
-        case .project where model.catalog.projects.first(where: { $0.id == model.route.id })?.archived == true:
-            return "Archived project"
+        case .today: return TaskDates.longDate(model.today) + tail
+        case .upcoming: return TaskDates.weekRange(model.effectiveUpcomingDate) + tail
         case .search, .completed: return ""
         default: return model.loading && model.tasks.isEmpty ? "" : count
         }
@@ -171,16 +179,29 @@ struct TaskListPage: View {
                 .help("Edit project")
                 .accessibilityLabel("Edit project")
                 .disabled(project == nil)
-                Button {
-                    var request = CatalogEditorRequest(kind: .section)
-                    request.projectId = model.route.id
-                    model.catalogEditor = request
-                } label: {
-                    Image(systemName: "rectangle.stack.badge.plus")
+                // An archived project takes no tasks or sections: Unarchive stands in their place.
+                if let archived {
+                    let label = archived.id == model.route.id ? "Unarchive" : "Unarchive \(archived.title)"
+                    Button {
+                        Task { await model.toggleArchived(projectId: archived.id) }
+                    } label: {
+                        Image(systemName: "tray.and.arrow.up")
+                    }
+                    .buttonStyle(.kitIcon(size: 30))
+                    .help(label)
+                    .accessibilityLabel(label)
+                } else {
+                    Button {
+                        var request = CatalogEditorRequest(kind: .section)
+                        request.projectId = model.route.id
+                        model.catalogEditor = request
+                    } label: {
+                        Image(systemName: "rectangle.stack.badge.plus")
+                    }
+                    .buttonStyle(.kitIcon(size: 30))
+                    .help("Add section")
+                    .accessibilityLabel("Add section")
                 }
-                .buttonStyle(.kitIcon(size: 30))
-                .help("Add section")
-                .accessibilityLabel("Add section")
             }
             Button {
                 Task { await model.read() }
@@ -261,7 +282,8 @@ struct TaskListPage: View {
         }
         ForEach(TaskGrouping.groups(model.tasks, by: groupBy, today: model.today, sections: sections), id: \.key) { group in
             if let section = sections.first(where: { $0.id == group.key }) {
-                SectionGroupHeading(section: section, count: group.tasks.count, movable: sections.count > 1)
+                SectionGroupHeading(section: section, count: group.tasks.count, movable: sections.count > 1,
+                                    archived: archived != nil)
             } else if groupBy != "none", !group.key.isEmpty {
                 // ui: lists/group.heading
                 let overdue = TaskGrouping.isOverdue(group.key, by: groupBy, today: model.today)
@@ -302,7 +324,8 @@ struct TaskListPage: View {
             } else {
                 Text(search ? (query ? "Try other words from the task, its project or its labels."
                         : "Search the title, description, project and labels.")
-                    : "Add a task when you have something to capture.").foregroundStyle(Palette.muted)
+                    : (archived == nil ? "Add a task when you have something to capture." : "Unarchive the project to add tasks."))
+                    .foregroundStyle(Palette.muted)
             }
         }
         .frame(maxWidth: .infinity)
@@ -343,20 +366,25 @@ private struct RescheduleOverdue: View {
 }
 
 // ui: lists/group.reorder
-/// A section's heading: it drags among the project's other sections, and a section dropped on it takes its place.
+/// A section's heading: it drags among the project's other sections, and a section dropped on it takes its place. A
+/// section without rows takes a dropped task here.
 private struct SectionGroupHeading: View {
     @Environment(AppModel.self) private var model
     let section: TaskSection
     let count: Int
     let movable: Bool
+    /// The project is out of sight, so the section takes no tasks.
+    let archived: Bool
 
     var body: some View {
-        SectionHeading(title: section.title, count: count) { SectionTools(section: section) }
+        SectionHeading(title: section.title, count: count) { if !archived { SectionTools(section: section) } }
             .contentShape(Rectangle())
             .kitDraggableRow(CatalogDrag.payload("section", section.id), enabled: movable) {
                 Text(section.title).font(Theme.sectionFont).foregroundStyle(Palette.fg).padding(.horizontal, 10)
             }
-            .kitPlaceDrop(after: { model.landsAfter(.section, $0, at: section.id) }) { dragged in
+            .kitPlaceDrop(after: { model.landsAfter(.section, $0, at: section.id) }, onto: count > 0 ? nil : { dropped in
+                Task { await model.dropInSection(dropped, section) }
+            }) { dragged in
                 Task { await model.placeCatalog(.section, dragged, at: section.id) }
             }
             .padding(.bottom, 2)
@@ -563,7 +591,7 @@ struct SelectionBar: View {
         }
         KitSelect(selection: Binding(get: { "-" }, set: { value in Task { await model.batch(.move, value: value) } }),
                   options: [KitOption(value: "", title: "Inbox")]
-                      + model.catalog.projects.filter { !$0.inbox && !$0.archived }.map { KitOption(value: $0.id, title: $0.title) },
+                      + ArchivedProjects.active(model.catalog.projects).filter { !$0.inbox }.map { KitOption(value: $0.id, title: $0.title) },
                   placeholder: "Move to…", width: 220)
             .fixedSize()
             .auditLabel("Move selected tasks")
