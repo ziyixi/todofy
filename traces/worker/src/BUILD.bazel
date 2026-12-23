@@ -5,6 +5,7 @@ package(default_visibility = ["//traces:__subpackages__"])
 worker_sources(
     plugins = [
         "//packages/backup-copy",
+        "//packages/backup-kit",
         "//packages/ops-kit",
         "//packages/worker-jobs",
     ],
