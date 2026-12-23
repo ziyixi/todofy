@@ -1,5 +1,5 @@
 /**
- * What a search found, as the charts beside its results draw it (../../docs/design.md §8.5): when the results were last
+ * What a search found, as the charts beside its results draw it (../../docs/design.md §8): when the results were last
  * read, by the hour, day, week or month, and the days their list is grouped by. Pure functions. The Worker has no time
  * zone, so its times become the browser's days here.
  */

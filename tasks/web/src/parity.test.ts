@@ -13,7 +13,9 @@ import {
 } from '@ziyixi/planning-ui/idle-pause';
 import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
 import { outcomeStepsLine } from '@ziyixi/planning-ui/planning-outcomes';
+import { ringProgress } from '@ziyixi/planning-ui/StatusMarks';
 import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
+import { laidMilestones } from './goal-milestones';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
 import {
   chooseExecution,
@@ -69,6 +71,16 @@ it('reads, writes and names repeat rules as the fixtures say', () => {
     expect(writeRepeat(interval === undefined ? value : { ...value, interval }), rule).toBe(want);
   }
   for (const { rule, expect: want } of cases.label) expect(repeatLabel(rule), rule).toBe(want);
+});
+
+it("lays a kept form's milestones over the goal's as the fixtures say", () => {
+  type Milestones = [id: string, title: string][];
+  interface Case extends Record<'start' | 'typed' | 'now' | 'opened', Milestones> {
+    name: string;
+  }
+  const drafts = (milestones: Milestones) => milestones.map(([id, title]) => ({ id, title }));
+  for (const { name, start, typed, now, opened } of fixture<{ cases: Case[] }>('kept-milestones').cases)
+    expect(laidMilestones(drafts(start), drafts(typed), drafts(now)), name).toEqual(drafts(opened));
 });
 
 it('splits pasted lines as the fixtures say', () => {
@@ -258,6 +270,14 @@ it("writes an outcome card's steps line as the fixtures say", () => {
   }>('ui').planCard;
   for (const { steps, planned, noArea, expect: want } of cases)
     expect(outcomeStepsLine(steps, planned, noArea, 'en'), want).toBe(want);
+});
+
+it("fills a session's ring as the fixtures say", () => {
+  const { cases } = fixture<{
+    sessionRing: { cases: { elapsed: number; target: number; minutes: number; expect: number }[] };
+  }>('ui').sessionRing;
+  for (const item of cases)
+    expect(ringProgress(item.elapsed, item.target, item.minutes), JSON.stringify(item)).toBeCloseTo(item.expect, 4);
 });
 
 it('offers Add step only to a task done in steps, as the fixtures say', () => {

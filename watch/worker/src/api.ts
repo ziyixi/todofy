@@ -76,6 +76,7 @@ import { changeMessage, watchMessage, withBackoff } from './model.ts';
 import type { Comparison } from './preview.ts';
 import { REASONS, watchError } from './reasons.ts';
 import type { ChangeStateName, Store, WatchRow } from './store.ts';
+import { taskCounts } from './tasks.ts';
 
 /** What every handler gets from WatchState. */
 export interface ApiContext {
@@ -169,6 +170,11 @@ function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch
     ctx.now,
   );
   result.latestSnapshot = latestEvidence(ctx.store, row.id);
+  if (result.health !== undefined)
+    result.health.browserRead =
+      result.source?.block === undefined
+        ? result.fetcher === Watch_Fetcher.BROWSER
+        : ctx.store.block(row)?.via !== 'http';
   // Up to 4,000 characters that only Watch can read: another app's caller gets the block without them.
   if (ctx.privateApi === true && result.source?.block !== undefined) result.source.block.fingerprint = '';
   return result;
@@ -260,6 +266,18 @@ function shadowEnd(row: Pick<WatchRow, 'shadow_end'> | null, on: boolean | null,
 }
 
 // ---- the handlers ----------------------------------------------------------------------------------------------------
+
+/** A watch that reads something else now: what its checks found of what it read before, its failures above all, is over. */
+function unread(state: WatchRow['state']): Partial<WatchRow> {
+  return {
+    state: state === 'broken' ? 'active' : state,
+    last_outcome: null,
+    last_failure: null,
+    last_http_status: 0,
+    failures: 0,
+    failure_start: null,
+  };
+}
 
 const CHANGE_FILTERS: Readonly<Record<string, ChangeStateName>> = {
   NEW: 'confirmed',
@@ -489,8 +507,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
         update_time: ctx.now,
         shadow_end: shadowEnd(current, shadow, ctx.now),
         next_check_at: nextCheck,
-        // A block picked again was just captured, as for a new watch.
-        ...(config.source.kind === 'block' && hashes.read_hash !== current.read_hash ? { reread: 1 } : {}),
+        ...(hashes.read_hash === current.read_hash
+          ? {}
+          : // A block picked again was just captured, as for a new watch.
+            { ...unread(current.state), ...(config.source.kind === 'block' ? { reread: 1 } : {}) }),
       });
       return message(ctx, existing(ctx, id));
     });
@@ -699,6 +719,7 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
   const ledger = ctx.store.ledger(utcDay(ctx.now));
   const alarm = await ctx.alarmAt();
   const lastAlarm = ctx.store.getMeta('last_alarm_at');
+  const tasks = taskCounts(ctx.store, ctx.now);
   return create(ServiceStatusSchema, {
     name: 'serviceStatus',
     activeWatchCount: rows.filter((row) => row.state === 'active').length,
@@ -707,6 +728,9 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     newChangeCount: counts.confirmed,
     pendingChangeCount: counts.pending,
     suppressedChangeCount: counts.suppressed,
+    sentTaskCount: tasks.sent,
+    waitingChangeCount: tasks.waiting,
+    unsentTaskCount: tasks.unsent,
     browserEnabled: ctx.configEnv.browserEnabled,
     browserUsedMs: ledger.browser_ms,
     browserLimitMs: BROWSER_DAILY_MS,

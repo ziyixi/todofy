@@ -1,5 +1,5 @@
 /**
- * The archive's backup to the owner's Dropbox (../../docs/design.md §7.2, contracts/recall-archive-v1 §3): the
+ * The archive's backup to the owner's Dropbox (../../docs/design.md §7.2, contracts/recall-archive-v1 §1): the
  * connection and the alarm's archive pass.
  *
  * The connection. The owner gives the App key of their own App-folder Dropbox app (ConnectDropboxBackup): RecallState
@@ -45,7 +45,7 @@ import {
   type DayBlob,
   type DayRow,
 } from './archive.ts';
-import { blobKey, sha256Hex } from './blobs.ts';
+import { blobKey, readBlob, sha256Hex } from './blobs.ts';
 import {
   accountName,
   authorizeUrl,
@@ -433,8 +433,7 @@ async function writeBlobs(pass: Pass, blobs: readonly DayBlob[]): Promise<'ok' |
     budget.spend();
     let bytes: Uint8Array | null;
     try {
-      const object = await ctx.bucket.get(blobKey(blob.path));
-      bytes = object === null ? null : new Uint8Array(await object.arrayBuffer());
+      bytes = await readBlob(ctx.bucket, blob.path);
     } catch {
       throw new PassFailure('r2_unavailable');
     }

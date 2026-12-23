@@ -14,8 +14,8 @@ import {
 import { canonicalJSON } from '../src/backup.ts';
 import { lifecycleDueSQL, terminalAnchorSQL } from '../src/lifecycle.ts';
 
-// Production runs on Workers Free: D1 and DO SQLite each allow 5M rows read
-// per day. These tests measure real workerd rows_read, not a JS model.
+// Rows read count against the account's included usage, so every periodic read
+// stays bounded. These tests measure real workerd rows_read, not a JS model.
 const uuid = `lower(hex(randomblob(4)))||'-'||lower(hex(randomblob(2)))||'-4'||substr(lower(hex(randomblob(2))),2)||'-8'||substr(lower(hex(randomblob(2))),2)||'-'||lower(hex(randomblob(6)))`;
 async function script() {
   return buildWorker({

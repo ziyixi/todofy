@@ -125,7 +125,7 @@ struct Sidebar: View {
     }
 
     private var favorites: [Favorite] {
-        let projects = model.catalog.projects.filter { $0.favorite && !$0.archived && !$0.inbox }
+        let projects = ArchivedProjects.active(model.catalog.projects).filter { $0.favorite && !$0.inbox }
             .map { Favorite(route: Route(page: .project, id: $0.id), title: $0.title, icon: "", color: $0.color, kind: .project) }
         let filters = model.catalog.filters.filter(\.favorite)
             .map { Favorite(route: Route(page: .filter, id: $0.id), title: $0.title, icon: "line.3.horizontal.decrease", color: $0.color, kind: .filter) }
@@ -135,8 +135,8 @@ struct Sidebar: View {
     }
 
     private func projects(parent: String) -> [Project] {
-        let shown = model.catalog.projects.filter { $0.archived == showArchived && !$0.inbox }
-        if showArchived { return parent.isEmpty ? shown : [] }
+        let active = Set(ArchivedProjects.active(model.catalog.projects).map(\.id))
+        let shown = model.catalog.projects.filter { active.contains($0.id) != showArchived && !$0.inbox }
         let ids = Set(shown.map(\.id))
         return shown.filter { $0.parentId == parent || (parent.isEmpty && !ids.contains($0.parentId)) }
             .sorted { $0.sortOrder < $1.sortOrder }
@@ -144,7 +144,7 @@ struct Sidebar: View {
 
     private func projectRows(parent: String, depth: Int) -> AnyView {
         AnyView(ForEach(projects(parent: parent), id: \.id) { project in
-            let children = depth < 8 && !showArchived ? projects(parent: project.id) : []
+            let children = depth < 8 ? projects(parent: project.id) : []
             let open = !collapsed.contains(project.id)
             let siblings = projects(parent: parent)
             item(Route(page: .project, id: project.id), project.title, "",
@@ -373,9 +373,10 @@ private struct CatalogMenuPanel: View {
                 overlays.close()
                 Task { await model.toggleFavorite(kind, id: id) }
             }
-            if kind == .project {
+            let archived = model.catalog.projects.first { $0.id == id }?.archived ?? false
+            // Under an archived project its own archive would change nothing.
+            if kind == .project, archived || ArchivedProjects.keeping(id, in: model.catalog.projects) == nil {
                 // feature: catalog.archive
-                let archived = model.catalog.projects.first { $0.id == id }?.archived ?? false
                 KitMenuDivider()
                 KitMenuRow(title: archived ? "Unarchive" : "Archive", icon: archived ? "tray.and.arrow.up" : "archivebox") {
                     overlays.close()

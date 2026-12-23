@@ -52,8 +52,9 @@ async function unknownRoute(response: Response): Promise<boolean> {
   return parseStatus(404, body)?.message === UNKNOWN_ROUTE;
 }
 
-export function isOutdated(): boolean {
-  return served !== 'current';
+/** Whether the build that serves Tasks no longer has a route this bundle calls. */
+export function isGone(): boolean {
+  return served === 'gone';
 }
 
 /** What the answers so far showed about the build that serves Tasks. */

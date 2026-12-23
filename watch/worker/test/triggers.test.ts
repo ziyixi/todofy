@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildContent, type Content } from '../src/content.ts';
 import type { TriggerConfig } from '../src/config.ts';
+import type { DiffResult } from '../src/diff.ts';
 import { DIFF_JSON_MAX } from '../src/limits.ts';
 import { evaluate, keptDiff } from '../src/triggers.ts';
 
@@ -117,6 +118,39 @@ describe('edges between the previous check and this one', () => {
       current: 'PreOrder',
       summary: '可以购买了',
     });
+  });
+});
+
+describe('the lines a trigger on one value shows', () => {
+  const rent = (amount: string): Content => ({ ...value(amount), lines: ['Rent', `${amount} yuan`] });
+  const linesOf = ({ diff }: { readonly diff: DiffResult }) => diff.ops.map(({ text: line }) => line);
+  const none = { kind: 'number', upper: null, lower: null, changePercent: 0, label: '' } as const;
+
+  it('start at the previous check, where its value does', () => {
+    const down: TriggerConfig = { ...none, direction: 'down' };
+    const fell = evaluate(down, rent('3750'), rent('3900'), rent('3850'));
+    expect(fell).toMatchObject({ fired: true, previous: '3900', current: '3850', since: 'previous' });
+    expect(linesOf(fell)).toEqual(['3900 yuan', '3850 yuan']);
+    const rose = evaluate(down, rent('3750'), rent('3900'), rent('3950'));
+    expect(rose).toMatchObject({ fired: false, summary: '数值有变化，未达条件', since: 'previous' });
+    expect(linesOf(rose)).toEqual(['3900 yuan', '3950 yuan']);
+    const day = (date: string): Content => ({ ...text(date), date });
+    const earlier: TriggerConfig = { kind: 'date', earlier: true, before: null };
+    expect(linesOf(evaluate(earlier, day('2027-03-01'), day('2027-04-01'), day('2027-03-20')))).toEqual([
+      '2027-04-01',
+      '2027-03-20',
+    ]);
+  });
+
+  it('start at the notified text for a share of its number, and where only the settings changed', () => {
+    const share: TriggerConfig = { ...none, changePercent: 10 };
+    const moved = evaluate(share, rent('100'), rent('95'), rent('90'));
+    expect(moved).toMatchObject({ fired: true, previous: '100', since: 'notified' });
+    expect(linesOf(moved)).toEqual(['100 yuan', '90 yuan']);
+    expect(linesOf(evaluate({ ...none, direction: 'down' }, rent('100'), rent('95'), rent('95')))).toEqual([
+      '100 yuan',
+      '95 yuan',
+    ]);
   });
 });
 

@@ -97,10 +97,10 @@ Building a configuration target never applies infrastructure or changes a runnin
 ## What runs
 
 The Changes job discovers public `:check` facades and tagged release inputs. Fixed Target Determinator compares their
-Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
-browser (up to two shards), workerd (up to four; both balanced by recorded duration), CPU, container and generic
-checks. A small selection takes one shard: another starts for every three minutes of recorded test time. It does not
-run an entire app because one test file changed.
+Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node (up to three
+shards), Python, browser (up to two), workerd (up to four; these and the browser's balanced by recorded duration), CPU,
+container and generic checks. A small selection takes one shard: another starts for every three minutes of recorded
+test time. It does not run an entire app because one test file changed.
 A branch push plans incrementally from the branch's nearest earlier commit (of its last twelve not on `main`) whose run
 passed a group, even when that run ended red or a newer push cancelled it: a leaf that run checked whose inputs are the
 same now does not run again, and every other affected leaf does. Releases, recipes and `main_always` leaves stay whole,
@@ -111,7 +111,8 @@ ancestor=<sha> run=<id> groups=<passed>/<all> green=<sha|none>` or `INCREMENTAL 
 Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when that run
 is red because the pinned private commit was not on the private `main` yet (`PRIVATE_INCREMENTAL ancestor=<sha>`).
 On `main` it drops the leaves that a merged pull request's run already passed on the same inputs, as the `merged` scope
-below does for the public ones (`PRIVATE_MERGED_HEADS commits=<n> heads=<n>`).
+below does for the public ones (`PRIVATE_MERGED_HEADS commits=<n> heads=<n>`), but only for a pull request that left
+`main` at the base or before it: a run plans what changed since its branch left.
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
@@ -227,10 +228,11 @@ pass, and the service keeps its last good values when a published one is refused
 A branch push that changes only files in these directories takes the settings lane
 ([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
 plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere, a
-handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. The lane
-uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run after the merge checks
-everything the values reach. To add a group, add its directory and target to `LANES`, and both with its workflow to
-this table; the full plan runs the same target through the application's `check`.
+handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. An
+unattended fix run's branch gets the usual plan as well, since the fix-run gate ([Private checks](#private-checks))
+guards settings too. The lane uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run
+after the merge checks everything the values reach. To add a group, add its directory and target to `LANES`, and both
+with its workflow to this table; the full plan runs the same target through the application's `check`.
 
 A new format waits for its release. Each workflow first has the version that production runs, which `deploy-state`
 names, read the value; one it cannot read is published once the release that can is live: Deploy state records it and

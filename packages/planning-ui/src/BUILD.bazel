@@ -573,11 +573,23 @@ js_library(
 )
 
 js_library(
+    name = "failure",
+    srcs = [":failure.ts"],
+    types = [":failure.ts"],
+    deps = [
+        ":i18n",
+        ":model",
+        "//proto/ts:http-client",
+    ],
+)
+
+js_library(
     name = "app-data",
     srcs = [":app-data.ts"],
     types = [":app-data.ts"],
     deps = [
         ":domain",
+        ":failure",
         ":i18n",
         ":mail",
         ":model",
@@ -636,6 +648,7 @@ js_library(
     deps = [
         ":bets",
         ":domain",
+        ":failure",
         ":model",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
@@ -658,6 +671,7 @@ js_library(
         ":App",
         ":LeadSelect",
         ":api",
+        ":failure",
         ":model",
         ":plan-view-state",
     ],
@@ -758,6 +772,7 @@ copied_source_files(
         "dependencies.ts",
         "domain.ts",
         "drag-announcements.ts",
+        "failure.ts",
         "i18n.ts",
         "idle-pause.ts",
         "index.ts",

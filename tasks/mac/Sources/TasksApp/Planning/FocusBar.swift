@@ -24,8 +24,9 @@ struct FocusBar: View {
             let running = timer.state == .running
             let parent = model.parentTitle(timer.taskId)
             HStack(spacing: 12) {
-                TimerRing(progress: TimerRing.progress(elapsed: elapsed, target: timer.targetSeconds ?? 0), running: running,
-                          lineWidth: 3.5)
+                TimerRing(progress: UiSpec.ringProgress(elapsed: elapsed, target: timer.targetSeconds ?? 0,
+                                                        minutes: model.minutes(timer.taskId)),
+                          running: running, lineWidth: 3.5)
                     .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title(timer)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg).lineLimit(1)
@@ -116,19 +117,13 @@ struct FocusBar: View {
     }
 }
 
-/// A round progress ring: the paper track and the accent arc (a count-up fills over an hour). Paused greys the arc.
+/// A round progress ring: the paper track and the accent arc (a session's is UiSpec.ringProgress). Paused greys the arc.
 struct TimerRing: View {
     let progress: Double
     var running = true
     var lineWidth: CGFloat = 9
     /// The arc's colour instead of the accent (a break's green).
     var color: Color?
-
-    /// Share of the target, or of an hour for a count-up (which then starts over).
-    static func progress(elapsed: Int, target: Int) -> Double {
-        if target > 0 { return min(1, Double(elapsed) / Double(target)) }
-        return Double(elapsed % 3600) / 3600
-    }
 
     var body: some View {
         ZStack {

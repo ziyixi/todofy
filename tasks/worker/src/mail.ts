@@ -29,14 +29,12 @@ import { conflict, invalid, missing, precondition, storage } from './errors.ts';
 import { checkedId, taskMessage, type TaskRow } from './model.ts';
 import { commit, fingerprint, replay } from './receipts.ts';
 import { getTask } from './task-read.ts';
+import { MAX_DESCRIPTION, MAX_TITLE } from './task-validation.ts';
 import { createTask, updateTask } from './task-write.ts';
 
 /** At most this many categories, each a label and a priority (1 is P1). */
 export const MAX_MAIL_CATEGORIES = 4;
 const MAIL_ID = /^[A-Za-z0-9_-]{1,100}$/;
-/** In UTF-16 code units, as Tasks validates them. */
-const MAX_TITLE = 500;
-const MAX_DESCRIPTION = 16000;
 const NO_SUBJECT = '(No subject)';
 /** The footer Todofy wrote on every mail task, which the owner's searches find. */
 const FOOTER_PREFIX = 'Mail Hero event: ';

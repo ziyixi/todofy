@@ -1,28 +1,29 @@
 import { queryOptions, useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Ledger } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import { Board, Facts } from '@ziyixi/ui-charts/react';
-import { Button, EmptyState, Loading } from '@ziyixi/ui-kit';
+import { Button, EmptyState, Loading, useKit } from '@ziyixi/ui-kit';
 import { AppSwitcher } from '@ziyixi/ui-shell/react';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, backupStatus, errorMessage, getLedger, netWorth, transactions } from './api.ts';
 import { Details } from './Details.tsx';
 import { FlowPanel } from './Flow.tsx';
 import { percent, usd } from './format.ts';
 import { ImportDialog } from './Import.tsx';
-import { Intake } from './Intake.tsx';
+import { check, Intake } from './Intake.tsx';
 import { income, inRange, makeBook, spending, type Book } from './model/book.ts';
 import { pairOf, reasonsOf, type Against } from './model/compare.ts';
-import { firstDay, lastDay, monthOf, type MonthRange } from './model/months.ts';
+import { firstDay, lastDay, monthOf, rangeHash, rangeOfHash, sameRange, type MonthRange } from './model/months.ts';
 import { moves } from './model/savings.ts';
 import type { View } from './model/views.ts';
 import { worthDays, worthMonths, type WorthDay } from './model/worth.ts';
 import type { Page } from './page.ts';
 import { MonthsPanel } from './Strip.tsx';
 import { WhyPanel } from './Why.tsx';
-import { hasWorth, WorthPanel } from './Worth.tsx';
+import { hasWorth, WorthPanel, WorthWaits } from './Worth.tsx';
 
 const YEAR = 12;
 const REFRESH_MS = 300_000;
+const PLAY_MS = 1500;
 
 const windowAt = (newest: number, back: number): MonthRange => {
   const to = newest - back * YEAR;
@@ -46,18 +47,18 @@ function worthQuery(window: MonthRange) {
 }
 
 function useBook(ledger: Ledger, window: MonthRange): { book: Book | undefined; error: Error | null } {
-  const { startDay: start, endDay: end } = ledger;
+  const { startDay: start, endDay: end, missingRanges } = ledger;
   const keep = <T,>(before: T | undefined) => before;
   const newest = useQuery({ ...rowsQuery(ledger, windowAt(monthOf(end), 0)), placeholderData: keep });
   const shown = useQuery({ ...rowsQuery(ledger, window), placeholderData: keep });
   const first = useMemo(
-    () => makeBook(newest.data ?? [], { start, end }).groups.map((group) => group.name),
+    () => makeBook(newest.data ?? [], { start, end, missing: [] }).groups.map((group) => group.name),
     [newest.data, start, end],
   );
-  const book = useMemo(
-    () => (shown.data === undefined ? undefined : makeBook(shown.data, { start, end, first })),
-    [shown.data, start, end, first],
-  );
+  const book = useMemo(() => {
+    const missing = missingRanges.map((days) => ({ start: days.startDay, end: days.endDay }));
+    return shown.data === undefined ? undefined : makeBook(shown.data, { start, end, missing, first });
+  }, [shown.data, start, end, missingRanges, first]);
   return { book, error: shown.error };
 }
 
@@ -89,45 +90,117 @@ function Failure({ error }: { error: Error }) {
   );
 }
 
-/** The window's place: how many years before the newest one, and the months chosen in it. */
+interface Place {
+  /** How many years before the newest window. */
+  readonly back: number;
+  /** The months chosen in it; null for all of them, also when the ledger has moved on. */
+  readonly picked: MonthRange | null;
+}
+
+/** The place the address names, as long as the ledger has it. */
+function placeOf(hash: string, { startDay, endDay }: Ledger): Place {
+  const range = rangeOfHash(hash);
+  const newest = monthOf(endDay);
+  if (range === null || range.to > newest || range.to < monthOf(startDay)) return { back: 0, picked: null };
+  const back = Math.floor((newest - range.to) / YEAR);
+  return { back, picked: sameRange(range, windowAt(newest, back)) ? null : range };
+}
+
+/** What the window still holds of a choice: it moves on with the ledger. */
+function heldBy(window: MonthRange, { from, to }: MonthRange): MonthRange {
+  const held = { from: Math.max(from, window.from), to: Math.min(to, window.to) };
+  return held.from > held.to ? window : held;
+}
+
+/** The twelve months on the strip and the chosen ones among them. A reload keeps them: they are in the address too. */
 function useMonths(ledger: Ledger) {
   const client = useQueryClient();
+  const { toast } = useKit();
   const newest = monthOf(ledger.endDay);
-  const [back, setBack] = useState(0);
-  const [picked, setPicked] = useState<MonthRange | null>(null);
+  const [{ back, picked }, setPlace] = useState(() => placeOf(location.hash, ledger));
+  const [playing, setPlaying] = useState(false);
   const window = useMemo(() => windowAt(newest, back), [newest, back]);
-  /** Reads the other year first, so that the page goes from one full year to the other. */
+  const chosen = useMemo(() => (picked === null ? window : heldBy(window, picked)), [window, picked]);
+  const show = useCallback(
+    (range: MonthRange) => setPlace({ back, picked: sameRange(range, window) ? null : range }),
+    [back, window],
+  );
+  useEffect(() => {
+    const whole = back === 0 && picked === null;
+    history.replaceState(history.state, '', whole ? `${location.pathname}${location.search}` : rangeHash(chosen));
+  }, [back, picked, chosen]);
+
+  /** The next month of the window, and all of it after the last one. */
+  const step = useEffectEvent(() => {
+    if (chosen.to < window.to) show({ from: chosen.to + 1, to: chosen.to + 1 });
+    else {
+      setPlaying(false);
+      show(window);
+    }
+  });
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setInterval(step, PLAY_MS);
+    return () => clearInterval(timer);
+  }, [playing]);
+
+  /** Reads the other year first, so that the page goes from one full year to the other, or stays with the one it has. */
   const move = async (years: number) => {
+    setPlaying(false);
     const next = windowAt(newest, back + years);
-    await Promise.all([client.prefetchQuery(rowsQuery(ledger, next)), client.prefetchQuery(worthQuery(next))]);
-    setBack(back + years);
-    setPicked(null);
+    try {
+      await Promise.all([client.fetchQuery(rowsQuery(ledger, next)), client.prefetchQuery(worthQuery(next))]);
+    } catch (error) {
+      toast({ message: `读不到${years > 0 ? '早' : '晚'}一年的账：${errorMessage(error)}`, tone: 'danger' });
+      return;
+    }
+    setPlace({ back: back + years, picked: null });
   };
   return {
     window,
-    chosen: picked ?? window,
-    choose: setPicked,
+    chosen,
+    choose: useCallback(
+      (range: MonthRange) => {
+        setPlaying(false);
+        show(range);
+      },
+      [show],
+    ),
+    playing,
+    play: () => {
+      setPlaying(!playing);
+      if (!playing) show({ from: window.from, to: window.from });
+    },
+    stop: useCallback(() => setPlaying(false), []),
     earlier: monthOf(ledger.startDay) < window.from ? () => void move(1) : null,
     later: back > 0 ? () => void move(-1) : null,
   };
 }
 
-function usePath() {
+/** The windows opened one from the other; `onOpen` runs before one opens. */
+function usePath(onOpen: () => void) {
   const [path, setPath] = useState<readonly View[]>([]);
   return {
     path,
-    open: useCallback((view: View) => setPath((before) => [...before, view]), []),
+    open: useCallback(
+      (view: View) => {
+        onOpen();
+        setPath((before) => [...before, view]);
+      },
+      [onOpen],
+    ),
     back: useCallback(() => setPath((before) => before.slice(0, -1)), []),
     close: useCallback(() => setPath([]), []),
   };
 }
 
 function Overview({ ledger }: { ledger: Ledger }) {
-  const { window, chosen, choose, earlier, later } = useMonths(ledger);
+  const { window, chosen, choose, playing, play, stop, earlier, later } = useMonths(ledger);
   const [asked, compare] = useState<Against | null>(null);
-  const { path, open, back, close } = usePath();
+  const { path, open, back, close } = usePath(stop);
   const { book, error } = useBook(ledger, window);
-  const days = useQuery(worthQuery(window)).data ?? NO_DAYS;
+  const worth = useQuery(worthQuery(window));
+  const days = worth.data ?? NO_DAYS;
   const backups = useQuery({ queryKey: ['backup'], queryFn: backupStatus });
   const page = useMemo((): Page | null => {
     if (book === undefined) return null;
@@ -148,8 +221,8 @@ function Overview({ ledger }: { ledger: Ledger }) {
     };
   }, [book, window, chosen, asked, days]);
   if (page === null) return error === null ? <Loading text="正在读账" /> : <Failure error={error} />;
-  const worth = hasWorth(page);
-  const span = worth ? 4 : 6;
+  // Left out only when it is known that there is none.
+  const span = worth.data === undefined || hasWorth(page) ? 4 : 6;
   return (
     <>
       <div className="facts">
@@ -157,10 +230,11 @@ function Overview({ ledger }: { ledger: Ledger }) {
         <Intake ledger={ledger} book={page.book} backups={backups.data} now={new Date()} />
       </div>
       <Board>
-        <FlowPanel page={page} choose={choose} open={open} />
+        <FlowPanel page={page} choose={choose} playing={playing} play={play} open={open} />
         <MonthsPanel page={page} choose={choose} earlier={earlier} later={later} span={span} />
         <WhyPanel page={page} compare={compare} open={open} span={span} />
-        {worth ? <WorthPanel page={page} open={open} span={span} /> : null}
+        {worth.data === undefined ? <WorthWaits error={worth.error} span={span} /> : null}
+        {hasWorth(page) ? <WorthPanel page={page} open={open} span={span} /> : null}
       </Board>
       <Details page={page} path={path} open={open} back={back} close={close} />
     </>
@@ -178,9 +252,23 @@ function Bar({ children }: { children?: ReactNode }) {
   );
 }
 
-function Empty({ start }: { start: () => void }) {
+function Empty({ ledger, start }: { ledger: Ledger; start: () => void }) {
+  const refused = ledger.refusal === undefined ? null : check(ledger, new Date());
+  const hint = (
+    <>
+      助理每天读一次 Copilot，对上总数后交到这里；以前的年份可以自己导入一次。
+      {refused === null ? null : (
+        <>
+          <br />
+          <span className="problem">
+            {refused.name}：{refused.text}
+          </span>
+        </>
+      )}
+    </>
+  );
   return (
-    <EmptyState title="还没有账" hint="助理每天读一次 Copilot，对上总数后交到这里；以前的年份可以自己导入一次。">
+    <EmptyState title="还没有账" hint={hint}>
       <Button kind="primary" onClick={start}>
         导入历史
       </Button>
@@ -190,11 +278,22 @@ function Empty({ start }: { start: () => void }) {
 
 export function App() {
   const client = useQueryClient();
+  const { toast } = useKit();
   const fetching = useIsFetching() > 0;
   const ledger = useQuery({ queryKey: ['ledger'], queryFn: getLedger, refetchInterval: REFRESH_MS });
   const [importing, setImporting] = useState(false);
   const { data } = ledger;
   const start = () => setImporting(true);
+  const refresh = async () => {
+    await client.refetchQueries({ type: 'active' });
+    const failed = client
+      .getQueryCache()
+      .findAll({ type: 'active' })
+      .find(({ state }) => state.status === 'error');
+    // Without a ledger the page itself says what is wrong.
+    if (failed === undefined || data === undefined) return;
+    toast({ message: `没有刷新成功：${errorMessage(failed.state.error)}。下面还是原来的账`, tone: 'danger' });
+  };
   return (
     <>
       <Bar>
@@ -203,7 +302,7 @@ export function App() {
             导入历史
           </Button>
         )}
-        <Button disabled={fetching} onClick={() => void client.refetchQueries({ type: 'active' })}>
+        <Button disabled={fetching} onClick={() => void refresh()}>
           {fetching ? '正在刷新' : '刷新'}
         </Button>
       </Bar>
@@ -211,7 +310,11 @@ export function App() {
         <h1 className="pc-visually-hidden">钱的流向</h1>
         {data === undefined && ledger.error === null ? <Loading text="正在读账" /> : null}
         {data === undefined && ledger.error !== null ? <Failure error={ledger.error} /> : null}
-        {data === undefined ? null : data.endDay === '' ? <Empty start={start} /> : <Overview ledger={data} />}
+        {data === undefined ? null : data.endDay === '' ? (
+          <Empty ledger={data} start={start} />
+        ) : (
+          <Overview ledger={data} />
+        )}
       </main>
       {importing && data !== undefined ? <ImportDialog ledger={data} onClose={() => setImporting(false)} /> : null}
     </>

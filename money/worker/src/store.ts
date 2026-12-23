@@ -69,8 +69,12 @@ export interface NewRow {
   readonly entry: Entry;
 }
 
-/** The last hand-over the app refused. */
+/** The two kinds of hand-over: an accepted one says nothing about a refused one of the other kind. */
+export type HandOver = 'ledger' | 'net_worth';
+
+/** The last hand-over of its kind, which the app refused. */
 export interface Refusal {
+  readonly kind: HandOver;
   readonly at: number;
   readonly code: ErrorCode;
 }
@@ -180,20 +184,33 @@ export class Store extends MeteredStore {
     return value === null ? null : Number(value);
   }
 
-  /** The last refused hand-over, while nothing was accepted since. */
+  /** The assistant handed over days up to now. */
+  setFeedTime(now: number): void {
+    this.setMeta('feed_ms', String(now));
+  }
+
+  /** The refused hand-overs after which none of their kind was accepted, oldest first: one of each kind at most. */
+  private refusals(): Refusal[] {
+    const held = JSON.parse(this.getMeta('refusal') ?? '[]') as Refusal[] | Omit<Refusal, 'kind'>;
+    // An earlier release kept one refusal without its kind, which the next accepted ledger cleared.
+    return Array.isArray(held) ? held : [{ ...held, kind: 'ledger' }];
+  }
+
+  /** The newest refused hand-over after which none of its kind was accepted, or null. */
   refusal(): Refusal | null {
-    const value = this.getMeta('refusal');
-    return value === null ? null : (JSON.parse(value) as Refusal);
+    return this.refusals().at(-1) ?? null;
   }
 
-  /** An accepted hand-over; `recent` when it reached up to now (a filled gap says nothing about the daily run). */
-  accepted(now: number, recent: boolean): void {
-    if (recent) this.setMeta('feed_ms', String(now));
-    this.deleteMeta('refusal');
+  /** An accepted hand-over of `kind`. */
+  accepted(kind: HandOver): void {
+    const others = this.refusals().filter((refusal) => refusal.kind !== kind);
+    if (others.length === 0) this.deleteMeta('refusal');
+    else this.setMeta('refusal', JSON.stringify(others));
   }
 
-  refused(now: number, code: ErrorCode): void {
-    this.setMeta('refusal', JSON.stringify({ at: now, code } satisfies Refusal));
+  refused(kind: HandOver, now: number, code: ErrorCode): void {
+    const others = this.refusals().filter((refusal) => refusal.kind !== kind);
+    this.setMeta('refusal', JSON.stringify([...others, { kind, at: now, code }] satisfies Refusal[]));
   }
 
   /** Forgets the request IDs that are no longer answered again. */

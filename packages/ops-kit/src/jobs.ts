@@ -1,8 +1,8 @@
 /**
- * An operation a job carries on (backup_now, backup_verify) as one OpHost of the ledger: the host adapter the apps whose
- * backup_now queues or starts the daily backup's own job share (Mailsort, Watch, Personal MCP). The app keeps what is
- * its own: what its facts read (which bucket, what makes its store empty, when a job is active), how it starts the job,
- * where the job's progress lives and why a run without a job ended; this adapter asks them in the ledger's order.
+ * An operation a job carries on (backup_now, backup_verify) as one OpHost of the ledger: the adapter `backupHost`
+ * (@ziyixi/backup-kit/host) makes both operations with. Its JobHost keeps what is its own: what its facts read (which
+ * bucket, what makes the store empty, when a job is active), how it starts the job, where the job's progress lives and
+ * why a run without a job ended; this adapter asks them in the ledger's order.
  */
 import type { OpHost } from './ledger.ts';
 import { backupNowRefusal } from './operations.ts';

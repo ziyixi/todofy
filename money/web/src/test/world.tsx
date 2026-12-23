@@ -1,8 +1,8 @@
 /** The invented ledger (sample.ts) behind a stubbed fetch, so that the page reads it through its real client. */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { BackupStatus_State, BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
-import { LedgerSchema } from '@ziyixi/proto/money/ui/v1/ledger_pb';
+import { LedgerSchema, type TransactionSchema } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import {
   QueryNetWorthResponseSchema,
   SearchTransactionsResponseSchema,
@@ -13,6 +13,7 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import { KitProvider } from '@ziyixi/ui-kit';
 import { vi } from 'vitest';
 import { App } from '../App.tsx';
+import { pageClient } from '../client.ts';
 import { FIRST, LAST, SAMPLE_ROWS, SAMPLE_WORTH } from './sample.ts';
 
 export const NOW = new Date('2026-12-21T18:00:00Z');
@@ -37,16 +38,19 @@ const inside = (url: URL) => (row: { readonly day?: string }) =>
   (row.day ?? '') >= (url.searchParams.get('start_day') ?? '') &&
   (row.day ?? '') <= (url.searchParams.get('end_day') ?? '');
 
-/** What each path answers: a JSON body, or a whole Response. */
+/** The rows of the days that are asked for. */
+export const answerRows = (rows: readonly MessageInitShape<typeof TransactionSchema>[]) => (url: URL) =>
+  toWire(
+    SearchTransactionsResponseSchema,
+    create(SearchTransactionsResponseSchema, { transactions: rows.filter(inside(url)) }),
+  );
+
+/** What each path answers: a JSON body, a whole Response, or a promise of either. */
 export type Answers = Readonly<Record<string, (url: URL, body: unknown) => unknown>>;
 
 export const ANSWERS: Answers = {
   '/api/v1/ledger': () => ledgerAnswer(),
-  '/api/v1/transactions:search': (url) =>
-    toWire(
-      SearchTransactionsResponseSchema,
-      create(SearchTransactionsResponseSchema, { transactions: SAMPLE_ROWS.filter(inside(url)) }),
-    ),
+  '/api/v1/transactions:search': answerRows(SAMPLE_ROWS),
   '/api/v1/ledger:queryNetWorth': (url) =>
     toWire(
       QueryNetWorthResponseSchema,
@@ -67,18 +71,18 @@ export const ANSWERS: Answers = {
 export function serve(more: Answers = {}): { path: string; body: unknown }[] {
   const answers = { ...ANSWERS, ...more };
   const calls: { path: string; body: unknown }[] = [];
-  vi.stubGlobal('fetch', (input: string, init: RequestInit = {}) => {
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'https://money.example.test');
     const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({ path: url.pathname, body });
-    const answer = answers[url.pathname]?.(url, body);
-    return Promise.resolve(answer instanceof Response ? answer : Response.json(answer ?? {}));
+    const answer = await answers[url.pathname]?.(url, body);
+    return answer instanceof Response ? answer : Response.json(answer ?? {});
   });
   return calls;
 }
 
 export function show() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = pageClient(0);
   return render(
     <QueryClientProvider client={client}>
       <KitProvider>

@@ -485,7 +485,7 @@ async function open(page: Page, title: string) {
   return dialog;
 }
 
-test('the dialog opens on the full GetTask reply, each open reads the task again, and an edited draft outlives an external change until its save is refused', async ({
+test('the dialog opens on the full GetTask reply, each open reads the task again, and an edited draft outlives an external change, which its save shows first', async ({
   page,
   request,
 }) => {
@@ -533,11 +533,14 @@ test('the dialog opens on the full GetTask reply, each open reads the task again
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(unsaved);
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Resource changed');
+  await expect(dialog.getByRole('alert')).toContainText(`${title} newer external`.slice(0, 80));
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(unsaved);
   const current = (await readTask(request, task.id)) as SeededResource;
   expect(current.title).toBe(`${title} newer external`);
-  expect(reads).toBe(2);
+  expect(reads).toBe(3);
+  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(((await readTask(request, task.id)) as SeededResource).title).toBe(unsaved);
 });
 
 test('a slower earlier task read cannot replace the task opened most recently', async ({ page, request }) => {
@@ -565,4 +568,37 @@ test('a slower earlier task read cannot replace the task opened most recently', 
   await (await response).finished();
   await page.evaluate(() => new Promise((resolve) => window.requestAnimationFrame(resolve)));
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(second.title);
+});
+
+test('a reload with a half-written task asks first', async ({ page }) => {
+  await page.goto('/#/inbox');
+  await page.getByRole('button', { name: 'Add task', exact: true }).first().click();
+  const name = page.getByRole('dialog', { name: 'Add task', exact: true }).getByRole('textbox', { name: 'Task name' });
+  // Typed, not filled: the browser asks only after the owner used the page.
+  await name.pressSequentially('Synthetic half');
+  const questions: string[] = [];
+  page.on('dialog', (question) => {
+    questions.push(question.type());
+    void question.dismiss();
+  });
+  await page.evaluate(() => window.setTimeout(() => location.reload(), 0));
+  await expect.poll(() => questions).toEqual(['beforeunload']);
+  await expect(name).toHaveValue('Synthetic half');
+});
+
+test('a name or a description that is too long stays whole and the form says how long it may be', async ({ page }) => {
+  await page.goto('/#/inbox');
+  await page.locator('.list-add').click();
+  const dialog = page.getByRole('dialog', { name: 'Add task', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Task name', exact: true });
+  await name.click();
+  await page.keyboard.insertText('n'.repeat(600));
+  await expect(name).toHaveValue('n'.repeat(600));
+  await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
+  const alert = dialog.getByRole('alert');
+  await expect(alert).toHaveText('The name is too long: 600 of 500 characters.');
+  await name.fill('Synthetic long description');
+  await dialog.getByRole('textbox', { name: 'Description', exact: true }).fill('d'.repeat(20_000));
+  await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
+  await expect(alert).toHaveText('The description is too long: 20,000 of 16,000 characters.');
 });

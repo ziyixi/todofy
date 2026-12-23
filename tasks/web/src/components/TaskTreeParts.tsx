@@ -7,6 +7,7 @@ import { minutesLabel } from '../ui-spec';
 import { writeChild, type ChildForm, type ChildKind } from '../useChildDraft';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { useRetriedWrite } from '../useRetriedWrite';
+import { useOnLeave, useUnloadQuestion } from '../useUnsaved';
 import { DeleteChoice } from './DeleteChoice';
 import { PlanTodayButton } from './PlanTodayButton';
 
@@ -274,11 +275,16 @@ export function TaskTreeAdd({
       setAdded((count) => count + 1);
       onAdded(child);
     } catch (reason) {
-      onError(describeError(reason));
+      onError(gone.current ? `“${title.trim()}” was not added: ${describeError(reason)}` : describeError(reason));
     } finally {
       setBusy(false);
     }
   }
+  // A name typed here is added when the line goes with its page or its branch.
+  const gone = useOnLeave(() => {
+    if (open) void add();
+  });
+  useUnloadQuestion(() => open && Boolean(title.trim()));
   if (!open)
     return (
       <li className="task-tree-add">

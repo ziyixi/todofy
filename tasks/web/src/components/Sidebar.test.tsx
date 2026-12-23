@@ -47,6 +47,7 @@ function sidebar(nextCatalog: Catalog = catalog, onAddTask = vi.fn(), route: Rou
       onAddTask={onAddTask}
       onAddProject={vi.fn()}
       onEditCatalog={vi.fn()}
+      onArchive={async () => {}}
       onCatalogSaved={async () => {}}
       onError={vi.fn()}
     />,
@@ -162,6 +163,7 @@ it('expands asynchronously loaded project branches by default and remembers manu
       onAddTask={vi.fn()}
       onAddProject={vi.fn()}
       onEditCatalog={vi.fn()}
+      onArchive={async () => {}}
       onCatalogSaved={async () => {}}
       onError={vi.fn()}
     />,

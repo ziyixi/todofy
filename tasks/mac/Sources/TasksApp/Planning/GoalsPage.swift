@@ -42,7 +42,7 @@ struct GoalsPage: View {
                         Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger)
                         Button("Retry") { Task { await load() } }.buttonStyle(.pageLink).font(.type(.pageCaption))
                     }
-                    .padding(.bottom, 12)
+                    .pageError(bottom: 12)
                 }
                 if !objectives.isEmpty {
                     PageTabs(selection: Binding(get: { objective?.id ?? "" }, set: { value in

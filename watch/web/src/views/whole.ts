@@ -1,12 +1,13 @@
 /**
  * Adding a watch of a whole page, a feed or a data interface (`/new/whole`), for what the picker of add.ts cannot do.
- * The URL comes from the box or from the page's fragment (`/new/whole#u=<encoded url>`, as add.ts passes it on: a
- * fragment never reaches a server). A URL from the fragment only fills the box, with its host shown, and the fragment
+ * The URL comes from the box or from the page's fragment (`/new/whole#u=<encoded url>`, as add.ts passes it on, with
+ * `&type=` where it answered data instead of a page, which chooses the data source: a fragment never reaches a server). A URL from the fragment only fills the box, with its host shown, and the fragment
  * leaves the address bar and history: nothing is fetched until the owner taps "预览" (a link anyone can send must not
  * make the Worker request a URL by being opened). "预览" asks PreviewWatch
  * for every stage of the pipeline: the fetch, the health gate, and the page's blocks. Tapping a block adds its
  * selector to the include list ("只看这些") or the exclude list ("排除这些"), and the preview runs again from the Worker's
- * stored fetch, so the owner sees the normalized lines that will be compared before saving. A landmark block (a nav,
+ * stored fetch, so the owner sees the normalized lines that will be compared before saving. Another address starts
+ * over, and what could not be read is saved only when the owner says so once more. A landmark block (a nav,
  * the page's header or footer) says that it does not count unless picked. "保存" creates the watch once the owner has
  * typed its name: the name goes into the owner's tasks in Tasks, so it is never derived from the URL (a shared link's
  * host is text the owner did not write, and a name copied from the URL would put the watched site into a task).
@@ -19,7 +20,7 @@ import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { button, el, fill, kitButton, segmented, textField, toast, type Child } from '@ziyixi/ui-dom';
 import { hostOf, openFailureText, sharedUrl, watchIdOf, when } from '../format.ts';
-import { emptyDraft, settingsForm, watchOf, type Draft } from '../settings.ts';
+import { emptyDraft, settingsForm, sourceFor, watchOf, type Draft } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
 
 /** Lines the preview shows. */
@@ -28,6 +29,28 @@ const PREVIEW_LINES = 60;
 const PREVIEW_NAME = '新监视';
 
 type PreviewResult = Awaited<ReturnType<typeof api.previewWatch>>;
+
+const failed = (preview: PreviewResult): boolean => preview.failure !== FailureReason.UNSPECIFIED;
+
+/** Changes the data source to the one that reads what the address answered; null: there is no other one. */
+function sourceButton(preview: PreviewResult, draft: Draft, changed: () => void): HTMLElement | null {
+  const source = sourceFor(preview.fetch?.mimeType ?? '');
+  if (preview.failure !== FailureReason.WRONG_CONTENT_TYPE || source === null || source === draft.source) return null;
+  const name = { html: '网页文字', feed: '订阅源', json: 'JSON 接口' }[source];
+  const change = () => {
+    // The browser opens pages only.
+    Object.assign(draft, { source, ...(source === 'html' ? {} : { fetcher: 'http' }) });
+    changed();
+  };
+  return el('div', { class: 'row' }, kitButton(`数据来源改成“${name}”`, change, { size: 's' }));
+}
+
+/** Whether to save what the last preview could not read: only when the owner says so. */
+async function saveAnyway(ctx: ViewContext, last: PreviewResult | null): Promise<boolean> {
+  if (last === null || !failed(last)) return true;
+  const body = `刚才预览：${openFailureText(last.failure, last.fetch)}。`;
+  return ctx.host.confirm({ title: '现在读不到，仍然保存？', body, confirmLabel: '仍然保存' });
+}
 
 /** The preview's summary line of the fetch. */
 function fetchLine(preview: PreviewWatchResponse): string {
@@ -89,21 +112,22 @@ function blockButton(block: PreviewBlock, draft: Draft, toggle: (block: PreviewB
 function previewChildren(
   preview: PreviewResult,
   draft: Draft,
-  picks: readonly HTMLElement[],
-  blocks: readonly HTMLElement[],
+  { picks, blocks, source }: Readonly<Record<'picks' | 'source', Child> & { blocks: readonly HTMLElement[] }>,
 ): Child[] {
-  const failed = preview.failure !== FailureReason.UNSPECIFIED;
   const selected = [
     ...draft.include.map((selector) => `只看 ${selector}`),
     ...draft.exclude.map((selector) => `排除 ${selector}`),
   ];
   return [
     el('p', { class: 'muted' }, fetchLine(preview)),
-    failed ? el('p', { class: 'warn' }, `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`) : null,
+    failed(preview)
+      ? el('p', { class: 'warn' }, `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`)
+      : null,
+    source,
     preview.numberValue !== '' ? el('p', {}, `读到的数值：${preview.numberValue}`) : null,
     preview.availability !== '' ? el('p', {}, `供货状态：${preview.availability}`) : null,
     blocks.length > 0 ? el('h2', {}, '页面区块（点按选择）') : null,
-    blocks.length > 0 ? el('div', { class: 'row' }, ...picks) : null,
+    blocks.length > 0 ? el('div', { class: 'row' }, picks) : null,
     selected.length > 0 ? el('ul', { class: 'selected' }, ...selected.map((text) => el('li', {}, text))) : null,
     blocks.length > 0 ? el('div', { class: 'blocks' }, ...blocks) : null,
     preview.items.length > 0 ? el('h2', {}, `条目（${String(preview.items.length)}）`) : null,
@@ -128,8 +152,7 @@ function previewChildren(
 
 /** The status line after a preview: the failed gate, or how many lines it compares and blocks are picked. */
 function previewStatus(preview: PreviewResult, draft: Draft): string {
-  if (preview.failure !== FailureReason.UNSPECIFIED)
-    return `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`;
+  if (failed(preview)) return `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`;
   return `将比较 ${String(preview.normalizedLines.length)} 行，已选 ${String(draft.include.length + draft.exclude.length)} 个区块`;
 }
 
@@ -144,14 +167,7 @@ function sharedNoteOf(shared: string): HTMLElement | null {
   );
 }
 
-export function renderWhole(ctx: ViewContext): Promise<void> {
-  const shared = sharedUrl(window.location.hash);
-  // The URL is in the form now: it leaves the address bar and the history entry.
-  if (window.location.hash !== '') window.history.replaceState(null, '', '/new/whole');
-  const draft: Draft = emptyDraft(shared);
-  let pickMode: PickMode = 'include';
-  let last: PreviewResult | null = null;
-
+function addressBox(address: string): HTMLInputElement {
   const uri = el('input', {
     type: 'url',
     inputmode: 'url',
@@ -161,7 +177,20 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
     spellcheck: 'false',
     autocomplete: 'off',
   });
-  uri.value = draft.uri;
+  uri.value = address;
+  return uri;
+}
+
+export function renderWhole(ctx: ViewContext): Promise<void> {
+  const shared = sharedUrl(window.location.hash);
+  const sharedType = new URLSearchParams(window.location.hash.slice(1)).get('type') ?? '';
+  // The URL is in the form now: it leaves the address bar and the history entry.
+  if (window.location.hash !== '') window.history.replaceState(null, '', '/new/whole');
+  const draft: Draft = { ...emptyDraft(shared), source: sourceFor(sharedType) ?? 'html' };
+  let pickMode: PickMode = 'include';
+  let last: PreviewResult | null = null;
+
+  const uri = addressBox(shared);
   const warning = el('p', { class: 'warn', hidden: true }, 'http 网址不加密：在设置里勾选“允许 http”后才能保存。');
   const previewButton = kitButton('预览', () => void runPreview(false), { kind: 'primary' });
   const refreshButton = kitButton('重新抓取', () => void runPreview(true), { size: 's', hidden: true });
@@ -187,6 +216,13 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
   uri.addEventListener('input', () => {
     draft.uri = uri.value.trim();
     warning.hidden = !draft.uri.startsWith('http:');
+    // What was read and picked is another address's.
+    last = null;
+    Object.assign(draft, { include: [], exclude: [] });
+    result.replaceChildren();
+    status.textContent = '';
+    refreshButton.hidden = true;
+    save.disabled = true;
   });
   warning.hidden = !draft.uri.startsWith('http:');
 
@@ -197,7 +233,8 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
 
   const renderResult = (preview: PreviewResult) => {
     const blocks = preview.blocks.map((block) => blockButton(block, draft, toggleBlock));
-    fill(result, ...previewChildren(preview, draft, [picks], blocks));
+    const source = sourceButton(preview, draft, () => void runPreview(false));
+    fill(result, ...previewChildren(preview, draft, { picks, blocks, source }));
     status.textContent = previewStatus(preview, draft);
   };
 
@@ -206,6 +243,7 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
       toast('先输入网址', { tone: 'info' });
       return;
     }
+    const asked = draft.uri;
     previewButton.disabled = true;
     result.replaceChildren(
       el(
@@ -217,16 +255,18 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
     try {
       // The preview needs a display name (a required field of Watch): a neutral one until the owner types theirs; the
       // form keeps it empty, so saving still asks for it.
-      last = await api.previewWatch({
+      const preview = await api.previewWatch({
         watch: watchOf({ ...draft, displayName: draft.displayName.trim() === '' ? PREVIEW_NAME : draft.displayName }),
         refresh,
       });
+      if (draft.uri !== asked) return;
+      last = preview;
       renderResult(last);
       refreshButton.hidden = false;
       save.disabled = false;
       form.sync();
     } catch (error) {
-      result.replaceChildren(el('p', { class: 'warn' }, errorMessage(error)));
+      if (draft.uri === asked) result.replaceChildren(el('p', { class: 'warn' }, errorMessage(error)));
     } finally {
       previewButton.disabled = false;
     }
@@ -240,6 +280,7 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
       form.element.querySelector<HTMLInputElement>('input[name="displayName"]')?.focus();
       return;
     }
+    if (!(await saveAnyway(ctx, last))) return;
     save.disabled = true;
     const watch = watchOf(draft);
     const body = toJsonString(WatchSchema, watch);

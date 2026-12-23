@@ -254,16 +254,6 @@ export default function SettingsPage() {
           </Link>
         }
       />
-      {notice && (
-        <div className="success-banner" role="status">
-          {notice}
-        </div>
-      )}
-      {error && (
-        <div className="inline-error" role="alert">
-          {error}
-        </div>
-      )}
       <div className="settings-grid">
         <div className="settings-main">
           <ReceiveAddress address={settings.data.receiveAddress} />
@@ -290,6 +280,16 @@ export default function SettingsPage() {
             </div>
             <RetentionFields form={form} />
             <StorageUsage overview={overview.data} limitBytes={settings.data.logicalLimitBytes} />
+            {notice && (
+              <div className="success-banner" role="status">
+                {notice}
+              </div>
+            )}
+            {error && (
+              <div className="inline-error" role="alert">
+                {error}
+              </div>
+            )}
             <div className="settings-save">
               <span>{modified ? '有尚未保存的更改' : '设置已保存'}</span>
               <Button

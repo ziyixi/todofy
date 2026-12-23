@@ -228,7 +228,6 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
         };
   return {
     modes: { maintenance },
-    down: maintenance,
     ...joinParts(
       { counters: calls, signals: callSignals(now, { stale, premises, pause, maintenance }) },
       { jobs: [cleanup] },

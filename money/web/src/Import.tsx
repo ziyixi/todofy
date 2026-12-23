@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { Ledger } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import { Button, Dialog, ProgressBar, Segmented, useKit } from '@ziyixi/ui-kit';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { errorMessage, importPart } from './api.ts';
 import { longDay } from './format.ts';
 import { ExportFileError, openDays, partsOf, readExport, type FileEntry, type Part } from './model/export-file.ts';
@@ -80,6 +80,12 @@ export function ImportDialog({ ledger, onClose }: { ledger: Ledger; onClose: () 
   const [mode, setMode] = useState<Mode>('open');
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
+  /** An import goes on when its window is closed; what came of it is said on the page then. */
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
 
   const choose = async (chosen: File | undefined) => {
     if (chosen === undefined) return;
@@ -102,11 +108,11 @@ export function ImportDialog({ ledger, onClose }: { ledger: Ledger; onClose: () 
         setDone((index + 1) / parts.length);
       }
       toast({ message: `导入了 ${countOf(parts).toLocaleString('en-US')} 笔`, tone: 'ok' });
-      onClose();
+      if (!closed.current) onClose();
     } catch (error) {
-      setProblem(
-        error instanceof ExportFileError ? error.message : `停在一半：${errorMessage(error)}。再点一次会接着导入`,
-      );
+      const stopped = `停在一半：${errorMessage(error)}`;
+      if (closed.current) toast({ message: `导入${stopped}。再导入一次会接着来`, tone: 'danger' });
+      else setProblem(error instanceof ExportFileError ? error.message : `${stopped}。再点一次会接着导入`);
       setDone(null);
     } finally {
       await client.invalidateQueries();

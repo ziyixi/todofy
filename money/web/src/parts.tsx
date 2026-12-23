@@ -4,7 +4,7 @@ import { Chart } from '@ziyixi/ui-charts/react';
 import { LinkButton } from '@ziyixi/ui-kit';
 import { useMemo, type ReactNode } from 'react';
 import { balance } from './charts/balance.ts';
-import { exact, shortDay, usd } from './format.ts';
+import { exact, percent, shortDay, usd } from './format.ts';
 import { ranked, sumBy, type Row } from './model/book.ts';
 import { monthsIn } from './model/months.ts';
 import type { Open } from './model/views.ts';
@@ -52,13 +52,43 @@ export function Ranking({ label, parts, columns = 2 }: { label: string; parts: r
   return parts.length === 0 ? <p className="quiet">没有</p> : <Chart drawing={drawing} />;
 }
 
+type Sums = readonly (readonly [name: string, cents: number])[];
+
+/** What the names of `sums` cost, each with its share of it; the ones that got back more than they cost are Refunds. */
+export function sharesOf(sums: Sums, more: (name: string) => Pick<Share, 'colour' | 'pick'>): Share[] {
+  const cost = sums.filter(([, cents]) => cents > 0);
+  const whole = cost.reduce((sum, [, cents]) => sum + cents, 0);
+  return cost.map(([name, cents]) => ({
+    name,
+    value: cents,
+    text: usd(cents),
+    sub: percent(cents, whole),
+    ...more(name),
+  }));
+}
+
+/** What a list of costs leaves out: names that got back more than they cost. It explains the number over the list. */
+export function Refunds({ sums }: { sums: Sums }) {
+  const back = sums.filter(([, cents]) => cents < 0);
+  const [first] = back;
+  if (first === undefined) return null;
+  const cents = back.reduce((sum, [, each]) => sum + each, 0);
+  const names = back.length === 1 ? first[0] : `${back.length} 处，一共`;
+  return (
+    <p className="quiet">
+      另有退款：{names} {usd(cents)}
+    </p>
+  );
+}
+
 const MOST_MERCHANTS = 8;
 
 /** Who the money of `rows` went to, the largest first. */
 export function Merchants(props: { rows: readonly Row[]; colour: Colour; open: Open; most?: number; columns?: 1 | 2 }) {
   const { rows, colour, open, most = MOST_MERCHANTS, columns = 2 } = props;
+  const sums = useMemo(() => ranked(sumBy(rows, (row) => row.merchant)), [rows]);
   const parts = useMemo(() => {
-    const names = ranked(sumBy(rows, (row) => row.merchant)).filter(([, cents]) => cents > 0);
+    const names = sums.filter(([, cents]) => cents > 0);
     return names.slice(0, most).map(([name, cents]): Share => ({
       name,
       value: cents,
@@ -67,8 +97,13 @@ export function Merchants(props: { rows: readonly Row[]; colour: Colour; open: O
       colour,
       pick: () => open({ view: 'merchant', name }),
     }));
-  }, [rows, colour, open, most]);
-  return <Ranking label="花在哪些地方" parts={parts} columns={columns} />;
+  }, [sums, rows, colour, open, most]);
+  return (
+    <>
+      <Ranking label="花在哪些地方" parts={parts} columns={columns} />
+      <Refunds sums={sums} />
+    </>
+  );
 }
 
 interface EntriesProps {

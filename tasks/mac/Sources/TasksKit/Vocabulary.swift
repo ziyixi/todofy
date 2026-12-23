@@ -175,16 +175,14 @@ public enum Vocabulary {
         return out
     }
 
-    /// The row menu's Next week (TaskMenu: `(7 - weekday) % 7 || 7` days on, weekday counted from Sunday).
+    /// Next week, in the row menu and the date panel: the coming Sunday, never today (dates.ts nextWeek).
     public static func nextWeek(_ today: String) -> String {
         let offset = (7 - TaskDates.weekday(today)) % 7
         return TaskDates.shift(today, days: offset == 0 ? 7 : offset)
     }
 
-    /// The row menu's Next weekend: the next Saturday.
-    public static func nextWeekend(_ today: String) -> String {
-        let weekday = TaskDates.weekday(today)
-        let offset = (6 - weekday + 7) % 7
-        return TaskDates.shift(today, days: offset == 0 ? 7 : offset)
+    /// This weekend, in both: the coming Saturday, or today on one (dates.ts thisWeekend).
+    public static func thisWeekend(_ today: String) -> String {
+        TaskDates.shift(today, days: 6 - TaskDates.weekday(today))
     }
 }

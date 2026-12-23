@@ -192,7 +192,6 @@ export function toAttempt(eventID: string, row: Row): DeliveryAttempt {
     durationMs: int(row.duration_ms),
     outcome: enumOf(DeliveryAttempt_Outcome, row.outcome),
     errorCode: text(row.error_code),
-    responsePreview: text(row.response_preview),
   });
 }
 

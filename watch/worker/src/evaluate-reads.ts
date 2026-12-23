@@ -74,7 +74,7 @@ export function evaluateReads(
   const whole = diffLines(told.lines, newest.lines);
   const diff = verdict.kind === 'real' ? realPart(whole, verdict, reader) : whole;
   const values = asValues(told, newest);
-  const base = { ...compared(trigger.kind, told, newest, diff), ...values, verdict: verdict.kind };
+  const base = { ...compared(trigger.kind, told, newest, diff, 'notified'), ...values, verdict: verdict.kind };
   // The owner has just told Watch to ignore the lines that differed.
   if (whole.ops.length === 0) return { ...base, fired: false, reason: 'BELOW_THRESHOLD', summary: counts(0, 0) };
   if (verdict.kind === 'small')

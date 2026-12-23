@@ -4,8 +4,7 @@ NODE ?= node
 .PHONY: install ui build check test test-worker test-web dev dev-web
 
 install:
-	$(NPM) ci --prefix worker
-	$(NPM) ci --prefix web
+	cd .. && pnpm install --frozen-lockfile
 
 ui:
 	$(NPM) run build --prefix web

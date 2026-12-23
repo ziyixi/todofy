@@ -1,4 +1,4 @@
-// GetActivity's answer (src/activity.ts, ../../docs/design.md §8.4) from synthetic visits in Node's SQLite: the hours
+// GetActivity's answer (src/activity.ts, ../../docs/design.md §8) from synthetic visits in Node's SQLite: the hours
 // counted from the asked start (a visit that began before it, one over an hour's edge), two devices at once counted
 // once, a site's hours, the visits of a deleted page left out, the latest visits, and from when the counts hold.
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';

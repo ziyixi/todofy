@@ -13,6 +13,7 @@ import {
   Watch_State,
   type BlockSource,
   type BlockSourceSchema,
+  WatchHealth_Outcome,
   type WatchSchema,
   type WatchSourceSchema,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
@@ -128,9 +129,11 @@ describe('a picked block', () => {
     serve(rent('3,900 yuan'), price('3,900 yuan'));
     await watchOf('plain');
     const created = clock;
+    expect((await health('plain'))?.browserRead).toBe(true);
     expect(await next('plain')).toEqual(BY_BROWSER);
     expect(clock - created).toBe(MINUTE);
     expect(await blockRow('plain')).toMatchObject({ selector: PRICE, via: 'http' });
+    expect((await health('plain'))?.browserRead).toBe(false);
     // Every change is looked for in the block only.
     serve(rent('3,900 yuan').replace('Ask at the desk', 'Ring twice'), price('3,900 yuan'));
     expect(await next('plain')).toMatchObject({ http: 0 });
@@ -167,6 +170,7 @@ describe('a picked block', () => {
     await watchOf('scripted', { checkIntervalMinutes: 60 });
     await settled('scripted');
     expect((await blockRow('scripted'))?.via).toBe('browser');
+    expect((await health('scripted'))?.browserRead).toBe(true);
     const last = clock;
     expect(await next('scripted')).toEqual(BY_BROWSER);
     expect(clock - last).toBeGreaterThan(5 * HOUR);
@@ -282,6 +286,31 @@ describe('a picked block', () => {
     expect(clock - changed).toBeLessThanOrEqual(2 * MINUTE);
     expect((await blockRow('again'))?.selector).toBe('#desk');
     expect(await changes('again')).toEqual([]);
+  });
+
+  it('picked again after it was lost waits for its first check, without the failures of the lost one', async () => {
+    serve(rent('3,900 yuan'), price('3,900 yuan'));
+    await watchOf('found');
+    await settled('found');
+    serve(rent('5,600 yuan'), {});
+    for (let checks = 0; checks < 4; checks += 1) await next('found');
+    const name = 'watches/found';
+    const lost = await h.api.getWatch({ name });
+    expect(lost).toMatchObject({ state: Watch_State.BROKEN, health: { lastFailure: FailureReason.BLOCK_LOST } });
+    const save = (watch: MessageInitShape<typeof WatchSchema>, path: string) =>
+      h.api.updateWatch({ watch: { name, ...watch }, updateMask: { paths: [path] }, requestId: op() });
+    expect((await save({ displayName: 'Another name' }, 'display_name')).state).toBe(Watch_State.BROKEN);
+    const picked = await save({ source: { block: { ...SOURCE, selector: '#rent' } } }, 'source');
+    expect(picked).toMatchObject({
+      state: Watch_State.ACTIVE,
+      health: {
+        lastCheckTime: lost.health?.lastCheckTime,
+        lastOutcome: WatchHealth_Outcome.UNSPECIFIED,
+        lastFailure: FailureReason.UNSPECIFIED,
+        consecutiveFailureCount: 0,
+      },
+    });
+    expect(picked.health?.failureStartTime).toBeUndefined();
   });
 });
 

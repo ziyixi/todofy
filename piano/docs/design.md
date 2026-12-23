@@ -98,8 +98,8 @@ the shelf takes it ([backup.md](backup.md#restore)).
 `worker/src/limits.ts` has them all. The ones an owner may meet: 256 MB a piece, 400 pictures a piece, 1000 pieces with
 the deleted ones; and for one piece 200 passages, 5000 lines, 50 devices, and 500,000 points in all its lines, because the
 notes are one answer made in the object's memory (a line drawn at 60 points a second for two hours). Lines and passages
-can be taken away, a device's count cannot, so it has a refusal of its own (`COUNTS_FULL`): the rest of the change is taken
-without it.
+can be taken away, a device's count cannot, so it has a refusal of its own (`COUNTS_FULL`). After either refusal the page
+sends each kind of note by itself: only what there is no room for stays on that device.
 
 ## The page
 

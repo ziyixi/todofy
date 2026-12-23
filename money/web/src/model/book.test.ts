@@ -14,7 +14,7 @@ const entry = (day: string, amountCents: number, more: Partial<Entry> = {}): Ent
   excluded: false,
   ...more,
 });
-const days = { start: '2026-01-01', end: '2026-02-10' };
+const days = { start: '2026-01-01', end: '2026-02-10', missing: [] };
 
 describe('makeBook', () => {
   it('takes refunds off the spending and counts what the finance app leaves out', () => {
@@ -32,10 +32,11 @@ describe('makeBook', () => {
     expect(book.rows[0]).toMatchObject({ kind: 'income', month: monthOf('2026-01-15') });
   });
 
-  it('names a spending without a category and says how many there are', () => {
-    const book = makeBook([entry('2026-01-02', 100, { category: '', parentCategory: '' })], days);
+  it('names a spending without a category and says which ones they are', () => {
+    const none = { category: '', parentCategory: '' };
+    const book = makeBook([entry('2026-01-02', 100, none), entry('2026-01-02', 200)], days);
     expect(book.rows[0]?.group).toBe(UNSORTED);
-    expect(book.unsorted).toBe(1);
+    expect(book.unsorted).toEqual([book.rows[0]]);
   });
 
   it('calls an account by its last digits too when another one has its name, and only then', () => {

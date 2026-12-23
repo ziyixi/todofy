@@ -6,4 +6,7 @@ package(default_visibility = ["//piano:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
-worker_code(wrangler = wrangler.wrangler_binary)
+worker_code(
+    web_types = True,
+    wrangler = wrangler.wrangler_binary,
+)

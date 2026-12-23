@@ -1,6 +1,6 @@
 /**
  * The state of recording, archiving and storage (ServiceStatus of proto/recall/ui/v1/status.proto, ../../docs/design.md
- * §8.7, §9), built from bounded reads: the running counters in meta (never a count of a large table), the devices,
+ * §8, §9), built from bounded reads: the running counters in meta (never a count of a large table), the devices,
  * the Dropbox backup and at most CONSUMERS_MAX feed consumers (the oldest change each has not taken, one indexed read
  * per table; the changes behind counted up to BEHIND_COUNT_MAX: for the backup while connected, for a consumer that
  * pulled within STALE_MS), the machine tokens (meta rows, never a token), the retention window (a meta row, a counter

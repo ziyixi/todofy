@@ -15,6 +15,7 @@ export function CatalogMenu({
   item,
   children,
   onEdit,
+  onArchive,
   onSaved,
   onError,
 }: {
@@ -22,33 +23,28 @@ export function CatalogMenu({
   item: Item;
   children?: ReactElement;
   onEdit: () => void;
+  /** Archives or unarchives the project; left out where that would change nothing, as under an archived project. */
+  onArchive?: () => Promise<void>;
   onSaved: () => Promise<void>;
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  async function change(action: 'favorite' | 'archive') {
+  async function toggleFavorite() {
+    const resource = { name: item.name, favorite: !item.favorite };
+    const common = {
+      requestId: crypto.randomUUID(),
+      etag: item.etag,
+      updateMask: { paths: ['favorite'] },
+    };
+    if (kind === 'project') await api.updateProject({ ...common, project: resource });
+    else if (kind === 'label') await api.updateLabel({ ...common, label: resource });
+    else await api.updateSavedFilter({ ...common, savedFilter: resource });
+    await onSaved();
+  }
+  async function change(write: () => Promise<void>) {
     setBusy(true);
     try {
-      const requestId = crypto.randomUUID();
-      if (action === 'archive' && kind === 'project' && 'archived' in item) {
-        await api.updateProject({
-          requestId,
-          etag: item.etag,
-          project: { name: item.name, archived: !item.archived },
-          updateMask: { paths: ['archived'] },
-        });
-      } else {
-        const resource = { name: item.name, favorite: !item.favorite };
-        const common = {
-          requestId,
-          etag: item.etag,
-          updateMask: { paths: ['favorite'] },
-        };
-        if (kind === 'project') await api.updateProject({ ...common, project: resource });
-        else if (kind === 'label') await api.updateLabel({ ...common, label: resource });
-        else await api.updateSavedFilter({ ...common, savedFilter: resource });
-      }
-      await onSaved();
+      await write();
     } catch (reason) {
       onError(describeError(reason));
     } finally {
@@ -61,14 +57,14 @@ export function CatalogMenu({
         <Pencil size={15} />
         Edit
       </Menu.Item>
-      <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void change('favorite')}>
+      <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void change(toggleFavorite)}>
         <Star size={15} />
         {item.favorite ? 'Remove from favorites' : 'Add to favorites'}
       </Menu.Item>
-      {kind === 'project' && 'archived' in item && !item.inbox && (
+      {onArchive && 'archived' in item && !item.inbox && (
         <>
           <Menu.Separator className="task-menu-separator" />
-          <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void change('archive')}>
+          <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void change(onArchive)}>
             {item.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
             {item.archived ? 'Unarchive' : 'Archive'}
           </Menu.Item>

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import type { PlusActions, PlusData, PlusSnapshot, View } from '../src/model';
 import { settle } from './setup';
 
@@ -19,7 +19,7 @@ function mount(
       view={view}
       language="en"
       onOpenTask={() => {}}
-      onSettings={() => {}}
+      describeError={describeError}
       snapshot={snapshot}
       onSnapshot={onSnapshot}
     />,
@@ -162,7 +162,7 @@ it('paints remembered data at once on re-entry and re-reads it in the background
       view="plan"
       language="en"
       onOpenTask={() => {}}
-      onSettings={() => {}}
+      describeError={describeError}
       snapshot={{ data, readAt: 0 }}
       onSnapshot={kept}
     />,
@@ -200,7 +200,7 @@ it("keeps a remembered other week but follows the server's current week after a 
         view="plan"
         language="en"
         onOpenTask={() => {}}
-        onSettings={() => {}}
+        describeError={describeError}
         snapshot={{ data: snapshot, readAt: 0 }}
       />,
     );

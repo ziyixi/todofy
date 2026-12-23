@@ -31,6 +31,7 @@ import type {
   UsageDetail,
   UsageSummary,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import { modelErrorExplanation } from './format';
 
 /** Which requests to list: started in this time, and of one caller, model or state unless left empty. */
 export interface RequestQuery {
@@ -70,12 +71,11 @@ export class ApiError extends Error {
 
 function apiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
-  if (error instanceof RpcStatusError)
-    return new ApiError(
-      error.status.localizedMessage?.message || error.status.message || '请求失败，请重试。',
-      error.status.reason || 'REQUEST_FAILED',
-      error.status.httpStatus,
-    );
+  if (error instanceof RpcStatusError) {
+    const { reason = 'REQUEST_FAILED', httpStatus } = error.status;
+    // The status itself is written for developers, in English.
+    return new ApiError(modelErrorExplanation(reason) ?? `请求失败（${reason}）`, reason, httpStatus);
+  }
   if (error instanceof HttpEncodeError) return new ApiError('请求参数无效。', 'BAD_REQUEST', 400);
   if (error instanceof HttpResponseError)
     return new ApiError('服务返回了无法识别的响应，请刷新后重试。', 'BAD_RESPONSE', error.httpStatus);

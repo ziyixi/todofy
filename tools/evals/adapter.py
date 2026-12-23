@@ -42,9 +42,7 @@ class Declared:
         if unknown := self.replace.keys() - self.feature["partials"].keys():
             raise SystemExit(f"{declaration} has no part {', '.join(sorted(unknown))} to replace")
 
-    def request(
-        self, number: str, items: list[str], variables: Mapping[str, object], max_output_tokens: int
-    ) -> dict[str, Any]:
+    def request(self, number: str, items: list[str], variables: Mapping[str, object]) -> dict[str, Any]:
         asked = ai_kit.render(self.feature, variables, self.replace)
         return {
             "id": number,
@@ -52,7 +50,7 @@ class Declared:
             "system": "\n\n".join(message.text.strip() for message in asked.system),
             "user": asked.input,
             "schema": ai_kit.output_schema(self.feature, variables),
-            "max_output_tokens": max_output_tokens,
+            "max_output_tokens": self.feature["maxOutputTokens"],
         }
 
     def read(self, texts: list[str], variables: Mapping[str, object]) -> list[Any]:

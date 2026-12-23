@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Paperclip } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { Message_DeliveryState, type MessageNote } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { enumName, idOf, loadMessage, timeOf, type MessageView } from '../api/client';
 import { LetterBrief } from '../components/LetterBrief';
 import { messageParseNotice, messageSender, messageSubject } from '../components/messageDisplay';
 import { ErrorState, formatDate, Loading, Status } from '../components/UI';
+import { useMarkRead } from '../components/useMarkRead';
 
 function LetterText({ view }: { view: MessageView }) {
   const notice = messageParseNotice(view.message);
@@ -25,6 +26,7 @@ function deliveryState(view: MessageView): string {
 
 function Letter({ view, note }: { view: MessageView; note: MessageNote | undefined }) {
   const { message, content } = view;
+  const { search } = useLocation();
   const attached = content.attachments.length;
   return (
     <>
@@ -43,7 +45,7 @@ function Letter({ view, note }: { view: MessageView; note: MessageNote | undefin
             <Paperclip size={14} /> {attached} 个附件
           </span>
         )}
-        <Link className="letter-more" to={`/messages/${encodeURIComponent(idOf(message.name))}`}>
+        <Link className="letter-more" to={`/messages/${encodeURIComponent(idOf(message.name))}${search}`}>
           原文、附件和投递记录 <ArrowRight size={14} />
         </Link>
       </footer>
@@ -51,13 +53,22 @@ function Letter({ view, note }: { view: MessageView; note: MessageNote | undefin
   );
 }
 
-/** The open letter beside the list. */
-export function LetterReader({ id, note }: { id: string | null; note: MessageNote | undefined }) {
+/** The open letter beside the list; one the owner picked is read there, the first one only stands open. */
+export function LetterReader({
+  id,
+  picked,
+  note,
+}: {
+  id: string | null;
+  picked: boolean;
+  note: MessageNote | undefined;
+}) {
   const view = useQuery({
     queryKey: ['message', id, 'preview'],
     queryFn: () => loadMessage(id ?? '', 1),
     enabled: id !== null,
   });
+  useMarkRead(picked ? view.data?.message : undefined);
   return (
     <article className="pc-card letter-reader" aria-label="打开的信">
       {id === null ? (

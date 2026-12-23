@@ -23,7 +23,10 @@ export async function beginTaskDrag(page: Page, source: Locator) {
   await expect(page.locator('.task-drag-preview')).toBeVisible();
 }
 
-export async function dropTaskOn(page: Page, target: Locator, position: 'before' | 'inside' | 'after' = 'before') {
+/** A place on a row, or `section`: a section without rows. */
+type DropPosition = 'before' | 'inside' | 'after' | 'section';
+
+export async function dropTaskOn(page: Page, target: Locator, position: DropPosition = 'before') {
   // dnd-kit auto-scrolls the task list while the pointer is in its outer fifth, which carries a
   // target there away from the pointer. Centre the target, even a fully visible one.
   await target.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -39,12 +42,7 @@ export async function dropTaskOn(page: Page, target: Locator, position: 'before'
   await expect(page.locator('.task-drag-preview')).toHaveCount(0);
 }
 
-export async function dragTask(
-  page: Page,
-  source: Locator,
-  target: Locator,
-  position: 'before' | 'inside' | 'after' = 'before',
-) {
+export async function dragTask(page: Page, source: Locator, target: Locator, position: DropPosition = 'before') {
   await beginTaskDrag(page, source);
   await dropTaskOn(page, target, position);
 }

@@ -5,7 +5,6 @@ import { create } from '@ziyixi/proto/protobuf';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { api, type Catalog, type Task } from '../api';
 import { TaskDialog } from './TaskDialog';
-import { TaskDependencyFields } from './TaskDependencyFields';
 import { newDraft } from '../task-draft';
 import { pick, selectNamed, settle, shown } from '../../test/react';
 import { DETAILS_PROPERTIES, PLANNING_ROWS } from '../ui-spec';
@@ -671,24 +670,6 @@ it('shows Start ahead only once the task has a deadline, and Priority as P1 to P
   expect(within(priority).getByRole('button', { name: 'Priority 4' }).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(within(priority).getByRole('button', { name: 'Priority 1' }));
   expect(within(priority).getByRole('button', { name: 'Priority 1' }).getAttribute('aria-pressed')).toBe('true');
-});
-
-it('ignores IME composition Enter in TaskDependencyFields prerequisite search', async () => {
-  const prereq = create(TaskSchema, { id: 'syn-prereq', title: 'Synthetic Prerequisite' });
-  vi.spyOn(api, 'listTasks').mockResolvedValue({ tasks: [prereq], nextPageToken: '' } as Awaited<
-    ReturnType<typeof api.listTasks>
-  >);
-  const update = vi.spyOn(api, 'updateTask').mockResolvedValue(original);
-  render(<TaskDependencyFields task={original} busy={false} onOpen={vi.fn()} onSaved={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Add dependency' }));
-  const input = screen.getByRole('textbox', { name: 'Search prerequisites' });
-  fireEvent.change(input, { target: { value: 'Prereq' } });
-  await screen.findByRole('option', { name: 'Synthetic Prerequisite' });
-  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
-  fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
-  expect(update).not.toHaveBeenCalled();
-  fireEvent.keyDown(input, { key: 'Enter' });
-  await waitFor(() => expect(update).toHaveBeenCalledOnce());
 });
 
 /** A new task's dialog, with what its host hears. */

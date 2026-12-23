@@ -32,5 +32,5 @@ it('names every trouble, the one that stops the page first', () => {
   const copy = { ...FACTS.copy, backup_at: hoursAgo(100) };
   const troubled = read({ access: false, restoring: true, copy } as Partial<AppFacts>);
   expect(troubled.codes).toEqual(['access_not_configured', 'maintenance_mode', 'second_copy_stale']);
-  expect(troubled.modes).toMatchObject({ maintenance: true });
+  expect(troubled).toMatchObject({ health: 'down', modes: { maintenance: true } });
 });

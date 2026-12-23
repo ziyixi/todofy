@@ -3,7 +3,7 @@ import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wir
 import type { UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 import { modelLabel, modelName } from './format';
 import { CALLERS, callerLabel } from './names';
-import type { Outcome, RequestFilters } from './requests';
+import type { Choice, Outcome } from './requests';
 
 const OUTCOMES = [
   { value: '', label: '全部结果' },
@@ -20,20 +20,20 @@ function present(known: readonly string[], found: Iterable<string | undefined>):
 
 /** Who asked, which model and how it ended; a choice counts at once. */
 export function Filters({
-  filters,
+  choice,
   models,
   buckets,
   onChange,
 }: {
-  filters: RequestFilters;
+  choice: Choice;
   models: readonly Model[];
   buckets: readonly UsageBucket[];
-  onChange: (value: RequestFilters) => void;
+  onChange: (choice: Choice) => void;
 }) {
-  const apps = present(CALLERS, [filters.app, ...buckets.map((bucket) => bucket.app)]);
+  const apps = present(CALLERS, [choice.app, ...buckets.map((bucket) => bucket.app)]);
   const used = present(
     models.map((model) => model.id ?? ''),
-    [filters.model, ...buckets.map((bucket) => bucket.model)],
+    [choice.model, ...buckets.map((bucket) => bucket.model)],
   );
   const nameOf = (id: string) => {
     const model = models.find((each) => each.id === id);
@@ -44,26 +44,26 @@ export function Filters({
       <Select
         label="应用"
         size="s"
-        value={filters.app}
+        value={choice.app}
         options={[{ value: '', label: '全部应用' }, ...apps.map((app) => ({ value: app, label: callerLabel(app) }))]}
-        onChange={(app) => onChange({ ...filters, app })}
+        onChange={(app) => onChange({ ...choice, app })}
       />
       <Select
         label="模型"
         size="s"
-        value={filters.model}
+        value={choice.model}
         options={[{ value: '', label: '全部模型' }, ...used.map((id) => ({ value: id, label: nameOf(id) }))]}
-        onChange={(model) => onChange({ ...filters, model })}
+        onChange={(model) => onChange({ ...choice, model })}
       />
       <Select<Outcome>
         label="结果"
         size="s"
-        value={filters.state}
+        value={choice.state}
         options={OUTCOMES}
-        onChange={(state) => onChange({ ...filters, state })}
+        onChange={(state) => onChange({ ...choice, state })}
       />
-      {(filters.app || filters.model || filters.state) && (
-        <Button size="s" kind="quiet" onClick={() => onChange({ ...filters, app: '', model: '', state: '' })}>
+      {(choice.app || choice.model || choice.state) && (
+        <Button size="s" kind="quiet" onClick={() => onChange({ ...choice, app: '', model: '', state: '' })}>
           清除筛选
         </Button>
       )}

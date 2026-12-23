@@ -39,14 +39,16 @@ test("pasting several lines into a new task's name adds one task per line, and U
   await dialog.getByRole('button', { name: 'Paste as one', exact: true }).click();
   await expect(name).toHaveValue('Synthetic kept title first part second part');
 
-  await name.fill('');
+  // A name typed before the paste becomes the first task.
+  await name.fill(`Synthetic pasted ${run} name`);
   await pasteInto(
     page,
     `- [ ] Synthetic pasted ${run} one\n\n2. Synthetic pasted ${run} two\n* Synthetic pasted ${run} three\n`,
   );
-  await dialog.getByRole('button', { name: 'Add 3 tasks', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add 4 tasks', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  for (const word of ['one', 'two', 'three']) await expect(row(`Synthetic pasted ${run} ${word}`)).toBeVisible();
+  for (const word of ['name', 'one', 'two', 'three'])
+    await expect(row(`Synthetic pasted ${run} ${word}`)).toBeVisible();
   const found = await jsonBody<WireTaskList>(
     await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(`Synthetic pasted ${run}`)}`),
   );
@@ -55,10 +57,10 @@ test("pasting several lines into a new task's name adds one task per line, and U
       .filter((task) => task.project_id === project.id)
       .map((task) => task.title)
       .toSorted(),
-  ).toEqual(['one', 'three', 'two'].map((word) => `Synthetic pasted ${run} ${word}`));
+  ).toEqual(['name', 'one', 'three', 'two'].map((word) => `Synthetic pasted ${run} ${word}`));
 
   const notice = page.locator('.notice');
-  await expect(notice).toContainText('3 tasks added');
+  await expect(notice).toContainText('4 tasks added');
   await notice.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(notice).toContainText('Undone');
   await expect(row(`Synthetic pasted ${run} one`)).toHaveCount(0);

@@ -1,3 +1,4 @@
+import type { Section } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { Task } from './api';
 
 export type TaskDropTarget = { page: 'project' | 'label'; id: string } | { page: 'inbox' | 'today' };
@@ -10,7 +11,11 @@ export type TaskRowDrop = {
   peers: readonly Task[];
 };
 export type TaskDrop =
-  TaskRowDrop | { kind: 'category'; target: TaskDropTarget } | { kind: 'day'; date: string } | { kind: 'detach' };
+  | TaskRowDrop
+  | { kind: 'section'; section: Section }
+  | { kind: 'category'; target: TaskDropTarget }
+  | { kind: 'day'; date: string }
+  | { kind: 'detach' };
 
 /** A project or a section dragged to another place among its siblings: the same parent's projects, one project's sections. */
 export interface CatalogDrag {

@@ -20,7 +20,13 @@ import {
   type Snapshot,
   type SnapshotImage,
 } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
-import { Watch_State, WatchHealthSchema, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import {
+  Watch_State,
+  WatchHealth_Outcome,
+  WatchHealthSchema,
+  WatchSchema,
+  type Watch,
+} from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   BackupRestore_State,
   BackupRestoreSchema,
@@ -71,6 +77,7 @@ export function watch(id: string, init: MessageInitShape<typeof WatchSchema> = {
     updateTime: timestampFromMs(NOW),
     health: create(WatchHealthSchema, {
       lastCheckTime: timestampFromMs(NOW - 3_600_000),
+      lastOutcome: WatchHealth_Outcome.UNCHANGED,
       nextCheckTime: timestampFromMs(NOW + 3_600_000),
     }),
     ...init,
@@ -111,12 +118,16 @@ export class FakeServer {
   readonly images = new Map<string, SnapshotImage>();
   /** What GetActivity answers: nothing counted yet, until a test sets it; null fails. */
   activity: Activity | null = create(ActivitySchema, { name: 'activity', recordStartTime: timestampFromMs(NOW) });
+  /** What the health view says of today's tasks. */
+  tasks: MessageInitShape<typeof ServiceStatusSchema> = {};
   /** What PreviewWatch answers (a function of the request's watch). */
   preview: (watch: Watch) => PreviewWatchResponse = () => create(PreviewWatchResponseSchema, {});
   /** What CapturePage answers. */
   capture: (request: CapturePageRequest) => CapturePageResponse = () => create(CapturePageResponseSchema, {});
   /** The next request whose path (before the query) ends with this is handled, and its response lost. */
   loseNextResponse: string | null = null;
+  /** What the answer to a request for this path and query waits for, once it is handled. */
+  slow: (path: string) => Promise<void> = () => Promise.resolve();
   private readonly created = new Map<string, Watch>();
   private etags = 1;
   private readonly api: HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>;
@@ -179,7 +190,11 @@ export class FakeServer {
         ),
       pollWatchEvents: () => fail(Code.PERMISSION_DENIED, 'FORBIDDEN'),
       getWatch: (request) => Promise.resolve(clone(WatchSchema, server.existing(request.name))),
-      listWatches: () => Promise.resolve(create(ListWatchesResponseSchema, { watches: [...server.watches.values()] })),
+      listWatches: ({ filter }) => {
+        const words = filter === '' ? '' : (JSON.parse(filter) as string);
+        const watches = [...server.watches.values()].filter(({ displayName }) => displayName.includes(words));
+        return Promise.resolve(create(ListWatchesResponseSchema, { watches }));
+      },
       createWatch: (request) => {
         const replay = request.requestId === '' ? undefined : server.created.get(request.requestId);
         if (replay !== undefined) return Promise.resolve(clone(WatchSchema, replay));
@@ -313,6 +328,7 @@ export class FakeServer {
       brokenWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.BROKEN).length,
       suppressedChangeCount: this.changes.filter((item) => item.state === Change_State.SUPPRESSED).length,
       browserLimitMs: 480_000,
+      ...this.tasks,
       build: 'test',
       backup: this.backupStatus(),
     });
@@ -343,6 +359,7 @@ export class FakeServer {
           this.loseNextResponse = null;
           throw new TypeError('the connection dropped after the request was handled');
         }
+        await this.slow(url);
         return result?.response ?? new Response('{}', { status: 404 });
       }),
     );

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { App as PlanningApp } from '../src/App';
 import type { PlanningTask, PlusActions } from '../src/model';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 
 afterEach(cleanup);
 const task: PlanningTask = {
@@ -56,7 +56,7 @@ it("opens a task in the host's own task dialog and names no other task app", asy
       view="focus"
       language="en"
       onOpenTask={open}
-      onSettings={vi.fn()}
+      describeError={describeError}
     />,
   );
   fireEvent.click(await screen.findByRole('button', { name: task.title }));
@@ -74,7 +74,7 @@ it('refreshes the mounted native Focus after its host saves a task', async () =>
     view: 'focus' as const,
     language: 'en' as const,
     onOpenTask: vi.fn(),
-    onSettings: vi.fn(),
+    describeError,
   };
   const { rerender } = render(<PlanningApp {...props} refreshRevision={0} />);
   await screen.findByRole('button', { name: task.title });
@@ -109,7 +109,7 @@ it('retries a failed completion from another view with its first request ID and 
     actions,
     language: 'en' as const,
     onOpenTask: vi.fn(),
-    onSettings: vi.fn(),
+    describeError,
   };
   const name = 'Complete task: Write the introduction';
   // First from Monday's card in Plan's calendar.

@@ -8,6 +8,13 @@
 .goals-page h1 {
   font-size: var(--type-page-title);
 }
+/* What failed stays on the screen, however far down the page the change was made. */
+.goals-page > .error-message {
+  position: sticky;
+  z-index: 6;
+  top: calc(var(--titlebar-height, env(safe-area-inset-top, 0px)) + 8px);
+  box-shadow: var(--pc-shadow-overlay);
+}
 .goal-year,
 .goal-current-focus,
 .goal-section-heading,

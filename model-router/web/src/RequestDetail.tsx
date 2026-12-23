@@ -105,6 +105,7 @@ function Contents({ record }: { record: RequestRecord }) {
 function Facts({ record, generation }: { record: RequestRecord; generation: Generation }) {
   const provider = providerLabel(record.provider);
   const asked = record.request?.model;
+  const took = record.batch ? record.duration_ms : timed(record);
   const facts: [string, string][] = [
     ['调用方', `${record.app || '未提供'}，由身份认证确定`],
     ['执行模型', `${provider} · ${modelName(generation.model)}`],
@@ -115,8 +116,8 @@ function Facts({ record, generation }: { record: RequestRecord; generation: Gene
       : []),
     ['开始', time(record.started_at)],
     ['完成', time(record.completed_at)],
-    ['耗时', duration(record.duration_ms)],
-    ['内容到期', time(record.content_expire_time)],
+    ...(took === undefined ? [] : [['耗时', duration(took)] as [string, string]]),
+    ...(record.content_expire_time ? [['内容到期', time(record.content_expire_time)] as [string, string]] : []),
     ['编号', requestId(generation.name)],
   ];
   return (
@@ -172,7 +173,9 @@ function Request({
         <Contents record={record} />
       ) : (
         <p className="muted small" role="status">
-          内容已到期或暂不可用：读入和写出的内容留 7 天，其余留 90 天。
+          {record.content_expire_time
+            ? '内容已到期或暂不可用：读入和写出的内容留 7 天，其余留 90 天。'
+            : '这个应用的读入和写出不留，只记用量。'}
         </p>
       )}
       <h3>用量和细节</h3>

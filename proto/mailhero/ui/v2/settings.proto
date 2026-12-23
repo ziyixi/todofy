@@ -1,5 +1,5 @@
 // The owner's settings, and the views of the whole service: the overview the UI polls and the setup checks
-// (mail-hero/AGENTS.md §2-§4, §7).
+// (mail-hero/AGENTS.md).
 //
 // Byte totals that can pass 2^31 are doubles: the wire profile has no 64-bit integer (a JSON number must stay exact in
 // JavaScript, and a double is exact below 2^53).

@@ -41,6 +41,7 @@ export const CHANGE_STATE: Readonly<Record<ChangeStateName, Change_State>> = {
 
 const OUTCOME: Readonly<Record<string, WatchHealth_Outcome>> = {
   changed: WatchHealth_Outcome.CHANGED,
+  filtered: WatchHealth_Outcome.FILTERED,
   unchanged: WatchHealth_Outcome.UNCHANGED,
   not_modified: WatchHealth_Outcome.NOT_MODIFIED,
   failed: WatchHealth_Outcome.FAILED,

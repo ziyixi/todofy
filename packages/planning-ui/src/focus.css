@@ -545,11 +545,14 @@
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  overflow: hidden;
   color: var(--plus-muted);
   font-size: 13px;
-  white-space: nowrap;
+}
+.plus-focus-hero-lineage > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .plus-focus-hero-lineage > i {
   flex: none;
@@ -589,5 +592,9 @@
   .plus-focus-hero {
     flex-direction: column;
     align-items: flex-start;
+  }
+  /* As wide as the card, so a long name ends inside it. */
+  .plus-focus-hero-body {
+    align-self: stretch;
   }
 }

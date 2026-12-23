@@ -3,6 +3,9 @@
  * app per namespace, and a caller's namespace only when its binding props match a pair exactly. The workerd suite
  * (test/runtime/backup-objects.test.ts) calls the real entrypoint through bindings with props.
  */
+import { readFileSync } from 'node:fs';
+import { URL as NodeURL } from 'node:url';
+import { parse } from 'smol-toml';
 import { describe, expect, it, vi } from 'vitest';
 import { callerNamespace, callers, MAX_CALLERS, retentionNamespaces } from '../src/backup-callers.ts';
 
@@ -72,5 +75,23 @@ describe('the BackupObjects allowlist', () => {
     }
     expect(error.mock.calls.every(([line]) => line === '{"event":"backup_objects_retention_invalid"}')).toBe(true);
     error.mockRestore();
+  });
+
+  it('reads the deployed values whole, and still does when every place in the allowlist is taken', () => {
+    const { vars } = parse(readFileSync(new NodeURL('../../wrangler.toml', import.meta.url), 'utf8')) as unknown as {
+      readonly vars: { readonly BACKUP_OBJECT_CALLERS: string; readonly BACKUP_ROLLING_RETENTION: string };
+    };
+    const apps = JSON.parse(vars.BACKUP_OBJECT_CALLERS) as Record<string, string>;
+    const rolling = JSON.parse(vars.BACKUP_ROLLING_RETENTION) as string[];
+    const fixed = ['code-copies', 'kv-copies', 'vps-copies'];
+    expect(callers(vars.BACKUP_OBJECT_CALLERS).size).toBe(Object.keys(apps).length);
+    const read = retentionNamespaces(vars.BACKUP_ROLLING_RETENTION, callers(vars.BACKUP_OBJECT_CALLERS), fixed);
+    expect([...read]).toEqual(rolling);
+
+    const free = MAX_CALLERS - Object.keys(apps).length;
+    const next = Array.from({ length: free }, (_, index) => `next${String(index)}`);
+    const full = callers(JSON.stringify({ ...apps, ...Object.fromEntries(next.map((app) => [app, `${app}-copies`])) }));
+    const all = [...rolling, ...next.map((app) => `${app}-copies`)];
+    expect([...retentionNamespaces(JSON.stringify(all), full, fixed)]).toEqual(all);
   });
 });

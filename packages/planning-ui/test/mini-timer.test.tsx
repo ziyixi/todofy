@@ -5,6 +5,7 @@ import { miniRule } from '../src/MiniTimer';
 import type { FocusState, PlusActions, PlusData, TimerSnapshot } from '../src/model';
 import { fakePipWindow, stubPictureInPicture, type FakePipWindow } from './setup';
 import { settle } from './setup';
+import { describeError } from './fixture';
 
 // Document Picture-in-Picture is stubbed in setup.ts: each window's document is an iframe's,
 // whose timers are its own, and whose first close() fires pagehide as Chrome's does.
@@ -105,7 +106,7 @@ function mount(loaded: PlusData, more: Partial<PlusActions> = {}) {
     view: 'focus',
     language: 'en',
     onOpenTask: vi.fn(),
-    onSettings: vi.fn(),
+    describeError,
   };
   const view = render(<App {...props} />);
   return {
@@ -497,7 +498,7 @@ it('mounted behind another page with nothing read, it reads once to learn the se
       view="focus"
       language="en"
       onOpenTask={vi.fn()}
-      onSettings={vi.fn()}
+      describeError={describeError}
       background
       onSession={onSession}
     />,

@@ -20,10 +20,8 @@ import type { Env } from './env.ts';
 import { invalid } from './errors.ts';
 import { routedProject } from './inbox-routes.ts';
 import { commit, fingerprint, replay } from './receipts.ts';
+import { MAX_DESCRIPTION, MAX_TITLE } from './task-validation.ts';
 
-/** In UTF-16 code units, as Tasks validates a task. */
-const MAX_TITLE = 500;
-const MAX_DESCRIPTION = 16000;
 /** A Worker's name, as task_inbox_days and task_inbox_routes take it (migrations/0014_task_inbox_any_app.sql). */
 const SOURCE = /^[a-z][a-z0-9-]{0,47}$/u;
 // Reads the request's descriptors at global scope, outside every call's CPU time, as TasksApi's transcoder does.

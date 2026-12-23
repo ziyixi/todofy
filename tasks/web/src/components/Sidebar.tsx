@@ -21,6 +21,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import type { Catalog, CatalogItem, CatalogKind } from '../api';
+import { activeProjects } from '../archived';
 import { CatalogMenu } from './CatalogMenu';
 import { routeHref, type Route } from '../routes';
 import type { CatalogDrag } from '../task-drag';
@@ -117,8 +118,8 @@ function CategoryCount({ catalog, view, id = '' }: { catalog: Catalog; view: str
 /** Favourite projects, filters and labels, in that order. */
 function favoriteItems(catalog: Catalog) {
   return [
-    ...catalog.projects
-      .filter((project) => project.favorite && !project.archived && !project.inbox)
+    ...activeProjects(catalog.projects)
+      .filter((project) => project.favorite && !project.inbox)
       .map((project) => ({
         page: 'project' as const,
         id: project.id,
@@ -152,12 +153,12 @@ function favoriteItems(catalog: Catalog) {
 
 interface CatalogHandlers {
   onEditCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
+  onArchive: (project: Project) => Promise<void>;
   onCatalogSaved: () => Promise<void>;
   onError: (message: string) => void;
 }
 
 interface ProjectTree {
-  projects: Project[];
   children: Map<string, Project[]>;
   showArchived: boolean;
   expandedProjects: Set<string> | null;
@@ -169,6 +170,7 @@ interface ProjectTree {
 function ProjectRow({
   project,
   drag,
+  archived,
   depth,
   hasChildren,
   expanded,
@@ -179,6 +181,8 @@ function ProjectRow({
 }: {
   project: Project;
   drag: CatalogDrag;
+  /** It is archived, or stands under an archived project. */
+  archived: boolean;
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
@@ -187,17 +191,19 @@ function ProjectRow({
   handlers: CatalogHandlers;
   onToggle: () => void;
 }) {
-  const { onEditCatalog, onCatalogSaved, onError } = handlers;
   const selected = isActive(route, 'project', project.id);
-  const { ref, handle, isDragSource } = useCatalogDrag(drag, project.archived);
+  const { ref, handle, isDragSource } = useCatalogDrag(drag, archived);
+  const menu = {
+    kind: 'project' as const,
+    item: project,
+    onEdit: () => handlers.onEditCatalog('project', project),
+    // Under an archived project its own archive would change nothing.
+    onArchive: archived && !project.archived ? undefined : () => handlers.onArchive(project),
+    onSaved: handlers.onCatalogSaved,
+    onError: handlers.onError,
+  };
   return (
-    <CatalogMenu
-      kind="project"
-      item={project}
-      onEdit={() => onEditCatalog('project', project)}
-      onSaved={onCatalogSaved}
-      onError={onError}
-    >
+    <CatalogMenu {...menu}>
       <div
         ref={ref}
         className={`sidebar-context-row${hasChildren ? ' has-project-children' : ''}${isDragSource ? ' is-dragging' : ''}`}
@@ -207,7 +213,7 @@ function ProjectRow({
           style={{ paddingInlineStart: `${12 + depth * 14}px` }}
           href={routeHref({ page: 'project', id: project.id })}
           aria-current={selected ? 'page' : undefined}
-          target={project.archived ? undefined : { page: 'project', id: project.id }}
+          target={archived ? undefined : { page: 'project', id: project.id }}
           handleRef={handle?.ref}
           aria-describedby={handle?.['aria-describedby']}
           draggable={false}
@@ -217,13 +223,7 @@ function ProjectRow({
           <span>{project.title}</span>
           <CategoryCount catalog={catalog} view="project" id={project.id} />
         </TaskCategoryLink>
-        <CatalogMenu
-          kind="project"
-          item={project}
-          onEdit={() => onEditCatalog('project', project)}
-          onSaved={onCatalogSaved}
-          onError={onError}
-        />
+        <CatalogMenu {...menu} />
         {hasChildren && (
           <button
             className="icon-button sidebar-project-toggle"
@@ -239,7 +239,20 @@ function ProjectRow({
   );
 }
 
-/** The project tree under a parent (all archived projects, flat), each expanded branch with its children. */
+/** The active or the archived projects by the parent each stands under; one whose parent is not among them, by ''. */
+function projectTree(catalog: Catalog, archived: boolean) {
+  const active = new Set(activeProjects(catalog.projects));
+  const projects = catalog.projects.filter((project) => active.has(project) !== archived && !project.inbox);
+  const shown = new Set(projects.map((project) => project.id));
+  const children = new Map<string, Project[]>();
+  for (const project of projects) {
+    const parentId = shown.has(project.parentId) ? project.parentId : '';
+    children.set(parentId, [...(children.get(parentId) ?? []), project]);
+  }
+  return children;
+}
+
+/** The project tree under a parent, active or archived projects, each expanded branch with its children. */
 function ProjectRows({
   tree,
   parentId = '',
@@ -255,11 +268,11 @@ function ProjectRows({
   catalog: Catalog;
   handlers: CatalogHandlers;
 }) {
-  const { projects, children, showArchived, expandedProjects, toggleProject } = tree;
-  const siblings = showArchived ? projects : (children.get(parentId) ?? []);
+  const { children, showArchived, expandedProjects, toggleProject } = tree;
+  const siblings = children.get(parentId) ?? [];
   return siblings.map((project) => {
     const drag: CatalogDrag = { kind: 'project', item: project, siblings };
-    const hasChildren = !showArchived && depth < 8 && children.has(project.id);
+    const hasChildren = depth < 8 && children.has(project.id);
     const expanded = expandedProjects?.has(project.id) ?? true;
     return (
       <div key={project.id} className="sidebar-branch">
@@ -267,6 +280,7 @@ function ProjectRows({
         <ProjectRow
           project={project}
           drag={drag}
+          archived={showArchived}
           depth={depth}
           hasChildren={hasChildren}
           expanded={expanded}
@@ -317,7 +331,7 @@ function MainNavigation({ route, catalog }: { route: Route; catalog: Catalog }) 
 }
 
 function Favorites({ route, catalog, handlers }: { route: Route; catalog: Catalog; handlers: CatalogHandlers }) {
-  const { onEditCatalog, onCatalogSaved, onError } = handlers;
+  const { onEditCatalog, onArchive, onCatalogSaved, onError } = handlers;
   const favorites = favoriteItems(catalog);
   if (!favorites.length) return null;
   return (
@@ -329,6 +343,7 @@ function Favorites({ route, catalog, handlers }: { route: Route; catalog: Catalo
           kind={page}
           item={item}
           onEdit={() => onEditCatalog(page, item)}
+          onArchive={'archived' in item ? () => onArchive(item) : undefined}
           onSaved={onCatalogSaved}
           onError={onError}
         >
@@ -347,6 +362,7 @@ function Favorites({ route, catalog, handlers }: { route: Route; catalog: Catalo
               kind={page}
               item={item}
               onEdit={() => onEditCatalog(page, item)}
+              onArchive={'archived' in item ? () => onArchive(item) : undefined}
               onSaved={onCatalogSaved}
               onError={onError}
             />
@@ -408,31 +424,22 @@ export function Sidebar({
   onAddTask,
   onAddProject,
   onEditCatalog,
+  onArchive,
   onCatalogSaved,
   onError,
   onNotifications,
-}: {
+}: CatalogHandlers & {
   route: Route;
   catalog: Catalog;
   onAddTask: () => void;
   onAddProject: () => void;
-  onEditCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
-  onCatalogSaved: () => Promise<void>;
-  onError: (message: string) => void;
   /** Opens the Notifications dialog. */
   onNotifications?: () => void;
 }) {
   const { projectsOpen, toggleProjects, expandedProjects, toggleProject } = useProjectsOpen(catalog);
   const [showArchived, setShowArchived] = useState(false);
-  const handlers = { onEditCatalog, onCatalogSaved, onError };
-  const projects = catalog.projects.filter((project) => project.archived === showArchived && !project.inbox);
-  const children = new Map<string, Project[]>();
-  for (const project of projects) {
-    const siblings = children.get(project.parentId) ?? [];
-    siblings.push(project);
-    children.set(project.parentId, siblings);
-  }
-  const tree = { projects, children, showArchived, expandedProjects, toggleProject };
+  const handlers = { onEditCatalog, onArchive, onCatalogSaved, onError };
+  const tree = { children: projectTree(catalog, showArchived), showArchived, expandedProjects, toggleProject };
   return (
     <aside className="sidebar">
       <Brand />

@@ -16,6 +16,7 @@ import {
   deliveryFacts,
   deliverySteps,
   endpointState,
+  lastAttemptsFailed,
 } from '../components/attemptCharts';
 import { countAll } from '../components/attemptResults';
 import {
@@ -118,6 +119,22 @@ function useOpened() {
 type Range = ReturnType<typeof useRange>;
 type Stats = UseQueryResult<SummarizeDeliveryAttemptsResponse>;
 
+/** The last seven dates by hour; read once the zone is known to work. */
+const useWeek = (now: number, tz: string, ready: boolean): Stats =>
+  useQuery({
+    ...statsQuery(weekByHour(now, tz)),
+    enabled: ready,
+    // The window moves on every quarter of an hour: the chart stays until the next one is read.
+    placeholderData: (before) => before,
+  });
+
+/** The target new mail goes to; none while mail is only kept. */
+function useTarget(): Endpoint | undefined {
+  const endpoints = useQuery(endpointsQuery);
+  const settings = useQuery(settingsQuery);
+  return endpoints.data?.find(({ name }) => name === settings.data?.currentEndpoint);
+}
+
 /** The attempts of the chosen period; a column opens its date. */
 function PeriodPanel({ range, stats, onOpen }: { range: Range; stats: Stats; onOpen: (opened: Opened) => void }) {
   const { window, period, dates, choose, zoned } = range;
@@ -167,6 +184,8 @@ export default function DashboardPage() {
   const { window, period, asOf } = range;
   const overview = useQuery({ ...overviewQuery, refetchInterval: 300_000, refetchIntervalInBackground: false });
   const stats = useQuery(statsQuery(window));
+  const week = useWeek(asOf, window.tz, stats.isSuccess);
+  const target = useTarget();
   // Adjusted while rendering, so the refused window never reaches the screen.
   if (range.zoned && refusedZone(stats, window.tz)) range.refuseZone();
   // The window of the open date waits for the zone to be settled, as the week does.
@@ -179,11 +198,14 @@ export default function DashboardPage() {
     <>
       <h1 className="pc-visually-hidden">投递概览</h1>
       <Facts items={facts} />
-      <Steps label="一封信送到目标的步骤" items={deliverySteps(overview.data, asOf)} />
+      <Steps
+        label="一封信送到目标的步骤"
+        items={deliverySteps(overview.data, asOf, { target, missed: lastAttemptsFailed(week.data) })}
+      />
       <Board>
         <PeriodPanel range={range} stats={stats} onOpen={setOpened} />
         <ResultsPanel stats={stats.data} />
-        <WeekPanel now={asOf} tz={window.tz} ready={stats.isSuccess} onOpen={setOpened} />
+        <WeekPanel week={week} now={asOf} onOpen={setOpened} />
         <TargetsPanel now={asOf} />
       </Board>
       {opened !== null && openWindow !== null && (
@@ -269,24 +291,7 @@ function ResultsPanel({ stats }: { stats: SummarizeDeliveryAttemptsResponse | un
   );
 }
 
-/** The last seven dates by hour; read once the zone is known to work. */
-function WeekPanel({
-  now,
-  tz,
-  ready,
-  onOpen,
-}: {
-  now: number;
-  tz: string;
-  ready: boolean;
-  onOpen: (opened: Opened) => void;
-}) {
-  const week = useQuery({
-    ...statsQuery(weekByHour(now, tz)),
-    enabled: ready,
-    // The window moves on every quarter of an hour: the chart stays until the next one is read.
-    placeholderData: (before) => before,
-  });
+function WeekPanel({ week, now, onOpen }: { week: Stats; now: number; onOpen: (opened: Opened) => void }) {
   const drawing = useMemo(
     () => (week.data === undefined ? null : attemptHeat(week.data, now, (day, hour) => onOpen({ day, hour }))),
     [week.data, now, onOpen],

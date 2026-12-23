@@ -218,16 +218,16 @@ export function chartWatches(history: History, watches: readonly Watch[], limit:
   return ranked.slice(0, limit).map((each) => each.watch);
 }
 
-/** How a watch's page is read (the Worker's activity.ts readMethod). */
-export function methodOf(watch: Pick<Watch, 'fetcher' | 'source'>): ReadActivity_Method {
-  if (watch.fetcher === Watch_Fetcher.BROWSER) return ReadActivity_Method.BROWSER;
+/** How a watch's page is read now. */
+export function methodOf(watch: Pick<Watch, 'health' | 'source'>): ReadActivity_Method {
+  if (watch.health?.browserRead === true) return ReadActivity_Method.BROWSER;
   return watch.source?.json === undefined ? ReadActivity_Method.DIRECT : ReadActivity_Method.API;
 }
 
-/** The minutes between a watch's checks (0 stands for the default of its way of reading). */
-export function intervalOf(watch: Pick<Watch, 'checkIntervalMinutes' | 'fetcher'>): number {
-  if (watch.checkIntervalMinutes > 0) return watch.checkIntervalMinutes;
-  return watch.fetcher === Watch_Fetcher.BROWSER ? 1440 : 360;
+/** The minutes between a watch's checks: 0 stands for the default of its fetcher, and the browser reads every 6 hours at most. */
+export function intervalOf(watch: Pick<Watch, 'checkIntervalMinutes' | 'fetcher' | 'health'>): number {
+  const minutes = watch.checkIntervalMinutes || (watch.fetcher === Watch_Fetcher.BROWSER ? 1440 : 360);
+  return watch.health?.browserRead === true ? Math.max(minutes, 360) : minutes;
 }
 
 /** How many watches are checked how often, the most often first. */

@@ -1,4 +1,4 @@
-// A webhook target: where deliveries go (mail-hero/AGENTS.md §3).
+// A webhook target: where deliveries go (mail-hero/AGENTS.md).
 //
 // A target is a chain of immutable revisions: changing its URI, authentication type, timeout or credential makes a new
 // revision, and every delivery keeps the revision frozen when it was made (so an edit never re-routes an old event).

@@ -97,6 +97,28 @@ it('hands out what is due, the most urgent first, each once, and a missed one wi
   expect(next(late + 4 * HOUR)).toMatchObject({ task: null });
 });
 
+it.each([
+  ['earlier the same day', '0 7 * * *'],
+  ['a time that has just passed', '30 8 * * *'],
+  ['this evening', '0 20 * * *'],
+])('hands the owed run of a task out once after its time was changed to %s', (_label, cron) => {
+  const { schedules, ...rest } = createTestRecords();
+  const at = (time: string) => Date.parse(`2026-12-${time}:00Z`);
+  const next = (now: number) => nextFor({ schedules, ...rest }, 'chatgpt', now);
+  schedules.set({ task: 'daily', name: 'Synthetic', cron: zone('0 8 * * *') }, 'chatgpt', at('21T20:00'));
+  // The 08:00 run was missed; at 09:00 the owner changes the time, and the next alarm makes the run up.
+  schedules.set({ task: 'daily', cron: zone(cron) }, 'chatgpt', at('22T17:00'));
+  const due_at = '2026-12-22T16:00:00.000Z';
+  expect(next(at('22T18:00'))).toMatchObject({ task: 'daily', due_at });
+  expect(next(at('22T18:01'))).toMatchObject({ task: null });
+  expect(schedules.finish('daily', 'done', null, at('22T18:05'))).toMatchObject({ recorded: true, due_at });
+  expect(next(at('22T18:06'))).toMatchObject({ task: null });
+  // From then on it follows the new time.
+  const [first] = schedules.registered(at('22T18:06'));
+  const due = Date.parse(first?.next_at ?? '');
+  expect(next(due)).toMatchObject({ task: 'daily', due_at: first?.next_at });
+});
+
 it('tries what is not its own yet beside the assistant that does it, and asks the owner once when all went well', () => {
   const { records, next, done } = setup();
   // The one that does the work reports as ever; the trial of the same task neither stops it nor counts as its run.

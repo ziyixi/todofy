@@ -188,6 +188,11 @@ func Execute(job Job, handler Handler, opts Options) (int, error) {
 // look runs the owed slots and says how that went; its error is one of the job log, not of the job.
 func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 	job, opts := slots.job, slots.opts
+	if opts.Extra { // before the wait: a run that waits in vain stays owed, and the next look runs it
+		if err := slots.log.owe(job, opts.Now()); err != nil {
+			return nil, err
+		}
+	}
 	unlock, err := lockScope(ctx, filepath.Join(opts.Dir, "locks"), job.scope(), opts.LockWait)
 	if errors.Is(err, errBusy) {
 		return map[string]any{"state": stateBusy}, nil
@@ -199,11 +204,6 @@ func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 		return nil, err
 	}
 	defer unlock()
-	if opts.Extra {
-		if err := slots.log.owe(job, opts.Now()); err != nil {
-			return nil, err
-		}
-	}
 	due, err := slots.log.owed(job, opts.Now())
 	if err != nil {
 		return nil, err

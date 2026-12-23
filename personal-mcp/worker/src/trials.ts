@@ -82,6 +82,14 @@ export class TrialStore {
     );
   }
 
+  /**
+   * Forgets every assistant's trials of `tasks`, which have just changed hands: the new owner's runs are real ones from
+   * now on, and an assistant that is to have the task again shows anew that it can do it.
+   */
+  forget(tasks: readonly string[]): void {
+    for (const task of tasks) this.storage.sql.exec('DELETE FROM task_trials WHERE task=?', task);
+  }
+
   /** What `assistant` tried, by task. */
   of(assistant: string, now: number): Map<string, Trial> {
     return new Map(

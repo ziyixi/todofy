@@ -9,10 +9,12 @@ import {
   type SetStateAction,
 } from 'react';
 import { api, describeError, type Catalog, type Task, type TaskDraft } from './api';
+import { archivedBy } from './archived';
 import { todayDate } from './dates';
 import { isPhone } from './phone';
 import { removeQueryParameter, type Route } from './routes';
 import { worthKeeping, type KeptDraft } from './task-draft';
+import { useUnloadQuestion } from './useUnsaved';
 
 /** The task dialog: an existing task, or a new one with the page's defaults; `previous` are the tasks it came from. */
 export interface EditorState {
@@ -75,6 +77,7 @@ function useKeptDraft(setNotice: OpeningOptions['setNotice']) {
     setKept(undefined);
     return kept;
   }, [kept]);
+  useUnloadQuestion(() => kept !== undefined);
   return { hasKept: kept !== undefined, keepDraft, takeDraft };
 }
 
@@ -145,8 +148,10 @@ export function useTaskOpening({ route, upcomingDate, catalog, loadCatalog, setN
     const settings = catalog.timeZone ? catalog : await loadCatalog();
     if (!settings || request !== taskOpenSequence.current) return;
     const today = todayDate(new Date(), settings.timeZone || undefined);
+    // An archived project takes no tasks: one added from its page starts in Inbox.
+    const archived = page.route.page === 'project' && archivedBy(settings.projects, page.route.id);
     // A kept draft comes back as it was closed, wherever the owner is now.
-    openNew(hasKept ? {} : pageDefaults(page.route, page.upcomingDate, today));
+    openNew(hasKept || archived ? {} : pageDefaults(page.route, page.upcomingDate, today));
   }, [catalog, loadCatalog, openNew, hasKept]);
   /** Add task in one place: a day of Upcoming's board, a project's section or a goal. It goes over a kept draft. */
   const addTaskIn = useCallback(

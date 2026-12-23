@@ -385,9 +385,9 @@ message FetchPolicy {
 message WatchHealth {
   // What the last check found.
   enum Outcome {
-    // Never checked.
+    // Never checked, or not since the owner changed what is read.
     OUTCOME_UNSPECIFIED = 0;
-    // A difference was recorded as a change (pending, confirmed or suppressed).
+    // A difference was recorded as a change (pending or confirmed).
     OUTCOME_CHANGED = 1;
     // Nothing that counts changed.
     OUTCOME_UNCHANGED = 2;
@@ -395,6 +395,8 @@ message WatchHealth {
     OUTCOME_NOT_MODIFIED = 3;
     // The health gate failed (`last_failure`).
     OUTCOME_FAILED = 4;
+    // A difference was found and suppressed: no change the owner is told.
+    OUTCOME_FILTERED = 5;
   }
 
   // The last check.
@@ -419,6 +421,8 @@ message WatchHealth {
   int32 masked_change_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
   // A change waits for its confirmation fetch.
   bool pending_confirmation = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The browser reads the page now: FETCHER_BROWSER, or a BlockSource that plain requests do not show (or not yet).
+  bool browser_read = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Why a check failed the health gate (step 0): never read as "no change".

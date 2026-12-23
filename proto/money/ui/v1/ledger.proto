@@ -32,7 +32,8 @@ message Ledger {
   int32 transaction_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When the assistant last handed over days the app accepted; unset before the first time.
   google.protobuf.Timestamp feed_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The last days the assistant handed over that the app refused, while nothing was accepted since; unset otherwise.
+  // The newest hand-over, of the ledger or of net worth, that the app refused and after which none of the same kind was
+  // accepted; unset when there is none.
   LedgerRefusal refusal = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The feed is late: it has worked before, and the last accepted days are more than two days old.
   bool stale = 7 [(google.api.field_behavior) = OUTPUT_ONLY];

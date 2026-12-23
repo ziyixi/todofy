@@ -1,6 +1,7 @@
 import { AlertCircle, Check, Copy, LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
 import type { Generation, Usage } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import { ApiError } from './api';
 import { billingLabel, cost, count, modelErrorExplanation, prettyJson, stateLabel } from './format';
 
 export function Status({ state }: { state: string | undefined }) {
@@ -22,15 +23,23 @@ export function Loading({ children = '正在读取…' }: { children?: string })
 }
 
 export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
+  // Asking again cannot help when only the login stands in the way.
+  const signIn = error instanceof ApiError && error.reason === 'OWNER_AUTH_REQUIRED';
   return (
     <div className="notice danger" role="alert">
       <AlertCircle size={17} aria-hidden="true" />
       <div>
         <p>{error instanceof Error ? error.message : '读取失败，请重试。'}</p>
-        {retry && (
-          <button className="text-button" onClick={retry}>
-            重新读取
+        {signIn ? (
+          <button className="text-button" onClick={() => window.location.reload()}>
+            刷新页面
           </button>
+        ) : (
+          retry && (
+            <button className="text-button" onClick={retry}>
+              重新读取
+            </button>
+          )
         )}
       </div>
     </div>

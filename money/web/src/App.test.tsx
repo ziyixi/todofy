@@ -1,19 +1,43 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { ErrorCode } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
-import { ledgerAnswer, NOW, serve, show } from './test/world.tsx';
+import { SAMPLE_ROWS } from './test/sample.ts';
+import { answerRows, ledgerAnswer, NOW, serve, show } from './test/world.tsx';
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
 });
 
 /** The page with the invented ledger, read and drawn. */
-async function open(more?: Parameters<typeof serve>[0]) {
+async function opened(more?: Parameters<typeof serve>[0]) {
   const calls = serve(more);
-  show();
+  const { unmount } = show();
   await screen.findByRole('heading', { name: '今年到现在，钱从哪来、去了哪' });
-  return calls;
+  return { calls, unmount };
 }
+const open = async (more?: Parameters<typeof serve>[0]) => (await opened(more)).calls;
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const flowTitle = (months: string) => screen.queryByRole('heading', { name: `${months}，钱从哪来、去了哪` });
+
+/** One payment, and one that came in. */
+const paid = (day: string, merchant: string, cents: number, category = '外食', parentCategory = '吃') => ({
+  ...{ day, merchant, category, parentCategory },
+  ...{ amountCents: cents, kind: Kind.SPENDING, account: '日常信用卡' },
+});
+const earned = (day: string, merchant: string, cents: number) => ({
+  ...{ day, merchant, amountCents: -cents, kind: Kind.INCOME, account: '活期账户' },
+});
+
+/** A read that fails: the app is there, but something it needs is not. */
+const failing = () => Response.json({ error: { code: 503, message: '', status: 'UNAVAILABLE' } }, { status: 503 });
+
+/** What the app answers when it says no. */
+function refused(code: number, status: string, reason: string) {
+  const details = [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'money' }];
+  return Response.json({ error: { code, message: '', status, details } }, { status: code });
+}
+
 /** jsdom has no layout: the detail window's opening is all that shows a click arrived. */
 const detail = () => within(screen.getByRole('dialog'));
 
@@ -57,7 +81,7 @@ describe('the page', () => {
     });
     show();
     expect(await screen.findByRole('heading', { name: '12 月（到 21 日），钱从哪来、去了哪' })).toBeVisible();
-    expect(screen.queryByRole('heading', { name: /净资产/ })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /净资产/ })).toBeNull());
   });
 
   it('goes deeper inside one window and comes back', async () => {
@@ -91,6 +115,179 @@ describe('the page', () => {
   });
 });
 
+describe('a choice of months', () => {
+  it('says so when the ledger holds nothing in them', async () => {
+    const start = '2025-07-01';
+    await open({
+      '/api/v1/ledger': () => ledgerAnswer({ startDay: start }),
+      '/api/v1/transactions:search': answerRows(SAMPLE_ROWS.filter(({ day }) => day >= start)),
+    });
+    fireEvent.click(button('‹ 早一年'));
+    fireEvent.click(await screen.findByRole('button', { name: /^2 月，收入 \$0/ }));
+    expect(flowTitle('2025 年 2 月')).toBeVisible();
+    expect(screen.getByText('这段时间没有账')).toBeVisible();
+    fireEvent.click(button(/^9 月，收入/));
+    expect(screen.queryByText('这段时间没有账')).toBeNull();
+  });
+
+  it.each([
+    ['another choice', () => fireEvent.click(button('近 3 个月')), '10 月到 12 月'],
+    ['the month it shows', () => fireEvent.click(button(/^2 月，收入/)), '2 月'],
+    ['a window', () => fireEvent.click(button(/^吃，\$/)), '2 月'],
+  ])('ends the playing with %s, which stays', async (_name, act_, months) => {
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+    await open();
+    fireEvent.click(button('逐月播放'));
+    act(() => void vi.advanceTimersByTime(1500));
+    act_();
+    act(() => void vi.advanceTimersByTime(4000));
+    expect(flowTitle(months)).toBeInTheDocument();
+    expect(screen.getByText('逐月播放')).toBeInTheDocument();
+  });
+
+  it('moves on with the ledger when it is all of the twelve months, and drops a month that is gone', async () => {
+    let endDay = '2026-03-31';
+    serve({ '/api/v1/ledger': () => ledgerAnswer({ endDay }) });
+    show();
+    await waitFor(() => expect(flowTitle('最近 12 个月')).toBeVisible());
+    const refresh = async (day: string) => {
+      const press = await screen.findByRole('button', { name: '刷新' });
+      endDay = day;
+      fireEvent.click(press);
+      await screen.findByRole('button', { name: new RegExp(`^${Number(day.slice(5, 7))} 月，收入`) });
+      await waitFor(() => expect(button('刷新')).toBeEnabled());
+    };
+    fireEvent.click(button('今年'));
+    fireEvent.click(button('12 个月'));
+    await refresh('2026-04-30');
+    expect(flowTitle('最近 12 个月')).toBeVisible();
+    expect(button('12 个月')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button(/^5 月，收入/));
+    expect(flowTitle('2025 年 5 月')).toBeVisible();
+    await refresh('2026-05-31');
+    expect(flowTitle('最近 12 个月')).toBeVisible();
+  });
+
+  it('is still there after a reload, in an earlier year too', async () => {
+    const { unmount } = await opened();
+    fireEvent.click(button('‹ 早一年'));
+    await waitFor(() => expect(flowTitle('2025 年 1 月到 12 月')).toBeVisible());
+    fireEvent.click(button(/^8 月，收入/));
+    expect(location.hash).toBe('#2025-08/2025-08');
+    unmount();
+    show();
+    await waitFor(() => expect(flowTitle('2025 年 8 月')).toBeVisible());
+    fireEvent.click(button('晚一年 ›'));
+    await waitFor(() => expect(flowTitle('今年到现在')).toBeVisible());
+    expect(location.hash).toBe('');
+  });
+
+  it('is all of the newest year when the address names months the ledger does not have', async () => {
+    location.hash = '#2019-08/2019-09';
+    await open();
+    expect(flowTitle('今年到现在')).toBeVisible();
+  });
+
+  it('offers one button for the same months: in March the year is the last three', async () => {
+    serve({ '/api/v1/ledger': () => ledgerAnswer({ endDay: '2026-03-15' }) });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '今年' }));
+    expect(button('今年')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: '近 3 个月' })).toBeNull();
+  });
+});
+
+describe('a read that fails', () => {
+  it('says that a refresh did not work, over the numbers it had', async () => {
+    await open();
+    serve({ '/api/v1/ledger': failing });
+    fireEvent.click(button('刷新'));
+    expect(await screen.findByText(/^没有刷新成功：.+。下面还是原来的账$/)).toBeVisible();
+    expect(flowTitle('今年到现在')).toBeVisible();
+  });
+
+  it('says so without a network too', async () => {
+    await open();
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network')));
+    fireEvent(window, new Event('offline'));
+    fireEvent.click(button('刷新'));
+    expect(await screen.findByText(/^没有刷新成功：网络异常/)).toBeVisible();
+    fireEvent(window, new Event('online'));
+  });
+
+  it('stays with the year it shows when another one cannot be read', async () => {
+    await open();
+    serve({ '/api/v1/transactions:search': failing });
+    fireEvent.click(button('‹ 早一年'));
+    expect(await screen.findByText(/^读不到早一年的账：/)).toBeVisible();
+    expect(flowTitle('今年到现在')).toBeVisible();
+    serve();
+    fireEvent.click(button('‹ 早一年'));
+    await waitFor(() => expect(flowTitle('2025 年 1 月到 12 月')).toBeVisible());
+  });
+
+  it('keeps the place of a net worth that is being read or could not be read', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const waiting = new Promise<Response>((resolve) => (answer = resolve));
+    await open({ '/api/v1/ledger:queryNetWorth': () => waiting });
+    const panel = () => within(screen.getByRole('region', { name: '净资产变了多少' }));
+    expect(panel().getByText('正在读')).toBeVisible();
+    answer(failing());
+    expect(await panel().findByText(/^净资产读不到：/)).toBeVisible();
+  });
+});
+
+describe('the windows', () => {
+  const december = (rows: Parameters<typeof answerRows>[0]) => ({ '/api/v1/transactions:search': answerRows(rows) });
+
+  it('shows behind 其他收入 what its ribbon holds', async () => {
+    const pays = [9_000, 800, 700, 600, 500, 40, 30].map((dollars, at) =>
+      earned('2026-12-05', `来源${at + 1}`, dollars * 100),
+    );
+    await open(december(pays));
+    fireEvent.click(button(/^其他收入，\$70/));
+    expect(detail().getByText('今年到现在')).toHaveTextContent('$70');
+    expect(detail().getByText('来源7')).toBeInTheDocument();
+    expect(detail().queryByText('来源1')).toBeNull();
+  });
+
+  it('repeats for a shop the number that opened it, and names the longer sum', async () => {
+    await open(december([paid('2025-11-03', '拉面馆', 1_100), paid('2026-02-03', '拉面馆', 2_000)]));
+    fireEvent.click(button(/^吃，\$20/));
+    fireEvent.click(detail().getByRole('button', { name: /^拉面馆，\$20，1 笔/ }));
+    expect(detail().getByText('今年到现在')).toHaveTextContent('$20');
+    expect(detail().getByText('笔数')).toHaveTextContent('1');
+    expect(detail().getByText('2025 年 11 月到 2026 年 12 月')).toHaveTextContent('$31');
+  });
+
+  it('names the refund that a list leaves out', async () => {
+    const rows = [
+      paid('2026-12-02', '拉面馆', 100_000),
+      paid('2026-12-03', '海边民宿', 32_000, '住宿', '旅行'),
+      paid('2026-12-04', '航空公司', -126_000, '机票', '旅行'),
+      paid('2025-12-04', '航空公司', 300_000, '机票', '旅行'),
+    ];
+    await open(december(rows));
+    fireEvent.click(button(/^旅行的退款，\$940/));
+    expect(detail().getAllByText('另有退款：航空公司 −$1,260')).toHaveLength(1);
+    fireEvent.click(detail().getByRole('button', { name: '关闭' }));
+    fireEvent.click(button(/^到手的钱，/));
+    expect(detail().getByText('另有退款：旅行 −$940')).toBeInTheDocument();
+    expect(detail().getByRole('button', { name: /^吃，\$1,000，100%/ })).toBeInTheDocument();
+  });
+
+  it('opens a category that shares the last name in the comparison', async () => {
+    const names = ['一', '二', '三', '四', '五', '六', '健康', '宠物'];
+    const rows = ['2025', '2026'].flatMap((year, more) =>
+      names.map((name, at) => paid(`${year}-02-02`, `${name}店`, 10_000 * (9 - at) + more * 1_000, name, '')),
+    );
+    await open(december(rows));
+    fireEvent.click(button(/^其余类别，\+\$/));
+    fireEvent.click(detail().getByRole('button', { name: /^健康，次数/ }));
+    expect(detail().getByRole('heading', { level: 2, name: '健康' })).toBeInTheDocument();
+  });
+});
+
 describe('how the ledger stands', () => {
   /** The five steps, in the window that the line at the end of the facts opens. */
   const step = (name: string) =>
@@ -120,14 +317,33 @@ describe('how the ledger stands', () => {
     expect(step('日期')).toHaveTextContent('缺 2026/5/2 到 2026/5/4');
   });
 
+  it('lists the payments without a category at a tap, and warns only when they are a real part of the month', async () => {
+    const sorted = [paid('2026-12-02', '超市', 100_000), paid('2026-07-02', '超市', 100_000)];
+    const rows = [...sorted, paid('2026-07-09', '不认识的店', 90_000, '', ''), paid('2026-12-09', '小摊', 400, '', '')];
+    await open({ '/api/v1/transactions:search': answerRows(rows) });
+    fireEvent.click(button(/^今天 .* 收到，对上了$/));
+    expect(step('归类')).toHaveTextContent('2 笔没有分类');
+    expect(detail().getByRole('heading', { name: '没有分类的 2 笔，在 Copilot 里选类别' })).toBeInTheDocument();
+    expect(detail().getByText('不认识的店')).toBeInTheDocument();
+    cleanup();
+    await open({ '/api/v1/transactions:search': answerRows([...rows, paid('2026-12-10', '大店', 90_000, '', '')]) });
+    fireEvent.click(button('归类：3 笔没有分类'));
+    expect(detail().getByText('大店')).toBeInTheDocument();
+  });
+
+  it('says on an empty ledger that the first hand-over was refused', async () => {
+    const refusal = { refuseTime: timestampFromDate(NOW), code: ErrorCode.SPENDING_DIFFERS };
+    serve({ '/api/v1/ledger': () => ledgerAnswer({ startDay: '', endDay: '', transactionCount: 0, refusal }) });
+    show();
+    expect(await screen.findByText(/^对账：花费对不上，今天 .*没收$/)).toBeVisible();
+  });
+
   it('starts from an empty ledger with the import, and says so when a login ran out', async () => {
     serve({ '/api/v1/ledger': () => ledgerAnswer({ startDay: '', endDay: '', transactionCount: 0 }) });
     const { unmount } = show();
     expect(await screen.findByText('还没有账')).toBeVisible();
     unmount();
-    const details = [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'UNAUTHORIZED', domain: 'money' }];
-    const error = { code: 401, message: '', status: 'UNAUTHENTICATED', details };
-    serve({ '/api/v1/ledger': () => Response.json({ error }, { status: 401 }) });
+    serve({ '/api/v1/ledger': () => refused(401, 'UNAUTHENTICATED', 'UNAUTHORIZED') });
     show();
     expect(await screen.findByText('登录已过期')).toBeVisible();
   });
@@ -140,8 +356,8 @@ describe('the import', () => {
     '2025-02-01,重复的日子,10,posted,买菜,吃,false,regular,日常信用卡,1111,',
   ].join('\n');
 
-  async function choose(text: string) {
-    const calls = await open({ '/api/v1/ledger:import': () => ledgerAnswer() });
+  async function choose(text: string, answer: () => unknown = () => ledgerAnswer()) {
+    const calls = await open({ '/api/v1/ledger:import': answer });
     fireEvent.click(screen.getByRole('button', { name: '导入历史' }));
     const file = new File([text], 'export.csv', { type: 'text/csv' });
     fireEvent.change(screen.getByLabelText('选文件'), { target: { files: [file] } });
@@ -158,6 +374,17 @@ describe('the import', () => {
     expect(sent[0]).toMatchObject({ start_day: '2024-05-02', end_day: '2024-12-31' });
     expect(sent[0]).toMatchObject({ transactions: [{ account: '日常信用卡', account_ending: '1111' }] });
     expect(JSON.stringify(sent)).not.toMatch(/私人备注/);
+  });
+
+  it('says that it failed when its window was closed meanwhile', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const calls = await choose(CSV, () => new Promise<Response>((resolve) => (answer = resolve)));
+    await screen.findByText(/^会写进 1 笔/);
+    fireEvent.click(button('开始导入'));
+    await waitFor(() => expect(calls.map(({ path }) => path)).toContain('/api/v1/ledger:import'));
+    fireEvent.click(button('关闭'));
+    answer(refused(409, 'ABORTED', 'RESTORE_RUNNING'));
+    expect(await screen.findByText(/^导入停在一半：.+。再导入一次会接着来$/)).toBeVisible();
   });
 
   it('says what is wrong with a file it cannot read', async () => {

@@ -203,14 +203,16 @@
   font-weight: 400;
   color: var(--plus-muted);
 }
-/* Delete shows on the card's hover or focus, by opacity alone, so no text moves; its question covers the card. */
+/* With a pointer, Delete shows on the card's hover or focus, by opacity alone, so no text moves; its question covers
+   the card. */
 .plus-root .planning-tray-step .planning-step-delete {
   flex: none;
   color: var(--plus-muted);
-  opacity: 0;
 }
-.plus-root .planning-tray-step:is(:hover, :focus-within) .planning-step-delete {
-  opacity: 1;
+@media (hover: hover) {
+  .plus-root .planning-tray-step:not(:hover, :focus-within) .planning-step-delete {
+    opacity: 0;
+  }
 }
 .planning-step-delete-confirm {
   position: absolute;
@@ -280,6 +282,11 @@
     :is(.planning-tray-step, .planning-quick-card, .planning-calendar-step):hover
     .planning-drag-handle {
     opacity: 1;
+  }
+}
+@media (hover: none) {
+  .planning-drag-handle:not(:focus-visible) {
+    pointer-events: none;
   }
 }
 .planning-step-tray-empty {
@@ -595,11 +602,21 @@
   padding: 0;
   margin-top: 3px;
   color: var(--plus-muted);
-  opacity: 0;
 }
-.planning-calendar-step:hover .planning-step-remove,
-.planning-calendar-step:focus-within .planning-step-remove {
-  opacity: 1;
+@media (hover: hover) {
+  .planning-week .planning-calendar-step:not(:hover, :focus-within) .planning-step-remove {
+    opacity: 0;
+  }
+}
+/* Always there on a touch screen, a finger wide into the card's own padding, which keeps the card's height. */
+@media (hover: none) {
+  .planning-week .planning-step-remove {
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    margin: -5px -8px -6px -3px;
+  }
 }
 /* A removal that cannot run now is not offered, even on hover. */
 .planning-week .planning-step-remove:disabled {

@@ -2,9 +2,10 @@
 // whose Durable Object RecallState holds every page, visit, captured text's metadata, the search index and the change
 // feed (recall/docs/design.md).
 //
-// Callers. Only the recall UI calls it (same origin, recall.ziyixi.science). The browser extension and archive
-// consumers use the machine routes under /api/machine/v1 (an upload, the change feed of contracts/recall-archive-v1
-// and its blobs), each with its own bearer token; they are not part of this service and no machine token reaches it.
+// Callers. The recall UI (same origin, recall.ziyixi.science) and, over private bindings of the account, the programs'
+// entry (api/) and, for some of its reads, Personal MCP. The browser extension and archive consumers use the machine
+// routes under /api/machine/v1 (an upload, the change feed of contracts/recall-archive-v1 and its blobs), each with its
+// own bearer token; they are not part of this service and no machine token reaches it.
 //
 // Transport. google.api.http bindings under /api/v1, served by the shared transcoder (proto/ts/http-transcoder.ts,
 // run inside RecallState) and called through the shared client (proto/ts/http-client.ts). Bodies, query parameters
@@ -296,8 +297,8 @@ message SearchPagesRequest {
   google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
   // The range's end, after start_time; unset: no upper bound.
   google.protobuf.Timestamp end_time = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Only pages of this host and its subdomains (`github.com` covers `gist.github.com`), in lower case without a
-  // scheme or path, at most 253 characters; a leading `www.` is ignored.
+  // Only pages of this host and its subdomains (`github.com` covers `gist.github.com`; see `exact_site`), in lower case
+  // without a scheme or path, at most 253 characters; a leading `www.` is ignored.
   string site = 4 [(google.api.field_behavior) = OPTIONAL];
   // Which pages: every page, or only those with a captured text.
   PageType page_type = 5 [(google.api.field_behavior) = OPTIONAL];
@@ -314,6 +315,9 @@ message SearchPagesRequest {
   int32 page_size = 8 [(google.api.field_behavior) = OPTIONAL];
   // The previous page's `next_page_token`, with the same other fields (another search is BAD_REQUEST).
   string page_token = 9 [(google.api.field_behavior) = OPTIONAL];
+  // With `site`: only the pages of that host itself, as `SearchSummary` and `Activity` count a site, and none of its
+  // subdomains.
+  bool exact_site = 10 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of SearchPages.

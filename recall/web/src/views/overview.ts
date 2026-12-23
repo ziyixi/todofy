@@ -1,5 +1,5 @@
 /**
- * The first screen (`/`, ../../docs/design.md §8.4): when the owner read, as charts. A line of facts, the search box,
+ * The first screen (`/`, ../../docs/design.md §8): when the owner read, as charts. A line of facts, the search box,
  * the week's hours, the sites read longest, how long each day on which device, and the latest pages. Hovering names a
  * mark's numbers; a click opens its window (windows.ts). Today's diary stays under it (timeline.ts).
  */

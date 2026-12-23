@@ -13,7 +13,7 @@ import {
   WAITING_LABELS,
   withoutLead,
 } from '../src/weekly-review';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import type { PlanState, PlanningTask } from '../src/model';
 import { settle } from './setup';
 
@@ -168,7 +168,7 @@ it('ticks a running timer without re-rendering the planning board', async () => 
     actions,
     language: 'en' as const,
     onOpenTask: () => {},
-    onSettings: () => {},
+    describeError,
   };
   const mounted = render(<App {...props} view="focus" />);
   const start = await screen.findByRole('button', {
@@ -191,7 +191,7 @@ it('ticks a running timer without re-rendering the planning board', async () => 
 
 it("ticks a running session's logged time on its Focus card without re-rendering the cards", async () => {
   const actions = createPrototype();
-  render(<App actions={actions} language="en" onOpenTask={() => {}} onSettings={() => {}} view="focus" />);
+  render(<App actions={actions} language="en" onOpenTask={() => {}} describeError={describeError} view="focus" />);
   const start = await screen.findByRole('button', {
     name: 'Start: Write the introduction',
   });
