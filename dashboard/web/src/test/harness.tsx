@@ -174,6 +174,7 @@ function historyAnswer(current: Scenario, path: string): Response | null {
 
 /** A scenario's answer to a GET of the assistant's schedules; null for another path. */
 function assistantAnswer(current: Scenario, path: string): Response | null {
+  if (path === PATHS.schedules + ':queryTaskText') return json({});
   if (path === PATHS.schedules)
     return current.schedules === null
       ? apiError(409, 'aborted', '读取失败')

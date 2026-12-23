@@ -340,6 +340,16 @@ export function useSystemOverview() {
 
 // ---- the assistant's records -------------------------------------------------------------------------------
 
+/** Only the open task detail reads this. Release the body when that view closes. */
+export function useTaskText(task: string) {
+  return useQuery({
+    queryKey: ['v2', 'taskText', task],
+    queryFn: () => api.taskText(task),
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
 /** The assistant's schedule registry (GetSchedulesView): read while 总览, 定时任务 or 约定 is shown, every 5 minutes. */
 export function useSchedules() {
   return useQuery({

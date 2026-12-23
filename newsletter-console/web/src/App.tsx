@@ -143,7 +143,14 @@ function Page({ route, overview }: { route: Route; overview: Overview }) {
     case 'issues':
       return <IssuesPage key={`${route.topic ?? ''}/${route.month ?? ''}`} {...route} />;
     case 'issue':
-      return <IssuePage key={route.id} id={route.id} view={route.view} />;
+      return (
+        <IssuePage
+          key={route.id}
+          id={route.id}
+          view={route.view}
+          latest={overview.latest_edition?.issue_date?.slice(0, 7)}
+        />
+      );
     case 'runs':
       return <RunsPage {...route} overview={overview} />;
     case 'run':

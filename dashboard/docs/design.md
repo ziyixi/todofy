@@ -489,6 +489,10 @@ how long each task has gone without being done against the longest it may, and w
 The channel selector applies to all counts, timelines, histories and details on the page. It starts on 全部.
 Older entries without a channel remain visible. Selecting a channel has no effect on dispatch.
 
+The owner can read the current instructions in a task's 执行内容 section. Only an open task detail requests its
+text, via `QueryTaskText` and the `AssistantRecords` binding. Home displays the text literally, keeps no offline
+copy and distinguishes missing text from a failed read. This read never starts or changes a task.
+
 What the owner decided and prefers is on the page of [Memory](../../memory/README.md), not here.
 
 The page judges by the time of the read, not the browser's clock. A task that never reported, and a day before its first

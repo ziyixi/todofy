@@ -323,6 +323,16 @@ jobs:
             exit 0
           fi
           bazel run //platform/checks:admission_history "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
+      - name: Check the budget reader against the base configuration
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main' && steps.settings.outputs.targets == ''
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+        run: |
+          if [ -n "$BASE" ] && ! git diff --quiet "$BASE" HEAD -- model-router/worker/src/budget.ts; then
+            ROUTER_BASE_BUDGET=$(git show "$BASE:model-router/settings/budget.json")
+            export ROUTER_BASE_BUDGET
+            bazel test --test_env=ROUTER_BASE_BUDGET //model-router/worker/test:settings_test
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.settings.outputs.targets == ''
         with:
@@ -637,6 +647,11 @@ jobs:
         uses: ./.github/actions/build-image
         with:
           service: ${{ matrix.app }}
+      - name: Check the candidate against the published configuration
+        if: matrix.kind == 'image' && matrix.app == 'newsletter'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bazel run //newsletter/scripts:publish_content_config -- in-force --image "newsletter-ci:$GITHUB_SHA"
       - name: Build Recall's independent extension archive
         if: matrix.kind == 'extension'
         env:

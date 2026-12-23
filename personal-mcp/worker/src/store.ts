@@ -382,6 +382,13 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     return this.schedules.view(Date.now());
   }
 
+  /** The current text of a registered task, never the history or the other tasks. */
+  readScheduleText(task: string): records.ReadScheduleTextResponse {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    const current = this.schedules.hasTask(task) ? this.texts.get(task) : null;
+    return current === null ? { task } : { task, text: current.text };
+  }
+
   private async recordSubscriptionRequest(request: Request): Promise<SubscriptionRequest> {
     let attempt: SubscriptionRequest = { method: 'events/subscribe', phase: 'received' };
     try {

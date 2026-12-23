@@ -30,15 +30,21 @@ worker_sources(
     ],
 )
 
-# What the Worker and the program it runs inside a rendered page (../page) say to each other: types only.
+# What the Worker and its page program agree on: their messages and the calendar dates they can read.
 ts_source_library(
     name = "page-types",
-    srcs = ["page-types.ts"],
+    srcs = [
+        "extract/date.ts",
+        "page-types.ts",
+    ],
 )
 
 copied_source_files(
     name = "page_types_srcs",
-    srcs = ["page-types.ts"],
+    srcs = [
+        "extract/date.ts",
+        "page-types.ts",
+    ],
 )
 
 # The program is imported as text.

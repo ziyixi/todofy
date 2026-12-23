@@ -195,6 +195,8 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
       last_check_at: at.now,
       last_outcome: 'failed',
       last_failure: failure,
+      // A lost block may have left another block's value in the previous read.
+      ...(lost ? { seen_snapshot_id: row.baseline_id, seen_sha: null, raw_sha: null } : {}),
       last_http_status: c.status,
       failures,
       failure_start: start,
