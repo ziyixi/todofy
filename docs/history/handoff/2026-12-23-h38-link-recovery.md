@@ -27,6 +27,8 @@ All tests used synthetic data and Bazel with `--jobs=2 --local_test_jobs=1 --noc
 - The shared backup package passed 116 unit cases. The six synthetic backup cases from `//model-router/worker/test:runtime_test` passed with the app's own binding limits and empty-database checks.
 - `bazel build //links` passed. The separate legacy owner-tool check on macOS reproduced a path comparison issue in `//tools/backup-restore:restore-kit_test`. The fixture expected the temporary directory's alias. The process used its canonical path. The independent fix in #1215 resolves the fixture path. This branch contains no changes to the shared command-line tool or its tests.
 
+- After integrating #1217 and #1218, the uncached checks for Links, the rebuild drill, the owner restore tool, the backup and copy packages, and handoffs passed all 36 targets. The drill had no app filter.
+
 ## After release
 
 Check the normal main gate and reconciliation. Home should show the daily backup, its second copy and no maintenance signal for a populated database. Any binding change or live restore remains separate owner work.
