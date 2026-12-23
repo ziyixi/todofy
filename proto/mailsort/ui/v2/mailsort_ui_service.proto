@@ -92,6 +92,12 @@ service MailsortUiService {
     option (google.api.method_signature) = "";
   }
 
+  // Shows Gmail's estimate of the unread batch size before the owner starts it. Reads only the first list page.
+  rpc PreviewUnreadClassification(PreviewUnreadClassificationRequest) returns (PreviewUnreadClassificationResponse) {
+    option (google.api.http) = {get: "/api/v2/{name=unreadClassification}:preview"};
+    option (google.api.method_signature) = "name";
+  }
+
   // Starts an owner-requested classification batch of unread messages with the existing budget and write limits.
   // Repeating a request or starting while a batch is active returns the existing batch.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -102,6 +108,18 @@ service MailsortUiService {
       body: "*"
     };
     option (common.effect.v1.effect) = EFFECT_SPEND;
+    option (google.api.method_signature) = "name";
+  }
+
+  // Stops this batch after the current pass. Already confirmed changes and ordinary incoming mail are preserved.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc StopUnreadClassification(StopUnreadClassificationRequest) returns (UnreadClassification) {
+    option (google.api.http) = {
+      post: "/api/v2/{name=unreadClassification}:stop"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name";
   }
 
@@ -403,6 +421,39 @@ message InitializePrioritiesResponse {
 
   // Old Gmail labels removed by this setup; mail itself is never deleted.
   int32 removed_label_count = 3;
+}
+
+// Input of PreviewUnreadClassification.
+message PreviewUnreadClassificationRequest {
+  // Always `unreadClassification`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "sort.ziyixi.science/UnreadClassification"
+  ];
+}
+
+// Output of PreviewUnreadClassification.
+message PreviewUnreadClassificationResponse {
+  // Unread messages outside Spam and Trash, including any that will be skipped.
+  int32 message_count = 1;
+  // Only the first page could be counted because Gmail supplied no usable estimate.
+  bool lower_bound = 2;
+}
+
+// Input of StopUnreadClassification.
+message StopUnreadClassificationRequest {
+  // Always `unreadClassification`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "sort.ziyixi.science/UnreadClassification"
+  ];
+  // A UUID for request deduplication (AIP-155).
+  string request_id = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_info).format = UUID4
+  ];
+  // The batch the owner saw. A missing or changed value cannot stop another batch.
+  string etag = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input of StartUnreadClassification.

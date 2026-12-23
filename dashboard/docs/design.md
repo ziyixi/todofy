@@ -1424,6 +1424,10 @@ what was wrong with it (how long, when no item says why), and the way to the app
 or unwritten for longer than it was fine is not drawn as fine. Home's own entry counts among the apps, and while its
 checks do not run (`tick_stale`), 总览 and 应用 say first since when: every mark is as old.
 
+The first line names up to two affected apps. Interruptions come before warnings, then the page's order applies.
+Pressing a name opens the same app window as its row in the fourteen-day chart. The counts still cover all apps,
+including those with no fresh status.
+
 GetSystemOverview ([`system-overview.ts`](../worker/src/system-overview.ts)) answers it from what the ticks stored; it
 calls nothing and writes nothing.
 

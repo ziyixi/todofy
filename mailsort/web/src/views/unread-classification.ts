@@ -84,6 +84,7 @@ function batchLines(batch: Batch | undefined): HTMLElement[] {
   if (batch.state === UnreadClassification_State.SCANNING)
     state = `正在收集本轮邮件，已找到 ${String(batch.totalCount)} 封；总数尚未确定。`;
   else if (batch.state === UnreadClassification_State.COMPLETED) state = '本轮整理已结束。';
+  else if (batch.state === UnreadClassification_State.STOPPED) state = '本轮整理已停止，已改过的标签保留。';
   return [
     el('p', { class: 'hint' }, state),
     el(
@@ -106,7 +107,7 @@ function cardSection(progress: HTMLElement, feedback: HTMLElement, actions: HTML
     el(
       'p',
       { class: 'hint' },
-      '点击后立即排队，在所选分类引擎的可用额度和 Gmail 写入额度内分批处理；额度受限时等待恢复。跳过表示未进入本次模型判断。已改标只统计 Gmail 已确认的修改。',
+      '确认后排队，在所选分类引擎的可用额度和 Gmail 写入额度内分批处理。点击停止后，正在处理的这一组会先完成，之后不再重试本轮改标。已改标只统计 Gmail 已确认的修改。',
     ),
     progress,
     feedback,
@@ -115,6 +116,22 @@ function cardSection(progress: HTMLElement, feedback: HTMLElement, actions: HTML
   section.classList.add('unread-classification');
   section.setAttribute('aria-label', '批量分级');
   return section;
+}
+
+/** A preview reads no content. Navigation or an empty result ends the action before it can start work. */
+async function confirmStart(ctx: ViewContext, feedback: HTMLElement, present: () => boolean): Promise<boolean> {
+  const preview = await api.previewUnreadClassification({ name: 'unreadClassification' });
+  if (!present()) return false;
+  if (preview.messageCount === 0) {
+    feedback.textContent = '现在没有未读邮件。';
+    feedback.hidden = false;
+    return false;
+  }
+  const count = `${preview.lowerBound ? '至少' : '约'} ${String(preview.messageCount)} 封`;
+  return ctx.host.confirm(
+    `整理当前${count}未读邮件？包括已归档邮件。已有 P1–P4 标签的会跳过。整理会使用模型额度，P2–P4 通常会归档。`,
+    { confirmLabel: '开始整理' },
+  );
 }
 
 export function unreadClassificationCard(
@@ -129,7 +146,8 @@ export function unreadClassificationCard(
   let timer: number | undefined;
   const progress = el('div', { class: 'unread-progress', role: 'status', 'aria-live': 'polite' });
   const feedback = el('p', { class: 'hint warn', role: 'status', hidden: true });
-  const start = kitButton('整理当前未读', () => void begin(), { kind: 'primary' });
+  const start = kitButton('整理当前未读', () => void change('start'), { kind: 'primary' });
+  const stop = kitButton('停止整理', () => void change('stop'), { kind: 'danger-quiet' });
   const refresh = kitButton('刷新进度', () => void load());
 
   const active = () =>
@@ -155,6 +173,8 @@ export function unreadClassificationCard(
       running ? el('p', { class: 'meta' }, '进度每 30 秒自动更新。') : null,
     );
     start.disabled = busy || running || status === null;
+    stop.hidden = !running;
+    stop.disabled = busy || !running || !batch?.etag;
     refresh.disabled = busy;
     if (running && !busy && !left && !document.hidden) {
       timer = window.setTimeout(() => {
@@ -192,23 +212,34 @@ export function unreadClassificationCard(
     paint();
   };
 
-  const begin = async () => {
-    if (start.disabled || left) return;
+  const change = async (action: 'start' | 'stop') => {
+    if (left || (action === 'start' ? start.disabled : stop.disabled)) return;
     busy = true;
     feedback.hidden = true;
     paint();
-    const requestId = newRequestId();
+    const name = 'unreadClassification';
     try {
-      batch = await withRetry(() => api.startUnreadClassification({ name: 'unreadClassification', requestId }));
+      if (action === 'start') {
+        if (!(await confirmStart(ctx, feedback, () => !left)) || left) return;
+        const requestId = newRequestId();
+        batch = await withRetry(() => api.startUnreadClassification({ name, requestId }));
+      } else if (batch?.etag) {
+        const etag = batch.etag;
+        const requestId = newRequestId();
+        stop.textContent = '正在停止…';
+        batch = await withRetry(() => api.stopUnreadClassification({ name, requestId, etag }));
+      }
       if (!left) await readStatus();
     } catch (error) {
       failure(error);
+    } finally {
+      busy = false;
+      stop.textContent = '停止整理';
+      paint();
     }
-    busy = false;
-    paint();
   };
 
-  const box = cardSection(progress, feedback, [start, refresh]);
+  const box = cardSection(progress, feedback, [start, stop, refresh]);
   const visibilityChanged = () => {
     if (!box.isConnected) leave();
     else if (document.hidden) cancelRefresh();
