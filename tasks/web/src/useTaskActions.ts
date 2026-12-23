@@ -35,6 +35,7 @@ import { taskDropOrder } from './task-order';
 import type { useTaskView } from './useTaskView';
 import type { TaskDropTarget, TaskRowDrop } from './task-drag';
 import {
+  batchEligible,
   batchKeepsSelection,
   coveringRoots,
   isSubtreeBatchAction,
@@ -82,7 +83,7 @@ type TaskValues = Partial<TaskDraft & Pick<Task, 'sortOrder' | 'leadDays' | 'sta
  * The write that puts `before`'s values of `fields` back over `after` (the action's result, for its etag). Clearing a
  * deadline also clears its start-ahead days, so a deadline's undo brings those back too.
  */
-function restoreWrite(before: TaskValues, after: Task, values: TaskValues) {
+function restoreWrite(before: TaskValues, after: Task, values: TaskValues, undoCompletionId?: string) {
   const keys = Object.keys(values) as (keyof TaskValues)[];
   const paths = restoreMaskPaths(keys.map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)));
   if (paths.includes('lead_days') && !keys.includes('leadDays')) keys.push('leadDays');
@@ -91,6 +92,7 @@ function restoreWrite(before: TaskValues, after: Task, values: TaskValues) {
       .updateTask({
         requestId: crypto.randomUUID(),
         etag: after.etag,
+        ...(undoCompletionId === undefined ? {} : { undoCompletionId }),
         task: {
           name: after.name,
           etag: after.etag,
@@ -100,27 +102,38 @@ function restoreWrite(before: TaskValues, after: Task, values: TaskValues) {
       })
       .then(() => undefined);
 }
-/**
- * Reverses a completion: reopening it, or for a recurring task, which advanced instead, moving its dates back. The
- * occurrence stays in the completion history. `focusDay` is the day queue that a completion from Plan or Focus
- * settled: reopening a task returns its steps there, and a recurring one goes back too, to the end of that day.
- */
-function restoreCompletion(before: CompletionDates, after: Task, focusDay = '') {
+interface WrittenCompletion {
+  task: Task;
+  requestId: string;
+}
+
+/** The notice keeps the original request ID. Undo withdraws only that occurrence and restores its Focus day. */
+function restoreCompletion(
+  before: CompletionDates,
+  { task: after, requestId: undoCompletionId }: WrittenCompletion,
+  focusDay = '',
+) {
   if (after.completed)
     return () =>
       api
         .reopenTask({
           name: after.name,
           etag: after.etag,
+          undoCompletionId,
           requestId: crypto.randomUUID(),
         })
         .then(() => undefined);
-  const restoreDates = restoreWrite(before, after, {
-    dueDate: before.dueDate,
-    dueDatetime: before.dueDatetime,
-    dueTimezone: before.dueTimezone,
-    deadline: before.deadline,
-  });
+  const restoreDates = restoreWrite(
+    before,
+    after,
+    {
+      dueDate: before.dueDate,
+      dueDatetime: before.dueDatetime,
+      dueTimezone: before.dueTimezone,
+      deadline: before.deadline,
+    },
+    undoCompletionId,
+  );
   return async () => {
     await restoreDates();
     if (!focusDay) return;
@@ -181,7 +194,11 @@ function clearBusy(setBusyIds: Setter<ReadonlySet<string>>, id: string) {
   setBusyIds((current) => new Set([...current].filter((item) => item !== id)));
 }
 
-interface NoticeState {
+export interface NoticeOptions {
+  taskId?: string;
+  failed?: boolean;
+}
+interface NoticeState extends NoticeOptions {
   notice: string;
   offer: UndoOffer | null;
 }
@@ -202,6 +219,10 @@ function useNotice() {
   /** Shows `message` with Undo (and Open, for `taskId`) for a while; the next notice, or its Dismiss, withdraws it. */
   const offerUndo = useCallback((message: string, run: () => Promise<void>, taskId?: string) => {
     setState({ notice: message, offer: { notice: message, run, taskId } });
+  }, []);
+  /** A mail action can open the resulting task, but filing has no inverse. */
+  const report = useCallback((notice: string, options?: NoticeOptions) => {
+    setState({ notice, offer: null, ...options });
   }, []);
   const holding = held === state;
   useEffect(() => {
@@ -224,7 +245,9 @@ function useNotice() {
     setNotice,
     offerUndo,
     canUndo: state.offer !== null && state.offer.notice === state.notice,
-    noticeTask: state.offer?.taskId,
+    noticeTask: state.offer?.taskId ?? state.taskId,
+    noticeFailed: state.failed,
+    report,
     takeUndo,
     /** The pointer or focus is on the notice (true) or has left it (false). */
     holdNotice: (on: boolean) => setHeld(on ? state : null),
@@ -397,7 +420,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
         const result = reopen ? await api.reopenTask(write) : await api.completeTask({ ...write, focusDay });
         // Planning views supply one identity per queued operation; retain only the latest baseline per task.
         if (!requestId) completionRequests.current.delete(key);
-        return result;
+        return { task: result, requestId: completion.requestId };
       } catch (error) {
         if (error instanceof RpcStatusError && [400, 409].includes(error.status.httpStatus))
           completionRequests.current.delete(key);
@@ -416,7 +439,8 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
       markBusy(setBusyIds, task.id);
       setNotice('');
       try {
-        const result = await guarded(() => writeCompletion(task, reopen, planned?.requestId, planned?.focusDay));
+        const written = await guarded(() => writeCompletion(task, reopen, planned?.requestId, planned?.focusDay));
+        const result = written.task;
         if (planned) setMutationRevision((revision) => revision + 1);
         else taskChanged();
         if (result.completed === (page.current === 'completed')) replace(result);
@@ -427,7 +451,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
         else
           offerUndo(
             result.recurrence ? 'Occurrence completed · next date scheduled' : 'Task completed',
-            restoreCompletion(task, result, planned?.focusDay),
+            restoreCompletion(task, written, planned?.focusDay),
           );
         return undefined;
       } catch (reason) {
@@ -628,7 +652,7 @@ async function batchTasks(ids: readonly string[], rows: readonly Task[], action:
       }
     }),
   );
-  return found.filter((task) => task !== undefined).filter((task) => !(action === 'complete' && task.completed));
+  return found.filter((task): task is Task => batchEligible(action, task?.completed));
 }
 
 /** A batch's write of one task's fields; answers the write that reverses it. */
@@ -680,7 +704,7 @@ async function rescheduleFields(task: Task, date: string, timeZone: string): Pro
 async function writeBatch(
   task: Task,
   job: { action: BatchAction; value: string | number; timeZone: string },
-  writeCompletion: (task: CompletedTask) => Promise<Task>,
+  writeCompletion: (task: CompletedTask) => Promise<WrittenCompletion>,
 ): Promise<Reversal | undefined> {
   const { action, value } = job;
   switch (action) {
@@ -725,7 +749,7 @@ interface BatchJob {
 function useBatch(
   context: ActionContext,
   selection: { selected: ReadonlySet<string>; setSelected: Setter<ReadonlySet<string>> },
-  writeCompletion: (task: CompletedTask) => Promise<Task>,
+  writeCompletion: (task: CompletedTask) => Promise<WrittenCompletion>,
 ) {
   const { list, setNotice, offerUndo, taskChanged, setBusyIds } = context;
   const { selected, setSelected } = selection;
@@ -1092,6 +1116,8 @@ export function useTaskActions(
     offerUndo: notices.offerUndo,
     canUndo: notices.canUndo,
     noticeTask: notices.noticeTask,
+    noticeFailed: notices.noticeFailed,
+    report: notices.report,
     holdNotice: notices.holdNotice,
     undo,
     mutationRevision,

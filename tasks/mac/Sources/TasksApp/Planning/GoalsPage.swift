@@ -19,7 +19,7 @@ struct GoalsPage: View {
     @State private var error = ""
     @State private var showArchived = false
     @State private var saving = false
-    @State private var planning = PlanningModel.shared
+    @State private var plan = TasksApi.Plan()
     @State private var moreAnchor = KitAnchorBox()
 
     private var objectives: [TasksApi.Objective] { (catalog?.objectives ?? []).filter { showArchived || !$0.archived } }
@@ -57,9 +57,9 @@ struct GoalsPage: View {
             .pageColumn(1160)
         }
         .background(Palette.surface)
-        .task(id: year) { await load() }
-        .task(id: shownResultId) { await readResult(shownResultId) }
-        .task { if planning.plan.weekStart.isEmpty { await planning.load() } }
+        .task(id: "\(year)/\(app.returnRevision)") { await load() }
+        .task(id: "\(shownResultId)/\(app.returnRevision)") { await readResult(shownResultId) }
+        .task(id: app.returnRevision) { await readPlan() }
     }
 
     // MARK: Header
@@ -89,7 +89,7 @@ struct GoalsPage: View {
                     .opensSurface("goals.menu", openMore)
                     .help("Manage goals")
                     .accessibilityLabel("Manage goals")
-                Button { Task { await load(); await readResult(shownResultId) } } label: { Image(systemName: "arrow.clockwise") }
+                Button { Task { await load(); await readResult(shownResultId); await readPlan() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.kitIcon())
                     .help("Refresh Goals")
                     .accessibilityLabel("Refresh Goals")
@@ -452,30 +452,46 @@ struct GoalsPage: View {
     /// This week's bets for the result, then the tasks supporting it (web GoalRelatedTasks).
     private func support(_ result: TasksApi.KeyResult) -> some View {
         VStack(alignment: .leading, spacing: 26) {
-            GoalWeek(plan: planning.plan, result: result)
+            GoalWeek(plan: plan, result: result)
             GoalSupport(result: result)
         }
     }
 
     // MARK: Data
 
+    /// The weekly Bets need just the plan. The supporting tasks have their own bounded read.
+    private func readPlan() async {
+        do {
+            let current = try await app.api.getPlan(.with { $0.name = "plan" })
+            if !Task.isCancelled { plan = current }
+        } catch {
+            if !Task.isCancelled { self.error = describeError(error) }
+        }
+    }
+
     private func load() async {
         do {
-            catalog = try await app.api.getGoalCatalog(.with { $0.name = "goalCatalog"; $0.year = year })
+            let current = try await app.api.getGoalCatalog(.with { $0.name = "goalCatalog"; $0.year = year })
+            guard !Task.isCancelled else { return }
+            catalog = current
             GoalStore.shared.catalog = year == Calendar.current.component(.year, from: Date()) ? catalog : GoalStore.shared.catalog
             error = ""
         } catch {
-            self.error = describeError(error)
+            if !Task.isCancelled { self.error = describeError(error) }
         }
     }
 
     private func readResult(_ id: String) async {
         guard !id.isEmpty else { result = nil; return }
         do {
-            result = try await app.api.getKeyResult(.with { $0.name = "keyResults/\(id)" })
-            progress = try await app.api.listGoalProgress(.with { $0.keyResultId = id; $0.pageSize = 50 }).goalProgress
+            let current = try await app.api.getKeyResult(.with { $0.name = "keyResults/\(id)" })
+            guard !Task.isCancelled, shownResultId == id else { return }
+            result = current
+            let notes = try await app.api.listGoalProgress(.with { $0.keyResultId = id; $0.pageSize = 50 }).goalProgress
+            guard !Task.isCancelled, shownResultId == id else { return }
+            progress = notes
         } catch {
-            self.error = describeError(error)
+            if !Task.isCancelled, shownResultId == id { self.error = describeError(error) }
         }
     }
 

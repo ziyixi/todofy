@@ -8,7 +8,7 @@ import { Board, Chart, Facts, Panel, Steps } from '@ziyixi/ui-charts/react';
 import { useMemo } from 'react';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import { recentDaysQuery } from './api.ts';
+import { inProgress, recentDaysQuery } from './api.ts';
 import { count, issueDate } from './format.ts';
 import { Paper } from './Paper.tsx';
 import { modelsHref, openToday, runHref, runsHref, type Opened } from './route.ts';
@@ -43,19 +43,23 @@ function FlowPanel({ run, missing }: { run: Run | undefined; missing: string }) 
   const options = useMemo(() => (run?.funnel ? flowOf(run, openToday) : null), [run]);
   const drawing = useMemo(() => options && flow(options), [options]);
   const printed = publishedOf(run).length;
+  let title = '线索怎么变成一期';
+  if (run?.funnel && !inProgress(run)) {
+    const countText = `${count(flowTotal(run))} 条线索`;
+    if (run.state === 'failed' || run.state === 'blocked') title = countText + '，没有写成一期';
+    else title = `${countText}怎么变成 ${printed > 0 ? `${printed} 条` : '一期'}`;
+  }
   return (
     <Panel
-      title={
-        run?.funnel
-          ? `${count(flowTotal(run))} 条线索怎么变成 ${printed > 0 ? `${printed} 条` : '一期'}`
-          : '线索怎么变成一期'
-      }
+      title={title}
       note="左边是搜集的方向；候选之后的几条放大了画，不然看不见"
       span={7}
       aside={<a href="#/sources">来源</a>}
     >
       {drawing ? <Chart drawing={drawing} /> : null}
-      {drawing || !run ? null : <p className="muted">这次运行没有留下线索的去向。</p>}
+      {drawing || !run ? null : (
+        <p className="muted">{inProgress(run) ? '线索还在整理。' : '这次运行没有留下线索的去向。'}</p>
+      )}
       {run ? null : <Missing words={missing} />}
     </Panel>
   );
@@ -92,7 +96,7 @@ function DaysPanel({ days, read, missing }: { days: readonly Day[]; read: boolea
   return (
     <Panel
       title={`最近 ${days.length} 天的用时`}
-      note="红色是没有发出的日子"
+      note="红色为没有写成，灰色为写好但未确认发出"
       span={5}
       aside={
         <span className="panel-links">

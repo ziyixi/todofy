@@ -266,14 +266,18 @@ function dateVerdict(trigger: Extract<TriggerConfig, { kind: 'date' }>, previous
 }
 
 const NO_DIFF: DiffResult = { added: [], removed: [], ops: [], approximate: false };
+export const SELF_CHANGING_PICTURE = '画面每次打开都不一样，是它自己在变';
 
 /** A watched picture against the notified one: its lines are only marks of the pictures (picture-read.ts). */
 function evaluatePicture(baseline: Content, current: Content): Evaluation {
+  const none = { ...baseline, lines: [] };
+  const comparison = compared('picture', none, none, NO_DIFF, 'notified');
+  if (current.changed === 'moving')
+    return { ...comparison, fired: false, reason: 'SELF_CHANGING', summary: SELF_CHANGING_PICTURE };
   const same = sameLines(baseline.lines, current.lines);
   const share = current.changed === undefined ? '' : `（约 ${String(Math.max(1, Math.round(current.changed)))}%）`;
-  const none = { ...baseline, lines: [] };
   return {
-    ...compared('picture', none, none, NO_DIFF, 'notified'),
+    ...comparison,
     fired: !same,
     reason: same ? 'BELOW_THRESHOLD' : null,
     summary: same ? '画面没有变化' : `画面变了${share}`,

@@ -1,26 +1,56 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useEffectEvent } from 'react';
+import { todayDate } from './dates';
 
 /** As in Plan: a minute or more hidden is long enough for the list, its counts or the day to change. */
 export const RETURN_REFRESH_MS = 60_000;
 
-/** Runs `refresh` when the page becomes visible again after being hidden for RETURN_REFRESH_MS or more. */
-export function useReturnRefresh(refresh: () => void) {
-  const latest = useRef(refresh);
-  useLayoutEffect(() => {
-    latest.current = refresh;
+/** Read again after an absence, a failed start, restored connectivity or a change of account day. */
+export function useReturnRefresh(
+  refresh: () => void,
+  { failed, timeZone, offlineStart }: { failed?: boolean; timeZone?: string; offlineStart?: boolean } = {},
+) {
+  const read = useEffectEvent((needed: boolean) => {
+    if (needed || failed) refresh();
   });
+  // A shell reopened offline can report online throughout. It then gets no online event.
+  // Only while its first catalog read could not reach the server, check again on the ordinary return interval.
   useEffect(() => {
-    let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : 0;
+    if (!offlineStart) return;
+    const check = window.setInterval(() => {
+      if (navigator.onLine && document.visibilityState === 'visible') read(true);
+    }, RETURN_REFRESH_MS);
+    return () => window.clearInterval(check);
+  }, [offlineStart]);
+  useEffect(() => {
+    const today = () => todayDate(new Date(), timeZone || undefined);
+    let lastDay = today();
+    let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : undefined;
+    const online = () => {
+      lastDay = today();
+      read(true);
+    };
+    const focus = () => {
+      // A pending visibility change already handles the return, including a day boundary.
+      if (hiddenAt === undefined && document.visibilityState !== 'hidden' && lastDay !== today()) online();
+    };
     const change = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAt = Date.now();
         return;
       }
-      const away = hiddenAt ? Date.now() - hiddenAt : 0;
-      hiddenAt = 0;
-      if (away >= RETURN_REFRESH_MS) latest.current();
+      if (hiddenAt === undefined) return;
+      const day = today();
+      read(day !== lastDay || Date.now() - hiddenAt >= RETURN_REFRESH_MS);
+      lastDay = day;
+      hiddenAt = undefined;
     };
     document.addEventListener('visibilitychange', change);
-    return () => document.removeEventListener('visibilitychange', change);
-  }, []);
+    window.addEventListener('focus', focus);
+    window.addEventListener('online', online);
+    return () => {
+      document.removeEventListener('visibilitychange', change);
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('online', online);
+    };
+  }, [timeZone]);
 }

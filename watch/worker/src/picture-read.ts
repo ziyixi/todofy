@@ -12,7 +12,7 @@ import type { Obtained } from './obtain.ts';
 import { toBase64 } from './browser-page.ts';
 import { decodeSnapshot } from './snapshot.ts';
 import type { Store, WatchRow } from './store.ts';
-import type { Evaluation } from './triggers.ts';
+import { SELF_CHANGING_PICTURE, type Evaluation } from './triggers.ts';
 
 /** A picture seen before, as a JPEG in base64, and the line that stands for it. */
 export interface KnownPicture {
@@ -68,7 +68,8 @@ export function pictureAnswer(obtained: Obtained, config: ReadConfig, known: rea
   if (block === undefined || differs === undefined || evidence?.screenshot == null)
     return { ...answer, kind: 'failed', failure: 'EVIDENCE_UNAVAILABLE', retryAfter: null };
   const minPercent = config.trigger.kind === 'picture' ? config.trigger.minPercent : 0;
-  const same = known.find((_, index) => (differs[index] ?? 100) < minPercent);
+  const same =
+    block.difference?.moving === 100 ? undefined : known.find((_, index) => (differs[index] ?? 100) < minPercent);
   const line = same?.line ?? newLine();
   return {
     ...answer,
@@ -78,13 +79,11 @@ export function pictureAnswer(obtained: Obtained, config: ReadConfig, known: rea
   };
 }
 
-/** How much of the picture differs from the notified one, in percent (undefined: there is none, or a text was read). */
-export function changedPercent(config: ReadConfig, obtained: Obtained): number | undefined {
-  return readsPicture(config) && obtained.kind === 'answer' ? obtained.block?.difference?.differs[0] : undefined;
+/** A zero in differs is a placeholder when the browser cannot find enough stable pixels. */
+export function changedPercent(config: ReadConfig, obtained: Obtained): number | 'moving' | undefined {
+  const difference = readsPicture(config) && obtained.kind === 'answer' ? obtained.block?.difference : undefined;
+  return difference?.moving === 100 ? 'moving' : difference?.differs[0];
 }
-
-/** What a picture that was another one at every look is suppressed with (record.ts). */
-export const SELF_CHANGING_PICTURE = '画面每次打开都不一样，是它自己在变';
 
 /**
  * A picture that never came out the same twice is not looked at again and again: for a day after that, a difference is

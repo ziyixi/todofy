@@ -3,12 +3,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import {
+  GoalCatalogSchema,
   KeyResultMilestoneSchema,
   KeyResultSchema,
   ObjectiveSchema,
   type KeyResult,
 } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api } from '../api';
+import { outdatedWrite } from '../../test/refusal';
 import { GoalEditor, GoalFocusEditor } from './GoalEditor';
 
 vi.mock('./Dialog', () => ({
@@ -279,6 +281,67 @@ it('stays open while a save runs and says why it was refused, also after the pag
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   // The answer was lost, so the goal may be there: the same request goes again and adds it once.
   expect(write.mock.calls[2]).toEqual(write.mock.calls[0]);
+});
+
+it('a stale objective uses the current description and waits for a second Save', async () => {
+  const latest = create(ObjectiveSchema, { ...objective, etag: 'objective-v2', description: 'Second client' });
+  vi.spyOn(api, 'getGoalCatalog').mockResolvedValue(create(GoalCatalogSchema, { year: 2026, objectives: [latest] }));
+  const update = vi.spyOn(api, 'updateObjective').mockRejectedValueOnce(outdatedWrite()).mockResolvedValue(latest);
+  opened((onClose) => (
+    <GoalEditor
+      year={2026}
+      kind="objective"
+      objectives={[objective]}
+      objective={objective}
+      onClose={onClose}
+      onSaved={async () => {}}
+    />
+  ));
+  type('Title', 'Synthetic draft');
+  press('Save');
+  expect((await screen.findByRole('alert')).textContent).toContain('Save again');
+  expect(update).toHaveBeenCalledOnce();
+  expect(field('Description').value).toBe('Second client');
+  press('Save');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(update.mock.calls[1]?.[0]).toMatchObject({
+    etag: latest.etag,
+    objective: { title: 'Synthetic draft', description: 'Second client' },
+  });
+});
+
+it('a stale focus keeps the draft and only changes focus fields on the new etag', async () => {
+  const first = create(KeyResultSchema, {
+    ...goal,
+    id: 'old-focus',
+    name: 'keyResults/old-focus',
+    focusStartMonth: '2026-03',
+    focusEndMonth: '2026-05',
+    focusText: 'Old',
+  });
+  const latest = create(KeyResultSchema, { ...first, etag: 'updated', focusEndMonth: '2026-07' });
+  let release!: (value: KeyResult) => void;
+  const reload = vi.spyOn(api, 'getKeyResult').mockReturnValue(
+    new Promise<KeyResult>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const update = vi.spyOn(api, 'updateKeyResult').mockRejectedValueOnce(outdatedWrite()).mockResolvedValue(latest);
+  opened((onClose) => <GoalFocusEditor keyResult={first} onClose={onClose} onSaved={async () => {}} />);
+  type('Current focus', 'First draft');
+  press('Save');
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  type('Current focus', 'Revised');
+  release(latest);
+  expect((await screen.findByRole('alert')).textContent).toContain('Save again');
+  expect(update).toHaveBeenCalledOnce();
+  press('Save');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(update.mock.calls[1]?.[0]).toMatchObject({
+    etag: latest.etag,
+    keyResult: { focusText: 'Revised', focusEndMonth: '2026-07' },
+    updateMask: { paths: ['focus_start_month', 'focus_end_month', 'focus_text'] },
+  });
 });
 
 it('keeps a typed focus with its goal, and Clear focus with it', () => {

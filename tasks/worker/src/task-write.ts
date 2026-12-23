@@ -194,6 +194,35 @@ function keptAnchor(old: TaskRow, row: TaskRow): string {
   return recurrenceAnchor(row.recurrence, old.recurrence_anchor || old.due_date, row.due_date);
 }
 
+/**
+ * A completion's receipt names its root and result etag. Only that exact write can be withdrawn, even if
+ * two actions share a millisecond. A descendant's occurrence carries the same request ID as its parent.
+ */
+async function withdrawal(db: D1Database, old: TaskRow, requestId: string, dueDate?: string) {
+  const recorded = await storage(() =>
+    db
+      .prepare(
+        `SELECT h.due_date, (SELECT completed_at FROM completions WHERE task_id=h.task_id AND sequence<h.sequence
+          ORDER BY sequence DESC LIMIT 1) AS earlier
+       FROM completions h JOIN requests r ON r.id=?
+       WHERE h.id=r.id || ':' || ? AND h.task_id=? AND h.imported=0 AND h.completed_at=?
+       AND json_extract(r.response,'$.name')=? AND json_extract(r.response,'$.etag')=?`,
+      )
+      .bind(requestId, old.id, old.id, old.completed_at, `tasks/${old.id}`, String(old.revision))
+      .first<{ due_date: string; earlier: number | null }>(),
+  );
+  if (!recorded || (dueDate !== undefined && recorded.due_date !== dueDate))
+    precondition('The completion no longer matches this task');
+  // The half-open range covers precisely this UUID and its colon, using the unique index on id.
+  return {
+    earlier: recorded.earlier,
+    remaining: (old.completed_count ?? 1) - 1,
+    remove: db
+      .prepare('DELETE FROM completions WHERE id>=? AND id<? AND imported=0 AND completed_at=?')
+      .bind(`${requestId}:`, `${requestId};`, old.completed_at),
+  };
+}
+
 /** The fields the clients' Undo of a recurring completion writes back (tasks/parity/fixtures/undo-plan.json). */
 const completionUndoPaths = ['due_date', 'due_datetime', 'due_timezone', 'deadline', 'lead_days'];
 /**
@@ -251,16 +280,24 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
   row.project_archived = 0;
   const place = paths.includes('sort_order') ? null : unnamedPlace(old, row);
   const undo = undoOccurrence(db, old, row, paths, now);
+  if (input.undoCompletionId !== undefined) {
+    if (!undo.length) precondition('Only the dates of a recurring completion can be restored');
+    const withdrawn = await withdrawal(db, old, input.undoCompletionId, row.due_date);
+    row.completed_at = withdrawn.earlier;
+    row.completed_count = withdrawn.remaining;
+    undo.push(withdrawn.remove);
+  }
   const writes = [
     db
       .prepare(
         `UPDATE tasks SET ${storedColumns.map((c) => `${c}=${c === 'sort_order' && place ? place.sql : '?'}`).join(',')},
-        recurrence_anchor=?,left_place=?,revision=revision+1,updated_at=? WHERE id=?`,
+        recurrence_anchor=?,left_place=?,completed_at=?,revision=revision+1,updated_at=? WHERE id=?`,
       )
       .bind(
         ...storedColumns.flatMap((c) => (c === 'sort_order' && place ? place.values : [row[c]])),
         keptAnchor(old, row),
         leftPlace(old, row),
+        row.completed_at,
         now,
         id,
       ),
@@ -539,17 +576,25 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
   const old = await getTask(db, id);
   checkEtag(old, input.etag);
   if (!old.completed) precondition('Task is already active');
+  const undo = input.undoCompletionId;
+  const withdrawn = undo === undefined ? null : await withdrawal(db, old, undo);
   const row = {
     ...old,
     completed: 0,
     completed_at: null,
+    ...(withdrawn === null ? {} : { completed_count: withdrawn.remaining }),
     revision: old.revision + 1,
     updated_at: now,
   };
   const ancestors = `WITH RECURSIVE ancestors(id,depth) AS (SELECT parent_id,1 FROM tasks WHERE id=? AND parent_id<>'' UNION ALL SELECT t.parent_id,a.depth+1 FROM tasks t JOIN ancestors a ON t.id=a.id WHERE t.parent_id<>'' AND a.depth<32)`;
   // The descendants this task's completion closed with it carry its completion time; they reopen with it, so
   // reopening undoes the completion. A descendant completed at another time stays complete.
-  const closedWith = `id IN (SELECT id FROM descendants) AND id<>? AND completed=1 AND completed_at=?`;
+  const sameRequest =
+    undo === undefined
+      ? ''
+      : " AND EXISTS(SELECT 1 FROM completions c WHERE c.id=? || ':' || tasks.id AND c.imported=0)";
+  const closedWith = `id IN (SELECT id FROM descendants) AND id<>? AND completed=1 AND completed_at=?${sameRequest}`;
+  const members = [id, old.completed_at, ...(undo === undefined ? [] : [undo])];
   // So do the dependencies that completion removed from them, on prerequisites still live (task-lifecycle-v2).
   const restored =
     old.completed_at === null
@@ -562,7 +607,7 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
               JOIN tasks p ON p.id=d.prerequisite_id WHERE d.deleted_at=? AND p.deleted_at IS NULL
               AND d.task_id IN (SELECT id FROM tasks WHERE id=? OR (${closedWith})) ORDER BY d.created_at,d.rowid`,
             )
-            .bind(id, old.completed_at, id, id, old.completed_at),
+            .bind(id, old.completed_at, id, ...members),
         );
   row.dependencies = JSON.stringify(
     restored
@@ -575,13 +620,13 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
         `${subtree} UPDATE day_steps SET done_at=NULL,updated_at=? WHERE deleted_at IS NULL AND done_at=?
         AND task_id IN (SELECT id FROM tasks WHERE ${closedWith})`,
       )
-      .bind(id, now, old.completed_at, id, old.completed_at),
+      .bind(id, now, old.completed_at, ...members),
     ...(restored.length && old.completed_at !== null ? [restoreDependencies(db, restored, old.completed_at, now)] : []),
     db
       .prepare(
         `${subtree} UPDATE tasks SET completed=0,completed_at=NULL,revision=revision+1,updated_at=? WHERE ${closedWith}`,
       )
-      .bind(id, now, id, old.completed_at),
+      .bind(id, now, ...members),
     // Queue rows this task's or an ancestor's completion marked done are open again; it reads completed_at first.
     db
       .prepare(
@@ -600,19 +645,19 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
       )
       .bind(id, now),
   ];
-  return result(
-    await commit(
-      db,
-      {
-        requestId: input.requestId,
-        hash,
-        table: 'tasks',
-        id,
-        revision: old.revision,
-        response: serialize(row, today),
-        now,
-      },
-      writes,
-    ),
+  if (withdrawn !== null) writes.push(withdrawn.remove, settleReceipt(db, id, input.requestId));
+  const response = await commit(
+    db,
+    {
+      requestId: input.requestId,
+      hash,
+      table: 'tasks',
+      id,
+      revision: old.revision,
+      response: serialize(row, today),
+      now,
+    },
+    writes,
   );
+  return withdrawn === null ? result(response) : storedResult(db, input.requestId, hash);
 }

@@ -11,6 +11,8 @@ struct MailPage: View {
     @Environment(AppModel.self) private var app
     @State private var items: [MailApi.MailItem] = []
     @State private var nextPage = ""
+    @State private var pages = 1
+    @State private var moreError = ""
     @State private var categories = TasksApi.MailCategories()
     @State private var summaries: [String: String] = [:]
     @State private var expanded = ""
@@ -44,6 +46,9 @@ struct MailPage: View {
                 VStack(spacing: 6) {
                     ForEach(items, id: \.id) { item in row(item) }
                 }
+                if !moreError.isEmpty {
+                    Text(moreError).font(.system(size: 13)).foregroundStyle(Palette.danger)
+                }
                 if !nextPage.isEmpty {
                     Button(loading ? "Loading…" : "Load more") { Task { await read(page: nextPage) } }
                         .buttonStyle(.kit(.secondary, small: true))
@@ -54,7 +59,9 @@ struct MailPage: View {
             .pageColumn()
         }
         .background(Palette.surface)
-        .task { await read() }
+        .task(id: app.returnRevision) {
+            if busy.isEmpty { await read() }
+        }
     }
 
     private var header: some View {
@@ -285,7 +292,7 @@ struct MailPage: View {
         Overlays.shared.present("mail-categories") {
             MailCategoriesPanel(categories: categories) { saved in
                 categories = saved
-                app.notice = "Mail categories saved"
+                app.notice = "Mail categories saved."
             }
             .environment(app)
             .auditSurface("mail.categories")
@@ -303,18 +310,33 @@ struct MailPage: View {
     }
 
     private func read(page: String = "") async {
+        if !app.canUndo { app.notice = "" }
         loading = true
         error = ""
-        defer { loading = false }
+        moreError = ""
+        defer { if !Task.isCancelled { loading = false } }
         do {
-            async let mail = TasksConnection.mail.listMailItems(.with { $0.pageSize = 50; $0.pageToken = page })
+            let count = page.isEmpty ? pages : 1
+            var token = page
+            var loaded = page.isEmpty ? [] : items
+            var seen = Set(loaded.map(\.id))
+            var read = 0
             if page.isEmpty { categories = try await app.api.getMailCategories(.with { $0.name = "mailCategories" }) }
-            let result = try await mail
-            items = page.isEmpty ? result.mailItems : items + result.mailItems.filter { item in !items.contains { $0.id == item.id } }
-            nextPage = result.nextPageToken
-            if Self.snapshotOpen, items.count > 1 { await toggle(items[1]) }
+            repeat {
+                let result = try await TasksConnection.mail.listMailItems(.with { $0.pageSize = 50; $0.pageToken = token })
+                guard !Task.isCancelled else { return }
+                loaded += result.mailItems.filter { seen.insert($0.id).inserted }
+                token = result.nextPageToken
+                read += 1
+            } while read < count && !token.isEmpty
+            pages = page.isEmpty ? read : pages + 1
+            items = loaded
+            nextPage = token
+            if page.isEmpty, let current = items.first(where: { $0.id == expanded }) { await readSummary(current) }
+            if Self.snapshotOpen, expanded.isEmpty, items.count > 1 { await toggle(items[1]) }
         } catch {
-            self.error = describeError(error)
+            guard !Task.isCancelled else { return }
+            if page.isEmpty { self.error = describeError(error) } else { moreError = describeError(error) }
         }
     }
 
@@ -325,6 +347,10 @@ struct MailPage: View {
         }
         expanded = item.id
         guard summaries[item.id] == nil else { return }
+        await readSummary(item)
+    }
+
+    private func readSummary(_ item: MailApi.MailItem) async {
         do {
             let full = try await TasksConnection.mail.getMailItem(.with { $0.name = "mailItems/\(item.id)" })
             summaries[item.id] = full.summary.isEmpty ? "No summary is available." : full.summary
@@ -345,6 +371,7 @@ struct MailPage: View {
         }
         fileRequests[item.id] = request
         busy = item.id
+        app.notice = ""
         error = ""
         defer { busy = "" }
         do {
@@ -354,17 +381,19 @@ struct MailPage: View {
             fileRequests[item.id] = nil
             summaries[item.id] = nil
             if expanded == item.id { expanded = "" }
-            app.notice = item.taskId.isEmpty ? "Task created in Inbox" : "Task moved to Inbox"
+            app.offerOpen(item.taskId.isEmpty ? "Task created in Inbox." : "Task moved to Inbox.", taskId: task.id)
             app.taskChanged()
         } catch {
             if let failure = error as? RpcStatusError, [400, 409].contains(failure.httpStatus) { fileRequests[item.id] = nil }
-            self.error = describeError(error)
+            app.notice = describeError(error)
         }
     }
 
     // feature: mail.delete
     private func remove(_ ids: [String]) async {
         busy = "delete"
+        app.notice = ""
+        error = ""
         defer { busy = "" }
         do {
             let result = try await TasksConnection.mail.deleteMailSummaries(.with { $0.eventIds = ids })
@@ -372,7 +401,7 @@ struct MailPage: View {
             withAnimation(.easeOut(duration: 0.2)) { items.removeAll { deleted.contains($0.id) } }
             app.notice = result.keptEventIds.isEmpty ? "Mail deleted. Existing tasks were kept." : "Some emails changed. Refresh before deleting them."
         } catch {
-            self.error = describeError(error)
+            app.notice = describeError(error)
         }
     }
 }

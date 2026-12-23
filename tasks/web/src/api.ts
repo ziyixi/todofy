@@ -36,7 +36,7 @@ export const EMPTY_CATALOG: Catalog = {
   timeZone: '',
 };
 /** A read that did not reach Tasks; the page itself opens from the device without a connection. */
-class NotReached extends Error {}
+export class NotReached extends Error {}
 async function ask(call: HttpCall): Promise<Response> {
   const mutation = !['GET', 'HEAD'].includes(call.httpMethod);
   const headers = new Headers({ Accept: 'application/json' });

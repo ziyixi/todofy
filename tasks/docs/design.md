@@ -92,6 +92,13 @@ A list seen before shows its last rows at once while it is read again: the first
 memory, never on disk, and a write changes a task in all of them. A return to a list makes the one read it always made.
 Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
 
+A return after a minute refreshes the visible page, including Mail, Goals and GTD. A failed list or catalog read
+or a change of account day also refreshes after a short absence. The web app refreshes on the browser's online
+event. A shell reopened offline can still report online and miss that event. While the initial catalog read
+cannot reach Tasks, the visible page checks again at the same minute interval if the browser reports online.
+It stops once the catalog arrives. One Retry covers both a list and its catalog when both failed.
+Back closes an in-page dialog through its Close action, including the draft handling, before leaving the page.
+
 Search takes words in any order: each must be in the title, the description, the project's name or a label's, and tasks
 that hold every word themselves come before those found by their project or label. A search that finds no open task says how many completed ones match, and a click
 shows them for that search only. The filter editor lists example queries and counts what a query finds (its first page,
@@ -185,7 +192,7 @@ leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws 
 ten seconds with Undo (the Undo with it), six without, longer while the pointer (or, on the web, focus) is on it. Undo writes the earlier values over
 the action's result etag, reopens a completed task (with the subtasks, Focus queue rows and dependencies its completion
 closed or removed, which carry its completion time; a dependency only on a task still live), moves a recurring task's
-dates back (the occurrence stays in its history; the Worker knows this write by its fields and the completion's time,
+dates back (the Worker checks the original date, the fields and the completion's time,
 and ticks the Steps and subtasks again that the completion reopened, with its Focus queue rows open), and restores a
 deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that
 stamp, parents first (a dependency only once both its tasks are live, and never to a task completed since), and the
@@ -200,6 +207,12 @@ on the web. The Lean
 contract [task-lifecycle-v2](../../contracts/task-lifecycle-v2/README.md) holds the rules of editing, completing, reopening,
 deleting and undeleting a task and of a batch, but not yet those of repeating tasks and Focus's queue; the Worker's tests
 replay its cases, and both clients' tests its Undo plans (`parity/fixtures/undo-plan.json`).
+
+[Task lifecycle v3](../../contracts/task-lifecycle-v3/README.md) adds the history and selection rules. Both clients
+keep the completion's original request ID for Undo. The Worker verifies that request's receipt against the task and
+result etag. It withdraws only that request's native history rows in the same batch as the reopen or schedule restore.
+Reopening later, or changing a date by hand, preserves the occurrences. Bulk actions skip deleted tasks. Complete
+also skips tasks that are already complete before grouping selected descendants under their selected parent.
 
 A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
 brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,
@@ -382,8 +395,10 @@ task. A mail an older Todofy linked to an open task moves that task to the Inbox
 does not delete a linked task. The full stored summary is available through `/?mail=<eventId>#/mail`, including
 after filing; a long Task description links back to it rather than discarding the tail.
 
-The Mail page reads only its bounded mail page, the categories and summaries expanded by the owner. It does not load
-Plan, Focus or a task-project snapshot to discover mail. The optional category shortcuts (at most four, a label and a
+The Mail page reads the pages already opened, the categories and the summaries expanded by the owner. A return
+keeps the open mail and the scroll position. Filing and deletion report their result in the window's notice.
+A conversion offers Open for the resulting task. A failed deletion stays in the confirmation on the web, and
+a failed page read appears beside Load more. Mail does not load Plan, Focus or a task-project snapshot to discover mail. The optional category shortcuts (at most four, a label and a
 priority each, `mail_settings`) are ordinary Tasks labels, separate from planning flags.
 
 The `TaskJobs` Durable Object (`jobs.ts`, `schedule.ts`) arms its own Alarm; Home's Ops status re-arms a lost one.

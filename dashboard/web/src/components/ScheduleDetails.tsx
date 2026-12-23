@@ -11,6 +11,7 @@ import {
 } from '@ziyixi/ui-charts';
 import { Chart, Detail, DetailRows } from '@ziyixi/ui-charts/react';
 import { useMemo } from 'react';
+import { useTaskText } from '../api/queries';
 import type { ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import {
   everyText,
@@ -21,6 +22,7 @@ import {
   REASON_WORDS,
   reasonOf,
   slotsBetween,
+  taskLabel,
   span,
   whenNext,
   type Kind,
@@ -59,7 +61,7 @@ function runWords({ run, kind }: Slot): string {
 /** A slot on a time axis: a dot at its time; one that started late has a grey bar for the wait, then its dot. */
 function marksOf(slot: Slot, pick: () => void): TimelineRun[] {
   const { task, due, kind, run } = slot;
-  const title = `${task.name} ${monthDay(due)} ${clock(due)}`;
+  const title = `${taskLabel(task)} ${monthDay(due)} ${clock(due)}`;
   const colour = KIND_COLOURS[kind];
   const tip = { title, rows: [{ name: KIND_WORDS[kind], value: runWords(slot), colour }] };
   const waited = kind === 'back' && run !== null ? minutesOf(run, due).waited : null;
@@ -86,7 +88,10 @@ export function lanesOf(
   return tasks.map((task) => {
     const pick = () => open({ task: task.task });
     return {
-      name: task.name,
+      // Group short channels beside their tasks. The chart clips row names on narrow screens but not group labels.
+      ...(task.channel && task.channel.length <= 8
+        ? { group: task.channel, name: task.name }
+        : { name: taskLabel(task) }),
       pick,
       runs: slotsBetween([task], from, to).flatMap((slot) => marksOf(slot, pick)),
       ...(note === undefined ? {} : { note: note(task) }),
@@ -117,6 +122,24 @@ function runColumns(task: ScheduledTask, slots: readonly Slot[], now: number): {
   return { drawing, near };
 }
 
+function TaskInstructions({ task }: { task: string }) {
+  const query = useTaskText(task);
+  return (
+    <section aria-label="执行内容">
+      <h3>执行内容</h3>
+      {query.isPending ? (
+        <p className="muted">正在读取执行内容…</p>
+      ) : query.isError ? (
+        <p role="status">暂时读不到执行内容。</p>
+      ) : query.data.text ? (
+        <p className="plain">{query.data.text}</p>
+      ) : (
+        <p className="muted">这个任务还没有保存执行内容。</p>
+      )}
+    </section>
+  );
+}
+
 function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
   const slots = useMemo(
     () => slotsBetween([task], 0, now + 1).filter((slot) => slot.kind !== 'later' && slot.run !== null),
@@ -137,11 +160,13 @@ function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
           <Chart drawing={drawing} />
         </>
       )}
+      <TaskInstructions task={task.task} />
       <div className="pc-detail-columns">
         <div>
           <h3>怎么登记的</h3>
           <DetailRows
             items={[
+              ['频道', task.channel ?? '未标明频道'],
               ['时间', everyText(task)],
               ['下一次', whenNext(task.next_at, now)],
               ['多久没开始算漏', span(task.grace_minutes * MINUTE_MS)],
@@ -184,7 +209,7 @@ function DayDetail({ tasks, day, open }: { tasks: readonly ScheduledTask[]; day:
       <h3>每一次</h3>
       <DetailRows
         items={slots.map((slot) => [
-          `${clock(slot.due)} ${slot.task.name}`,
+          `${clock(slot.due)} ${taskLabel(slot.task)}`,
           slot.run === null ? KIND_WORDS.later : `${KIND_WORDS[slot.kind]}，${runWords(slot)}`,
         ])}
       />

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { X } from 'lucide-react';
-import { onScrimPress } from '@ziyixi/ui-kit/plain';
+import { closeOnBack, onScrimPress } from '@ziyixi/ui-kit/plain';
 import { isPhone } from '../phone';
 
 /** How far a sheet's header must be pulled down before a release closes it. */
@@ -88,8 +88,10 @@ export function Dialog({
     openedAt.current = performance.now();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     const stop = onScrimPress(dialog, () => dismiss());
+    const release = closeOnBack(() => dismiss());
     return () => {
       stop();
+      release();
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };

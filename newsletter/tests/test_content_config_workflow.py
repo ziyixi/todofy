@@ -60,6 +60,89 @@ def encoded(bundle: object) -> dict:
     return {"type": "file", "encoding": "base64", "content": content}
 
 
+@pytest.mark.parametrize(
+    ("published", "refused", "code"),
+    [(True, True, 1), (True, False, 0), (False, False, 0)],
+)
+def test_candidate_reads_the_configuration_in_force(
+    release, monkeypatch, capsys, published, refused, code
+):
+    calls = []
+
+    def read(_, method, path, **options):
+        assert method == "GET" and options["missing"]
+        if path == "/git/ref/heads/published" and not published:
+            return None
+        assert path == "/contents/bundle.json?ref=published"
+        return encoded(BUNDLE) if published else None
+
+    def docker(arguments):
+        if arguments[1:3] == ["image", "inspect"]:
+            assert arguments[-1] == f"newsletter-ci:{NEW}"
+            return json.dumps(
+                {"id": IMAGE, "os": "linux", "architecture": "amd64"}
+            )
+        calls.append(arguments)
+        assert IMAGE in arguments and arguments[-3:] == [
+            "validate",
+            "--bundle",
+            "/out/bundle.json",
+        ]
+        assert arguments[arguments.index("--network") + 1] == "none"
+        mount = arguments[arguments.index("--mount") + 1]
+        folder = pathlib.Path(mount.split("src=")[1].split(",dst=")[0])
+        assert json.loads((folder / "bundle.json").read_text()) == BUNDLE
+        if refused:
+            raise release.RefusedError(SECRET)
+        return ""
+
+    monkeypatch.setattr(release.GitHub, "request", read)
+    monkeypatch.setattr(release, "command", docker)
+    monkeypatch.setattr(release, "run_container", docker)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/example")
+    monkeypatch.setenv("GITHUB_TOKEN", SECRET)
+    monkeypatch.setattr(
+        release.sys,
+        "argv",
+        [
+            "publish_content_config.py",
+            "in-force",
+            "--image",
+            f"newsletter-ci:{NEW}",
+        ],
+    )
+    assert release.main() == code
+    assert len(calls) == int(published)
+    captured = capsys.readouterr()
+    assert SECRET not in captured.out + captured.err
+    if refused:
+        assert "configuration in force" in captured.err
+    if not published:
+        assert "::notice::" in captured.out
+
+
+def test_ci_checks_candidate_readers_before_release():
+    jobs = load_workflow("ci.yml")["jobs"]
+    steps = jobs["artifacts"]["steps"]
+    built = next(
+        i
+        for i, step in enumerate(steps)
+        if step.get("uses") == "./.github/actions/build-image"
+    )
+    check = steps[built + 1]
+    assert check["if"] == "matrix.kind == 'image' && matrix.app == 'newsletter'"
+    assert "in-force" in check["run"] and "newsletter-ci:" in check["run"]
+    assert set(check["env"]) == {"GITHUB_TOKEN"}
+    budget = next(
+        step
+        for step in jobs["changes"]["steps"]
+        if "ROUTER_BASE_BUDGET" in step.get("run", "")
+    )
+    assert "model-router/worker/src/budget.ts" in budget["run"]
+    assert "model-router/settings/budget.json" in budget["run"]
+    assert "//model-router/worker/test:settings_test" in budget["run"]
+
+
 def run_record(engine: str, **overrides) -> dict:
     return {
         "head_sha": engine,

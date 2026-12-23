@@ -40,6 +40,36 @@ final class KeptFormTests: XCTestCase {
         XCTAssertEqual(opened.milestones.map(\.completed), [true, true, false])
     }
 
+    func testStaleObjectiveFocusAndProgressKeepOnlyWhatWasEdited() {
+        let objective = TasksApi.Objective.with { $0.title = "Original"; $0.etag = "1" }
+        var typed = objective
+        typed.title = "Local"
+        var current = objective
+        current.description = "Second client"
+        current.etag = "2"
+        let merged = KeptForm<TasksApi.Objective, TasksApi.Objective>(start: objective, form: typed).over(current)
+        XCTAssertEqual(merged.title, "Local")
+        XCTAssertEqual(merged.description, current.description)
+        XCTAssertEqual(merged.etag, current.etag)
+
+        var focus = goal
+        focus.focusText = "Revised"
+        var newer = goal
+        newer.focusEndMonth = "2026-07"
+        newer.etag = "2"
+        let result = KeptForm<TasksApi.KeyResult, TasksApi.KeyResult>(start: goal, form: focus).over(newer)
+        XCTAssertEqual(result.focusText, "Revised")
+        XCTAssertEqual(result.focusEndMonth, newer.focusEndMonth)
+        XCTAssertEqual(result.etag, newer.etag)
+
+        let note = GoalNoteForm(note: "Original", evidenceUrl: "")
+        let draft = GoalNoteForm(note: "Local", evidenceUrl: "")
+        let remote = GoalNoteForm(note: "Original", evidenceUrl: "https://example.com/evidence")
+        let shown = KeptForm<GoalNoteForm, TasksApi.GoalProgress>(start: note, form: draft).over(remote)
+        XCTAssertEqual(shown.note, draft.note)
+        XCTAssertEqual(shown.evidenceUrl, remote.evidenceUrl)
+    }
+
     func testOnlyAChangeOrALostSaveIsWorthKeeping() {
         let start = GoalNoteForm(note: "", evidenceUrl: "")
         let typed = GoalNoteForm(note: "Synthetic note", evidenceUrl: "")

@@ -49,6 +49,8 @@ final class AppModel {
     // Catalog
     var catalog = Catalog()
     var catalogError = ""
+    private var catalogGeneration = 0
+    var offlineStart = false
     var catalogLoading = true
     // Navigation and view options
     var route = Route.today {
@@ -123,20 +125,21 @@ final class AppModel {
     /// with Undo (the Undo with it), unless the pointer is on it.
     var notice = "" {
         didSet {
-            if let offer = undoOffer, offer.notice != notice { undoOffer = nil }
+            if let offer = noticeOffer, offer.notice != notice { noticeOffer = nil }
             noticeHeld = false
             scheduleNoticeEnd()
         }
     }
-    private var undoOffer: (notice: String, taskId: String, run: () async throws -> Void)?
+    private var noticeOffer: (notice: String, taskId: String, run: (() async throws -> Void)?)?
     @ObservationIgnored private var noticeHeld = false
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
     static let noticeSeconds = UiSpec.noticeSeconds
     static let undoSeconds = UiSpec.undoSeconds
-    var canUndo: Bool { undoOffer != nil && undoOffer?.notice == notice }
+    var canUndo: Bool { noticeOffer?.run != nil && noticeOffer?.notice == notice }
     /// A task the notice offers to open: one that was just added, wherever it went. Empty without one.
-    var noticeTask: String { canUndo ? undoOffer?.taskId ?? "" : "" }
+    var noticeTask: String { noticeOffer?.notice == notice ? noticeOffer?.taskId ?? "" : "" }
     // Revisions other pages watch to read again
+    var returnRevision = 0
     var mutationRevision = 0
     var planRevision = 0
     // Sheets
@@ -159,20 +162,26 @@ final class AppModel {
 
     @discardableResult
     func loadCatalog() async -> Catalog? {
+        catalogGeneration += 1
+        let request = catalogGeneration
         catalogError = ""
-        defer { catalogLoading = false }
+        defer { if request == catalogGeneration { catalogLoading = false } }
         do {
             let loaded = try await api.getCatalog(.with {
                 $0.name = "catalog"
                 $0.includeTaskCounts = true
             })
+            guard request == catalogGeneration else { return loaded }
             catalog = loaded
+            offlineStart = false
             needsSignIn = false
             NativeSurfaces.shared.catalogChanged(loaded)
             return loaded
         } catch {
+            guard request == catalogGeneration else { return nil }
             if error is SignInRequired { needsSignIn = true }
             catalogError = describeError(error)
+            offlineStart = catalog.timeZone.isEmpty && (error as? URLError)?.code == .notConnectedToInternet
             return nil
         }
     }
@@ -296,7 +305,8 @@ final class AppModel {
             }
             nextPage = token
             needsSignIn = false
-            if route.page == .today { NativeSurfaces.shared.todayChanged(tasks, catalog: catalog) }
+            if !catalogError.isEmpty { await loadCatalog() }
+            if generation == request, route.page == .today { NativeSurfaces.shared.todayChanged(tasks, catalog: catalog) }
         } catch {
             if generation == request {
                 if error is SignInRequired { needsSignIn = true }
@@ -323,6 +333,7 @@ final class AppModel {
     func refreshAll() async {
         await loadCatalog()
         if route.page.isList { await refresh() }
+        returnRevision += 1
         mutationRevision += 1
         planRevision += 1
         await NativeSurfaces.shared.refreshToday()
@@ -334,7 +345,13 @@ final class AppModel {
     /// notice or Dismiss).
     func offerUndo(_ message: String, taskId: String = "", _ run: @escaping () async throws -> Void) {
         // The offer first, so the notice's timer counts Undo's longer time.
-        undoOffer = (message, taskId, run)
+        noticeOffer = (message, taskId, run)
+        notice = message
+    }
+
+    /// Filing mail has no Undo. Its notice can still open the resulting task.
+    func offerOpen(_ message: String, taskId: String) {
+        noticeOffer = (message, taskId, nil)
         notice = message
     }
 
@@ -358,11 +375,11 @@ final class AppModel {
 
     // feature: task.undo
     func undo() async {
-        guard let offer = undoOffer else { return }
-        undoOffer = nil
+        guard let run = noticeOffer?.run else { return }
+        noticeOffer = nil
         notice = ""
         var message = "Undone"
-        do { try await offer.run() } catch { message = "Could not undo: \(describeError(error))" }
+        do { try await run() } catch { message = "Could not undo: \(describeError(error))" }
         taskChanged()
         if route.page.isList { await refresh() }
         notice = message
@@ -397,12 +414,13 @@ final class AppModel {
 
     /// The write that puts `before`'s values of `paths` back over `after` (restoreWrite). Clearing a deadline also
     /// clears its start-ahead days, so a deadline's undo brings those back too.
-    func restoreWrite(_ before: TaskItem, _ after: TaskItem, paths: [String]) -> () async throws -> Void {
+    func restoreWrite(_ before: TaskItem, _ after: TaskItem, paths: [String], undoCompletionId: String? = nil) -> () async throws -> Void {
         let all = UndoPlan.restoreMaskPaths(paths)
         return { [api] in
             _ = try await api.updateTask(.with {
                 $0.requestId = TasksConnection.requestId()
                 $0.etag = after.etag
+                $0.undoCompletionId = undoCompletionId
                 $0.task = TaskItem.restoreBody(from: before, name: after.name, etag: after.etag, paths: all)
                 $0.updateMask = all
             })
@@ -412,17 +430,19 @@ final class AppModel {
     /// Reverses a completion: reopening it, or for a recurring task, which advanced instead, moving its dates back.
     /// `focusDay` is the day queue that a completion from Plan or Focus settled: reopening a task returns its steps
     /// there, and a recurring one goes back too, to the end of that day.
-    func restoreCompletion(_ before: TaskItem, _ after: TaskItem, focusDay: String = "") -> () async throws -> Void {
+    func restoreCompletion(_ before: TaskItem, _ written: (task: TaskItem, requestId: String), focusDay: String = "") -> () async throws -> Void {
+        let (after, completionId) = written
         if after.completed {
             return { [api] in
                 _ = try await api.reopenTask(.with {
                     $0.name = after.name
                     $0.etag = after.etag
+                    $0.undoCompletionId = completionId
                     $0.requestId = TasksConnection.requestId()
                 })
             }
         }
-        let restoreDates = restoreWrite(before, after, paths: UndoPlan.completionUndoPaths)
+        let restoreDates = restoreWrite(before, after, paths: UndoPlan.completionUndoPaths, undoCompletionId: completionId)
         return { [api] in
             try await restoreDates()
             guard !focusDay.isEmpty else { return }
@@ -499,6 +519,7 @@ final class AppModel {
             $0.requestId = TasksConnection.requestId()
         })
         taskChanged()
+        selected.remove(task.id)
         remove(task.id)
         offerUndo("Task deleted") { [api] in
             _ = try await api.undeleteTask(.with {
@@ -570,7 +591,7 @@ final class AppModel {
     /// Completes or reopens; a completion from Plan or Focus brings its request ID and Focus day. One from a list whose
     /// answer was lost is retried under its first ID while the task is unchanged or for five minutes (KeptRequests).
     func writeCompletion(_ task: TaskItem, reopen: Bool = false, requestId: String? = nil, focusDay: String = "")
-        async throws -> TaskItem
+        async throws -> (task: TaskItem, requestId: String)
     {
         let key = "\(requestId != nil ? "queued" : (reopen ? "reopen" : "complete")):\(task.id)"
         let completion = if let requestId {
@@ -595,7 +616,7 @@ final class AppModel {
                 })
             }
             if requestId == nil { completionRequests.done(key) }
-            return result
+            return (result, completion.requestId)
         } catch let error as RpcStatusError where [400, 409].contains(error.httpStatus) {
             completionRequests.done(key)
             throw error
@@ -620,12 +641,14 @@ final class AppModel {
         defer { busyIds.remove(task.id) }
         notice = ""
         do {
-            let result = try await writeCompletion(task, reopen: reopen, requestId: planned?.0, focusDay: planned?.1 ?? "")
+            let written = try await writeCompletion(task, reopen: reopen, requestId: planned?.0, focusDay: planned?.1 ?? "")
+            let result = written.task
+            if !reopen { selected.remove(task.id) }
             if planned != nil { mutationRevision += 1 } else { taskChanged() }
             if result.completed == (route.page == .completed) { replace(result) } else { remove(task.id) }
             let confirmed = reopen ? "Task reopened" : (result.recurrence.isEmpty ? "Task completed" : "Occurrence completed · next date scheduled")
             await refreshAfterWrite()
-            if reopen { notice = confirmed } else { offerUndo(confirmed, restoreCompletion(task, result, focusDay: planned?.1 ?? "")) }
+            if reopen { notice = confirmed } else { offerUndo(confirmed, restoreCompletion(task, written, focusDay: planned?.1 ?? "")) }
             if reopen {
                 NativeSurfaces.shared.taskReopened(result)
             } else if result.completed {
@@ -974,10 +997,20 @@ final class AppModel {
         do {
             var chosen: [TaskItem] = []
             for id in ids {
+                let candidate: TaskItem?
                 if let known = tasks.first(where: { $0.id == id }) {
-                    chosen.append(known)
+                    candidate = known
                 } else {
-                    chosen.append(try await api.getTask(.with { $0.name = "tasks/\(id)" }))
+                    do {
+                        candidate = try await api.getTask(.with { $0.name = "tasks/\(id)" })
+                    } catch let error as RpcStatusError where error.httpStatus == 404 {
+                        candidate = nil
+                    }
+                }
+                if let candidate, UndoPlan.eligible(action.planKind, completed: candidate.completed) {
+                    chosen.append(candidate)
+                } else {
+                    selected.remove(id)
                 }
             }
             var byId = UndoPlan.byId(tasks + chosen)
@@ -1011,7 +1044,17 @@ final class AppModel {
                 if keepsSelection { continue }
                 selected.subtract(covered[task.id] ?? [task.id])
             }
-            offerUndo(done, undoAll)
+            let skipped = ids.count - chosen.count
+            let left = skipped == 0 ? "" : " (\(skipped) \(skipped == 1 ? "was" : "were") deleted or done already)"
+            if reversals.isEmpty {
+                switch action {
+                case .label: notice = "The selected tasks have this label already"
+                case .complete: notice = "The selected tasks are done or deleted already"
+                default: notice = "The selected tasks are deleted already"
+                }
+            } else {
+                offerUndo(done + left, undoAll)
+            }
         } catch {
             if reversals.isEmpty { notice = describeError(error) } else { offerUndo(describeError(error), undoAll) }
         }

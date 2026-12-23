@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import {
   ChevronLeft,
@@ -517,6 +517,13 @@ export default function GoalsPage({
   onCompleteTask,
 }: GoalsPageProps) {
   const page = useGoalsPage(selectedId);
+  const seen = useRef(refreshRevision);
+  const refresh = useEffectEvent(() => void page.refresh());
+  useEffect(() => {
+    if (seen.current === refreshRevision) return;
+    seen.current = refreshRevision;
+    refresh();
+  }, [refreshRevision]);
   const { year, showArchived, editor, setEditor, focusEditor, setFocusEditor, catalog, catalogRead, plan, planRead } =
     page;
   const { view, result, selectedGoal, goalError, goalSaved } = page;
@@ -587,7 +594,7 @@ export default function GoalsPage({
                 keyResultId={selectedGoal.id}
                 keyResultTitle={selectedGoal.title}
                 plan={plan}
-                refreshRevision={refreshRevision + page.relatedRefreshRevision}
+                refreshRevision={page.relatedRefreshRevision}
                 onOpenTask={onOpenTask}
                 onCreateTask={onCreateTask}
                 onCompleteTask={onCompleteTask}
