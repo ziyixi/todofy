@@ -6677,6 +6677,7 @@
           "tasks": [
             {
               "task": "check",
+              "channel": "daily",
               "name": "上午检查",
               "cron": "21 16 * * *",
               "time_zone": "UTC",
@@ -6747,6 +6748,7 @@
             },
             {
               "task": "round",
+              "channel": "service",
               "name": "巡查",
               "cron": "30 5,18 * * *",
               "time_zone": "UTC",
@@ -6871,6 +6873,7 @@
             },
             {
               "task": "pulse",
+              "channel": "daily",
               "name": "轻查",
               "cron": "23 0,3,15,18,21 * * *",
               "time_zone": "UTC",
@@ -7163,6 +7166,7 @@
             },
             {
               "task": "weekly",
+              "channel": "service",
               "name": "每周小结",
               "cron": "47 3 * * 1",
               "time_zone": "UTC",

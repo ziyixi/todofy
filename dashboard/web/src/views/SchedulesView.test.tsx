@@ -91,6 +91,44 @@ describe('a scheduled task', () => {
 });
 
 describe('定时任务', () => {
+  it('separates channels sharing a time and filters the whole page and detail', async () => {
+    freezeClock();
+    const schedules = schedulesView(now);
+    const check = task('check');
+    const tasks = [
+      { ...check, channel: 'Team_A-1' },
+      { ...check, task: 'other', channel: 'B', name: '午间检查' },
+      task('morning'),
+    ];
+    serve({ ...healthy(), schedules: { ...schedules, registry: { ...schedules.registry, tasks } } });
+    renderApp('#/schedules');
+    const user = userEvent.setup();
+    const choose = async (name: string) => {
+      await user.click(await screen.findByRole('button', { name: /频道/u }));
+      await user.click(await screen.findByRole('option', { name }));
+    };
+    expect(await screen.findByText('3 个，都是助理的')).toBeInTheDocument();
+    const timeline = within(screen.getByRole('region', { name: '今天跑了哪些' }));
+    expect(timeline.getByText('Team_A-1')).toBeInTheDocument();
+    expect(timeline.getByText('B')).toBeInTheDocument();
+    const since = screen.getByRole('region', { name: '离上次真正做成多久' });
+    expect(within(since).getByRole('button', { name: /上午检查.*Team_A-1/u })).toBeVisible();
+    expect(within(since).getByRole('button', { name: /午间检查.*B/u })).toBeVisible();
+    await choose('Team_A-1');
+    expect(await screen.findByText('1 个，都是助理的')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /午间检查/u })).toBeNull();
+    await user.click(within(since).getByRole('button', { name: /上午检查/u }));
+    const dialog = await screen.findByRole('dialog', { name: '上午检查' });
+    expect(within(dialog).getByText('频道')).toBeVisible();
+    expect(within(dialog).getByText('Team_A-1')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await choose('全部');
+    expect(await screen.findByText('3 个，都是助理的')).toBeVisible();
+    await choose('未标明频道');
+    expect(within(since).getByRole('button', { name: /早间汇总/u })).toBeVisible();
+    expect(within(since).queryByRole('button', { name: /上午检查/u })).toBeNull();
+  });
+
   it('shows what ran today, and opens a task and a day in one window', async () => {
     freezeClock();
     serve(healthy());

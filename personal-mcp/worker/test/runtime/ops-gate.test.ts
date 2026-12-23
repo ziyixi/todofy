@@ -559,8 +559,8 @@ it("serves Home the assistant's records, with a round recorded from its check-in
   const records = async (method: string) => (await probe.fetch(`https://records.internal/${method}`)).json();
   expect(await records('readSchedules')).toMatchObject({
     tasks: [
-      { task: 'brief', runs: [{ state: 'done' }] },
-      { task: 'round', runs: [{ state: 'running' }] },
+      { task: 'brief', channel: 'chan_synthetic', runs: [{ state: 'done' }] },
+      { task: 'round', channel: 'chan_synthetic', runs: [{ state: 'running' }] },
     ],
   });
   // The same calls showed the server that this assistant reaches all three connections.

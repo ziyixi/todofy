@@ -21,6 +21,7 @@ import {
   REASON_WORDS,
   reasonOf,
   slotsBetween,
+  taskLabel,
   span,
   whenNext,
   type Kind,
@@ -59,7 +60,7 @@ function runWords({ run, kind }: Slot): string {
 /** A slot on a time axis: a dot at its time; one that started late has a grey bar for the wait, then its dot. */
 function marksOf(slot: Slot, pick: () => void): TimelineRun[] {
   const { task, due, kind, run } = slot;
-  const title = `${task.name} ${monthDay(due)} ${clock(due)}`;
+  const title = `${taskLabel(task)} ${monthDay(due)} ${clock(due)}`;
   const colour = KIND_COLOURS[kind];
   const tip = { title, rows: [{ name: KIND_WORDS[kind], value: runWords(slot), colour }] };
   const waited = kind === 'back' && run !== null ? minutesOf(run, due).waited : null;
@@ -86,7 +87,10 @@ export function lanesOf(
   return tasks.map((task) => {
     const pick = () => open({ task: task.task });
     return {
-      name: task.name,
+      // Group short channels beside their tasks. The chart clips row names on narrow screens but not group labels.
+      ...(task.channel && task.channel.length <= 8
+        ? { group: task.channel, name: task.name }
+        : { name: taskLabel(task) }),
       pick,
       runs: slotsBetween([task], from, to).flatMap((slot) => marksOf(slot, pick)),
       ...(note === undefined ? {} : { note: note(task) }),
@@ -142,6 +146,7 @@ function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
           <h3>怎么登记的</h3>
           <DetailRows
             items={[
+              ['频道', task.channel ?? '未标明频道'],
               ['时间', everyText(task)],
               ['下一次', whenNext(task.next_at, now)],
               ['多久没开始算漏', span(task.grace_minutes * MINUTE_MS)],
@@ -184,7 +189,7 @@ function DayDetail({ tasks, day, open }: { tasks: readonly ScheduledTask[]; day:
       <h3>每一次</h3>
       <DetailRows
         items={slots.map((slot) => [
-          `${clock(slot.due)} ${slot.task.name}`,
+          `${clock(slot.due)} ${taskLabel(slot.task)}`,
           slot.run === null ? KIND_WORDS.later : `${KIND_WORDS[slot.kind]}，${runWords(slot)}`,
         ])}
       />
