@@ -103,6 +103,23 @@ it('checks every split client and metadata part, including a part with nothing s
   );
 });
 
+it('rejects a manifest whose ordinary part and table row counts agree with each other but not the bytes', async () => {
+  const original = stateStore(),
+    bucket = new MemoryBucket();
+  seed(original, 20);
+  await daily(original, bucket, SLOT);
+  const manifest = json<Manifest>(bucket, PREFIX + MANIFEST);
+  const table = manifest.tables.find((item) => item.name === 'usage_daily');
+  const part = table?.parts[0];
+  if (!part) throw new Error('missing synthetic rows');
+  part.rows++;
+  table.rows++;
+  await bucket.put(PREFIX + MANIFEST, JSON.stringify(manifest));
+  const { copies, facts } = await exportToDropbox(original, bucket);
+  expect(facts.status).not.toBe('ok');
+  expect(copies.objects.has(PREFIX + MANIFEST)).toBe(false);
+});
+
 it('rejects corrupt client parts and manifests referring to another table before any complete copy appears', async () => {
   for (const forged of [false, true]) {
     const original = stateStore();

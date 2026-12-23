@@ -424,7 +424,7 @@ it('brings its own backup back from the Dropbox the owner connects, and serves n
     await current.owner('overview')
   ).json<{
     settings: object;
-    clients: { namespace: string }[];
+    clients?: { namespace: string }[];
     quota: { limit_bytes: number };
   }>();
   expect(overview.settings).toMatchObject({ connected: true, app_key: 'syntheticappkey' });

@@ -77,6 +77,14 @@ const fromCopy = sqlRestore(copyJob, {
   },
 });
 
+function statusOf(storage: BackupStorage, { backup, copy }: OwnReport, now: number): BackupStatusView {
+  const restore = restoreState(storage);
+  return backupStatusView(backup, {
+    restore: restore === undefined ? null : restoreView(restore, restoreProgress(restore)),
+    second_copy: copy === null ? null : secondCopyView(copy, copyStale(copy, now, BACKUP_STALE_MS)),
+  });
+}
+
 export function ownBackup(storage: BackupStorage, { bucket, copies, connected }: Config): OwnBackup {
   const { kv } = storage;
   const host = backupHost(storage, { bucket, job: backupJob });
@@ -85,6 +93,8 @@ export function ownBackup(storage: BackupStorage, { bucket, copies, connected }:
   const put = (value: Look) => {
     kv.put(SETTLED_KEY, value);
   };
+  // An already populated installation needs no empty-store probe on every application request.
+  if (bucket && copies && !look() && !copyJob.storeIsEmpty(storage.sql)) put({ done: true, automatic: false });
   const automatic = () => {
     const saved = look();
     return saved?.done === true && saved.automatic;
@@ -200,13 +210,6 @@ export function ownBackup(storage: BackupStorage, { bucket, copies, connected }:
       if (started.ok && !automatic()) put({ done: true, automatic: false });
       return started;
     },
-    status(now) {
-      const { backup, copy } = report(now);
-      const restore = restoreState(storage);
-      return backupStatusView(backup, {
-        restore: restore === undefined ? null : restoreView(restore, restoreProgress(restore)),
-        second_copy: copy === null ? null : secondCopyView(copy, copyStale(copy, now, BACKUP_STALE_MS)),
-      });
-    },
+    status: (now) => statusOf(storage, report(now), now),
   };
 }

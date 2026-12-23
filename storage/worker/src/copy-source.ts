@@ -20,6 +20,7 @@ import {
 } from '@ziyixi/backup-kit';
 import { copyDeps } from '@ziyixi/backup-kit/host';
 import { readCapped } from '@ziyixi/proto/read-capped';
+import { within } from '@ziyixi/worker-kit/dependency';
 import { BACKUP_FORMAT, backupJob, SCHEMA_VERSION, storeTables, type StoreTable } from './backup.ts';
 
 const MANIFEST_KEY = /^(backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/)manifest\.json$/;
@@ -58,19 +59,22 @@ function project(table: StoreTable, line: string, checking: boolean): string | n
 }
 
 /** Read one bounded SQL part and check its bytes before deriving any replacement from them. */
-async function readPart(bucket: R2Bucket, part: BackupPart): Promise<Bytes> {
+async function readPart(bucket: R2Bucket, part: BackupPart) {
   valid(part.bytes <= MAX_BYTES);
   const object = await bucket.get(part.key);
   valid(object && object.size === part.bytes);
   const data = await readCapped(object.body, part.bytes);
   valid(data && data.length === part.bytes && (await sha256Hex(data)) === part.sha256);
-  return data;
+  const plain = await readCapped(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip')), MAX_BYTES);
+  valid(plain && plain.at(-1) === 10);
+  let count = 0;
+  for (let line = plain.indexOf(10); line !== -1; line = plain.indexOf(10, line + 1)) count++;
+  valid(count === part.rows);
+  return { data, plain };
 }
 
 async function safeLines(bucket: R2Bucket, table: StoreTable, part: BackupPart, checking: boolean): Promise<string[]> {
-  const data = await readPart(bucket, part);
-  const plain = await readCapped(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip')), MAX_BYTES);
-  valid(plain);
+  const { plain } = await readPart(bucket, part);
   const rows = new TextDecoder('utf-8', { fatal: true }).decode(plain).split('\n').filter(Boolean);
   valid(rows.length === part.rows);
   return rows.map((line) => project(table, line, checking)).filter((line) => line !== null);
@@ -173,7 +177,7 @@ async function snapshot(
 }
 
 export async function checkCopy(storage: BackupStorage, bucket: R2Bucket, prefix: string): Promise<void> {
-  await snapshot(storage, limitedBucket(bucket), prefix, true);
+  await within('R2', 30_000, snapshot(storage, limitedBucket(bucket), prefix, true));
 }
 
 /** The SDK asks for the manifest first. Reject anything outside that checked list, even in a later copy step. */
@@ -183,7 +187,7 @@ function sourceBucket(storage: BackupStorage, bucket: R2Bucket): R2Bucket {
     const prefix = MANIFEST_KEY.exec(key)?.[1];
     if (prefix && !current?.files.has(key)) current = await snapshot(storage, bucket, prefix, false);
     const part = current?.ordinary.get(key);
-    const bytes = part ? await readPart(bucket, part) : current?.files.get(key);
+    const bytes = part ? (await readPart(bucket, part)).data : current?.files.get(key);
     valid(bytes);
     const etag = part?.sha256 ?? (await sha256Hex(bytes));
     if (options?.onlyIf && !(options.onlyIf instanceof Headers)) valid(options.onlyIf.etagMatches === etag);
@@ -205,5 +209,11 @@ export function exportCopy(
   copies: BackupObjects | undefined,
 ): CopyDeps {
   const deps = copyDeps(storage, { job: backupJob, bucket, copies });
-  return { ...deps, source: { objects: deps.source.objects, bucket: bucket && sourceBucket(storage, bucket) } };
+  return {
+    ...deps,
+    source: {
+      objects: (text, prefix) => deps.source.objects(text, prefix),
+      bucket: bucket && sourceBucket(storage, bucket),
+    },
+  };
 }

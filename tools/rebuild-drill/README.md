@@ -36,6 +36,11 @@ use the local Storage Worker with new test credentials on the second account. Th
 and the code backup uses the simulated clock. The comparison adjusts machine timestamps for `SERVICE_TEST_TIME`.
 Reported ages include the time the simulation advances.
 
+Storage recovers its quota, tiers, historical usage and a trashed batch from its independent copy. The drill
+checks the original connection time after the new account can serve reads, rejects old application keys and
+exercises read-only, append and read/write access with new ones. Storage row samples stay out of the report.
+The local KV and host mirrors are counted separately when their source programs participate.
+
 Nothing leaves the machine: a request to a host that no fake answers is refused and logged. All data is invented.
 
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner

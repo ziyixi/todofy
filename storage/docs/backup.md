@@ -56,7 +56,34 @@ These backups hold key hashes, labels, namespaces, counts and times: no file con
 holds the [second copies](vps-backup.md#the-second-copy) of the VPS's and the KV store's backups (`vps-copies/`,
 `kv-copies/`), which are private data. Keep it private and keep downloads outside the repository.
 
+## Automatic recovery from the second copy
+
+Storage writes its own second copy to the internal `storage-copies` namespace in Dropbox. It uses the usual
+write queue, creation checks, [drill](restore-drill.md#storages-own-backup) and
+[rolling retention](../README.md#rolling-retention), including the drill pin, trash and grace period.
+The namespace has no service binding or application key. The primary R2 backup stays unchanged.
+
+The copy source (`worker/src/copy-source.ts`) checks the manifest against the current schema, part paths,
+byte counts, digests and gzip row counts. Client IDs continue to link past usage and failures to namespaces.
+Every exported client is inactive. The only metadata in a copy is the quota limit, its reconciliation time
+and the failure counter. Historical counts, tiers and trash entries are preserved. The manifest is written
+last, with sizes and digests for the exported bytes. A failed copy cannot become a completed snapshot.
+
+In an empty account, connect Dropbox from the console. Until then apps receive `NOT_CONFIGURED`. During the
+lookup and restore they receive `RESTORE_RUNNING`. Storage accepts a successful empty listing as a new
+installation. A provider outage keeps the store closed and retries automatically. The shared copy reader can
+try an older complete copy after a damaged one. A restore that failed after it started retries after an hour.
+The backup status shows progress. The store never replaces current application authorizations.
+
+The fresh Dropbox connection and local signing state remain in place. Review quota and trash after recovery
+and issue new application keys. The service verifies the exported client state before serving. Fixed backup
+clients continue to use their current deployment configuration. The next scan reconciles the byte totals.
+An ordinary local backup is never selected automatically as an authorization source.
+
 ## Restore
+
+The following owner operation is the original restore from a trusted R2 backup. It preserves application
+authorizations as of that backup. The automatic path above uses the restricted copy instead.
 
 A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `sqlRestore` in
 [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own bucket, and only into an empty StorageState:
@@ -142,4 +169,7 @@ same Alarm; an object the Worker does not route to stays quiet. `worker/test/run
 and a backup of a store as large as Storage keeps, every step, against a tenth of one Durable Object invocation's CPU.
 `worker/test/backup.test.ts` and `worker/test/restore.test.ts` cover the step budgets, the rows left out, failed
 steps, a failed job, retention, a failed and resumed restore, a failed verification and the refusals.
+`worker/test/copy-source.test.ts` and `worker/test/own-backup.test.ts` exercise split and damaged parts, delayed
+connection and automatic recovery. The [rebuild drill](../../tools/rebuild-drill/README.md) verifies a separate
+synthetic account can serve files under newly issued permissions.
 `bazel test //storage:check` runs them all; the remote commands above are separate, authorized operator work.

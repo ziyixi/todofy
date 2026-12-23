@@ -12,6 +12,12 @@ VPS's and the KV store's backups ([VPS backup](docs/vps-backup.md#the-second-cop
 [restore drills](docs/restore-drill.md), and the plans and steps of a manifest cleanup. Apps in the same account can
 also write a second copy of their backups through the [`BackupObjects`](#backupobjects) entrypoint.
 
+Storage keeps a [second copy of its own state](docs/backup.md#automatic-recovery-from-the-second-copy)
+in a separate namespace in the same Dropbox app folder. A new, empty account waits for the owner to connect
+Dropbox, then reads its copy before accepting writes. The copy preserves accounting, quota and trash records.
+Issue fresh application keys after recovery. The existing owner restore from a private R2 backup keeps its
+original behavior.
+
 The separate Dropbox app uses `files.metadata.read`, `files.content.read` and `files.content.write` with offline PKCE,
 and `account_info.read` only to show the account's space ([below](#dropbox-space)). The callback is
 `/api/dropbox/callback`. It always sends the browser back to the console: with no connection made, to
@@ -294,6 +300,7 @@ Dropbox, and carries the daily backup's job record ([jobs](../docs/jobs.md)):
 | ------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `maintenance_mode`                                           | critical          | A restore is unfinished: every request is refused                                                                                      |
 | `backup_stale`, `backup_failed`                              | critical, warning | No complete backup for 3 days; the last backup job failed                                                                              |
+| `second_copy_failed`, `second_copy_stale`, `second_copy_missing` | warning | The copy job failed, the copy is late or a checked object is missing |
 | `provider_not_connected`                                     | warning           | Dropbox is not connected                                                                                                               |
 | `provider_connection_invalid`, `provider_insufficient_space` | critical          | The newest provider error, while it still occurs                                                                                       |
 | `provider_error`, `provider_unavailable`                     | warning, info     | Another provider error, or a rate limit or outage, while it still occurs                                                               |
@@ -312,7 +319,7 @@ Dropbox, and carries the daily backup's job record ([jobs](../docs/jobs.md)):
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
-`backup_age_seconds` and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
+`backup_age_seconds`, `second_copy_at_ms` after a copy completes and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
 object; a lower bound); with restore drills on, `drill_<app>_age_hours`
 (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`,
 and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`;
@@ -382,7 +389,7 @@ anything outside Storage's App folder are never touched.
 ### Rolling retention
 
 Old backups leave a namespace that the deployment variable `BACKUP_ROLLING_RETENTION` lists by rule, with no approval
-per run (owner 2026-12-14): every second copy in `BACKUP_OBJECT_CALLERS` but the private one, `kv-copies`,
+per run (owner 2026-12-14): every second copy in `BACKUP_OBJECT_CALLERS` but the private one, `storage-copies`, `kv-copies`,
 `vps-copies` and `code-copies`. Starting a batch switches that namespace's cleanup on, so the variable is the switch; every later step,
 the `proven_root_missing` guard for drilled copies, the trash, the grace period and `restore_trash` are the same
 ([rolling retention](../docs/backup-second-copies.md#rolling-retention)).
@@ -426,6 +433,10 @@ are the same, and switching cleanup off also pauses the purge. The app registers
 restore check proved.
 
 ## BackupObjects
+
+`STORAGE_COPY_NAMESPACE` reserves `storage-copies` for Storage's internal copy, drills and retention.
+It uses the same write queue and quota checks. It occupies no external binding slot and cannot be selected
+by an application key or by binding props.
 
 The named entrypoint `BackupObjects` (`worker/src/backup-objects.ts`) lets an app in the same Cloudflare account keep a
 second copy of its backups in Dropbox through a service binding, without an application key. The binding's props are
