@@ -135,8 +135,10 @@ In the seconds of a release a page and its files can be of two versions, and the
 app then runs, and the tab would stay blank. So a build has the page run a small script of its own first
 (`src/again.ts`, `assets/again-….js`, written by the plugin in both ways): when the page's script or styles do not come,
 it says so and loads the page again after three seconds, once. A second failure in a row leaves a link to try again,
-never a loop; a page that came whole starts the count anew. For that the app's Worker must answer a missing file under
-`assets/` with an error and never with the page: `shellAssets` of [ui-shell](../ui-shell/README.md) does.
+never a loop; a page that came whole starts the count anew. Only the app's own files count: Cloudflare writes its
+statistics script into a page that comes from the network, and `script-src 'self'` refuses it each time. All of
+this needs a Worker that answers a missing file under `assets/` with an error and never with the page: `shellAssets` of
+[ui-shell](../ui-shell/README.md) does.
 
 ## What it does
 
