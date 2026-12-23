@@ -3,7 +3,8 @@ import { updatePaths } from '@ziyixi/proto/field-mask';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { ProjectSchema, SectionSchema, LabelSchema, SavedFilterSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { CatalogSchema } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
-import { taskFilter } from './filters.ts';
+import { renameFilterTerm, taskFilter } from './filters.ts';
+import { type Check, commitChecked } from './focus.ts';
 import { catalogCounts } from './catalog-counts.ts';
 import {
   catalogColumns,
@@ -15,7 +16,7 @@ import {
   type CatalogTable,
 } from './model.ts';
 import { conflict, invalid, missing, precondition, storage } from './errors.ts';
-import { commit, fingerprint, replay } from './receipts.ts';
+import { fingerprint, replay } from './receipts.ts';
 import { moveSectionTasks } from './task-moves.ts';
 export { deleteCatalog } from './catalog-delete.ts';
 
@@ -211,6 +212,60 @@ async function saveWrites(
   return writes;
 }
 
+/** All affected queries and the rename share one receipt. Reject stale editor snapshots in that batch. */
+async function renameReferences(
+  db: D1Database,
+  table: 'labels' | 'projects',
+  old: CatalogRow,
+  row: CatalogRow,
+  writes: D1PreparedStatement[],
+): Promise<Check[]> {
+  const marker = table === 'labels' ? '@' : '#';
+  const { results } = await storage(() =>
+    db
+      .prepare('SELECT id,query,revision FROM filters WHERE deleted_at IS NULL LIMIT 501')
+      .all<{ id: string; query: string; revision: number }>(),
+  );
+  if (results.length > 500) precondition('Catalog exceeds the 500 entries per kind limit');
+  // Project titles, unlike labels, need not be unique. A shared title used to match both projects.
+  const shared =
+    table === 'projects' &&
+    Boolean(
+      await storage(() =>
+        db
+          .prepare('SELECT 1 FROM projects WHERE deleted_at IS NULL AND id<>? AND title=? COLLATE NOCASE LIMIT 1')
+          .bind(old.id, old.title)
+          .first(),
+      ),
+    );
+  const updates = results.flatMap((filter) => {
+    const query = renameFilterTerm(filter.query, marker + old.title, marker + row.title, shared);
+    return query === filter.query ? [] : [{ id: filter.id, query }];
+  });
+  if (updates.length)
+    writes.push(
+      db
+        .prepare(
+          `UPDATE filters SET query=j.value->>'query',revision=filters.revision+1,updated_at=?
+     FROM json_each(?) j WHERE filters.id=j.value->>'id'`,
+        )
+        .bind(row.updated_at, JSON.stringify(updates)),
+    );
+  return [
+    {
+      sql: `(SELECT count(*) FROM filters WHERE deleted_at IS NULL)=? AND
+      (SELECT count(*) FROM json_each(?) j JOIN filters f ON f.id=j.key
+      WHERE f.revision=j.value AND f.deleted_at IS NULL)=?`,
+      values: [
+        results.length,
+        JSON.stringify(Object.fromEntries(results.map(({ id, revision }) => [id, revision]))),
+        results.length,
+      ],
+      message: 'A saved filter changed. Refresh and try again.',
+    },
+  ];
+}
+
 export async function saveCatalog<S extends DescMessage>(
   db: D1Database,
   table: CatalogTable,
@@ -229,7 +284,11 @@ export async function saveCatalog<S extends DescMessage>(
   await placeLast(db, table, row, target.existing);
   const writes = await saveWrites(db, table, row, target.existing, now);
   const body = JSON.stringify(toWire(schema, catalogMessage(table, row) as unknown as MessageShape<S>));
-  const answer = await commit(
+  const checks =
+    target.existing && row.title !== target.existing.title && (table === 'projects' || table === 'labels')
+      ? await renameReferences(db, table, target.existing, row, writes)
+      : [];
+  const answer = await commitChecked(
     db,
     {
       requestId: input.requestId,
@@ -241,6 +300,7 @@ export async function saveCatalog<S extends DescMessage>(
       now,
     },
     writes,
+    checks,
   );
   return fromWire(schema, JSON.parse(answer)).message;
 }

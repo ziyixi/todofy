@@ -87,31 +87,39 @@ function ThisDevice({
   );
 }
 
-function ReminderOptions({ values, onChange }: { values: Values; onChange: (change: Partial<Values>) => void }) {
+function ReminderOptions({
+  values,
+  busy,
+  onChange,
+}: {
+  values: Values;
+  busy: boolean;
+  onChange: (change: Partial<Values>) => void;
+}) {
   return (
     <section className="notifications-section" aria-label="Reminders">
       {/* feature: reminders.settings */}
       <h3>Reminders</h3>
       <div className="notifications-option">
-        <Checkbox checked={values.timed} onChange={(timed) => onChange({ timed })}>
+        <Checkbox disabled={busy} checked={values.timed} onChange={(timed) => onChange({ timed })}>
           Tasks with a time
         </Checkbox>
         <Select
           label="When"
           value={values.timedLeadMinutes}
-          disabled={!values.timed}
+          disabled={busy || !values.timed}
           options={LEADS.map(([value, label]) => ({ value, label }))}
           onChange={(timedLeadMinutes) => onChange({ timedLeadMinutes })}
         />
       </div>
       <div className="notifications-option">
-        <Checkbox checked={values.dailySummary} onChange={(dailySummary) => onChange({ dailySummary })}>
+        <Checkbox disabled={busy} checked={values.dailySummary} onChange={(dailySummary) => onChange({ dailySummary })}>
           Summary of Today
         </Checkbox>
         <Select
           label="Summary time"
           value={values.summaryHour}
-          disabled={!values.dailySummary}
+          disabled={busy || !values.dailySummary}
           options={HOURS.map((hour) => ({ value: hour, label: hourLabel(hour) }))}
           onChange={(summaryHour) => onChange({ summaryHour })}
         />
@@ -208,15 +216,21 @@ export function NotificationsDialog({ onClose }: { onClose: () => void }) {
     }
   }
   function change(update: Partial<Values>) {
-    if (!values) return;
+    if (!values || busy) return;
     const next = { ...values, ...update };
     setValues(next);
     void act(async () => {
       const paths = (Object.keys(update) as (keyof Values)[]).map((key) => MASK[key]);
-      await api.updateReminderSettings({
-        reminderSettings: { name: 'reminderSettings', ...next },
-        updateMask: { paths },
-      });
+      try {
+        const saved = await api.updateReminderSettings({
+          reminderSettings: { name: 'reminderSettings', ...next },
+          updateMask: { paths },
+        });
+        setValues(saved);
+      } catch (reason) {
+        setValues(values);
+        throw reason;
+      }
       return undefined;
     });
   }
@@ -257,19 +271,21 @@ export function NotificationsDialog({ onClose }: { onClose: () => void }) {
             }
           />
         </section>
-        {values && <ReminderOptions values={values} onChange={change} />}
-        <DeviceList
-          devices={devices}
-          current={current}
-          busy={busy}
-          onRemove={(device) =>
-            void act(async () => {
-              if (device.name === current) await turnOff();
-              else await api.deletePushDevice({ name: device.name });
-              return undefined;
-            })
-          }
-        />
+        {values && <ReminderOptions values={values} busy={busy} onChange={change} />}
+        {values && (
+          <DeviceList
+            devices={devices}
+            current={current}
+            busy={busy}
+            onRemove={(device) =>
+              void act(async () => {
+                if (device.name === current) await turnOff();
+                else await api.deletePushDevice({ name: device.name });
+                return undefined;
+              })
+            }
+          />
+        )}
       </div>
     </Dialog>
   );
