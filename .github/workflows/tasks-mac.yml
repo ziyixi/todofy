@@ -58,8 +58,11 @@ jobs:
           else
             base="$(git merge-base HEAD origin/main)" || exit 0
           fi
-          inputs="$(python3 .github/scripts/own_changes.py --workflow .github/workflows/tasks-mac.yml --pathspecs)"
-          mapfile -t inputs <<< "$inputs"
+          raw_inputs="$(python3 .github/scripts/own_changes.py --workflow .github/workflows/tasks-mac.yml --pathspecs)"
+          inputs=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && inputs+=("$line")
+          done <<< "$raw_inputs"
           if git diff --quiet "$base" HEAD -- "${inputs[@]}" ':!pnpm-workspace.yaml' &&
              git diff --quiet -G'@bufbuild/buf' "$base" HEAD -- pnpm-workspace.yaml; then
             echo "catalog_only=true" >> "$GITHUB_OUTPUT"
