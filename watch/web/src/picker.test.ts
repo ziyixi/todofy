@@ -278,6 +278,29 @@ describe('picking on a page (/new)', () => {
     expect(window.location.href).not.toContain('flats');
   });
 
+  it('opens an address without encryption only while it is one', async () => {
+    const server = new FakeServer();
+    const asked: unknown[] = [];
+    server.capture = (request) => {
+      asked.push([request.uri, request.fetchPolicy?.allowHttp]);
+      return page();
+    };
+    const root = await mount(server, `/new#u=${encodeURIComponent('http://flats.example.com/')}`);
+    root.querySelector<HTMLElement>('.pick-address [role="checkbox"], .pick-address input[type="checkbox"]')?.click();
+    button(root, '打开网页').click();
+    await until(() => asked.length === 1 && !button(root, '打开网页').disabled);
+    const uri = root.querySelector<HTMLInputElement>('input[type="url"]');
+    if (!uri) throw new Error('no address');
+    uri.value = 'https://flats.example.com/';
+    uri.dispatchEvent(new Event('input'));
+    button(root, '打开网页').click();
+    await until(() => asked.length === 2);
+    expect(asked).toEqual([
+      ['http://flats.example.com/', true],
+      ['https://flats.example.com/', false],
+    ]);
+  });
+
   it('keeps 盯它 in the part of the picture that is seen, on a phone too', async () => {
     const server = new FakeServer();
     server.capture = () => page();

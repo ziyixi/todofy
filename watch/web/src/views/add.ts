@@ -259,7 +259,9 @@ function addressForm(ctx: ViewContext, shared: string, body: HTMLElement): HTMLE
       return;
     }
     open.disabled = true;
-    void openPage(ctx, body, { uri: address, allowHttp, watch: null }).finally(() => {
+    // The tick stays under an address that needs none: it counts only for one without encryption.
+    const plainAddress = allowHttp && address.startsWith('http:');
+    void openPage(ctx, body, { uri: address, allowHttp: plainAddress, watch: null }).finally(() => {
       open.disabled = false;
     });
   });
