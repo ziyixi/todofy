@@ -9,14 +9,14 @@ const DIST = resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 
 /** Opens a component's page of the built site. */
-async function open(page, id) {
+async function open(page, id, section = 'components') {
   await page.route('**/*', async (route) => {
     const { pathname } = new URL(route.request().url());
     const file = resolve(DIST, `.${pathname === '/' ? '/index.html' : pathname}`);
     if (!file.startsWith(DIST + sep) || !existsSync(file)) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] });
   });
-  await page.goto(`https://ui.test/#/components/${id}`);
+  await page.goto(`https://ui.test/#/${section}/${id}`);
   await expect(page.locator('main h1')).toBeVisible();
 }
 
@@ -43,6 +43,22 @@ const reach = (control) =>
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const name of ['过去 24 小时的负载和任务', '最近的处理器']) {
+    test(`${name}: a finger can follow a value without blocking vertical page scroll`, async ({ page }) => {
+      await open(page, 'charts', 'foundations');
+      const reader = page.getByRole('slider', { name: name + '，左右键逐点读' });
+      await reader.scrollIntoViewIfNeeded();
+      const box = await reader.boundingBox();
+      expect(box).not.toBeNull();
+      await page.touchscreen.tap(box.x + box.width / 4, box.y + box.height / 2);
+      const index = Number(await reader.getAttribute('aria-valuenow'));
+      const last = Number(await reader.getAttribute('aria-valuemax'));
+      expect(last).toBeGreaterThan(4);
+      expect(Math.abs(index - last / 4)).toBeLessThanOrEqual(1);
+      await expect(reader).toHaveCSS('touch-action', 'pan-y');
+    });
+  }
 
   // [page, control, its drawn height, how wide and high it answers at least]
   for (const [id, selector, drawn, wide, high] of [

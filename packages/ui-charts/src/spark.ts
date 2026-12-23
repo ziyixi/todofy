@@ -45,7 +45,7 @@ function paint(options: SparkOptions, frame: Frame): void {
   if (last >= 0)
     draw(svg, 'circle', { cx: x(last), cy: y(values[last] ?? 0), r: DOT, fill: colour, class: 'pc-chart-end' });
   const cursor = draw(svg, 'circle', { r: DOT, fill: colour, class: 'pc-chart-end', visibility: 'hidden' });
-  const hit = draw(svg, 'rect', { class: 'pc-chart-hit', x: 0, y: 0, width: frame.width, height });
+  const hit = draw(svg, 'rect', { class: 'pc-chart-hit pc-chart-reader', x: 0, y: 0, width: frame.width, height });
   frame.marks.read(hit, {
     label: `${options.label}，左右键逐点读`,
     row: 0,
