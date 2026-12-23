@@ -8,9 +8,9 @@
     "source": "60f9b10a079c94298911bc787b8ca17b4825ec8c"
   },
   "ci_pending": {
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51312173347",
-    "source": "32a14642e4f9854821cbcb10f5fa3ef2584670a9",
-    "started_at": "2026-12-23T10:42:07Z"
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51312488940",
+    "source": "d1cef310779d8b0d9b9d95e352e2c159894a7b30",
+    "started_at": "2026-12-23T10:43:47Z"
   },
   "format": "deploy-state-v1",
   "infra_apply": {
