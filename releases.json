@@ -167,27 +167,27 @@
       "private_units": {
         "b1d258fae267e79d": {
           "action": "released",
-          "desired": "45bea7dfa4eb4db5d66235267d98919969c1838c",
+          "desired": "1086b367b1c8d20b0925aa62f7f53d19773c1d21",
           "reason": "changed",
-          "run_id": "51232607714",
-          "source": "45bea7dfa4eb4db5d66235267d98919969c1838c",
-          "verified_at": "2026-12-23T03:07:36Z"
+          "run_id": "51236308120",
+          "source": "1086b367b1c8d20b0925aa62f7f53d19773c1d21",
+          "verified_at": "2026-12-23T03:29:56Z"
         },
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "45bea7dfa4eb4db5d66235267d98919969c1838c",
+          "desired": "1086b367b1c8d20b0925aa62f7f53d19773c1d21",
           "reason": "changed",
-          "run_id": "51232607714",
-          "source": "45bea7dfa4eb4db5d66235267d98919969c1838c",
-          "verified_at": "2026-12-23T03:07:36Z"
+          "run_id": "51236308120",
+          "source": "1086b367b1c8d20b0925aa62f7f53d19773c1d21",
+          "verified_at": "2026-12-23T03:29:56Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "released",
-          "desired": "45bea7dfa4eb4db5d66235267d98919969c1838c",
+          "desired": "1086b367b1c8d20b0925aa62f7f53d19773c1d21",
           "reason": "changed",
-          "run_id": "51232607714",
-          "source": "45bea7dfa4eb4db5d66235267d98919969c1838c",
-          "verified_at": "2026-12-23T03:07:36Z"
+          "run_id": "51236308120",
+          "source": "1086b367b1c8d20b0925aa62f7f53d19773c1d21",
+          "verified_at": "2026-12-23T03:29:56Z"
         }
       },
       "private_workflows": {
@@ -196,7 +196,7 @@
           "conclusion": "success"
         }
       },
-      "released_source": "c9ea4afe817edc11ae8ace8a99b46fe146b10cfb",
+      "released_source": "84cc0ffff3b5ea7e907e922a27c50c6220cff7b3",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51232607714",
       "source": "c9ea4afe817edc11ae8ace8a99b46fe146b10cfb",
       "unverified": {
