@@ -270,8 +270,8 @@ function usageCandidates(input: DigestInput, out: Candidate[]): void {
 }
 
 /**
- * The stores over the size their app declares (warnings, one per kind): the storage row's own code, with the furthest
- * over in `percent`, `used_bytes` and `limit_bytes`, and each store's size under its name.
+ * The stores over the size their app declares (warnings, one per kind, beside the storage row's own condition): the
+ * furthest over in `percent`, `used_bytes` and `limit_bytes`, and each store's size under its name.
  */
 function storeCandidates(over: readonly StoreOverLimit[] | undefined, out: Candidate[]): void {
   for (const kind of ['d1', 'r2'] as const) {
@@ -280,7 +280,7 @@ function storeCandidates(over: readonly StoreOverLimit[] | undefined, out: Candi
     if (worst === undefined) continue;
     out.push({
       source: 'cloudflare',
-      code: `${kind}_storage_high`,
+      code: `${kind}_store_over_limit`,
       severity: 'warning',
       metrics: {
         stores_over_limit: stores.length,
