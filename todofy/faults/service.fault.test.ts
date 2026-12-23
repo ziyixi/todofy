@@ -10,6 +10,7 @@ import {
   fail,
   onCall,
   serviceTest,
+  untilUtc,
   waitFor,
   type BindingMock,
   type RunningService,
@@ -22,6 +23,7 @@ import {
   MINUTE,
   modelWell,
   neighbours,
+  ownerAsks,
   pass,
   report,
   summaryOfLastNight,
@@ -307,8 +309,12 @@ for (const [what, outage] of [
   serviceTest(`goes on with the mail while the backup's bucket ${what}`, async (context) => {
     modelWell(context);
     neighbours(context);
-    onCall(context.binding('BACKUPS')).willByDefault(outage);
     const service = await context.start({ timeScale: 0.1 });
+    // Keep the two retries in the same daily slot even at 09:58 UTC.
+    await service.advanceClock(untilUtc('12:00'));
+    // Establish that the empty account has no backup before R2 goes away. A fresh account must wait for that check.
+    await ownerAsks(service, 'ListMailEvents');
+    onCall(context.binding('BACKUPS')).willByDefault(outage);
     await mailArrives(service);
     // The mail waits for three tries of the backup, a minute apart.
     for (let tries = 1; tries < 3; tries++) {

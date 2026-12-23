@@ -938,8 +938,10 @@ Desired state per release unit is a fold, recorded on the same branch as `desire
 CI push run on `main` uploads its plan (`bazel-plan-<tree>`), whose base is the previous green run's commit; replaying
 the plan's release selection names the units it changed, and each of them should then run that run's commit. Folding
 the green runs in order gives the newest commit that changed each unit, and a unit is `converged` when its receipt's
-commit is that one or newer. A green CI dispatch on `main` asks again for the Workers and VPS images it built: each
-should run from a release verified after the dispatch. `config/deploy.toml` on `main` is the hand-written half:
+commit is that one or newer. A public VPS service with [identical release content](../tools/deploy-state/README.md#desired-state)
+can stay on its verified running commit. The entry records the newer equivalent source under `same`.
+A green CI dispatch on `main` asks again for the Workers and VPS images it built. Each should run from a release
+verified after the dispatch. `config/deploy.toml` on `main` is the hand-written half:
 `controller` (`on`) and the holds, each of which keeps one unit where it runs until a time at most 30 days ahead. The
 two writers own separate files and carry the other's over, so neither erases the other.
 
@@ -959,8 +961,11 @@ it.
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>`, or in the platform's package as `<service>-<commit>`
   (`books-convert`), with build provenance; the record resolves the tag to its digest (`DEPLOY_IMAGE_MISSING` when there
   is none) and checks that the provenance names this repository's CI on `main` at that commit
-  (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and keeps the pinned digest until the unit's desired commit moves. The unit's
-  job checks that `main`'s CI passed at the source and that no newer verified release superseded it, pushes and attests
+  (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and keeps the pinned digest until the unit's desired commit moves.
+  For the four services outside Platform, only a revision-only rebuild with matching manifests, app declaration
+  and runtime configuration can leave the running image in place. Changed Secret references count as changes.
+  Use an explicit dispatch or the existing maintenance restart after rotating an installed Secret.
+  Platform still runs its access and Secret synchronization. The unit's job checks that `main`'s CI passed at the source and that no newer verified release superseded it, pushes and attests
   the service's manifests at that commit, and waits until the cluster runs them; then it records the verified receipt
   ([flux-release](../tools/flux-release/README.md)). Nothing outside calls into the cluster to release, and Flux takes
   only what Deploy on `main` attested. The platform release follows Fleet, Model Router, the observer access and the
