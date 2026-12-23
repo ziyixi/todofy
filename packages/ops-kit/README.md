@@ -35,10 +35,10 @@ statusFaults('example', ['DB', 'BACKUPS']); // the app, and the bindings its sta
 ```
 
 A status that reads several parts (its own work, the backup, the second copy) joins them with `joinParts(...)`; every
-plugin's part has the same shape, `{ counters, signals, lastBackupAt }`. Three more things are the app's to say: an
-entrypoint bound once per app it speaks for (Fleet's `VpsOps`) gets the binding's props as the second argument of
-`status`; `degrades(signal)` names the warnings that leave the app's own health `ok`; and `down` says that the app
-refuses every request now (its maintenance mode).
+plugin's part has the same shape, `{ counters, signals, lastBackupAt, jobs }`. A status whose modes say `maintenance` is
+`down`. Three more things are the app's to say: an entrypoint bound once per app it speaks for (Fleet's `VpsOps`) gets the
+binding's props as the second argument of `status`; `degrades(signal)` names the warnings that leave the app's own health
+`ok`; and `down` says that the app is down for a reason that is no mode.
 
 ## What it holds
 

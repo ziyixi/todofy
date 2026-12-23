@@ -1,9 +1,10 @@
 /**
- * ops-v1's status() and setGuard() as the apps whose state lives in one SQLite object write them (contracts/ops-v1
- * "status()" and "setGuard(input)"; Mailsort, Watch, Recall): its timestamps, its signals in the contract's order, the
- * owner UI's URL, the down status when the store cannot answer, and the guard in three meta rows. Shed support is the
- * parameter: an app with deferrable background work passes its ShedRules, one without passes null, so its guard reads
- * normal and a shed is `invalid_input`. The app keeps its signals, counters and modes, and what a shed defers.
+ * ops-v1's status() as every app but Mail Hero writes it, and setGuard() for an app whose state lives in one SQLite
+ * object (contracts/ops-v1 "status()" and "setGuard(input)"): the timestamps, the signals in the contract's order, the
+ * owner UI's URL, the health, the down status when the store cannot answer, and the guard in three meta rows. Shed
+ * support is the parameter: an app with deferrable background work passes its ShedRules, one without passes null, so
+ * its guard reads normal and a shed is `invalid_input`. The app keeps its signals, counters and modes, and what a shed
+ * defers.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import {
@@ -91,6 +92,7 @@ export interface StatusFrame {
 
 /** What the app's store says, read by `writeStatus`. */
 export interface StatusRead {
+  /** Its modes. `maintenance` is the one that says it refuses every request: its health is then down. */
   readonly modes: Readonly<Record<string, boolean>>;
   /** The guard in force; normal without one. */
   readonly guard?: GuardState;
@@ -98,7 +100,7 @@ export interface StatusRead {
   readonly signals: readonly SignalFacts[];
   /** Which warnings and critical signals say the app itself is not well; every one of them without this. */
   readonly degrades?: (signal: SignalFacts) => boolean;
-  /** The app refuses every request now (its maintenance mode): its health is down, whatever its signals say. */
+  /** Down for a reason that is no mode: it cannot read what it works on. */
   readonly down?: boolean;
   readonly counters: Readonly<Record<string, number>>;
   /** When the last complete backup finished, an ops-v1 timestamp; none or null before one. */
@@ -124,15 +126,15 @@ export function joinParts(...parts: readonly StatusPart[]): JoinedParts {
 /** The scheduled jobs' records as a status holds them, for an app that writes its status itself. */
 export const jobRecords = (jobs: readonly Job[] = []) => jobs.map((job) => fromWire(JobSchema, job).message);
 
-function healthOf({ down, degrades, signals }: StatusRead): Health {
-  if (down === true) return Health.DOWN;
+function healthOf({ modes, down, degrades, signals }: StatusRead): Health {
+  if (modes['maintenance'] === true || down === true) return Health.DOWN;
   const unwell = signals.some((signal) => signal.severity !== Severity.INFO && (degrades?.(signal) ?? true));
   return unwell ? Health.DEGRADED : Health.OK;
 }
 
 /**
  * status() in wire JSON: what `read` reads from the store, its health degraded when a signal is a warning or
- * critical (info leaves it ok), down when the app says so itself. When `read` throws, or its answer breaks the
+ * critical (info leaves it ok), down in maintenance or when the app says so. When `read` throws, or its answer breaks the
  * contract, the status is down with `status_unavailable` (critical), the known modes and a normal guard.
  */
 export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.OpsStatus {

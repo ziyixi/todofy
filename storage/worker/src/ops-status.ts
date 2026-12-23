@@ -167,7 +167,6 @@ export function storageStatus(host: string | null, read: () => StatusFacts, now 
     const facts = read();
     return {
       modes: { maintenance: facts.restoring },
-      down: facts.restoring,
       ...joinParts(ownPart(facts, now), backupOps(facts.backup, now), ...optionalOps(facts, now)),
       jobs: facts.job ? [facts.job] : [],
     };
