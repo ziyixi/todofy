@@ -185,7 +185,10 @@ and the recorded code may not read the new schema.
 The helper does not restore data or recreate persistent resources.
 
 Missing required secrets, undeclared bindings, changed binding types, changed operational switches,
-stateful binding changes, route removal, and hostname ownership conflicts require manual recovery.
+stateful binding changes, route removal and hostname ownership conflicts require manual recovery.
+During a normal release, the preflight accepts only the exact removals and typed transfers named for that Worker
+in `[workers.release]`. Repairs and post-release checks grant no such exceptions. Removing the last name of a
+category requires a manual change because Wrangler leaves an empty category untouched.
 A binding the live version does not have yet is `BINDING_MISSING`, which the release adds; a missing secret that
 the deploy step writes from its own inputs (`source: deploy` in `drift-desired.json` and outside the Worker's secret
 manifest, such as Storage's derived `VPS_BACKUP_KEY`) is `DEPLOY_SECRET_MISSING`, which the release writes; only a live
@@ -211,10 +214,11 @@ configuration hashes, DO namespace IDs, and public D1/R2 identities. They contai
 mail, database contents, or private configuration. `record` prints a small receipt containing
 `deployment_id`, `app`, `source_sha`, and `verified=true`.
 
-Receipt create/status failures log only their fixed phase, provider, method and HTTP status. A 5xx response
-may follow a committed write. The recorder reads GitHub back and continues only when the exact app, source,
-payload and provider version are confirmed. It never blindly repeats either POST; an unconfirmed result stays
-failed. The evidence includes the existing configuration hashes and resource identities, not a new artifact hash.
+Receipt failures log only the phase, provider, method and HTTP status. A lost connection or a 5xx response
+can follow a committed write. The recorder checks GitHub for the exact app, source and payload. A unique match
+resumes the existing deployment. Multiple matches or a rejected status stop the release. Only a missing record or
+unconfirmed success permits a second POST at that stage. A 4xx refusal stops immediately. If a second status write
+loses its answer, readback must confirm success. The evidence includes configuration hashes and resource identities.
 
 To complete a pending receipt without uploading the application again, use the existing main-only reconciliation
 workflow with operation `record`, `record_app` and `record_deployment_id`. Its receipt-only job retains the

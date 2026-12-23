@@ -12,7 +12,6 @@ import {
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
-import { UNTRUSTED } from './source-tools.ts';
 
 export interface TaskToolEnv {
   TASKS: Fetcher;
@@ -111,7 +110,8 @@ function registerTaskReads(server: McpServer, { tasks }: TaskTools): void {
     'tasks_list',
     {
       title: 'List tasks',
-      description: `Read one bounded task page. Native fields include labels, planning facts and dependencies. Follow next_page_token with identical selectors. Ordinary views omit Steps; all and parent_id include them. Catalog resolves project, section and label names. ${UNTRUSTED}`,
+      description:
+        'A page of tasks by one view. all and parent_id include Steps, the other views leave them out. include_catalog names projects, sections and labels.',
       inputSchema: z
         .strictObject({
           view: z
@@ -159,7 +159,8 @@ function registerTaskReads(server: McpServer, { tasks }: TaskTools): void {
     'tasks_get',
     {
       title: 'Read task details',
-      description: `Read a full task, including its etag, dependencies and native planning facts. Optionally read one page of its direct Subtasks and Steps, including completed children. Follow children.next_page_token for the rest. Catalog contains label and project names. ${UNTRUSTED}`,
+      description:
+        'One task in full: etag, dependencies, planning facts, and with include_children its Subtasks and Steps.',
       inputSchema: z.strictObject({
         task_id: id,
         include_children: z.boolean().default(true),
@@ -199,7 +200,7 @@ function registerTaskAdds(server: McpServer, { tasks, writes, saved }: TaskTools
     {
       title: 'Create Inbox task',
       description:
-        'Create an Inbox task only when the owner explicitly requests it. Dates and labels are optional explicit choices. Reuse the same request_id and input after an uncertain response.',
+        'Create an Inbox task, only when the owner asks for it. Set dates and labels only as the owner chose.',
       inputSchema: z.strictObject({
         request_id: requestId,
         title: z.string().min(1).max(500),
@@ -234,8 +235,7 @@ function registerTaskAdds(server: McpServer, { tasks, writes, saved }: TaskTools
     'tasks_add_steps',
     {
       title: 'Add task Steps',
-      description:
-        'Add 1–8 executable Steps beneath an existing Task/Subtask on explicit owner request. Estimates default to 30 minutes. This does not schedule, commit or complete them. Reuse request_id and identical input after a partial or uncertain response.',
+      description: 'Add 1 to 8 Steps under a task, only when the owner asks. It does not schedule or commit them.',
       inputSchema: z.strictObject({
         request_id: requestId,
         task_id: id,
@@ -281,7 +281,7 @@ function registerTaskChanges(server: McpServer, { tasks, saved }: TaskTools): vo
     {
       title: 'Update task',
       description:
-        'Change only explicitly supplied task fields after an owner request. Use the task’s current etag. Empty text or arrays clear supported fields; omitted fields stay unchanged. A stale etag requires reading again and reviewing the requested change. Reuse request_id and input only for an exact retry.',
+        'Change only the fields the owner asked to change. What is left out stays. Empty text or an empty list clears.',
       inputSchema: z.strictObject({ request_id: requestId, task_id: id, etag, changes: changesSchema }),
       annotations: write,
     },
@@ -303,7 +303,7 @@ function registerTaskChanges(server: McpServer, { tasks, saved }: TaskTools): vo
     {
       title: 'Complete task',
       description:
-        'Complete a task only on explicit owner instruction, using its current etag. Tasks completes its open children, advances recurrence when present and settles related Focus time. focus_day optionally names the queue day; omission uses Tasks’ today. Reuse request_id and identical input for retries.',
+        "Complete a task, only when the owner says so. It completes open children and moves a recurring task on. focus_day: the queue's day, default today.",
       inputSchema: z.strictObject({ request_id: requestId, task_id: id, etag, focus_day: optionalDay }),
       annotations: { ...write, destructiveHint: true },
     },
@@ -324,8 +324,7 @@ function registerTaskChanges(server: McpServer, { tasks, saved }: TaskTools): vo
     'tasks_delete',
     {
       title: 'Soft-delete task',
-      description:
-        'Soft-delete a task and its descendants only on explicit owner instruction. Use the current etag. Reuse request_id and identical input for an exact retry.',
+      description: 'Delete a task and everything under it, only when the owner says so. It can be restored in Tasks.',
       inputSchema: z.strictObject({ request_id: requestId, task_id: id, etag }),
       annotations: { ...write, destructiveHint: true },
     },
@@ -344,7 +343,7 @@ function registerPlanTools(server: McpServer, { tasks }: TaskTools): void {
     {
       title: 'Read Plan',
       description:
-        'Read weekly goals, saved lane orders, next-week commitment IDs, one page of active task planning facts and daily queues. Native stage/board_stage/must_start are Tasks’ facts. Follow task_page.next_page_token for more tasks. This answer does not derive the complete UI candidate lanes. Omitting both day fields reads the current Sunday–Saturday week in the account timezone.',
+        "The weekly goals (Bets), saved lane orders, a page of active tasks with planning facts, and the daily queues. Default: this week, Sunday to Saturday. It does not work out the page's candidate lanes.",
       inputSchema: z.strictObject({
         page_size: pageSize,
         page_token: pageToken,
@@ -373,7 +372,7 @@ function registerPlanTools(server: McpServer, { tasks }: TaskTools): void {
     {
       title: 'Arrange daily queue',
       description:
-        'Explicitly add, move, remove or reorder one executable Step, Standalone action or Quick task in daily queues. No source adds; no destination removes; equal days reorder. before_task_id inserts before an item, otherwise appends. Preserves task dates and deadlines. Each day holds at most 20 items. Reuse request_id and input for retries.',
+        'Add, move, remove or reorder one Step, Standalone action or Quick task in the daily queues (at most 20 a day). No source_day adds, no destination_day removes, the same day reorders. Before_task_id says where, otherwise last. Dates and deadlines stay.',
       inputSchema: z
         .strictObject({
           request_id: requestId,
@@ -403,7 +402,7 @@ function registerPlanTools(server: McpServer, { tasks }: TaskTools): void {
     {
       title: 'Set weekly Bet',
       description:
-        'Save one weekly Bet (the one-line goal of a planning week and area) only on explicit owner instruction. Only this week and next week are writable. week_start is the Monday ID that plan_get reports as plan.week_start; next week is 7 days later. Tasks collapses whitespace and allows 160 characters; empty text clears the Bet. etag is that Bet’s etag from plan_get, or empty when the week and area have none. A linked Key Result stays unchanged. Saving the saved text again is a no-op, so an uncertain answer may be retried with identical input; ETAG_MISMATCH means someone else changed it: read plan_get again and confirm with the owner.',
+        "Save the one-line goal (Bet) of a week and area, only when the owner says so. This week or next only. Week_start is plan_get's plan.week_start, or 7 days later. Empty text clears it. etag is the Bet's, empty when there is none. At most 160 characters.",
       inputSchema: z.strictObject({
         week_start: day,
         area: z.enum(['work', 'personal']),
@@ -431,8 +430,7 @@ function registerPlanTools(server: McpServer, { tasks }: TaskTools): void {
     'focus_get',
     {
       title: 'Read Focus',
-      description:
-        'Read 1–7 days of queues and time records plus the current Focus timer. Omitting both day fields reads the current Sunday–Saturday week in the account timezone. Timer access is read-only.',
+      description: 'Queues, recorded focus time and the running timer of 1 to 7 days (default this week).',
       inputSchema: z.strictObject({ start_day: optionalDay, end_day: optionalDay }),
       annotations: readOnly,
     },

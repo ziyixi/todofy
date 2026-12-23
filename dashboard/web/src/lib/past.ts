@@ -76,8 +76,9 @@ export interface Amounts {
 const noon = (day: string): number => Date.parse(`${day}T12:00:00Z`);
 
 /** What an app handled each day, or null when nothing counts it by day. */
-export function handled(throughput: Throughput | null, from: number): Amounts | null {
-  const days = (throughput?.days ?? []).slice(0, -1).filter(({ day }) => noon(day) >= from);
+export function handled(throughput: Throughput | null, from: number, now: Date): Amounts | null {
+  const today = now.toISOString().slice(0, 10);
+  const days = (throughput?.days ?? []).filter(({ day }) => day < today && noon(day) >= from);
   return throughput === null || days.length < 2
     ? null
     : { unit: throughput.unit, at: days.map(({ day }) => noon(day)), values: days.map(({ value }) => value) };

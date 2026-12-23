@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 import placeholders
+import release_unit
 from api import COMPARE_PAGE, Api, ReleaseError
 from cloudflare import digest, observe, routes_differences, verify, verify_resources
 from deployments import identity, last_good, receipt, record_success, release_units
@@ -431,6 +432,8 @@ def preflight(  # noqa: PLR0917
         raise ReleaseError("PERSISTENT_RESOURCE_IDENTITY_CHANGED")
     tree = declared_tree(source, configs, desired)
     changes = []
+    # Only a normal release can use the exact moves reviewed for that Worker.
+    units = {} if repair else {unit.name: unit for unit in release_unit.workers(source, app)}
     for path, config in zip(WORKERS[app], configs, strict=True):
         saved = next(
             (item for item in (baseline or {}).get("workers", []) if item["script"] == config["name"]),
@@ -462,12 +465,15 @@ def preflight(  # noqa: PLR0917
                     change["reason"] = "FIRST_DEPLOYMENT"
         if repair and any(change["reason"] == "BUILD_IDENTITY_CHANGED" for change in found):
             found += migrations_ahead(cloud, (source / path).parent, config)
+        unit = units.get(config["name"])
         found += routes_differences(
             cloud,
             resources["account_id"],
             resources["zone_id"],
             config["name"],
             desired[config["name"]],
+            remove=unit.remove_hosts if unit else (),
+            take=unit.take_hosts if unit else (),
         )
         changes += [{"script": config["name"], **change} for change in found]
     if not repair:

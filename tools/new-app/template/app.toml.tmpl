@@ -39,6 +39,14 @@ type = "ops_v1"
 binding = "{{binding}}"
 guard = false
 
+[[access]]
+key = "{{app}}"
+kind = "owner"
+worker = "{{app}}"
+name = "{{app}}"
+paths = [""]
+session = "24h"
+
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.login]
 [plugins.status]

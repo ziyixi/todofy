@@ -1,6 +1,6 @@
 /**
  * Many records over time, for the framework-free pages: the choice of the time that is read, and one dense line for
- * each record. `lists.tsx` writes the same markup in React. The chart over them is `history`.
+ * each record. `lists-react.tsx` writes the same markup in React. The chart over them is `history`.
  */
 import { el, segmented, type Child } from '@ziyixi/ui-dom';
 import { rangeChoices, rangeSpan, spanWords, type ReadyRange } from './range.ts';

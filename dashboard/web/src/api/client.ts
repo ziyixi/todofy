@@ -47,6 +47,7 @@ import {
   PasskeyStatusSchema,
   RemovePasskeyResponseSchema,
   RequestWebsiteSyncResponseSchema,
+  RestoreStorageBatchResponseSchema,
   RunCanaryResponseSchema,
   SetOpsSwitchResponseSchema,
   StartPasskeyAssertionRequestSchema,
@@ -374,6 +375,10 @@ export const api = {
         requestId,
         ...(proof === undefined ? {} : { proof }),
       }),
+    ),
+  restoreStorageBatch: (batch: string, proof: string, requestId = newRequestId()) =>
+    wire(RestoreStorageBatchResponseSchema, () =>
+      client.restoreStorageBatch({ name: 'opsInbox', batch, proof, requestId }),
     ),
   /** Undoes a change in effect, with a passkey proof for exactly it (purpose `undo`). */
   undoOpsChange: (name: string, proof?: string, requestId: string = newRequestId()): Promise<UndoOpsChangeResponse> =>

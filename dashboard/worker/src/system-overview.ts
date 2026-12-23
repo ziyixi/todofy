@@ -193,7 +193,8 @@ export function amounts(input: Pick<OverviewInput, 'days' | 'statuses' | 'now'>)
       return current === null ? null : { unit, last_day: current, last_week: current, days: [], hours: [] };
     }
     const entries = names.map((day) => byDay.get(day)?.[entry]);
-    const amount = names.flatMap((day, index) => {
+    // The current rolling window includes yesterday. Only completed days have a daily amount.
+    const amount = (kind === 'rolling' ? names.slice(0, -1) : names).flatMap((day, index) => {
       const value = dayAmount(entries[index], reading);
       return value === null ? [] : [{ day, value }];
     });
@@ -201,13 +202,20 @@ export function amounts(input: Pick<OverviewInput, 'days' | 'statuses' | 'now'>)
     const recent = kind === 'rolling' ? current : lastDay(today, yesterday, counter, now);
     if (recent === null) return null;
     const week = new Set(names.slice(-WEEK_DAYS));
+    // Sample the same UTC slot on each earlier day instead of summing overlapping peaks.
+    const total =
+      kind === 'rolling'
+        ? entries
+            .slice(-WEEK_DAYS, -1)
+            .reduce(
+              (sum, day) => sum + (valueAt(day?.ticks?.[counter], slotOf(now)) ?? day?.counts?.[counter] ?? 0),
+              recent,
+            )
+        : amount.reduce((sum, each) => sum + (week.has(each.day) ? each.value : 0), 0);
     return {
       unit,
       last_day: recent,
-      last_week: Math.max(
-        recent,
-        amount.reduce((sum, each) => sum + (week.has(each.day) ? each.value : 0), 0),
-      ),
+      last_week: Math.max(recent, total),
       days: amount,
       hours: kind === 'rolling' ? [] : hours(yesterday, today, counter, now),
     };

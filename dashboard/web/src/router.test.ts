@@ -1,6 +1,22 @@
 import { canonicalHash, LEGACY_ANCHORS, parseHash, routeHash, TAB_VIEW } from './router';
 
 describe('hash routes', () => {
+  it('opens a restore confirmation for a single valid Storage target only', () => {
+    const hash = '#/apps/storage/restore/tasks-copies:sample-1';
+    expect(parseHash(hash)).toEqual({ view: 'apps', app: 'storage', batch: 'tasks-copies:sample-1' });
+    expect(routeHash(parseHash(hash))).toBe(hash);
+    for (const invalid of [
+      '../file',
+      'bad:short',
+      'tasks-copies:%2fescape',
+      'one:sample-1:two',
+      'a'.repeat(64) + ':' + 'b'.repeat(64),
+    ])
+      expect(parseHash(`#/apps/storage/restore/${invalid}`)).not.toHaveProperty('batch');
+    expect(parseHash('#/apps/home/restore/tasks-copies:sample-1')).not.toHaveProperty('batch');
+    expect(parseHash('#/ops/storage/restore/tasks-copies:sample-1')).not.toHaveProperty('batch');
+  });
+
   it('parses the pages and what they open', () => {
     expect(parseHash('')).toEqual({ view: 'home' });
     expect(parseHash('#/')).toEqual({ view: 'home' });

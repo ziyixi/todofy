@@ -97,6 +97,8 @@ submit telemetry. Missing telemetry remains unknown, and process/readiness check
 
 ## 工作负载就绪
 
+网关换版期间仍能回答健康检查时，发布未就绪单独提示。登录异常保留独立提醒，健康探针失联仍报严重故障。
+
 “k3s”与“定时任务”两步，以及每个应用的细节窗口，按应用显示部署声明的公开监控别名：分组取工作负载的 `app.kubernetes.io/part-of` 标签（app.toml 的 id，
 `tools/service-catalog/completeness.py` 在 CI 里要求每个 k3s 工作负载都带它），公开应用显示 app.toml 里的名字
 （`web/src/apps.ts` 的生成区段 `vps-apps`），私有应用显示 id，没有标签的旧报告行归入“未归属应用”。常驻服务显示

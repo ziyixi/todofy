@@ -246,6 +246,7 @@ function paint(options: HistoryOptions, frame: Frame): void {
   };
   const commit = () => {
     if (chosen[0] !== given[0] || chosen[1] !== given[1]) options.onWindow(spanOf(chosen));
+    else if (chosen !== given) show(given, true);
   };
 
   const edge = (node: SVGGElement, which: 0 | 1) => {

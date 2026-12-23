@@ -84,6 +84,19 @@ class AuditSources(unittest.TestCase):
             with self.subTest(package=package or "//"):
                 self.assertLessEqual(checked, audited(package))
 
+    def test_referenced_packages_are_staged_for_the_audits(self):
+        # The manifest can miss a whole subpackage, including its BUILD file. Check from its users.
+        for path in build_files():
+            if not path.endswith("BUILD.bazel"):
+                continue
+            text = re.sub(r"(?m)^\s*#.*$", "", (ROOT / path).read_text())
+            labels = re.findall(r'"//([A-Za-z0-9_./-]+)(?::([^"{}%$]+))?"', text)
+            for package, target in set(labels):
+                if package in {"visibility", "conditions"} or target in {"__pkg__", "__subpackages__"}:
+                    continue
+                with self.subTest(path=path, package=package):
+                    self.assertTrue((ROOT / package / "BUILD.bazel").is_file(), f"{path} needs //{package}")
+
     def test_doc_files_mirror_audit_roots(self):
         # The aggregates are built from the same list, so a root cannot join one and miss another.
         self.assertEqual(aggregate("repository_audit_files"), '[root + ":source_audit_files" for root in AUDIT_ROOTS]')

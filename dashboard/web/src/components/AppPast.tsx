@@ -67,7 +67,7 @@ function lanesOf({ entry, overview, releases, record, backupAt, extra, now, onDa
 export function AppPast(props: AppPastProps) {
   const { entry, overview, releases, record, backupAt, extra, now, onDay } = props;
   const amounts = useMemo(
-    () => handled(countedStop(overview, entry.id)?.throughput ?? null, lastDays(now)[0]?.from ?? 0),
+    () => handled(countedStop(overview, entry.id)?.throughput ?? null, lastDays(now)[0]?.from ?? 0, now),
     [overview, entry, now],
   );
   const drawing = useMemo(() => {
