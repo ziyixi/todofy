@@ -1,12 +1,15 @@
 """The client: the token both sides derive, and what it does with each answer."""
 
 import hashlib
+import http.server
 import itertools
 import json
 import tempfile
+import threading
+import time
 import tomllib
 import unittest
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from unittest import mock
 
@@ -92,20 +95,64 @@ class ShelfTest(unittest.TestCase):
 
     def test_a_part_that_drips_in_is_asked_for_again(self) -> None:
         """Each piece comes in time, but the answer would take hours: the read timeout alone never ends that."""
-        clock = itertools.count(step=40)
+        clock = itertools.count(start=time.monotonic(), step=40)
         dripped: list[bytes] = []
 
-        def drip() -> Iterator[bytes]:
+        async def drip() -> AsyncIterator[bytes]:
             for _ in range(1_000):
                 dripped.append(b"x")
                 yield b"x"
 
         shelf = self.shelf(lambda _: httpx.Response(200, content=drip()), httpx.Response(200, content=b"whole"))
-        with mock.patch("books_convert.shelf.time.monotonic", lambda: next(clock)):
+        with mock.patch("books_convert.shelf.monotonic", lambda: next(clock)):
             part = next(shelf.parts(BOOK))
         self.assertEqual((part, self.waited), (b"whole", [1.0]))
         self.assertEqual(len(dripped), 4, "it was left after 150 seconds")
         self.assertEqual(self.beat.call_count, 2, "each try is a sign of life")
+
+    def test_rotating_the_token_does_not_reset_the_attempt_budget(self) -> None:
+        shelf = self.shelf(refusal(401, "UNAUTHORIZED"), httpx.Response(200, content=b"stored"))
+        clock = itertools.count(start=time.monotonic(), step=80)
+        with mock.patch("books_convert.shelf.monotonic", lambda: next(clock)), self.assertRaises(httpx.ReadTimeout):
+            shelf._once("GET", "part", {}, None, slow=True)
+        self.assertEqual(len(self.asked), 2)
+
+    def test_last_read_cannot_wait_past_the_whole_deadline(self) -> None:
+        """An answer starts, drips bytes, then stalls just before the attempt would end."""
+        stop = threading.Event()
+
+        class Drip(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self.send_response(200)
+                self.send_header("content-length", "100")
+                self.end_headers()
+                for _ in range(4):
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    if stop.wait(0.1):
+                        return
+                stop.wait(3)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(stop.set)
+        shelf = Shelf(f"http://127.0.0.1:{server.server_port}", ["synthetic"])
+        self.addCleanup(shelf.close)
+        with (
+            mock.patch.object(subject, "WHOLE_SECONDS", 0.6),
+            mock.patch.object(subject, "_READING", httpx.Timeout(2.5)),
+        ):
+            started = time.monotonic()
+            with self.assertRaises(httpx.ReadTimeout):
+                shelf._once("GET", "part", {}, None, slow=True)
+            took = time.monotonic() - started
+        self.assertGreaterEqual(took, 0.5)
+        self.assertLess(took, 1.1)
 
     def test_it_gives_up_with_the_reason(self) -> None:
         shelf = self.shelf(*[refusal(503, "RESTORE_RUNNING")] * 5)

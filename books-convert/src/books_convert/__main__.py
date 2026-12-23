@@ -5,14 +5,17 @@ It keeps nothing: a book it had not finished when it ended waits on the shelf ag
 """
 
 import contextlib
+import fcntl
 import json
 import os
+import shutil
 import signal
 import sys
 import tempfile
 import threading
 import time
 import traceback
+from collections.abc import Iterator
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +33,8 @@ AWAY_SECONDS = wait(60)
 # The loop beats at least once a minute, also while it converts, and before every call; one call and the pause after it
 # take less than three (shelf.py). After more than this it hangs, and the cluster starts the program again.
 SILENT_SECONDS = 240
+FOLDER = "book-"
+_WORKSPACE = ".books-convert"
 # The image names the commit it was built from here (tools/bazel/images/image_identity.py).
 BUILD_INFO = Path("/opt/books-convert/build-info.json")
 
@@ -98,6 +103,31 @@ def health_server(pulse: Pulse, port: int) -> ThreadingHTTPServer:
     return server
 
 
+@contextlib.contextmanager
+def _in_use(folder: Path) -> Iterator[None]:
+    """Two local converters may share a temporary directory. A killed process releases its lock."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _clear() -> None:
+    """Only the converter's own marked, unlocked folders can be reclaimed."""
+    for folder in Path(tempfile.gettempdir()).glob(FOLDER + "????????"):
+        with contextlib.suppress(FileNotFoundError, BlockingIOError):
+            if folder.is_symlink() or not folder.is_dir() or folder.stat().st_uid != os.geteuid():
+                continue
+            marker = folder / _WORKSPACE
+            if marker.is_symlink() or not marker.is_file():
+                continue
+            with _in_use(folder):
+                if all(child.name in {_WORKSPACE, "book", "file.pdf", "pages"} for child in folder.iterdir()):
+                    shutil.rmtree(folder)
+
+
 def serve(shelf: Shelf, stop: threading.Event, pulse: Pulse) -> None:
     """Take books until told to stop."""
     away = ""
@@ -115,7 +145,8 @@ def serve(shelf: Shelf, stop: threading.Event, pulse: Pulse) -> None:
         if book is None:
             stop.wait(POLL_SECONDS)
             continue
-        with tempfile.TemporaryDirectory(prefix="book-") as folder:
+        with tempfile.TemporaryDirectory(prefix=FOLDER) as folder, _in_use(Path(folder)):
+            (Path(folder) / _WORKSPACE).touch(exist_ok=False)
             try:
                 with step("book.turn", [book.book_id]):
                     line = turn(shelf, book, Path(folder), stop=stop, beat=pulse.beat)
@@ -130,6 +161,7 @@ def run() -> int:
     if not tokens:
         log({"event": "misconfigured", "code": "NO_TOKEN"})
         return 1
+    _clear()
     stop, pulse = threading.Event(), Pulse()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())

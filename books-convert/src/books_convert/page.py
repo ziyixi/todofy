@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from books_convert.columns import Item, edges_of, gutters, lines_between, reading_order, side_of
-from books_convert.flow import Flow, Tools, is_contents
+from books_convert.flow import Flow, Tools, contents_lines
 from books_convert.formulas import cut_number, displays, mark_fractions
 from books_convert.model import Block, Box, Line, Span
 from books_convert.read import Page
@@ -143,6 +143,9 @@ def page_blocks(page: Page, tools: Tools) -> list[Block]:
     body: list[Span] = []
     for s in page.spans:
         (page.furniture if is_furniture(seen, s, page.number - 1) else body).append(s)
+    # Too little text to pick an orientation reliably. Keep the page and its searchable words together.
+    if body and not any(span.upright for span in body):
+        return [_figure((0, 0, page.width, page.height), page, body, tools.crop)]
     shapes = sort_shapes(replace(page, spans=body), seen)
     items: list[Item] = []
     for box in shapes.figures:
@@ -153,7 +156,7 @@ def page_blocks(page: Page, tools: Tools) -> list[Block]:
         taken = {id(s) for s in table.spans}
         body = [s for s in body if id(s) not in taken]
     body += _drawn_bullets(page, body, shapes.figures)
-    page.furniture += [s for s in body if not s.upright]
+    # Sideways body text left on a mixed page counts as lost, unlike real running heads.
     body = [s for s in body if s.upright]
     mark_fractions(body, [d.box for d in page.drawings if d.plain], seen)
     cuts = gutters(body, seen)
@@ -164,9 +167,11 @@ def page_blocks(page: Page, tools: Tools) -> list[Block]:
     margins = [] if cuts else [x for x, there in ((text[0] - 2, before), (text[1] + 2, beside)) if there]
     lines: list[Line] = lines_between(body, sorted([*cuts, *margins]), seen)
     # An index at the end looks the same, and is no contents.
-    if page.number <= max(40, seen.pages // 8) and is_contents(lines, tools.outline):
-        page.furniture += body
-        return []
+    if page.number <= max(40, seen.pages // 8):
+        printed = contents_lines(lines, tools.outline)
+        if printed:
+            page.furniture.extend(span for line in printed for span in line.spans)
+            lines = [line for line in lines if line not in printed]
     for block, group in _formulas(lines, items, cuts, page, tools):
         items.append(Item((block.x, block.y, block.x + block.width, block.bottom), thing=block))
         lines = [li for li in lines if li not in group]

@@ -2,7 +2,8 @@
 
 The file comes from anywhere, and the library that reads it is written in C: a file that breaks it, or that asks for all
 the memory there is, ends this process and not the service. It writes the book's files into the folder and says on its
-standard output, one JSON object a line, how far it is (`{"percent": 40}`) and, when there is no book, why
+standard output, one JSON object a line, how far it is (`{"percent": 40}`), how many source words per thousand are
+missing (`{"lost": 3}`) and, when there is no book, why
 (`{"cause": "LOCKED"}`; `at` then names the line of code, never the file's words).
 
 A scanned book is read by a model, which this process cannot ask: it draws page 7 as `pages/7.jpg` beside the folder and
@@ -97,10 +98,7 @@ def _read(doc: pymupdf.Document, pages: Path, say: Callable[..., None]) -> Conve
         said = pages / f"{number}.json"
         return from_wire(pb.PageReading, json.loads(said.read_text())).message if said.exists() else None
 
-    book = convert_scan(doc, reading)
-    if not any(chapter.letters for chapter in book.written.chapters):
-        raise Refused("PICTURES_ONLY")
-    return book
+    return convert_scan(doc, reading)
 
 
 def run(path: Path, folder: Path, say: Callable[..., None]) -> None:
@@ -112,6 +110,10 @@ def run(path: Path, folder: Path, say: Callable[..., None]) -> None:
         say(percent=value)
 
     book = _read(doc, folder.with_name("pages"), say) if scan else convert(path, _sharing(percent, 0, READ_SHARE))
+    if not any(chapter.letters for chapter in book.written.chapters):
+        raise Refused("PICTURES_ONLY")
+    if book.words:
+        say(lost=round(1000 * book.lost_share))
     for file in files(path, book, _sharing(percent, SCAN_SHARE if scan else READ_SHARE, 100)):
         target = folder / file.path
         target.parent.mkdir(parents=True, exist_ok=True)
