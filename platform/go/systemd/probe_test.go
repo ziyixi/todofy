@@ -46,7 +46,10 @@ func host() map[string]answer {
 // identity away.
 func serveBus(t *testing.T, answers map[string]answer, refuse bool) (socket string, calls *[]string) {
 	t.Helper()
-	socket = filepath.Join(t.TempDir(), "bus")
+	// A long host temporary path can exceed the Unix socket limit. Each listener keeps its own subdirectory.
+	dir := t.TempDir()
+	t.Chdir(filepath.Dir(dir))
+	socket = filepath.Join(filepath.Base(dir), "bus")
 	listener, err := new(net.ListenConfig).Listen(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +205,7 @@ func TestABusThatCannotBeUsedLeavesTheServiceUnknown(t *testing.T) {
 		ctx          context.Context
 		want         Reading
 	}{
-		{"no socket", filepath.Join(t.TempDir(), "none"), t.Context(), Reading{Stage: "BUS", Code: "UNREADABLE"}},
+		{"no socket", "none", t.Context(), Reading{Stage: "BUS", Code: "UNREADABLE"}},
 		{"another identity", refusing, t.Context(), Reading{Stage: "BUS", Code: "AUTH_FAILED"}},
 		{"no answer", silent, brief, Reading{Stage: "GET_UNIT", Code: "TIMEOUT"}},
 	} {
