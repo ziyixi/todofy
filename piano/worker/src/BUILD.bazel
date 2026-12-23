@@ -8,6 +8,7 @@ worker_sources(
         "//packages/backup-kit",
         "//packages/edge-auth",
         "//packages/ops-kit",
+        "//packages/tracing",
         "//packages/worker-jobs",
         "//piano/programs",
     ],
