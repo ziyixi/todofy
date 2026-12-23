@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   board,
@@ -100,6 +100,31 @@ describe('the overview frame', () => {
     window.history.back();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(window.location.hash).toBe('#/days');
+  });
+
+  it('returns to a mark that was repainted behind the open window', () => {
+    const box = chartBox(DAYS);
+    document.body.append(box);
+    screen.getByRole('img', { name: '12/11，2' }).focus();
+    const detail = openDetail('12/11', '那天');
+    screen.getByRole('button', { name: '关闭' }).focus();
+    box.chart.update(columns({ label: '每天', at: ['12/10', '12/11'], series: [{ name: '次', values: [1, 5] }] }));
+    detail.close();
+    expect(document.activeElement).toBe(screen.getByRole('img', { name: '12/11，5' }));
+  });
+
+  it('only allows a deliberate close after a form turns into a one-time key', () => {
+    const detail = openDetail('新建密钥', '名称');
+    detail.show({ title: '新密钥', buttonsOnly: true }, '只显示一次');
+    const dialog = screen.getByRole('dialog', { name: '新密钥' });
+    expect(dialog.getAttribute('closedby')).toBe('none');
+    expect(screen.queryByRole('button', { name: '关闭' })).toBeNull();
+    expect(dialog.dispatchEvent(new Event('cancel', { cancelable: true }))).toBe(false);
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(dialog).toBeInTheDocument();
+    detail.close();
+    expect(dialog).not.toBeInTheDocument();
   });
 
   it('keeps the detail when a press inside it is let go outside', () => {
@@ -219,12 +244,19 @@ describe('the rail', () => {
 });
 
 describe('React', () => {
-  it('opens the detail of a mark and returns the focus to it', async () => {
+  it.each([false, true])('returns focus to a mark after a React detail closes (repaint %s)', async (repaint) => {
     const close = vi.fn();
-    function Page() {
+    function Page({ value }: { value: number }) {
       const [day, setDay] = useState<number | null>(null);
-      const [drawing] = useState(() =>
-        columns({ label: '每天', at: ['12/10', '12/11'], series: [{ name: '次', values: [1, 2] }], pick: setDay }),
+      const drawing = useMemo(
+        () =>
+          columns({
+            label: '每天',
+            at: ['12/10', '12/11'],
+            series: [{ name: '次', values: [1, value] }],
+            pick: setDay,
+          }),
+        [value],
       );
       const done = () => {
         close();
@@ -241,14 +273,16 @@ describe('React', () => {
         </>
       );
     }
-    render(<Page />);
+    const { rerender } = render(<Page value={2} />);
     const mark = screen.getByRole('button', { name: '12/11，2' });
     mark.focus();
     mark.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(await screen.findByRole('dialog', { name: '第 2 天' })).toHaveTextContent('那天');
+    screen.getByRole('button', { name: '关闭' }).focus();
+    if (repaint) rerender(<Page value={5} />);
     screen.getByRole('button', { name: '关闭' }).click();
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(close).toHaveBeenCalledOnce();
-    expect(document.activeElement).toBe(mark);
+    expect(document.activeElement).toBe(repaint ? screen.getByRole('button', { name: '12/11，5' }) : mark);
   });
 });

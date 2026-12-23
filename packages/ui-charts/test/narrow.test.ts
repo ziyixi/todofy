@@ -1,14 +1,27 @@
 /** Charts on a phone: what they still name without the room of a wide page, and what a finger's tap opens. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { matrix, mountChart, spark, timeline, type Drawing, type TimelineOptions } from '../src/index.ts';
+import {
+  flow,
+  matrix,
+  mountChart,
+  spark,
+  textWidth,
+  timeline,
+  type Drawing,
+  type TimelineOptions,
+} from '../src/index.ts';
 
 const PHONE = 350;
 let width = PHONE;
+let resize: () => void;
 
 beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
       observe = () => undefined;
       disconnect = () => undefined;
     },
@@ -55,6 +68,58 @@ describe('the names of several lines', () => {
     expect(legend(paint(timeline({ ...options, lines: { ...lines, series: lines.series.slice(0, 1) } })))).toEqual([]);
     expect(legend(paint(timeline({ ...options, lines: { ...lines, named: true } })))).toEqual([]);
   });
+});
+
+it('keeps the same zoomed interval when the plot narrows and widens again', () => {
+  const runs = [0, 50, 100].map((from) => ({ from, to: from, tip: { title: String(from), rows: [] } }));
+  const host = paint(
+    timeline({ label: '记录', axis: 'number', from: 0, to: 100, zoom: true, lanes: [{ name: '收到', runs }] }),
+    1300,
+  );
+  const zoom = host.querySelector<HTMLButtonElement>('button[aria-label="放大"]');
+  for (let n = 0; n < 4; n += 1) zoom?.click();
+  const visible = () => [...host.querySelectorAll('.pc-chart-run')].map((node) => node.getAttribute('aria-label'));
+  expect(visible()).toEqual(['50']);
+  for (const size of [600, PHONE, 1300]) {
+    width = size;
+    resize();
+    expect(visible()).toEqual(['50']);
+  }
+});
+
+it('shows a four-column flow through its destination on a phone without overlapping the next column', () => {
+  const stops = ['到信', '由自己的规则判定', 'P1 今天处理', '留在收件箱'].map((name, column) => ({
+    name,
+    column,
+    id: String(column),
+  }));
+  const links = stops.slice(1).map(({ id }, index) => ({ from: String(index), to: id, value: 529 }));
+  const host = paint(flow({ label: '去向', stops, links }));
+  expect(host.querySelector('svg')?.getAttribute('width')).toBe(String(PHONE));
+  const marks = [...host.querySelectorAll('.pc-chart-stop')];
+  expect(marks.at(-1)?.textContent).toContain('留在收件箱');
+  expect(marks[1]?.getAttribute('aria-label')).toContain('由自己的规则判定');
+  for (const [index, mark] of marks.entries()) {
+    const label = mark.querySelector('text');
+    const edge = marks[index + 1]?.querySelector('rect[fill]')?.getAttribute('x') ?? PHONE;
+    expect(Number(label?.getAttribute('x')) + textWidth(label?.textContent ?? '')).toBeLessThanOrEqual(Number(edge));
+  }
+});
+
+it.each(['Claude', 'Gemini'])('keeps the visible name of %s inside the spoken name on a phone', (provider) => {
+  const stops = ['到信', `${provider} 判断`, 'P1 今天看', '留在收件箱'].map((name, column) => ({
+    name,
+    column,
+    id: String(column),
+  }));
+  const links = stops.slice(1).map(({ id }, index) => ({ from: String(index), to: id, value: 32 }));
+  // The 390 px mail overview leaves the plot 313 px inside its margins and panel.
+  for (const available of [PHONE, 313, 288]) {
+    const host = paint(flow({ label: '去向', stops, links, unit: '封', pickStop: vi.fn() }), available);
+    const stop = host.querySelectorAll('.pc-chart-stop')[1];
+    expect(stop?.textContent, String(available)).toBe(provider);
+    expect(stop?.getAttribute('aria-label')).toBe(`${provider} 判断，32封`);
+  }
 });
 
 describe('the groups of a grid', () => {

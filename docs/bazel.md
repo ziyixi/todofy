@@ -177,6 +177,10 @@ the sources itself. A `unittest_test` with `shard_count` is dealt the same way b
 too close to its timeout or holds up the branch runs is split this way, never given a longer timeout; look first for
 work its cases repeat.
 
+The repository audits follow each Worker's checked child packages and app-local plugins, including a second
+Worker's plugins declared at the app root. A BUILD file that names a local package must see its BUILD file in
+the staged audit inputs. Keep the parent audit group connected when adding a subpackage.
+
 ## Review checks
 
 The [registry](../tools/rules/rules.toml) owns the repair commands. ESLint suppression pruning and

@@ -343,8 +343,28 @@ describe('the keyboard', () => {
       columns({ label: '次数', at: ['1', '2'], series: [{ name: '次', values: [1, last] }] });
     const { host, view } = paint(drawing(2));
     host.querySelectorAll<SVGElement>('[role="img"]')[1]?.focus();
-    view.update(drawing(5));
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('2，5');
+    const focused = vi.spyOn(SVGElement.prototype, 'focus');
+    try {
+      view.update(drawing(5));
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('2，5');
+      expect(focused).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      focused.mockRestore();
+    }
+  });
+
+  it('leaves browser shortcuts alone while plain arrows still move between marks', () => {
+    const { host } = paint(columns({ label: '次数', at: ['1', '2'], series: [{ name: '次', values: [1, 2] }] }));
+    const [one, two] = host.querySelectorAll<SVGElement>('[role="img"]');
+    two?.focus();
+    for (const modifier of ['altKey', 'metaKey', 'ctrlKey']) {
+      const key = new KeyboardEvent('keydown', { cancelable: true, key: 'ArrowLeft', [modifier]: true });
+      two?.dispatchEvent(key);
+      expect(key.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(two);
+    }
+    press(document.activeElement, 'ArrowLeft');
+    expect(document.activeElement).toBe(one);
   });
 });
 
@@ -401,15 +421,13 @@ describe('timeline', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('采集，20 分');
   });
 
-  it('starts its value axis at 0, or by the lowest value for one that does not stand on 0', () => {
+  it('starts its value axis at zero and includes negative values', () => {
     const lines = { at: [0, 100], series: [{ name: '净值', values: [98, 104] }] };
     const axis = (host: Element) =>
       [...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent);
     expect(axis(paint(timeline({ ...options, lines })).host)[0]).toBe('0');
-    const low = axis(paint(timeline({ ...options, lines: { ...lines, start: 'lowest' } })).host);
-    expect(low[0]).toBe('98');
-    const below = { at: [0, 100], start: 'lowest' as const, series: [{ name: '差', values: [-4, 2] }] };
-    expect(axis(paint(timeline({ ...options, lines: below })).host)).toContain('0');
+    const below = { at: [0, 100], series: [{ name: '差', values: [-4, 2] }] };
+    expect(axis(paint(timeline({ ...options, lines: below })).host)).toEqual(expect.arrayContaining(['-4', '0']));
   });
 
   it('marks whole numbers only on the axis of a count, and parts of one where a value has them', () => {
@@ -921,6 +939,13 @@ describe('history', () => {
     const fine = shown([day(4), day(5)], { detail });
     expect(fine.columnsOf()).toHaveLength(24);
     expect(fine.columnsOf()[9]).toBe('12/4 周五 09:00 – 10:00，9');
+    fine.edges[1]?.dispatchEvent(new MouseEvent('pointerdown', { clientX: 288, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 432 }));
+    expect(fine.columnsOf()).toHaveLength(3);
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 288 }));
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 288 }));
+    expect(fine.columnsOf()).toHaveLength(24);
+    expect(fine.onWindow).not.toHaveBeenCalled();
   });
 });
 
