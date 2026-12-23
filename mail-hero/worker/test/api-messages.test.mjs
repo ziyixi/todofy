@@ -3,6 +3,41 @@ import assert from 'node:assert/strict';
 import { detailOf, idOf, query, quote, reasonOf, sendMessage } from './owner-api.mjs';
 import { endpoint, environment, message, session } from './native-env.mjs';
 
+test('the overview counts stopped letters once, only until another delivery takes over',async()=>{
+  const env=environment();
+  const api=await session(env);
+  const target=await endpoint(api);
+  const id=await message(env);
+  const stopped=async()=>{
+    const answer=await api('GET','/overview');
+    assert.equal(answer.status,200);
+    return answer.data.failed_delivery_count??0;
+  };
+  const first=await sendMessage(api,id,target.id);
+  const event=idOf(first.data.delivery.name);
+  const fail=async(key)=>env.DB.prepare("UPDATE deliveries SET state='failed',last_error='http_401' WHERE event_id=?").bind(key).run();
+  await fail(event);
+  const counts=[await stopped()];
+  const resend=async(key)=>{
+    const result=await api('POST','/deliveries/'+key+':resend',{
+      request_id:crypto.randomUUID(),endpoint:'endpoints/'+target.id,message_etag:(await api('GET','/messages/'+id)).data.etag,
+    });
+    assert.equal(result.status,200);
+    return idOf(result.data.delivery.name);
+  };
+  const second=await resend(event);
+  counts.push(await stopped());
+  await fail(second);
+  counts.push(await stopped());
+  const third=await resend(second);
+  await env.DB.prepare("UPDATE deliveries SET state='delivered',delivered_at=? WHERE event_id=?").bind(new Date().toISOString(),third).run();
+  counts.push(await stopped());
+  assert.deepEqual(counts,[1,0,1,0]);
+  const counters=await env.DB.prepare('SELECT deliveries_failed,deliveries_delivered FROM app_counters WHERE id=1').first();
+  assert.equal(counters.deliveries_failed,2);
+  assert.equal(counters.deliveries_delivered,1);
+});
+
 test('retention shortening requires an owner/etag/policy-bound preview and never deletes content in the settings request', async () => {
   const env = environment(),
     api = await session(env);

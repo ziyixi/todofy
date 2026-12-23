@@ -120,6 +120,14 @@ describe('the time it reads', () => {
   const iso = (month: number, day: number) => new Date(2026, month - 1, day).toISOString();
   const lastFilter = (fake: FakeServer) => fake.callsOf('listMessages').at(-1)?.['filter'];
 
+  it('reads the new local day when a first page returns after midnight',async()=>{
+    const fake=inbox('/inbox');
+    await waitFor(()=>expect(lastFilter(fake)).toContain('receive_time < "'+iso(9,29)+'"'));
+    vi.setSystemTime(new Date(2026,8,29,9));
+    act(()=>{document.dispatchEvent(new Event('visibilitychange'));});
+    await waitFor(()=>expect(lastFilter(fake)).toContain('receive_time < "'+iso(9,30)+'"'));
+  });
+
   it('opens on the last thirty days over a chart of all of them, and a press reads another time', async () => {
     const fake = inbox('/inbox');
     expect(await screen.findByText(/3 封，全部时间里有 4 封/)).toBeTruthy();

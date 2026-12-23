@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { CopyButton, Meter } from '../components/ui';
 import { RouteError } from './RouteError';
 import { overview, recommendationReport, setup, summaryReport } from '../test/fixtures';
@@ -9,6 +9,8 @@ import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { apiError, mockApi, renderApp } from '../test/harness';
 
 describe('digest page', () => {
+  beforeEach(()=>{vi.useFakeTimers({toFake:['Date'],now:Date.parse('2026-09-28T14:00:00Z')});});
+  afterEach(()=>{vi.useRealTimers();});
   const stored = {
     'GET /api/v1/latestReports': {
       name: 'latestReports',
@@ -45,6 +47,20 @@ describe('digest page', () => {
     await user.click(within(summary).getByRole('button', { name: '重新生成摘要' }));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.getByRole('dialog', { name: '重新生成每日摘要' })).toBeInTheDocument();
+  });
+
+  it('dates a delayed report and offers to make a fresh one without writing on its own',async()=>{
+    const user=userEvent.setup();
+    vi.setSystemTime(Date.parse('2026-09-30T15:30:00Z'));
+    const {calls}=mockApi(stored);
+    renderApp('/digest');
+    const panel=await screen.findByRole('region',{name:/9月28日的日报/});
+    expect(panel).toHaveTextContent('不是今天的');
+    expect(panel).not.toHaveTextContent('正常');
+    expect(within(panel).getByRole('button',{name:'现在生成日报'})).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button',{name:'看全文'}));
+    expect(screen.getByRole('dialog',{name:/9月28日的日报/})).toHaveTextContent('不是今天的');
+    expect(calls.every(call=>call.method==='GET')).toBe(true);
   });
 
   it('opens the reasons of the recommended tasks', async () => {

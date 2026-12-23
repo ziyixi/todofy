@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act,cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { create } from '@ziyixi/proto/protobuf';
 import { Delivery_State, DeliveryAttemptSchema } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
@@ -29,7 +29,38 @@ afterAll(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('moves the day boundary at Pacific midnight without another click',async()=>{
+  vi.useFakeTimers({toFake:['Date'],now:Date.parse('2026-09-29T05:00:00Z')});
+  const fake=installFakeServer();
+  fake.answer.listDeliveries=()=>create(ListDeliveriesResponseSchema,{});
+  renderAt(<DeliveriesPage/>,'/deliveries?range=1d');
+  const filter=()=>fake.callsOf('listDeliveries').at(-1)?.['filter'];
+  await waitFor(()=>expect(filter()).toContain('create_time >= "2026-09-28T07:00:00.000Z"'));
+  vi.setSystemTime(Date.parse('2026-09-29T16:00:00Z'));
+  act(()=>{document.dispatchEvent(new Event('visibilitychange'));});
+  await waitFor(()=>expect(filter()).toContain('create_time >= "2026-09-29T07:00:00.000Z"'));
+});
+
+it('advances a visible list on its next quarter hour, leaving fixed ranges in place',async()=>{
+  vi.useFakeTimers({toFake:['Date','setInterval','clearInterval'],now:Date.parse('2026-09-29T06:55:00Z')});
+  const fake=installFakeServer();
+  fake.answer.listDeliveries=()=>create(ListDeliveriesResponseSchema,{});
+  renderAt(<DeliveriesPage/>,'/deliveries?range=1d');
+  const filter=()=>fake.callsOf('listDeliveries').at(-1)?.['filter'];
+  await waitFor(()=>expect(filter()).toContain('create_time >= "2026-09-28T07:00:00.000Z"'));
+  act(()=>{vi.advanceTimersByTime(15*60_000);});
+  await waitFor(()=>expect(filter()).toContain('create_time >= "2026-09-29T07:00:00.000Z"'));
+  cleanup();
+  renderAt(<DeliveriesPage/>,'/deliveries?range=2026-08-01_2026-08-04');
+  await waitFor(()=>expect(filter()).toContain('create_time >= "2026-08-01T07:00:00.000Z"'));
+  const last=filter();
+  vi.setSystemTime(Date.parse('2026-09-30T19:00:00Z'));
+  act(()=>{document.dispatchEvent(new Event('visibilitychange'));});
+  expect(filter()).toBe(last);
 });
 
 it('keeps the selected attempt result and exact interval while paging, labelled in the browser zone', async () => {
