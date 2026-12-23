@@ -112,6 +112,7 @@ beforeAll(async () => {
     harness.db
       .prepare("INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES('home',?,4)")
       .bind(project.id),
+    harness.db.prepare("INSERT INTO reminder_settings VALUES('settings',1,15,0,7)"),
     harness.db.prepare("INSERT INTO task_inbox_days(source,day,requests) VALUES('watch','2030-10-21',1)"),
   ]);
   // Quotes, line breaks and CJK in every text a person writes, and places between two others with all their digits.

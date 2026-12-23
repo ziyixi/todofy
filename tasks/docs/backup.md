@@ -21,8 +21,8 @@ secret, credential or binding to another app; "Infra apply" created the bucket (
 - Every table a restore needs is included (`BACKUP_TABLES`): projects, sections, labels, filters, tasks with their
   planning columns, dependencies, completions and request receipts; the Goals tables; Plan's weekly goals and lane
   orders; Focus's day queues, time records and timer; the mail categories, the GTD days, the weekly commitments and
-  reviews; and TaskInbox's routes and daily counts. `task_labels` and the change feed are left out, because inserts
-  rebuild them.
+  reviews, TaskInbox's routes and daily counts, and reminder preferences. The restore rebuilds `task_labels`
+  and starts a new change feed. Device subscriptions, push keys and the jobs object's own clock stay local.
 - A job runs in steps a second apart, each at most 4 MiB of rows stored as one part per table, then the manifest. A
   failed step runs again a minute later from the parts stored so far; three failed steps in a row fail the try; the
   next one starts over an hour later, until the next day's backup takes its place.
@@ -34,7 +34,7 @@ secret, credential or binding to another app; "Infra apply" created the bucket (
   complete backup for 3 days) and `backup_failed` (warning: the last job failed).
 
 Owner edits continue while a job runs (about a minute), so the copy is a fuzzy snapshot: an edit made meanwhile may
-or may not be in it. The restore tool warns when the manifest's two change sequences differ, and it refuses a backup
+or may not be in it. The manual restore tool warns when the manifest's two change sequences differ, and it refuses a backup
 whose live rows reference rows it lacks. The bucket holds task content: keep it private.
 
 ## Manual backup (`backup_now`)
@@ -77,8 +77,8 @@ every part must exist and match the manifest's size, SHA-256 and row count.
 
 A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds. Storage's
 monthly [restore drill](../../storage/docs/restore-drill.md) also loads every row of the newest second copy, into scratch
-tables without Tasks' schema; only a rehearsal of the runbook below shows that a restore succeeds
-([locally](#rehearse-locally)).
+tables without Tasks' schema. The [local tests](#rehearse-locally) exercise both application recovery and the
+manual tool on synthetic data.
 
 ## Second copy
 
@@ -95,9 +95,37 @@ Alarm copies it under its keys in `tasks-backups`, the manifest last, never whil
   `second_copy`, never in D1.
 - **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back)): when the new bucket lacks the newest complete copy, it
-  puts that copy back under the same keys, so the restore below finds it.
+  puts that copy back under the same keys for [automatic recovery](#automatic-account-recovery).
 - For an older copy, download its `backups/<job start>/` into a bucket and restore as below. The copies older releases
   kept under `manual/` stay.
+
+## Automatic account recovery
+
+On a new account, apply the normal migrations and connect Storage to Dropbox. TaskJobs uses the latest complete
+backup to restore a database that contains only migration defaults. A database with application data remains in
+service. A restore marker keeps a partially restored database closed across restarts.
+
+During recovery, Home reports maintenance. Authenticated Tasks requests return `503 RESTORE_RUNNING`, TaskInbox
+answers `unavailable`, and scheduled writes wait. Retry a write with its original request ID. The Mail proxy keeps
+working and still checks its caller. No empty replacement backup can supersede a pending restore.
+
+The restore verifies the parts, checks the loaded rows and rebuilds the task-to-label index. Edits made during the
+copy can leave a task without its project, parent, section, label or goal reference. A task with a missing project
+returns to Inbox. A step with a missing parent becomes a task. Other broken references are cleared on live rows.
+The new change feed starts beyond the saved sequence so existing clients can see later edits. Completion history
+and request receipts are restored separately.
+
+The daily GTD counts run at 06:00 in the account's time zone. When those counts were taken after the backup,
+recovery on that same day computes both scopes again. The oldest open task's age and the 24-hour closure count
+then reflect the new collection time. If recovery starts on a later local day, that past day's two counts are
+absent. Every earlier day present in the copy keeps its original counts and timestamp.
+
+A copy from before `0015_reminder_settings.sql` lacks reminder preferences. An existing jobs object transfers its
+previous preferences once without overwriting a restored row. With neither source the app uses its defaults.
+A new account creates a new push key. Reopen Tasks on subscribed devices and check their notification settings.
+
+For a deliberately selected older copy or the earlier combined backup format, use the [manual restore](#full-restore-into-a-new-database)
+on a separate database. Follow the authorization requirements before any production work.
 
 ## Recent mistake: Time Travel (within 30 days)
 
@@ -184,6 +212,10 @@ Keep the old database until the restored one has run for a while, then delete it
 (`npx wrangler d1 delete <old name>`); it holds task content too.
 
 ## Rehearse locally
+
+Run `bazel test //tools/rebuild-drill:drill` to exercise the automatic path on a synthetic account. The drill checks
+a multi-page task list and every backed-up table after the old account is gone. It also verifies task completion,
+editing, request replay, a cursor retained from the old account and a fresh device key.
 
 The same commands work on a local copy: pass `--local --persist-to "$PRIV/d1"` in place of `--remote` to
 `migrations apply`, `execute` and `verify`, and any new UUID as the database id; `download --local --persist-to <dir>`

@@ -1,4 +1,4 @@
-import type { BackupReport } from '@ziyixi/backup-kit/host';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import type { OpRunOutcome } from '@ziyixi/ops-kit';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -10,7 +10,9 @@ import { GTD_STALE_MS, Ops } from '../src/ops.ts';
 const NOW = Date.parse('2030-04-15T12:00:00Z');
 const DAY_MS = 24 * 3_600_000;
 /** What the jobs object says of a backup made an hour ago: no check yet, no second copy bound. */
-const report = (parts: Partial<BackupReport> = {}): BackupReport => ({
+const report = (parts: Partial<StoreReport> = {}): StoreReport => ({
+  restoring: false,
+  unrestored: null,
   backup: { status: 'ok', last_backup_at: NOW - 3_600_000, last_key: '', since: NOW - DAY_MS },
   verify: null,
   copy: null,
@@ -277,4 +279,13 @@ test("Ops rejects runOp and getOpRun with ops-v1's codes only: the object's own 
   await expect(failing.getOpRun(RUN_ID)).rejects.toThrow('unavailable');
   const unavailable = makeOps({ runOp: () => Promise.reject(new Error('Durable Object reset')) });
   await expect(unavailable.runOp(RUN_INPUT)).rejects.toThrow('unavailable');
+});
+
+test('Ops.status says maintenance while an empty database waits for its backup', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  const jobsStatus = { since: NOW - 3_600_000, report: report({ restoring: true }), mac_app: null };
+  const status = await makeOps({ days: [], jobsStatus }).status();
+  expect(status.modes).toEqual({ maintenance: true });
+  expect(status.signals.map(({ code }) => code)).toEqual(['maintenance_mode']);
 });

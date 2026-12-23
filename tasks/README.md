@@ -27,12 +27,16 @@ Parked 待安排，不发送定时提醒。保存主任务关闭详情；保存�
 通知（侧栏的 Notifications，手机上在 More 里，逐台设备开启）：有时间的任务按设定提前量推送，每天早上推送 Today 摘要，图标角标是 Today 的数量；
 Worker 自己发 Web Push（[设计](docs/design.md#reminders)），iPhone 需从主屏图标打开（iOS 16.4 起）才能开启。
 提醒偏好保存失败后仍显示上次确认的值。设备列表在成功读取后才显示。
+每日备份包括提醒偏好。重建后请在每台需要通知的设备上重新打开 Tasks，确认通知已开启。
 评论、附件、协作指派、外部日历和语音不在本应用范围内。
 
 ## 边界和维护
 
 Worker/D1 是权威状态；前端只用根 proto API。任务、规划属性和依赖共享同一个资源/etag。列表分页且有索引，
 计时动画不轮询服务器。应用用 create-only TaskInbox 发提醒（来源是绑定里写的应用自己的名字，Tasks 不列名单；现在是 Watch 和一个私有应用）；私人 MCP 用声明的 TasksApi 权限。
+
+新账户的空数据库会从最新完整备份[自动恢复](docs/backup.md#automatic-account-recovery)。恢复期间请稍后再读写任务。
+已有任务数据的数据库不会被自动覆盖。
 
 正常发布只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入）；
 Mac 端由自己的工作流构建并发布为 GitHub Release。测试使用合成数据，覆盖真实 D1、请求重放、编辑、循环、父子关系、

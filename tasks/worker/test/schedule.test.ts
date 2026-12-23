@@ -81,18 +81,31 @@ function jobsObject(db: Partial<D1Database>) {
     alarm = null;
     return jobs.alarm();
   };
-  return { jobs, fire, alarm: () => alarm };
+  return { jobs, fire, kv: storage.kv, alarm: () => alarm };
 }
 /** A D1 whose day-count read answers `counted`, or fails while `down` says so. */
 function dayCountDb(state: { down: boolean; counted: boolean }): Partial<D1Database> {
+  let lead = 0;
   return {
-    prepare: () =>
-      ({
+    prepare: (sql) => {
+      if (sql.includes('reminder_settings'))
+        return {
+          bind: (_timed: number, minutes: number) => ({
+            run: () => {
+              if (state.down) return Promise.reject(new Error('synthetic D1 outage'));
+              lead = minutes;
+              return Promise.resolve();
+            },
+          }),
+          first: () => Promise.resolve({ timed: 1, timed_lead_minutes: lead, daily_summary: 1, summary_hour: 9 }),
+        } as unknown as D1PreparedStatement;
+      return {
         bind: () => ({
           first: () =>
             state.down ? Promise.reject(new Error('synthetic D1 outage')) : Promise.resolve(state.counted ? {} : null),
         }),
-      }) as unknown as D1PreparedStatement,
+      } as unknown as D1PreparedStatement;
+    },
   };
 }
 
@@ -133,6 +146,22 @@ test("a wake whose jobs fail still arms the next one; Home's status arms a lost 
   expect(alarm()).toBe(tomorrow);
 });
 
+test('a wake migrates preferences without a device and keeps them for retry on a D1 failure', async () => {
+  const now = Date.parse('2030-04-17T14:00:00Z');
+  vi.useFakeTimers({ now, toFake: ['Date'] });
+  const d1 = { down: true, counted: true };
+  const { jobs, fire, kv, alarm } = jobsObject(dayCountDb(d1));
+  kv.put('reminders.settings', { timedLeadMinutes: 15 });
+  await expect(fire()).resolves.toBeUndefined();
+  expect(alarm()).toBe(now + RETRY_MS);
+  expect(kv.get('reminders.settings')).toEqual({ timedLeadMinutes: 15 });
+  d1.down = false;
+  vi.setSystemTime(now + RETRY_MS);
+  await fire();
+  expect(kv.get('reminders.settings')).toBeUndefined();
+  expect((await jobs.reminderSettings()).timedLeadMinutes).toBe(15);
+});
+
 test('a change that wakes the object while a wake is still working keeps its earlier Alarm', async () => {
   vi.mocked(taskDates.zonedInstant).mockImplementation(
     (await vi.importActual<typeof import('@ziyixi/task-dates')>('@ziyixi/task-dates')).zonedInstant,
@@ -147,6 +176,7 @@ test('a change that wakes the object while a wake is still working keeps its ear
   await fire();
   expect(gtdModule.collectDay).toHaveBeenCalledOnce();
   expect(alarm()).toBe(now);
+  expect((await jobs.reminderSettings()).timedLeadMinutes).toBe(5);
 });
 
 test('atLocal falls back to hour + 1 when a DST transition skips the target local hour', async () => {
