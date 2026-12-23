@@ -59,12 +59,16 @@ interface Note {
 
 const dropbox = new Dropbox();
 const outside = new Outside();
-const common = (reportKey:string) => ({
+const common = (reportKey: string) => ({
   launches,
   hosts: outside.hosts,
   // Crossing 16:00 UTC would inject a new synthetic letter and change the restored target and counters.
   // Only the registered fixtures supply mail to either account. Production and the canary tests keep their settings.
-  vars: { ...Object.fromEntries(apps.map(({ name, vars = {} }) => [name, vars])),home: { CANARY_ENABLED: 'false' }, storage:storageKeys(reportKey) },
+  vars: {
+    ...Object.fromEntries(apps.map(({ name, vars = {} }) => [name, vars])),
+    home: { CANARY_ENABLED: 'false' },
+    storage: storageKeys(reportKey),
+  },
 });
 const before = new Map<string, Tables>();
 const after = new Map<string, Tables>();

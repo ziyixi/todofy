@@ -57,8 +57,10 @@ body, target and credential. A new letter gets its own event.
 
 ## Merge order and remaining work
 
-Bring in the shared drill changes first and retain the current unresolved-delivery counters in the overview.
-Recheck the combined drill after integrating those changes. The account-wide recovery documents follow separately.
+The shared host changes are integrated. The overview keeps the current unresolved-delivery counter.
+The combined account test restored all nine applications and passed all eleven cases, including post-snapshot
+delivery. At 10:51 UTC the full drill, unit tests and handoff ran together in 42 passing targets.
+The account-wide recovery documents follow separately.
 
 ## After release
 
