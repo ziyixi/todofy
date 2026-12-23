@@ -314,3 +314,16 @@ describe('the retrieval funnel and must-know tracking', () => {
     expect(must.getByRole('heading', { name: '维基百科时事 · 10月26日（UTC）' }).querySelector('a')).toBeNull();
   });
 });
+
+it.each([
+  ['running', '选题还在进行。', '本期仍在制作，尚未投递。'],
+  ['queued', '排队中，等待开始选题。', '排队中，尚未投递。'],
+])('does not call an in-progress edition missing or undelivered (%s)', async (state, story, delivery) => {
+  const run = { ...fixture<Record<string, unknown>>('run-ready'), state, stories: [] };
+  for (const field of ['end_time', 'edition', 'delivery_state']) delete (run as Record<string, unknown>)[field];
+  serve(world({ [`/api/v1/${READY_RUN}`]: run }));
+  show(part(READY_RUN, 'stories'));
+  expect((await section('选题')).getByText(story)).toBeVisible();
+  fireEvent.click(screen.getByRole('link', { name: '接口和投递' }));
+  expect((await section('投递')).getByText(delivery)).toBeVisible();
+});

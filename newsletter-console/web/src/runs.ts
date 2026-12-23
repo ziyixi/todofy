@@ -1,5 +1,5 @@
 /** 运行记录: every recorded run as a chart of the days, one line each, and what they come to. Pure functions. */
-import type { Fact, HistoryOptions, RecordGroup, RecordRow, Span, State } from '@ziyixi/ui-charts';
+import type { Fact, HistoryOptions, RecordGroup, RecordRow, Span } from '@ziyixi/ui-charts';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Dependency, Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import {
@@ -15,7 +15,7 @@ import {
   trigger,
   UNKNOWN_CATEGORIES,
 } from './format.ts';
-import { dayMark } from './outcome.ts';
+import { dayMark, deliveryOutcome } from './outcome.ts';
 import { dateOf, datesBetween, dayStart, inSpan } from './times.ts';
 import { endingOf, stateOf } from './today.ts';
 
@@ -29,9 +29,10 @@ export const runsIn = (runs: readonly Run[], span: Span | null): Run[] =>
   runs.filter((run) => inSpan(run.issue_date, span));
 
 const ENDINGS = [
-  { name: '发出了', colour: 1, has: (state: State) => state === 'ok' },
-  { name: '写好了，没有发出', colour: 'neutral', has: (state: State) => state === 'warn' || state === 'unknown' },
-  { name: '没有写成', colour: 'danger', has: (state: State) => state === 'danger' },
+  { name: '发出了', colour: 1, outcome: 'sent' },
+  { name: '写好了，没有发出', colour: 'neutral', outcome: 'written' },
+  { name: '没有写成', colour: 'danger', outcome: 'stopped' },
+  { name: '发出了没有还不确定', colour: 'neutral', outcome: 'unconfirmed' },
 ] as const;
 
 /** The minutes the runs of each day took together, by how they ended, over every day since the first. */
@@ -42,11 +43,15 @@ export function runHistory(
   const oldest = runs.reduce((first, { issue_date: date = '' }) => (date && date < first ? date : first), today);
   const dates = datesBetween(oldest, today);
   const place = new Map(dates.map((date, index) => [date, index]));
-  const series = ENDINGS.map(({ name, colour, has }) => {
+  const series = ENDINGS.map(({ name, colour, outcome }) => {
     const values = dates.map(() => 0);
     for (const run of runs) {
       const at = place.get(run.issue_date ?? '');
-      if (at !== undefined && has(stateOf(markOf(run).tone))) values[at]! += (took(run) ?? 0) / 60;
+      if (
+        at !== undefined &&
+        deliveryOutcome({ run_state: run.state, edition: run.edition, delivery_state: run.delivery_state }) === outcome
+      )
+        values[at]! += (took(run) ?? 0) / 60;
     }
     return { name, colour, values };
   });

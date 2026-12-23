@@ -93,3 +93,21 @@ describe('the engine and what it calls', () => {
     expect(short.rows[0]?.text).toBe('失败 1 次');
   });
 });
+
+it.each([
+  ['rejected', '写好了，没有发出'],
+  ['unknown', '发出了没有还不确定'],
+  ['submitting', '发出了没有还不确定'],
+] as const)('classifies a written edition with delivery %s from its receipt', (delivery_state, label) => {
+  const run: Run = {
+    name: 'runs/one',
+    issue_date: '2026-10-29',
+    start_time: '2026-10-29T11:00:00Z',
+    end_time: '2026-10-29T11:03:00Z',
+    state: 'ready',
+    edition: 'editions/one',
+    delivery_state,
+  };
+  const { series } = runHistory([run], '2026-10-29');
+  expect(series.filter((s) => s.values[0]).map((s) => [s.name, s.colour])).toEqual([[label, 'neutral']]);
+});

@@ -36,7 +36,7 @@ import {
   wholeSeconds,
   type Tone,
 } from './format.ts';
-import { dayMark, stopSentence } from './outcome.ts';
+import { dayMark, deliveryOutcome, stopSentence } from './outcome.ts';
 import type { Opened } from './route.ts';
 
 export type Open = (what: Opened) => void;
@@ -153,12 +153,16 @@ function nodesState(run: Run, types: readonly string[]): State {
   return types.includes('api_feed') && feedsAreThin(run) ? 'warn' : 'ok';
 }
 
-const UNREACHED: Readonly<Partial<Record<State, string>>> = { idle: '没有走到', unknown: '正在进行' };
+function pendingStep(run: Run): string {
+  if (run.state === 'queued') return '等待开始';
+  return run.state === 'running' ? '还没到这一步' : '没有走到';
+}
 
 /** A step's words: its result, unless it has none yet or the run stopped in it. */
 function stepText(run: Run, state: State, result: string): string {
   if (state === 'danger') return failureKind(run.failure?.kind, run.failure?.error_code ?? run.stop_reason);
-  return UNREACHED[state] ?? result;
+  if (state === 'idle') return pendingStep(run);
+  return state === 'unknown' ? '正在进行' : result;
 }
 
 /** What went wrong in a step that went on: 1 个方向失败. */
@@ -400,9 +404,9 @@ function attemptRun(attempt: Attempt, budget: number, now: number, pick: () => v
 }
 
 /** The word at the end of a node's lane: how long it took, or what went wrong. */
-function laneNote(node: RunNode): string {
+function laneNote(node: RunNode, pending: string): string {
   if (node.failed_item_count && node.state === 'succeeded') return `${node.failed_item_count} 项失败`;
-  if (node.state !== 'succeeded') return node.state === 'pending' ? '没有走到' : nodeState(node.state).label;
+  if (node.state !== 'succeeded') return node.state === 'pending' ? pending : nodeState(node.state).label;
   return duration(seconds(node.start_time, node.end_time));
 }
 
@@ -425,7 +429,7 @@ function tracksOf(items: readonly RunNodeItem[]): RunNodeItem[][] {
 }
 
 /** A step's lane, or a lane for each of the items that ran at the same time; the first one carries the name. */
-function nodeLanes(node: RunNode, now: number, open: Open): TimelineLane[] {
+function nodeLanes(node: RunNode, now: number, open: Open, pending: string): TimelineLane[] {
   const pick = () => open({ kind: 'node', id: node.node_id ?? '' });
   const budget = node.budget_seconds ?? 0;
   const name = nodeName(node);
@@ -439,11 +443,11 @@ function nodeLanes(node: RunNode, now: number, open: Open): TimelineLane[] {
   const items = (node.items ?? []).filter((item) => item.start_time);
   // A mapped step's budget is each item's, never the whole step's.
   if (items.length === 0)
-    return [{ name, runs: bar(name, node, node.item_count ? 0 : budget), note: laneNote(node), pick }];
+    return [{ name, runs: bar(name, node, node.item_count ? 0 : budget), note: laneNote(node, pending), pick }];
   return tracksOf(items).map((track, index) => ({
     name: index === 0 ? name : '',
     runs: track.flatMap((item) => bar(`${name}：${itemName(node, item)}`, item, budget)),
-    ...(index === 0 ? { note: laneNote(node), pick } : {}),
+    ...(index === 0 ? { note: laneNote(node, pending), pick } : {}),
   }));
 }
 
@@ -471,7 +475,7 @@ export function lanesOf(run: Run, sent: string | undefined, now: number, open: O
   const from = Date.parse(run.start_time);
   const end = run.end_time ? Date.parse(run.end_time) : now;
   const lanes = [
-    ...(run.nodes ?? []).filter(worthALane).flatMap((node) => nodeLanes(node, end, open)),
+    ...(run.nodes ?? []).filter(worthALane).flatMap((node) => nodeLanes(node, end, open, pendingStep(run))),
     deliveryLane(run, sent, end, open),
   ];
   return {
@@ -496,14 +500,25 @@ export function dayWords(day: Day): string {
 /** How long each day's run took, red on the days without an issue, against the whole run's deadline. */
 export function minutesOf(days: readonly Day[], open: Open, height = 196): ColumnsOptions {
   const took = days.map(({ run }) => minutes(seconds(run?.start_time, run?.end_time)));
-  const failed = days.map(({ status }) => dayMark(status).tone === 'bad');
+  const outcomes = days.map(({ status }) => deliveryOutcome(status));
   const deadline = days.findLast((day) => day.run?.deadline_seconds)?.run?.deadline_seconds ?? 0;
   return {
     label: '最近 14 天每次运行的用时',
     at: dayLabels(days),
     series: [
-      { name: '用时', values: took.map((value, index) => (failed[index] ? null : value)), colour: 1 },
-      { name: '没有发出', values: took.map((value, index) => (failed[index] ? value : null)), colour: 'danger' },
+      { name: '已投递', values: took.map((value, index) => (outcomes[index] === 'sent' ? value : null)), colour: 1 },
+      {
+        name: '没有写成',
+        values: took.map((value, index) => (outcomes[index] === 'stopped' ? value : null)),
+        colour: 'danger',
+      },
+      {
+        name: '写好了，未确认发出',
+        values: took.map((value, index) =>
+          outcomes[index] === 'written' || outcomes[index] === 'unconfirmed' ? value : null,
+        ),
+        colour: 'neutral',
+      },
     ],
     height,
     every: 2,

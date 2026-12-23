@@ -71,7 +71,7 @@ export const RUNNING_REFETCH_MS = 30_000;
 /** How often an open page reads what it shows again, with no run in progress. */
 export const REFETCH_MS = 120_000;
 
-const inProgress = (run: Run | undefined): boolean => run?.state === 'running' || run?.state === 'queued';
+export const inProgress = (run: Run | undefined): boolean => run?.state === 'running' || run?.state === 'queued';
 
 /** The runs behind the first screen's charts and their windows. */
 export const recentDaysQuery = queryOptions({
@@ -82,12 +82,17 @@ export const recentDaysQuery = queryOptions({
 });
 
 /** The sources and their recent outcomes, on 来源 and in the first screen's windows about them. */
-export const sourceCatalogQuery = queryOptions({ queryKey: ['sourceCatalog'], queryFn: () => read.sourceCatalog() });
+export const sourceCatalogQuery = queryOptions({
+  queryKey: ['sourceCatalog'],
+  queryFn: () => read.sourceCatalog(),
+  refetchInterval: REFETCH_MS,
+});
 
 /** The issues a month at a time, from `start` (empty: the newest) back; each answer names the month before it. */
 export const editionsQuery = (start: string) =>
   infiniteQueryOptions({
     queryKey: ['editions', start],
+    refetchInterval: REFETCH_MS,
     queryFn: ({ pageParam }) => read.editions(pageParam),
     initialPageParam: start,
     getNextPageParam: (last) => last.earlier_month || undefined,
