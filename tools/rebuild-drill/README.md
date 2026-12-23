@@ -25,6 +25,15 @@ The old account advances a second at a time while its mail snapshot holds a 30-m
 ten-minute maintenance cycle for the next phase to be repair. Each held delivery must then arrive within
 the usual five minutes.
 
+The KV store, Newsletter and the platform backup job run on temporary disks. The drill tries to restore them
+before Dropbox is connected, then verifies that the new disk can serve the recovered data and make the next backup.
+Newsletter stops its writer before the backup. The drill records all restored rows before restarting the engine,
+so archive retries cannot change the comparison. It then verifies delivery, restart and the next backup.
+Two synthetic Git repositories go through the daily code backup and its bundled restore script. All three cases
+use the local Storage Worker with new test credentials on the second account. The VPS jobs use the machine clock
+and the code backup uses the simulated clock. The comparison adjusts machine timestamps for `SERVICE_TEST_TIME`.
+Reported ages include the time the simulation advances.
+
 Nothing leaves the machine: a request to a host that no fake answers is refused and logged. All data is invented.
 
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner
@@ -34,13 +43,15 @@ Workers' synthetic logs.
 ## Files
 
 - `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only.
-  `REBUILD_WORKERS=storage,mail-hero` limits the Workers started for a focused check. The full drill sets neither.
+  `REBUILD_WORKERS=storage,home,money` limits the Workers started. Keep Storage and, for Worker apps, Home.
   `SERVICE_TEST_TIME=19:30` lets the old account begin at that time (UTC): the new one then starts at 22:30 and passes
-  midnight, with its daily chores, before Dropbox is connected.
+  midnight, with its daily chores, before Dropbox is connected. The recorded connection time must fall within
+  the callback window on each account. The Worker shim applies the initial clock offset once.
 - `src/cloud.ts` runs the account, `src/dropbox.ts` answers as Dropbox, `src/outside.ts` routes each synthetic origin
   to its loopback services and `src/state.ts` reads what an account holds.
+- `src/vps.ts` starts local programs and derives Storage keys from the two synthetic report keys.
 - `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, what reaches the new account before
   Dropbox is connected (`early`: a device that syncs, a daily hand-over), the owner's step, what shows that it works, and
   what may be lost.
 
-A new app with data adds its file in `apps/` and its Worker in `BUILD.bazel`.
+A new app with data adds its file in `apps/` and its Worker or VPS program in `BUILD.bazel`.

@@ -30,6 +30,11 @@ ENV = {
             "//proto/kvstore/v1:ts",
             "//proto/storage/objects/v1:ts",
         ],
+        # The rebuild drill runs the store beside the account it copies itself to.
+        visibility = [
+            "//kv-store:__subpackages__",
+            "//tools/rebuild-drill:__pkg__",
+        ],
     )
     for name, extra in {
         "service": {},

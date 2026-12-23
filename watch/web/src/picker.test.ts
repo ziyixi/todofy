@@ -519,6 +519,28 @@ describe('a watch of a picked block', () => {
     });
   });
 
+  it('keeps an edited condition when the page becomes visible with the settings folded', async () => {
+    const server = new FakeServer([watch('flat', FLAT)]);
+    let now = NOW;
+    const root = await mount(server, '/watches/flat', undefined, () => now);
+    const settings = root.querySelector<HTMLDetailsElement>('.more-settings')!;
+    button(settings, '变大了').click();
+    await settle();
+    const initial = server.calls.length;
+    now += 10 * 60_000;
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      expect(settings.isConnected).toBe(true);
+      expect(server.calls).toHaveLength(initial);
+      button(settings, '保存设置').click();
+      await until(() => server.watches.get('watches/flat')?.trigger?.number?.direction === 1);
+    } finally {
+      visible.mockRestore();
+    }
+  });
+
   it('has its own settings: they save what they show, and never its block', async () => {
     const server = new FakeServer([watch('flat', FLAT)]);
     const root = await mount(server, '/watches/flat');

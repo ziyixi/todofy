@@ -145,7 +145,7 @@ message Overview {
   int32 message_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Deliveries waiting: pending, sending or waiting for a retry.
   int32 pending_delivery_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Deliveries that stopped (FAILED).
+  // Live letters with failed delivery and no completed or in-progress delivery. Each letter counts once.
   int32 failed_delivery_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Deliveries the consumer took over.
   int32 delivered_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];

@@ -10,8 +10,8 @@ every other copy it holds.
 
 ## The job
 
-`platform job platform-backup` (`platform/go/backup`) is due at 11:20 UTC. The CronJob looks every hour, so a run that was
-missed or cut off is made up for ([jobs](../../docs/jobs.md)):
+`platform job platform-backup` (`platform/go/backup`) is due at 18:20 UTC, after the usual morning edition, so the
+database includes that delivery. The CronJob looks every hour, so a run that was missed or cut off is made up for ([jobs](../../docs/jobs.md)):
 
 1. **Snapshot.** Each database is opened read-only and copied with SQLite's online backup API into the job's folder on
    the platform's volume, a page batch at a time, so the live writer is never held for long and the copy is consistent

@@ -30,12 +30,16 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
 
 - **浏览记录** (`/`): when the owner read, as charts: the hours of this week, the sites read longest, two weeks of days
   by device and the latest pages, then today's timeline. Hovering names a number; a tap opens one window with that
-  hour's, day's or site's own chart and the pages in it. The box on top searches.
+  hour's, day's or site's own chart and the pages in it. Back retraces those choices and returns from page detail
+  to the same window. The box on top searches.
 - **时间线** (`/day/<date>`): a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus
-  (a tap jumps to the hour), and the day's sessions by site, each opening to its pages.
+  (a tap jumps to the hour), and the day's sessions by site, each opening to its pages. After a change of local
+  day or five minutes since the last render, returning to a visible overview or diary refreshes the dates and header. An open
+  window, active input or unfinished search keeps its place.
 - **查找** (`/search`): words and phrases over titles, URLs and the first 32 KiB of each page's latest text. Each result
-  says when the page was read last, for how long and how often. Beside them two charts of everything found: when it was
-  read and on which sites; a tap on a column or a site keeps only that. The box carries the chips 时间, 网站, 类型 (读过) and 停留, or the operators `site:`, `after:` (`after:昨天` too), `before:`, `type:read` and `dwell:`
+  says when the page was read last, for how long and how often. The time chart counts each page once, at its
+  latest visit. Selecting a column finds all pages visited during that interval, including those revisited later.
+  The site chart selects a site. The box carries the chips 时间, 网站, 类型 (读过) and 停留, or the operators `site:`, `after:` (`after:昨天` too), `before:`, `type:read` and `dwell:`
   typed in the box; 相关 · 最新. A single Chinese character is not searchable (the index is of character pairs). Each
   search reads a bounded number of rows, and searches stop for the rest of the UTC day once the day's read budget is
   spent (design §6.3). Archiving files does not clear the search index; its existing size budget still determines
@@ -50,7 +54,8 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
   words, 断开); storage and the day's budgets, with 正文和截图在云端保留 (the retention window: 7 天 to 10 年, 7 天 by
   default, or 永久; how many texts are in Cloudflare and how many only in Dropbox, and why nothing leaves while Dropbox
   is not connected or failing); and the owner's 网站名单: sites recorded by their name alone (their own banks) or without their text (the
-  owner's own lists live here, never in this repository).
+  owner's own lists live here, never in this repository). New rules leave earlier history unchanged. The 查找 link on
+  a 只记网站 rule finds earlier pages on that host and its subdomains. Remove an individual page from its detail menu.
 
 What is never recorded, and what is kept for how long, is in the design's §2 and §2.3: incognito windows, recall's own
 pages, visits under one second of focus; sensitive sites (mail, chats, banks, consoles, where API keys are made) and the

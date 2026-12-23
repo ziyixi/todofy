@@ -95,6 +95,8 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
     'aria-label': '筛选监视',
     autocomplete: 'off',
   });
+  const saved = (window.history.state as { scrollY?: unknown } | null)?.scrollY;
+  search.value = new URLSearchParams(window.location.search).get('q') ?? '';
   const list = el('section', { class: 'list cards', 'aria-label': '监视' });
   // 添加 is the app bar's action (app.ts), on every page.
   ctx.main.replaceChildren(el('h1', { class: 'visually-hidden' }, '监视'), textField(search, { icon: 'search' }), list);
@@ -128,8 +130,15 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   search.addEventListener('input', () => {
+    const url = new URL(window.location.href);
+    if (search.value.trim()) url.searchParams.set('q', search.value);
+    else url.searchParams.delete('q');
+    window.history.replaceState(null, '', url);
     clearTimeout(timer);
-    timer = setTimeout(() => void load(), 250);
+    timer = setTimeout(() => {
+      if (list.isConnected) void load();
+    }, 250);
   });
   await load();
+  if (list.isConnected && typeof saved === 'number' && saved > 0) window.scrollTo(0, saved);
 }

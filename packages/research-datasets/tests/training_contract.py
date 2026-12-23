@@ -151,7 +151,12 @@ def recipe_contract() -> dict[str, Any]:
 def operator_hash_contract(names: list[str] | None = None) -> dict[str, Any]:
     """Builder-source digest of every group registered in 2.8.4 (default parameters)."""
     groups = list(FEATURE_GROUPS) if names is None else list(names)
-    lines = [f"{g}:{FEATURE_GROUPS[g].operator_hash(dict(FEATURE_GROUPS[g].default_params))}" for g in groups]
+    lines = []
+    for name in groups:
+        spec = FEATURE_GROUPS[name]
+        # In 2.8.4 operator_hash was the builder fingerprint. Keep the golden independent of SDK releases.
+        builder_hash = getattr(spec, "builder_hash", spec.operator_hash)
+        lines.append(f"{name}:{builder_hash(dict(spec.default_params))}")
     return {
         "groups": groups,
         "digest": hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest(),

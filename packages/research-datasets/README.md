@@ -154,6 +154,17 @@ the reader saves terminal settlements separately. Label checks include those set
 exit, and a later settlement leaves an earlier checkpoint eligible. A changed input can still leave a shorter
 verified prefix available. The index version does not change the feature or label formulas.
 
+### 2.11.2 Nested source changes and delisting coverage
+
+The SDK hashes every Python module, including nested feature helpers, in relative path order. Local feature
+parts and server bundles use that digest alongside the builder fingerprint. Existing parts rebuild on first use.
+The default recipe and feature definitions are unchanged.
+
+`source_coverage_placebo_audit` uses the first valid date in each row from `delisting_date`, `last_date`,
+`exit_session` and `last_session`, then falls back to `listed_to` for an inactive asset. Each feature has a
+`gate_status` of `passed`, `failed` or `unevaluable`. If either outcome class or all finite feature values are
+missing, the AUC is undefined and the boolean `gate_passed` is false.
+
 ### 2.11.1 Server-cached prospective tail & strict bundle reuse
 
 `build_server_training_bundle(..., prospective_next_session=...)` optionally pre-materializes the single final

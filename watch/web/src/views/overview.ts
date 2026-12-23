@@ -7,7 +7,7 @@ import { bars, board, chartBox, columns, facts, legend, monthDay, panel, steps, 
 import type { Step, TimelineLane, TimelineRun } from '@ziyixi/ui-charts';
 import { el, emptyState, kitButton, kitLink } from '@ziyixi/ui-dom';
 import { Change_State, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { Watch_PauseReason, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import {
   averageSeconds,
@@ -55,7 +55,7 @@ const NARROW = 720;
 
 const total = (values: readonly (number | null)[]) => values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
 
-function factLine({ history, service }: OverviewData): HTMLElement {
+function factLine({ history, service }: OverviewData, stopped: number): HTMLElement {
   const today = history.days.length - 1;
   const watched = service.activeWatchCount + service.brokenWatchCount;
   const checks = checkTotals(history, 'checks')[today] ?? null;
@@ -64,7 +64,7 @@ function factLine({ history, service }: OverviewData): HTMLElement {
     ...(service.pausedWatchCount > 0 ? [{ name: '暂停', value: `${String(service.pausedWatchCount)} 个` }] : []),
     ...(checks === null ? [] : [{ name: '今天检查', value: `${checks.toLocaleString('en-US')} 次` }]),
     { name: '今天有变化', value: `${String(dayTotals(history)[today]?.changed ?? 0)} 处` },
-    { name: '打不开', value: `${String(service.brokenWatchCount)} 个` },
+    { name: '打不开', value: `${String(service.brokenWatchCount + stopped)} 个` },
   ]);
 }
 
@@ -90,21 +90,25 @@ function notifyStep({
   return { text: parts.join('，') || '今天没有' };
 }
 
-function stepStrip(data: OverviewData, windows: WindowData): HTMLElement {
+function stepStrip(data: OverviewData, windows: WindowData, stopped: number): HTMLElement {
   const { service } = data;
   const today = data.history.days.length - 1;
   const { changed, filtered } = dayTotals(data.history)[today] ?? NOTHING;
   const watched = service.activeWatchCount + service.brokenWatchCount;
   const some = (count: number, text: string) => (count === 0 ? '今天没有' : text);
   const openToday = () => openDay(windows, today);
+  const reading = service.browserQuotaExhausted
+    ? '今日 JS 配额已用完'
+    : watched > 0
+      ? `${String(service.activeWatchCount)} / ${String(watched)} 正常`
+      : '';
+  const stoppedText = stopped > 0 ? `${String(stopped)} 个太久打不开，已停` : '';
   const items: Step[] = [
     { name: '检查', text: pace(data.watches), pick: () => openChecks(windows) },
     {
       name: '读取',
-      text: service.browserQuotaExhausted
-        ? '今日 JS 配额已用完'
-        : `${String(service.activeWatchCount)} / ${String(watched)} 正常`,
-      state: service.brokenWatchCount > 0 || service.browserQuotaExhausted ? 'warn' : 'ok',
+      text: [reading, stoppedText].filter(Boolean).join('，') || '没有在盯的页面',
+      state: service.brokenWatchCount + stopped > 0 || service.browserQuotaExhausted ? 'warn' : 'ok',
       pick: () => openFailures(windows),
     },
     { name: '比较', text: some(changed + filtered, `今天 ${String(changed + filtered)} 处不同`), pick: openToday },
@@ -253,12 +257,15 @@ function noWatches(ctx: ViewContext): HTMLElement {
 
 /** The first screen; `recent` stands apart so that reading a change repaints only that panel. */
 export function overview(data: OverviewData, windows: WindowData, recent: HTMLElement): HTMLElement {
+  const stopped = data.watches.filter(
+    (watch) => watch.state === Watch_State.PAUSED && watch.pauseReason === Watch_PauseReason.BROKEN_TOO_LONG,
+  ).length;
   if (data.watches.length === 0) return el('div', { class: 'overview' }, noWatches(windows.ctx));
   return el(
     'div',
     { class: 'overview' },
-    factLine(data),
-    stepStrip(data, windows),
+    factLine(data, stopped),
+    stepStrip(data, windows, stopped),
     board(changesPanel(data, windows), recent),
     board(dailyPanel(data, windows), readsPanel(data, windows)),
   );

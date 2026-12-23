@@ -102,6 +102,20 @@ describe('the overview frame', () => {
     expect(window.location.hash).toBe('#/days');
   });
 
+  it('lets an app keep its own detail history without removing the close controls', () => {
+    window.history.pushState({ key: 'day' }, '', '#/app-detail');
+    document.body.click();
+    const closeRoute = vi.fn();
+    const detail = openDetail({ title: '第一天', buttonsOnly: false, closeRoute }, '当天记录');
+    expect(window.history.state).toEqual({ key: 'day' });
+    detail.show('第二天', '另一条记录');
+    const dialog = screen.getByRole('dialog', { name: '第二天' });
+    expect(dialog.getAttribute('closedby')).toBeNull();
+    screen.getByRole('button', { name: '关闭' }).click();
+    expect(closeRoute).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('returns to a mark that was repainted behind the open window', () => {
     const box = chartBox(DAYS);
     document.body.append(box);

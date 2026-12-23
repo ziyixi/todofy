@@ -68,9 +68,22 @@ describe('what the 日报 page says', () => {
     const late = digestSteps({ status: failing, days: DAYS, reports: REPORTS }, MADE + 27 * 3_600_000);
     expect(late[1]).toEqual({ name: '摘要', text: '2 封没写成', state: 'warn' });
     expect(late[2]?.state).toBe('warn');
+    expect(late[3]?.state).toBe('warn');
     const waiting = read(ServiceStatusSchema, overview({ active_counts: { pending_count: 1, summarizing_count: 2 } }));
     expect(digestSteps({ status: waiting, days: [], reports: undefined }, MADE)[1]?.text).toBe('3 封正在写');
     const unknown = digestSteps({ status: undefined, days: [], reports: undefined }, MADE);
     expect(unknown.map(({ state }) => state)).toEqual(['unknown', 'unknown', 'idle', 'idle']);
+  });
+
+  it('uses the age of each result independently and keeps the 26-hour boundary', () => {
+    const now = MADE + 26 * 3_600_000;
+    const reports = read(LatestReportsSchema, {
+      name: 'latestReports',
+      summary: summaryReport(),
+      recommendations: [recommendationReport({ computed_at: '2026-09-28T13:29:59Z' })],
+    });
+    const steps = digestSteps({ status: undefined, days: [], reports }, now);
+    expect(steps[2]?.state).toBe('ok');
+    expect(steps[3]?.state).toBe('warn');
   });
 });

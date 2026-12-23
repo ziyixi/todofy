@@ -1,5 +1,6 @@
 /** The charts and the overview frame for the React pages; the markup is page.ts's. */
 import { Dialog, LinkButton } from '@ziyixi/ui-kit';
+import { onShownAgain } from '@ziyixi/ui-dom';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mountChart, type ChartView, type Drawing } from './chart.ts';
 import { DAY_RANGES } from './days.ts';
@@ -16,6 +17,25 @@ import { stepNumber } from './words.ts';
 export { RangeBar, Records };
 export { Rail, type RailGroup, type RailItem } from './Rail.tsx';
 export { StateMark };
+
+/** For day-based ranges. Keep query keys stable during the same local day unless the owner refreshes. */
+export function useDayClock() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const advance = () => {
+      if (document.visibilityState !== 'visible') return;
+      const next = Date.now();
+      setNow((current) => (new Date(current).toDateString() === new Date(next).toDateString() ? current : next));
+    };
+    const stop = onShownAgain(advance);
+    const timer = window.setInterval(advance, 15 * 60_000);
+    return () => {
+      stop();
+      window.clearInterval(timer);
+    };
+  }, []);
+  return [now, () => setNow(Date.now())] as const;
+}
 
 /**
  * One chart. It repaints when `drawing` is another value, so a page that renders often keeps the drawing in

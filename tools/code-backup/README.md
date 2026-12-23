@@ -89,7 +89,19 @@ python3 <download>/backups/<month>/<time>/restore.py <download> backups/<month>/
 It writes `<target>/<repo>.git` (a bare mirror with every ref), `<target>/todofy.github.json.gz` and
 `<target>/releases/todofy/<tag>/<asset>`, checking every part and asset by size and SHA-256, every ref against the
 manifest, and the result with `git fsck`. It never writes into an existing target. To work from a restored mirror:
-`git clone <target>/todofy.git`, or push it to a new remote with `git -C <target>/todofy.git push --mirror <url>`.
+`git clone <target>/todofy.git`. To restore both repositories to GitHub, create two empty repositories and push the
+branches and tags of each one.
+
+```sh
+git -C <target>/todofy.git push <url> 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
+```
+
+GitHub owns `refs/pull/*` and rejects a mirror push that includes these refs. The heads remain in the local mirror.
+The exported pull request text is in `todofy.github.json.gz`. Update `.gitmodules` before the next backup if the
+private repository moved, and recreate releases from `releases/`.
+
+The [rebuild drill](../rebuild-drill/README.md) runs the job, restores both synthetic repositories and pushes them
+to new local mirrors. Its test driver maps one synthetic release URL to loopback. Production downloads require HTTPS.
 
 Without the script, the bundles are plain git: join the parts in order (`cat full-*.part > full.bundle`), then
 `git clone --mirror full.bundle repo.git` and `git -C repo.git fetch ../incremental.bundle '+refs/*:refs/*'`.

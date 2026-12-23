@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 from unittest import mock
 
@@ -403,8 +404,10 @@ class ContractRegressionTest(unittest.TestCase):
             ("2.11.0", True),
             ("2.11.1rc1", True),
             ("2.11.1", True),
-            ("2.11.2rc1", False),
-            ("2.11.2", False),
+            ("2.11.2rc1", True),
+            ("2.11.2", True),
+            ("2.11.3rc1", False),
+            ("2.11.3", False),
             ("2.12.0", False),
             ("next", False),
         ):
@@ -533,6 +536,59 @@ class ProvenanceAndAsofTest(unittest.TestCase):
         )
         self.assertEqual(record["code_sha256"], research_datasets.code_digest())
         self.assertEqual(record["package_version"], research_datasets.__version__)
+
+    def test_digest_distinguishes_relative_paths_and_nested_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "groups").mkdir()
+            module = root / "groups" / "price.py"
+            module.write_text("def f(): return 1\n")
+            initial = research_datasets.code_digest(root)
+            module.write_text("def f(): return 2\n")
+            edited = research_datasets.code_digest(root)
+            self.assertNotEqual(initial, edited)
+            module.rename(root / "price.py")
+            self.assertNotEqual(edited, research_datasets.code_digest(root))
+
+    def test_delisting_labels_use_each_rows_first_valid_date(self) -> None:
+        rows = [
+            {"asset_id": "a", "delisting_date": "2024-02-01", "last_date": "2020-01-01"},
+            {"asset_id": "b", "last_date": "2024-03-01"},
+            {"asset_id": "c", "delisting_date": "bad", "exit_session": "2024-04-01"},
+            {"asset_id": "d", "last_session": "2024-05-01"},
+        ]
+        universe = [
+            {"asset_id": "e", "status": "delisted", "listed_to": "2024-06-01"},
+            {"asset_id": "f", "status": "active", "listed_to": "2024-06-01"},
+        ]
+        dataset = SimpleNamespace(
+            manifest={"data_families": {"delistings": {}}, "universe": universe},
+            delistings=lambda: pd.DataFrame(rows),
+        )
+        anchors = pd.DataFrame({"asset_id": list("abcdef"), "signal_session": "2024-01-02"})
+        x = pd.DataFrame({"vendor": [np.nan] * 5 + [1.0], "no_values": [np.nan] * 6})
+        result = research_datasets.source_coverage_placebo_audit(dataset, X=x, anchors=anchors)
+        self.assertEqual(result.attrs["delisted_positive_rows"], 5)
+        self.assertEqual(result["gate_passed"].dtype, bool)
+        self.assertEqual(result["gate_passed"].tolist(), [False, False])
+        self.assertEqual(result["gate_status"].tolist(), ["failed", "unevaluable"])
+        self.assertEqual(result["delist_placebo_auc"].iloc[0], 1.0)
+
+    def test_delisting_gate_requires_both_classes(self) -> None:
+        anchors = pd.DataFrame({"asset_id": ["a", "b"], "signal_session": "2024-01-02"})
+        for value in (None, "bad", "2024-02-01"):
+            with self.subTest(exit_session=value):
+                rows = pd.DataFrame({"asset_id": ["a", "b"], "exit_session": value})
+                dataset = SimpleNamespace(
+                    manifest={"data_families": {"delistings": {}}}, delistings=mock.Mock(return_value=rows)
+                )
+                result = research_datasets.source_coverage_placebo_audit(
+                    dataset, X=pd.DataFrame({"vendor": [1.0, np.nan]}), anchors=anchors
+                )
+                self.assertEqual(result.attrs["delisted_positive_rows"], 2 if value == "2024-02-01" else 0)
+                self.assertEqual(result["gate_passed"].tolist(), [False])
+                self.assertEqual(result["gate_status"].tolist(), ["unevaluable"])
+                self.assertTrue(pd.isna(result["delist_placebo_auc"].iloc[0]))
 
     def test_evaluation_only_family_refused_by_asof_join(self) -> None:
         samples = pd.DataFrame(

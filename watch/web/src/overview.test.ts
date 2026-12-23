@@ -3,7 +3,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { ActivitySchema, ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { FailureReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { FailureReason, Watch_PauseReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { expect, it } from 'vitest';
 import { historyOf } from './activity.ts';
 import { button, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
@@ -70,6 +70,79 @@ const mark = (scope: ParentNode, name: string) => {
   return found;
 };
 const press = (element: Element) => element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+it('closes a detail on browser Back without leaving Watch or reloading the overview', async () => {
+  window.history.replaceState(null, '', '/status');
+  window.history.pushState(null, '', '/');
+  const root = await mount(server(), '/');
+  const overview = root.querySelector('.overview');
+  root.querySelectorAll<HTMLButtonElement>('button.pc-step')[1]?.click();
+  expect(dialogs()).toHaveLength(1);
+  window.history.back();
+  await until(() => dialogs().length === 0);
+  expect(window.location.pathname).toBe('/');
+  expect(root.querySelector('.overview')).toBe(overview);
+});
+
+it('keeps Undo inside the change window and removes the ignored line when pressed', async () => {
+  const fake = server();
+  const root = await mount(fake, '/');
+  press(mark(root, 'Watch kettle 10/1'));
+  const dialog = dialogs()[0]!;
+  await until(() => dialog.querySelectorAll('article.change').length === 2);
+  // jsdom has no popover API. Supply the same top-layer hooks as the shared UI package's contract test.
+  const toast = document.getElementById('toast')!;
+  const layers: string[] = [];
+  Object.assign(toast, { showPopover: () => layers.push('show'), hidePopover: () => layers.push('hide') });
+  button(dialog, '忽略这一行').click();
+  await until(() => document.getElementById('toast')?.textContent?.includes('撤销') === true);
+  const undo = button(dialog, '撤销');
+  expect(undo.closest('dialog')).toBe(dialog);
+  expect(layers).toEqual(['show']);
+  undo.click();
+  await until(() => fake.mutations().filter((item) => item.method === 'PATCH').length === 2);
+  await until(() => (fake.watches.get('watches/kettle')?.normalize?.ignoredLines ?? ['x']).length === 0);
+  dialog.close();
+  expect(document.getElementById('toast')).not.toBeNull();
+});
+
+it.each([0, 1])('counts automatic pauses and keeps manual pauses separate with %i broken pages', async (broken) => {
+  const fake = new FakeServer([
+    watch('live'),
+    watch('manual', { state: Watch_State.PAUSED }),
+    watch('expired', {
+      state: Watch_State.PAUSED,
+      pauseReason: Watch_PauseReason.BROKEN_TOO_LONG,
+      health: { lastFailure: FailureReason.TIMEOUT },
+    }),
+    ...(broken ? [watch('broken', { state: Watch_State.BROKEN })] : []),
+  ]);
+  const root = await mount(fake, '/');
+  const facts = root.querySelector('.pc-facts')?.textContent;
+  expect(facts).toContain('暂停 2 个');
+  expect(facts).toContain('打不开 ' + String(broken + 1) + ' 个');
+  const step = root.querySelectorAll<HTMLElement>('.pc-step')[1]!;
+  expect(step.dataset.state).toBe('warn');
+  expect(step.textContent).toContain('1 个太久打不开，已停');
+  step.click();
+  expect(dialogs()[0]?.textContent).toContain('Watch expired');
+  expect(dialogs()[0]?.textContent).not.toContain('Watch manual');
+  dialogs()[0]?.close();
+});
+
+it('explains a page that was automatically stopped even when no watch is running', async () => {
+  const fake = new FakeServer([
+    watch('expired', {
+      state: Watch_State.PAUSED,
+      pauseReason: Watch_PauseReason.BROKEN_TOO_LONG,
+      health: { lastFailure: FailureReason.TIMEOUT },
+    }),
+  ]);
+  const root = await mount(fake, '/');
+  const step = root.querySelectorAll<HTMLElement>('.pc-step')[1];
+  expect(step?.textContent).toContain('1 个太久打不开，已停');
+  expect(step?.textContent).not.toContain('0 / 0 正常');
+});
 
 it('says in one screen what is watched, what changed and what could not be read', async () => {
   const fake = server();

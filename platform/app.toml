@@ -102,7 +102,7 @@ attempts = 1
 [[jobs]]
 id = "platform-backup"
 title = "服务器数据库每日异地备份"
-schedule = "20 11 * * *"
+schedule = "20 18 * * *"       # After the usual morning delivery, so its receipt is in the backup.
 time_zone = "Etc/UTC"
 catch_up = "latest"            # today's copy covers yesterday's
 timeout_minutes = 30

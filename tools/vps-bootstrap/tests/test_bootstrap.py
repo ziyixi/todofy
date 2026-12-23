@@ -552,43 +552,74 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         with self.assertRaisesRegex(config.BootstrapError, "RESTORE_TEMPLATE_MISSING"):
             cluster.restore_job({"items": []}, "personal-cloud")
 
-    def restore_run(self, statuses, log):
-        calls = []
+    def restore_run(self, tries, *, clock=lambda: 0.0, sleep=lambda _: None):
+        """Each try is its Job's states and its log; answers the outcome, the codes told and the calls."""
+        calls, told = [], []
+        tries = iter(tries)
+        statuses, log = [], ""
 
         def kubectl(args, *, data=None, timeout=60, check=True):
+            nonlocal statuses, log
             calls.append((args, data))
+            if args[0] == "create":
+                states, log = next(tries)
+                statuses = list(states)
             if args[2:4] == ["get", "job"]:
                 return CompletedProcess(args, 0, json.dumps({"status": statuses.pop(0)}).encode(), b"")
-            if args[2] == "logs":
+            if args[2:3] == ["logs"]:
                 return CompletedProcess(args, 0, log.encode(), b"")
             return CompletedProcess(args, 0, b"", b"")
 
         with patch.object(cluster, "kubectl", side_effect=kubectl):
             try:
-                return cluster.restore_state(self.prepared, "personal-cloud", sleep=lambda _: None), calls
+                outcome = cluster.restore_state(self.prepared, "personal-cloud", told.append, sleep=sleep, clock=clock)
             except config.BootstrapError as error:
-                return str(error), calls
+                outcome = str(error)
+        return outcome, told, calls
+
+    RESTORED = json.dumps({"event": "vps_restore", "ok": True, "outcome": "restored", "rows": 3})
 
     def test_restore_state_waits_for_the_job_and_answers_its_outcome(self):
-        line = json.dumps({"event": "vps_restore", "ok": True, "outcome": "restored", "rows": 3})
-        outcome, calls = self.restore_run([{}, {"active": 1}, {"succeeded": 1}], "starting\n" + line + "\n")
-        self.assertEqual(outcome, "restored")
+        states = [{}, {"active": 1}, {"succeeded": 1}]
+        outcome, told, calls = self.restore_run([(states, "starting\n" + self.RESTORED + "\n")])
+        self.assertEqual((outcome, told), ("restored", []))
         self.assertEqual(calls[0][0][2:5], ["delete", "job", "platform-restore"])
         self.assertEqual(calls[1][0], ["create", "-f", "-"])
         self.assertEqual(json.loads(calls[1][1])["metadata"]["name"], "platform-restore")
         self.assertEqual(sum(1 for args, _ in calls if args[2:4] == ["get", "job"]), 3)
 
-    def test_a_failed_or_silent_restore_stops_the_install(self):
-        failed = json.dumps({"event": "vps_restore", "ok": False, "code": "list_refused"})
-        silent = "no line\n"
+    def test_the_install_waits_until_the_owner_has_connected_dropbox(self):
+        refused = json.dumps({"event": "vps_restore", "ok": False, "code": "list_refused"})
+        unreachable = json.dumps({"event": "vps_restore", "ok": False, "code": "storage_unreachable"})
+        tries = [([{"failed": 1}], unreachable), ([{"failed": 1}], refused), ([{"succeeded": 1}], self.RESTORED)]
+        self.assertEqual(self.restore_run(tries)[:2], ("restored", ["storage_unreachable", "list_refused"]))
+        # Not for ever: an hour later it ends, and the same command goes on from here.
+        times = iter([0.0, 1.0, 30.0, 90.0, 100.0, 3601.0])
+        outcome, told, _ = self.restore_run(tries, clock=lambda: next(times))
+        self.assertEqual((outcome, told), ("STATE_RESTORE_FAILED", ["storage_unreachable", "list_refused"]))
+
+    def test_the_installer_does_not_start_another_job_after_an_hour(self):
+        refused = json.dumps({"event": "vps_restore", "ok": False, "code": "list_refused"})
+        tries = [([{"failed": 1}], refused), ([{"succeeded": 1}], self.RESTORED)]
+        times = iter([0.0, 1.0, 3599.0, 3600.0])
+        waits = []
+        outcome, told, calls = self.restore_run(tries, clock=lambda: next(times), sleep=waits.append)
+        self.assertEqual(waits, [1.0])
+        self.assertEqual((outcome, told), ("STATE_RESTORE_FAILED", ["list_refused"]))
+        self.assertEqual(sum(1 for args, _ in calls if args[0] == "create"), 1)
+
+    def test_a_failure_waiting_does_not_mend_stops_the_install(self):
+        damaged = json.dumps({"event": "vps_restore", "ok": False, "code": "part_mismatch"})
+        strange = json.dumps({"event": "vps_restore", "ok": False, "code": "Not a code"})
         unknown = json.dumps({"event": "vps_restore", "ok": True, "outcome": "guessed"})
-        for statuses, log in (
-            ([{"failed": 1}], failed),
-            ([{"succeeded": 1}], silent),
-            ([{"succeeded": 1}], unknown),
+        for status, log, code in (
+            ("failed", damaged, "part_mismatch"),
+            ("failed", strange, "no_answer"),
+            ("succeeded", "no line\n", "no_answer"),
+            ("succeeded", unknown, "no_answer"),
         ):
             with self.subTest(log=log):
-                self.assertEqual(self.restore_run(statuses, log)[0], "STATE_RESTORE_FAILED")
+                self.assertEqual(self.restore_run([([{status: 1}], log)])[:2], ("STATE_RESTORE_FAILED", [code]))
 
     INSTALL_STEPS = (
         (install, "preflight", None),
@@ -689,6 +720,26 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             install.install(bundle, private_path)
         self.assertEqual(flux.call_count, 2)
         complete.assert_called_once_with(config.checksum(bundle / "manifest.json"))
+
+    def test_a_restored_newsletter_starts_only_with_live_settings(self):
+        bundle = self.bundle()
+        private_path, value = self.private()
+        for mode, stopped in (("mock", True), ("live", False)):
+            with (
+                self.subTest(mode=mode),
+                contextlib.ExitStack() as stack,
+                patch.object(os, "geteuid", return_value=0),
+                patch.object(cluster, "restore_state", return_value="restored"),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.patch_install_steps(stack, skip={"restore_state", "runtime"})
+                runtime = stack.enter_context(patch.object(cluster, "runtime"))
+                value["newsletter_env"]["NEWSLETTER_MODE"] = mode
+                private_path.write_text(json.dumps(value))
+                refused = self.assertRaisesRegex(config.BootstrapError, "RESTORED_NEWSLETTER_NEEDS_LIVE_SETTINGS")
+                with refused if stopped else contextlib.nullcontext():
+                    install.install(bundle, private_path)
+                self.assertEqual(runtime.called, not stopped)
 
     def test_the_cluster_starts_with_a_private_kubeconfig_and_the_runtime_rolls_out(self):
         bundle = self.bundle()

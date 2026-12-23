@@ -129,6 +129,7 @@ function watchActions(
 
 /** The settings section while it is shown. */
 interface SettingsSection {
+  readonly edited: boolean;
   /**
    * Takes the watch as it is stored now under what the owner typed and has not saved; false when nothing was typed (the
    * section is drawn again). Settings changed elsewhere meanwhile are not taken: saving is refused then, and loads them.
@@ -185,6 +186,9 @@ function renderSettings(
     el('div', { class: 'actions' }, save),
   );
   return {
+    get edited() {
+      return edited;
+    },
     take: (stored) => {
       if (!edited) return false;
       if (!sameSettings(draft.base ?? stored, stored)) return true;
@@ -195,7 +199,7 @@ function renderSettings(
   };
 }
 
-export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
+export async function renderDetail(ctx: ViewContext, id = ''): Promise<() => void> {
   const name = `watches/${id}`;
   let filter = '';
   const head = el('div', {});
@@ -282,4 +286,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
     }
   };
   await load();
+  return () => {
+    if (!section?.edited) void load();
+  };
 }

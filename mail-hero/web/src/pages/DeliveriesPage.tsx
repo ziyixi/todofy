@@ -1,9 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import type { AttemptResult, Delivery } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { binTotals, rangeSpan, type Span } from '@ziyixi/ui-charts';
-import { Board, DayHistory, DayRecords, Facts, Panel } from '@ziyixi/ui-charts/react';
+import { Board, DayHistory, DayRecords, Facts, Panel, useDayClock } from '@ziyixi/ui-charts/react';
 import { Select } from '@ziyixi/ui-kit';
 import { api } from '../api/client';
 import { resultLabel, resultOf, resultRestriction } from '../components/attemptResults';
@@ -43,7 +43,7 @@ interface Drilldown {
 /** The page's place in its address: the time, the state, the open delivery, or a cell of 投递概览. */
 function usePlace() {
   const [params, setParams] = useSearchParams();
-  const [now] = useState(() => Date.now());
+  const [now] = useDayClock();
   const range = params.get('range') ?? '30d';
   const span = useMemo(() => rangeSpan(range, now), [range, now]);
   const [result, from, to] = [resultOf(params.get('attempt_result') ?? ''), params.get('from'), params.get('to')];

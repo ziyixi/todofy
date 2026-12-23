@@ -534,6 +534,25 @@ async function writeDays(pass: Pass): Promise<boolean> {
   return true;
 }
 
+const TRANSIENT_FAILURES = new Set([
+  'dropbox_unavailable',
+  'dropbox_token',
+  'dropbox_rate_limited',
+  'r2_unavailable',
+  'archive_failed',
+]);
+
+/** Clear retry state without advancing the confirmed sequence. Only a successful state.json write does that. */
+function recordProgress(ctx: BackupContext, warnings: readonly string[]) {
+  const { store } = ctx;
+  const left = warnings[warnings.length - 1] ?? null;
+  ctx.transact(() => {
+    store.deleteMeta(KEY.retry, KEY.asked, KEY.failures);
+    if (left === null) store.deleteMeta(KEY.error);
+    else store.setMeta(KEY.error, JSON.stringify({ code: left, ms: ctx.now }));
+  });
+}
+
 /** One archive pass (the alarm's, one at a time with uploads); see the file's comment. */
 export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   const { store } = ctx;
@@ -548,7 +567,13 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   if (!needCheck && !needVersion && !anyDirty(store) && stateWritten(store) && syncedSeq(store) >= scanned)
     return { state: 'done', subrequests: 0 };
   const budget = new Budget(ARCHIVE_SUBREQUESTS, ARCHIVE_PASS_MS);
+  const previousUpload = store.getMeta(KEY.upload);
   const warnings: string[] = [];
+  const more = (): PassResult => {
+    if (store.getMeta(KEY.upload) !== previousUpload && TRANSIENT_FAILURES.has(readError(store)?.code ?? ''))
+      recordProgress(ctx, warnings);
+    return { state: 'more' };
+  };
   const warn = (code: string) => {
     warnings.push(code);
     ctx.transact(() => {
@@ -572,9 +597,9 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
         store.setMeta(KEY.upload, String(ctx.now));
       });
     }
-    if (!(await writeDays({ ctx, conn, token, budget, warn }))) return { state: 'more' };
+    if (!(await writeDays({ ctx, conn, token, budget, warn }))) return more();
     if (!stateWritten(store) || syncedSeq(store) < scanned) {
-      if (!budget.has(1)) return { state: 'more' };
+      if (!budget.has(1)) return more();
       budget.spend();
       await put(ctx, token, 'state.json', {
         bytes: utf8(stateText(store.feedId(), `https://${ctx.host}`, scanned, ctx.now)),
@@ -585,12 +610,7 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
         store.setMeta(KEY.upload, String(ctx.now));
       });
     }
-    const left = warnings[warnings.length - 1] ?? null;
-    ctx.transact(() => {
-      store.deleteMeta(KEY.retry, KEY.asked, KEY.failures);
-      if (left === null) store.deleteMeta(KEY.error);
-      else store.setMeta(KEY.error, JSON.stringify({ code: left, ms: ctx.now }));
-    });
+    recordProgress(ctx, warnings);
     return { state: 'done', subrequests: budget.spent(ARCHIVE_SUBREQUESTS) };
   } catch (error) {
     return failed(ctx, error);
