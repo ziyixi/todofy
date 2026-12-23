@@ -75,6 +75,14 @@ export const DRILL_SUBREQUESTS = 2 + 1 + DRILL_NEWEST_DAYS + DRILL_SAMPLED_DAYS 
 export const DRILL_PASS_MS = 2 * MINUTE;
 /** The largest day file or blob a read-back reads whole. */
 export const DRILL_FILE_MAX_BYTES = 32 * MIB;
+/** Recall started writing v1 archives in October 2026. Reading by day needs no folder listing permission. */
+export const ARCHIVE_FIRST_DAY = '2026-10-01';
+/** One pass leaves room for a token refresh. Texts use at most six parallel reads. */
+export const RESTORE_TEXTS_AT_ONCE = 6;
+export const RESTORE_STEP_CALLS = Math.floor((ARCHIVE_SUBREQUESTS - 1) / RESTORE_TEXTS_AT_ONCE) * RESTORE_TEXTS_AT_ONCE;
+export const RESTORE_STEP_MS = 10 * SECOND;
+/** Leave space for sequence numbers the lost account issued after its last confirmed archive pass. */
+export const RESTORE_SEQ_GAP = 1_000_000;
 /** ops-v1's archive_behind: a change committed longer ago than this is not in Dropbox yet. */
 export const ARCHIVE_BEHIND_MS = DAY;
 /** A Dropbox call's timeout. */
