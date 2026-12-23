@@ -206,6 +206,26 @@ describe('总览', () => {
     expect(document.querySelector('.strip')).toBeNull();
   });
 
+  it('opens an affected application from the facts without scrolling to the map', async () => {
+    await showOverview(oneWarning());
+    const summary = within(document.querySelector<HTMLElement>('.pc-facts')!);
+    const button = await summary.findByRole('button', { name: '邮件 › 摘要' });
+    await userEvent.setup().click(button);
+    expect(await screen.findByRole('dialog', { name: '邮件 › 摘要' })).toBeInTheDocument();
+  });
+
+  it('names at most two affected apps, showing interruptions before smaller problems', async () => {
+    const base = healthy();
+    const entries = base.home.entries.map((entry) => ({
+      ...entry,
+      level: entry.id === 'links' ? ('critical' as const) : ('warning' as const),
+    }));
+    await showOverview({ ...base, home: { ...base.home, entries } });
+    await waitFor(() => expect(facts()?.querySelectorAll('button')).toHaveLength(2));
+    expect(facts()?.querySelector('button')?.textContent).toBe('短链接');
+    expect(facts()).toHaveTextContent('1 个中断，2 个有小问题');
+  });
+
   it('says so when it cannot be read, and reads it again on request', async () => {
     freezeClock();
     const scenario = healthy();

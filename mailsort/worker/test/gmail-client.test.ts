@@ -368,7 +368,7 @@ describe('bounded unread Gmail listing', () => {
     const first = await client.unreadPage();
     const second = await client.unreadPage(first.nextPageToken);
 
-    expect(first).toEqual({ ids: expected.slice(0, 100), nextPageToken: '100' });
+    expect(first).toEqual({ ids: expected.slice(0, 100), nextPageToken: '100', estimate: 103 });
     expect(second).toEqual({ ids: expected.slice(100) });
     expect([...gmail.messages].map(([id, mail]) => [id, [...mail.labelIds]])).toEqual(before);
     expect(gmail.calls.filter((call) => call.method === 'GET').map((call) => call.url)).toEqual([
@@ -385,6 +385,15 @@ describe('bounded unread Gmail listing', () => {
       ).not.toBeNull();
     }
   });
+
+  it.each([undefined, 0, 'many'])(
+    'leaves the count as a lower bound for a missing or invalid estimate %j',
+    async (resultSizeEstimate) => {
+      const page = { messages: [{ id: 'a00001' }], nextPageToken: '100', resultSizeEstimate };
+      const client = unreadClientFor(() => Promise.resolve(Response.json(page)), true);
+      expect(await client.unreadPage()).toEqual({ ids: ['a00001'], nextPageToken: '100' });
+    },
+  );
 
   it.each([{}, { messages: [] }])('accepts an empty final page: %j', async (answer) => {
     await expect(unreadClientFor(() => Promise.resolve(Response.json(answer)), true).unreadPage()).resolves.toEqual({

@@ -22,6 +22,7 @@ import {
   MailsortUiService,
   InitializePrioritiesResponseSchema,
   InspectMailResponseSchema,
+  PreviewUnreadClassificationResponseSchema,
   SummarizeMailResponseSchema,
   type InitializePrioritiesResponse,
   type InspectMailRequest,
@@ -290,6 +291,7 @@ export class FakeServer {
   private readonly initializationRequests = new Map<string, InitializePrioritiesResponse>();
   unreadClassification: UnreadClassification | undefined;
   unreadStartFails = false;
+  unreadCount = 529;
   statusFails = false;
   private readonly unreadStarts = new Map<string, UnreadClassification>();
   replay: ReplayEvaluation | null = null;
@@ -320,6 +322,19 @@ export class FakeServer {
         this.initializationRequests.set(request.requestId, answer);
         return Promise.resolve(answer);
       },
+      previewUnreadClassification: () =>
+        Promise.resolve(create(PreviewUnreadClassificationResponseSchema, { messageCount: this.unreadCount })),
+      stopUnreadClassification: (request) => {
+        const current = this.unreadClassification;
+        if (current === undefined || request.etag !== current.etag)
+          throw new RpcError(Code.ABORTED, 'ETAG_MISMATCH', '批次已更新');
+        this.unreadClassification = create(UnreadClassificationSchema, {
+          ...current,
+          state: UnreadClassification_State.STOPPED,
+          pendingCount: 0,
+        });
+        return Promise.resolve(this.unreadClassification);
+      },
       startUnreadClassification: (request) => {
         if (this.unreadStartFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '未读整理暂不可用');
         const previous = this.unreadStarts.get(request.requestId);
@@ -330,6 +345,7 @@ export class FakeServer {
         ) {
           this.unreadClassification = create(UnreadClassificationSchema, {
             name: 'unreadClassification',
+            etag: request.requestId,
             state: UnreadClassification_State.SCANNING,
             startedTime: timestampFromMs(NOW),
           });

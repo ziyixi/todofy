@@ -284,6 +284,8 @@ message UnreadClassification {
     STATE_RUNNING = 2;
     // No work remains; inspect skipped_count and failed_count as well.
     STATE_COMPLETED = 3;
+    // The owner stopped this batch. Confirmed writes are unchanged.
+    STATE_STOPPED = 4;
   }
 
   // Always `unreadClassification`.
@@ -307,6 +309,8 @@ message UnreadClassification {
   int32 deferred_count = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Successful model rechecks whose priority stayed the same, without a new Gmail write.
   int32 unchanged_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Identifies the batch for StopUnreadClassification. Stable across progress updates.
+  string etag = 11 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The selected route's provider. Historical values retain their original meaning. There is no automatic fallback.

@@ -1,6 +1,6 @@
 import { columns, matrix, SERIES_ORDER, split, systemMap, type MapStop as Stop } from '@ziyixi/ui-charts';
-import { Board, Chart, Facts, Figure, Legend, Panel, StateMark } from '@ziyixi/ui-charts/react';
-import { Segmented } from '@ziyixi/ui-kit';
+import { Board, Chart, Figure, Legend, Panel, StateMark } from '@ziyixi/ui-charts/react';
+import { LinkButton, Segmented } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
 import type { MapStop, SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import type { CloudflareView, EntryState, HomeView, Level, OpsView } from '../../../worker/src/api-types.ts';
@@ -23,6 +23,7 @@ import { entryStates } from '../lib/entry-status';
 import { formatPercent, formatRelative } from '../lib/format';
 import { LEVEL, QUOTA } from '../lib/labels';
 import {
+  affectedApps,
   amount,
   dayCell,
   lastDays,
@@ -140,6 +141,16 @@ function MapPanel({ reg, overview, states, at, onPick }: MapPanelProps) {
   );
 }
 
+/** Both the facts and the fourteen-day chart open the app's usual detail. */
+function pickedApp(reg: Reg, overview: SystemOverview, id: string, day: number | null): Picked {
+  return {
+    title: nameOf(reg, id),
+    entry: id,
+    stop: [...overview.stops, ...overview.base].find((stop) => stop.entry === id && stop.throughput !== null) ?? null,
+    day,
+  };
+}
+
 /** 最近 14 天: every app, one cell a day, by group. */
 function DaysPanel({
   reg,
@@ -154,14 +165,7 @@ function DaysPanel({
 }) {
   const drawing = useMemo(() => {
     const days = lastDays(at);
-    const open = (id: string, day: number | null) =>
-      onPick({
-        title: nameOf(reg, id),
-        entry: id,
-        stop:
-          [...overview.stops, ...overview.base].find((stop) => stop.entry === id && stop.throughput !== null) ?? null,
-        day,
-      });
+    const open = (id: string, day: number | null) => onPick(pickedApp(reg, overview, id, day));
     const entries = byDomain(reg, overview.entries, (entry) => entry.id);
     return matrix({
       label: '每个应用最近 14 天，每天一格，按组排',
@@ -410,24 +414,32 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
   }
   const counted = units === undefined ? null : counts(units);
   const levels = states === undefined ? undefined : overview.entries.map((entry) => levelOf(states, entry.id));
+  const affected = affectedApps(overview.entries, levels);
   const checked = home?.refresh.last_tick_at ?? null;
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">总览</h1>
-      <Facts
-        items={[
-          { name: '应用', value: standing(overview.entries.length, levels) },
-          { name: '上次检查', value: checked === null ? '—' : formatRelative(checked, now) },
-          {
-            name: '版本',
-            value: counted === null ? '—' : `${String(counted.in_sync)} / ${String(units?.units.length ?? 0)} 最新`,
-          },
-          {
-            name: '备份在一天之内',
-            value: list.length === 0 ? '—' : `${String(fresh(list, at))} / ${String(list.length)}`,
-          },
-        ]}
-      />
+      <p className="pc-facts">
+        <span>
+          应用 <b>{standing(overview.entries.length, levels)}</b>
+          {affected.slice(0, 2).map((id, index) => (
+            <span key={id}>
+              {index === 0 ? ' · ' : '、'}
+              <LinkButton onClick={() => setPicked(pickedApp(reg, overview, id, null))}>{nameOf(reg, id)}</LinkButton>
+            </span>
+          ))}
+          {affected.length > 2 ? ` 等 ${String(affected.length)} 个` : ''}
+        </span>
+        <span>
+          上次检查 <b>{checked === null ? '—' : formatRelative(checked, now)}</b>
+        </span>
+        <span>
+          版本 <b>{counted === null ? '—' : `${String(counted.in_sync)} / ${String(units?.units.length ?? 0)} 最新`}</b>
+        </span>
+        <span>
+          备份在一天之内 <b>{list.length === 0 ? '—' : `${String(fresh(list, at))} / ${String(list.length)}`}</b>
+        </span>
+      </p>
       <ChecksStopped states={states} now={now} />
       <Board>
         <MapPanel reg={reg} overview={overview} states={states} at={at} onPick={setPicked} />
