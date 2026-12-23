@@ -38,10 +38,14 @@ of fixes; each one has a test that failed before.
 - Exams: a refused question ends the exam, and what failed tries cost is counted.
 - Watch: what the picker keeps, sends and says about a condition is what the owner set; lost block pictures, filtered
   changes and unsent tasks are named; a form's field called `id` no longer hides a block from the browser read.
+- Tasks: a form, a row's editor or a goal keeps what was typed when a save is refused or its window closes; two devices'
+  changes to one task are merged; lists read themselves again after a refused change; on a phone Plan and Focus stay as
+  wide as the screen and their buttons can be reached. The same on the Mac where it has the screen.
 
 ## Remaining
 
-- Tasks and Home follow in the next pull request of the same branch.
+- Home follows in the next pull request of the same branch. The Mac app still lacks the merge of two devices' changes and
+  the guards for typed text and dates that the web page has now.
 - Confirmed faults that nobody has begun are kept in one list outside the repository, named in the project's hand-over.
 
 ## Evidence
@@ -54,3 +58,4 @@ of fixes; each one has a test that failed before.
 - Mail Hero: a `ListDeliveries` filter `waiting = true` is new; the page needs the Worker of the same release.
 - The next release of a VPS service that cannot start should end after about five minutes, not forty.
 - Watch: a watch keeps its stored outcome until its next check.
+- Mac app: look once at a refused change on a scrolled Plan, Focus and Goals page.

@@ -92,9 +92,9 @@ function useTaskWrite(state: SaveState) {
   function hold(now: Task, merged: TaskForm) {
     retried.forget();
     state.setCurrentTask(now);
+    if (merged.draft.keyResultId !== latestDraft().keyResultId) state.setGoalTitle(now.keyResultTitle);
     state.setDraft(merged.draft);
     planning.setDraft(merged.planning ?? planningDraft(now));
-    if (merged.draft.keyResultId !== latestDraft().keyResultId) state.setGoalTitle(now.keyResultTitle);
   }
   const put = (values: TaskForm, over: Task | undefined) =>
     retried.write(values, over, (sent, original, requestId) =>
