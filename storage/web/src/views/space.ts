@@ -5,32 +5,24 @@ import { create } from '@ziyixi/proto/protobuf';
 import { DropboxSpace_State as Space, QuotaSchema } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { confirmDialog, el, kitButton, textField, type Child } from '@ziyixi/ui-dom';
 import { api } from '../api.ts';
+import { form, submitButton } from '../forms.ts';
 import { bytes, dropboxTb, GB, ms, percent, when } from '../format.ts';
-import { reasonOf } from '../names.ts';
+import { AT_QUOTA, reasonOf } from '../names.ts';
 import { heading, marked, note, notice, rows, type Detail, type Line, type Page } from '../page.ts';
-
-/** A form whose one action is `submit`. */
-export function form(submit: () => void, ...children: Child[]): HTMLFormElement {
-  const node = el('form', { class: 'inline-form' }, ...children);
-  node.addEventListener('submit', (event) => {
-    event.preventDefault();
-    submit();
-  });
-  return node;
-}
-
-/** The form's own button. */
-export function submitButton(label: string): HTMLButtonElement {
-  const button = kitButton(label, () => undefined, { kind: 'primary' });
-  button.type = 'submit';
-  return button;
-}
+import { openError } from '../standing.ts';
 
 function quotaForm(page: Page): HTMLElement {
   const { limit, overview } = page.model;
   const most = (overview.quota?.maxLimitBytes ?? 0) / GB;
-  const input = el('input', { type: 'number', min: '0', max: String(most), step: 'any', required: true });
-  input.value = String(limit / GB);
+  const input = el('input', {
+    type: 'number',
+    name: 'limit',
+    value: String(limit / GB),
+    min: '0',
+    max: String(most),
+    step: 'any',
+    required: true,
+  });
   return form(
     () => {
       const limitBytes = Math.round(Number(input.value) * GB);
@@ -43,7 +35,7 @@ function quotaForm(page: Page): HTMLElement {
         `备份额度改成了 ${bytes(limitBytes)}。`,
       );
     },
-    textField(input, { label: '备份额度', suffix: 'GB', hint: `最多 ${most} GB` }),
+    textField(input, { label: '备份额度', suffix: 'GB', hint: `最多 ${most} GB`, wrong: `0 到 ${most} 之间的数` }),
     submitButton('保存'),
   );
 }
@@ -58,14 +50,17 @@ async function disconnect(page: Page): Promise<void> {
   if (sure) await page.act(() => api.disconnectDropbox({ name: 'dropbox' }), '已断开连接，文件都还在。');
 }
 
+const APP_KEY = '8 到 32 个小写字母和数字';
+
 function connectForm(page: Page): HTMLElement {
   const input = el('input', {
+    name: 'app-key',
+    value: page.model.overview.settings?.appKey ?? '',
     required: true,
     pattern: '[a-z0-9]{8,32}',
     autocomplete: 'off',
     spellcheck: 'false',
   });
-  input.value = page.model.overview.settings?.appKey ?? '';
   return form(
     () => {
       void page.act(async () => {
@@ -73,7 +68,7 @@ function connectForm(page: Page): HTMLElement {
         window.location.assign(authorizeUrl);
       }, '正在转到 Dropbox…');
     },
-    textField(input, { label: 'Dropbox App key' }),
+    textField(input, { label: 'Dropbox App key', hint: APP_KEY, wrong: APP_KEY }),
     submitButton('连接 Dropbox'),
   );
 }
@@ -112,6 +107,13 @@ function itself(page: Page): Line[] {
   ];
 }
 
+/** How the connection stands, as the strip has it: one whose authorization Dropbox refuses is not in order. */
+function standing(page: Page): HTMLElement {
+  if (page.model.overview.settings?.connected !== true) return marked('danger', '没有连接');
+  if (openError(page.model) === 'CONNECTION_INVALID') return marked('danger', '授权失效，要断开后重新连接');
+  return marked('ok', '已连接');
+}
+
 function connection(page: Page): Child[] {
   const { overview, now } = page.model;
   const { settings, space } = overview;
@@ -119,7 +121,7 @@ function connection(page: Page): Child[] {
   return [
     heading('Dropbox 连接'),
     rows([
-      ['状态', connected ? marked('ok', '已连接') : marked('danger', '没有连接')],
+      ['状态', standing(page)],
       ...(space?.state === Space.OBSERVED && space.allocatedBytes > 0
         ? [
             [
@@ -165,7 +167,7 @@ export function spaceDetail(page: Page): Detail {
           )
         : note(`现在一共 ${bytes(used)}。每天的大小刚开始记，明天起这里有曲线。`),
       note(
-        '额度满了以后，设成“停止写入”的应用写不进来，其他照常。浏览记录的归档用自己的 Dropbox 连接，不算在这里，设额度时要给它留出空间。',
+        `额度满了以后，设成“${AT_QUOTA.off}”的应用写不进来，其他照常。浏览记录的归档用自己的 Dropbox 连接，不算在这里，设额度时要给它留出空间。`,
       ),
       quotaForm(page),
       ...connection(page),

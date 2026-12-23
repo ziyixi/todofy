@@ -60,6 +60,16 @@ export function runsOf({ job }: DeclaredJob): Run[] {
     .sort((a, b) => a.due - b.due);
 }
 
+/** A record holds this many runs (common.jobs.v1 Job.recent_runs): a week of a daily job, eight hours of an hourly one. */
+export const RUNS_KEPT = 8;
+
+/** From when a job's record is whole, if runs before it may be gone; null when nothing ran before the first one kept. */
+export function keptSince({ job }: DeclaredJob): number | null {
+  const kept = job?.recent_runs ?? [];
+  if (kept.length < RUNS_KEPT || kept.some((run) => run.error?.reason === BEFORE_IT)) return null;
+  return Math.min(...kept.map((run) => Date.parse(run.create_time ?? '')));
+}
+
 export interface Standing {
   readonly label: string;
   readonly tone: Tone;

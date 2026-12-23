@@ -5,7 +5,7 @@ import type { Child } from '@ziyixi/ui-dom';
 import { bytes, DAY, ms, num, when } from '../format.ts';
 import { cleanupReason } from '../names.ts';
 import { heading, marked, note, rows, type Detail, type Page } from '../page.ts';
-import { inTrash } from '../standing.ts';
+import { heldFiles, inTrash } from '../standing.ts';
 
 const STATES: Readonly<Partial<Record<Batch, readonly [State, string]>>> = {
   [Batch.RUNNING]: ['ok', '正在清理'],
@@ -15,7 +15,7 @@ const STATES: Readonly<Partial<Record<Batch, readonly [State, string]>>> = {
   [Batch.PURGING]: ['ok', '正在永久删除'],
   [Batch.PURGED]: ['idle', '已永久删除'],
   [Batch.FAILED]: ['warn', '没有执行'],
-  [Batch.HELD]: ['warn', '部分留在回收站'],
+  [Batch.HELD]: ['warn', '留在回收站'],
 };
 
 /** What a batch still waits for, or why it stopped. */
@@ -31,6 +31,12 @@ function next(page: Page, batch: CleanupBatch): string {
 export function batchLine(page: Page, batch: CleanupBatch): readonly [Child, ...Child[]] {
   const [state, word] = STATES[batch.state] ?? ['unknown', '还不知道'];
   const more = next(page, batch);
+  if (batch.state === Batch.HELD) {
+    const back = batch.entryCount - batch.heldCount;
+    const rest = back > 0 ? `，其余 ${num(back)} 个已移回` : '';
+    // The batch's bytes are all of its files', so they are left out where most of them went back.
+    return [marked(state, `${num(batch.heldCount)} 个留在回收站${rest}`), more];
+  }
   return [
     marked(state, `${word}，${num(batch.entryCount)} 个文件`),
     bytes(batch.totalBytes),
@@ -41,6 +47,7 @@ export function batchLine(page: Page, batch: CleanupBatch): readonly [Child, ...
 export function trashDetail(page: Page): Detail {
   const { overview, now } = page.model;
   const waiting = inTrash(overview.cleanupBatches);
+  const held = heldFiles(overview.cleanupBatches);
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const days = Array.from({ length: 15 }, (_, index) => new Date(midnight + index * DAY + DAY / 2));
   const leaving = days.map((day) =>
@@ -51,19 +58,23 @@ export function trashDetail(page: Page): Detail {
   return {
     title: '回收站',
     body: [
-      waiting.length === 0
-        ? note('现在是空的。旧备份会先移到这里，14 天后才永久删除。')
-        : chartBox(
-            columns({
-              label: '接下来每天永久删除多少',
-              at: days.map((day) => monthDay(day.getTime())),
-              series: [{ name: '永久删除', values: leaving }],
-              format: bytes,
-              height: 170,
-              every: 2,
-            }),
-          ),
-      ...(waiting.length === 0 ? [] : [note('旧备份先在这里放 14 天。要移回来，到“总览”里操作。')]),
+      ...(waiting.length + held === 0 ? [note('现在是空的。旧备份会先移到这里，14 天后才永久删除。')] : []),
+      ...(waiting.length === 0
+        ? []
+        : [
+            chartBox(
+              columns({
+                label: '接下来每天永久删除多少',
+                at: days.map((day) => monthDay(day.getTime())),
+                series: [{ name: '永久删除', values: leaving }],
+                format: bytes,
+                height: 170,
+                every: 2,
+              }),
+            ),
+            note('旧备份先在这里放 14 天，到期永久删除。现在还不能在页面上把它们移回来。'),
+          ]),
+      ...(held === 0 ? [] : [note(`有 ${num(held)} 个文件没能移回原处，留在回收站里，一直留着，不会自动删除。`)]),
       ...(overview.cleanupBatches.length === 0
         ? []
         : [

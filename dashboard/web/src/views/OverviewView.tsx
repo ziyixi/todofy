@@ -3,7 +3,7 @@ import { Board, Chart, Facts, Figure, Legend, Panel, StateMark } from '@ziyixi/u
 import { Segmented } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
 import type { MapStop, SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
-import type { CloudflareView, HomeView, Level, OpsView } from '../../../worker/src/api-types.ts';
+import type { CloudflareView, EntryState, HomeView, Level, OpsView } from '../../../worker/src/api-types.ts';
 import { toApiError } from '../api/client';
 import {
   useBackupOverview,
@@ -12,12 +12,14 @@ import {
   useReleasesView,
   useSystemOverview,
 } from '../api/queries';
+import { ChecksStopped } from '../components/ChecksStopped';
 import { EntryWindow, type Picked } from '../components/EntryWindow';
 import { ScheduleFigure } from '../components/ScheduleFigure';
 import { EntryIcon } from '../components/status';
 import { Button, Notice } from '../components/ui';
 import { appBackup, homeBackup } from '../lib/backup';
 import { entryChip } from '../lib/entry-chip';
+import { entryStates } from '../lib/entry-status';
 import { formatPercent, formatRelative } from '../lib/format';
 import { LEVEL, QUOTA } from '../lib/labels';
 import {
@@ -37,14 +39,17 @@ import {
 import { median, minutes, perDay, leads, releases } from '../lib/release-history';
 import { counts } from '../lib/releases';
 import { appGroups, byDomain, domainOf, entryOf, nameOf, readsStatus, type Reg } from '../lib/registry';
+import { unreadUsage } from '../lib/usage';
 import { routeHash } from '../router';
 
 const DAY_MS = 86_400_000;
 
-/** The level an entry shows now, from the home view; unknown until it is read. */
-function levelOf(home: HomeView | undefined, entry: string | null): Level {
-  return home?.entries.find((state) => state.id === entry)?.level ?? 'unknown';
-}
+/** The entries' states now (entryStates: with Home's own); undefined until the home view is read. */
+type States = readonly EntryState[] | undefined;
+
+/** The level an entry shows now; unknown until it is read. */
+const levelOf = (states: States, entry: string | null): Level =>
+  states?.find((state) => state.id === entry)?.level ?? 'unknown';
 
 const PERIODS: { value: Period; label: string }[] = [
   { value: 'day', label: '24 小时' },
@@ -54,18 +59,18 @@ const PERIODS: { value: Period; label: string }[] = [
 interface MapPanelProps {
   reg: Reg;
   overview: SystemOverview;
-  home: HomeView | undefined;
+  states: States;
   at: Date;
   onPick: (picked: Picked) => void;
 }
 
 /** 整个系统现在怎么转: the map over what every app stands on. */
-function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
+function MapPanel({ reg, overview, states, at, onPick }: MapPanelProps) {
   const [period, setPeriod] = useState<Period>('day');
   const drawing = useMemo(() => {
     const node = (stop: MapStop): Stop => {
       const entry = entryOf(reg, stop.entry);
-      const level = levelOf(home, stop.entry);
+      const level = levelOf(states, stop.entry);
       const open = stop.entry !== null || stop.throughput !== null;
       return {
         id: stop.id,
@@ -101,7 +106,7 @@ function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
         };
       }),
     });
-  }, [reg, overview, home, period, at, onPick]);
+  }, [reg, overview, states, period, at, onPick]);
   return (
     <Panel
       title="整个系统现在怎么转"
@@ -118,14 +123,14 @@ function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
               <button
                 type="button"
                 className="pc-map-stop"
-                data-state={LEVEL_STATE[levelOf(home, stop.entry)]}
+                data-state={LEVEL_STATE[levelOf(states, stop.entry)]}
                 onClick={() => onPick({ title: stop.title, entry: stop.entry, stop, day: null })}
               >
                 {entry === undefined ? null : <EntryIcon icon={entry.icon} accent={entry.accent} small />}
                 <span className="pc-map-words">
                   <b>{stop.title}</b> <small>{stopText(stop, period, at)}</small>
                 </span>
-                <StateMark state={LEVEL_STATE[levelOf(home, stop.entry)]} />
+                <StateMark state={LEVEL_STATE[levelOf(states, stop.entry)]} />
               </button>
             </li>
           );
@@ -247,14 +252,19 @@ function QuotaFigure({ cloudflare, now }: { cloudflare: CloudflareView | undefin
     usage?.billing_period_end == null
       ? null
       : Math.max(0, Math.ceil((Date.parse(`${usage.billing_period_end}T00:00:00Z`) + DAY_MS - now.getTime()) / DAY_MS));
-  const fate = over.length === 0 ? '都够用' : `${over.map((row) => QUOTA[row.id]).join('、')}会不够`;
+  const unread = unreadUsage(usage, now);
+  const fate = [
+    ...(left === null ? [] : [`账期还剩 ${String(left)} 天`]),
+    ...(over.length === 0 ? [] : [`${over.map((row) => QUOTA[row.id]).join('、')}会不够`]),
+    ...(unread !== null ? [unread] : over.length === 0 ? ['都够用'] : []),
+  ];
   return (
     <Figure
       title="Cloudflare 额度"
       span={3}
       number={top[0] === undefined ? '—' : formatPercent(top[0].percent ?? 0)}
       unit={top[0] === undefined ? '' : QUOTA[top[0].id]}
-      sub={left === null ? fate : `账期还剩 ${String(left)} 天，${fate}`}
+      sub={fate.join('，')}
       aside={<a href={routeHash({ view: 'usage' })}>用量</a>}
     >
       <ul className="mini-bars">
@@ -385,6 +395,7 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
   const generated = overview?.generated_at;
   const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
   const list = useMemo(() => backups(reg, ops, own), [reg, ops, own]);
+  const states = useMemo(() => entryStates(reg.entries, home), [reg, home]);
   if (overview === undefined) {
     return query.isError ? (
       <div className="load-error">
@@ -398,7 +409,7 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
     );
   }
   const counted = units === undefined ? null : counts(units);
-  const levels = home === undefined ? undefined : overview.entries.map((entry) => levelOf(home, entry.id));
+  const levels = states === undefined ? undefined : overview.entries.map((entry) => levelOf(states, entry.id));
   const checked = home?.refresh.last_tick_at ?? null;
   return (
     <div className="view view-charts">
@@ -417,8 +428,9 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
           },
         ]}
       />
+      <ChecksStopped states={states} now={now} />
       <Board>
-        <MapPanel reg={reg} overview={overview} home={home} at={at} onPick={setPicked} />
+        <MapPanel reg={reg} overview={overview} states={states} at={at} onPick={setPicked} />
         <DaysPanel reg={reg} overview={overview} at={at} onPick={setPicked} />
         <SpendFigure overview={overview} />
         <QuotaFigure cloudflare={cloudflare} now={now} />

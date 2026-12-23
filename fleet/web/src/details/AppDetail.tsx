@@ -4,7 +4,7 @@ import { Chart } from '@ziyixi/ui-charts/react';
 import { bytes, cores } from '../format.ts';
 import { runMark } from '../lanes.ts';
 import { partTitle } from '../names.ts';
-import { moments, partsOf, sumOf, type ServerApp } from '../server.ts';
+import { listGap, moments, partsOf, sumOf, type ServerApp } from '../server.ts';
 import { NewsletterView } from './NewsletterView.tsx';
 import { jobRow, Rows, serviceRow, type ServerData } from './shared.tsx';
 
@@ -122,6 +122,13 @@ function AppCharts({ data, app }: { data: ServerData; app: ServerApp }) {
   );
 }
 
+const CLUSTER = {
+  ready: '集群正常。',
+  degraded: '集群没有就绪。',
+  unavailable: '集群连不上。',
+  unknown: '集群状态不明。',
+} as const;
+
 /** Every service, by the memory it holds now. */
 export function ServicesDetail({ data }: { data: ServerData }) {
   const { apps, values, open } = data;
@@ -153,16 +160,21 @@ export function ServicesDetail({ data }: { data: ServerData }) {
       return { ...row, name: `${app.name} · ${partTitle(item.workload_key, app.id)}` };
     }),
   );
-  const { cluster, workload_inventory: inventory } = data.report;
+  const { cluster } = data.report;
+  const gap = listGap(data.report);
   return (
     <>
       <p className="pc-detail-lead">
-        条是内存，旁边是正在用的处理器。{cluster.state === 'ready' ? '集群正常。' : '集群没有就绪。'}
-        {inventory?.state === 'truncated' ? '清单没有读全，可能还有别的服务。' : ''}
+        条是内存，旁边是正在用的处理器。{CLUSTER[cluster.state]}
+        {gap === null ? '' : `这次上报里${gap}${services.length > 0 ? '，可能还有别的服务' : ''}。`}
       </p>
-      <Chart drawing={drawing} />
-      <h3>有没有就绪</h3>
-      <Rows label="服务的就绪情况" rows={services} />
+      {services.length > 0 && (
+        <>
+          <Chart drawing={drawing} />
+          <h3>有没有就绪</h3>
+          <Rows label="服务的就绪情况" rows={services} />
+        </>
+      )}
     </>
   );
 }

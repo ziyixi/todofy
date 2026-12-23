@@ -66,6 +66,12 @@ a {
   font-size: var(--pc-text-s);
 }
 
+/* First in a window or on the history page, over its own first line. */
+.pc-detail > .notice,
+.notice:has(+ .filters) {
+  margin-bottom: 10px;
+}
+
 [role='alert'] {
   color: var(--pc-danger);
 }
@@ -111,17 +117,6 @@ a:focus-visible,
 .row-name {
   display: flex;
   align-items: baseline;
-}
-
-/* A line chart names its lines at their ends, except where it is too narrow. */
-.narrow-only {
-  display: none;
-}
-
-@media (max-width: 719px) {
-  .narrow-only {
-    display: block;
-  }
 }
 
 /* The history page's line above its panels. */

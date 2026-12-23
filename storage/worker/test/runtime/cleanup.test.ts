@@ -149,7 +149,7 @@ it('moves a retired manifest into the trash, restores it only for Home, and fail
     entries.push(await create(`snapshots/old/part-${String(index)}.bin`, 'part ' + String(index)));
   await publish(ID, head, entries);
   const target = NS + ':' + ID;
-  // The console's switch: the mask names only cleanup_enabled, so the tier every update body carries is ignored.
+  // The mask names only cleanup_enabled, so a tier sent with it changes nothing.
   const switched = await current.owner(`namespaces/${NS}?update_mask=cleanup_enabled`, 'PATCH', {
     name: 'namespaces/' + NS,
     tier: 'b',
@@ -196,7 +196,7 @@ it('moves a retired manifest into the trash, restores it only for Home, and fail
   await publish(next, head, entries);
   expect(await current.backupObjects('retiring', 'retire', [next])).toEqual({ error: 'CLEANUP_PAUSED' });
   for (const entry of entries) expect(current.provider.files.has(ROOT + entry.key)).toBe(true);
-  const on = { name: 'namespaces/' + NS, tier: 'a', cleanup_enabled: true };
+  const on = { name: 'namespaces/' + NS, cleanup_enabled: true };
   expect((await current.owner(`namespaces/${NS}?update_mask=cleanup_enabled`, 'PATCH', on)).status).toBe(200);
 
   // A second manifest whose root moved on since its plan fails with nothing moved.
@@ -241,7 +241,6 @@ it('runs the plan an application key creates only where the owner switched clean
   const switchOn = async (namespace: string) => {
     const answer = await app.owner(`namespaces/${namespace}?update_mask=cleanup_enabled`, 'PATCH', {
       name: 'namespaces/' + namespace,
-      tier: 'b',
       cleanup_enabled: true,
     });
     expect(answer.status).toBe(200);

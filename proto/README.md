@@ -475,8 +475,8 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   `INVALID_ARGUMENT`) where replacing every field could change behaviour by accident; the field's comment says so and
   why (Mail Hero's `UpdateSettings` and `UpdateEndpoint`: a client that leaves a field out would resume sending or
   switch a retention period off). The transcoder enforces the resource's `REQUIRED` fields only
-  where the mask names them, refuses unknown paths and ignores `OUTPUT_ONLY` ones; the client sends only the
-  masked fields. `method_signature = "<resource>,update_mask"`. Store each field so that an update writes
+  where the mask names them (one left out breaks no value rule such as `non_null` either), refuses unknown paths and
+  ignores `OUTPUT_ONLY` ones; the client sends only the masked fields. `method_signature = "<resource>,update_mask"`. Store each field so that an update writes
   only its masked fields (two tabs changing different fields both keep their change).
 - Concurrency (AIP-154): a resource whose mutations must not cross carries `string etag` (`OUTPUT_ONLY`,
   opaque), and those mutations take `string etag` (`REQUIRED`); a stale one is `ABORTED` with the current

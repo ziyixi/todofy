@@ -27,5 +27,6 @@ second copy and restore drill in `[platform]`.
 ## Checks
 
 `bazel test //ui:check` runs type checks, lint, the [tests with faults](faults/ui.fault.test.ts), the bundle size guard
-and the Chromium check.
-`bazel test //ui/web:ui_check` runs just the browser check at 1440 and 390.
+and the Chromium checks.
+`bazel test //ui/web:ui_check` runs just the browser check at 1440 and 390, and `bazel test //ui/browser:browser_test`
+what only a real browser shows of the kit: a finger's reach on a phone, where Tab goes, how a time is typed.

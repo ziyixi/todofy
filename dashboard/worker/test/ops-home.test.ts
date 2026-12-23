@@ -340,6 +340,31 @@ describe('the items', () => {
     expect(home.list(open, 10, 'not-a-token')).toEqual({ ok: false, code: 'invalid_input', proof: false });
   });
 
+  it('pages the ended items by when they ended, the last one first', async () => {
+    const { h, home } = await setUp();
+    const end = (object: string, minutes: number, state: Item['state'] = 'closed') => {
+      const item = newItem(h, 'synthetic_slow', { object });
+      h.items.update(item, { state, state_at: ROUND + minutes * MINUTE });
+      return `opsItems/${item.id}`;
+    };
+    // Its number says when an item was found, not when it ended: the first one was opened again and closed last.
+    const [last, oldest, twin, middle] = [end('a', 30), end('b', 10), end('c', 10), end('d', 20)];
+    const harmless = end('e', 40, 'harmless');
+    const closed = { state: 'closed', domain: undefined };
+    // Two that ended at once: the page between them neither skips nor repeats one.
+    const newer = value(home.list(closed, 3, ''));
+    const older = value(home.list(closed, 3, newer.next_page_token));
+    expect(newer.ops_items.map((entry) => entry.name)).toEqual([last, middle, twin]);
+    expect(older.ops_items.map((entry) => entry.name)).toEqual([oldest]);
+    expect(older.next_page_token).toBe('');
+    expect(value(home.list({ ...closed, state: 'harmless' }, 2, '')).ops_items.map((entry) => entry.name)).toEqual([
+      harmless,
+    ]);
+    expect(value(home.list({ ...closed, domain: 'work' }, 2, '')).ops_items).toEqual([]);
+    for (const token of ['M-1', 'M-1@', 'M-0@1', 'not-a-token'])
+      expect(home.list(closed, 2, token)).toEqual({ ok: false, code: 'invalid_input', proof: false });
+  });
+
   it('pages one group’s items: its apps’, and the account’s and Home’s own under the platform', async () => {
     const { h, home } = await setUp();
     const at = (source: string) => newItem(h, 'synthetic_slow', { app: source, object: source }).id;

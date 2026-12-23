@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScheduledRun, ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { dayCell, everyText, kindOf, reasonOf, sinceDone, span, whenNext } from '../lib/schedules';
 import { healthy, NOW } from '../test/fixtures';
-import { freezeClock, renderApp, serve } from '../test/harness';
+import { freezeClock, instead, onlyOnce, PATHS, pending, renderApp, serve, shellRead } from '../test/harness';
 import { schedulesView, silentSchedulesView } from '../test/records-fixtures';
 
 afterEach(() => {
@@ -124,6 +124,36 @@ describe('定时任务', () => {
     second.unmount();
     serve({ ...healthy(), schedules: null });
     renderApp('#/schedules');
-    expect(await screen.findByText('读不到定时任务的登记，请稍后重试。')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('读不到定时任务的登记：读取失败');
+    serve(healthy());
+    await userEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('8 个，都是助理的')).toBeInTheDocument();
+  });
+
+  it('shows that it is reading, never an empty page', async () => {
+    freezeClock();
+    serve(healthy());
+    instead(PATHS.schedules, pending);
+    renderApp('#/schedules');
+    await shellRead();
+    expect(screen.getByText('正在加载')).toBeInTheDocument();
+  });
+
+  it('says that the registry could not be read again, and how old the one shown is, in the header too', async () => {
+    freezeClock();
+    const base = healthy();
+    serve({ ...base, home: { ...base.home, refresh: { ...base.home.refresh, next_refresh_at: NOW.toISOString() } } });
+    instead(
+      PATHS.schedules,
+      onlyOnce(() => schedulesView(now - 5 * HOUR)),
+    );
+    renderApp('#/schedules');
+    expect(await screen.findByText('8 个，都是助理的')).toBeInTheDocument();
+    const refresh = screen.getByRole('button', { name: '刷新' });
+    expect(refresh).toHaveAccessibleDescription(/^数据 ?5小时前$/);
+    expect(screen.queryByText(/自动更新失败/)).toBeNull();
+    await userEvent.click(refresh);
+    expect(await screen.findByText(/自动更新失败：读取失败/)).toHaveTextContent('下面显示的是 5小时前 的数据。');
+    expect(screen.getByText('8 个，都是助理的')).toBeInTheDocument();
   });
 });

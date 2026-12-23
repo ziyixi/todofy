@@ -166,8 +166,8 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'daily-newsletter',
     name: '每日 Newsletter',
     group: 'content',
-    description:
-      '每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；思源笔记里有存档，详情见 Newsletter 控制台。',
+    // No hour here: 后台任务 has it from the job itself.
+    description: '每天采编并投递一次，可选读取 Todofy 个人事项；思源笔记里有存档，详情见 Newsletter 控制台。',
     order: 2,
     stages: [
       { id: 'report', name: 'Todofy 个人事项', entry: 'todofy', workers: ['todofy'], signals: [] },

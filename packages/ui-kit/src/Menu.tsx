@@ -54,7 +54,6 @@ export function Menu({ open, anchor, items, onClose, label, align, keyboard }: M
         active={active}
         onActive={setActive}
         onPick={pick}
-        onLeave={() => onClose('blur')}
       />
     </Popover>
   );

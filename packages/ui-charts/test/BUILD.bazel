@@ -42,6 +42,16 @@ vitest_test(
 )
 
 vitest_test(
+    name = "narrow_test",
+    config = "//packages/ui-charts:vitest_config",
+    data = _TEST_DATA,
+    project = "packages/ui-charts",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":narrow.test.ts"],
+)
+
+vitest_test(
     name = "page_test",
     config = "//packages/ui-charts:vitest_config",
     data = _TEST_DATA,
@@ -56,6 +66,7 @@ test_suite(
     tags = ["unit"],
     tests = [
         ":charts_test",
+        ":narrow_test",
         ":page_test",
     ],
 )
@@ -81,6 +92,7 @@ copied_source_files(
     name = "typecheck_sources",
     srcs = [
         ":charts.test.ts",
+        ":narrow.test.ts",
         ":page.test.tsx",
         ":setup.ts",
     ],

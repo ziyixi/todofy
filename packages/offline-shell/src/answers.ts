@@ -130,6 +130,8 @@ export class Answers {
   /** When an address was first asked for, whatever the times in its query. */
   private readonly askedAt = new Map<string, number>();
   private readonly coming = new Map<string, Promise<Response>>();
+  /** The same for the reads that are not kept, which nothing waits for. */
+  private readonly passing = new Map<string, Promise<Response>>();
   private readonly came = new Map<string, { readonly at: number; readonly answer: Response }>();
   /** This page's own last read was refused for want of a login. */
   private refused = false;
@@ -159,7 +161,9 @@ export class Answers {
       if (call.httpMethod !== 'GET') return this.change(() => send(call));
       const ask = (): Promise<Response> => this.withLogin(call.url, () => send(call));
       const [path = ''] = call.url.split('?', 1);
-      return only.some((pattern) => pattern.test(path)) ? this.read(call.url, ask) : ask();
+      if (only.some((pattern) => pattern.test(path))) return this.read(call.url, ask);
+      // Only an app that keeps something is told to read again.
+      return only.length === 0 ? ask() : this.pass(call.url, ask);
     };
   }
 
@@ -180,15 +184,33 @@ export class Answers {
     return first;
   }
 
-  private async read(url: string, ask: () => Promise<Response>): Promise<Response> {
-    const key = keyOf(url, Date.now());
+  /** What came just before the page was told to read again, for a read that it does because of that. */
+  private justCame(key: string): Response | undefined {
     const last = this.came.get(key);
     const now = Date.now();
-    if (last !== undefined && now < this.handing && now - last.at < JUST_CAME_MS) return last.answer.clone();
+    return last !== undefined && now < this.handing && now - last.at < JUST_CAME_MS ? last.answer.clone() : undefined;
+  }
+
+  /**
+   * A read that is not kept: always the service's. But a page that is told to read again, once for each kept answer that
+   * is replaced, reads everything, and is given what this one brought or is about to bring.
+   */
+  private async pass(url: string, ask: () => Promise<Response>): Promise<Response> {
+    const key = keyOf(url, Date.now());
+    const just = this.justCame(key);
+    if (just !== undefined) return just;
+    const underWay = Date.now() < this.handing ? this.passing.get(key) : undefined;
+    return (await (underWay ?? this.ask(key, ask, false))).clone();
+  }
+
+  private async read(url: string, ask: () => Promise<Response>): Promise<Response> {
+    const key = keyOf(url, Date.now());
+    const just = this.justCame(key);
+    if (just !== undefined) return just;
     const underWay = this.coming.get(key);
     if (underWay !== undefined) return (await underWay).clone();
     const first = this.isFirst(url, key);
-    const coming = this.ask(key, ask);
+    const coming = this.ask(key, ask, true);
     if (!first) return (await coming).clone();
     // The service is asked while the copy is looked up, and may be the faster one.
     const kept = await this.kept(key);
@@ -197,22 +219,23 @@ export class Answers {
     return new Response(kept, { headers: { 'content-type': 'application/json; charset=utf-8' } });
   }
 
-  private ask(key: string, ask: () => Promise<Response>): Promise<Response> {
+  private ask(key: string, ask: () => Promise<Response>, kept: boolean): Promise<Response> {
     const { changes } = this;
+    const underWay = kept ? this.coming : this.passing;
     const coming = ask().then((answer) => {
       if (answer.ok && changes === this.changes) {
         const just = { at: Date.now(), answer: answer.clone() };
         this.came.set(key, just);
         // A long answer is not to stay in memory for as long as the page is open.
         setTimeout(() => this.came.get(key) === just && this.came.delete(key), JUST_CAME_MS);
-        void this.keep(key, answer.clone()).catch(() => undefined);
+        if (kept) void this.keep(key, answer.clone()).catch(() => undefined);
       }
       return answer;
     });
-    this.coming.set(key, coming);
+    underWay.set(key, coming);
     const done = (): void => {
-      if (this.coming.get(key) === coming) this.coming.delete(key);
-      this.tell();
+      if (underWay.get(key) === coming) underWay.delete(key);
+      if (kept) this.tell();
     };
     coming.then(done, done);
     return coming;
@@ -258,6 +281,7 @@ export class Answers {
     this.came.clear();
     // Nor does a read from now on join one that was asked before it.
     this.coming.clear();
+    this.passing.clear();
     if ('caches' in globalThis) await caches.delete(ANSWERS).catch(() => undefined);
   }
 

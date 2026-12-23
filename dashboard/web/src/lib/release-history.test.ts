@@ -30,6 +30,18 @@ describe('the releases', () => {
     expect(counted[on('9/21')]).toBeNull();
     expect(perDay([], days)).toEqual(days.map(() => null));
   });
+
+  it('of one unit are none, not unknown, on the days the whole record covers', () => {
+    const all = releases(history);
+    const watch = perDay(
+      all.filter(({ unit }) => unit === 'watch'),
+      days,
+      all,
+    );
+    expect(watch[on('9/28')]).toBe(1);
+    expect([watch[on('9/22')], watch[on('9/27')], watch[on('9/30')]]).toEqual([0, 0, 0]);
+    expect(watch[on('9/21')]).toBeNull();
+  });
 });
 
 describe('the way to production', () => {

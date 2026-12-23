@@ -1,7 +1,7 @@
 /**
  * 定时任务 (docs/design.md §6.1): the assistant's own scheduled tasks as Personal MCP's registry has them: what ran today,
  * what was missed and made up, and how long each has gone without being done. Everything is judged when the registry is
- * read (`generated_at`), so the page has no clock of its own.
+ * read (`generated_at`), so the charts have no clock of their own; only its age in words has one.
  */
 import { bars, matrix, monthDay, timeline, type Share, type Step } from '@ziyixi/ui-charts';
 import { Board, Chart, Facts, Figure, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
@@ -9,9 +9,10 @@ import { Segmented } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
 import type { ReadSchedulesResponse, ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { useSchedules } from '../api/queries';
+import { PageUnread, ReadAgain, usePageAge } from '../components/PageRead';
 import { KIND_COLOURS, lanesOf, ScheduleDetail, type Open, type Opened } from '../components/ScheduleDetails';
 import { runColumns } from '../components/ScheduleFigure';
-import { Empty, Notice } from '../components/ui';
+import { Empty } from '../components/ui';
 import {
   countKind,
   dayCell,
@@ -261,16 +262,21 @@ function SchedulesPage({ registry }: { registry: ReadSchedulesResponse }) {
   );
 }
 
-export function SchedulesView() {
+export function SchedulesView({ now }: { now: Date }) {
   const query = useSchedules();
-  if (query.data === undefined) {
-    return query.isError ? (
-      <Notice tone="danger" alert>
-        读不到定时任务的登记，请稍后重试。
-      </Notice>
-    ) : null;
-  }
-  const { registry } = query.data;
-  if (registry.tasks.length === 0) return <Empty>还没有登记任何定时任务。</Empty>;
-  return <SchedulesPage registry={registry} />;
+  const registry = query.data?.registry;
+  usePageAge(registry?.generated_at ?? null);
+  if (registry === undefined) return <PageUnread query={query} failed="读不到定时任务的登记" />;
+  return (
+    <>
+      <ReadAgain query={query} at={registry.generated_at} now={now} />
+      {registry.tasks.length === 0 ? (
+        <Empty>还没有登记任何定时任务。</Empty>
+      ) : (
+        <div>
+          <SchedulesPage registry={registry} />
+        </div>
+      )}
+    </>
+  );
 }

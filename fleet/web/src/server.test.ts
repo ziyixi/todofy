@@ -38,6 +38,21 @@ describe('the apps of a report', () => {
     expect(new Set(apps.map((app) => app.colour)).size).toBe(3);
     expect(serverApps(undefined)).toEqual([]);
   });
+  it('keeps a job with recorded runs that the list left out, without saying how it stands', () => {
+    const cut = { ...REPORT, workload_inventory: { state: 'unavailable', workloads: [], jobs: [] } };
+    const runs = [run('failed', NOW - HOUR), run('succeeded', NOW - 3 * HOUR), { ...run('failed'), job: 'odd-job' }];
+    const apps = serverApps(cut as unknown as HostReport, runs);
+    expect(apps.map((app) => [app.id, app.jobs.map((job) => [job.workload_key, job.state])])).toEqual([
+      ['-', [['odd-job', 'unknown']]],
+      ['newsletter', [['newsletter-backup', 'unknown']]],
+    ]);
+    expect(apps[1]?.jobs[0]).toMatchObject({
+      last_schedule_time: new Date(NOW - HOUR).toISOString(),
+      last_success_time: new Date(NOW - 3 * HOUR + 60_000).toISOString(),
+    });
+    // A list read whole is all there is: a job that is gone does not come back.
+    expect(serverApps(REPORT, runs).some((app) => app.jobs.some((job) => job.workload_key === 'odd-job'))).toBe(false);
+  });
 });
 
 describe('the strip', () => {
@@ -60,6 +75,36 @@ describe('the strip', () => {
     const none = { ...REPORT, workload_inventory: undefined } as unknown as HostReport;
     expect(stepOf(none, 'k3s')?.state).toBe('unknown');
     expect(stepOf(none, '数据备份')?.state).toBe('unknown');
+  });
+  it('is green about the services and the tunnels only when each of them was seen running', () => {
+    const [first, second, tunnel] = INVENTORY.workloads;
+    const of = (name: string, workloads: readonly unknown[], over: { state?: string; cluster?: string } = {}) => {
+      const cluster = { ...fixture.cluster, state: over.cluster ?? 'ready' };
+      const inventory = { ...INVENTORY, state: over.state ?? 'observed', workloads };
+      const step = stepOf({ ...REPORT, cluster, workload_inventory: inventory } as unknown as HostReport, name);
+      return [step?.text, step?.state];
+    };
+    const all = [first, second, tunnel];
+    expect(of('k3s', all, { cluster: 'degraded' })).toEqual(['集群没有就绪', 'danger']);
+    expect(of('k3s', all, { cluster: 'unknown' })).toEqual(['集群状态不明', 'unknown']);
+    expect(of('k3s', [{ ...first, state: 'unknown' }, second, tunnel])).toEqual(['1 个状态不明', 'unknown']);
+    expect(of('k3s', [{ ...first, state: 'stopped' }, second, tunnel])).toEqual(['2 个在跑，1 个停着', 'idle']);
+    expect(of('k3s', all, { state: 'truncated' })).toEqual(['清单没有读全', 'unknown']);
+    expect(of('k3s', [], { state: 'truncated' })).toEqual(['清单没有读全', 'unknown']);
+    // What is known to be wrong is said, however much is missing.
+    expect(of('k3s', [{ ...first, state: 'degraded' }], { state: 'truncated' })).toEqual([
+      '1 个服务没有就绪',
+      'danger',
+    ]);
+    expect(of('隧道', [first], { state: 'truncated' })).toEqual(['清单没有读全', 'unknown']);
+    expect(of('隧道', [first, { ...tunnel, state: 'unknown' }])).toEqual(['1 个状态不明', 'unknown']);
+    expect(of('隧道', [first, { ...tunnel, state: 'stopped' }])).toEqual(['1 条通，1 个停着', 'idle']);
+    expect(of('隧道', all)).toEqual(['2 条都通', 'ok']);
+  });
+  it('takes what was recorded before for no more than that when the list was not read', () => {
+    const cut = { ...REPORT, workload_inventory: { ...INVENTORY, state: 'truncated' } } as unknown as HostReport;
+    expect(stepOf(cut, '定时任务', [run('succeeded')])).toMatchObject({ text: '24 小时 1/1 成功', state: 'unknown' });
+    expect(stepOf(cut, '数据备份')).toMatchObject({ text: '清单没有读全', state: 'unknown' });
   });
   it('names the daemon that is down', () => {
     const daemons = { k3s: { state: 'active' }, ssh: { state: 'failed' } };

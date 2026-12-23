@@ -11,7 +11,7 @@ import { checkbox, el, kitLink, segmented, type Child } from '@ziyixi/ui-dom';
 import { api } from '../api.ts';
 import { ago, bytes, ms, num, percent, shortDay, utcDays, when } from '../format.ts';
 import { backupDay, drilled, isFresh, lastWrite, requestsOf, type DayRecord } from '../model.ts';
-import { drillReason, folderName } from '../names.ts';
+import { AT_QUOTA, drillReason, folderName } from '../names.ts';
 import { heading, marked, note, rows, type Detail, type Page } from '../page.ts';
 import { batchLine } from './trash.ts';
 
@@ -155,11 +155,12 @@ function settings(page: Page, namespace: string): Child[] {
       segmented(
         '额度满了以后',
         [
-          [Tier.A, '照常写入'],
-          [Tier.B, '停止写入'],
+          [Tier.A, AT_QUOTA.on],
+          [Tier.B, AT_QUOTA.off],
         ],
         tier,
-        (value) => update({ tier: value }, 'tier', `“${title}”额度满了以后${value === Tier.A ? '照常' : '停止'}写入。`),
+        (value) =>
+          update({ tier: value }, 'tier', `“${title}”额度满了以后${AT_QUOTA[value === Tier.A ? 'on' : 'off']}。`),
       ),
     ),
     checkbox({

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, vi } from 'vitest';
 import { NOW } from './now.ts';
+import { endPage } from './page.ts';
 
 // The owner's zone, west of UTC, so the tests prove that days are UTC days and times the browser's.
 process.env.TZ = 'America/Los_Angeles';
@@ -26,7 +27,7 @@ beforeEach(() => {
 
 afterEach(() => {
   mounted.abort();
-  document.body.replaceChildren();
+  endPage();
   window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   vi.useRealTimers();

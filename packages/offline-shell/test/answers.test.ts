@@ -200,6 +200,44 @@ describe('the first read of a page load', () => {
     expect(asked).toHaveLength(1);
   });
 
+  it('asks once for what is not kept, however many kept answers are replaced after it', async () => {
+    const PEOPLE = '/api/v1/people';
+    const INBOX = '/api/v1/inbox';
+    service.set(PEOPLE, 'nobody').set(INBOX, 'one letter');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
+    await settle();
+    service.set(NOTES, 'new').set(PEOPLE, 'somebody');
+    const page = load();
+    asked = [];
+    // The page reads all of it again each time it is told, as a page's queries do.
+    const all = (): Promise<string[]> => Promise.all([page.read(), page.read(PEOPLE), page.read(INBOX)]);
+    page.onFresh.mockImplementation(() => void all());
+    held = [];
+    const [notes, people, inbox] = [page.read(), page.read(PEOPLE), page.read(INBOX)];
+    expect(await Promise.all([notes, people])).toEqual(['old', 'nobody']);
+    await settle(1);
+    const [noteCame, personCame, letterCame] = held;
+    held = null;
+    noteCame?.();
+    await settle(200);
+    expect(page.onFresh).toHaveBeenCalledTimes(1);
+    // Told while the letter was still on its way, the page waits for the same one.
+    letterCame?.();
+    expect(await inbox).toBe('one letter');
+    await settle(200);
+    personCame?.();
+    await settle(200);
+    expect(page.onFresh).toHaveBeenCalledTimes(2);
+    expect(await all()).toEqual(['new', 'somebody', 'one letter']);
+    expect(asked).toEqual([NOTES, PEOPLE, INBOX]);
+    // It is not kept, and a later read is the service's.
+    expect(kept.names()).toEqual([NOTES, PEOPLE]);
+    await settle(2_000);
+    service.set(INBOX, 'two letters');
+    expect(await page.read(INBOX)).toBe('two letters');
+  });
+
   it('tells a page that draws itself anew once everything it asked for is there', async () => {
     service.set('/api/v1/people', 'nobody');
     const before = load();

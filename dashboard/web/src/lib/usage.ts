@@ -3,8 +3,19 @@
  * account's requests today and on each of the last days. Pure functions.
  */
 import { SERIES_ORDER, type Colour, type ColumnSeries } from '@ziyixi/ui-charts';
-import type { UsageConsumer, UsageDay, WorkerRow } from '../../../worker/src/api-types.ts';
+import type { CloudflareView, UsageConsumer, UsageDay, WorkerRow } from '../../../worker/src/api-types.ts';
+import { formatDayTime } from './format';
 import { domainOf, nameOf, type Reg } from './registry';
+
+/**
+ * Why nobody can say that the allowances last: they were never read, or not lately. Null when the reading is a fresh
+ * one; only then a page may say 都够用.
+ */
+export function unreadUsage(usage: CloudflareView['usage'] | undefined, now: Date): string | null {
+  if (usage === undefined || usage.fetched_at === null || usage.rows.every((row) => row.percent === null))
+    return '还没有读到用量';
+  return usage.status === 'ok' ? null : `数据过期，读于 ${formatDayTime(usage.fetched_at, now)}`;
+}
 
 /** How many consumers get a colour of their own; the others are one, 其他. */
 const NAMED = 6;

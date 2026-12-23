@@ -3,7 +3,7 @@
  * board of panels, a legend and the detail window. `@ziyixi/ui-charts/react` writes the same markup.
  */
 import { el, type Child } from '@ziyixi/ui-dom';
-import { KIT_ICON_PATHS, KIT_WORDS } from '@ziyixi/ui-kit/plain';
+import { closeOnBack, KIT_ICON_PATHS, KIT_WORDS, onScrimPress } from '@ziyixi/ui-kit/plain';
 import { mountChart, type ChartView, type Drawing } from './chart.ts';
 import { draw, ink, type Colour } from './svg.ts';
 import { STATE_WORDS, stepNumber, type State } from './words.ts';
@@ -134,13 +134,15 @@ export function chartBox(drawing: Drawing): HTMLElement & { readonly chart: Char
 export interface DetailWindow {
   /** Shows other content in the same window (another day was picked inside it). */
   readonly show: (title: string, ...body: Child[]) => void;
+  /** Shows the same thing read again (a setting in it was changed): the window stays where it was scrolled to. */
+  readonly update: (title: string, ...body: Child[]) => void;
   readonly close: () => void;
 }
 
 /**
  * The detail of what was picked in a chart: a modal window in the middle of the page (a sheet from the bottom on a
- * phone), its chart first. Escape, the ✕ and a press outside close it and give the focus back. Picking inside it
- * changes its content; windows never stack.
+ * phone), its chart first. Escape, the ✕, a press outside and the browser's Back close it and give the focus back.
+ * Picking inside it changes its content; windows never stack.
  */
 export function openDetail(title: string, ...body: Child[]): DetailWindow {
   const opener = document.activeElement;
@@ -160,21 +162,38 @@ export function openDetail(title: string, ...body: Child[]): DetailWindow {
     el('header', { class: 'pc-dialog-head' }, name, close),
     el('div', { class: 'pc-dialog-body' }, content),
   );
-  const show = (next: string, ...parts: Child[]) => {
+  const fill = (next: string, parts: readonly Child[]) => {
     name.textContent = next;
     content.replaceChildren(...parts.filter((part): part is Node | string => part !== null && part !== false));
+  };
+  const show = (next: string, ...parts: Child[]) => {
+    fill(next, parts);
     dialog.scrollTop = 0;
   };
-  close.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
-  });
+  let waiting = 0;
+  const update = (next: string, ...parts: Child[]) => {
+    const { scrollTop } = dialog;
+    // New charts have no height until they are painted, a frame later; the window would scroll up in between.
+    content.style.minHeight = `${content.offsetHeight}px`;
+    fill(next, parts);
+    dialog.scrollTop = scrollTop;
+    // An update soon after another waits for its own charts.
+    cancelAnimationFrame(waiting);
+    waiting = requestAnimationFrame(() => {
+      waiting = requestAnimationFrame(() => content.style.removeProperty('min-height'));
+    });
+  };
+  const shut = () => dialog.close();
+  close.addEventListener('click', shut);
+  onScrimPress(dialog, shut);
+  const closed = closeOnBack(shut);
   dialog.addEventListener('close', () => {
+    closed();
     dialog.remove();
     if (opener instanceof HTMLElement || opener instanceof SVGElement) opener.focus({ preventScroll: true });
   });
   document.body.append(dialog);
   dialog.showModal();
   show(title, ...body);
-  return { show, close: () => dialog.close() };
+  return { show, update, close: shut };
 }

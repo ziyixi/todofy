@@ -15,5 +15,10 @@ web_sources(
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
     ],
+    test_deps = [
+        # The namespaces the names have to cover (model.test.ts).
+        "//:node_modules/smol-toml",
+        "//storage:config",
+    ],
     vitest = vitest.vitest_test,
 )

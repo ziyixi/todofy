@@ -48,11 +48,17 @@ describe('the bar of an app in a suite', () => {
     const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measured(
       this: Element,
     ) {
-      return this.getAttribute('aria-current') === 'page' && this.className === 'pc-subtab' ? at(360, 60) : at(0, 390);
+      if (this.getAttribute('aria-current') !== 'page' || this.className !== 'pc-subtab') return at(0, 390);
+      return this.querySelector('.pc-count') === null ? at(360, 60) : at(165, 84);
     });
-    const drawn = render(<SuiteBar app="todofy" route="/events" />);
+    const drawn = render(<SuiteBar app="home" route="/#/items" />);
+    const row = drawn.container.querySelector('.pc-subtabs-inner');
     // Its middle (390) moves to the middle of the row (195).
-    expect(drawn.container.querySelector('.pc-subtabs-inner')?.scrollLeft).toBe(195);
+    expect(row?.scrollLeft).toBe(195);
+    // The number comes later and makes the link wider: it stays whole.
+    const count = { path: '/#/items', many: 3, words: '3 件等你' };
+    drawn.rerender(<SuiteBar app="home" route="/#/items" count={count} />);
+    expect(row?.scrollLeft).toBe(207);
     box.mockRestore();
   });
 
@@ -94,6 +100,24 @@ describe('the bar of an app in a suite', () => {
       expect(go.mock.calls).toEqual([['/labels']]);
     },
   );
+
+  it('puts a number beside the page something waits on and beside the tab that holds it, and none for nothing', () => {
+    const count = { path: '/#/items', many: 3, words: '3 件等你' };
+    const numbered = (route: string, many = 3) => {
+      const { container, unmount } = render(<SuiteBar app="home" route={route} count={{ ...count, many }} />);
+      const found = [...container.querySelectorAll('.pc-count')].map((each) => {
+        const holder = each.closest('a');
+        return [holder?.className, holder?.getAttribute('aria-label'), each.textContent];
+      });
+      unmount();
+      return found;
+    };
+    const tab = ['pc-tab', '总览，3 件等你', '3'];
+    expect(numbered('/#/')).toEqual([tab, ['pc-subtab', '事项，3 件等你', '3']]);
+    // Its pages are not shown on another tab: the tab alone says it.
+    expect(numbered('/#/usage')).toEqual([tab]);
+    expect(numbered('/#/', 0)).toEqual([]);
+  });
 
   it('keeps room for the page’s own actions', () => {
     const drawn = render(

@@ -10,8 +10,10 @@ import {
   counterValue,
   deferredJobLabel,
   guardReasonLabel,
+  heldLabel,
   isKnownCounter,
   modeInfo,
+  reasonLabel,
   signalLabel,
   usageErrorLabel,
 } from './labels';
@@ -28,6 +30,7 @@ import recallOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.
 import tasksOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json';
 import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json';
 import actionsWorkflows from '../../../worker/src/actions-workflows.json';
+import itemCodes from '../../../worker/src/item-codes.json';
 import { REGISTRY } from '../../../worker/src/registry.ts';
 
 /** Every quota of the IDL (Usage.rows), read from the descriptors. */
@@ -236,6 +239,15 @@ describe('labels', () => {
     for (const entry of REGISTRY.entries) {
       for (const code of entry.app_only_signals) expect(signalLabel(code), `${entry.id} ${code}`).not.toBe(code);
     }
+  });
+
+  it("labels every code Home opens an item with by itself, and every one it holds an app's work by", () => {
+    for (const code of Object.values(itemCodes).flat()) expect(reasonLabel(code), code).not.toBe(code);
+    const holds = REGISTRY.flows.flatMap((flow) => flow.stages.flatMap((stage) => stage.hold_signals ?? []));
+    expect(holds.length).toBeGreaterThan(0);
+    // worker evaluate.ts holds a stage by its signals, and a whole app by the owner's shed.
+    for (const code of ['owner_shed', ...holds]) expect(heldLabel(code), code).not.toBe(code);
+    expect(heldLabel('owner_shed')).toBe('手动降载');
   });
 
   it('labels every code in the contract fixtures', () => {

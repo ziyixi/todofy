@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react';
+import { closeOnBack } from './back.ts';
 import { IconButton } from './Button.tsx';
 import { KitIcon } from './icons.tsx';
 import { onScrimPress } from './scrim.ts';
@@ -22,8 +23,8 @@ export interface DialogProps {
 }
 
 /**
- * A modal dialog on the browser's own <dialog> (focus stays inside, the page behind is inert). Escape, the ✕ and a
- * press on the scrim close it; closing returns focus to whatever opened it. The first element marked
+ * A modal dialog on the browser's own <dialog> (focus stays inside, the page behind is inert). Escape, the ✕, a press on
+ * the scrim and the browser's Back close it; closing returns focus to whatever opened it. The first element marked
  * `data-autofocus` takes focus.
  */
 export function Dialog({ open, title, onClose, children, footer, size, hideClose, variant, role }: DialogProps) {
@@ -38,8 +39,10 @@ export function Dialog({ open, title, onClose, children, footer, size, hideClose
     if (!dialog.open) dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     const stop = onScrimPress(dialog, () => dismiss());
+    const closed = closeOnBack(() => dismiss());
     return () => {
       stop();
+      closed();
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };

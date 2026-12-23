@@ -119,7 +119,7 @@ export function selectField<T extends string>(options: SelectFieldOptions<T>): H
   };
   const open = (keyboard: boolean) => {
     const chosen = options.options.findIndex((option) => option.value === value);
-    const list = optionList(options, chosen, pick, () => popover?.close('blur'));
+    const list = optionList(options, chosen, pick);
     popover = openPopover(trigger.button, list.element, {
       onClose: (reason: CloseReason) => {
         popover = null;
@@ -154,7 +154,6 @@ function optionList<T extends string>(
   options: SelectFieldOptions<T>,
   chosen: number,
   pick: (value: T) => void,
-  leave: () => void,
 ): OptionList {
   const list = document.createElement('div');
   list.className = 'pc-menu';
@@ -207,9 +206,6 @@ function optionList<T extends string>(
     if (next !== null) {
       event.preventDefault();
       activate(next);
-    } else if (event.key === 'Tab') {
-      // Tab leaves the list: it closes without picking.
-      leave();
     } else if (event.key.length === 1 && /\S/u.test(event.key)) {
       activate(typeahead(options.options, active, event.key));
     }

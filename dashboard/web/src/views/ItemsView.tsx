@@ -22,7 +22,8 @@ import {
 import { ItemRecords } from '../components/ItemRecords';
 import { ItemsPast, ItemSteps, listHash } from '../components/ItemsBoard';
 import { Parts, type Part } from '../components/Parts';
-import { attempt, ConfirmAction } from '../components/OpsActions';
+import { ActionMessage, attempt, ConfirmAction, type Outcome } from '../components/OpsActions';
+import { PageUnread, ReadAgain } from '../components/PageRead';
 import {
   Button,
   Card,
@@ -103,7 +104,7 @@ export function ItemsView({
   if (item !== undefined)
     return (
       <div className="view">
-        <ItemDetail reg={registry} id={item} now={now} />
+        <ItemDetail key={item} reg={registry} id={item} now={now} />
       </div>
     );
   return <ItemsPage reg={registry} shown={shown} inbox={inbox} reminders={reminders} now={now} />;
@@ -111,6 +112,20 @@ export function ItemsView({
 
 const loaded = (query: ReturnType<typeof useOpsItems>): OpsItemSummary[] =>
   query.data?.pages.flatMap((page) => page.ops_items) ?? [];
+
+/** The open items and the ones that ended last, closed or harmless; undefined until all three lists are read. */
+function usePastItems(domain: ItemsShown['domain']) {
+  const open = useOpsItems({ state: null, domain }, true);
+  const closed = useOpsItems({ state: 'closed', domain }, true);
+  const harmless = useOpsItems({ state: 'harmless', domain }, true);
+  const items = useMemo(() => {
+    const lists = [open.data, closed.data, harmless.data];
+    return lists.some((list) => list === undefined)
+      ? undefined
+      : lists.flatMap((list) => list?.pages ?? []).flatMap((page) => page.ops_items);
+  }, [open.data, closed.data, harmless.data]);
+  return { items, failed: open.isError || closed.isError || harmless.isError };
+}
 
 function ItemsPage({
   reg,
@@ -126,15 +141,10 @@ function ItemsPage({
   now: Date;
 }) {
   const data = inbox.data;
-  const open = useOpsItems({ state: null, domain: shown.domain }, true);
-  const closed = useOpsItems({ state: 'closed', domain: shown.domain }, true);
+  const past = usePastItems(shown.domain);
   // The chart's clock is the answer's: it repaints when the inbox is read again, not every few seconds.
   const generated = data?.generated_at;
   const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
-  const items = useMemo(
-    () => [...(open.data?.pages ?? []), ...(closed.data?.pages.slice(0, 1) ?? [])].flatMap((page) => page.ops_items),
-    [open.data, closed.data],
-  );
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">事项</h1>
@@ -146,10 +156,10 @@ function ItemsPage({
           ))}
         </div>
       )}
-      <ItemSteps counts={data?.states ?? {}} shown={shown} />
+      <ItemSteps inbox={data} shown={shown} />
       <Board>
-        <ItemsPast reg={reg} items={items} activity={data?.activity ?? NO_ACTIVITY} now={at} />
-        <ItemList reg={reg} shown={shown} counts={data?.states ?? {}} now={now} />
+        <ItemsPast reg={reg} {...past} activity={data?.activity ?? NO_ACTIVITY} now={at} />
+        <ItemList reg={reg} shown={shown} inbox={data} now={now} />
         <Parts parts={partsOf(reg, data, reminders, now)} first={reminders.count > 0 ? 'reminders' : 'switches'} />
       </Board>
     </div>
@@ -209,19 +219,10 @@ function Standing({ inbox, now }: { inbox: InboxQuery; now: Date }) {
 /** What stands beside the way an item takes: every open one, the ones set aside and the harmless ones. */
 const ASIDE = ITEM_FILTERS.filter(({ state }) => state === null || state === 'shelved' || state === 'harmless');
 
-function ItemList({
-  reg,
-  shown,
-  counts,
-  now,
-}: {
-  reg: Reg;
-  shown: ItemsShown;
-  /** Every group's items by state. */
-  counts: Readonly<Record<string, number>>;
-  now: Date;
-}) {
+function ItemList({ reg, shown, inbox, now }: { reg: Reg; shown: ItemsShown; inbox: OpsInbox | undefined; now: Date }) {
   const { state, domain } = shown;
+  /** Every group's items by state. */
+  const counts: Readonly<Record<string, number>> = inbox?.states ?? {};
   const named = domainsOf(reg).find(({ id }) => id === domain);
   const items = useOpsItems(shown, true);
   const rows = loaded(items);
@@ -264,7 +265,7 @@ function ItemList({
           {state === null ? '没有未关闭的事项。' : `没有「${ITEM_STATE[state].label}」的事项。`}
         </Empty>
       ) : null}
-      {rows.length > 0 ? <ItemRecords reg={reg} items={rows} now={now} label="事项" /> : null}
+      {rows.length > 0 ? <ItemRecords reg={reg} items={rows} now={now} label="事项" policy={inbox?.policy} /> : null}
       {items.hasNextPage ? (
         <Button onClick={() => void items.fetchNextPage()} disabled={items.isFetchingNextPage}>
           {items.isFetchingNextPage ? '正在加载…' : '加载更多'}
@@ -287,37 +288,36 @@ function SourceLink({ reg, source }: { reg: Reg; source: string }) {
 
 function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
   const query = useOpsItem(id);
+  // Kept here, as the decision's own button goes away once the item is read again.
+  const [said, tell] = useState<Outcome | null>(null);
   const back = (
     <a className="back" href={routeHash({ view: 'items' })}>
       <ChevronLeft size={16} aria-hidden="true" />
       全部事项
     </a>
   );
-  if (query.isPending)
-    return (
-      <>
-        {back}
-        <div className="skeleton-block" aria-hidden="true" />
-      </>
-    );
-  if (query.isError) {
-    const failure = toApiError(query.error);
-    return (
-      <>
-        {back}
-        <Notice tone="danger" alert>
-          {failure.code === 'not_found' ? `找不到事项 ${id}。` : `无法读取事项：${failure.message}`}
-        </Notice>
-      </>
-    );
-  }
   const item = query.data;
+  const gone = query.isError && toApiError(query.error).code === 'not_found';
+  if (item === undefined || gone)
+    return (
+      <>
+        {back}
+        {gone ? (
+          <Notice tone="danger" alert>
+            找不到事项 {id}。
+          </Notice>
+        ) : (
+          <PageUnread query={query} failed="无法读取事项" />
+        )}
+      </>
+    );
   const state = ITEM_STATE[item.state];
   // One item holds every failed job of an app: the title says which fail now.
   const jobs = failedJobs(item.code, item.evidence.metrics).map((job) => job.name);
   return (
     <article className="view" aria-labelledby="item-title">
       {back}
+      <ReadAgain query={query} at={query.dataUpdatedAt} now={now} />
       <header className="stack">
         <h1 id="item-title" className="wrap">
           {id} · {nameOf(reg, item.app)} · {reasonLabel(item.code)}
@@ -342,11 +342,11 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
       <Columns>
         <Column>
           {item.plan !== null ? (
-            <PlanSection reg={reg} item={item} id={id} />
+            <PlanSection reg={reg} item={item} id={id} tell={tell} />
           ) : (
             <Empty>还没有修复方案：Agent 在处理，或还没轮到它。</Empty>
           )}
-          <Decisions item={item} id={id} now={now} />
+          <Decisions item={item} id={id} now={now} said={said} tell={tell} />
         </Column>
         <Column>
           <Evidence item={item} reg={reg} now={now} />
@@ -368,7 +368,10 @@ function Text({ title, text }: { title: string; text: string }) {
   );
 }
 
-function PlanSection({ reg, item, id }: { reg: Reg; item: OpsItem; id: string }) {
+/** Takes how a decision ended: the page says it under 你的决定. */
+type Tell = (outcome: Outcome | null) => void;
+
+function PlanSection({ reg, item, id, tell }: { reg: Reg; item: OpsItem; id: string; tell: Tell }) {
   const plan = item.plan;
   if (plan === null) return null;
   return (
@@ -379,7 +382,15 @@ function PlanSection({ reg, item, id }: { reg: Reg; item: OpsItem; id: string })
       {item.owner_note !== null ? <Text title="你的话（经助理转达）" text={item.owner_note.text} /> : null}
       <Rows ordered label="方案选项">
         {plan.options.map((option, index) => (
-          <OptionRow key={option.plan_id} reg={reg} item={item} id={id} option={option} recommended={index === 0} />
+          <OptionRow
+            key={option.plan_id}
+            reg={reg}
+            item={item}
+            id={id}
+            option={option}
+            recommended={index === 0}
+            tell={tell}
+          />
         ))}
       </Rows>
     </Card>
@@ -392,12 +403,14 @@ function OptionRow({
   id,
   option,
   recommended,
+  tell,
 }: {
   reg: Reg;
   item: OpsItem;
   id: string;
   option: OpsPlanOption;
   recommended: boolean;
+  tell: Tell;
 }) {
   const approved = item.approved?.plan_id === option.plan_id;
   return (
@@ -450,6 +463,7 @@ function OptionRow({
               )
             }
             done="已批准。"
+            tell={tell}
           >
             <p>
               {nameOf(reg, option.target)}：
@@ -468,12 +482,30 @@ function OptionRow({
 
 const REASON_OPTIONS = CLOSE_REASONS.map((entry) => ({ value: entry.reason, label: entry.label }));
 
+/** The local midnight of the day chosen, never past Home's bound. */
+function shelvedTo(day: string, { shelve_until_max: max }: OpsItem): string {
+  const midnight = new Date(`${day}T00:00:00`).getTime();
+  return new Date(max === null ? midnight : Math.min(midnight, Date.parse(max))).toISOString();
+}
+
 /**
  * The decisions open to the owner now, each in its own dialog. Closing or shelving an item of the security class, or a
  * critical one whose condition is present, takes the owner's passkey for exactly that decision (worker
- * guardrails/gate-owner.ts decideNeedsProof).
+ * guardrails/gate-owner.ts decideNeedsProof). How the last one ended stays under them, also when none is left.
  */
-function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) {
+function Decisions({
+  item,
+  id,
+  now,
+  said,
+  tell,
+}: {
+  item: OpsItem;
+  id: string;
+  now: Date;
+  said: Outcome | null;
+  tell: Tell;
+}) {
   const [until, setUntil] = useState('');
   const [reason, setReason] = useState<'not_needed' | 'fixed_elsewhere'>('not_needed');
   const decide = (decision: Parameters<typeof api.decideOpsItem>[1], proof: string | null = null) =>
@@ -482,7 +514,7 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
   const purpose = (decision: 'close' | 'shelve') =>
     proved ? { purpose: { kind: 'decide' as const, item: id, decision } } : {};
   const open = item.decisions.filter((kind) => kind !== 'approve');
-  if (open.length === 0 && item.incidents.length === 0) return null;
+  if (open.length === 0 && item.incidents.length === 0 && said === null) return null;
   // Local days, as the day chosen becomes its local midnight below: the first is tomorrow's, the last the bound's.
   const max = item.shelve_until_max === null ? null : dayOf(new Date(item.shelve_until_max));
   const tomorrow = shiftDay(dayOf(now), 1);
@@ -498,6 +530,7 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
             purpose={{ kind: 'clear_incident', incident }}
             run={(proof) => attempt(() => api.clearOpsIncident(`opsIncidents/${incident}`, proof ?? ''))}
             done="已清除；事项在下一次巡检恢复。"
+            tell={tell}
           >
             <p>{INCIDENTS[incident].effect}</p>
           </ConfirmAction>
@@ -508,6 +541,7 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
             title={`${id}：我已处理`}
             run={() => decide({ etag: item.etag, kind: 'owner_done' })}
             done="已记下，Agent 下一轮验证。"
+            tell={tell}
           >
             <p>事项转为「已修复，待验证」，Agent 下一轮验证。</p>
           </ConfirmAction>
@@ -518,6 +552,7 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
             title={`${id}：退回重新诊断`}
             run={() => decide({ etag: item.etag, kind: 'reject' })}
             done="已退回，Agent 下一轮换方案。"
+            tell={tell}
           >
             <p>方案作废，事项回到「处理中」，Agent 下一轮重新诊断。</p>
           </ConfirmAction>
@@ -527,22 +562,10 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
             label="搁置"
             title={`${id}：搁置到某天`}
             {...purpose('shelve')}
-            run={(proof) =>
-              until === '' || item.shelve_until_max === null
-                ? Promise.resolve('先选一个日期。')
-                : decide(
-                    {
-                      etag: item.etag,
-                      kind: 'shelve',
-                      // The local midnight of the day chosen, never past Home's bound.
-                      until: new Date(
-                        Math.min(new Date(`${until}T00:00:00`).getTime(), Date.parse(item.shelve_until_max)),
-                      ).toISOString(),
-                    },
-                    proof,
-                  )
-            }
+            missing={until === '' ? '先选一个日期。' : null}
+            run={(proof) => decide({ etag: item.etag, kind: 'shelve', until: shelvedTo(until, item) }, proof)}
             done="已搁置，到期回到「需要你处理」。"
+            tell={tell}
             fields={<DateField label="搁置到" showLabel value={until} min={tomorrow} max={max} onChange={setUntil} />}
           >
             <p>最晚 {max}。到期后回到「需要你处理」。</p>
@@ -555,6 +578,7 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
             {...purpose('close')}
             run={(proof) => decide({ etag: item.etag, kind: 'close', reason }, proof)}
             done="已关闭；条件再变化时会重新打开。"
+            tell={tell}
             fields={
               <div className="pc-form-row">
                 <span className="pc-label">原因</span>
@@ -566,6 +590,7 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
           </ConfirmAction>
         ) : null}
       </div>
+      <ActionMessage message={said} />
     </Card>
   );
 }

@@ -197,6 +197,9 @@ export interface ProviderError {
   readonly time: number;
 }
 
+/** What the way back from Dropbox came to. The page has the words (web/src/app.ts), so the address carries only this. */
+export type ConnectOutcome = 'connected' | 'denied' | 'expired' | 'failed';
+
 export interface Download {
   readonly response: Response;
   readonly metadata: Record<string, unknown>;
@@ -384,19 +387,34 @@ export class Dropbox {
     );
   }
 
-  async callback(search: URLSearchParams): Promise<void> {
+  /** The connection the owner started and an address back from Dropbox answers; null for any other address. */
+  private awaited(search: URLSearchParams): PendingConnection | null {
     const pending = this.store.get('pending') as PendingConnection | null;
-    const code = search.get('code');
-    if (
-      pending === null ||
-      pending.exchanging === true ||
-      pending.expires <= Date.now() ||
-      search.get('state') !== pending.state ||
-      code === null ||
-      code.length > 2048
-    ) {
-      throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+    if (pending === null || pending.exchanging === true || pending.expires <= Date.now()) return null;
+    return search.get('state') === pending.state ? pending : null;
+  }
+
+  /** Takes the browser's way back from Dropbox and says what became of it; a refusal is an answer, not an error. */
+  async finishConnect(search: URLSearchParams): Promise<ConnectOutcome> {
+    // An address opened a second time changes nothing: what it once connected is still connected.
+    if (this.awaited(search) === null) return this.store.connection() === null ? 'expired' : 'connected';
+    if (search.has('error')) {
+      this.store.delete('pending');
+      return search.get('error') === 'access_denied' ? 'denied' : 'failed';
     }
+    try {
+      await this.callback(search);
+      return 'connected';
+    } catch (error) {
+      if (error instanceof RpcError) return 'failed';
+      throw error;
+    }
+  }
+
+  async callback(search: URLSearchParams): Promise<void> {
+    const pending = this.awaited(search);
+    const code = search.get('code');
+    if (pending === null || code === null || code.length > 2048) throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
     // Consume before the exchange: a callback cannot replay or race a second connection.
     this.store.set('pending', { ...pending, exchanging: true });
     const response = await this.oauth({

@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import type { Episode, EntryHistory, MapStop, Throughput } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import { formatDayTime, formatUtcDay } from '../lib/format';
 import { reasonLabel } from '../lib/labels';
-import { amount, dayCell, lastDays, stateRuns, stretches, within } from '../lib/overview';
+import { amount, dayCell, lastDays, stateRuns, stretches, within, type Day, type Stretch } from '../lib/overview';
 import { releaseRun } from '../lib/past';
 import { appHash, entryOf, readIn, type Reg } from '../lib/registry';
 import type { Release } from '../lib/release-history';
@@ -80,6 +80,18 @@ function EpisodeRows({ episodes, now }: { episodes: readonly Episode[]; now: Dat
         />
       ))}
     </Rows>
+  );
+}
+
+/** What the half hours say of a span no item explains: a short trouble leaves its colour here and no item. */
+function Unexplained({ all, span, name }: { all: readonly Stretch[]; span: Pick<Day, 'from' | 'to'>; name: string }) {
+  const { state, text } = dayCell(all, span);
+  const why = state === 'danger' || state === 'warn' ? '，没有留下原因' : '';
+  return (
+    <p className="small muted">
+      {name}
+      {text === '正常' ? '没有出过问题' : `${text}${why}`}。
+    </p>
   );
 }
 
@@ -158,7 +170,7 @@ function States({
       {episodes.length > 0 ? (
         <EpisodeRows episodes={episodes} now={now} />
       ) : (
-        <p className="small muted">{picked === undefined ? '这 14 天' : `${picked.label} `}没有出过问题。</p>
+        <Unexplained all={all} span={{ from, to }} name={picked === undefined ? '这 14 天' : `${picked.label} `} />
       )}
     </section>
   );

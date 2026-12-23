@@ -295,10 +295,30 @@ html:has(.pc-appbar) {
   font-weight: 600;
 }
 
+/* How many things wait on a page: a number beside its link, and beside the tab that holds the page. */
+.pc-count {
+  box-sizing: border-box;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
 @media (min-width: 720px) {
   .pc-appbar-inner {
     min-height: 64px;
     gap: var(--pc-space-6);
+  }
+
+  /* The page's own link stands right under the current tab. */
+  .pc-suite:has(.pc-subtabs) .pc-tab[aria-current='page'] > .pc-count {
+    display: none;
   }
 }
 
@@ -373,6 +393,7 @@ html:has(.pc-appbar) {
   }
 
   .pc-suite .pc-tab {
+    position: relative;
     flex: 1;
     flex-direction: column;
     justify-content: center;
@@ -393,7 +414,20 @@ html:has(.pc-appbar) {
     color: var(--pc-accent-fg);
   }
 
+  /* On the mark's corner: the page's own link may stand outside the scrolling row of pages. */
+  .pc-suite .pc-tab > .pc-count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 3px);
+    margin-left: 0;
+  }
+
   body:has(.pc-suite) {
     padding-bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+
+  /* A toast stands above the bar, so the tabs stay in reach while it is there. */
+  body:has(.pc-suite) .pc-toast-region {
+    bottom: calc(56px + 12px + env(safe-area-inset-bottom));
   }
 }

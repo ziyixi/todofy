@@ -5,9 +5,12 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import type { FleetStatus } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_wire';
 import { FleetStatusSchema, ListNodesResponseSchema } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import { client } from './api.ts';
+import { OldNotice } from './details/shared.tsx';
 import { Overview } from './Overview.tsx';
+import { time } from './format.ts';
+import { nodeFreshness } from './metrics.ts';
 import { ResourcesView } from './ResourcesView.tsx';
-import { serverApps } from './server.ts';
+import { MINUTE, serverApps } from './server.ts';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
@@ -28,6 +31,22 @@ function useView(): View {
   return view;
 }
 
+/** The time the page speaks from: that of its last read, and the clock's from when the next one, a minute later, failed. */
+function useNow(readAt: number): number {
+  const [clock, setClock] = useState(readAt);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), MINUTE);
+    return () => clearInterval(timer);
+  }, []);
+  return clock - readAt > 1.5 * MINUTE ? clock : readAt;
+}
+
+/** What the server said of the report's age, `later` than when it said so; by its own clock, not this device's. */
+function freshnessNow(snapshot: FleetStatus, later: number): FleetStatus['freshness'] {
+  const said = Date.parse(snapshot.generate_time ?? '');
+  return Number.isFinite(said) ? nodeFreshness(snapshot.receive_time, said + later) : snapshot.freshness;
+}
+
 export function App() {
   const view = useView();
   const queryClient = useQueryClient();
@@ -46,8 +65,10 @@ export function App() {
   const { data } = status;
   const snapshot: FleetStatus | null = useMemo(() => (data ? toWire(FleetStatusSchema, data) : null), [data]);
   const apps = useMemo(() => serverApps(snapshot?.report), [snapshot]);
-  // The overview shows only with a snapshot, so the status has been read: its time is the overview's now.
-  const now = status.dataUpdatedAt;
+  const readAt = status.dataUpdatedAt;
+  const now = useNow(readAt);
+  const freshness = snapshot === null ? undefined : freshnessNow(snapshot, now - readAt);
+  const shown = useMemo(() => (snapshot === null ? null : { ...snapshot, freshness }), [snapshot, freshness]);
 
   return (
     <>
@@ -58,12 +79,19 @@ export function App() {
       </SuiteBar>
       <main>
         {view === 'resources' ? (
-          <ResourcesView nodes={nodes.data ?? []} apps={apps} loading={nodes.isPending} failed={nodes.isError} />
+          <>
+            {shown?.report && shown.freshness !== 'fresh' && <OldNotice view={shown} now={now} />}
+            <ResourcesView nodes={nodes.data ?? []} apps={apps} loading={nodes.isPending} failed={nodes.isError} />
+          </>
         ) : (
           <>
-            {status.error && <p role="alert">读不到状态。登录过期时请刷新页面；下面若有内容，是之前读到的。</p>}
-            {!snapshot && !status.error && <p role="status">正在读取状态…</p>}
-            {snapshot && <Overview view={snapshot} nodes={nodes.data} nodesError={nodes.isError} now={now} />}
+            {status.error && (
+              <p role="alert">
+                读不到状态。登录过期时请刷新页面{shown && `；下面是 ${time(new Date(readAt).toISOString())} 读到的`}。
+              </p>
+            )}
+            {!shown && !status.error && <p role="status">正在读取状态…</p>}
+            {shown && <Overview view={shown} nodes={nodes.data} nodesError={nodes.isError} now={now} readAt={readAt} />}
           </>
         )}
       </main>

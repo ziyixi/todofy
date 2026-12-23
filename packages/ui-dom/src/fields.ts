@@ -17,6 +17,18 @@ export interface TextFieldOptions {
   readonly icon?: KitIconName;
   /** A unit at the box's end (分钟). */
   readonly suffix?: string;
+  /**
+   * What is right (8 到 32 个小写字母和数字), said when the browser refuses what was typed (`pattern`, `required`): its own
+   * words are in its language and name no format.
+   */
+  readonly wrong?: string;
+}
+
+/** Has the browser say `words` in place of its own for a value it refuses. */
+function sayWhenWrong(control: HTMLInputElement | HTMLTextAreaElement, words: string): void {
+  control.addEventListener('invalid', () => control.setCustomValidity(words));
+  // With words of its own set a control counts as wrong until they are taken away.
+  control.addEventListener('input', () => control.setCustomValidity(''));
 }
 
 /** `control` in the kit's text box; with a label or a hint, the labelled row around it. */
@@ -24,6 +36,7 @@ export function textField(
   control: HTMLInputElement | HTMLTextAreaElement,
   options: TextFieldOptions = {},
 ): HTMLElement {
+  if (options.wrong !== undefined) sayWhenWrong(control, options.wrong);
   const box = el(
     'div',
     { class: 'pc-field' },

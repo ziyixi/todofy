@@ -6,8 +6,14 @@ import { failureText, proveWithPasskey } from '../api/passkey-proof';
 import { Modal } from './Modal';
 import { Button } from './ui';
 
+/** How an action ended, in one sentence. */
+export interface Outcome {
+  readonly ok: boolean;
+  readonly text: string;
+}
+
 /** An action's own outcome line. */
-export function ActionMessage({ message }: { message: { ok: boolean; text: string } | null }) {
+export function ActionMessage({ message }: { message: Outcome | null }) {
   return (
     <p className={`small message${message?.ok === false ? ' message-error' : ''}`} role="status" aria-live="polite">
       {message?.text ?? null}
@@ -40,6 +46,10 @@ interface ConfirmProps {
   readonly done: string;
   /** Extra controls inside the dialog (a date, a reason), before its buttons. */
   readonly fields?: ReactNode;
+  /** What the owner still has to fill in there: said instead of asking for the passkey. */
+  readonly missing?: string | null;
+  /** Takes the outcome (null: a new try) where this button goes away with what it changed; else it stands beside it. */
+  readonly tell?: (outcome: Outcome | null) => void;
 }
 
 /**
@@ -57,14 +67,21 @@ export function ConfirmAction({
   disabled = false,
   done,
   fields,
+  missing = null,
+  tell,
 }: ConfirmProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [message, setMessage] = useState<Outcome | null>(null);
+  const say = tell ?? setMessage;
   const client = useQueryClient();
 
   async function confirm() {
+    if (missing !== null) {
+      setError(missing);
+      return;
+    }
     setBusy(true);
     setError(null);
     let proof: string | null = null;
@@ -79,13 +96,11 @@ export function ConfirmAction({
     }
     const refused = await run(proof);
     setBusy(false);
-    if (refused !== null) {
-      setError(refused);
-      return;
-    }
-    setOpen(false);
-    setMessage({ ok: true, text: done });
-    // Every view shows what the action changed.
+    if (refused === null) setOpen(false);
+    else setError(refused);
+    // A refusal stays in the open dialog; `tell` has it too, as the newest may no longer offer this action.
+    if (refused === null || tell !== undefined) say({ ok: refused === null, text: refused ?? done });
+    // Every view shows what the action changed, or what had changed before it and got it refused.
     void client.invalidateQueries({
       predicate: (query) => query.queryKey[0] === 'v2' && query.queryKey[1] !== 'registry',
     });
@@ -99,13 +114,13 @@ export function ConfirmAction({
         onClick={() => {
           setOpen(true);
           setError(null);
-          setMessage(null);
+          say(null);
         }}
       >
         {purpose !== undefined ? <KeyRound size={15} aria-hidden="true" /> : null}
         {label}
       </Button>
-      <ActionMessage message={message} />
+      {tell === undefined ? <ActionMessage message={message} /> : null}
       {open ? (
         <Modal
           title={title}

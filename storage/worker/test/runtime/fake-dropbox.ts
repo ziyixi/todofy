@@ -155,12 +155,18 @@ export class FakeDropbox {
   private async token(request: Request): Promise<Response> {
     const form = new URLSearchParams(await request.text());
     if (form.has('client_secret')) throw new Error('PKCE must not use an app secret');
-    if (form.get('grant_type') === 'authorization_code')
+    if (form.get('grant_type') === 'authorization_code') {
+      if (form.get('code') !== 'synthetic-code')
+        return Response.json(
+          { error: 'invalid_grant', error_description: 'synthetic provider detail' },
+          { status: 400 },
+        );
       return Response.json({
         refresh_token: 'synthetic-private-refresh',
         access_token: 'synthetic-private-access',
         expires_in: 3600,
       });
+    }
     this.refreshes++;
     if (form.get('refresh_token') !== 'synthetic-private-refresh') throw new Error('wrong synthetic refresh token');
     return Response.json({ access_token: 'synthetic-private-access', expires_in: 3600 });

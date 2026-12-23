@@ -91,7 +91,7 @@ interface PanelLines {
 }
 
 function historyPanel(grid: Grid, { title, note, series, format, max }: PanelLines): HistoryPanel {
-  const lines = { at: moments(grid), height: 180, format, series, ...(max === undefined ? {} : { max }) };
+  const lines = { at: moments(grid), height: 180, format, series, named: true, ...(max === undefined ? {} : { max }) };
   const legend = series.map((each, index) => ({ name: each.name, colour: each.colour ?? seriesColour(index) }));
   return {
     title,

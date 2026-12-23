@@ -249,17 +249,18 @@ function CommitWindow({ reg, view, commit, now, onPick }: WindowProps & { commit
 
 /** One unit: how often it went live, what runs now next to what is asked for, and its last releases. */
 function UnitWindow({ reg, view, history, days, now, onPick, unit }: WindowProps & { unit: string }) {
-  const own = useMemo(() => releases(history).filter((release) => release.unit === unit), [history, unit]);
+  const all = useMemo(() => releases(history), [history]);
+  const own = useMemo(() => all.filter((release) => release.unit === unit), [all, unit]);
   const drawing = useMemo(
     () =>
       columns({
         label: `${unitName(reg, unit)}，最近 14 天每天上线几次`,
         at: days.map((day) => day.label),
-        series: [{ name: '上线', values: perDay(own, days) }],
+        series: [{ name: '上线', values: perDay(own, days, all) }],
         height: 150,
         format: (value) => `${String(value)} 次`,
       }),
-    [reg, unit, own, days],
+    [reg, unit, own, days, all],
   );
   const current = view.units.find((each) => each.unit === unit);
   const entry = unitEntry(reg, unit);

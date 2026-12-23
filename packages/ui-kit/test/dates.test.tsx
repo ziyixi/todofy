@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -185,6 +185,26 @@ describe('date field', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('lets Tab walk the panel, and past its last stop goes on from the trigger', async () => {
+    const user = userEvent.setup();
+    render(<Due initial={TODAY} onPick={() => {}} />);
+    const trigger = screen.getByRole('button', { name: /^截止日期：/ });
+    await user.click(trigger);
+    await waitFor(() => expect(screen.getByRole('gridcell', { selected: true })).toHaveFocus());
+    await user.keyboard('{Tab}');
+    expect(screen.getByRole('button', { name: '今天' })).toHaveFocus();
+    // Not prevented: the browser's own Tab then runs, from the trigger.
+    expect(fireEvent.keyDown(screen.getByRole('button', { name: '今天' }), { key: 'Tab' })).toBe(true);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    await user.click(trigger);
+    screen.getByRole('button', { name: '上个月' }).focus();
+    fireEvent.keyDown(screen.getByRole('button', { name: '上个月' }), { key: 'Tab', shiftKey: true });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
 });
 
 function Start({ initial, onPick }: { initial: string; onPick: (time: string) => void }) {
@@ -235,15 +255,39 @@ describe('time field', () => {
     render(<Start initial="09:30" onPick={onPick} />);
     const hours = screen.getByRole<HTMLInputElement>('textbox', { name: '开始：时' });
     await user.click(hours);
-    hours.select();
     await user.keyboard('14');
     expect(onPick.mock.calls).toEqual([['14:30']]);
-    hours.select();
+    await user.click(hours);
     await user.keyboard('8{Enter}');
     expect(onPick).toHaveBeenLastCalledWith('08:30');
     await user.tab();
     await user.tab();
     expect(onPick).toHaveBeenCalledTimes(2);
+  });
+
+  it('is typed straight over: a press marks the hour, and a whole hour goes on to the minutes', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Start initial="09:30" onPick={onPick} />);
+    const hours = screen.getByRole<HTMLInputElement>('textbox', { name: '开始：时' });
+    const minutes = screen.getByRole<HTMLInputElement>('textbox', { name: '开始：分' });
+    await user.click(hours);
+    expect([hours.selectionStart, hours.selectionEnd]).toEqual([0, 2]);
+    await user.keyboard('14');
+    expect(minutes).toHaveFocus();
+    expect([minutes.selectionStart, minutes.selectionEnd]).toEqual([0, 2]);
+    // A Tab by habit after the hour stays in the minutes; the next one leaves the field.
+    await user.keyboard('{Tab}');
+    expect(minutes).toHaveFocus();
+    await user.keyboard('45');
+    expect(onPick).toHaveBeenLastCalledWith('14:45');
+    await user.keyboard('{Tab}');
+    expect(minutes).not.toHaveFocus();
+
+    // 25 is no hour: the focus stays, to put it right.
+    await user.click(hours);
+    await user.keyboard('25');
+    expect(hours).toHaveFocus();
   });
 
   it('steps with the arrows and empties when both parts are cleared', async () => {

@@ -28,6 +28,7 @@ worker_sources(
         "actions-workflows.json",
         "api-types.ts",
         "attention-rollup.ts",
+        "item-codes.json",
         "registry.ts",
         "registry-flows.ts",
         "registry-operations.ts",

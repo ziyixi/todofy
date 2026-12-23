@@ -12,17 +12,16 @@ import { Rows, type Row, type ServerData } from './shared.tsx';
 const SHOWN = 14;
 const iso = (at: number): string => new Date(at).toISOString();
 
-export function JobDetail({ data, job }: { data: ServerData; job: string }) {
-  const { data: read, failed } = useRuns(job, { size: SHOWN });
-  const app = data.apps.find((each) => partsOf(each).includes(job));
-  const item = app?.jobs.find((each) => each.workload_key === job);
-  const runs = useMemo(() => (read ?? []).toReversed(), [read]);
+export const reasonOf = (run: Run): string => failureWords(run.failure, run.exitCode) ?? '报告里没有写原因';
+
+/** How long each run took, oldest first. */
+export function Durations({ runs, now }: { runs: readonly Run[]; now: number }) {
   const drawing = useMemo(
     () =>
       columns({
         label: '每次用了多久',
         at: runLabels(runs.map((run) => run.from)),
-        series: runColumns(runs, data.now),
+        series: runColumns(runs, now),
         height: 190,
         format: (value) => span(value * MINUTE),
         note: (index) => {
@@ -30,13 +29,20 @@ export function JobDetail({ data, job }: { data: ServerData; job: string }) {
           return run === undefined ? undefined : `${time(iso(run.from))} 开始，${OUTCOMES[run.state]}`;
         },
       }),
-    [runs, data.now],
+    [runs, now],
   );
+  return <Chart drawing={drawing} />;
+}
+
+export function JobDetail({ data, job }: { data: ServerData; job: string }) {
+  const { data: read, failed } = useRuns(job, { size: SHOWN });
+  const app = data.apps.find((each) => partsOf(each).includes(job));
+  const item = app?.jobs.find((each) => each.workload_key === job);
+  const runs = useMemo(() => (read ?? []).toReversed(), [read]);
   const last = runs.at(-1);
   const lastFailure = runs.findLast((run) => run.state === 'failed');
   const ended = runs.filter((run) => run.to !== null).map((run) => (run.to ?? run.from) - run.from);
   const usual = ended.toSorted((a, b) => a - b)[Math.floor(ended.length / 2)];
-  const reason = lastFailure && (failureWords(lastFailure.failure, lastFailure.exitCode) ?? '报告里没有写原因');
   const rows: Row[] = [
     ...(app === undefined
       ? []
@@ -55,22 +61,27 @@ export function JobDetail({ data, job }: { data: ServerData; job: string }) {
             key: 'failure',
             name: '最近一次失败',
             state: 'danger' as const,
-            values: [reason, time(iso(lastFailure.from))],
+            values: [reasonOf(lastFailure), time(iso(lastFailure.from))],
           },
         ]),
     { key: 'success', name: '最近一次成功', values: [time(item?.last_success_time)] },
     ...(usual === undefined ? [] : [{ key: 'usual', name: '一般用时', values: [span(usual)] }]),
   ];
+  const words = (): string => {
+    if (failed) return '读不到运行记录。';
+    if (read === null) return '正在读取运行记录…';
+    return lead(last, app === undefined ? job : partTitle(job, app.id), data.now);
+  };
   return (
     <>
       <p className="pc-detail-lead">
-        {failed ? '读不到运行记录。' : lead(last, app === undefined ? job : partTitle(job, app.id), data.now)}
+        {words()}
         {item?.suspended === true ? '平时不排期，只在需要时手动跑。' : ''}
       </p>
       {runs.length === 0 ? null : (
         <>
           <h3>最近 {runs.length} 次用了多久</h3>
-          <Chart drawing={drawing} />
+          <Durations runs={runs} now={data.now} />
         </>
       )}
       <Rows label="这项任务" rows={rows} />

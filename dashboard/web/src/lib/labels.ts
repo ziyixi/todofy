@@ -276,6 +276,11 @@ const SIGNALS: Readonly<Record<string, string>> = {
   // Page only (info): CANARY_ENABLED=false.
   canary_disabled: '金丝雀已关闭',
   tick_stale: '定时检查已停止',
+  agent_missing: 'Agent 已连续错过运维轮',
+  connection_renewal: '连接快到期',
+  ops_cap_exhausted: '运维调用用完了上限',
+  ops_out_of_window: '运维时间窗外有调用',
+  ops_policy_invalid: '运维策略缺失或无效',
   actions_ci_failed: 'main 上的 CI 与发布失败',
   actions_reconcile_failed: 'main 上的每日核对失败',
   actions_content_config_failed: 'main 上的 Newsletter 内容配置发布失败',
@@ -840,6 +845,10 @@ const GUARD_REASONS: Readonly<Record<string, string>> = {
   quota_normal: '配额正常',
   usage_unknown: '无最新用量，不会自动降载',
 };
+
+/** Why a part is held: the owner's own shed as the guard names it, else the signal that holds it. */
+export const heldLabel = (code: string): string =>
+  Object.hasOwn(GUARD_REASONS, code) ? (GUARD_REASONS[code] as string) : signalLabel(code);
 
 /** A second copy's state other than done (dashboard.ui.v1 SecondCopy's `status`, Home's own copy). */
 export const COPY_STATUS: Readonly<Record<string, string>> = {

@@ -1,12 +1,14 @@
+import { monthDay } from '@ziyixi/ui-charts';
 import { Detail } from '@ziyixi/ui-charts/react';
 import { time } from '../format.ts';
-import type { MetricKind, Opened } from '../links.ts';
+import { dayStart, type MetricKind, type Opened } from '../links.ts';
 import { appTitle, partTitle } from '../names.ts';
 import { partsOf } from '../server.ts';
 import { AppDetail, ServicesDetail } from './AppDetail.tsx';
+import { JobDay } from './JobDay.tsx';
 import { JobDetail } from './JobDetail.tsx';
 import { MetricDetail, MomentDetail } from './LoadDetails.tsx';
-import type { ServerData } from './shared.tsx';
+import { Old, OldNotice, type ServerData } from './shared.tsx';
 import { HostDetail, JobsDetail, ReleasesDetail, TunnelDetail } from './SystemDetails.tsx';
 
 const METRICS: Readonly<Record<MetricKind, string>> = { cpu: 'CPU', memory: '内存', network: '网络', disk: '磁盘' };
@@ -29,7 +31,8 @@ function titleOf(data: ServerData, opened: Opened): string {
       return appTitle(opened.key);
     case 'job': {
       const app = data.apps.find((each) => partsOf(each).includes(opened.key));
-      return app === undefined ? opened.key : `${app.name} · ${partTitle(opened.key, app.id)}`;
+      const name = app === undefined ? opened.key : `${app.name} · ${partTitle(opened.key, app.id)}`;
+      return opened.day === undefined ? name : `${name} · ${monthDay(dayStart(opened.day))}`;
     }
     case 'metric':
       return METRICS[opened.metric];
@@ -55,7 +58,11 @@ function Content({ data, opened }: { data: ServerData; opened: Opened }) {
     case 'app':
       return <AppDetail data={data} id={opened.key} />;
     case 'job':
-      return <JobDetail key={opened.key} data={data} job={opened.key} />;
+      return opened.day === undefined ? (
+        <JobDetail key={opened.key} data={data} job={opened.key} />
+      ) : (
+        <JobDay key={`${opened.key}/${opened.day}`} data={data} job={opened.key} day={opened.day} />
+      );
     case 'metric':
       return <MetricDetail data={data} metric={opened.metric} />;
     case 'moment':
@@ -65,9 +72,13 @@ function Content({ data, opened }: { data: ServerData; opened: Opened }) {
 
 /** The one window over the page: a pick inside it changes what it shows, and never opens a second. */
 export function DetailWindow({ data, opened, close }: { data: ServerData; opened: Opened; close: () => void }) {
+  const old = data.view.freshness !== 'fresh';
   return (
     <Detail title={titleOf(data, opened)} onClose={close}>
-      <Content data={data} opened={opened} />
+      {old ? <OldNotice view={data.view} now={data.now} /> : null}
+      <Old value={old}>
+        <Content data={data} opened={opened} />
+      </Old>
     </Detail>
   );
 }

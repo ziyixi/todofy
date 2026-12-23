@@ -37,6 +37,7 @@ import {
 import { vi } from 'vitest';
 import { mountApp } from '../app.ts';
 import { NOW } from './now.ts';
+import { endPage } from './page.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -197,6 +198,18 @@ export class FakeServer {
   readonly calls: Call[] = [];
   /** The next change is refused with this reason. */
   refusal: string | null = null;
+  /** The next change is made, but its answer never reaches the page. */
+  loseAnswer = false;
+  private held: Promise<void> = Promise.resolve();
+
+  /** From now on a read of an app's days waits until the function this gives back is called. */
+  holdDays(): () => void {
+    let release: () => void = () => undefined;
+    this.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
 
   constructor(overview: Overview = overviewOf()) {
     this.overview = overview;
@@ -216,8 +229,13 @@ export class FakeServer {
         const url = new URL(input, window.location.href);
         const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
         this.calls.push({ method: init.method ?? 'GET', path: url.pathname + url.search, body });
+        if (url.pathname.endsWith('/days')) await this.held;
         const answer = await api.handle(new Request(url, init), undefined);
         if (answer === null) throw new Error(`no route for ${url.pathname}`);
+        if (this.loseAnswer && init.method === 'POST') {
+          this.loseAnswer = false;
+          throw new TypeError('connection lost');
+        }
         return answer.response;
       }),
     );
@@ -235,6 +253,9 @@ export class FakeServer {
       getSettings: () => answer(this.overview.settings ?? create(SettingsSchema)),
       listClients: () => answer(create(ListClientsResponseSchema, { clients: this.overview.clients })),
       createClient: ({ client, requestId }) => {
+        // As the Worker answers a request it has served already: the key itself is shown once and not kept.
+        const existing = this.overview.clients.find((each) => each.name === `clients/${requestId}`);
+        if (existing !== undefined) return answer(existing);
         const made = clone(ClientSchema, client ?? create(ClientSchema));
         made.name = `clients/${requestId}`;
         made.createTime = at(0);
@@ -290,8 +311,8 @@ export class FakeServer {
 
 /** The console mounted at `#hash`, its first page drawn. */
 export async function open(hash = 'overview', server = new FakeServer()): Promise<FakeServer> {
+  endPage();
   window.history.replaceState(null, '', `/#${hash}`);
-  document.body.replaceChildren();
   const root = document.createElement('div');
   document.body.append(root);
   await mountApp(root);

@@ -8,12 +8,11 @@ import { HOUR, type Fact } from '@ziyixi/ui-charts';
 import { Facts } from '@ziyixi/ui-charts/react';
 import { useCallback, useMemo, useState } from 'react';
 import type { CountRequestsResponse } from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
-import { toApiError } from '../api/client';
 import { useRequestCounts, useRequests } from '../api/queries';
+import { PageUnread, ReadAgain, usePageAge } from '../components/PageRead';
 import { DurationsPanel, HistoryPanel, ServicesPanel, type Narrow } from '../components/RequestCharts';
 import { RequestDetail } from '../components/RequestDetails';
 import { ListPanel, type Opened } from '../components/RequestList';
-import { Button, Notice } from '../components/ui';
 import { formatRelative } from '../lib/format';
 import type { Reg } from '../lib/registry';
 import { askedOf, serviceName, took, totalOf, type Tally } from '../lib/requests';
@@ -62,18 +61,9 @@ export function RequestsView({ registry, route, now }: { registry: Reg; route: R
   const counting = useRequestCounts(asked.selector, asked.live);
   const listing = useRequests(asked.selector, asked.live);
   const counts = counting.data?.counts;
-  if (counts === undefined) {
-    if (counting.isError)
-      return (
-        <div className="load-error">
-          <Notice tone="danger" alert>
-            读不到请求记录：{toApiError(counting.error).message}
-          </Notice>
-          <Button onClick={() => void counting.refetch()}>重试</Button>
-        </div>
-      );
-    return <p role="status">正在读请求记录…</p>;
-  }
+  const readAt = counting.dataUpdatedAt;
+  usePageAge(readAt === 0 ? null : new Date(readAt).toISOString());
+  if (counts === undefined) return <PageUnread query={counting} failed="读不到请求记录" />;
   const { span } = asked;
   const newest = asked.live ? listing.data?.pages[0]?.requests[0]?.start_time : undefined;
   const total = totalOf(counts, span);
@@ -81,6 +71,7 @@ export function RequestsView({ registry, route, now }: { registry: Reg; route: R
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">请求追踪</h1>
+      <ReadAgain query={counting} at={readAt} now={now} />
       <Facts
         items={[
           ...facts(registry, route, counts, total),

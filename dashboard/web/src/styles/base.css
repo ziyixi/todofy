@@ -818,7 +818,8 @@ button {
   gap: var(--space-2);
 }
 
-/* An action's outcome line (OpsActions ActionMessage). */
+/* An action's outcome line (OpsActions ActionMessage), which may stay when the actions are gone. */
+.btn-grid:empty,
 .message:empty {
   display: none;
 }

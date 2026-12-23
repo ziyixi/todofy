@@ -714,7 +714,7 @@
             "id": "daily-newsletter",
             "name": "每日 Newsletter",
             "group": "content",
-            "description": "每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；思源笔记里有存档，详情见 Newsletter 控制台。",
+            "description": "每天采编并投递一次，可选读取 Todofy 个人事项；思源笔记里有存档，详情见 Newsletter 控制台。",
             "order": 2,
             "stages": [
               { "id": "report", "name": "Todofy 个人事项", "entry": "todofy", "workers": ["todofy"], "signals": [] },
@@ -7913,6 +7913,29 @@
             "state_at": "2026-09-17T21:00:00.000Z",
             "shelved_until": null,
             "conclusion": "清掉了过期的原件",
+            "recommendation": null
+          }
+        ],
+        "next_page_token": ""
+      }
+    },
+    "GET /api/v1/opsItems?page_size=50&state=harmless": {
+      "status": 200,
+      "body": {
+        "ops_items": [
+          {
+            "name": "opsItems/M-36",
+            "etag": "e36",
+            "app": "watch",
+            "code": "job_failed",
+            "severity": "info",
+            "state": "harmless",
+            "active": false,
+            "security": false,
+            "opened_at": "2026-09-24T02:00:00.000Z",
+            "state_at": "2026-09-24T09:00:00.000Z",
+            "shelved_until": null,
+            "conclusion": "网站自己在维护，不用处理",
             "recommendation": null
           }
         ],

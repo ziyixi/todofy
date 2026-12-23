@@ -214,8 +214,10 @@ svg[data-zoomed] {
   opacity: 0.34;
 }
 
+/* On the line of the time axis, under the lanes' names. */
 .pc-chart-zoom {
   position: absolute;
+  bottom: 0;
   left: 0;
   display: flex;
   gap: 2px;
@@ -1123,6 +1125,11 @@ button.pc-step:hover {
   color: var(--pc-muted);
   font-size: var(--pc-text-xs);
   list-style: none;
+}
+
+/* Inside a narrow chart, over its lines. */
+.pc-chart-paper > .pc-legend {
+  margin-bottom: 6px;
 }
 
 .pc-legend > li {

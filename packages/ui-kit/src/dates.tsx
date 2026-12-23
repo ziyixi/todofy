@@ -284,9 +284,10 @@ function typedTime(parts: { hours: string; minutes: string }): string | null {
 
 /**
  * A time of day in 24-hour HH:MM, typed into the kit's field (never the browser's time picker): hours and minutes are
- * two small boxes; ArrowUp/ArrowDown step them. A value only reaches `onChange` once both parts are valid and the one
- * being typed is finished: it has two digits, or Enter or leaving the field ends it (9 is 09), so the 3 of 30 is
- * never taken for 03.
+ * two small boxes; ArrowUp/ArrowDown step them. A box marks its number when the focus or a press reaches it, and a
+ * whole hour goes on to the minutes, so 1430 is typed straight over a set time. A value only reaches `onChange` once
+ * both parts are valid and the one being typed is finished: it has two digits, or Enter or leaving the field ends it
+ * (9 is 09), so the 3 of 30 is never taken for 03.
  */
 export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) {
   const words = useKitWords();
@@ -295,6 +296,9 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
   /** What is typed; `half` while its last part has one digit and `onChange` has not heard of it. */
   const [draft, setDraft] = useState<{ hours: string; minutes: string; half: boolean } | null>(null);
   const shown = { hours: draft?.hours ?? hours, minutes: draft?.minutes ?? minutes };
+  const minutesBox = useRef<HTMLInputElement>(null);
+  /** The field itself went on to the minutes and no key came since: a Tab typed by habit after the hour stays there. */
+  const wentOn = useRef(false);
   const commit = (next: { hours: string; minutes: string }, half: boolean) => {
     setDraft({ ...next, half });
     const time = half ? null : typedTime(next);
@@ -303,6 +307,9 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
   const type = (part: 'hours' | 'minutes', text: string) => {
     const digits = text.replace(/\D/g, '');
     commit({ ...shown, [part]: digits }, digits.length === 1);
+    if (part === 'minutes' || digits.length < 2 || Number(digits) >= 24) return;
+    minutesBox.current?.focus();
+    wentOn.current = true;
   };
   /** Enter, or the focus leaving both boxes, ends a part of one digit. */
   const finish = () => {
@@ -318,6 +325,7 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
   };
   const box = (part: 'hours' | 'minutes', name: string) => (
     <input
+      ref={part === 'minutes' ? minutesBox : undefined}
       id={part === 'hours' ? id : undefined}
       className="pc-time-part"
       type="text"
@@ -328,7 +336,15 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
       value={shown[part]}
       disabled={disabled}
       onChange={(event) => type(part, event.currentTarget.value)}
+      onFocus={(event) => {
+        wentOn.current = false;
+        event.currentTarget.select();
+      }}
+      // The press puts its caret after the focus came, so the number is marked once more.
+      onClick={(event) => event.currentTarget.select()}
       onKeyDown={(event) => {
+        if (event.key === 'Tab' && !event.shiftKey && wentOn.current) event.preventDefault();
+        wentOn.current = false;
         if (event.key === 'Enter') finish();
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
         event.preventDefault();

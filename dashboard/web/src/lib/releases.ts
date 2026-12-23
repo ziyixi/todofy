@@ -42,29 +42,18 @@ export const PRIVATE_WORKFLOW_STATE: Readonly<
   unknown: { label: '尚无记录', tone: 'neutral' },
 };
 
-const DEFER_REASON: Readonly<Record<string, string>> = {
-  hold: '手动冻结',
-  quiet_window: '周更静默窗口内暂缓',
-  freeze_queued: '冻结排队中暂缓',
-  freezing: '数据冻结中暂缓',
-  awaiting_archive: '等待归档确认暂缓',
-  training: '周更训练中暂缓',
-  tpu_wait: '训练等待算力暂缓',
-  evaluating: '模型评估中暂缓',
-  rebalancing: '仓位重平衡中暂缓',
-  busy: '通道忙碌暂缓',
-};
+/** A release waits for one thing only: the owner's hold in config/deploy.toml. */
+const DEFER_REASON: Readonly<Record<string, string>> = { hold: '手动冻结' };
 
 const ACTION_REASON: Readonly<Record<string, string>> = {
   changed: '闭包变更',
   drifted: '漂移修复',
-  initial: '首次收敛',
+  first: '首次收敛',
   unchanged: '无变化',
   hold: '手动冻结',
-  quiet_window: '静默窗口',
 };
 
-/** Whether a unit is intentionally held or deferred in a window (not stuck and not actively converging). */
+/** Whether a unit is held where it runs on purpose (not stuck and not actively converging). */
 export function isDeferred(unit: UnitRelease): boolean {
   return unit.defer_reason !== undefined && unit.defer_reason !== '';
 }
@@ -138,7 +127,7 @@ export const runUrl = (repository: string, id: string): string | null => httpsUr
 const FAILED: ReadonlySet<RunConclusion> = new Set<RunConclusion>(['failure', 'timed_out', 'cancelled']);
 
 function deferredCompareText(unit: UnitRelease, desired: string | null): string {
-  const base = DEFER_REASON[unit.defer_reason ?? ''] ?? '窗口内暂缓';
+  const base = DEFER_REASON[unit.defer_reason ?? ''] ?? '暂缓';
   return desired !== null && desired !== unit.source ? `${base}（期望 ${shortSha(desired)}）` : base;
 }
 

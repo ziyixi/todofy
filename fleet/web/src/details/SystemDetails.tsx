@@ -1,17 +1,19 @@
 /** The windows behind the strip: the host, the tunnels, the jobs, the backups and the releases. */
 import { useMemo } from 'react';
-import { count, matrix, monthDay, timeline } from '@ziyixi/ui-charts';
-import { Chart } from '@ziyixi/ui-charts/react';
+import { count, matrix, monthDay, seriesColour, timeline } from '@ziyixi/ui-charts';
+import { Chart, Legend } from '@ziyixi/ui-charts/react';
 import { useGrid, useRuns } from '../data.ts';
 import { dailyTotals, trafficColumns } from '../drawings.ts';
 import { bytes, label, load, percent, rate, stateOf, time } from '../format.ts';
 import { dayCells, isFirst, lastDays } from '../lanes.ts';
 import { appTitle, changeWords, daemonName, daemonWords, isTunnel, jobKind, partTitle } from '../names.ts';
-import { DAY, moments, totalOf, type ServerApp } from '../server.ts';
+import { dayAfter, dayKey } from '../links.ts';
+import { DAY, listGap, moments, serverApps, totalOf, type ServerApp } from '../server.ts';
 import { RuntimeView } from './RuntimeView.tsx';
 import { jobRow, Rows, serviceRow, type Row, type ServerData } from './shared.tsx';
 
 const MB = 1024 ** 2;
+const SIDES = ['收', '发'].map((name, index) => ({ name, colour: seriesColour(index) }));
 
 export function HostDetail({ data }: { data: ServerData }) {
   const { report, node, grid, values, view, from, now } = data;
@@ -161,6 +163,7 @@ export function TunnelDetail({ data }: { data: ServerData }) {
       {traffic === null ? null : (
         <>
           <h3>最近 30 天每天的流量</h3>
+          <Legend items={SIDES} />
           <Chart drawing={traffic} />
         </>
       )}
@@ -172,19 +175,21 @@ export function TunnelDetail({ data }: { data: ServerData }) {
 
 const MATRIX_DAYS = 14;
 
-/** One row per scheduled job, one cell per day; a row or a cell opens the job in the same window. */
+/** One row per scheduled job, one cell per day; a row opens the job in the same window, a cell the job's runs of that day. */
 export function JobsDetail({ data, only }: { data: ServerData; only: 'all' | 'copies' }) {
-  const { apps, now, open } = data;
+  const { report, now, open } = data;
   const days = useMemo(() => lastDays(now, MATRIX_DAYS), [now]);
   const { data: runs, failed } = useRuns('-', { since: days[0] ?? now - MATRIX_DAYS * DAY });
-  const rows = useMemo(() => jobsOf(apps, only), [apps, only]);
+  const rows = useMemo(() => jobsOf(serverApps(report, runs ?? []), only), [report, runs, only]);
   const drawing = useMemo(
     () =>
       matrix({
         label: '每项任务最近 14 天',
         at: days.map(monthDay),
         rows: rows.map(({ app, item }) => ({
-          name: `${app.name} · ${partTitle(item.workload_key, app.id)}`,
+          group: app.name,
+          name: partTitle(item.workload_key, app.id),
+          title: `${app.name} · ${partTitle(item.workload_key, app.id)}`,
           cells: dayCells(
             (runs ?? []).filter((run) => run.job === item.workload_key),
             days,
@@ -192,25 +197,30 @@ export function JobsDetail({ data, only }: { data: ServerData; only: 'all' | 'co
           pickName: () => open({ kind: 'job', key: item.workload_key }),
         })),
         rowHeight: 24,
-        pick: (row) => {
-          const job = rows[row]?.item.workload_key;
-          if (job !== undefined) open({ kind: 'job', key: job });
+        pick: (row, column) => {
+          const key = rows[row]?.item.workload_key;
+          const day = days[column];
+          if (key === undefined || day === undefined) return;
+          const ran = (runs ?? []).some((run) => run.job === key && run.from >= day && run.from < dayAfter(day));
+          open({ kind: 'job', key, ...(ran ? { day: dayKey(day) } : {}) });
         },
       }),
     [days, rows, runs, open],
   );
-  const recorded = (runs ?? []).length > 0;
+  const words = (): string => {
+    if (failed) return '读不到运行记录。';
+    if (runs === null) return '正在读取运行记录…';
+    return runs.length > 0 ? '短横线是还没开始记录的日子，点一格看那天，点一行看它每次用了多久。' : '还没有运行记录。';
+  };
+  const gap = listGap(report);
   return (
     <>
       <p className="pc-detail-lead">
         {only === 'copies' ? '每天留一份备份，恢复演练证明它能用。' : '每行一项任务，每格一天。'}
-        {failed
-          ? '读不到运行记录。'
-          : recorded
-            ? '短横线是还没开始记录的日子，点一行看它每次用了多久。'
-            : '还没有运行记录。'}
+        {words()}
+        {gap === null ? '' : `这次上报里${gap}：没读到的任务只有从前的记录。`}
       </p>
-      <Chart drawing={drawing} />
+      {runs === null && !failed ? null : <Chart drawing={drawing} />}
       <h3>上次跑得怎么样</h3>
       <Rows
         label="上次跑得怎么样"

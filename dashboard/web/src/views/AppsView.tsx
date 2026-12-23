@@ -69,7 +69,7 @@ export function AppsView({
       <AppsBoard
         reg={registry}
         home={read.home}
-        cloudflare={read.cloudflare}
+        now={now}
         failure={(error) => (
           <Notice tone="danger" alert>
             读不到这两周的状态：{toApiError(error).message}
@@ -306,7 +306,7 @@ function AppPage({ reg, entry, now, ...read }: AppPageProps) {
   const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
   const days = useMemo(() => lastDays(at), [at]);
   const onDay = useCallback((moment: number) => setDay({ index: dayIndex(days, moment) }), [days, setDay]);
-  const releases = useMemo(() => releasesByEntry(reg, history).get(entry.id) ?? [], [reg, history, entry]);
+  const releases = useMemo(() => releasesByEntry(reg, history, days).get(entry.id) ?? [], [reg, history, days, entry]);
   const card = ops?.apps.find((candidate) => candidate.entry === entry.id);
   // Home's own entry is not in the home view: its level is judged from the view's tick, its signals are the strip's own.
   const state = self ? selfState(entry, home) : home?.entries.find((candidate) => candidate.id === entry.id);

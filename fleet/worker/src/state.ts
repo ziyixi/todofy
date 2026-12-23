@@ -12,7 +12,7 @@ import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Env } from './env.ts';
 import { statusSnapshot } from './health.ts';
 import { jobRecords } from './job-records.ts';
-import { JobRunStore, RUNS_READ_MAX, runView } from './job-runs.ts';
+import { JOBS_READ_MAX, JobRunStore, RUNS_READ_MAX, runView } from './job-runs.ts';
 import { MetricStore, type RangeName } from './metrics.ts';
 import { ReleaseStore } from './releases.ts';
 import { freshness, parseReport, reportCodes, ReceiptError, type Report } from './report.ts';
@@ -170,14 +170,21 @@ export class FleetState extends DurableObject<Env> {
     return JSON.stringify(toWire(SummarizeNodeMetricsResponseSchema, message));
   }
 
+  /** The jobs `-` stands for: those the latest report lists, and the recorded ones when its list was not read whole. */
+  private everyJob(since: number): string[] {
+    const latest = this.latest();
+    const inventory = latest ? (JSON.parse(latest.report) as Report).workload_inventory : undefined;
+    const listed = (inventory?.jobs ?? []).map((row) => row.workload_key);
+    if (inventory?.state === 'observed') return listed;
+    return [...new Set([...listed, ...this.jobRuns.jobs(since, JOBS_READ_MAX)])].slice(0, JOBS_READ_MAX);
+  }
+
   /**
-   * Wire JSON of a job's runs, or of every job the latest report names (`-`). A job no report ever ran is an empty
-   * list: the owner API cannot tell it from one whose runs are all older than `since`.
+   * Wire JSON of a job's runs, or of every job's (`-`). A job no report ever ran is an empty list: the owner API cannot
+   * tell it from one whose runs are all older than `since`.
    */
   runs(job: string, limit: number, since: number): string {
-    const latest = this.latest();
-    const report = latest ? (JSON.parse(latest.report) as Report) : null;
-    const jobs = job === '-' ? (report?.workload_inventory?.jobs ?? []).map((row) => row.workload_key) : [job];
+    const jobs = job === '-' ? this.everyJob(since) : [job];
     const read = Math.min(limit || RUNS_READ_MAX, RUNS_READ_MAX);
     const value = {
       job_runs: jobs.flatMap((key) => this.jobRuns.runs(key, read, since)).map(runView),

@@ -11,6 +11,8 @@ const DAY = 86_400_000;
 export const RUNS_KEPT_DAYS = 90;
 /** Runs one read returns of a job: the hourly jobs' 14 days fit. */
 export const RUNS_READ_MAX = 400;
+/** Jobs one read covers at most: as many as a report lists. */
+export const JOBS_READ_MAX = 32;
 /** The observer's own job: every report is a run of it, so its rows would only repeat that reports arrive. */
 const OBSERVER_JOB = 'platform-observer';
 
@@ -99,6 +101,20 @@ export class JobRunStore {
       run.reason,
       run.exit_code,
     );
+  }
+
+  /** The jobs with a run scheduled at or after `since`, the last to run first. */
+  jobs(since: number, limit: number): string[] {
+    return this.sql
+      .exec<{
+        job: string;
+      }>(
+        'SELECT job FROM job_runs WHERE scheduled_at>=? GROUP BY job ORDER BY MAX(scheduled_at) DESC LIMIT ?',
+        since,
+        limit,
+      )
+      .toArray()
+      .map((row) => row.job);
   }
 
   /** A job's newest runs scheduled at or after `since`, newest first. */

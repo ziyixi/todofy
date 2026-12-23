@@ -109,7 +109,8 @@ export interface ReadOptions {
   /**
    * A top-level message field whose value is read without the REQUIRED check, at any depth: the resource of
    * an AIP-134 update with a field mask, where REQUIRED binds only the fields the mask names (the HTTP
-   * transcoder checks those). Everything else is read as usual.
+   * transcoder checks those). A REQUIRED field it leaves out has no value to check, so no value rule applies to it
+   * either. Everything else is read as usual.
    */
   readonly partial?: string;
 }
@@ -536,9 +537,24 @@ export function fromWire<Desc extends DescMessage>(
     { strict: options.strict === true, unrecognized, required: true },
     options.partial,
   ) as MessageShape<Desc>;
-  const violation = ruleViolation(reflect(schema, message), options.strict !== true, unrecognized);
+  const absent = options.partial === undefined ? [] : leftOut(schema, json, options.partial);
+  const violation = ruleViolation(reflect(schema, message), options.strict !== true, unrecognized, absent);
   if (violation !== null) throw new WireJsonError(violation);
   return { message, unrecognized };
+}
+
+/** The paths of the REQUIRED fields the partial resource leaves out, in it and in the messages it holds. */
+function leftOut(schema: DescMessage, json: unknown, partial: string): string[] {
+  const walk = (desc: DescMessage, value: unknown, path: string): string[] =>
+    isObject(value)
+      ? desc.fields.flatMap((field) => {
+          const at = `${path}.${field.name}`;
+          if (!Object.hasOwn(value, field.name)) return required(field) ? [at] : [];
+          return field.fieldKind === 'message' ? walk(field.message, value[field.name], at) : [];
+        })
+      : [];
+  const resource = fieldsByName(schema).get(partial);
+  return resource?.fieldKind === 'message' && isObject(json) ? walk(resource.message, json[partial], partial) : [];
 }
 
 /**
