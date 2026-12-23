@@ -720,11 +720,12 @@ function useTitlebarSearch(titlebar: boolean, page: Route['page'], setSearch: Se
   }
 }
 
-/** A task dropped on the sidebar, out of its parent, on an Upcoming day or on a row of the list. */
+/** A task dropped on the sidebar, out of its parent, on an Upcoming day, on an empty section or on a row of the list. */
 async function dropTask(actions: TaskActions, timeZone: string, task: Task, target: TaskDrop) {
   if (target.kind === 'category') return actions.dropOnCategory(task.id, target.target, timeZone);
   if (target.kind === 'detach') return actions.detach(task);
   if (target.kind === 'day') return actions.dropOnDay(task, target.date, timeZone);
+  if (target.kind === 'section') return actions.dropInSection(task, target.section);
   return actions.dropInList(task, target);
 }
 

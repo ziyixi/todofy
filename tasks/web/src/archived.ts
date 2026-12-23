@@ -1,6 +1,4 @@
-import type { Catalog } from './api';
-
-type Project = Catalog['projects'][number];
+import type { Project } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 
 /** The archived project that keeps a project and its tasks out of sight: itself, or the nearest one above it. */
 export function archivedBy(projects: readonly Project[], id: string): Project | undefined {

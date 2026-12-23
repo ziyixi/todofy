@@ -12,6 +12,7 @@ import { AutoScroller, PointerActivationConstraints, type DragDropManager } from
 import { pointerIntersection } from '@dnd-kit/collision';
 import { spokenDrags } from '@ziyixi/planning-ui/drag-announcements';
 import { Circle, CornerDownRight } from 'lucide-react';
+import type { Section } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { describeError, type Task } from '../api';
 import type { CatalogDrag, CatalogDrop, TaskDrop, TaskDropPosition, TaskDropTarget } from '../task-drag';
 import './task-drag.css';
@@ -59,6 +60,7 @@ const plugins = [
     if (as === 'source') return task?.title ?? catalog?.item.title;
     if (place) return `${place.after ? 'after' : 'before'} ${place.target.title}`;
     if (drop?.kind === 'row') return `${drop.position === 'inside' ? 'Under' : drop.position} ${drop.task.title}`;
+    if (drop?.kind === 'section') return drop.section.title;
     if (drop?.kind === 'detach') return 'Independent task';
     if (drop?.kind === 'day') return drop.date;
     if (drop?.kind === 'category') return drop.target.page;
@@ -269,6 +271,18 @@ export function TaskRowDropZones({
       <RowDropZone task={task} peers={peers} position="after" disabled={disabled || moving?.kind !== task.kind} />
     </>
   );
+}
+
+/** Over a section without rows, which has no row to drop a task beside. */
+export function EmptySectionDropZone({ section }: { section: Section }) {
+  const { moving } = useTaskDragState();
+  const { ref, isDropTarget } = useDroppable({
+    id: `section:${section.id}:empty`,
+    data: { drop: { kind: 'section', section } satisfies TaskDrop },
+    collisionDetector: pointerIntersection,
+    disabled: !moving || moving.kind === 'step',
+  });
+  return <span ref={ref} className={`task-drop-zone drop-section${isDropTarget ? ' is-over' : ''}`} aria-hidden />;
 }
 
 export function TaskCategoryLink({

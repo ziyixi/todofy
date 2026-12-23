@@ -9,6 +9,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
+import type { Project, Section } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import {
   api,
   changedElsewhere,
@@ -137,7 +138,6 @@ function restoreCompletion(before: CompletionDates, after: Task, focusDay = '') 
 /** The task view the actions write through. */
 type TaskList = ReturnType<typeof useTaskView>;
 type Setter<T> = Dispatch<SetStateAction<T>>;
-type Project = Catalog['projects'][number];
 /** What the action groups share: the view, the page, the notice line, the busy rows and the revisions. */
 interface ActionContext {
   list: TaskList;
@@ -896,6 +896,11 @@ function useTaskDrops(context: ActionContext, options: DropOptions) {
     );
     return true;
   }
+  /** A task dropped on a section without rows goes into it. */
+  async function dropInSection(task: Task, { id, projectId }: Section) {
+    await patchTask(task, { parentId: '', projectId, sectionId: id }, ['parent_id', 'project_id', 'section_id']);
+    return true;
+  }
   async function detach(task: Task) {
     if (!task.parentId || task.kind === 'step') return false;
     const sortOrder =
@@ -910,7 +915,7 @@ function useTaskDrops(context: ActionContext, options: DropOptions) {
     await patchTask(task, { parentId: '', sortOrder }, ['parent_id', 'sort_order'], 'Task moved out of its parent');
     return true;
   }
-  return { dropOnCategory, dropOnDay, dropInList, detach };
+  return { dropOnCategory, dropOnDay, dropInList, dropInSection, detach };
 }
 
 /** "Do today in Focus", from the lists and details, and from Focus' empty day. */
