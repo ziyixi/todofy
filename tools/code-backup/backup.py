@@ -168,7 +168,13 @@ class Git:
 
     def __call__(self, *args: str, cwd: Path | None = None, data: bytes | None = None, code: str = "git_failed") -> str:
         result = subprocess.run(
-            ["git", *args], cwd=cwd, input=data, capture_output=True, env=self.environment, check=False, timeout=1800
+            ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *args],
+            cwd=cwd,
+            input=data,
+            capture_output=True,
+            env=self.environment,
+            check=False,
+            timeout=1800,
         )
         if result.returncode != 0:
             raise JobError(code)
@@ -425,6 +431,14 @@ def drill(store: Store, manifest_key: str, work: Path) -> dict[str, int]:
     try:
         return restore_tool.restore(store.read, manifest_key, target, assets=False)
     except restore_tool.RestoreError as error:
+        if error.detail is not None or error.exit_code is not None:
+            emit(
+                "drill_detail",
+                job=JOB,
+                code="drill_" + error.code,
+                detail=error.detail,
+                exit_code=error.exit_code,
+            )
         raise JobError("drill_" + error.code) from None
     finally:
         shutil.rmtree(target, ignore_errors=True)

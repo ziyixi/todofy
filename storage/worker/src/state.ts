@@ -43,7 +43,7 @@ import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationI
 import { storageStatus, type StatusFacts } from './ops-status.ts';
 import { ownBackup, type OwnBackup } from './own-backup.ts';
 import { backupHandlers, handlers, type OwnerContext } from './owner.ts';
-import { Quota } from './quota.ts';
+import { Quota, QUOTA_META_KEYS } from './quota.ts';
 import { noteRefused, refusedState } from './refusals.ts';
 import {
   OWN_DRILL_OBJECT,
@@ -60,7 +60,7 @@ import {
 } from './restore.ts';
 import { beginScan, repeatDue, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
 import { backupOnly, dueJob, nextAlarm, type Dues, type Job } from './schedule.ts';
-import { Store, type ClientRow } from './store.ts';
+import { Store, type ClientRow, type Connection } from './store.ts';
 import { FLUSH_DELAY_MS, outcomeOf, Usage, type Amounts, type Operation } from './usage.ts';
 import {
   KV_APP,
@@ -170,6 +170,8 @@ export class StorageState extends DurableObject<Env> {
   private readonly held: HeldObjects;
   private readonly own: OwnBackup;
   private readonly copiesHeld: ReadonlyMap<string, string>;
+  private readonly rolling: ReadonlySet<string>;
+  private readonly planned: ReadonlyMap<string, string>;
   private readonly usage = new Usage();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private cursorSecret = '';
@@ -199,6 +201,18 @@ export class StorageState extends DurableObject<Env> {
     });
     // Its own second copy is held like an app's, but not refused: the way back reads it while the store is shut.
     this.copiesHeld = heldNamespaces(env.BACKUP_OBJECT_CALLERS, env.STORAGE_COPY_NAMESPACE);
+    this.rolling = retentionNamespaces(env.BACKUP_ROLLING_RETENTION, this.copiesHeld, [
+      KV_NAMESPACE,
+      VPS_NAMESPACE,
+      CODE_NAMESPACE,
+    ]);
+    const planned = new Map<string, string>();
+    for (const [app, namespace] of this.copiesHeld)
+      if (this.rolling.has(namespace) && !SELF_RETIRING.has(app) && !DRILL_EXCLUDED.has(app))
+        planned.set(namespace, app);
+    if (this.rolling.has(VPS_NAMESPACE)) planned.set(VPS_NAMESPACE, VPS_APP);
+    if (this.rolling.has(CODE_NAMESPACE)) planned.set(CODE_NAMESPACE, CODE_CLIENT_ID);
+    this.planned = planned;
     const ownNamespace = this.copiesHeld.get(SELF);
     this.own = ownBackup(ctx.storage, {
       bucket: env.STORAGE_BACKUPS,
@@ -394,6 +408,10 @@ export class StorageState extends DurableObject<Env> {
   private flushUsage(): void {
     // Counted before the store was shut: no row of theirs goes into it; they wait for the next flush.
     if (!this.open()) return;
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
     this.usage.flush(this.store, (write) => {
       this.ctx.storage.transactionSync(write);
     });
@@ -452,11 +470,7 @@ export class StorageState extends DurableObject<Env> {
   }
 
   private rollingNamespaces(): ReadonlySet<string> {
-    return retentionNamespaces(this.env.BACKUP_ROLLING_RETENTION, this.copiesHeld, [
-      KV_NAMESPACE,
-      VPS_NAMESPACE,
-      CODE_NAMESPACE,
-    ]);
+    return this.rolling;
   }
 
   /**
@@ -465,13 +479,7 @@ export class StorageState extends DurableObject<Env> {
    * the code backup's (code-retention.ts: its own drill markers name the proven run, so no Storage drill does).
    */
   private plannedNamespaces(): ReadonlyMap<string, string> {
-    const rolling = this.rollingNamespaces();
-    const planned = new Map<string, string>();
-    for (const [app, namespace] of this.copiesHeld)
-      if (rolling.has(namespace) && !SELF_RETIRING.has(app) && !DRILL_EXCLUDED.has(app)) planned.set(namespace, app);
-    if (rolling.has(VPS_NAMESPACE)) planned.set(VPS_NAMESPACE, VPS_APP);
-    if (rolling.has(CODE_NAMESPACE)) planned.set(CODE_NAMESPACE, CODE_CLIENT_ID);
-    return planned;
+    return this.planned;
   }
 
   /** The planned namespaces a plan may run in: not one where the owner moved a batch back (cleanup.ts `paused`). */
@@ -768,7 +776,10 @@ export class StorageState extends DurableObject<Env> {
   private async runJob(job: Job | null, now: number): Promise<number | null> {
     const { kv } = this.ctx.storage;
     const bucket = this.env.STORAGE_BACKUPS;
-    if (job === 'backup') return this.own.step(now);
+    if (job === 'backup') {
+      this.flushUsage();
+      return this.own.step(now);
+    }
     if (job === 'scan') await this.runScanJob(now);
     else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now, (ns) => this.requiredRoot(ns));
     else if (job === 'retention') await this.runRetention(now);
@@ -882,20 +893,20 @@ export class StorageState extends DurableObject<Env> {
   }
 
   /** Its own facts for the status, read from its SQLite without a provider call. */
-  private statusFacts(): StatusFacts {
+  private statusFacts(now: number, metadata: ReadonlyMap<string, unknown>, connection: Connection | null): StatusFacts {
     const { kv } = this.ctx.storage;
     const time = (key: string) => {
-      const value = this.store.get(key);
+      const value = metadata.get(key) ?? null;
       return typeof value === 'number' ? value : 0;
     };
     return {
-      ...this.own.report(Date.now()),
+      ...this.own.report(now),
       restoring: this.filling(),
-      connected: this.store.connection() !== null,
-      providerError: this.store.get('provider_error') as ProviderError | null,
+      connected: connection !== null,
+      providerError: (metadata.get('provider_error') ?? null) as ProviderError | null,
       lastSuccess: time('last_success'),
       lastWriteSuccess: time('last_write_success'),
-      quota: this.quota.facts(),
+      quota: this.quota.facts(metadata),
       ...(this.drills()
         ? {
             drill: {
@@ -919,11 +930,27 @@ export class StorageState extends DurableObject<Env> {
    * ops-v1 status(), with the fingerprint of the Dropbox grant it holds (VAULT_CREDENTIALS), never the grant.
    */
   async opsStatus(): Promise<wire.OpsStatus> {
-    const status = storageStatus(this.env.PUBLIC_HOST ?? null, () => this.statusFacts());
+    const now = Date.now();
+    const loaded: { connection: Connection | null } = { connection: null };
+    const status = storageStatus(
+      this.env.PUBLIC_HOST ?? null,
+      () => {
+        const metadata = this.store.getMany([
+          'connection',
+          'provider_error',
+          'last_success',
+          'last_write_success',
+          ...QUOTA_META_KEYS,
+        ]);
+        loaded.connection = (metadata.get('connection') ?? null) as Connection | null;
+        return this.statusFacts(now, metadata, loaded.connection);
+      },
+      now,
+    );
     return withCredentials(
       status,
       await credentialFingerprints(VAULT_CREDENTIALS, {
-        dropbox_refresh_token: this.store.connection()?.refreshToken,
+        dropbox_refresh_token: loaded.connection?.refreshToken,
       }),
     );
   }

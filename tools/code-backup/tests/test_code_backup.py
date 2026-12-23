@@ -677,6 +677,62 @@ class KeyTest(unittest.TestCase):
         for bad in ("refs/heads/a..b", "refs/heads/a b", "refs/heads/x.lock", "heads/main", "refs/heads/.hidden"):
             self.assertFalse(restore.valid_ref(bad), bad)
 
+    def test_fsck_failure_classification_is_safe_and_non_sensitive(self) -> None:
+        cases = (
+            ("", "missing blob 0123456789abcdef refs/heads/secret-branch", 4, "missing_object"),
+            ("broken link from commit 1111 to tree 2222", "", 4, "broken_link"),
+            ("", "error: inflate: data stream error (incorrect data check)", 2, "corrupt_object"),
+            ("", "error: refs/heads/secret: badRefName", 4, "bad_ref"),
+            ("", "error in commit deadbeef: badDate: invalid author/committer line", 4, "bad_header"),
+            ("", "fatal: unable to read /tmp/secret/path", 128, "fatal"),
+            ("", "", -9, "signal"),
+            ("", "unexpected output with refs/heads/secret", 1, "unknown"),
+        )
+        for stdout, stderr, returncode, expected in cases:
+            self.assertEqual(restore.classify_fsck(stdout, stderr, returncode), expected)
+
+        real_run = subprocess.run
+
+        def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
+            if "fsck" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    4,
+                    stdout=b"broken link from commit deadbeef to blob cafebabe\n",
+                    stderr=b"missing blob cafebabe in /secret/path refs/heads/secret-branch\n",
+                )
+            return real_run(cmd, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            origin = Origin(root, "public")
+            origin.create()
+            store = backup.LocalStore(root / "store")
+            output = io.StringIO()
+            with (
+                unittest.mock.patch.object(restore.subprocess, "run", side_effect=fake_run),
+                contextlib.redirect_stdout(output),
+                self.assertRaises(JobError) as caught,
+            ):
+                backup.back_up({}, store, root / "work", NOW, sources=[backup.Repository("todofy", str(origin.bare))])
+            self.assertEqual(caught.exception.code, "drill_fsck_failed")
+            logged = output.getvalue()
+            self.assertNotIn("secret-branch", logged)
+            self.assertNotIn("/secret/path", logged)
+            self.assertNotIn("deadbeef", logged)
+            self.assertNotIn("cafebabe", logged)
+            lines = [json.loads(line) for line in logged.splitlines()]
+            self.assertIn(
+                {
+                    "event": "drill_detail",
+                    "job": "code-backup",
+                    "code": "drill_fsck_failed",
+                    "detail": "broken_link",
+                    "exit_code": 4,
+                },
+                lines,
+            )
+
 
 EXPECTED_KEY = "sto_Z5izp0ThtYKz5rYL6UHe85LnArGmzFLf4wo6vmBHGFs"
 

@@ -47,7 +47,8 @@ const BACKUP = "Alarm: the restored store's backup, every step";
 let backup = new MemoryBucket();
 beforeAll(async () => {
   const source = stateStore();
-  seed(source, USAGE_ROWS);
+  // 90 UTC days ending today (64 credentials × 6 operations), so flushUsage() keeps all 34,560 rows live.
+  seed(source, USAGE_ROWS, { at: Date.now(), clients: 64 });
   backup = new MemoryBucket();
   await backupJob(source, backup, SLOT);
 });
@@ -56,6 +57,8 @@ afterAll(closeStores);
 type Harness = Awaited<ReturnType<typeof harness>>;
 interface StorageIsolate extends Isolate {
   readonly h: Harness;
+  /** Starts a fresh workerd isolate on the same persisted SQLite store and reconnects the CPU meter. */
+  restart(): Promise<void>;
 }
 
 async function startIsolate(): Promise<StorageIsolate> {
@@ -68,12 +71,19 @@ async function startIsolate(): Promise<StorageIsolate> {
     const bucket = await h.backups();
     for (const [key, object] of backup.objects)
       await bucket.put(key, object.data, { customMetadata: object.customMetadata });
-    const meter: CpuMeter = await connectCpuMeter(h.runtime, 'storage');
+    let activeMeter: CpuMeter = await connectCpuMeter(h.runtime, 'storage');
     return {
       h,
-      meter,
+      get meter() {
+        return activeMeter;
+      },
+      async restart() {
+        activeMeter.close();
+        await h.restart();
+        activeMeter = await connectCpuMeter(h.runtime, 'storage');
+      },
       async dispose() {
-        meter.close();
+        activeMeter.close();
         await h.dispose();
       },
     };
@@ -95,8 +105,9 @@ async function until(
   throw new Error('the Alarm did not get there');
 }
 
-async function session({ h, meter }: StorageIsolate, index: number): Promise<Measurement[]> {
-  const restore = await meter.measure(
+async function session(isolate: StorageIsolate, index: number): Promise<Measurement[]> {
+  const { h } = isolate;
+  const restore = await isolate.meter.measure(
     RESTORE,
     async () => {
       if ((await h.owner('backupStatus:restoreBackup', 'POST', { backup: '' })).status !== 200)
@@ -105,11 +116,14 @@ async function session({ h, meter }: StorageIsolate, index: number): Promise<Mea
     },
     1,
   );
-  const backed = await meter.measure(BACKUP, () => until(h, (status) => status.state === 'succeeded'), 1);
+  const backed = await isolate.meter.measure(BACKUP, () => until(h, (status) => status.state === 'succeeded'), 1);
+  // Measure request-path cold runs in a fresh isolate over the full 34,572-row store, without inheriting the
+  // preceding restore/backup Alarm jobs' uncollected heap garbage (which otherwise bills major GC to Ops status()).
+  await isolate.restart();
   await h.connect();
   const key = (await h.client('home')).api_key;
   let creates = 0;
-  const create = await meter.measure(
+  const create = await isolate.meter.measure(
     'PUT create into a tier-B namespace',
     async () => {
       const response = await h.machine('content?key=create-' + String(creates++), key, {
@@ -128,7 +142,7 @@ async function session({ h, meter }: StorageIsolate, index: number): Promise<Mea
     headers: { 'content-length': '32', 'if-none-match': '*' },
   });
   let revision = (await head.json<{ revision: string }>()).revision;
-  const replace = await meter.measure(
+  const replace = await isolate.meter.measure(
     'PUT replace (the replaced revision read first)',
     async () => {
       const response = await h.machine('content?key=head.json', key, {
@@ -141,7 +155,7 @@ async function session({ h, meter }: StorageIsolate, index: number): Promise<Mea
     },
     RUNS,
   );
-  const status = await meter.measure(
+  const status = await isolate.meter.measure(
     'Ops status()',
     async () => {
       if (!('ok' in (await h.ops('status')))) throw new Error('status failed');
@@ -171,7 +185,7 @@ async function session({ h, meter }: StorageIsolate, index: number): Promise<Mea
     entries,
   });
   await created('.storage-cleanup/retention-20261128t000000z.json', new TextEncoder().encode(manifest));
-  const cleanup = await meter.measure(
+  const cleanup = await isolate.meter.measure(
     CLEANUP,
     async () => {
       const started = await h.backupObjects('retiring', 'retire', ['retention-20261128t000000z']);

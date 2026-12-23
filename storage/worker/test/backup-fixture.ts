@@ -153,9 +153,13 @@ const STEPS: readonly [rows: number, padding: number] = [3000, 2000];
  * out: the Dropbox connection with its refresh token and a pending authorization (the cursor-signing key is the store's
  * own).
  */
-export function seed(target: StateStore, usageRows?: number): void {
+export function seed(
+  target: StateStore,
+  usageRows?: number,
+  options?: { readonly at?: number; readonly clients?: number },
+): void {
   const { store, quota, database } = target;
-  const at = Date.parse('2026-11-20T00:00:00Z');
+  const at = options?.at ?? Date.parse('2026-11-20T00:00:00Z');
   store.set('connection', {
     appKey: 'syntheticappkey',
     refreshToken: 'synthetic-private-refresh',
@@ -213,14 +217,16 @@ export function seed(target: StateStore, usageRows?: number): void {
     database.prepare(`INSERT INTO usage_daily(day,client_id,operation,outcome,requests,objects,upload_bytes,download_bytes,max_batch)
     VALUES (?,?,?,?,?,?,?,?,?)`);
   const operations = ['stat', 'list', 'get', 'head', 'put', 'batch_create'];
+  const clients = options?.clients ?? 10;
+  const perDay = clients * operations.length;
   const [rows, padding] = usageRows === undefined ? STEPS : [usageRows, 0];
   for (let index = 0; index < rows; index++) {
-    const day = new Date(at - Math.floor(index / 60) * 86_400_000).toISOString().slice(0, 10);
-    // Within a day, each of 60 rows is one credential (10) and operation (6).
+    const day = new Date(at - Math.floor(index / perDay) * 86_400_000).toISOString().slice(0, 10);
+    // Within a day, each row is one credential and operation.
     usage.run(
       day,
-      `00000000-0000-4000-8000-0000000${String(index % 10).padStart(5, '0')}`,
-      operations[Math.floor((index % 60) / 10)] ?? 'stat',
+      `00000000-0000-4000-8000-0000000${String(index % clients).padStart(5, '0')}`,
+      operations[Math.floor((index % perDay) / clients)] ?? 'stat',
       (index % 7 === 0 ? 'failed' : 'ok') + ' '.repeat(padding),
       index,
       index % 3,
