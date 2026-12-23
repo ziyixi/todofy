@@ -146,7 +146,10 @@ function weekRange(start: string): string {
 }
 
 // ui: lists/header.subtitle
-/** Under the title: the day (Today) or the week (Upcoming) and how many open tasks the list holds. */
+/**
+ * Under the title: the day (Today) or the week (Upcoming) and how many open tasks the list holds: "100+ tasks" while
+ * more can be loaded, and no count when none could be read.
+ */
 function ViewSubtitle({ props, archived }: { props: Props; archived: Project | undefined }) {
   const { route, catalog, list, date } = props;
   if (archived)
@@ -158,7 +161,8 @@ function ViewSubtitle({ props, archived }: { props: Props; archived: Project | u
   if (route.page === 'search' || route.page === 'completed') return null;
   if (list.loading && !list.tasks.length) return null;
   const open = list.tasks.filter((task) => !task.completed).length;
-  const count = open === 1 ? '1 task' : `${open} tasks`;
+  let count = open === 1 && !list.nextPage ? '1 task' : `${open}${list.nextPage ? '+' : ''} tasks`;
+  if (list.error && !list.tasks.length) count = '';
   const today = todayDate(new Date(), catalog.timeZone || undefined);
   let lead = '';
   if (route.page === 'today')
@@ -168,7 +172,8 @@ function ViewSubtitle({ props, archived }: { props: Props; archived: Project | u
       day: 'numeric',
     });
   if (route.page === 'upcoming') lead = weekRange(date || today);
-  return <p className="view-subtitle">{lead ? `${lead} · ${count}` : count}</p>;
+  const text = [lead, count].filter(Boolean).join(' · ');
+  return text ? <p className="view-subtitle">{text}</p> : null;
 }
 
 // ui: lists/header.display
