@@ -73,8 +73,8 @@
     },
     "newsletter-console": {
       "desired": "dce74b885182ca614d3ae889bbd6571fea68cff7",
-      "observed": "87528e374dbadb2e92c22b312f66090dd30a96d4",
-      "state": "due"
+      "observed": "dce74b885182ca614d3ae889bbd6571fea68cff7",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "87528e374dbadb2e92c22b312f66090dd30a96d4",
@@ -113,8 +113,8 @@
     },
     "tasks": {
       "desired": "dce74b885182ca614d3ae889bbd6571fea68cff7",
-      "observed": "87528e374dbadb2e92c22b312f66090dd30a96d4",
-      "state": "due"
+      "observed": "dce74b885182ca614d3ae889bbd6571fea68cff7",
+      "state": "converged"
     },
     "todofy": {
       "desired": "87528e374dbadb2e92c22b312f66090dd30a96d4",
@@ -157,7 +157,7 @@
     "tree": "205b7411f8a16054da01aa2d4b10f8666de38a6f"
   },
   "holds": [],
-  "run": 51392866607,
+  "run": 51393344228,
   "units": {
     "api": {
       "check": {
