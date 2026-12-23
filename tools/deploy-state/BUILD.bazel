@@ -33,12 +33,20 @@ py_library(
     data = ["//config:deploy.toml"],
     imports = ["."],
     deps = [
+        ":same_content",
         ":state",
         "//tools/bazel/ci:planner",
         "//tools/cloud-config:cloud_profile",
         "//tools/cloud-release:api",
         "//tools/cloud-release:deployments",
     ],
+)
+
+py_library(
+    name = "same_content",
+    srcs = ["same_content.py"],
+    imports = ["."],
+    deps = ["//tools/cloud-release:api"],
 )
 
 test_suite(
