@@ -135,9 +135,14 @@ def release_files(api: Reader, repository: str, unit: str, source: str) -> tuple
         if isinstance(item, dict) and item.get("name") == unit and item.get("type") == "dir"
     ]
     app = declared.get("sha")
-    if len(found) != 1 or not all(isinstance(value, str) and SHA.fullmatch(value) for value in [*found, app]):
+    if len(found) != 1:
         raise ContentError("SAME_CONTENT_FILES_UNREADABLE")
-    return found[0], app
+    directory = found[0]
+    if not isinstance(directory, str) or not isinstance(app, str):
+        raise ContentError("SAME_CONTENT_FILES_UNREADABLE")
+    if not SHA.fullmatch(directory) or not SHA.fullmatch(app):
+        raise ContentError("SAME_CONTENT_FILES_UNREADABLE")
+    return directory, app
 
 
 def same_release(

@@ -7,7 +7,7 @@ import io
 import json
 import tarfile
 import unittest
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest import mock
 
 import desired
@@ -71,19 +71,21 @@ class Registry:
             "rootfs": {"type": "layers", "diff_ids": [sha256(body) for body in layers]},
         }
 
-        def descriptor(data: bytes, kind: str) -> dict:
+        def descriptor(data: bytes, kind: str) -> dict[str, object]:
             return {"digest": self.add(data), "mediaType": "application/vnd.oci.image." + kind, "size": len(data)}
 
-        manifest = {
+        config_desc = descriptor(json.dumps(configuration).encode(), "config.v1+json")
+        layer_descs = [descriptor(gzip.compress(body, mtime=0), "layer.v1.tar+gzip") for body in layers]
+        manifest: dict[str, object] = {
             "schemaVersion": 2,
             "mediaType": "application/vnd.oci.image.manifest.v1+json",
-            "config": descriptor(json.dumps(configuration).encode(), "config.v1+json"),
-            "layers": [descriptor(gzip.compress(body, mtime=0), "layer.v1.tar+gzip") for body in layers],
+            "config": config_desc,
+            "layers": layer_descs,
         }
         if docker:
             manifest["mediaType"] = "application/vnd.docker.distribution.manifest.v2+json"
-            manifest["config"]["mediaType"] = "application/vnd.docker.container.image.v1+json"
-            for item in manifest["layers"]:
+            config_desc["mediaType"] = "application/vnd.docker.container.image.v1+json"
+            for item in layer_descs:
                 item["mediaType"] = "application/vnd.docker.image.rootfs.diff.tar.gzip"
         return self.add(json.dumps(manifest).encode())
 
@@ -114,7 +116,7 @@ class ImageContent(unittest.TestCase):
     def setUp(self):
         self.registry = Registry()
 
-    def image(self, source: str, **options: object) -> str:
+    def image(self, source: str, **options: Any) -> str:
         return self.registry.image(source, **options)
 
     def compare(self, older: str, newer: str, answers: dict | None = None, unit: str = "newsletter") -> bool:
@@ -211,7 +213,7 @@ class KeepRunning(unittest.TestCase):
         self.registry = Registry()
         self.images: dict[str, str] = {}
 
-    def entry(self, source: str, **image: object) -> dict:
+    def entry(self, source: str, **image: Any) -> dict:
         self.images[source] = f"{PACKAGE}newsletter@{self.registry.image(source, **image)}"
         return {"kind": "vps", "source": source, "run": None, "image": self.images[source]}
 

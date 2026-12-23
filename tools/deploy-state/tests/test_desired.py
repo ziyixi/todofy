@@ -858,12 +858,16 @@ class Images(unittest.TestCase):
                 desired.registry_digest("o/c-platform", "service-x", opener([token(), answer]))
 
     def test_the_pull_token_goes_to_the_registry_alone(self):
-        requests: list[desired.urllib.request.Request] = []
-        tokens = []
+        class Answer(io.BytesIO):
+            def __init__(self, body: bytes) -> None:
+                super().__init__(body)
+                self.headers: dict[str, str] = {}
 
-        def opener(request: desired.urllib.request.Request | str, timeout: int) -> io.BytesIO:
-            answer = io.BytesIO(b'{"token": "t"}' if isinstance(request, str) else b"blob")
-            answer.headers = {}
+        requests: list[desired.urllib.request.Request] = []
+        tokens: list[str] = []
+
+        def opener(request: desired.urllib.request.Request | str, timeout: int) -> Answer:
+            answer = Answer(b'{"token": "t"}' if isinstance(request, str) else b"blob")
             if isinstance(request, str):
                 tokens.append(request)
             else:
