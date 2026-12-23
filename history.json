@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-23T07:03:54Z", "merged_at": "2026-12-23T06:58:08Z", "source": "c56fea93fc99258493e340ace6aba151e107c9d6", "units": {"personal-mcp": "2026-12-23T07:05:34Z"}},
 {"checked_at": "2026-12-23T06:58:57Z", "merged_at": "2026-12-23T06:53:24Z", "source": "1e9b69664f96b0af5ad612137a84940ce808423f", "units": {"newsletter-console": "2026-12-23T07:00:38Z"}},
 {"checked_at": "2026-12-23T06:40:38Z", "merged_at": "2026-12-23T06:33:24Z", "source": "5bc5146e6a59ebb32f60e5505d7583b37cd016f9", "units": {"api": "2026-12-23T06:48:42Z", "b1d258fae267e79d": "2026-12-23T06:44:41Z", "books": "2026-12-23T06:45:15Z", "c034e5e1c379cbd6": "2026-12-23T06:44:41Z", "dashboard": "2026-12-23T06:49:44Z", "fleet": "2026-12-23T06:43:18Z", "links": "2026-12-23T06:44:12Z", "mail-hero": "2026-12-23T06:47:41Z", "mailsort": "2026-12-23T06:46:48Z", "memory": "2026-12-23T06:44:14Z", "model-router": "2026-12-23T06:44:21Z", "money": "2026-12-23T06:44:12Z", "newsletter-console": "2026-12-23T06:45:15Z", "personal-mcp": "2026-12-23T06:48:41Z", "piano": "2026-12-23T06:44:13Z", "recall": "2026-12-23T06:43:20Z", "storage": "2026-12-23T06:43:18Z", "tasks": "2026-12-23T06:46:57Z", "todofy": "2026-12-23T06:45:52Z", "ui": "2026-12-23T06:42:28Z", "watch": "2026-12-23T06:47:49Z"}},
 {"checked_at": "2026-12-23T05:03:07Z", "merged_at": "2026-12-23T05:02:00Z", "source": "d2966b58a4a2d41d3e8351013b65c4442282a92e", "units": {"b1d258fae267e79d": "2026-12-23T05:08:00Z"}},
