@@ -364,6 +364,11 @@ The pass honors Retry-After/too_many_write_operations; other failures back off f
 waiting changes and fixed failure codes. ops-v1 reports missing connection and changes waiting over 24 hours,
 counted from connection at the earliest; it never logs archive paths or private data.
 
+The connection form accepts a single attempt until navigation or failure. A pass that resumes uploads and still
+has work left clears the previous transient failure and its retry delay. Scanning alone leaves them intact. Only
+a successfully written `state.json` advances the confirmed sequence. The usual blob and date confirmation
+requirements still apply to retention.
+
 Once a month recall reads the archive back (`backup.ts` `drillPass`), the first time a week after the archive's first
 complete pass. It runs after a pass that wrote everything, within what that pass left of its subrequests, while the
 archive is connected and not failing, and only downloads: `VERSION`; `state.json` (this feed, kept by `dropbox`, the
@@ -390,6 +395,17 @@ deleted pages are not in it, and the read stops at its bound (§5.3). `record_st
 complete; the charts leave what is before it, and the hours to come, empty instead of drawing 0. The buckets are whole
 hours after the start, so the browser adds them up to the owner's own days. A tap opens one window, its chart first,
 which reads that hour's visits or one site's pages; `/?site=<host>` opens the page with a site's window.
+
+On returning to the foreground, the overview and the diary refresh after a local date change or five minutes
+since rendering. They keep scroll position and pause automatic refresh for open windows and unfinished input.
+Chart choices share one dialog. Back retraces a site, hour or day, and returning from a page restores the list
+and its scroll position. Closing the window returns straight to the overview. The existing 30-entry in-memory
+cache holds the choices. Normal navigation adds only opaque keys to browser history.
+
+The search time chart places each page in the bucket of its last visit. Filtering by that time matches
+any visit, so a page revisited later may appear in the filtered list too. A site-only rule links to a search by
+host. Applying the rule leaves existing records unchanged. Individual pages retain their usual deletion action. The
+Dropbox archive keeps its files and receives the usual deletion marker.
 
 The UI's responsive layout and focus/keyboard behavior are checked with synthetic content. Search chips preserve
 editable invalid input, highlight text safely and report coverage/budget caps. Snapshot details retain metadata when

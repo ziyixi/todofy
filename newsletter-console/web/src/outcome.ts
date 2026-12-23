@@ -16,11 +16,20 @@ export function stopSentence(run: Run): string {
   return stopReason(run.stop_reason) ?? failureKind(failure?.kind, run.stop_reason || failure?.error_code);
 }
 
+/** A delivery refusal and a run without an edition can share an alert colour but represent different outcomes. */
+export function deliveryOutcome(day: Pick<DayStatus, 'run_state' | 'edition' | 'delivery_state'>) {
+  if (day.delivery_state === 'provider_accepted') return 'sent';
+  if (day.delivery_state === 'unknown' || day.delivery_state === 'submitting') return 'unconfirmed';
+  if (day.edition || day.run_state === 'ready') return 'written';
+  return 'stopped';
+}
+
 /** A day's mark: ● 已投递 · ◆ 结果未确认 · ■ 未发出 · ▲ 已生成未投递 · ○ 尚未运行. */
 export function dayMark(day: DayStatus): Word {
   if (!day.run) return { label: '尚未运行', tone: 'none' };
   switch (day.run_state) {
     case 'queued':
+      return { label: '排队中', tone: 'unknown' };
     case 'running':
       return { label: '运行中', tone: 'unknown' };
     case 'blocked':

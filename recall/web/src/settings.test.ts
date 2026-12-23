@@ -295,8 +295,13 @@ describe('备份到 Dropbox', () => {
     const field = backup.querySelector<HTMLInputElement>('input[aria-label="Dropbox App key"]');
     if (field === null) throw new Error('no field');
     type(field, ' syntheticappkey1 ');
-    buttonNamed(backup, '连接').click();
+    const connect = buttonNamed(backup, '连接');
+    connect.click();
+    connect.click();
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settled();
+    expect(fake.calls.filter((item) => item.path === '/api/v1/dropboxBackup:connect')).toHaveLength(1);
+    expect(connect.disabled).toBe(true);
     expect(fake.calls.find((item) => item.path === '/api/v1/dropboxBackup:connect')?.body).toMatchObject({
       app_key: 'syntheticappkey1',
     });
@@ -323,6 +328,11 @@ describe('备份到 Dropbox', () => {
     buttonNamed(backup, '连接').click();
     await settled();
     expect(host.navigated).toEqual([]);
+    expect(buttonNamed(backup, '连接').disabled).toBe(false);
+    type(field, 'syntheticappkey1');
+    buttonNamed(backup, '连接').click();
+    await settled();
+    expect(host.navigated).toHaveLength(1);
   });
 
   it('says how the connection went when Dropbox sends the browser back, once', async () => {
@@ -612,6 +622,20 @@ describe('正文在云端保留', () => {
   });
 });
 
+it('links a site-only path rule to earlier pages without deleting anything', async () => {
+  const fake = new FakeServer();
+  const root = await open(fake, '/settings');
+  const list = card(root, '网站名单');
+  const field = list.querySelector('input');
+  if (!field) throw new Error('missing site');
+  type(field, 'https://docs.example.org/notes/');
+  buttonNamed(list, '添加').click();
+  await settled();
+  expect(list.textContent).toContain('在查找里逐页删除');
+  expect(list.querySelector('a[href="/search?site=docs.example.org"]')?.textContent).toContain('查找');
+  expect(fake.calls.some((call) => call.method === 'DELETE')).toBe(false);
+});
+
 describe('网站名单', () => {
   it('adds a pattern from a pasted address to 只记网站 by default, sending only the two lists with the etag', async () => {
     const fake = new FakeServer();
@@ -642,7 +666,7 @@ describe('网站名单', () => {
       ['bank.example', '不存正文'],
     ]);
     expect(list.querySelector('.pc-card-meta')?.textContent).toBe('2 条');
-    expect(toastText(root)).toBe('已添加 portal.bank.example（只记网站）');
+    expect(toastText(root)).toContain('之前的页面仍保留');
     expect(document.activeElement).toBe(list.querySelector('input'));
   });
 

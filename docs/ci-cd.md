@@ -243,7 +243,9 @@ with its workflow to this table; the full plan runs the same target through the 
 
 A new format waits for its release. Each workflow first has the version that production runs, which `deploy-state`
 names, read the value; one it cannot read is published once the release that can is live: Deploy state records it and
-starts the workflow again. A changed reader must still accept the value in force, which stays until then. Home needs no
+starts the workflow again. A changed reader must still accept the value in force, which stays until then. CI checks each candidate
+Newsletter image against the published bundle and a changed Model Router reader against the branch base's budget.
+Home needs no
 such check: a policy or `fix_splits` it refuses leaves the last one it accepted in force. A version that a service
 refuses all the same is an item on Home that names the setting, the commit and the reason (`setting_refused`).
 

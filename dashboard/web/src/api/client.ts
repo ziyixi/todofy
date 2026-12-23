@@ -41,6 +41,7 @@ import {
   ListOpsItemsResponseSchema,
   ListRequestsRequestSchema,
   ListRequestsResponseSchema,
+  QueryTaskTextResponseSchema,
   OpsInboxSchema,
   OpsItemSchema,
   OverrideGuardResponseSchema,
@@ -68,6 +69,7 @@ import type {
   FinishPasskeyRegistrationResponse,
   ListOpsItemsResponse,
   ListRequestsResponse,
+  QueryTaskTextResponse,
   OpsInbox,
   OpsItem,
   PasskeyPurpose,
@@ -413,6 +415,8 @@ export const api = {
     wire(SystemOverviewSchema, () => client.getSystemOverview({ name: 'systemOverview' })),
 
   // What the assistant keeps in Personal MCP (docs/design.md §6.1): its scheduled tasks.
+  taskText: (task: string): Promise<QueryTaskTextResponse> =>
+    wire(QueryTaskTextResponseSchema, () => client.queryTaskText({ name: 'schedulesView', task })),
   schedulesView: (): Promise<SchedulesView> =>
     wire(SchedulesViewSchema, () => client.getSchedulesView({ name: 'schedulesView' })),
 

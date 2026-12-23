@@ -41,6 +41,12 @@ option (common.wire.v1.formats) = {
   description: "Lower-case words and digits joined by hyphens, at most 40 characters."
 };
 option (common.wire.v1.formats) = {
+  name: "TaskText"
+  pattern: "[\\s\\S]+"
+  max_length: 8000
+  description: "The current saved text of one task, up to 8000 characters."
+};
+option (common.wire.v1.formats) = {
   name: "Code"
   pattern: "[a-z][a-z0-9_]{0,47}"
   description: "A lower-case code of at most 48 characters."
@@ -73,6 +79,8 @@ option (common.wire.v1.formats) = {
 service AssistantRecordsService {
   // Every registered task with its runs of the last 28 days, each judged now.
   rpc ReadSchedules(ReadSchedulesRequest) returns (ReadSchedulesResponse);
+  // The current instructions of one registered task. No prior versions or run data.
+  rpc ReadScheduleText(ReadScheduleTextRequest) returns (ReadScheduleTextResponse);
 }
 
 // Input of ReadSchedules.
@@ -94,6 +102,29 @@ message ReadSchedulesResponse {
   repeated ScheduledTask tasks = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 40
+  ];
+}
+
+// Input of ReadScheduleText.
+message ReadScheduleTextRequest {
+  // The task key from the registry.
+  string task = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Slug"
+  ];
+}
+
+// Output of ReadScheduleText.
+message ReadScheduleTextResponse {
+  // The requested task.
+  string task = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Slug"
+  ];
+  // The current plain text. Omitted when no text is registered.
+  string text = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "TaskText"
   ];
 }
 

@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { GoalProgressSchema } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
+import { ListGoalProgressResponseSchema } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import { api } from '../api';
+import { outdatedWrite } from '../../test/refusal';
 import { GoalProgress, goalDate } from './GoalProgress';
 
 vi.mock('./Dialog', () => ({
@@ -13,7 +16,10 @@ vi.mock('./Dialog', () => ({
     </section>
   ),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it('uses account-local Today and shows the year on earlier progress or milestones', () => {
   vi.useFakeTimers();
@@ -27,6 +33,44 @@ it('uses account-local Today and shows the year on earlier progress or milestone
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('a stale note finds its current revision on a later page and keeps the edited note', async () => {
+  const first = create(GoalProgressSchema, {
+    id: 'old-note',
+    name: 'goalProgress/old-note',
+    note: 'Original',
+    etag: '1',
+  });
+  const latest = create(GoalProgressSchema, { ...first, etag: '2', evidenceUrl: 'https://example.com/evidence' });
+  const pages = vi
+    .spyOn(api, 'listGoalProgress')
+    .mockResolvedValueOnce(create(ListGoalProgressResponseSchema, { nextPageToken: 'more' }))
+    .mockResolvedValue(create(ListGoalProgressResponseSchema, { goalProgress: [latest] }));
+  const update = vi.spyOn(api, 'updateGoalProgress').mockRejectedValueOnce(outdatedWrite()).mockResolvedValue(latest);
+  render(
+    <GoalProgress
+      keyResultId="test"
+      entries={[first]}
+      nextPage=""
+      loading={false}
+      timeZone="UTC"
+      onMore={() => {}}
+      onChanged={async () => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /^Edit progress/u }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Progress note' }), { target: { value: 'Typed locally' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Save again');
+  expect(pages.mock.calls[1]?.[0]).toMatchObject({ pageToken: 'more' });
+  expect(update).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(update.mock.calls[1]?.[0]).toMatchObject({
+    etag: latest.etag,
+    goalProgress: { note: 'Typed locally', evidenceUrl: latest.evidenceUrl },
+  });
 });
 
 it('opens a progress note again with what was typed, each note and each new one its own', () => {

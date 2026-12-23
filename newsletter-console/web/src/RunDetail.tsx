@@ -3,8 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Records } from '@ziyixi/ui-charts/react';
 import type { ModelCall } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
 import type { DirectionFunnel, ReferenceCheck, Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import type { StoryOutcome } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
-import { callsQuery, runQuery } from './api.ts';
+import { callsQuery, inProgress, runQuery } from './api.ts';
 import {
   REFERENCE_ORDER,
   callState,
@@ -239,7 +238,8 @@ function Interfaces({ run }: { run: Run }) {
   );
 }
 
-function Stories({ stories }: { stories: readonly StoryOutcome[] }) {
+function Stories({ run }: { run: Run }) {
+  const stories = run.stories ?? [];
   return (
     <section className="card stories" aria-labelledby="stories-title">
       <header className="card-head">
@@ -247,7 +247,13 @@ function Stories({ stories }: { stories: readonly StoryOutcome[] }) {
         <p className="muted">这次运行考虑过的题目与处理结果</p>
       </header>
       {stories.length === 0 ? (
-        <p className="muted">没有进入规划的题目。</p>
+        <p className="muted">
+          {run.state === 'queued'
+            ? '排队中，等待开始选题。'
+            : run.state === 'running'
+              ? '选题还在进行。'
+              : '没有进入规划的题目。'}
+        </p>
       ) : (
         <ul className="story-rows">
           {stories.map((story) => (
@@ -712,23 +718,25 @@ function ModelCalls({ run }: { run: Run }) {
   );
 }
 
+function deliveryNote(run: Run, waiting: boolean): string {
+  if (waiting) return run.state === 'queued' ? '排队中，尚未投递。' : '本期仍在制作，尚未投递。';
+  if (run.delivery_state === 'unknown') return '结果未确认时先核对实际邮件，不能换请求键重发。';
+  if (run.delivery_state === 'submitting') return '正在等待邮件服务应答。';
+  if (run.delivery_state === 'provider_accepted') return '邮件服务已接收不代表已进入收件箱。';
+  if (run.delivery_state === 'rejected') return '期刊已生成，邮件服务拒绝了投递。';
+  return run.edition ? '这期简报没有交给邮件服务。' : '这次运行没有生成期刊，所以没有投递。';
+}
+
 function Delivery({ run }: { run: Run }) {
-  const word = deliveryState(run.delivery_state);
+  const waiting = inProgress(run) && (run.delivery_state === undefined || run.delivery_state === 'not_requested');
+  const word = waiting ? { tone: 'none' as const, label: '尚未投递' } : deliveryState(run.delivery_state);
   return (
     <section className="card delivery" aria-labelledby="delivery-title">
       <h2 id="delivery-title">投递</h2>
       <p>
         <Mark word={word} />
       </p>
-      <p className="muted small">
-        {run.delivery_state === 'unknown'
-          ? '结果未确认时先核对实际邮件，不能换请求键重发。'
-          : run.delivery_state === 'provider_accepted'
-            ? '邮件服务已接收不代表已进入收件箱。'
-            : run.edition
-              ? '这期简报没有交给邮件服务。'
-              : '这次运行没有生成期刊，所以没有投递。'}
-      </p>
+      <p className="muted small">{deliveryNote(run, waiting)}</p>
       {run.edition ? (
         <p className="delivery-read">
           <a href={issueHref(run.edition)}>阅读这一期 →</a>
@@ -753,7 +761,7 @@ function Part({ run, part }: { run: Run; part: RunPart }) {
     case 'must':
       return <MustKnow run={run} />;
     case 'stories':
-      return <Stories stories={run.stories ?? []} />;
+      return <Stories run={run} />;
     case 'calls':
       return <ModelCalls run={run} />;
     case 'outside':

@@ -4,7 +4,7 @@ import { appName, hashRoute } from '@ziyixi/ui-shell';
 import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
-import { read } from './api.ts';
+import { read, REFETCH_MS } from './api.ts';
 import { SHAPES, time } from './format.ts';
 import { BackupPage } from './Backup.tsx';
 import { IssuesPage } from './Issues.tsx';
@@ -143,7 +143,14 @@ function Page({ route, overview }: { route: Route; overview: Overview }) {
     case 'issues':
       return <IssuesPage key={`${route.topic ?? ''}/${route.month ?? ''}`} {...route} />;
     case 'issue':
-      return <IssuePage key={route.id} id={route.id} view={route.view} />;
+      return (
+        <IssuePage
+          key={route.id}
+          id={route.id}
+          view={route.view}
+          latest={overview.latest_edition?.issue_date?.slice(0, 7)}
+        />
+      );
     case 'runs':
       return <RunsPage {...route} overview={overview} />;
     case 'run':
@@ -188,14 +195,20 @@ export function App() {
   const overview = useQuery({
     queryKey: ['overview'],
     queryFn: read.overview,
-    refetchInterval: 120_000,
+    refetchInterval: REFETCH_MS,
     refetchOnWindowFocus: true,
   });
   const link = linkOf(overview.isPending && overview.fetchStatus !== 'idle', overview.data ? null : overview.error);
-  // A failed refresh keeps the pages of the last good read; say so rather than show them as current.
-  const failedRefresh =
-    overview.data && overview.isRefetchError ? (FAILED_REFRESH[linkOf(false, overview.error)] ?? '无法读取') : null;
-  const generated = overview.data?.generate_time;
+  // Another panel may still be showing its last good response even though the overview refreshed.
+  const active = queryClient
+    .getQueryCache()
+    .findAll({ type: 'active' })
+    .map((query) => query.state)
+    .filter((state) => state.dataUpdatedAt > 0)
+    .sort((a, b) => a.dataUpdatedAt - b.dataUpdatedAt);
+  const stale = active.find((state) => state.status === 'error');
+  const failedRefresh = stale ? (FAILED_REFRESH[linkOf(false, stale.error)] ?? '无法读取') : null;
+  const generated = active[0] ? new Date(active[0].dataUpdatedAt).toISOString() : overview.data?.generate_time;
 
   return (
     <>
@@ -211,7 +224,8 @@ export function App() {
         <h1 className="visually-hidden">每日简报</h1>
         {failedRefresh ? (
           <p className="notice refresh-failed" role="status">
-            刷新失败：{failedRefresh}。下方保留 {time(generated, true)} 读取的记录。
+            刷新失败：{failedRefresh}。下方保留{' '}
+            {time(stale ? new Date(stale.dataUpdatedAt).toISOString() : generated, true)} 读取的记录。
           </p>
         ) : null}
         <main id="main" tabIndex={-1}>

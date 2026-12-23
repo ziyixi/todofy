@@ -11,6 +11,7 @@ import {
 } from '@ziyixi/ui-charts';
 import { Chart, Detail, DetailRows } from '@ziyixi/ui-charts/react';
 import { useMemo } from 'react';
+import { useTaskText } from '../api/queries';
 import type { ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import {
   everyText,
@@ -121,6 +122,24 @@ function runColumns(task: ScheduledTask, slots: readonly Slot[], now: number): {
   return { drawing, near };
 }
 
+function TaskInstructions({ task }: { task: string }) {
+  const query = useTaskText(task);
+  return (
+    <section aria-label="执行内容">
+      <h3>执行内容</h3>
+      {query.isPending ? (
+        <p className="muted">正在读取执行内容…</p>
+      ) : query.isError ? (
+        <p role="status">暂时读不到执行内容。</p>
+      ) : query.data.text ? (
+        <p className="plain">{query.data.text}</p>
+      ) : (
+        <p className="muted">这个任务还没有保存执行内容。</p>
+      )}
+    </section>
+  );
+}
+
 function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
   const slots = useMemo(
     () => slotsBetween([task], 0, now + 1).filter((slot) => slot.kind !== 'later' && slot.run !== null),
@@ -141,6 +160,7 @@ function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
           <Chart drawing={drawing} />
         </>
       )}
+      <TaskInstructions task={task.task} />
       <div className="pc-detail-columns">
         <div>
           <h3>怎么登记的</h3>
