@@ -146,7 +146,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
-| main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) | the tools above |
+| main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`; [Codex's scheduled runs](../../docs/scheduled-runs.md#codex-does-the-runs) come in as the owner) | the tools above |
 | operations agent | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)), `schedule_finish` |
 | owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)), `schedule_finish` ([the assistant's records](assistant-records.md)) |
 
