@@ -9,9 +9,10 @@ cases.
 
 It also finds every file that deletes from a backup bucket by its shape: a delete through a bucket-like receiver
 (`bucket`, `store`, `BACKUP_*`, `copies`), `deleteKeys` or worker-kit's `deleteUnder`, in an app whose app.toml declares
-`[platform.backup]`, in a file that names that binding or whose name says backup, retention, copy or snapshot (and any
-such file under packages/ whose path says so). Each must be a cleanup's source, an executor of a registered cleanup, or
-an other deleter with a reason, and every listed file must still delete, so the lists only describe the code.
+`[platform.backup]`, in a file that calls either helper, names that binding, or is named for backup, retention, copy or
+snapshot (and any such file under packages/ whose path says so). Each must be a cleanup's source, an executor of a
+registered cleanup, or an other deleter with a reason, and every listed file must still delete, so the lists only
+describe the code.
 
 Standard library only.
 """
@@ -65,7 +66,9 @@ def backup_deleters() -> set[str]:
             in_app = False
         else:
             in_app = (
-                BACKUP_NAME.search(Path(path).name) is not None or re.search(rf"\b{bindings[root]}\b", text) is not None
+                BACKUP_NAME.search(Path(path).name) is not None
+                or re.search(rf"\b{bindings[root]}\b", text) is not None
+                or re.search(r"\bdelete(?:Keys|Under)\(", text) is not None
             )
         shared = path.startswith("packages/") and BACKUP_NAME.search(path) is not None
         if in_app or shared:

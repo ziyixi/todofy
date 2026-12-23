@@ -127,12 +127,24 @@
   ],
   "other_deleters": [
     {
+      "path": "books/worker/src/chores.ts",
+      "reason": "deletes a book's own files 35 days after the book is gone for good, when no kept backup names them, plus incomplete upload parts and rebuildable converted outputs"
+    },
+    {
       "path": "mail-hero/worker/src/deletion-journal.ts",
       "reason": "moves old deletion records into their archive, never a backup copy"
     },
     {
       "path": "mail-hero/worker/src/native-backup-runner.ts",
       "reason": "deletes a finished run's two work objects, never a backup copy"
+    },
+    {
+      "path": "mail-hero/worker/src/pipeline-common.ts",
+      "reason": "deletes message keys from MAIL_STORE only, never the backup bucket"
+    },
+    {
+      "path": "mail-hero/worker/src/pipeline-content.ts",
+      "reason": "deletes expired raw, parsed and payload mail objects from MAIL_STORE, never a backup copy"
     },
     {
       "path": "piano/worker/src/chores.ts",
