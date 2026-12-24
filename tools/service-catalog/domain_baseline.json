@@ -1,6 +1,7 @@
 {
   "known": [
     "dashboard ShellApps",
+    "newsletter -> todofy (http todofy)",
     "personal-mcp NewsletterBridge",
     "personal-mcp PrivateActionBridge",
     "platform -> newsletter (http newsletter)",

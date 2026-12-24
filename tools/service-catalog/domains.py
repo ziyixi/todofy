@@ -8,7 +8,8 @@ reads what an app reaches at run time from the files that wire it up, as one Edg
 - binding: a Worker service binding to another app's entrypoint (`services` of its wrangler.toml);
 - resource: a D1 database, KV namespace, R2 bucket, queue or Durable Object that two apps' Workers bind;
 - volume: a k3s workload that mounts another app's volume claim (its app.toml `[platform.vps] volumes`);
-- http: an in-cluster address of another app's Service, in a manifest or a shipped source;
+- http: a call its `[[dependencies]]` declare, with the proto service it names, or an in-cluster address of another
+  app's Service, in a manifest or a shipped source;
 - proto: a generated contract of another app that a shipped source imports.
 
 Between two domains (docs/service-catalog.md "Domains"):
@@ -20,8 +21,6 @@ Between two domains (docs/service-catalog.md "Domains"):
 
 Every entrypoint one app offers others speaks a proto service of INTERFACES, whoever calls it. domain_baseline.json
 freezes what broke these rules when they were written; it only shrinks (`--write-baseline` drops what is fixed).
-
-Calls configured by a secret address (the VPS apps' calls to the Workers' public hosts) are not visible in these files.
 """
 
 from __future__ import annotations
@@ -47,6 +46,7 @@ from completeness import (
     private_configs,
     private_files,
 )
+from service_sections import EXTERNAL, service_sections
 
 BASELINE = "tools/service-catalog/domain_baseline.json"
 PLATFORM = "platform"
@@ -130,6 +130,8 @@ class App:
     configs: tuple[dict, ...]
     volumes: tuple[str, ...]
     sources: Mapping[str, str]
+    # Its `[[dependencies]]` on other apps over HTTP (http_calls).
+    calls: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True, order=True)
@@ -247,9 +249,26 @@ def proto_edges(apps: Mapping[str, App]) -> list[Edge]:
     return edges
 
 
+def declared_edges(apps: Mapping[str, App]) -> list[Edge]:
+    """Each `[[dependencies]]` entry reached over HTTP, with the proto service it names (None: `no_proto`)."""
+    return [
+        Edge(caller, call["app"], "http", call["app"], call["service"])
+        for caller, item in apps.items()
+        for call in item.calls
+        if call["app"] in apps and call["app"] != caller
+    ]
+
+
 def edges_of(apps: Mapping[str, App], objects: list[dict]) -> list[Edge]:
-    """Every app's reach into another app, once per caller, callee, kind and name."""
-    return sorted({*binding_edges(apps), *resource_edges(apps), *cluster_edges(apps, objects), *proto_edges(apps)})
+    """Every app's reach into another app, once per caller, callee, kind and name. An address in the cluster says no
+    contract; the declaration of the same call does."""
+    declared = declared_edges(apps)
+    known = {(edge.caller, edge.callee) for edge in declared}
+    cluster = [e for e in cluster_edges(apps, objects) if e.kind != "http" or (e.caller, e.callee) not in known]
+    return sorted(
+        {*binding_edges(apps), *resource_edges(apps), *cluster, *declared, *proto_edges(apps)},
+        key=lambda edge: (edge.key(), edge.contract or ""),
+    )
 
 
 def edge_problem(edge: Edge, apps: Mapping[str, App]) -> tuple[str, str] | None:
@@ -269,6 +288,8 @@ def edge_problem(edge: Edge, apps: Mapping[str, App]) -> tuple[str, str] | None:
         return "DOMAIN_PLATFORM_DEPENDS", f"平台组不依赖{DOMAINS[callee]}组：{hint}"
     if edge.name == "default":
         return "DOMAIN_NO_CONTRACT", f"跨组调用要指定 {edge.callee} 的一个 entrypoint，它的合同是 proto 服务"
+    if edge.kind == "http" and edge.contract is None:
+        return "DOMAIN_NO_CONTRACT", f"跨组调用 {edge.callee} 要走 proto 服务，写在 [[dependencies]] 的 service"
     return None
 
 
@@ -332,6 +353,12 @@ def tracked(root: Path) -> list[PurePosixPath]:
     return [PurePosixPath(name) for name in out.split("\0") if name and (root / name).is_file()]
 
 
+def http_calls(manifest: dict, app: str) -> tuple[dict, ...]:
+    """The other apps' services an app.toml declares over HTTP."""
+    items = service_sections(manifest, app)["dependencies"]
+    return tuple(item for item in items if item["via"] == "http" and item["app"] != EXTERNAL)
+
+
 def public_apps(catalog: Catalog) -> dict[str, App]:
     sources: dict[str, dict[str, str]] = {app: {} for app in catalog.apps}
     for path in tracked(catalog.root):
@@ -344,6 +371,7 @@ def public_apps(catalog: Catalog) -> dict[str, App]:
             tuple(catalog.configs[worker["script"]] for worker in catalog.workers if worker["app"] == app),
             tuple(((catalog.platform.get(app) or {}).get("vps") or {"volumes": []})["volumes"]),
             sources[app],
+            http_calls(data, app),
         )
         for app, data in catalog.apps.items()
     }
@@ -364,6 +392,7 @@ def private_side(root: Path, public: dict[str, dict | None]) -> tuple[dict[str, 
             tuple(configs[app]),
             tuple(((platforms[app] or {}).get("vps") or {"volumes": []})["volumes"]),
             sources[app],
+            http_calls(read_toml(home / "app.toml"), app),
         )
         for home, app in homes.items()
     }

@@ -202,8 +202,8 @@ Home 应用, the fourteen days on 总览, 事项's filter and 用量's requests.
 
 A domain says how apps depend on one another, not where they live: hosts, directories, data and releases stay each
 app's own. [`domains.py`](../tools/service-catalog/domains.py) reads what every app reaches at run time (Worker service
-bindings, shared Cloudflare resources, k3s volume claims, in-cluster addresses, imported proto contracts) and holds
-three rules between two domains (rule ISOLATION):
+bindings, shared Cloudflare resources, k3s volume claims, the HTTP calls its `[[dependencies]]` declare, in-cluster
+addresses, imported proto contracts) and holds three rules between two domains (rule ISOLATION):
 
 1. No app reads another domain's storage: no shared D1, KV, R2, queue or Durable Object, and no mount of another
    app's volume.
@@ -211,7 +211,8 @@ three rules between two domains (rule ISOLATION):
    owns or every app shares, as Home reads every app through `ops.v1`. Personal MCP, for the owner's assistant, and
    [程序入口](../api/README.md), for programs, are the exceptions (`FRONT_DOORS`): calling every app is their job, and
    they do so only through the apps' proto services.
-3. Everything one app offers another is a proto service: each entrypoint class names its service in `INTERFACES`.
+3. Everything one app offers another is a proto service: each entrypoint class names its service in `INTERFACES`, and
+   each HTTP call to another domain names its `service` in `[[dependencies]]`.
 
 `python3 tools/service-catalog/domains.py` prints each new finding and `--edges` every call between two domains;
 `.github/scripts/test_app_domains.py` runs it in the repository audits, and the private check runs it over the private
@@ -223,10 +224,11 @@ entry, `python3 tools/service-catalog/domains.py --write-baseline` drops it, and
 | --- | --- | --- |
 | `platform -> newsletter (volume newsletter-data)` | The platform's backup job opens Newsletter's database | Newsletter writes its own backup, as the KV store's own job does |
 | `platform -> newsletter (http newsletter)` | The status API and the observer read Newsletter's own monitoring routes | Newsletter answers a contract the platform owns (`ops.v1`) |
+| `newsletter -> todofy (http todofy)` | The engine reaches the reports and the owner's notes on paths other systems use too, with JSON of their own (`no_proto`) | Todofy's machine routes become a proto service |
 | `storage BackupObjects`, `dashboard ShellApps`, `personal-mcp NewsletterBridge`, `personal-mcp PrivateActionBridge` | An entrypoint with a TypeScript signature only | A proto service for it |
 
-Calls to a public host that a secret configures (Newsletter's to Todofy's machine routes and to Model Router) are not
-in any file these checks read.
+An app that reaches another over HTTP declares it ([service framework](service-kit.md)); a call in no `[[dependencies]]`
+is one these checks cannot see.
 
 ## Operations
 
