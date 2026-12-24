@@ -862,7 +862,7 @@ export function healthy(): Scenario {
   return scenario({});
 }
 
-/** One warning: Todofy's Gemini budget at 82 % (mail flow › Todofy 摘要). */
+/** One warning: Todofy's Gemini budget at 82 % (mail flow › 生成摘要). */
 export function oneWarning(): Scenario {
   return scenario(warned([GEMINI_ITEM], { flows: 1 }), {
     entries: entries({

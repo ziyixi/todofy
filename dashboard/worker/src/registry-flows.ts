@@ -14,7 +14,8 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'mail-to-task',
     name: '邮件 → 任务',
     group: 'mail',
-    description: '来源邮箱转发的邮件经「邮件 › 收件」保存、解析、投递给「邮件 › 摘要」，生成摘要，出现在「任务」的 Mail 页。',
+    description:
+      '来源邮箱转发的邮件经「邮件 › 收件」保存、解析、投递给「邮件 › 摘要」，生成摘要，出现在「任务」的 Mail 页。',
     order: 1,
     stages: [
       { id: 'forward', name: '来源转发', entry: null, signals: [], note: '来源邮箱的转发在面板之外' },
@@ -93,7 +94,8 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'gtd',
     name: 'GTD 循环',
     group: 'mail',
-    description: '邮件在「任务」的 Mail 页转成任务后，「任务」每日计数、每周日生成回顾任务；理清与组织在「任务」中手动完成。',
+    description:
+      '邮件在「任务」的 Mail 页转成任务后，「任务」每日计数、每周日生成回顾任务；理清与组织在「任务」中手动完成。',
     order: 2,
     stages: [
       {

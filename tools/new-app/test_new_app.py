@@ -170,7 +170,7 @@ def main(target: str, files: list[str]) -> int:
             command.extend(["--needs", f"packages/{package}/{package}.needs.json"])
         if problem := check(root, command):
             problems.append(problem)
-        # The rule of .github/scripts/test_ui_shell_apps.py for every page: it asks Home for the switcher's private rows.
+        # test_ui_shell_apps.py's rule for every page: it asks Home for the switcher's private rows.
         services = tomllib.loads((root / app / "wrangler.toml").read_text()).get("services", [])
         if {"binding": "SHELL", "service": "home", "entrypoint": "ShellApps"} not in services:
             problems.append(f"{app}/wrangler.toml does not bind Home's ShellApps")
