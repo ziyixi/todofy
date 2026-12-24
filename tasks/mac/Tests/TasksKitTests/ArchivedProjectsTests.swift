@@ -20,6 +20,15 @@ final class ArchivedProjectsTests: XCTestCase {
         XCTAssertEqual(ArchivedProjects.active(projects).map(\.id), ["home"])
     }
 
+    func testTheTreeListsEachProjectBeforeItsSubprojects() {
+        // The catalog's order is by place among siblings, so a subproject can come before its parent there.
+        let projects = [project("home"), project("island", under: "trips"), project("ferry", under: "island"), project("trips"),
+                        project("lost", under: "gone")]
+        let tree = ArchivedProjects.tree(projects)
+        XCTAssertEqual(tree.map(\.project.id), ["home", "trips", "island", "ferry", "lost"])
+        XCTAssertEqual(tree.map(\.depth), [0, 0, 1, 2, 0])
+    }
+
     func testTheNoticeCountsTheSubprojectsThatGoOrComeBack() {
         let trips = project("trips"), gone = project("trips", archived: true), old = project("old", under: "trips", archived: true)
         let others = [project("island", under: "trips"), project("ferry", under: "island"), old]

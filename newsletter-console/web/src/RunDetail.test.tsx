@@ -11,7 +11,7 @@ describe('the 10-28 run (selection ran out of its frozen 150-second budget)', ()
     serve(world());
     show(`#/${BLOCKED_RUN}`);
     const panel = await section('未发出：选题超出节点预算');
-    expect(panel.getByText('订阅源 部分失败 1/3：synthetic-arxiv timeout')).toBeVisible();
+    expect(await panel.findByText('订阅源 部分失败 1/3：arXiv 超时')).toBeVisible();
     expect(
       await panel.findByText(
         '选题 · 超出节点预算 · 用时 161 秒（预算 150 秒，含会话关闭最多约 30 秒） · 模型回合开始 1 次、完成 0 次',
@@ -19,6 +19,18 @@ describe('the 10-28 run (selection ran out of its frozen 150-second budget)', ()
     ).toBeVisible();
     expect(panel.getByText('→ 运行停止：没有可发布内容')).toBeVisible();
     expect(panel.getByText('timeout')).toBeVisible();
+  });
+
+  it('names the direction that failed, and a feed by its ID when the sources cannot be read', async () => {
+    const blocked = fixture('run-blocked-selection-timeout');
+    const failure = { node_id: 'discovery', item_id: '03-world', kind: 'node_budget', error_code: 'timeout' };
+    const answers = world({ [`/api/v1/${BLOCKED_RUN}`]: { ...blocked, failure } });
+    delete answers['/api/v1/sourceCatalog'];
+    serve(answers);
+    show(`#/${BLOCKED_RUN}`);
+    const panel = await section('未发出：搜集超出节点预算');
+    expect(panel.getByText('搜集（世界） · 超出节点预算')).toBeVisible();
+    expect(panel.getByText('订阅源 部分失败 1/3：synthetic-arxiv 超时')).toBeVisible();
   });
 
   it('leads from what stopped it to that model call, from whichever part is open', async () => {
@@ -88,6 +100,8 @@ describe('a delivered run', () => {
     serve(world());
     show(`#/${READY_RUN}`);
     await section('检索漏斗');
+    // The word 今天 has for what the feeds sent: 线索 is the number the flow counts.
+    expect((await section('运行概况')).getByText('2/3 正常 · 送来 7 条')).toBeVisible();
     const parts = within(screen.getByRole('navigation', { name: '这次运行的记录' }));
     expect(parts.getByRole('link', { name: '线索去向' })).toHaveAttribute('aria-current', 'page');
     expect(parts.getByRole('link', { name: '模型调用' })).toHaveAttribute('href', part(READY_RUN, 'calls'));
@@ -104,9 +118,12 @@ describe('a delivered run', () => {
       'href',
       `${import.meta.env.VITE_MODEL_ROUTER_URL}#/requests/00000000-0000-4000-8000-000000009711`,
     );
+    // A call has the ID of what it was about: a direction or a story, each by the name it has on the timeline.
+    expect(calls.getByText('搜集 · AI')).toBeVisible();
+    expect(calls.getByText('撰写 · 合成选题：港口？')).toBeVisible();
     const timeline = await section('节点时间线');
     fireEvent.click(timeline.getByRole('button', { name: '2/2 完成' }));
-    expect(timeline.getByText('03-world')).toBeVisible();
+    expect(timeline.getByText('世界')).toBeVisible();
   });
 
   it('says what became of each story, and links the issue it sent', async () => {
@@ -201,7 +218,7 @@ describe('the retrieval funnel and must-know tracking', () => {
     show(`#/${READY_RUN}`);
     const funnel = await section('检索漏斗');
     const [ai, worldRow] = within(funnel.getByRole('table')).getAllByRole('row').slice(1);
-    expect(ai).toHaveTextContent('01-ai-ml');
+    expect(within(ai!).getByRole('rowheader')).toHaveTextContent(/^AI$/);
     const cells = (row: HTMLElement | undefined) =>
       within(row!)
         .getAllByRole('cell')
@@ -220,7 +237,7 @@ describe('the retrieval funnel and must-know tracking', () => {
     const lead = must.getByRole('link', { name: 'Harbor workers end strike after port deal' });
     expect(lead).toHaveAttribute('rel', 'noopener noreferrer');
     expect(lead.closest('li')).toHaveTextContent('3 家摘要 3 家●已刊 · 简讯');
-    expect(must.getByText(/03-world · 头条源 3\/3 正常 · 窗口内 41 条，\s*29 组，3 家及以上 1 组/)).toBeVisible();
+    expect(must.getByText(/世界 · 头条源 3\/3 正常 · 窗口内 41 条，\s*29 组，3 家及以上 1 组/)).toBeVisible();
     const reference = must.getByRole('link', { name: '维基百科时事 · 10月26日（UTC）' });
     expect(reference).toHaveAttribute(
       'href',
@@ -241,7 +258,7 @@ describe('the retrieval funnel and must-know tracking', () => {
     expect(must.getByText(/这里不说明没有漏报/)).toHaveTextContent('链接打开的是现在的版本');
     // World discovery marked the flood vote must-know; selection passed it over.
     const marked = must.getByRole('link', { name: '合成：河口防洪闸表决推迟' });
-    expect(marked.closest('li')).toHaveTextContent('03-world○未入选');
+    expect(marked.closest('li')).toHaveTextContent('世界○未入选');
     expect(must.getByText(/选题按同一定义再判断，不另记结论/)).toBeVisible();
     // Reference and feed text is text: no event or match becomes a link.
     expect(must.getAllByRole('link')).toHaveLength(3);
@@ -309,7 +326,7 @@ describe('the retrieval funnel and must-know tracking', () => {
     );
     show(part(READY_RUN, 'must'));
     const must = await section('必知追踪');
-    expect(must.getByText('参照不可用（http_error）')).toBeVisible();
+    expect(must.getByText('参照不可用（无法访问）')).toBeVisible();
     expect(must.getByText('这次读不到参照，不能据此判断有没有漏掉大事。')).toBeVisible();
     expect(must.getByRole('heading', { name: '维基百科时事 · 10月26日（UTC）' }).querySelector('a')).toBeNull();
   });

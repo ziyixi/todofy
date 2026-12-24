@@ -13,6 +13,17 @@ public enum ArchivedProjects {
         return projects.filter { keeping($0.id, byId: byId) == nil }
     }
 
+    /// The projects in the sidebar's order, each before its subprojects, and how deep each stands. One whose parent is
+    /// not among them stands at the top.
+    public static func tree(_ projects: [Project]) -> [(project: Project, depth: Int)] {
+        let ids = Set(projects.map(\.id))
+        func rows(under parent: String, depth: Int) -> [(project: Project, depth: Int)] {
+            projects.filter { (ids.contains($0.parentId) ? $0.parentId : "") == parent }
+                .flatMap { [(project: $0, depth: depth)] + rows(under: $0.id, depth: depth + 1) }
+        }
+        return rows(under: "", depth: 0)
+    }
+
     /// What archiving or unarchiving a project says: its name and the subprojects that go or come back with it.
     public static func notice(_ project: Project, in projects: [Project]) -> String {
         let archived = !project.archived

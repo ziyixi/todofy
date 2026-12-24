@@ -765,7 +765,9 @@ A new owner app starts from the template: `python3 tools/new_app.py <id> --name 
 `bazel run //tools:new_app -- <id> …`, with the locked pnpm and Prettier) writes
 `<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
 budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
-`pnpm install --lockfile-only`. Nothing outside `<id>/` is edited by hand: `//tools/new-app:new_app_test` makes an app
+`pnpm install --lockfile-only`. Outside `<id>/` only its signals are written by hand: a row in the signal table of
+[contracts/ops-v1](../contracts/ops-v1/README.md) and its line in `contractSignals()` of
+`dashboard/worker/test/registry.test.ts`. `//tools/new-app:new_app_test` makes an app
 on a staged copy of the files the generators read and fails when `new_app.py` itself changes a file outside its
 directory, or when a check of the generated files fails. `--target vps` writes a Go program on the VPS instead, from
 [tools/new-app/template-vps](../tools/new-app/template-vps) (`:new_vps_app_test`). The Worker template declares its owner Access application.

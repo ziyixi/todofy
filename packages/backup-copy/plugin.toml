@@ -15,7 +15,7 @@ caused_by = [
   { source = "storage", code = "provider_insufficient_space" },
   { source = "storage", code = "provider_error" },
 ]
-note = "一小时后从停下的地方重试，每份备份最多三次，之后等下一份备份；Storage 或 Dropbox 出错时每三小时再试。指标是结果码：caller_not_allowed 是 Storage 还没有发布允许名单，quota_exceeded 是配额满了，copy_conflict 是同名文件内容不同，storage_not_connected、storage_restoring、list_failed 是新账户在等 Storage 准备好。"
+note = "一小时后从停下的地方重试，每份备份最多三次，之后等下一份备份；「存储」或 Dropbox 出错时每三小时再试。指标是结果码：caller_not_allowed 是「存储」还没有发布允许名单，quota_exceeded 是配额满了，copy_conflict 是同名文件内容不同，storage_not_connected、storage_restoring、list_failed 是新账户在等「存储」准备好。"
 
 [[signals]]
 code = "second_copy_stale"

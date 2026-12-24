@@ -72,7 +72,7 @@ describe('labels', () => {
     for (const { name } of actionsWorkflows.workflows) {
       for (const metric of [`${name}_hours`, `${name}_waiting_hours`]) expect(isKnownCounter(metric)).toBe(true);
     }
-    expect(counterInfo('tasks_mac_waiting_hours').label).toBe('Tasks Mac 应用发布等机器（小时）');
+    expect(counterInfo('tasks_mac_waiting_hours').label).toBe('「任务」的 Mac 应用发布等机器（小时）');
     // The settings packages/edge-auth's owner-app names, for whichever app reports them.
     for (const name of [
       'access_issuer',
@@ -162,7 +162,7 @@ describe('labels', () => {
 
   it("names the jobs Personal MCP's shed defers (personal-mcp guard.ts DEFERRED_JOBS)", () => {
     expect(deferredJobLabel('source_checks')).toBe('事件来源检查');
-    expect(deferredJobLabel('work_watch_checks')).toBe('Watch 动态检查');
+    expect(deferredJobLabel('work_watch_checks')).toBe('网页监视的动态检查');
   });
 
   it("names Todofy's model budget metrics in their units, and knows which keys it has no name for", () => {
@@ -229,6 +229,19 @@ describe('labels', () => {
     expect(counterShort('scripts', 2)).toBe('Worker 2');
   });
 
+  it("names the newer apps' own counters, which no contract fixture has", () => {
+    const counters = {
+      books: ['books', 'waiting_books'],
+      piano: ['pieces'],
+      api: ['programs', 'calls_24h'],
+      traces: ['requests_24h', 'failed_requests_24h', 'archived_days'],
+      flows: ['flows', 'active_runs', 'failed_runs', 'stuck_flows'],
+    };
+    for (const [app, names] of Object.entries(counters))
+      for (const name of names) expect(isKnownCounter(name), `${app} ${name}`).toBe(true);
+    expect(counterShort('waiting_books', 2)).toBe('等待转换的书 2');
+  });
+
   it("names the count of a run's deliveries", () => {
     expect(counterInfo('delivery').label).toBe('投递相关');
   });
@@ -272,7 +285,7 @@ describe('labels', () => {
     expect(usageErrorLabel('http_500')).toBe('HTTP 500');
     expect(usageErrorLabel('graphql_error')).toBe('GraphQL 返回错误');
     expect(canaryCodeLabel('http_503')).toBe('HTTP 503');
-    expect(canaryCodeLabel('canary_consumer_missing')).toBe('Todofy 未提供金丝雀功能');
+    expect(canaryCodeLabel('canary_consumer_missing')).toBe('邮件 › 摘要未提供金丝雀功能');
     expect(canaryCodeLabel('canary_disabled')).toBe('金丝雀已关闭，未再尝试启动');
   });
 

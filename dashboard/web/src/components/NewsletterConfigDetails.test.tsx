@@ -38,7 +38,7 @@ describe('Home Newsletter configuration details', () => {
       'datetime',
       '2026-10-02T23:45:00.000Z',
     );
-    expect(screen.getByRole('link', { name: /查看 Fleet 配置详情/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /在服务器查看配置详情/ })).toHaveAttribute(
       'href',
       'https://fleet.example.test/',
     );

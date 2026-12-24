@@ -213,7 +213,7 @@ loss = "later"
 loss_text = "服务器用的还是旧版 k3s，补丁没有生效"
 wait_minutes = 1440
 repair = "claude"
-note = "比 platform/versions.json 钉住的版本旧。合并新版本后，集群里的升级任务会自己换上，发布流程会等它；一直没换上，看最近一次发布里 k3s 那一步。"
+note = "比 platform/versions.json 钉住的版本旧。合并新版本后，集群里的升级任务会自己换上，发布流程不等它；一直没换上，看服务器的工作负载表里「k3s 升级送达」那一行。"
 
 [[signals]]
 code = "workload_unready"

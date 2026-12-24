@@ -28,6 +28,7 @@ import {
   WebsiteSyncSection,
 } from '../components/AppSections';
 import { EntryWindow } from '../components/EntryWindow';
+import { unreadWord } from '../components/PageRead';
 import { Parts, type Part } from '../components/Parts';
 import { PasskeysPanel } from '../components/PasskeysPanel';
 import { EntryIcon } from '../components/status';
@@ -39,6 +40,7 @@ import { itemOver, countedStop, dayIndex, releasesByEntry } from '../lib/past';
 import { lastDays, LEVEL_STATE } from '../lib/overview';
 import { appGroups, appHash, entryOf, readIn, readsStatus, type Reg } from '../lib/registry';
 import { httpsUrl } from '../lib/url';
+import { unreadUsage } from '../lib/usage';
 import { routeHash } from '../router';
 
 interface Read {
@@ -114,6 +116,14 @@ function AppRail({ reg, current, home, failed }: { reg: Reg; current: string; ho
   );
 }
 
+/** What the app's Workers did today (UTC); `unread` says why nobody knows: a zero stands only once usage was read. */
+function todayOf(entry: RegistryEntry, cloudflare: CloudflareView | undefined, now: Date) {
+  const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script)) ?? [];
+  const requests = workers.reduce((sum, row) => sum + row.requests, 0);
+  const errors = workers.reduce((sum, row) => sum + row.errors, 0);
+  return { requests, errors, unread: requests === 0 ? unreadUsage(cloudflare?.usage, now) : null };
+}
+
 /** The app's own numbers in one line: its one number, today's requests, its open items and its active signals. */
 function factsOf(entry: RegistryEntry, { home, ops, cloudflare }: Read, record: AppRecord | undefined, now: Date) {
   const out: Fact[] = [];
@@ -121,11 +131,8 @@ function factsOf(entry: RegistryEntry, { home, ops, cloudflare }: Read, record: 
   if (entry.tile_metric !== null)
     out.push({ name: metricLabel(entry.tile_metric), value: state?.metric ? metricValue(state.metric, now) : '—' });
   if (entry.scripts.length > 0) {
-    const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script));
-    out.push({
-      name: '今天的请求',
-      value: workers === undefined ? '—' : formatNumber(workers.reduce((sum, row) => sum + row.requests, 0)),
-    });
+    const { requests, unread } = todayOf(entry, cloudflare, now);
+    out.push({ name: '今天的请求', value: unread === null ? formatNumber(requests) : '—' });
   }
   const open = record?.items.filter((item) => !itemOver(item)).length;
   out.push({ name: '未关闭事项', value: open === undefined ? '—' : formatNumber(open) });
@@ -204,7 +211,8 @@ const ratio = (some: number, all: number): string => (all === 0 ? '' : `，${((s
 type Extra = Parameters<typeof BackupSection>[0]['extra'];
 
 /** When the app's second copy was made and a backup of it was last read back; 明细 › 备份 says the rest. */
-function copiesOf(extra: Extra, now: Date): Fact[] {
+function copiesOf(extra: Extra, unread: string | null, now: Date): Fact[] {
+  if (unread !== null) return [{ name: '第二副本和读回校验', value: unread }];
   const copied = extra?.backup?.second_copy?.copy_time;
   const read = extra?.backup?.verification;
   return [
@@ -226,19 +234,22 @@ function Figures({
   cloudflare,
   backup,
   extra,
+  extraUnread,
   released,
+  releasedUnread,
   now,
 }: {
   entry: RegistryEntry;
   cloudflare: CloudflareView | undefined;
   backup: BackupState;
   extra: Extra;
+  /** In place of what an answer would say while it is not read (unreadWord). */
+  extraUnread: string | null;
   released: readonly number[];
+  releasedUnread: string | null;
   now: Date;
 }) {
-  const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script)) ?? [];
-  const requests = workers.reduce((sum, row) => sum + row.requests, 0);
-  const errors = workers.reduce((sum, row) => sum + row.errors, 0);
+  const { requests, errors, unread } = todayOf(entry, cloudflare, now);
   const last = released.at(-1);
   return (
     <>
@@ -249,14 +260,18 @@ function Figures({
         sub={backup.label === NOT_REPORTED ? '这个应用不报告备份' : backup.label}
         aside={<a href={routeHash({ view: 'backups' })}>备份</a>}
       >
-        <Line items={copiesOf(extra, now)} />
+        <Line items={copiesOf(extra, extraUnread, now)} />
       </Figure>
       <Figure
         title="今天的错误"
         span={4}
-        number={cloudflare === undefined || entry.scripts.length === 0 ? '—' : formatNumber(errors)}
-        unit={entry.scripts.length === 0 ? undefined : `/ ${formatNumber(requests)} 次请求`}
-        sub={entry.scripts.length === 0 ? '它不是 Worker，用量看它自己的页面' : `UTC 的今天${ratio(errors, requests)}`}
+        number={unread !== null || entry.scripts.length === 0 ? '—' : formatNumber(errors)}
+        unit={unread !== null || entry.scripts.length === 0 ? undefined : `/ ${formatNumber(requests)} 次请求`}
+        sub={
+          entry.scripts.length === 0
+            ? '它不是 Worker，用量看它自己的页面'
+            : (unread ?? `UTC 的今天${ratio(errors, requests)}`)
+        }
         aside={
           entry.scripts[0] === undefined ? undefined : (
             <a href={routeHash({ view: 'usage', script: entry.scripts[0] })}>用量</a>
@@ -267,7 +282,10 @@ function Figures({
         title="上次上线"
         span={4}
         number={last === undefined ? '—' : formatRelative(new Date(last).toISOString(), now)}
-        sub={released.length === 0 ? '最近 14 天没有记录到上线' : `最近 14 天 ${String(released.length)} 次`}
+        sub={
+          releasedUnread ??
+          (released.length === 0 ? '最近 14 天没有记录到上线' : `最近 14 天 ${String(released.length)} 次`)
+        }
         aside={<a href={routeHash({ view: 'releases' })}>发布</a>}
       />
     </>
@@ -300,19 +318,28 @@ function AppPage({ reg, entry, now, ...read }: AppPageProps) {
   // Its second copy and newest verification: Home's own and an ops-v1 app's (GetBackupOverview, shared with 备份).
   const backups = useBackupOverview(self || readsStatus(entry, ops));
   const overview = useSystemOverview().data;
-  const history = useReleaseHistory().data;
+  const history = useReleaseHistory();
   const [day, setDay] = useState<{ readonly index: number | null } | null>(null);
   const generated = overview?.generated_at;
   const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
   const days = useMemo(() => lastDays(at), [at]);
   const onDay = useCallback((moment: number) => setDay({ index: dayIndex(days, moment) }), [days, setDay]);
-  const releases = useMemo(() => releasesByEntry(reg, history, days).get(entry.id) ?? [], [reg, history, days, entry]);
+  const releases = useMemo(
+    () => releasesByEntry(reg, history.data, days).get(entry.id) ?? [],
+    [reg, history.data, days, entry],
+  );
   const card = ops?.apps.find((candidate) => candidate.entry === entry.id);
   // Home's own entry is not in the home view: its level is judged from the view's tick, its signals are the strip's own.
   const state = self ? selfState(entry, home) : home?.entries.find((candidate) => candidate.id === entry.id);
-  const backup = self ? homeBackup(ownBackup.data) : readsStatus(entry, ops) ? appBackup(card) : NO_STATUS;
+  const backup = self
+    ? homeBackup(ownBackup.data, ownBackup.isError)
+    : readsStatus(entry, ops)
+      ? appBackup(card)
+      : NO_STATUS;
   const extra = backups.data?.apps.find((app) => app.entry === entry.id);
-  const parts = partsOf({ reg, entry, now, ...read }, { record, card, state, backup, extra });
+  // Of an app that reports no backup there is no copy to be told of either.
+  const extraUnread = backup.label === NOT_REPORTED ? null : unreadWord(backups);
+  const parts = partsOf({ reg, entry, now, ...read }, { record, card, state, backup, extra, extraUnread });
   return (
     <article className="view view-charts" aria-labelledby="app-title">
       <AppHeader reg={reg} entry={entry} state={state} card={card} leveled={home !== undefined} now={now} />
@@ -325,6 +352,8 @@ function AppPage({ reg, entry, now, ...read }: AppPageProps) {
           overview={overview}
           releases={releases}
           record={record.data}
+          releasesUnread={unreadWord(history)}
+          recordUnread={unreadWord(record)}
           backupAt={backup.at}
           extra={extra}
           now={at}
@@ -335,7 +364,9 @@ function AppPage({ reg, entry, now, ...read }: AppPageProps) {
           cloudflare={cloudflare}
           backup={backup}
           extra={extra}
+          extraUnread={extraUnread}
           released={releases.map((release) => release.at)}
+          releasedUnread={unreadWord(history)}
           now={now}
         />
         <Parts parts={parts} first={firstPart(entry, card, state)} />
@@ -363,10 +394,11 @@ interface OwnFacts {
   state: EntryState | undefined;
   backup: BackupState;
   extra: Extra;
+  extraUnread: string | null;
 }
 
 function partsOf({ reg, entry, now, home, ops, cloudflare }: AppPageProps, facts: OwnFacts): Part[] {
-  const { record, card, state, backup, extra } = facts;
+  const { record, card, state, backup, extra, extraUnread } = facts;
   const self = entry.status_type === 'self';
   const own =
     self && home !== undefined
@@ -388,9 +420,13 @@ function partsOf({ reg, entry, now, home, ops, cloudflare }: AppPageProps, facts
       label: '信号',
       body: <SignalsSection reg={reg} entry={entry} card={card} state={state} own={own} now={now} />,
     },
-    { id: 'usage', label: '用量', body: <UsageSection reg={reg} entry={entry} cloudflare={cloudflare} /> },
+    { id: 'usage', label: '用量', body: <UsageSection reg={reg} entry={entry} cloudflare={cloudflare} now={now} /> },
     { id: 'items', label: '历史事项', body: <ItemsSection reg={reg} record={record} now={now} /> },
-    { id: 'backup', label: '备份', body: <BackupSection backup={backup} extra={extra} now={now} /> },
+    {
+      id: 'backup',
+      label: '备份',
+      body: <BackupSection backup={backup} extra={extra} unread={extraUnread} now={now} />,
+    },
     ...(self ? [{ id: 'passkeys', label: '通行密钥', body: <PasskeysPanel now={now} /> }] : []),
     { id: 'about', label: '这个应用', body: <AboutSection reg={reg} entry={entry} /> },
   ];

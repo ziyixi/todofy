@@ -12,12 +12,11 @@ import {
   month,
   seconds,
   time,
-  trigger,
   UNKNOWN_CATEGORIES,
 } from './format.ts';
 import { dayMark, deliveryOutcome } from './outcome.ts';
-import { dateOf, datesBetween, dayStart, inSpan } from './times.ts';
-import { endingOf, stateOf } from './today.ts';
+import { dateOf, datesBetween, dayStart, everyWords, inSpan } from './times.ts';
+import { runWords, stateOf } from './today.ts';
 
 const markOf = (run: Run) =>
   dayMark({ run: run.name, run_state: run.state, delivery_state: run.delivery_state, edition: run.edition });
@@ -57,13 +56,19 @@ export function runHistory(
   });
   const end = new Date(dayStart(today));
   return {
-    label: '每天的运行用了多少分钟',
+    label: '这段时间的运行用了多少分钟',
     at: dates.map(dayStart),
     to: end.setDate(end.getDate() + 1),
     series: series.filter(({ values }) => values.some(Boolean)),
     format: (value) => `${count(Math.round(value))} 分`,
   };
 }
+
+/** The title and the note of that chart, whose columns hold `days` each: more than one is a sum, and not one run. */
+export const historyWords = (days: number): { title: string; note: string } => ({
+  title: `${everyWords(days)}的运行${days === 1 ? '' : '一共'}用了多久`,
+  note: `点一根柱子看${days === 1 ? '那次运行' : '那几天'}；拖下面的窄带换时间`,
+});
 
 /** The one run of a day, or nothing when the day had none or several. */
 export function onlyRun(runs: readonly Run[], [from, to]: Span): Run | undefined {
@@ -82,8 +87,7 @@ export function runRows(runs: readonly Run[], open: (run: Run) => void): RecordG
       id: run.name ?? '',
       state: stateOf(markOf(run).tone),
       name: issueDate(run.issue_date, true),
-      text: endingOf(run),
-      kind: trigger(run.trigger),
+      text: runWords(run),
       ...(elapsed === undefined ? {} : { size: elapsed / longest }),
       figures: [
         elapsed === undefined ? '' : duration(elapsed),
@@ -109,7 +113,7 @@ export function runRows(runs: readonly Run[], open: (run: Run) => void): RecordG
 export function runFacts(overview: Overview, runs: readonly Run[]): Fact[] {
   const { service, latest_run: run } = overview;
   const facts: Fact[] = [];
-  if (run) facts.push({ name: issueDate(run.issue_date), value: endingOf(run) });
+  if (run) facts.push({ name: issueDate(run.issue_date), value: runWords(run) });
   if (runs.length > 0) facts.push({ name: `${issueDate(runs.at(-1)?.issue_date)}以来`, value: `${runs.length} 次` });
   const waiting = [
     { name: '排队', value: service?.queued_count },

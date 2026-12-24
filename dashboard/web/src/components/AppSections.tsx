@@ -40,6 +40,7 @@ import {
 import { itemIdOf, RUN_STATE, runCodeLabel, TIER, undoLabel, VIA } from '../lib/ops-labels';
 import { appHash, domainOf, entryOf, flowsOfEntry, resourceOf, type Reg } from '../lib/registry';
 import { signalName } from '../lib/signals';
+import { unreadUsage } from '../lib/usage';
 import { routeHash } from '../router';
 import { AttentionActions, SignalActions } from './AttentionActions';
 import { itemText } from './AttentionStrip';
@@ -436,17 +437,29 @@ export function OperationsSection({
 
 // ---- 备份 ------------------------------------------------------------------------------------------------------
 
+/** When the last complete backup was made; a dash while nobody knows, which is not 没有记录. */
+export function LastBackup({ backup, now }: { backup: BackupState; now: Date }) {
+  return (
+    <Fact label="上次完整备份">
+      {backup.at !== null ? <Time iso={backup.at} now={now} /> : backup.unread ? '—' : '没有记录'}
+    </Fact>
+  );
+}
+
 /**
  * 备份: the app's last complete backup as it reports it, then its second copy and newest verification as
- * GetBackupOverview answers them (`extra`; nothing for them before it answers, or for what the app does not report).
+ * GetBackupOverview answers them (`extra`; `unread` in their place until it does, nothing for what the app does not
+ * report).
  */
 export function BackupSection({
   backup,
   extra,
+  unread,
   now,
 }: {
   backup: BackupState;
   extra: AppBackup | undefined;
+  unread: string | null;
   now: Date;
 }) {
   return (
@@ -455,8 +468,8 @@ export function BackupSection({
         <Fact label="状态">
           <Pill tone={backup.tone}>{backup.label}</Pill>
         </Fact>
-        <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
-        <BackupExtraFacts extra={extra} lastBackupAt={backup.at} now={now} />
+        <LastBackup backup={backup} now={now} />
+        <BackupExtraFacts extra={extra} unread={unread} lastBackupAt={backup.at} now={now} />
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}
     </Section>
@@ -467,17 +480,26 @@ export function BackupSection({
  * A backup's second copy and newest verification as facts (GetBackupOverview's AppBackup, common.backup.v1's
  * BackupStatus), each only when reported: an app's copy once it made one or failed, Home's own always (未配置 without
  * the binding), a verification once one ended. A passed verification is 已校验，未演练: it read the backup back, no
- * restore was drilled.
+ * restore was drilled. While the overview is not read both say so (`unread`): a missing row reads as none.
  */
 export function BackupExtraFacts({
   extra,
+  unread,
   lastBackupAt,
   now,
 }: {
   extra: AppBackup | undefined;
+  unread: string | null;
   lastBackupAt: string | null;
   now: Date;
 }) {
+  if (unread !== null)
+    return (
+      <>
+        <Fact label="第二副本">{unread}</Fact>
+        <Fact label="备份校验">{unread}</Fact>
+      </>
+    );
   const copy = extra?.backup?.second_copy ?? null;
   const verification = extra?.backup?.verification ?? null;
   const ended = verification?.end_time;
@@ -548,13 +570,16 @@ export function UsageSection({
   reg,
   entry,
   cloudflare,
+  now,
 }: {
   reg: Reg;
   entry: RegistryEntry;
   cloudflare: CloudflareView | undefined;
+  now: Date;
 }) {
   const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script)) ?? [];
   const resources = cloudflare?.resources.filter((row) => row.entry === entry.id) ?? [];
+  const unread = cloudflare === undefined ? null : unreadUsage(cloudflare.usage, now);
   const first = entry.scripts[0];
   // Durable Objects have no size here, so only D1's and R2's can be an earlier reading.
   const sizeOf = (row: ResourceRow): string => {
@@ -574,8 +599,8 @@ export function UsageSection({
       }
     >
       {cloudflare === undefined ? <div className="skeleton-line" aria-hidden="true" /> : null}
-      {cloudflare !== undefined && workers.length === 0 && resources.length === 0 ? (
-        <Empty>这个应用今天没有 Worker 或存储的用量记录。</Empty>
+      {cloudflare !== undefined && workers.length === 0 && (unread !== null || resources.length === 0) ? (
+        <Empty>{unread ?? '这个应用今天没有 Worker 或存储的用量记录'}。</Empty>
       ) : null}
       {workers.length > 0 ? (
         <Table
@@ -626,13 +651,14 @@ export function ItemsSection({
   now,
 }: {
   reg: Reg;
-  record: { data: AppRecord | undefined; isPending: boolean };
+  record: { data: AppRecord | undefined; error: unknown; isPending: boolean };
   now: Date;
 }) {
   const items = record.data?.items ?? [];
   return (
     <Section id="app-items" title="历史事项" aside={<a href={routeHash({ view: 'items' })}>全部事项 →</a>}>
       {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
+      {record.error ? <Notice tone="danger">无法读取事项：{toApiError(record.error).message}</Notice> : null}
       {record.data && items.length === 0 ? <Empty>这个应用还没有事项。</Empty> : null}
       {items.length > 0 ? (
         <ItemRecords reg={reg} items={items} now={now} label="这个应用的事项" withApp={false} />

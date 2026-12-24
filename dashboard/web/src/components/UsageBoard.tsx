@@ -11,6 +11,7 @@ import { formatPercent, formatQuantity, formatUsedOf, formatUtcDay } from '../li
 import { QUOTA } from '../lib/labels';
 import type { Reg } from '../lib/registry';
 import { coloursOf, OTHERS, requestsBy, seriesByConsumer, type AppRequests, type By } from '../lib/usage';
+import { NoRequests } from './NoRequests';
 import { keptReading, quotaTone } from './Quotas';
 
 /** What a click on the board opens. */
@@ -164,7 +165,7 @@ function Who({ apps, colours, by, onBy, onPick }: WhoProps) {
       span={5}
       aside={<Segmented<By> label="怎么加起来" options={BY} value={by} onChange={onBy} />}
     >
-      {apps.length === 0 ? <p className="empty">今天还没有请求。</p> : <Chart drawing={drawing} />}
+      {apps.length === 0 ? <NoRequests /> : <Chart drawing={drawing} />}
     </Panel>
   );
 }

@@ -155,6 +155,10 @@
   padding: 14px 10px;
   color: var(--muted);
 }
+/* The element stays for screen readers while there are results: without words it takes no room. */
+.property-empty:empty {
+  padding: 0;
+}
 .priority-popup {
   width: 190px;
 }

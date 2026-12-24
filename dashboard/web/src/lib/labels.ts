@@ -83,7 +83,7 @@ export const SEVERITY: Readonly<Record<OpsSeverity, { label: string; tone: Tone 
 const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   ci: ' CI 与发布',
   reconcile: '每日核对',
-  content_config: ' Newsletter 内容配置发布',
+  content_config: '每日简报的内容配置发布',
   vps_drill: '干净 VPS 安装演练',
   account_drill: '新账户重建演练',
   code_backup: '代码仓库备份',
@@ -95,7 +95,7 @@ const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   private_ops: '私有应用定时运维',
   dependency_audit: '依赖漏洞审计',
   branch_cleanup: '分支清理',
-  tasks_mac: ' Tasks Mac 应用发布',
+  tasks_mac: '「任务」的 Mac 应用发布',
 };
 
 export const QUOTA: Readonly<Record<QuotaResource, string>> = {
@@ -265,7 +265,7 @@ const MODES: Readonly<Record<string, { label: string; normal: boolean }>> = {
   forwarding: { label: '转发', normal: true },
   backup_active: { label: '备份进行中', normal: false },
   processing_paused: { label: '暂停处理', normal: false },
-  deployment_paused: { label: 'Newsletter 发布已排空或冻结', normal: false },
+  deployment_paused: { label: '每日简报的发布已排空或冻结', normal: false },
   mode_limited: { label: '未启用正式模式', normal: false },
 };
 
@@ -316,6 +316,16 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   requests_24h: counter('近一天的请求'),
   failed_requests_24h: counter('近一天出错的请求'),
   archived_days: counter('已归档天数'),
+  // Books, Piano, Programs and Flows
+  books: counter('书'),
+  waiting_books: counter('等待转换的书'),
+  pieces: counter('曲谱'),
+  programs: counter('程序'),
+  calls_24h: counter('近一天的调用'),
+  flows: counter('流程'),
+  active_runs: counter('正在运行的流程'),
+  failed_runs: counter('没做成的次数'),
+  stuck_flows: counter('没能开始的流程'),
   ingest_today_messages: counter('今日收件'),
   ingest_today_bytes: counter('今日收件大小', 'bytes'),
   ingest_limit_messages: counter('每日收件上限'),
@@ -350,7 +360,7 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   rows_mismatch: counter('行数不符的分片'),
   storage_error: counter('存储读写出错'),
   // second_copy_failed's metric: the code the copy's job failed with; second_copy_stale's
-  caller_not_allowed: counter('Storage 未允许'),
+  caller_not_allowed: counter('「存储」未允许'),
   quota_exceeded: counter('Dropbox 配额已满'),
   object_too_large: counter('对象过大'),
   bad_request: counter('请求无效'),
@@ -358,8 +368,8 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   copy_conflict: counter('同名对象内容不同'),
   part_mismatch: counter('分片与清单不符'),
   too_many_objects: counter('对象过多'),
-  storage_not_connected: counter('Storage 未连接 Dropbox'),
-  storage_restoring: counter('Storage 正在恢复'),
+  storage_not_connected: counter('「存储」未连接 Dropbox'),
+  storage_restoring: counter('「存储」正在恢复'),
   list_failed: counter('读不到已有的副本'),
   has_copy: counter('有副本（1 是）'),
   // restore_drill_failed's metric: the code the newest restore drill ended with (@ziyixi/backup-kit drill.ts; part_missing
@@ -412,8 +422,6 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   watches_failing: counter('检查失败的监视'),
   changes_new: counter('新变化'),
   fetches_today: counter('今日抓取'),
-  // flows
-  active_runs: counter('正在运行的流程'),
   // mailsort
   decided_today: counter('今日判断'),
   applied_today: counter('今日打标签'),
@@ -437,14 +445,14 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   comparison_7d_p1_extra: counter('对照模型 7 天多判 P1'),
   comparison_7d_failed: counter('对照模型 7 天未答'),
   // model-router's own provider estimates and key refusals (model-router/docs/design.md "Ops signals")
-  anthropic_estimated_month_usd: counter('Anthropic 本月 Router 估算', 'usd'),
+  anthropic_estimated_month_usd: counter('Anthropic 本月估算', 'usd'),
   // model-router's checks of contracts/model-budget-v1's premises (budget_premise_broken and its counters)
   budget_calls_over_bound_month: counter('本月超过单次上限的调用'),
   budget_batches_over_reservation_month: counter('本月超过预留的批量'),
   calls_over_bound: counter('超过单次上限的调用'),
   batches_over_reservation: counter('超过预留的批量'),
-  openai_estimated_month_usd: counter('OpenAI 本月 Router 估算', 'usd'),
-  gemini_estimated_month_usd: counter('Gemini 本月 Router 估算', 'usd'),
+  openai_estimated_month_usd: counter('OpenAI 本月估算', 'usd'),
+  gemini_estimated_month_usd: counter('Gemini 本月估算', 'usd'),
   anthropic_auth_failures: counter('Anthropic 密钥连续被拒'),
   openai_auth_failures: counter('OpenAI 密钥连续被拒'),
   gemini_auth_failures: counter('Gemini 密钥连续被拒'),
@@ -626,8 +634,8 @@ export const COPY_STATUS: Readonly<Record<string, string>> = {
 
 /** The code a second copy's job failed with (@ziyixi/backup-copy COPY_FAILURES) in words; an unknown one as it is. */
 const COPY_FAILURES: Readonly<Record<string, string>> = {
-  storage_error: 'Storage 出错',
-  caller_not_allowed: 'Storage 还没有允许它复制',
+  storage_error: '「存储」出错',
+  caller_not_allowed: '「存储」还没有允许它复制',
   quota_exceeded: 'Dropbox 配额已满',
   object_too_large: '对象过大',
   bad_request: '请求无效',
@@ -639,8 +647,8 @@ const COPY_FAILURES: Readonly<Record<string, string>> = {
   manifest_invalid: '备份清单无效',
   too_many_objects: '对象过多',
   // What a new account's app waits for before it can fetch its old copy back.
-  storage_not_connected: 'Storage 还没有连接 Dropbox',
-  storage_restoring: 'Storage 正在恢复自己的备份',
+  storage_not_connected: '「存储」还没有连接 Dropbox',
+  storage_restoring: '「存储」正在恢复自己的备份',
   list_failed: '读不到 Dropbox 里已有的副本',
 };
 
@@ -669,7 +677,7 @@ export function deferredJobLabel(job: string): string {
       daily_sweep: '每日整理',
       // Personal MCP's (personal-mcp/worker/src/guard.ts DEFERRED_JOBS)
       source_checks: '事件来源检查',
-      work_watch_checks: 'Watch 动态检查',
+      work_watch_checks: '网页监视的动态检查',
     },
     job,
   );
@@ -684,14 +692,14 @@ export const CANARY_OUTCOME: Readonly<Record<CanaryOutcome, { label: string; ton
 export const CANARY_PHASE: Readonly<Record<CanaryPhase, string>> = {
   starting: '启动中',
   delivering: '投递中',
-  consuming: '等待 Todofy',
+  consuming: '等待「邮件 › 摘要」',
   done: '已结束',
 };
 
 export const CANARY_STAGE: Readonly<Record<CanaryStage, string>> = {
   start: '启动',
   delivery: '投递',
-  consumer: 'Todofy 处理',
+  consumer: '邮件 › 摘要处理',
 };
 
 export const CANARY_KIND: Readonly<Record<CanaryKind, string>> = { scheduled: '定时', manual: '手动' };
@@ -703,16 +711,16 @@ export function canaryCodeLabel(code: string): string {
   return lookup(
     {
       timeout: '超过 2 小时未完成',
-      not_seen: 'Todofy 未收到',
-      unknown_event: 'Mail Hero 找不到该事件',
+      not_seen: '邮件 › 摘要未收到',
+      unknown_event: '邮件 › 收件找不到该事件',
       unreachable: '应用无法连接',
       unavailable: '应用不可用',
       busy: '应用繁忙',
       invalid_input: '请求被拒绝',
       invalid_output: '返回格式无效',
       status_unavailable: '没有可用的应用状态',
-      canary_producer_missing: 'Mail Hero 未提供金丝雀功能',
-      canary_consumer_missing: 'Todofy 未提供金丝雀功能',
+      canary_producer_missing: '邮件 › 收件未提供金丝雀功能',
+      canary_consumer_missing: '邮件 › 摘要未提供金丝雀功能',
       canary_disabled: '金丝雀已关闭，未再尝试启动',
       send_paused: '投递已强制暂停',
       settings_paused: '投递已在设置中暂停',
@@ -723,12 +731,12 @@ export function canaryCodeLabel(code: string): string {
       backup_active: '备份进行中',
       no_endpoint: '没有投递目标',
       capacity: '容量不足',
-      processing_paused: 'Todofy 处理已暂停',
+      processing_paused: '邮件 › 摘要的处理已暂停',
       retry_wait: '等待重试',
       network_error: '网络错误',
       retry_window_expired: '重试窗口已过',
       canary_cancelled: '投递已取消',
-      canary_side_effect_blocked: 'Todofy 阻止了副作用',
+      canary_side_effect_blocked: '邮件 › 摘要阻止了副作用',
       llm_quota: '模型配额不足',
       llm_budget_exhausted: '模型预算已用完',
     },
@@ -752,7 +760,7 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   canary_limit: '今天的手动运行次数已用完',
   attention_changed: '这项提醒已发生变化，请刷新后重新查看',
   refresh_required: '请刷新页面后选择要操作的服务',
-  restore_running: 'Home 正在取回并恢复自己的备份；要先把 Storage 连接到 Dropbox，之后会自己做完',
+  restore_running: 'Home 正在取回并恢复自己的备份；要先把「存储」连接到 Dropbox，之后会自己做完',
   store_not_empty: '只能恢复到没有数据的 Home 存储',
   backup_not_found: '找不到这份完整备份',
   backup_unsupported: '当前版本无法恢复这份备份',

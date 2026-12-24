@@ -130,7 +130,7 @@ access = "read-write"
 # 06:13 UTC: clear of the other apps' daily backups (04:17 to 05:47).
 [[jobs]]
 id = "storage-backup"
-title = "Storage 备份"
+title = "存储备份"
 schedule = "13 6 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"
@@ -205,7 +205,7 @@ loss_text = "有的第二份备份没有存成"
 wait_minutes = 240
 repair = "claude"
 caused_by = [{ code = "provider_connection_invalid" }, { code = "provider_insufficient_space" }]
-note = "Dropbox 拒绝了一个请求（400、哈希不符或游标重置），之后还没有成功过。原因在 Storage 的控制台。"
+note = "Dropbox 拒绝了一个请求（400、哈希不符或游标重置），之后还没有成功过。原因在「存储」的控制台。"
 
 [[signals]]
 code = "provider_unavailable"
@@ -221,7 +221,7 @@ loss = "later"
 loss_text = "到了 100%，应用的普通文件会存不进去"
 repair = "claude"
 caused_by = [{ code = "quota_exceeded" }]
-note = "指标是已用和配额的字节数。在 Storage 的控制台看哪个应用占得最多，改它的保留规则；不删还在保留期里的东西。"
+note = "指标是已用和配额的字节数。在「存储」的控制台看哪个应用占得最多，改它的保留规则；不删还在保留期里的东西。"
 
 [[signals]]
 code = "quota_exceeded"

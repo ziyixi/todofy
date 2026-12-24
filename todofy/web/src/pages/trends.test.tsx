@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { niceCeiling, TrendChart } from '../components/TrendChart';
 import { dailyMetrics, metricsDay } from '../test/fixtures';
 import { apiError, mockApi, renderApp } from '../test/harness';
@@ -113,6 +113,66 @@ describe('budget page trends', () => {
     renderApp('/budget');
     expect(await screen.findByRole('alert')).toHaveTextContent('req-metrics');
     expect(screen.getByRole('region', { name: '模型用量' })).toBeInTheDocument();
+  });
+});
+
+describe('每天的邮件 on 日报', () => {
+  beforeEach(() => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-09-28T14:00:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it("counts the browser's days as 事件 does, today included, and opens a day there", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      'GET /api/v1/latestReports': { name: 'latestReports' },
+      'GET /api/v1/mailEvents:summarize': {
+        start_time: '2026-08-01T18:00:00Z',
+        days: [
+          { day: '2026-08-29', complete_count: 7 },
+          { day: '2026-09-27', complete_count: 9 },
+          { day: '2026-09-28', active_counts: { failed_summary_count: 1 }, complete_count: 2 },
+        ],
+      },
+      'GET /api/v1/mailEvents': {},
+    });
+    const { router } = renderApp('/digest');
+    const panel = await screen.findByRole('region', { name: '每天的邮件' });
+    expect(calls.find(({ path }) => path.endsWith(':summarize'))?.search).toBe('?time_zone=America%2FLos_Angeles');
+    const days = within(panel).getAllByRole('button');
+    expect(days).toHaveLength(30);
+    expect(days[0]).toHaveAccessibleName(/^8\/30 周日/);
+    expect(days.at(-2)).toHaveAccessibleName(/^9\/27 周日.*已完成 9/);
+    expect(days.at(-1)).toHaveAccessibleName(/^9\/28 周一.*已完成 2.*摘要失败 1.*合计 3/);
+    await user.click(days.at(-1)!);
+    expect(router.state.location.pathname + router.state.location.search).toBe('/events?range=2026-09-28_2026-09-28');
+  });
+
+  it('keeps the report on the page while the mail is still being counted', async () => {
+    const { fetchMock } = mockApi({ 'GET /api/v1/latestReports': { name: 'latestReports' } });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      return url.includes(':summarize') ? new Promise<Response>(() => undefined) : answer(input, init);
+    });
+    renderApp('/digest');
+    expect(await screen.findByText(/还没有日报/)).toBeVisible();
+    expect(within(screen.getByRole('region', { name: '每天的邮件' })).getByRole('status')).toBeVisible();
+  });
+
+  it('says in its own place when the mail could not be counted', async () => {
+    mockApi({
+      'GET /api/v1/latestReports': { name: 'latestReports' },
+      'GET /api/v1/mailEvents:summarize': apiError(503, 'UNAVAILABLE'),
+    });
+    renderApp('/digest');
+    const panel = await screen.findByRole('region', { name: '每天的邮件' });
+    expect(within(panel).getByRole('alert')).toHaveTextContent('UNAVAILABLE');
+    expect(screen.getByRole('region', { name: '一天用的 token' })).toBeVisible();
   });
 });
 

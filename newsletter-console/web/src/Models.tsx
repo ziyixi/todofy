@@ -5,7 +5,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { bars, columns, history, rangeOf, rangeSpan, type Span } from '@ziyixi/ui-charts';
 import { Board, Chart, Detail, Facts, Legend, Panel, RangeBar, Records } from '@ziyixi/ui-charts/react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { ModelUsageNode } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
 import type { SummarizeModelUsageResponse } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_wire';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
@@ -13,7 +13,7 @@ import { read, recentDaysQuery, REFETCH_MS } from './api.ts';
 import { budgetSeconds, count, nodeNameById, purpose, wholeSeconds } from './format.ts';
 import { goTo, modelsHref, openWindow, readTime, runHref, type ModelsPlace } from './route.ts';
 import { todayOf } from './runs.ts';
-import { datesOf, legendIn, RANGES, USUAL } from './times.ts';
+import { datesOf, everyWords, legendIn, RANGES, USUAL } from './times.ts';
 import { daysOf } from './today.ts';
 import {
   limitBars,
@@ -79,6 +79,7 @@ interface TimeProps {
 
 function TimePanel({ usage, range, now, today }: TimeProps) {
   const { days } = usage;
+  const [grain, setGrain] = useState(1);
   const options = useMemo(() => usageHistory(days ?? [], today), [days, today]);
   const drawing = useMemo(
     () =>
@@ -87,13 +88,14 @@ function TimePanel({ usage, range, now, today }: TimeProps) {
         height: 210,
         window: rangeSpan(range, now),
         onWindow: (next: Span) => readTime(modelsHref({ time: rangeOf(next) })),
+        onGrain: setGrain,
       }),
     [options, range, now],
   );
   return (
     <Panel
-      title="每天用了多少 tokens"
-      note="读入加写出，按型号；点一根柱子只看那一天"
+      title={`${everyWords(grain)}用了多少 tokens`}
+      note={`读入加写出，按型号；点一根柱子只看那${grain === 1 ? '一天' : '几天'}`}
       aside={<Legend items={legendIn(options, rangeSpan(range, now))} />}
     >
       <div className="page-range">

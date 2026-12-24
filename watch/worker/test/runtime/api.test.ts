@@ -9,8 +9,10 @@ import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_PauseReason, Watch_State, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { readDetail } from '@ziyixi/proto/rpc-status';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
+import { changeIdAt } from '../../src/ids.ts';
+import { ACKNOWLEDGE_MAX } from '../../src/limits.ts';
 import { page } from '../fake-sites.ts';
-import { HOUR, MINUTE, op, reasonOf, rejection, resetWatches, startHarness, T0, type Harness } from './harness.ts';
+import { DAY, HOUR, MINUTE, op, reasonOf, rejection, resetWatches, startHarness, T0, type Harness } from './harness.ts';
 
 let h: Harness;
 
@@ -334,6 +336,79 @@ describe('watches', () => {
 });
 
 describe('changes', () => {
+  it('marks the unread changes of a time as read, 500 a call, and takes back just those', async () => {
+    const url = 'https://unread.example.com/p';
+    h.sites.html(url, page('U', '<p>A synthetic page that stays.</p>'));
+    for (const watchId of ['unread', 'other'])
+      await h.api.createWatch({ watchId, requestId: op(), watch: { displayName: '没读', uri: url } });
+    const at = (minute: number) => T0 + 30 * DAY + minute * 60_000;
+    /** Decided when they were found, or `later` by that many minutes. */
+    const insert = async (minutes: number[], state: string, later = 0) => {
+      const rows = minutes.map((minute) => [`${changeIdAt(at(minute))}0000000`, at(minute), at(minute + later)]);
+      await h.sql(
+        `INSERT INTO changes (id, watch_id, state, trigger_kind, summary, added, removed, diff, detect_time, resolve_time)
+         SELECT value ->> 0, 'unread', ?, 'any_change', 's', 1, 0, '[]', value ->> 1, value ->> 2 FROM json_each(?)`,
+        state,
+        JSON.stringify(rows),
+      );
+    };
+    const confirmed = Array.from({ length: ACKNOWLEDGE_MAX + 2 }, (_, minute) => minute);
+    await insert(confirmed, 'confirmed');
+    for (const [i, state] of ['pending', 'suppressed', 'acknowledged'].entries()) await insert([600 + i], state);
+    const nameAt = (minute: number) => `watches/unread/changes/${changeIdAt(at(minute))}0000000`;
+    const range = { startTime: timestampFromMs(at(1)), endTime: timestampFromMs(at(700)) };
+    const parent = 'watches/-';
+    const states = async () => {
+      const rows = await h.sql<{ state: string; n: number }>(
+        `SELECT state, count(*) AS n FROM changes WHERE watch_id = 'unread' GROUP BY state`,
+      );
+      return Object.fromEntries(rows.map(({ state, n }) => [state, n]));
+    };
+
+    const requestId = op();
+    const first = await h.api.acknowledgeChanges({ parent, ...range, requestId });
+    expect(first.names).toHaveLength(ACKNOWLEDGE_MAX);
+    // Newest first; the one before the range and the oldest within it are left.
+    expect([first.names[0], first.names.at(-1)]).toEqual([nameAt(ACKNOWLEDGE_MAX + 1), nameAt(2)]);
+    // The same request again answers the same names, and marks nothing more.
+    expect((await h.api.acknowledgeChanges({ parent, ...range, requestId })).names).toEqual(first.names);
+    expect(await states()).toEqual({ acknowledged: 501, confirmed: 2, pending: 1, suppressed: 1 });
+    const rest = await h.api.acknowledgeChanges({ parent: 'watches/unread', ...range, requestId: op() });
+    expect(rest.names).toEqual([nameAt(1)]);
+    expect((await h.api.acknowledgeChanges({ parent, ...range, requestId: op() })).names).toEqual([]);
+
+    // Taken back: as they were, without the one read before; one that is gone since is left out.
+    await h.sql(`DELETE FROM changes WHERE id = ?`, `${changeIdAt(at(2))}0000000`);
+    const back = await h.api.unacknowledgeChanges({ parent, names: first.names, requestId: op() });
+    expect(back.names).toEqual(first.names.slice(0, -1));
+    expect(await states()).toEqual({ acknowledged: 2, confirmed: 500, pending: 1, suppressed: 1 });
+    const again = await h.api.getChange({ name: nameAt(3) });
+    expect([again.state, again.acknowledgeTime]).toEqual([Change_State.CONFIRMED, undefined]);
+
+    // One found among them, but confirmed after the newest the caller saw, stays new.
+    await insert([610], 'confirmed', 60);
+    const seen = { parent, startTime: timestampFromMs(at(499)), endTime: range.endTime };
+    const upTo = async (minute: number) => {
+      const answer = await h.api.acknowledgeChanges({ ...seen, latestResolveTime: timestampFromMs(at(minute)) });
+      return answer.names;
+    };
+    expect(await upTo(500)).toEqual([nameAt(500), nameAt(499)]);
+    expect(await upTo(669)).toEqual([nameAt(501)]);
+    expect(await upTo(670)).toEqual([nameAt(610)]);
+
+    const names = [nameAt(3)];
+    const refused = [
+      h.api.acknowledgeChanges({ parent, startTime: range.startTime }),
+      h.api.acknowledgeChanges({ parent, startTime: range.endTime, endTime: range.startTime }),
+      h.api.unacknowledgeChanges({ parent, names: [] }),
+      h.api.unacknowledgeChanges({ parent, names: [...first.names, nameAt(1)] }),
+      h.api.unacknowledgeChanges({ parent, names: ['watches/unread'] }),
+      h.api.unacknowledgeChanges({ parent: 'watches/other', names }),
+    ];
+    expect(await Promise.all(refused.map(reason))).toEqual(refused.map(() => 'BAD_REQUEST'));
+    expect(await reason(h.api.acknowledgeChanges({ parent: 'watches/nope', ...range }))).toBe('NOT_FOUND');
+  });
+
   it('the inbox across watches, the drawer, acknowledge rules, and page tokens', async () => {
     const url = 'https://changes.example.com/p';
     h.sites.html(url, page('C', '<p>Line one of the synthetic page.</p><p>Line two.</p>'));

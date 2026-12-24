@@ -31,6 +31,19 @@ describe('运行记录', () => {
     expect(await screen.findByText('这段时间没有运行。')).toBeVisible();
   });
 
+  it('names what a column is as the time gets longer: a day, or the days put together in it', async () => {
+    const { runs } = fixture<{ runs: Record<string, unknown>[] }>('runs');
+    serve(world({ [RUNS]: { runs: [...runs, { ...runs[1], name: 'runs/first', issue_date: '2026-01-05' }] } }));
+    show('#/runs');
+    expect(await screen.findByRole('region', { name: '每天的运行用了多久' })).toBeVisible();
+    window.location.hash = '#/runs?time=all';
+    const all = within(await screen.findByRole('region', { name: '每 7 天的运行一共用了多久' }));
+    expect(all.getByText('点一根柱子看那几天；拖下面的窄带换时间')).toBeVisible();
+    fireEvent.click(all.getByRole('button', { name: /^10\/23 – 10\/29/ }));
+    expect(window.location.hash).toBe('#/runs?time=2026-10-23_2026-10-29');
+    expect(await screen.findByRole('region', { name: '每天的运行用了多久' })).toBeVisible();
+  });
+
   it("opens a run in one window with its steps, and links to the run's page", async () => {
     serve(world());
     show('#/runs?time=7d');

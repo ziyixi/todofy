@@ -22,6 +22,15 @@ describe('模型', () => {
     expect(window.location.hash).toBe('#/models?time=all');
   });
 
+  it('says so when a long time puts days together in one column', async () => {
+    const usage = fixture<{ days: Record<string, unknown>[] }>('model-usage');
+    const first = { ...usage.days[0], issue_date: '2026-01-05' };
+    serve(world({ [USAGE]: { ...usage, days: [first, ...usage.days] } }));
+    show('#/models?time=all');
+    const panel = within(await screen.findByRole('region', { name: '每 7 天用了多少 tokens' }));
+    expect(panel.getByText('读入加写出，按型号；点一根柱子只看那几天')).toBeVisible();
+  });
+
   it('says what the time comes to, and that the estimate is not a bill', async () => {
     serve(world());
     show('#/models');

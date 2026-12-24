@@ -23,6 +23,7 @@ import { QUOTA, QUOTA_UNIT } from '../lib/labels';
 import { appHash, type Reg } from '../lib/registry';
 import { consumerName, OTHERS, requestsBy, seriesByKind } from '../lib/usage';
 import { httpsUrl } from '../lib/url';
+import { NoRequests } from './NoRequests';
 import { breakdownName, forecastOf, quotaNotes, quotaRemaining } from './Quotas';
 import { More, Notice } from './ui';
 import { shortDay, type UsagePick } from './UsageBoard';
@@ -225,7 +226,7 @@ function AppWindow({ reg, workers, name }: Omit<AppsProps, 'onPick'> & { name: s
     () => bars({ label: `${name}，今天每个 Worker 的请求`, parts: (app?.workers ?? []).map(workerShare) }),
     [name, app],
   );
-  if (app === undefined) return <p className="empty">今天还没有请求。</p>;
+  if (app === undefined) return <NoRequests />;
   return (
     <>
       <p>

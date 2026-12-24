@@ -32,7 +32,7 @@ import { errorLevel, errorPercent, todayOf, workerRows, type CfScriptsDoc } from
 import type { ProbeDoc, StatusDoc } from './docs.ts';
 import { usageFresh, type DesiredGuard } from './guard.ts';
 import { REGISTRY, entryProbe, stageScripts } from './registry.ts';
-import { cardOf } from './signal-cards.ts';
+import { cardOf, heldOf } from './signal-cards.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
 import { unreadRelay } from './website-sync.ts';
 
@@ -94,10 +94,8 @@ export function orderedFlows(registry: RegistryDef = REGISTRY): FlowDef[] {
 }
 
 /** The signals of `entry` that mean "held by a switch" (shown 已暂停, never as a fault). */
-export function holdCodes(entry: string, registry: RegistryDef = REGISTRY): Set<string> {
-  return new Set(
-    registry.signals.filter((card) => card.source === entry && card.held === true).map((card) => card.code),
-  );
+export function holdCodes(entry: string, registry: RegistryDef = REGISTRY): ReadonlySet<string> {
+  return heldOf(registry.signals, entry);
 }
 
 // ---- observations -----------------------------------------------------------------------------------

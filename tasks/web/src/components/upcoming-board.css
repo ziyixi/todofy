@@ -81,7 +81,8 @@
 .board-day .task-description,
 .board-day .task-expand-space,
 .board-day .drag-handle,
-.board-day .task-context {
+.board-day .task-context,
+.board-day .task-meta > .task-meta-project {
   display: none;
 }
 .board-day .task-title {

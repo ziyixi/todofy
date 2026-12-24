@@ -15,8 +15,10 @@ export const NOT_REPORTED = '没有报告';
 export interface BackupState {
   readonly label: string;
   readonly tone: Tone;
-  /** The last complete backup; null when none is reported. */
+  /** The last complete backup; null when none is reported, or when nobody knows (`unread`). */
   readonly at: string | null;
+  /** Its state was not read. */
+  readonly unread?: true;
   /** One more line when the state needs it. */
   readonly note: string | null;
 }
@@ -30,6 +32,7 @@ export function appBackup(card: AppDetail | undefined): BackupState {
       label: '无法读取',
       tone: 'neutral',
       at: null,
+      unread: true,
       note: card?.reachable === false ? '应用状态读取失败。' : '还没有读到应用状态。',
     };
   const signal = (code: string) => status.signals.find((entry) => entry.code === code);
@@ -63,9 +66,12 @@ export const NO_STATUS: BackupState = {
   note: 'Home 不读这个应用的状态，看不到它的备份。',
 };
 
-/** Home's own daily backup (GetBackupStatus); undefined while it loads. */
-export function homeBackup(status: BackupStatus | undefined): BackupState {
-  if (status === undefined) return { label: '读取中', tone: 'neutral', at: null, note: null };
+/** Home's own daily backup (GetBackupStatus); undefined while it loads, or when it could not be read (`failed`). */
+export function homeBackup(status: BackupStatus | undefined, failed = false): BackupState {
+  if (status === undefined)
+    return failed
+      ? { label: '无法读取', tone: 'neutral', at: null, unread: true, note: '这次没有读到它的备份状态。' }
+      : { label: '读取中', tone: 'neutral', at: null, unread: true, note: null };
   const at = status.last_backup_time ?? null;
   switch (status.state) {
     case 'unconfigured':
@@ -73,7 +79,7 @@ export function homeBackup(status: BackupStatus | undefined): BackupState {
     case 'running':
       return { label: '正在备份', tone: 'info', at, note: null };
     case 'failed':
-      return { label: '上次失败', tone: 'warn', at, note: '失败后每小时自动重试，最多 3 次。' };
+      return { label: '上次失败', tone: 'warn', at, note: '失败后每小时自动重试，直到第二天的备份接替它。' };
     case 'never':
       return { label: '还没有备份', tone: 'neutral', at: null, note: null };
     case 'succeeded':

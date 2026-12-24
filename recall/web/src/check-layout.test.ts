@@ -8,7 +8,7 @@
  * - The hour grid: two rows of 12 on a phone, one row of 24 once its box has room for 24 cells of 24 px; every cell at
  *   least 24 × 32 px; an empty hour only outlined, five fills from a fifth of the accent to the accent (each numeral
  *   at least 4.5:1 on its fill on the shared ink blue: 20, 35, 45, 85 and 100 %, measured 2026-12-07).
- * - A session's row on a narrow list (a phone) is two lines: the host whole, then the time and figures under it.
+ * - A session's row on a narrow list (a phone) is two lines: the first title, then the host, time and figures under it.
  * - A page's match bar sticks under the header.
  * - The popover is a full-width panel under the chips on a phone, under its chip on a wide screen.
  * - A page's ⋯ stays beside its title, and its open actions take a line of their own (inline beside the title, they
@@ -82,7 +82,14 @@ describe('nothing is wider than a phone', () => {
   });
 
   it('cuts one-line titles, hosts and URLs with … instead of widening their rows', () => {
-    for (const selector of ['.session-site', 'a.session-page', '.result-title', '.result-url', '.row-title']) {
+    for (const selector of [
+      '.session-site',
+      '.session-titles',
+      'a.session-page',
+      '.result-title',
+      '.result-url',
+      '.row-title',
+    ]) {
       expect([selector, ...cut(selector)]).toEqual([selector, '0', 'hidden', 'ellipsis', 'nowrap']);
     }
     // The figures beside a cut host never shrink.
@@ -142,12 +149,41 @@ describe('the hour grid', () => {
 });
 
 describe('a session row on a phone', () => {
-  it('gives the host the first line whole and puts the time and figures under it on a narrow list', () => {
+  it('gives the first title the first line and puts the host, time and figures under it on a narrow list', () => {
     expect(rule('.day-list').get('container-type')).toBe('inline-size');
-    const narrow = block('@container (max-width: 480px)');
+    // No width is left out: a list is wide with the hour at its left, or narrow.
+    expect(rule('.hour-block', block('@container (min-width: 860px)')).get('grid-template-columns')).toBe(
+      '4.5rem minmax(0, 1fr)',
+    );
+    const narrow = block('@container (width < 860px)');
     expect(rule('.session-line', narrow).get('flex-wrap')).toBe('wrap');
-    expect(rule('.session-site', narrow).get('flex-basis')).toBe('calc(100% - 36px)');
-    expect(rule('.session-time', narrow).get('margin-left')).toBe('36px');
+    const titles = rule('.session-titles', narrow);
+    expect([titles.get('order'), titles.get('flex-basis'), titles.get('color')]).toEqual(['-1', '100%', 'var(--ink)']);
+    // A host is cut before the time or the figures leave its line; a second device's name comes after them.
+    const site = rule('.session-site', narrow);
+    expect([site.get('color'), site.get('flex-basis'), site.get('min-width')]).toEqual(['var(--muted)', '0', '5rem']);
+    expect(rule('.session-device', narrow).get('order')).toBe('1');
+    expect(rule('.session-more,\n  .one-device .session-device', narrow).get('display')).toBe('none');
+    // `display: none` of the titles hid on a phone what was read.
+    expect(css).not.toMatch(/\.session-titles\s*\{[^}]*display/);
+  });
+
+  it('names the first page apart from the others, and the device only on a day with two', async () => {
+    const fake = new FakeServer();
+    fake.visits = [
+      visit('a', [['09:00', '09:10']], { title: '周末学会读财报' }),
+      visit('b', [['09:10', '09:12']], { title: '第二页' }),
+    ];
+    const root = await open(fake, '/day/2026-10-09');
+    const titles = root.querySelector('.session-titles');
+    expect(titles?.firstChild?.textContent).toBe('周末学会读财报');
+    expect([...(titles?.children ?? [])].map((node) => [node.className, node.textContent])).toEqual([
+      ['session-more', '、第二页'],
+    ]);
+    expect(root.querySelector('.day-list')?.classList.contains('one-device')).toBe(true);
+    fake.visits.push(visit('c', [['10:00', '10:10']], { deviceId: 'phone', deviceLabel: 'iPhone' }));
+    const two = await open(fake, '/day/2026-10-09');
+    expect(two.querySelector('.day-list')?.classList.contains('one-device')).toBe(false);
   });
 });
 

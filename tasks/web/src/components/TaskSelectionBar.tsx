@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Flag, Trash2, X } from 'lucide-react';
+import { CalendarDays, CalendarRange, Check, CheckCheck, ChevronDown, Copy, Flag, Trash2, X } from 'lucide-react';
 import { Select } from '@ziyixi/ui-kit';
 import type { Catalog } from '../api';
-import { activeProjects } from '../archived';
 import type { BatchAction } from '../useTaskActions';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { ConfirmCard } from './ConfirmCard';
 import { GroupDatePicker } from './GroupDatePicker';
+import { ProjectPicker } from './ProjectPicker';
 import { SchedulePicker } from './SchedulePicker';
 import './task-selection.css';
 
-type Batch = (action: BatchAction, value?: string | number) => Promise<void>;
+/** `sectionId` is the section of the project a move goes to. */
+type Batch = (action: BatchAction, value?: string | number, sectionId?: string) => Promise<void>;
 
 /** Date and Deadline: each opens its chooser at its button; a typed date applies its day to every selected task. */
 function DateButtons({
@@ -87,6 +88,30 @@ const PRIORITY_OPTIONS = (['red', 'orange', 'blue', 'grey'] as const).map((color
   icon: <Flag size={16} style={{ color: `var(--tasks-${color})` }} fill={index < 3 ? 'currentColor' : 'none'} />,
 }));
 
+/** Move to…: drawn as the selects beside it, it opens a single task's project picker. */
+function MovePicker({ catalog, disabled, onBatch }: { catalog: Catalog; disabled: boolean; onBatch: Batch }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <ProjectPicker
+      catalog={catalog}
+      disabled={disabled}
+      open={open}
+      onOpenChange={setOpen}
+      onChange={(projectId, sectionId) => void onBatch('move', projectId, sectionId)}
+      trigger={
+        <button className="pc-select" data-size="s" aria-label="Move selected tasks: Move to…">
+          <span className="pc-select-value" data-empty="">
+            Move to…
+          </span>
+          <span className="pc-select-chevron">
+            <ChevronDown />
+          </span>
+        </button>
+      }
+    />
+  );
+}
+
 /** Priority, label and project: each choice applies once to the whole selection. */
 function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabled: boolean; onBatch: Batch }) {
   return (
@@ -112,20 +137,7 @@ function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabl
           onChange={(label) => void onBatch('label', label)}
         />
       )}
-      <Select
-        label="Move selected tasks"
-        size="s"
-        value={null}
-        placeholder="Move to…"
-        disabled={disabled}
-        options={[
-          { value: '', label: 'Inbox' },
-          ...activeProjects(catalog.projects)
-            .filter((item) => !item.inbox)
-            .map((item) => ({ value: item.id, label: item.title })),
-        ]}
-        onChange={(project) => void onBatch('move', project)}
-      />
+      <MovePicker catalog={catalog} disabled={disabled} onBatch={onBatch} />
     </>
   );
 }

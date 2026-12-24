@@ -32,6 +32,11 @@ export interface HistoryOptions extends HistoryBins, Pick<ColumnsOptions, 'cut' 
   readonly format?: (value: number) => string;
   /** Opens the detail of a column. Left out, a column narrows the time to itself. */
   readonly pick?: (span: Span) => void;
+  /**
+   * Called as the columns are painted with how many parts one of them holds: 1, or more when a long time puts days
+   * together. Words beside the chart that say what a column is follow it.
+   */
+  readonly onGrain?: (parts: number) => void;
   /** The moment the page's detail is about (a day's start): its column stands out. */
   readonly selected?: number;
 }
@@ -48,10 +53,15 @@ const THINNEST = 5;
 const TOGETHER = { days: [1, 7, 28, 91], hours: [1, 3, 6, 12, 24] } as const;
 
 /** The parts that stand in `span`, put together until each is wide enough to be seen and hit. */
-function inside({ at, to, series }: HistoryBins, [from, until]: Span, width: number): HistoryBins {
+function inside(
+  { at, to, series }: HistoryBins,
+  [from, until]: Span,
+  width: number,
+): HistoryBins & { readonly together: number } {
   const first = at.findIndex((start) => start >= from);
   const kept = at.filter((start) => start >= from && start < until);
-  if (first < 0 || kept.length === 0) return { at: [], to, series: series.map((each) => ({ ...each, values: [] })) };
+  if (first < 0 || kept.length === 0)
+    return { at: [], to, series: series.map((each) => ({ ...each, values: [] })), together: 1 };
   const steps = (kept[1] ?? to) - (kept[0] ?? 0) >= 20 * HOUR ? TOGETHER.days : TOGETHER.hours;
   const together = steps.find((size) => (width * size) / kept.length >= THINNEST) ?? steps.at(-1) ?? 1;
   // Counted from the end, so the newest part is whole.
@@ -65,6 +75,7 @@ function inside({ at, to, series }: HistoryBins, [from, until]: Span, width: num
     at: starts.map((index) => kept[index] ?? 0),
     to: Math.min(until, at[first + kept.length] ?? to),
     series: series.map((each) => ({ ...each, values: joined(each.values) })),
+    together,
   };
 }
 
@@ -98,6 +109,7 @@ function drawColumns(options: HistoryOptions, frame: Frame, box: HTMLElement, sp
     root: box,
     svg: (tall) => draw(box, 'svg', { width: frame.width, height: tall, viewBox: `0 0 ${frame.width} ${tall}` }),
   });
+  options.onGrain?.(shown.together);
 }
 
 interface Strip {

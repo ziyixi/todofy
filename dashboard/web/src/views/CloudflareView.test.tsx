@@ -81,6 +81,12 @@ describe('用量 on its first screen', () => {
     expect(screen.queryByRole('region', { name: /全部正常|需关注/ })).toBeNull();
   });
 
+  it('says that the usage was not read, never that nobody asked for anything', async () => {
+    await showCloudflare(analyticsUnavailable());
+    expect(section('请求是谁用的')).toHaveTextContent('还没有读到用量。');
+    expect(section('请求是谁用的')).not.toHaveTextContent('今天还没有请求');
+  });
+
   it("opens an allowance's window: what is used, where it is heading, its days and who used the most", async () => {
     const calls = await showCloudflare(healthy());
     const window_ = await openAllowance('Workers 请求');
@@ -97,7 +103,7 @@ describe('用量 on its first screen', () => {
   it('names D1, Durable Object and R2 contributors from the registry, never by a bare ID', async () => {
     await showCloudflare(healthy());
     const seen: [allowance: string, names: string[], never: string][] = [
-      ['D1 读取行数', ['mail-hero 主库 · 邮件 › 收件', '未登记 · 8f14e45f'], IDS.mailHeroDb],
+      ['D1 读取行数', ['邮件 › 收件的主库 · 邮件 › 收件', '未登记 · 8f14e45f'], IDS.mailHeroDb],
       [
         'Durable Objects 写入行数',
         ['MailCoordinator · 邮件 › 收件', 'TodofyCore · 邮件 › 摘要', 'HomeState · 个人控制台', '未登记 · 01234567'],
@@ -107,7 +113,7 @@ describe('用量 on its first screen', () => {
       ['Durable Objects 请求', ['mail-hero（邮件 › 收件）', 'todofy-core（邮件 › 摘要）'], 'a87ff679'],
       [
         'R2 存储',
-        ['mail-hero 邮件存储 · 邮件 › 收件', 'todofy 备份 · 邮件 › 摘要', '未登记 · scratch-bucket'],
+        ['邮件 › 收件的原件 · 邮件 › 收件', '邮件 › 摘要的备份 · 邮件 › 摘要', '未登记 · scratch-bucket'],
         'a87ff679',
       ],
     ];
@@ -323,9 +329,9 @@ describe('用量 in 明细', () => {
     expect(within(todofy).getByText('邮件 › 摘要')).toBeInTheDocument();
     expect(
       within(todofy)
-        .getAllByText(/^(邮件 → 任务|每日 Newsletter|运维摘要)$/)
+        .getAllByText(/^(邮件 → 任务|每日简报|运维摘要)$/)
         .map((tag) => tag.textContent),
-    ).toEqual(['邮件 → 任务', '每日 Newsletter']);
+    ).toEqual(['邮件 → 任务', '每日简报']);
     expect(within(todofy).getByText('2 · 0.9%')).toBeInTheDocument();
     expect(within(todofy).getByRole('img', { name: 'CPU p99 3.6 ms，Free 上限 10 ms' })).toBeInTheDocument();
 
@@ -374,7 +380,7 @@ describe('用量 in 明细', () => {
     const more = within(todofy).getByText('更多', { selector: 'summary' }).closest('details') as HTMLElement;
     expect(more).not.toHaveAttribute('open');
     expect(within(more).getByText('子请求').nextElementSibling).toHaveTextContent(/^\d/);
-    expect(within(more).getByText('流程').nextElementSibling).toHaveTextContent('邮件 → 任务、每日 Newsletter');
+    expect(within(more).getByText('流程').nextElementSibling).toHaveTextContent('邮件 → 任务、每日简报');
   });
 
   it('shows an empty table honestly with no Workers', async () => {
@@ -430,7 +436,7 @@ describe('用量 in 明细', () => {
     expect(within(durable).getByText('未登记 · 01234567')).toBeInTheDocument();
     expect(within(durable).getByText('存储只有账户总量（12.4 MB），见上方“存储”额度。')).toBeInTheDocument();
     const r2 = within(resources).getByRole('region', { name: 'R2 存储桶' });
-    expect(within(r2).getByText('mail-hero 邮件存储')).toBeInTheDocument();
+    expect(within(r2).getByText('邮件 › 收件的原件')).toBeInTheDocument();
     expect(within(r2).getByText('未归类操作')).toBeInTheDocument();
   });
 

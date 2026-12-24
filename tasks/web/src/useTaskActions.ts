@@ -703,10 +703,10 @@ async function rescheduleFields(task: Task, date: string, timeZone: string): Pro
 /** One task's write in a batch; answers the write that reverses it, or nothing when nothing was written. */
 async function writeBatch(
   task: Task,
-  job: { action: BatchAction; value: string | number; timeZone: string },
+  job: Omit<BatchJob, 'notice'>,
   writeCompletion: (task: CompletedTask) => Promise<WrittenCompletion>,
 ): Promise<Reversal | undefined> {
-  const { action, value } = job;
+  const { action, value, sectionId = '' } = job;
   switch (action) {
     case 'complete':
       return restoreCompletion(task, await writeCompletion(task));
@@ -718,7 +718,7 @@ async function writeBatch(
       });
       return () => api.undeleteTask({ name: task.name, requestId: crypto.randomUUID() }).then(() => undefined);
     case 'move':
-      return writeFields(task, { projectId: String(value), sectionId: '', parentId: '' }, [
+      return writeFields(task, { projectId: String(value), sectionId, parentId: '' }, [
         'project_id',
         'section_id',
         'parent_id',
@@ -741,6 +741,8 @@ async function writeBatch(
 interface BatchJob {
   action: BatchAction;
   value: string | number;
+  /** The section of a move's project. */
+  sectionId?: string;
   timeZone: string;
   notice: string;
 }
@@ -753,8 +755,9 @@ function useBatch(
 ) {
   const { list, setNotice, offerUndo, taskChanged, setBusyIds } = context;
   const { selected, setSelected } = selection;
-  async function run(ids: readonly string[], { action, value, timeZone, notice }: BatchJob) {
+  async function run(ids: readonly string[], { notice, ...job }: BatchJob) {
     if (!ids.length) return;
+    const { action } = job;
     setBusyIds(new Set(ids));
     setNotice('');
     // Completing, moving, duplicating or deleting a task changes or copies its descendants too; the other edits are
@@ -774,7 +777,7 @@ function useBatch(
       if (over.length) setSelected((current) => new Set([...current].filter((id) => !over.includes(id))));
       const covered = await coveringTasks(chosen, list.tasks, { subtree });
       for (const task of chosen.filter((item) => covered.has(item.id))) {
-        const reverse = await writeBatch(task, { action, value, timeZone }, writeCompletion);
+        const reverse = await writeBatch(task, job, writeCompletion);
         if (reverse) reversals.push(reverse);
         if (keepsSelection) continue;
         const done = covered.get(task.id) ?? [task.id];
@@ -797,10 +800,11 @@ function useBatch(
   }
   /**
    * `value` is the destination project (move), date (date, "" clears it), deadline (deadline, "" clears it),
-   * priority (priority) or label (label); `timeZone` is the view's, for a timed step's clock.
+   * priority (priority) or label (label); `timeZone` is the view's, for a timed step's clock; `sectionId` is the
+   * section of the destination project.
    */
-  function batch(action: BatchAction, value: string | number = '', timeZone = '') {
-    return run([...selected], { action, value, timeZone, notice: BATCH_NOTICES[action] });
+  function batch(action: BatchAction, value: string | number = '', timeZone = '', sectionId = '') {
+    return run([...selected], { action, value, timeZone, sectionId, notice: BATCH_NOTICES[action] });
   }
   // feature: task.reschedule-overdue
   /** Every overdue task of a group to `date` ("" clears it), without selecting them. */

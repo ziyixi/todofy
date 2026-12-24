@@ -151,7 +151,7 @@ describe('提醒', () => {
     await showItems(oneWarning());
     const strip = screen.getByRole('region', { name: '1 项需关注' });
     const item = within(strip).getByRole('listitem');
-    expect(item).toHaveTextContent('邮件 → 任务 › Todofy 摘要：模型预算超过 80%（82%） · 开始于 昨天 11:20');
+    expect(item).toHaveTextContent('邮件 → 任务 › 生成摘要：模型预算超过 80%（82%） · 开始于 昨天 11:20');
     expect(within(item).getAllByRole('link')[0]).toHaveAttribute('href', '#/flows/mail-to-task/consume');
     expect(within(item).getByText(/^影响：/)).toBeVisible();
   });
@@ -293,7 +293,7 @@ describe('提醒', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
 
     const tags = within(strip).getByRole('list', { name: '已暂停与提示' });
-    expect(within(tags).getByText(/已暂停：邮件 › 摘要 Todofy 摘要（模型预算超过 80%）/)).toBeInTheDocument();
+    expect(within(tags).getByText(/已暂停：邮件 › 摘要 生成摘要（模型预算超过 80%）/)).toBeInTheDocument();
     // The guard's code for a pause the owner made is no reminder's code, and has words of its own.
     expect(tags).toHaveTextContent('（手动降载）');
     expect(tags).not.toHaveTextContent('owner_shed');

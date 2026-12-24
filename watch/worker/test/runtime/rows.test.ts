@@ -13,7 +13,8 @@
  * them into a day's worst case. Synthetic pages only.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CHANGES_KEPT, SNAPSHOTS_KEPT, WATCHES_MAX } from '../../src/limits.ts';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { ACKNOWLEDGE_MAX, CHANGES_KEPT, SNAPSHOTS_KEPT, WATCHES_MAX } from '../../src/limits.ts';
 import { page } from '../fake-sites.ts';
 import { DAY, HOUR, op, startHarness, T0, type Harness } from './harness.ts';
 
@@ -170,5 +171,24 @@ describe('rows read and written (Workers Free: 5,000,000 read and 100,000 writte
     const activity = await h.rows();
     console.log(`rows: GetActivity read ${String(activity.read)}`);
     expect(activity.read).toBeLessThan(8_000);
+  });
+
+  it('marking the most changes one call may as read, and taking them back, writes a few rows each', async () => {
+    const parent = 'watches/-';
+    const end = timestampFromMs(clock + DAY);
+    const range = { startTime: timestampFromMs(0), endTime: end, latestResolveTime: end };
+    await h.rows();
+    const { names } = await h.api.acknowledgeChanges({ parent, ...range, requestId: op() });
+    const marked = await h.rows();
+    expect(names).toHaveLength(ACKNOWLEDGE_MAX);
+    await h.api.unacknowledgeChanges({ parent, names, requestId: op() });
+    const back = await h.rows();
+    console.log(
+      `rows: AcknowledgeChanges read ${String(marked.read)}, wrote ${String(marked.written)}; taking it back read ${String(back.read)}, wrote ${String(back.written)}`,
+    );
+    for (const { read, written } of [marked, back]) {
+      expect(read).toBeLessThan(5_000);
+      expect(written).toBeLessThan(5_000);
+    }
   });
 });

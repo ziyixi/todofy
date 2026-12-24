@@ -20,6 +20,10 @@ interface Read {
   readonly refetch: () => Promise<unknown>;
 }
 
+/** In place of a number or a line whose answer is not there: nobody knows it, which is not none. Null once it was read. */
+export const unreadWord = ({ data, isError }: Pick<Read, 'data' | 'isError'>): string | null =>
+  data !== undefined ? null : isError ? '读不到' : '读取中';
+
 export function ViewLoading() {
   return (
     <div className="view-loading" role="status">

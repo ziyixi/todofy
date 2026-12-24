@@ -135,6 +135,7 @@ async function script() {
         }
         if(path==='/test/fault') {this.faults.value=await request.text();return new Response(null,{status:204})}
         if(path==='/test/metrics')return Response.json(this.metrics);
+        if(path==='/test/reports')return Response.json(this.nativeBackup.reports(Date.now()));
         if(path==='/test/slots')return Response.json(this.testState.storage.kv.get('job:mail-hero-backup') ?? []);
         if(path==='/test/lose-begin-checkpoint') {
           const row=this.testState.storage.sql.exec('SELECT value FROM native_backup_control WHERE id=1').one();

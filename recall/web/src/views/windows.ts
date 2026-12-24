@@ -1,7 +1,8 @@
 /**
  * What a click on 时间线's first screen opens (../../docs/design.md §8): one window, its chart first. An hour's sites
- * minute by minute, a day's 24 hours, a site's two weeks, each with the pages behind it. A pick inside a window changes
- * that window (`from`); a second one never opens. A page opens as itself (`/pages/<id>`), which closes the window.
+ * minute by minute, with ‹ › to the hours beside it, a day's 24 hours, a site's two weeks, each with the pages behind
+ * it. A pick inside a window changes that window (`from`); a second one never opens. A page opens as itself
+ * (`/pages/<id>`), which closes the window.
  */
 import {
   bars,
@@ -15,13 +16,13 @@ import {
   type DetailWindow,
   type TimelineLane,
 } from '@ziyixi/ui-charts';
-import { el, emptyState, fill, kitLink, type Child } from '@ziyixi/ui-dom';
+import { el, emptyState, fill, kitIcon, kitIconButton, kitLink, type Child } from '@ziyixi/ui-dom';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { SortOrder } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { dailySeconds, daySeconds, hourlySeconds, siteSeconds, type Focus, type History } from '../activity.ts';
 import { api } from '../api.ts';
 import type { ViewContext } from '../app.ts';
-import { addDays, dayStart, hourStart } from '../day.ts';
+import { addDays, dayKey, dayStart, hourStart } from '../day.ts';
 import { clock, dayTitle, duration, ms, shortWhen } from '../format.ts';
 import { EMPTY_SEARCH, toUrl } from '../query.ts';
 import { daySpans, unionSeconds, type Span } from '../sessions.ts';
@@ -184,13 +185,40 @@ function hourLanes(spans: readonly Span[], pick: (site: string) => void): Timeli
     }));
 }
 
-/** One hour of a day, minute by minute, and its pages. */
-export function openHour(data: WindowData, day: string, hour: number, from?: DetailWindow): void {
+/** One hour of a day, minute by minute, and its pages. `turned`: ‹ or › of the hour beside it led here. */
+export function openHour(
+  data: WindowData,
+  day: string,
+  hour: number,
+  from?: DetailWindow,
+  turned?: { readonly back: boolean; readonly height: number },
+): void {
   const { ctx, history } = data;
   const [start, end] = [hourStart(day, hour), hourStart(day, hour + 1)];
   const body = el('div', { class: 'window-part' });
-  const title = `${dayTitle(start, history.now)} ${clock(start)}–${clock(end)}`;
-  const opened = show(data, from, { kind: 'hour', day, hour }, title, body);
+  const read = lead();
+  const turn = (at: number, back: boolean) =>
+    openHour(data, dayKey(at), new Date(at).getHours(), opened, { back, height: body.offsetHeight });
+  const previous = kitIconButton(kitIcon('chevronLeft'), '前一小时', () => turn(start - 1, true), {
+    disabled: history.since === null || start <= history.since,
+  });
+  const next = kitIconButton(kitIcon('chevronRight'), '后一小时', () => turn(end, false), {
+    disabled: end > history.now,
+  });
+  const opened: DetailWindow = show(
+    data,
+    from,
+    { kind: 'hour', day, hour },
+    `${dayTitle(start, history.now)} ${clock(start)}–${clock(end)}`,
+    el('div', { class: 'hour-turn' }, read, el('div', { class: 'pc-pager' }, previous, next)),
+    body,
+  );
+  if (turned) {
+    // The window never gets lower as it turns, so ‹ and › stay where they were pressed.
+    body.style.minHeight = `${String(turned.height)}px`;
+    const [pressed, other] = turned.back ? [previous, next] : [next, previous];
+    (pressed.disabled ? other : pressed).focus({ preventScroll: true });
+  }
   void loadInto(body, 4, async (box) => {
     const spans = daySpans(await visitsBetween(start, end, ''), start, end);
     if (spans.length === 0) {
@@ -200,9 +228,9 @@ export function openHour(data: WindowData, day: string, hour: number, from?: Det
     const pages = pagesIn(spans);
     const sites = new Set(spans.map((span) => span.site)).size;
     const lanes = hourLanes(spans, (site) => openSite(data, site, day, opened));
+    read.textContent = `看了 ${duration(unionSeconds(spans))}，${String(sites)} 个网站，${String(pages.length)} 个页面`;
     fill(
       box,
-      lead(`看了 ${duration(unionSeconds(spans))}，${String(sites)} 个网站，${String(pages.length)} 个页面`),
       chartBox(timeline({ label: '这一小时在看什么', from: start, to: end, lanes, laneHeight: 28 })),
       heading('看过的页面'),
       rows(

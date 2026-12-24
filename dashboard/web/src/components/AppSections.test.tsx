@@ -80,7 +80,7 @@ describe('备份 of an app that verifies and copies its backups', () => {
     render(
       <>
         <SignalsSection reg={REG} entry={WATCH} card={detail} state={undefined} now={NOW} />
-        <BackupSection backup={appBackup(detail)} extra={overview} now={NOW} />
+        <BackupSection backup={appBackup(detail)} extra={overview} unread={null} now={NOW} />
       </>,
     );
   };

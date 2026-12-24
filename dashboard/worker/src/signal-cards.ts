@@ -43,6 +43,8 @@ export const ANY_SOURCE = '*';
 export const HOME_SOURCES: readonly string[] = [ANY_SOURCE, 'cloudflare', 'dashboard'];
 
 const indexed = new WeakMap<readonly SignalCard[], ReadonlyMap<string, SignalCard>>();
+const heldBySource = new WeakMap<readonly SignalCard[], ReadonlyMap<string, ReadonlySet<string>>>();
+const NONE_HELD: ReadonlySet<string> = new Set();
 
 /** The card of a source's code: its own, else the one Home has for any app. */
 export function cardOf(cards: readonly SignalCard[], source: string, code: string): SignalCard | undefined {
@@ -52,6 +54,20 @@ export function cardOf(cards: readonly SignalCard[], source: string, code: strin
     indexed.set(cards, index);
   }
   return index.get(`${source}/${code}`) ?? index.get(`${ANY_SOURCE}/${code}`);
+}
+
+/** The codes of a source that mean "held by a switch", by its own cards; asked for every entry of every overview. */
+export function heldOf(cards: readonly SignalCard[], source: string): ReadonlySet<string> {
+  let index = heldBySource.get(cards);
+  if (index === undefined) {
+    const held = Map.groupBy(
+      cards.filter((card) => card.held === true),
+      (card) => card.source,
+    );
+    index = new Map([...held].map(([from, own]) => [from, new Set(own.map((card) => card.code))]));
+    heldBySource.set(cards, index);
+  }
+  return index.get(source) ?? NONE_HELD;
 }
 
 /** The flow with each stage's signals: the codes of its entry's cards that name the stage, in the cards' order. */

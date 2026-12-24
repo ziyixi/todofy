@@ -16,6 +16,8 @@ import type { Release } from '../lib/release-history';
 import { requestsBy, type AppRequests } from '../lib/usage';
 import { ChecksStopped } from './ChecksStopped';
 import { EntryWindow, type Picked } from './EntryWindow';
+import { NoRequests } from './NoRequests';
+import { Empty } from './ui';
 
 /** One app as the board draws it. */
 interface Row {
@@ -93,7 +95,7 @@ interface LeadersProps {
   title: string;
   note: string;
   /** Said when the answer was read and nobody leads; never for one that was not. */
-  empty: string;
+  empty: ReactNode;
   answer: Answer;
   parts: Share[];
 }
@@ -111,7 +113,7 @@ function Leaders({ title, note, empty, answer, parts }: LeadersProps) {
       ) : answer === 'failed' ? (
         <p className="empty">读不到，过一会儿再看。</p>
       ) : parts.length === 0 ? (
-        <p className="empty">{empty}</p>
+        empty
       ) : (
         <Chart drawing={drawing} />
       )}
@@ -245,21 +247,21 @@ export function AppsBoard({
         <Leaders
           title="今天谁的请求最多"
           note="UTC 的今天到现在"
-          empty="今天还没有请求。"
+          empty={<NoRequests />}
           answer={usage.data !== undefined && cloudflare === undefined ? 'failed' : answerOf(usage)}
           parts={leading.requests}
         />
         <Leaders
           title="两周里谁不顺"
           note="小问题和中断加起来多久"
-          empty="两周里都正常。"
+          empty={<Empty>两周里都正常。</Empty>}
           answer={answerOf(query)}
           parts={leading.troubled}
         />
         <Leaders
           title="两周里谁上线最多"
           note="一次上线算一次"
-          empty="还没有上线的记录。"
+          empty={<Empty>还没有上线的记录。</Empty>}
           answer={answerOf(releases)}
           parts={leading.released}
         />

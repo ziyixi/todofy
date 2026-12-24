@@ -12,13 +12,14 @@ import { Board, Chart, Detail, Facts as Line, Legend, Panel, DetailRows } from '
 import { useMemo, useState } from 'react';
 import type { DeclaredJob } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
 import { useJobOverview } from '../api/queries';
-import { PageUnread, ReadAgain } from '../components/PageRead';
+import { PageUnread, ReadAgain, usePageAge } from '../components/PageRead';
 import { Empty, Fact, Facts, Pill, Time } from '../components/ui';
 import {
   everyText,
   keptSince,
   nextOf,
   reasonText,
+  recordsReadAt,
   RUN_WORDS,
   RUNS_KEPT,
   runsOf,
@@ -253,13 +254,16 @@ export function JobsView({ registry, now }: { registry: Reg; now: Date }) {
   const query = useJobOverview();
   const [picked, setPicked] = useState<string | null>(null);
   const rows = useMemo(() => rowsOf(registry, query.data?.jobs ?? []), [registry, query.data]);
+  const self = registry.entries.find((entry) => entry.status_type === 'self')?.id;
+  const readAt = recordsReadAt(query.data?.jobs ?? [], self);
+  usePageAge(readAt);
   if (query.data === undefined) return <PageUnread query={query} failed="读不到后台任务的记录" />;
   const row = rows.find(({ declared }) => declared.id === picked);
   const unseen = rows.filter(({ declared }) => declared.job === undefined);
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">后台任务</h1>
-      <ReadAgain query={query} at={query.dataUpdatedAt} now={now} />
+      <ReadAgain query={query} at={readAt ?? query.dataUpdatedAt} now={now} />
       <Line
         items={[
           { name: '任务', value: `${String(rows.length)} 个` },

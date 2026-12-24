@@ -22,3 +22,9 @@
   align-items: center;
   gap: 3px;
 }
+.task-meta > .task-meta-project {
+  max-width: 100%;
+}
+.task-meta-project > .project-dot {
+  margin-left: 0;
+}

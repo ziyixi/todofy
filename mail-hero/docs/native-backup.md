@@ -73,6 +73,7 @@ R2/D1调用至多400次（其中D1查询至多20次），剩余额度不够一�
 `bazel test //mail-hero/worker/test:native-backup-runner-runtime_test --test_env=MAILHERO_BACKUP_QUOTA_AUDIT=1`。
 
 临时故障在原租约内重试，超时释放业务暂停；整份失败后隔一小时再试一次，仍失败就等第二天，因为每份快照都会暂停解析和投递。
+不再自己重试的快照（失败两次，或等 owner 处理）在 Home 的后台任务里显示没做成，不写会再试。
 owner 在当天计划时间之后请求并完成的快照算作当天那一份，不再重复做。
 缺文件/坏配置/超容量等结构错误暂停自动整批重跑，显示安全错误码，等待明确重试。
 只有完整复制成功才更新 `last_backup_at`；Home 的过旧告警据此恢复，不能用部署成功替代。

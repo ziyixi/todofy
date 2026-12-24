@@ -25,7 +25,8 @@ import {
 } from './format.ts';
 import { dayMark } from './outcome.ts';
 import { issueHref, openToday, runHref, type Opened } from './route.ts';
-import { dropped, endingOf, lanesOf, sentTime, stateOf, type Day } from './today.ts';
+import { sourceName } from './sources.ts';
+import { dropped, lanesOf, runWords, sentTime, stateOf, type Day } from './today.ts';
 import {
   candidateDays,
   deliveryGrid,
@@ -195,7 +196,7 @@ function DayWindow({ id, days, edition }: WindowProps) {
         <StateMark state={stateOf(mark.tone)} />
         {run
           ? words(
-              endingOf(run, sent),
+              runWords(run, sent),
               run.end_time !== undefined && `用了 ${duration(seconds(run.start_time, run.end_time))}`,
               run.usage?.call_count !== undefined && `调用模型 ${count(run.usage.call_count)} 次`,
             )
@@ -214,7 +215,6 @@ function DayWindow({ id, days, edition }: WindowProps) {
 function FeedsWindow({ days, run }: WindowProps) {
   const options = useMemo(() => feedDays(days, openToday), [days]);
   const catalog = useQuery(sourceCatalogQuery);
-  const names = new Map((catalog.data?.sources ?? []).map((source) => [source.id, source.display_name]));
   const failures = run?.feeds?.failures ?? [];
   return (
     <>
@@ -222,7 +222,7 @@ function FeedsWindow({ days, run }: WindowProps) {
         {run?.feeds
           ? words(
               `最近一次 ${run.feeds.source_count ?? 0} 个订阅源里 ${run.feeds.ok_count ?? 0} 个正常`,
-              run.feeds.seed_count !== undefined && `送来 ${count(run.feeds.seed_count)} 条线索`,
+              run.feeds.seed_count !== undefined && `送来 ${count(run.feeds.seed_count)} 条`,
             )
           : '最近一次运行没有订阅源的记录'}
         。
@@ -234,7 +234,7 @@ function FeedsWindow({ days, run }: WindowProps) {
           <ul className="pc-detail-rows">
             {failures.map((failure) => (
               <li key={failure.source_id}>
-                <span>{names.get(failure.source_id) ?? failure.source_id}</span>
+                <span>{sourceName(catalog.data, failure.source_id)}</span>
                 <span>{sourceCode(failure.code).label}</span>
               </li>
             ))}
@@ -333,7 +333,7 @@ function DeliveryWindow({ days, run, edition }: WindowProps) {
   return (
     <>
       <Lead>
-        {run ? `${issueDate(run.issue_date)}：${endingOf(run, sentTime(run, edition))}。` : ''}
+        {run ? `${issueDate(run.issue_date)}：${runWords(run, sentTime(run, edition))}。` : ''}
         {run?.delivery_state === 'unknown' ? '先核对实际邮件，不能换请求键重发。' : ''}
         发出是邮件服务收下了；点一天看那次运行。
       </Lead>

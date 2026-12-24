@@ -9,7 +9,7 @@ signals_none = "这里是集群的声明和只读的状态接口；哪里坏了�
 [[entries]]
 id = "platform-runtime"
 name = "平台运行时"
-description = "运行状态 API；由 Fleet 展示状态"
+description = "运行状态 API；由「服务器」展示状态"
 group = "hidden"
 icon = "server"
 accent = "slate"

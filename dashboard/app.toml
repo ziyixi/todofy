@@ -377,7 +377,7 @@ cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 [[operations]]
 id = "canary_run"
 title = "运行金丝雀"
-description = "立即发起一次邮件到任务的端到端金丝雀：Mail Hero 合成测试邮件，Todofy 用模型概括后结束、不建任务。与 owner 的手动次数分开计，每个 UTC 日最多 3 次，同时只跑一个。"
+description = "立即发起一次邮件到任务的端到端金丝雀：「邮件 › 收件」合成测试邮件，「邮件 › 摘要」用模型概括后结束、不建任务。与 owner 的手动次数分开计，每个 UTC 日最多 3 次，同时只跑一个。"
 method = "home"
 tier = "T1"
 undo = "idempotent"
@@ -430,7 +430,7 @@ cost = { source_requests = 0, model_microusd = 0 }
 # 05:47 UTC: clear of the other apps' daily backups (04:17 to 05:25) and of Home's half-hour ticks.
 [[jobs]]
 id = "home-backup"
-title = "Home 备份"
+title = "个人控制台备份"
 schedule = "47 5 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"
@@ -670,7 +670,7 @@ caused_by = [
   { source = "mail-hero", code = "status_unavailable" },
   { source = "mail-hero", code = "app_unreachable" },
 ]
-note = "每天寄一封假邮件走一遍全程，这次没能开始。看 Mail Hero 的 startCanary 答了什么。"
+note = "每天寄一封假邮件走一遍全程，这次没能开始。看「邮件 › 收件」的 startCanary 答了什么。"
 
 [[signals]]
 code = "canary_not_delivered"
@@ -685,7 +685,7 @@ caused_by = [
   { source = "mail-hero", code = "app_unreachable" },
   { source = "todofy", code = "maintenance_mode" },
 ]
-note = "假邮件从 Mail Hero 出发，没有送到。看那次投递的错误码。"
+note = "假邮件从「邮件 › 收件」出发，没有送到。看那次投递的错误码。"
 
 [[signals]]
 code = "canary_consumer_failed"
@@ -704,7 +704,7 @@ caused_by = [
   { source = "model-router", code = "api_spend_limit" },
   { source = "model-router", code = "caller_spend_limit" },
 ]
-note = "假邮件送到了 Todofy，摘要没有做出来。看结果里的错误码（如 llm_quota 是模型的额度）。"
+note = "假邮件送到了「邮件 › 摘要」，摘要没有做出来。看结果里的错误码（如 llm_quota 是模型的额度）。"
 
 [[signals]]
 code = "canary_skipped"

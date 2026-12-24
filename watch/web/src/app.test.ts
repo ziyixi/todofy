@@ -48,6 +48,56 @@ describe('every change by time', () => {
     expect(lines(root)).toHaveLength(1);
   });
 
+  it('都看过了 reads what the 没读 list of the time chosen holds, and 撤销 makes just those new again', async () => {
+    const hours = (count: number) => ({ detectTime: timestampFromMs(NOW - count * 3_600_000) });
+    const server = new FakeServer(
+      [watch('kettle')],
+      [
+        change('kettle', '0mvg000000000005', hours(1)),
+        change('kettle', '0mvg000000000004', { ...hours(2), state: Change_State.ACKNOWLEDGED }),
+        change('kettle', '0mvg000000000003', hours(3)),
+        change('kettle', '0mvg000000000007', { ...hours(4), state: Change_State.PENDING_CONFIRMATION }),
+        change('kettle', '0mvg000000000002', { ...hours(5), state: Change_State.SUPPRESSED }),
+        // Before the week shown.
+        change('kettle', '0mvg000000000001', hours(9 * 24)),
+      ],
+    );
+    const unread = () =>
+      server.changes.filter(({ state }) => state === Change_State.CONFIRMED).map(({ name }) => name.at(-1));
+    const root = await mount(server, '/?range=7d');
+    expect(text(root)).not.toContain('都看过了');
+    button(root, '没读').click();
+    // Not before the lines of 没读 stand there.
+    expect(button(root, '都看过了').disabled).toBe(true);
+    await until(() => lines(root).length === 2 && !button(root, '都看过了').disabled);
+    // Within the days shown, but nobody saw them: one found since, and one found before that was only now confirmed.
+    server.changes.unshift(change('kettle', '0mvg000000000006', { detectTime: timestampFromMs(NOW) }));
+    const late = server.changes.find(({ name }) => name.endsWith('7'));
+    Object.assign(late ?? {}, { state: Change_State.CONFIRMED, resolveTime: timestampFromMs(NOW) });
+    button(root, '都看过了').click();
+    await until(() => (document.getElementById('toast')?.textContent ?? '').includes('2 处都算读过了'));
+    expect(unread()).toEqual(['6', '7', '1']);
+    await until(() => lines(root).length === 2);
+    button(document.getElementById('toast') ?? document.body, '撤销').click();
+    await until(() => lines(root).length === 4);
+    expect(unread()).toEqual(['6', '5', '3', '7', '1']);
+    expect(text(document.body)).toContain('已撤销');
+  });
+
+  it('都看过了 waits for the lines of the time chosen: after a failed read those of the time before still stand', async () => {
+    const old = { detectTime: timestampFromMs(NOW - 9 * 24 * 3_600_000) };
+    const server = new FakeServer(
+      [watch('kettle')],
+      [change('kettle', '0mvg000000000002'), change('kettle', '0mvg000000000001', old)],
+    );
+    const root = await mount(server, '/?range=7d&show=new');
+    expect([lines(root).length, button(root, '都看过了').disabled]).toEqual([1, false]);
+    server.loseNextResponse = '/changes';
+    button(root, '28 天').click();
+    await until(() => text(root).includes('网络异常'));
+    expect([lines(root).length, button(root, '都看过了').disabled]).toEqual([1, true]);
+  });
+
   it('shows suppressed changes with their reason; ignoring a line updates the watch with the etag, and undo removes it', async () => {
     const server = new FakeServer(
       [watch('news')],

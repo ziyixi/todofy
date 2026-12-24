@@ -22,6 +22,12 @@ invocation_logs = false
 # Off until the account has that destination (handoff/trace-store-first-release.md).
 enabled = false
 
+# Home's app list for the switcher (packages/ui-shell/src/inject.ts): the private rows, which only the owner's page gets.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
 [vars]
 PUBLIC_HOST = "{{host}}"
 ACCESS_ISSUER = ""

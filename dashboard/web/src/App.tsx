@@ -138,8 +138,8 @@ interface TabContentProps {
 /** Over the shown tab: that its view could not be read, or not again. */
 function ViewUnread({ route, active, inbox, now }: Pick<TabContentProps, 'route' | 'active' | 'inbox' | 'now'>) {
   if (active.isError && !active.data) return <PageUnread query={active} failed="无法加载数据" />;
-  // One item stands on its own answer, which it speaks for itself.
-  if (route.view === 'items' && route.item !== undefined) return null;
+  // One item stands on its own answer and 总览 on one more, which they speak for themselves.
+  if (route.view === 'home' || (route.view === 'items' && route.item !== undefined)) return null;
   // 事项 stands on the inbox too.
   const shown = route.view === 'items' && !active.isError ? inbox : active;
   return <ReadAgain query={shown} at={shown.data?.generated_at} now={now} />;
@@ -154,11 +154,7 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
     <>
       <ViewUnread route={route} active={active} inbox={inbox} now={now} />
       {tab === 'home' ? (
-        <OverviewView
-          reg={registry}
-          around={{ home: home.data, cloudflare: cloudflare.data, ops: ops.data }}
-          now={now}
-        />
+        <OverviewView reg={registry} around={{ home, cloudflare: cloudflare.data, ops: ops.data }} now={now} />
       ) : tab === 'items' ? (
         <ItemsView
           registry={registry}

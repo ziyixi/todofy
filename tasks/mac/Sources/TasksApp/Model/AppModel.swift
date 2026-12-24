@@ -972,7 +972,8 @@ final class AppModel {
         anchor = ""
     }
 
-    /// One action on every selected task (`value`: project, date, deadline, priority or label).
+    /// One action on every selected task (`value`: project with its section (`ProjectChoice.id`), date, deadline,
+    /// priority or label).
     // feature: task.bulk
     func batch(_ action: BatchAction, value: String = "") async {
         await run(action, value: value, on: Array(selected), notice: action.notice)
@@ -1084,9 +1085,10 @@ final class AppModel {
                 })
             }
         case .move:
+            let place = ProjectChoice.place(value)
             return try await write(["project_id", "section_id", "parent_id"]) { body in
-                body.projectId = value
-                body.sectionId = ""
+                body.projectId = place.projectId
+                body.sectionId = place.sectionId
                 body.parentId = ""
             }
         case .priority:

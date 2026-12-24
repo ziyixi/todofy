@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CopyButton, Meter } from '../components/ui';
 import { RouteError } from './RouteError';
 import { overview, recommendationReport, setup, summaryReport } from '../test/fixtures';
-import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { apiError, mockApi, renderApp } from '../test/harness';
 
 describe('digest page', () => {
@@ -48,9 +47,10 @@ describe('digest page', () => {
     // The raw JSON is the wire JSON the newsletter gets, not the client's message.
     expect(JSON.parse(within(summary).getByText(/"computed_at"/).textContent ?? '')).toEqual(summaryReport());
     // Making it again takes the window's place: windows never stack.
-    await user.click(within(summary).getByRole('button', { name: '重新生成摘要' }));
+    await user.click(within(summary).getByRole('button', { name: '重新生成日报' }));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(screen.getByRole('dialog', { name: '重新生成每日摘要' })).toBeInTheDocument();
+    const again = screen.getByRole('dialog', { name: '重新生成今天的日报' });
+    expect(within(again).getByRole('button', { name: '重新生成' })).toBeInTheDocument();
   });
 
   it('dates a delayed report and offers to make a fresh one without writing on its own', async () => {
@@ -66,7 +66,7 @@ describe('digest page', () => {
     const full = screen.getByRole('dialog', { name: /9月28日的日报/ });
     expect(full).toHaveTextContent('不是今天的');
     await user.click(within(full).getByRole('button', { name: '现在生成日报' }));
-    expect(screen.getByRole('dialog', { name: '重新生成每日摘要' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '生成今天的日报' })).toBeInTheDocument();
     expect(calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
@@ -108,7 +108,7 @@ describe('digest page', () => {
     expect(within(screen.getByRole('dialog')).getAllByText('样例理由')).toHaveLength(5);
   });
 
-  it('recomputes a recommendation with the chosen top and shows a rate limit', async () => {
+  it('makes the ten picks the daily brief reads, in plain words, and shows a rate limit', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
       'GET /api/v1/latestReports': { name: 'latestReports' },
@@ -117,12 +117,14 @@ describe('digest page', () => {
     renderApp('/digest');
     expect(await screen.findByText(/还没有日报/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '现在生成推荐' }));
-    const dialog = screen.getByRole('dialog', { name: '重新生成推荐任务' });
-    await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 3 项');
-    await user.click(within(dialog).getByRole('button', { name: '重新生成' }));
+    const dialog = screen.getByRole('dialog', { name: '生成推荐' });
+    expect(dialog).toHaveTextContent('最多 10 件。每日简报下次读的就是这一份。');
+    expect(dialog).not.toHaveTextContent(/REPORT_|newsletter|\?top/);
+    expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '生成' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('RATE_LIMITED');
     const post = calls.find((call) => call.method === 'POST');
-    expect(post?.body).toMatchObject({ kind: 'recommendation', top_n: 3 });
+    expect(post?.body).toMatchObject({ kind: 'recommendation', top_n: 10 });
   });
 
   it('repeats the same recompute with the same action id after a network failure, UNAVAILABLE or RATE_LIMITED', async () => {
@@ -140,12 +142,12 @@ describe('digest page', () => {
     renderApp('/digest');
     await user.click(await screen.findByRole('button', { name: '现在生成日报' }));
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('newsletter 下次读取的就是新结果');
+    expect(dialog).toHaveTextContent('每日简报下次读的就是这一份');
     for (const code of ['NETWORK_ERROR', 'UNAVAILABLE', 'RATE_LIMITED']) {
-      await user.click(within(dialog).getByRole('button', { name: '重新生成' }));
+      await user.click(within(dialog).getByRole('button', { name: '生成' }));
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(code);
     }
-    await user.click(within(dialog).getByRole('button', { name: '重新生成' }));
+    await user.click(within(dialog).getByRole('button', { name: '生成' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // TodofyCore stores only a computed report (RecomputeReportRequest.request_id): every retry is the same request.
     const ids = calls
@@ -155,16 +157,19 @@ describe('digest page', () => {
     expect(new Set(ids).size).toBe(1);
   });
 
-  it('says when a recompute does not change what the newsletter reads', async () => {
+  it('shows the picks the daily brief reads, not a shorter list made earlier', async () => {
     const user = userEvent.setup();
-    mockApi({ 'GET /api/v1/latestReports': { name: 'latestReports' } });
+    const short = recommendationReport({ top_n: 3, tasks: [{ rank: 1, title: '旧的一件', reason: '样例理由' }] });
+    const reports = { ...stored['GET /api/v1/latestReports'], recommendations: [short, recommendationReport()] };
+    mockApi({ 'GET /api/v1/latestReports': reports });
     renderApp('/digest');
-    await user.click(await screen.findByRole('button', { name: '现在生成推荐' }));
-    const dialog = screen.getByRole('dialog', { name: '重新生成推荐任务' });
-    await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 3 项');
-    expect(dialog).toHaveTextContent('不会读到这一份');
-    await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 10 项');
-    expect(dialog).toHaveTextContent('就是这一份');
+    const panel = await screen.findByRole('region', { name: '推荐先做的' });
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(2);
+    expect(panel).not.toHaveTextContent('旧的一件');
+    await user.click(within(panel).getByRole('button', { name: '看理由' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '重新生成推荐' }));
+    const again = screen.getByRole('dialog', { name: '重新生成推荐' });
+    expect(within(again).getByRole('button', { name: '重新生成' })).toBeInTheDocument();
   });
 
   it('recomputes the summary without a top', async () => {
@@ -175,7 +180,7 @@ describe('digest page', () => {
     });
     renderApp('/digest');
     await user.click(await screen.findByRole('button', { name: '现在生成日报' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '重新生成' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '生成' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const post = calls.find((call) => call.method === 'POST');
     expect(post?.path).toBe('/api/v1/latestReports:recompute');

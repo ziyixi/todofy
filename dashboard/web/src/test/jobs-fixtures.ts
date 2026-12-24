@@ -51,18 +51,18 @@ const FAILED: Partial<Operation> = {
 };
 
 const PLANS: readonly Plan[] = [
-  { id: 'home-backup', entry: 'home', title: 'Home 备份', at: [5, 47], took: 4000 },
+  { id: 'home-backup', entry: 'home', title: '个人控制台备份', at: [5, 47], took: 4000 },
   {
     id: 'mail-backup',
     entry: 'mail-hero',
-    title: '收件备份',
+    title: '邮件 › 收件的快照备份',
     at: [4, 17],
     took: 7 * MINUTE,
     timeout: 10,
     odd: { 3: { attempt_count: 2 } },
   },
-  { id: 'todofy-backup', entry: 'todofy', title: '摘要备份', at: [10, 0], took: 40_000, odd: { 5: FAILED } },
-  { id: 'watch-backup', entry: 'watch', title: '监视备份', at: [11, 23], odd: { 0: FAILED }, late: true },
+  { id: 'todofy-backup', entry: 'todofy', title: '邮件 › 摘要的备份', at: [10, 0], took: 40_000, odd: { 5: FAILED } },
+  { id: 'watch-backup', entry: 'watch', title: '网页监视备份', at: [11, 23], odd: { 0: FAILED }, late: true },
   { id: 'store-backup', entry: 'nowhere', title: '整库备份', at: [11, 35], silent: true },
 ];
 

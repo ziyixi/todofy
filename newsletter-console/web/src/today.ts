@@ -33,6 +33,7 @@ import {
   seconds,
   shortDate,
   time,
+  trigger,
   wholeSeconds,
   type Tone,
 } from './format.ts';
@@ -92,7 +93,7 @@ function deliveryWords(run: Run, sent: string | undefined): string {
   }
 }
 
-/** How a run ended, for the facts line. */
+/** How a run ended, beside words that say which run it was. */
 export function endingOf(run: Run, sent?: string): string {
   switch (run.state) {
     case 'queued':
@@ -107,6 +108,12 @@ export function endingOf(run: Run, sent?: string): string {
   }
 }
 
+/** 手动，写好了，没有发出: a run that was not the day's own says so first, or a test looks like a failed issue. */
+export function runWords(run: Run, sent?: string): string {
+  const { trigger: begun = 'scheduled' } = run;
+  return begun === 'scheduled' ? endingOf(run, sent) : `${trigger(begun)}，${endingOf(run, sent)}`;
+}
+
 /** The line under the bar: today, the last 14 days, how long it took, the feeds. */
 export function factsOf(overview: Overview): Fact[] {
   const days = overview.days ?? [];
@@ -117,7 +124,7 @@ export function factsOf(overview: Overview): Fact[] {
   if (run.issue_date !== today) facts.push({ name: '今天', value: '还没有运行' });
   facts.push({
     name: run.issue_date === today ? '今天' : issueDate(run.issue_date),
-    value: endingOf(run, sentTime(run, overview.latest_edition)),
+    value: runWords(run, sentTime(run, overview.latest_edition)),
   });
   const sent = days.filter((day) => day.delivery_state === 'provider_accepted').length;
   facts.push({ name: `最近 ${days.length} 天`, value: `发出 ${sent} 天` });
@@ -173,12 +180,16 @@ function troubles(run: Run, types: readonly string[], unit: string): string {
   return failed === 0 ? '' : `，${failed} ${unit}失败`;
 }
 
-/** 203 条线索, with the feeds that failed when they were many and the directions that did. */
+/**
+ * 订阅源送来 203 条, or 送来 203 条，5 个源失败: a step has no room for more, and what failed must not be cut off. 线索 is
+ * the flow's word: its total also has what the directions found by searching.
+ */
 function collectedWords(run: Run): string {
-  const leads = run.feeds?.seed_count;
-  const found = leads === undefined ? `${run.feeds?.ok_count ?? 0} 个来源` : `${count(leads)} 条线索`;
+  const sent = run.feeds?.seed_count;
   const feeds = feedsAreThin(run) ? `，${run.feeds?.failed_count ?? 0} 个源失败` : '';
-  return `${found}${feeds}${troubles(run, ['discovery'], '个方向')}`;
+  const failed = `${feeds}${troubles(run, ['discovery'], '个方向')}`;
+  if (sent === undefined) return `${run.feeds?.ok_count ?? 0} 个来源${failed}`;
+  return `${failed === '' ? '订阅源' : ''}送来 ${count(sent)} 条${failed}`;
 }
 
 /** 刊出 6 条, or how many were chosen where the run kept no story outcomes. */
@@ -364,6 +375,13 @@ function worthALane(node: RunNode): boolean {
 export const itemName = (node: RunNode, item: RunNodeItem): string =>
   node.type === 'discovery' ? directionName(item.item_id) : (item.label ?? item.item_id ?? '');
 
+/** The name of an item that a failure or a model call has only as its ID, as the run's own step names it. */
+export function itemNamed(run: Run, nodeId: string | undefined, itemId: string): string {
+  const node = run.nodes?.find((each) => each.node_id === nodeId);
+  const item = node?.items?.find((each) => each.item_id === itemId) ?? { item_id: itemId };
+  return node === undefined ? itemId : itemName(node, item);
+}
+
 const RUN_COLOURS: Readonly<Record<string, Colour>> = { failed: 'danger', unknown: 'warn', running: 'neutral' };
 
 const SEAM = 4000;
@@ -494,7 +512,7 @@ const minutes = (value: number | undefined): number | null => (value === undefin
 /** What happened on a day, under its column's number. */
 export function dayWords(day: Day): string {
   const mark = dayMark(day.status);
-  return day.run === undefined || mark.tone === 'ok' ? mark.label : endingOf(day.run);
+  return day.run === undefined || mark.tone === 'ok' ? mark.label : runWords(day.run);
 }
 
 /** How long each day's run took, red on the days without an issue, against the whole run's deadline. */
