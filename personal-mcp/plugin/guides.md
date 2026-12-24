@@ -193,8 +193,8 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
 - 只有闹钟响了才调用 `schedule_next`，和主人对话时不替闹钟调用。照该条闹钟的 `prompt` 调 `schedule_next({channel})`，
   这次只领该频道的正式、欠跑和试跑任务。每次按 `instructions` 做一件，用 `schedule_finish` 报结果。返回 `use` 时去指定
   连接再报一次，再回到原连接。每次续调都带原来的 `channel`。只有全局闹钟才始终用 `schedule_next({})`，它会领所有频道的任务。
-  `task` 为 null 时按这次的 `instructions` 收尾，该静默就不发消息，该问是否接手就问一句后结束。闹钟不用 `schedule_start`、
-  `owed` 和 `schedule_sync`。
+  `task` 为 null 时按这次的 `instructions` 收尾，该静默就不发消息，该问是否接手就问一句后结束。报 `unknown_channel` 时个人云
+  没有坏，是没有任务用这个频道了：用一句话告诉主人这条闹钟该停，闹钟要照 `assistant_setup` 重设。闹钟不用 `schedule_start`、`owed` 和 `schedule_sync`。
 - 每件任务各有一条自己的定时时：第一步是 `schedule_start({task})`，`task` 写在它的提示词里；最后一步是 `schedule_finish({task, outcome, code?})`，
   判断这次不用说话时也要报 `done`。晨报的 `day_brief`（full）和运维汇报的 `ops_brief`（full）会自动记开始，返回里的 `schedule`
   就是同一份答复，不用再调用 `schedule_start`；运维轮的开始和结束由 `ops_checkin` 自动记，两步都不用做。
@@ -204,9 +204,12 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
 - 照答复里的 `instructions` 做。按 `owed` 触发别的任务一次、报开始、报做完和 `schedule_sync`，是 owner 给定时任务的常设授权，
   定时读里也可以做；除此之外它不扩大写入授权。
 - owner 要新加、改时间、换频道或停掉一个定时任务时，只有闹钟的，用 `schedule_set({task, …})` 改登记库。换频道时传
-  `channel`，旧试跑记录会清除。逐条对照返回的 `alarms`，在对应频道用该条的 `prompt` 设闹钟，即使时间相同也分开设。
+  `channel`，旧试跑记录会清除；新任务也要说定频道，没有频道的没有闹钟会做。返回的 `alarms` 就是该有的全部：逐条对照，一样的
+  留着，缺的在对应频道用该条的 `prompt` 补上，其余会调 `schedule_next` 的闹钟都停掉。时间相同的不同频道也分开设。`make_up` 为
+  true 的是补漏闹钟，也要设，没有漏跑它就不出声。只有一个对话的助理改用 `alarms_one_chat` 的时间，prompt 都填 `alarm_prompt`。
   每件任务各有一条定时的，改完把那个频道的全部定时任务用 `schedule_sync({channel, tasks})` 报一次。`make_up`、
   `grace_minutes`、`valid_minutes`、`evidence` 是登记库的规则，owner 没说要改就不传。
+- owner 要你重设闹钟时，读 `assistant_setup({})`，只做第 5 步，别的步骤都不做。
 - owner 问哪个任务跑了没有，用 `schedule_list({})` 回答，不要凭任务列表的状态下结论。
 
 未报完成的任务在仍可补跑时会再次启动。recorded 为 false 时检查 use，按提示换连接交回执再回原频道，否则不用重复交回执。
