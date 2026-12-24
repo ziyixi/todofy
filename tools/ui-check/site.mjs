@@ -1,7 +1,7 @@
 // A site like production's for the check of how a page opens (open.spec.mjs): the login on another origin in front of
 // everything, as Cloudflare Access has it, a script of another site in every page that the browser loads from here, as
 // Cloudflare adds one, the built bundle in one release or the next, and the synthetic answers of the app's ui_check.json,
-// which can be held back, fail at once or come in another writing.
+// which can be held back, fail at once or say something else.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
@@ -31,16 +31,20 @@ class Gate {
 }
 
 export class Site {
-  constructor(dist, api) {
+  constructor(dist, { api, changed }) {
     this.dist = dist;
     this.api = api;
-    /** What the owner's browser meets: the bundle under other names, no login, another writing of each answer. */
+    /** A text of the answers, and what stands in its place once they are other ones. */
+    this.changed = changed;
+    /** What the owner's browser meets: the bundle under other names, no login, other answers. */
     this.nextRelease = false;
     this.signedIn = true;
     this.rewritten = false;
     /** How often the read of a path is still to fail. */
     this.failing = new Map();
     this.answers = new Gate();
+    /** Whether a path is answered at once even while the answers are held back. */
+    this.atOnce = () => false;
     this.login = new Gate();
     /** The paths that the page read, and how many of the reads still wait. */
     this.asked = [];
@@ -99,10 +103,11 @@ export class Site {
       return;
     }
     this.waiting += 1;
-    await this.answers.open;
+    if (!this.atOnce(path)) await this.answers.open;
     this.waiting -= 1;
     response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
-    response.end((text ?? JSON.stringify(body)) + (this.rewritten ? '\n' : ''));
+    const answer = text ?? JSON.stringify(body);
+    response.end(this.rewritten ? answer.replaceAll(...this.changed) : answer);
   }
 
   /** A file of the bundle, `opened` as a page. The next release is the same one with another name for its script. */

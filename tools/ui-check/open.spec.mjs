@@ -3,7 +3,7 @@
 // eyes, gets shorter for a moment or jumps to its top fails here.
 //
 // The page is the first that the app's ui_check.json names, with the answers recorded there; it must be longer than the
-// window. site.mjs stands for the service and the login in front of it.
+// window. `changed` there is a text of those answers that the page shows, and another one for its place. site.mjs stands for the service and the login in front of it.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -18,7 +18,7 @@ let site;
 let kept;
 
 test.beforeEach(async ({ context }) => {
-  site = new Site(runfile(process.env.UI_CHECK_DIST ?? ''), config.api);
+  site = new Site(runfile(process.env.UI_CHECK_DIST ?? ''), config);
   await site.start();
   await context.clock.setFixedTime(new Date(config.now));
   // The first visit: from here on the page and its last answers are on the device.
@@ -85,12 +85,19 @@ test('other answers than the kept ones take their place where the owner is', asy
   site.rewritten = true;
   site.answers.hold();
   const opened = await open(context);
+  const [before, after] = config.changed.map((text) => opened.page.getByText(text).first());
+  await expect(before).toBeVisible();
+  await expect(after).toHaveCount(0);
   site.answers.letGo();
+  await expect(after).toBeVisible();
+  await expect(before).toHaveCount(0);
   await stays(opened);
 });
 
 test('reads that fail once are asked for again, and nothing else', async ({ context }) => {
   for (const path of kept) site.failing.set(path, 1);
+  // What came the first time is not asked for again.
+  site.atOnce = (path) => !kept.includes(path);
   site.answers.hold();
   const opened = await open(context);
   const [path] = site.asked;
@@ -100,6 +107,8 @@ test('reads that fail once are asked for again, and nothing else', async ({ cont
   expect(await top(opened.page)).toBe(opened.at);
   site.answers.letGo();
   await stays(opened);
+  const others = site.asked.filter((each) => !kept.includes(each));
+  expect(others).toEqual([...new Set(others)]);
 });
 
 test('without a network the page stays as it was left, and reads when there is one', async ({ context }) => {

@@ -213,13 +213,17 @@ describe('the first read of a page load', () => {
     expect(page.told()).toEqual([false, true]);
   });
 
-  it('shows what it showed however often the page reads again, until it is asked for once more', async () => {
+  it.each([
+    ['is refused', 500],
+    ['never comes', 0],
+  ])('shows what it showed when a read %s, until it is asked for once more', async (_, failure) => {
     const PEOPLE = '/api/v1/people';
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network')));
     service.set(PEOPLE, 'nobody');
     const before = load();
     await Promise.all([before.read(), before.read(PEOPLE)]);
     await settle();
-    service.set(NOTES, 'new').set(PEOPLE, 500);
+    service.set(NOTES, 'new').set(PEOPLE, failure);
     const page = load();
     const joined: Promise<string>[] = [];
     page.onFresh.mockImplementationOnce(() => joined.push(page.read(), page.read(PEOPLE)));
@@ -238,7 +242,8 @@ describe('the first read of a page load', () => {
     expect(page.told()).toEqual([false]);
     await settle(2 * FAILED_AGAIN_MS);
     expect(page.told()).toEqual([false, true]);
-    expect((await page.through(get(PEOPLE))).status).toBe(500);
+    const status = page.through(get(PEOPLE)).then((answer) => answer.status);
+    expect(await status.catch(() => 0)).toBe(failure);
   });
 
   it('is asked for once more alone: what came before it is not asked for a second time, however long ago', async () => {
@@ -402,12 +407,16 @@ describe('the first read of a page load', () => {
     service.set(NOTES, 'new');
     const page = load();
     page.answers.whole = true;
-    expect(await page.read()).toBe('old');
     held = [];
-    expect(await page.read('/api/v1/people')).toBe('nobody');
-    await settle();
+    expect(await Promise.all([page.read(), page.read('/api/v1/people')])).toEqual(['old', 'nobody']);
+    await settle(1);
+    const [noteCame, personCame] = held;
+    held = null;
+    noteCame?.();
+    await settle(200);
     expect(page.onFresh).not.toHaveBeenCalled();
-    await release();
+    personCame?.();
+    await settle(200);
     expect(page.onFresh).toHaveBeenCalledOnce();
   });
 });
@@ -571,7 +580,8 @@ describe('a login that has run out', () => {
     expect(page.trips).toEqual([
       { address: `${location.origin}/notes?tab=2&login=1`, build: '/assets/app-1.js', answers: { [whole()]: 'old' } },
     ]);
-    // It does not say that anything failed: the page is about to go.
+    // It does not say that anything failed, however long the login takes: the page is about to go.
+    await settle(3 * FAILED_AGAIN_MS);
     expect(page.onFresh).not.toHaveBeenCalled();
     // On the device it may be somebody else who opens the page next.
     expect(kept.names()).toEqual([]);
@@ -587,6 +597,7 @@ describe('a login that has run out', () => {
     await Promise.all([before.read(), before.read(other)]);
     await settle();
     access();
+    service.set(other, 0);
     const match = kept.match.bind(kept);
     vi.spyOn(kept, 'match').mockImplementation(async (url, options) => {
       if (url === other) await new Promise((resolve) => setTimeout(resolve, 100));
