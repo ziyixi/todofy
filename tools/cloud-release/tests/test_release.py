@@ -2,6 +2,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,12 +37,10 @@ RECORD = {"id": 1, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"
 
 def cut_answer() -> http.client.HTTPResponse:
     """An answer whose connection ends in the middle of its first chunk."""
-
-    class Connection:
-        def makefile(self, *_):
-            return io.BytesIO(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n[")
-
-    answer = http.client.HTTPResponse(Connection())
+    ours, provider = socket.socketpair()
+    with ours, provider:
+        provider.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n[")
+        answer = http.client.HTTPResponse(ours)
     answer.begin()
     return answer
 
