@@ -264,7 +264,7 @@ Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`�
 每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几；`provider_auth_failed`（critical）在某家 API 一天内、
 上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short`（warning）在 Newsletter 机器令牌
 （含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused`（warning）在最新推上来的预算没被采用时出现，
-Router 继续用上一份，Home 再问一次 `listSettings`，把是哪个版本、为什么写进事项。
+Router 继续用上一份（没有上一份时所有调用都停，`health=down`），Home 再问一次 `listSettings`，把是哪个版本、为什么写进事项。
 
 ## 备份
 

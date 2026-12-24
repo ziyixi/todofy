@@ -41,3 +41,28 @@ it('reports the refused budget and works with the one it kept', async () => {
     refusal: { version: { revision: bad.revision }, reason: 'invalid' },
   });
 });
+
+it('says which budget it refuses when it has none to go on with', async () => {
+  // A Worker that starts now: both rows are in a shape this release does not read.
+  const fresh = await startHarness();
+  try {
+    const bad = pushed('c');
+    await fresh.db
+      .prepare("INSERT INTO settings SELECT 'budget:accepted', '{}', ?, ? FROM settings WHERE name = 'budget'")
+      .bind(bad.revision, bad.publishedMs)
+      .run();
+    await fresh.db
+      .prepare("UPDATE settings SET body = '{}', revision = ?, updated_ms = ? WHERE name = 'budget'")
+      .bind(bad.revision, bad.publishedMs)
+      .run();
+    const ops = await fresh.mf.getWorker('router-ops-probe');
+    const status = (await (await ops.fetch(origin)).json()) as OpsStatus;
+    expect(status.health).toBe('down');
+    expect(status.signals).toContainEqual(
+      expect.objectContaining({ code: 'setting_refused', severity: 'warning', metrics: { count: 1 } }),
+    );
+    expect(status.signals.map(({ code }) => code)).not.toContain('status_unavailable');
+  } finally {
+    await fresh.dispose();
+  }
+});

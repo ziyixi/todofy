@@ -129,18 +129,15 @@ async function callersAtLimit(store: Store, budget: Budget, now: number): Promis
 }
 
 /**
- * The spend and credential signals (model-router/docs/design.md "Ops signals"): anthropic_spend_80 and api_spend_limit
- * against the budget's provider stops, caller_spend_limit naming the callers at their monthly cap, provider_auth_failed for an API
- * key refused AUTH_FAILURES times in a row, machine_credential_short for a short Newsletter token, setting_refused while
- * the newest pushed budget is not the one in force; and the estimates' counters.
+ * What the month's estimates say against the budget: anthropic_spend_80 and api_spend_limit against its provider stops,
+ * caller_spend_limit naming the callers at their monthly cap.
  */
-async function spendAndKeySignals(
-  env: Env,
+async function budgetSignals(
   store: Store,
+  budget: Budget,
+  estimates: readonly [SpendProvider, number][],
   now: number,
-): Promise<{ signals: SignalFacts[]; counters: Record<string, number> }> {
-  const estimates = await monthEstimates(store, now);
-  const budget = await store.budget();
+): Promise<SignalFacts[]> {
   const signals: SignalFacts[] = [];
   const anthropic = estimates.find(([provider]) => provider === 'anthropic')?.[1];
   const anthropicStop = providerStop(budget, 'anthropic', now);
@@ -157,7 +154,30 @@ async function spendAndKeySignals(
       severity: Severity.WARNING,
       metrics: Object.fromEntries(stopped.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)])),
     });
-  const refusedBudget = refusedSettings([budgetSetting(env.DB)]);
+  const callers = await callersAtLimit(store, budget, now);
+  if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: callers });
+  return signals;
+}
+
+/**
+ * The spend and credential signals (model-router/docs/design.md "Ops signals"): budgetSignals, setting_refused while
+ * the newest pushed budget is not the one in force, provider_auth_failed for an API key refused AUTH_FAILURES times in
+ * a row, machine_credential_short for a short Newsletter token; and the estimates' counters.
+ *
+ * A refused budget with no earlier one to go on with stops every call: the Router is down, and setting_refused says why.
+ * Without a budget and without a refusal D1 did not answer, and this throws.
+ */
+async function spendAndKeySignals(
+  env: Env,
+  store: Store,
+  now: number,
+): Promise<{ signals: SignalFacts[]; counters: Record<string, number>; down: boolean }> {
+  const setting = budgetSetting(env.DB);
+  const budget = await setting.current(now);
+  const refusedBudget = refusedSettings([setting]);
+  if (!budget && !refusedBudget) throw new Error('budget_unavailable');
+  const estimates = await monthEstimates(store, now);
+  const signals = budget ? await budgetSignals(store, budget, estimates, now) : [];
   if (refusedBudget)
     signals.push({
       code: 'setting_refused',
@@ -165,8 +185,6 @@ async function spendAndKeySignals(
       metrics: { count: refusedBudget.count },
       since: new Date(refusedBudget.sinceMs).toISOString(),
     });
-  const callers = await callersAtLimit(store, budget, now);
-  if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: callers });
   const refused = (await store.authFailures(now - DAY).catch(() => [])).filter((row) => row.failures >= AUTH_FAILURES);
   if (refused.length)
     signals.push({
@@ -183,7 +201,7 @@ async function spendAndKeySignals(
   const counters = Object.fromEntries(
     estimates.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)]),
   );
-  return { signals, counters };
+  return { signals, counters, down: !budget };
 }
 
 /** What D1 and RouterEngine say; it throws when one of them does not answer. */
@@ -236,6 +254,7 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
       spend,
       { counters: breaches },
     ),
+    down: spend.down,
   };
 }
 
