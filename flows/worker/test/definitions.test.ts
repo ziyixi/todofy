@@ -61,6 +61,34 @@ it('does not expose inner results to a sibling branch or to a common continuatio
   expect(() => compile(row)).toThrow('unknown_field');
 });
 
+it('lets a flow that starts by itself change another app only from a start time, and else only try', () => {
+  const row = change();
+  delete row.parsed.trial;
+  expect(() => compile(row)).toThrow('bad_start_time');
+  row.parsed.start.from = 'soon';
+  expect(() => compile(row)).toThrow('bad_start_time');
+  row.parsed.start.from = '2027-01-01T00:00:00Z';
+  expect(compile(row).first).toBe('page');
+  const paper = rows.find((other) => other.id === 'paper');
+  if (!paper) throw new Error('missing paper flow');
+  expect(() => compile({ ...paper, parsed: { ...paper.parsed, trial: true } })).toThrow('bad_starter');
+});
+
+it("keeps a page's words, and a model's words about it, out of a task", () => {
+  for (const words of ['${item.summary}', '看 ${item.after_context}', '${steps.page.intent}']) {
+    const row = change();
+    const direct = row.parsed.steps[1]?.switch?.[1]?.steps[0];
+    if (!direct?.with) throw new Error('setup');
+    direct.with['description'] = words;
+    expect(() => compile(row), words).toThrow('page_text_in_task');
+  }
+  const row = change();
+  const notify = row.parsed.steps[1]?.switch?.[2]?.steps[1]?.switch?.[1]?.steps[0];
+  if (!notify?.with) throw new Error('setup');
+  notify.with['title'] = '${steps.verdict.reason}';
+  expect(() => compile(row)).toThrow('page_text_in_task');
+});
+
 it('allows books.CreateBook only in assistant-started flows and rejects misuse of spend nodes', () => {
   const paper = rows.find((row) => row.id === 'paper');
   if (!paper) throw new Error('missing paper flow');

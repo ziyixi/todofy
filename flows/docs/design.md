@@ -60,12 +60,18 @@ steps:
                   - { id: failed, title: 告诉我, call: tasks.CreateInboxTask, with: { title: '读 ${inputs.link}（没能放上书架）', link: '${inputs.link}' } }
 ```
 
-- B `page_changed.yaml`：`start.list: watch.ListChanges`，`every: 5m`，`subject: ${item.name}`，`from: <T>`，
-  `skip: ${item.shadow == true}`。步骤：`watch.GetWatch(name=${item.name | parent})` → 分支：`notify_policy == "none"`
+- B `page_changed.yaml`：`start.list: watch.ListChanges`，`every: 5m`，`subject: ${item.name}`，切换后加 `from: <T>`
+  （切换前是 `trial: true`，见第八节），`skip: ${item.shadow == true}`。步骤：`watch.GetWatch(name=${item.name | parent})` → 分支：`notify_policy == "none"`
   记一笔；没有 `intent`（这个页面关心什么）或上下文被截断，直接建任务，不问模型；其余 `ask: worth-a-look`
   （关心什么、页面名、前后文字），问不到时当作「说不准」→ 值得或说不准建任务，不值得就 `record` 写下理由。
+  任务里只有网页的名字和 Watch 链接：变化摘要和模型的理由留在运行页，校验不让它们进任务（`watch/AGENTS.md` 的同一条规则）；
+  名字里带着被监视的网址时改写成「监视 <id>」。
 - 第三个小文件 `page_broken.yaml`「网页监视坏了」：Watch 的旧代码还负责告诉 owner「检查失效」「已自动暂停」，要一起搬：
-  列 `watch.ListWatches`，状态坏了或因坏太久暂停的，subject 是 `<watch 名>@<健康失败开始时间>`，直接建任务，不用模型。
+  列 `watch.ListWatches`，状态坏了或因坏太久暂停的，设为「不提醒」的跳过，subject 是 `<watch 名>@<健康失败开始时间>`，直接建任务，
+  不用模型。
+- 自己启动的流程必须写 `start.from`（从哪个时刻起归它管），或者写 `trial: true`（试运行），两样都没有就过不了校验。
+  `from` 比的是事情发生的时间：变化看确认时间，故障看第一次失败的时间。试运行照常列出、问模型、留下记录，但会改动别的应用的
+  步骤不真的去做，运行以「没打扰你」结束，本来要发什么可以在那一步里看到。
 
 ## 四、节点与安全边界
 
@@ -93,7 +99,7 @@ steps:
   的 `TASKS.createInboxTask`（`proto/tasks/inbox/v1/task_inbox.proto`），错误码 `invalid_input`、`daily_limit`、`unavailable`。
   它没有链接字段：流程文件里的 `link` 由节点写成描述里的一行链接，只允许本账户应用的地址或运行输入的那个链接。
 - **不重复**：请求 ID 由运行 id 加步骤算出（UUIDv5），步骤输入先冻结进库再发送。`CreateInboxTask` 和 `CreateBook` 都按请求
-  ID 去重。恢复备份之后，列表的起点是恢复时刻，免得把旧变化再报一遍。
+  ID 去重。恢复备份之后，列表的起点是恢复时刻，免得把旧变化和旧故障再报一遍。
 - **重试**：每步 15 秒起翻倍，最长 1 小时一次，直到 `at_most`；对方明确拒绝（4xx）就结束为失败，可在页面上重试。
   每次绑定调用都套 `limited(...)`（等 todofy#1132 合并，它也管住读回答正文的时间）。
 - **模型**：`ai-kit` 的 `ask(env.MODEL_ROUTER, feature, …)`，两个提示词 `flows/worker/ai/{paper-summary,worth-a-look}.prompt`，
@@ -121,9 +127,15 @@ steps:
 ## 八、切换 B（第 3 步），不丢也不重
 
 第一版先上线 `flows` 应用与三条流程，暂不删除 Watch 现有的任务通知代码（`watch/worker/src/{tasks,notify}.ts`）。
-待正式上线并确认 `page_changed` / `page_broken` 真实跑通后，再定一个时刻 T 写死在两边：流程 B 只收 T 及以后确认的变化（`start.from`），Watch 的旧代码只收 T 以前的。两边都在 T 之前发布。
-跑过真实变化后，下一个 PR 再删掉 `watch/worker/src/tasks.ts`、`notify.ts` 里通往 Tasks 的部分、绑定、信号、文档，并改 Home 的
-`dashboard/worker/src/registry-flows.ts`（系统图上 Watch → Tasks 的线）。每日「网页变化」汇总任务随之消失，改成一个变化一条。
+
+1. **试运行（现在）**：`page_changed` 和 `page_broken` 写着 `trial: true`，任务只由 Watch 的旧代码建，所以一个变化不会变成两条任务。
+   等到线上有一次真实变化在运行页上走完、结论也对，才进入下一步。
+2. **定时刻 T**：同一个 PR 里把两边写死，并在 T 之前发布。流程 B 用 `start.from: T` 换掉 `trial`，Watch 的旧代码只收 T 以前的。
+   两边比同一个时间：变化是确认时间（`resolve_time`），故障是第一次失败的时间（`failure_start`），不是 Watch 发汇总的时间（每天
+   14:00 UTC 以后，T 以前的变化可能在 T 以后才发出）。试运行留下、还没走完的运行属于 T 以前，引擎不会替它建任务。
+3. **删旧代码**：跑过真实变化，而且 T 以前开始的故障都已恢复或自动暂停、旧汇总已发完，下一个 PR 再删掉
+   `watch/worker/src/tasks.ts`、`notify.ts` 里通往 Tasks 的部分、绑定、信号、文档，并改 Home 的
+   `dashboard/worker/src/registry-flows.ts`（系统图上 Watch → Tasks 的线）。每日「网页变化」汇总任务随之消失，改成一个变化一条。
 
 ## 九、验收
 

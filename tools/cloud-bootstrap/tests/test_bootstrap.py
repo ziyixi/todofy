@@ -755,8 +755,11 @@ class Cloud(unittest.TestCase):
             self.assertEqual(imports[address], f"{prefix}/{identifier}")
 
     def test_provider_import_segments_match_the_resource_kind(self):
+        """Every managed address, not only those config/resources.toml records now: a new account records them all."""
         resources = tomllib.loads((ROOT / "config/resources.toml").read_text())
-        imports = inventory.known_imports(resources, {})
+        every = dict.fromkeys(inventory.MANAGED_ADDRESSES, "00000000-0000-4000-8000-000000000000")
+        imports = inventory.known_imports(resources, {}, every)
+        self.assertLessEqual(inventory.MANAGED_ADDRESSES, imports.keys())
         segments = {
             "cloudflare_d1_database": 2,
             "cloudflare_r2_bucket": 3,
@@ -764,6 +767,8 @@ class Cloud(unittest.TestCase):
             "cloudflare_zero_trust_access_identity_provider": 3,
             "cloudflare_zero_trust_access_policy": 2,
             "cloudflare_zero_trust_access_service_token": 3,
+            "cloudflare_zero_trust_tunnel_cloudflared": 2,
+            "cloudflare_zero_trust_tunnel_cloudflared_config": 2,
             "cloudflare_dns_record": 2,
             "cloudflare_email_routing_rule": 2,
         }
