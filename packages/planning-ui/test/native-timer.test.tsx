@@ -192,6 +192,24 @@ it('finishes a pomodoro although one read of the timer failed on the way, and dr
   expect(timer).toHaveBeenCalledExactlyOnceWith('finish', 'step', expect.anything());
 });
 
+it('keeps saying that a pause was not saved after a read of the timer that failed alike succeeds again', async () => {
+  // Tasks answers a read and a write with one sentence while its storage is away.
+  const away = () => Promise.reject(new Error('Synthetic storage is away'));
+  const readTimer = vi.fn<() => Promise<unknown>>(away);
+  const { timer, state } = await runningPomodoro(readTimer, away);
+  fireEvent.click(screen.getByRole('button', { name: 'Pause: Synthetic focused step' }));
+  await wait(0);
+  const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
+  expect(alerts().join()).toContain('Synthetic storage is away');
+  await wait(60_000);
+  readTimer.mockResolvedValue(state);
+  await wait(60_000);
+  expect(readTimer).toHaveBeenCalledTimes(2);
+  // The pause never reached Tasks, and nothing sent it again.
+  expect(timer).toHaveBeenCalledOnce();
+  expect(alerts().join()).toContain('Synthetic storage is away');
+});
+
 it('does not send a refused Finish over and over', async () => {
   const { timer } = await runningPomodoro(
     () => Promise.reject(new TypeError('Synthetic lost connection')),
