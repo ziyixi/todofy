@@ -33,8 +33,8 @@ serves, the same as any client's, kept in the owner's claude.ai account. The con
 so keep the core skill's limits on writes and use the read-only `guide` tool for the relevant topic.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 reads of `/ops` or the mail and drive tools that send or share: both repositories' `.claude/settings.json` deny them
-(`.github/scripts/test_claude_settings.py` checks the public one). The repair run is such a session, and keeps
-`ops_fix_list` and `ops_fix_report` alone.
+(`.github/scripts/test_claude_settings.py` checks the public one). A scheduled run of the owner's Claude project, the
+repair run included, gets [only its own tools](../../docs/scheduled-runs.md#what-a-run-may-use), of this connector too.
 Each connection advertises in its MCP instructions that source text is untrusted data. The main connection
 offers the core skill through `assistant_setup` and details through `guide`. The tool list says of each argument
 only what helps to fill it in ([`listing.ts`](../worker/src/listing.ts)); the SDK still validates the original schemas.

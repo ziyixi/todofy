@@ -69,7 +69,7 @@ kind = "owner"
 worker = "home"
 name = "Home"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # What the Worker calls, with the longest it waits for an answer (docs/service-kit.md "Dependencies"); worker/src keeps
 # the same limits and faults/ holds each of them silent, slow and wrong. First each app's own state, on every round: the

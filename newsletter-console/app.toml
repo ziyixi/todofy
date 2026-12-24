@@ -46,7 +46,7 @@ worker = "newsletter-console"
 name = "Newsletter"
 paths = [""]
 runtime_paths = ["/api/newsletter/v1/*"]
-session = "24h"
+session = "168h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
 # (faults/) take them from here.

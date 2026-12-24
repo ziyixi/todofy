@@ -419,6 +419,13 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn('type       = "onetimepin"', identity)
         self.assertNotIn("identity_provider.email", code + (INFRA / "platform.tf").read_text())
 
+    def test_a_sign_in_lasts_a_week_and_goes_straight_to_the_only_provider(self):
+        """But a day where the page hands out keys, and for the assistant's connections, whose clients use OAuth."""
+        code = (INFRA / "access.tf").read_text()
+        day = {key for key, value in hcl_map(code, "owner_apps").items() if 'session = "168h"' not in value}
+        self.assertEqual(day, {"api", "personal-mcp"})
+        self.assertEqual(code.count('auto_redirect_to_identity  = each.key != "personal-mcp"'), 1)
+
     def test_recall_machine_routes_bypass_only_the_exact_upload_path(self):
         """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy and
         the extension's exact upload route alone, never the export routes, the owner API, the UI or the whole host."""

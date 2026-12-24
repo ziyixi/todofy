@@ -98,7 +98,7 @@ kind = "owner"
 worker = "example"
 name = "Example"
 paths = [""]                   # host itself; "/_/*" is a path scope
-session = "24h"                # 6h, 24h or 168h
+session = "168h"               # 6h, 24h or 168h; an owner app's page has a week
 ```
 
 An owner application may also gate paths on the data-plane tunnel host (`vps.platform_services_host` in

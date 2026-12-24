@@ -1,16 +1,22 @@
-"""The Claude project's record of its own scheduled runs (runs.py)."""
+"""The Claude project's record of its own scheduled runs (runs.py), and what each may use (limits.py)."""
 
 from __future__ import annotations
 
 import contextlib
 import io
 import json
+import os
+import re
+import subprocess
 import tempfile
 import unittest
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
+from unittest import mock
 from zoneinfo import ZoneInfo
 
+import limits
 import runs
 
 ZONE = ZoneInfo("America/Los_Angeles")
@@ -19,6 +25,10 @@ REVIEW, FIX, WEEKLY = "private_review", "ops_fix", "weekly_upkeep"
 
 def at(day: str, clock: str) -> datetime:
     return datetime.fromisoformat(f"{day}T{clock}:00").replace(tzinfo=ZONE).astimezone(UTC)
+
+
+def hook_refuses(settings: dict[str, Any], tool: str) -> bool:
+    return any(re.search(entry["matcher"], tool) for entry in settings["hooks"]["PreToolUse"])
 
 
 class RunsTest(unittest.TestCase):
@@ -33,6 +43,12 @@ class RunsTest(unittest.TestCase):
             "tasks": {run: f"task-{run}" for run in runs.load_runs()[1]},
         }
         (self.folder / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+        # These tests may themselves run in a cloud session, whose own settings they must not change.
+        self.session = self.folder / "home/.claude/settings.json"
+        environment = {"HOME": str(self.folder / "home"), "CLAUDE_CODE_REMOTE": ""}
+        for patch in (mock.patch.dict(os.environ, environment), mock.patch("limits.time.sleep")):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def call(self, now: datetime, *arguments: str) -> tuple[int, str]:
         output = io.StringIO()
@@ -162,6 +178,128 @@ class RunsTest(unittest.TestCase):
         self.assertEqual(self.call(now, *ending), (1, "RUN_NOT_BEGUN"))
         (self.folder / "settings.json").unlink()
         self.assertEqual(self.call(now, "check", "--by", "a"), (1, "SETTINGS_MISSING"))
+
+    def begin_in_the_cloud(self, run: str = FIX) -> tuple[int, list[str]]:
+        os.environ["CLAUDE_CODE_REMOTE"] = "true"
+        code, lines = self.call(at("2027-01-04", "16:00"), "begin", run, "--by", "a")
+        return code, lines.splitlines()
+
+    def assert_not_limited(self) -> None:
+        code, lines = self.begin_in_the_cloud()
+        self.assertEqual((code, [line.partition(":")[0] for line in lines]), (1, ["LIMITS_NOT_SET"]))
+
+    def end_record(self, result: str) -> dict[str, Any]:
+        ending = ("end", FIX, "--by", "a", "--result", result, "--note", "n")
+        self.assertEqual(self.call(at("2027-01-04", "17:00"), *ending)[0], 0)
+        record: dict[str, Any] = json.loads((self.folder / FIX / "2027-01-04.json").read_text(encoding="utf-8"))
+        return record
+
+    def test_each_run_is_left_only_its_own_connector_tools(self) -> None:
+        everyones = (
+            "mcp__hearthbot__message_coordinator",
+            "mcp__claude-code-remote__fire_trigger",
+            "mcp__memory__read",
+        )
+        nobodys = (
+            "mcp__Personal_Cloud__mail_read",
+            "mcp__Personal_Cloud__tasks_delete",
+            "mcp__Gmail__send_message",
+            "mcp__ops-owner__ops_command",
+            "mcp__ops__ops_run",
+            "mcp__a-new-connection__read",
+        )
+        for run in runs.load_runs()[1].values():
+            self.session.unlink(missing_ok=True)
+            code, lines = self.begin_in_the_cloud(run.id)
+            self.assertEqual((code, lines[0]), (0, runs.LIMITED))
+            self.assertRegex(lines[1], "^RUN_DUE ")
+            settings = json.loads(self.session.read_text(encoding="utf-8"))
+            own = [f"mcp__{name}__{tool}" for name, tools in run.connections.items() for tool in tools]
+            for tool in (*own, *everyones):
+                with self.subTest(run=run.id, tool=tool):
+                    self.assertFalse(hook_refuses(settings, tool))
+                    self.assertTrue({tool, tool.rsplit("__", 1)[0]}.isdisjoint(settings["permissions"]["deny"]))
+                    self.assertRegex(tool, r"^[\w-]+$")  # Nothing in a name is a pattern of its own.
+            for tool in nobodys:
+                with self.subTest(run=run.id, tool=tool):
+                    self.assertTrue(hook_refuses(settings, tool))
+            self.assertIn("mcp__ops-owner", settings["permissions"]["deny"])
+
+    def test_a_connection_is_matched_by_its_whole_name(self) -> None:
+        for own, other in (("ops", "ops-owner"), ("ops-owner", "ops")):
+            settings = limits.limited({}, {own: ["ops_item_get"]})
+            self.assertFalse(hook_refuses(settings, f"mcp__{own}__ops_item_get"))
+            self.assertTrue(hook_refuses(settings, f"mcp__{other}__ops_item_get"))
+            self.assertIn(f"mcp__{other}", settings["permissions"]["deny"])
+            self.assertNotIn(f"mcp__{own}", settings["permissions"]["deny"])
+        self.assertTrue(hook_refuses(settings, "mcp__memory-2__read"))
+
+    def test_a_tool_with_an_unusual_name_is_refused(self) -> None:
+        settings = limits.limited({}, {"ops": ["ops_fix_list"]})
+        for tool in (
+            "mcp__ops__ops_fix_list.all",
+            "mcp__ops__ops_fix_list all",
+            "mcp__ops__ops_fix_list\nall",
+            "mcp__ops.eu__ops_fix_list",
+            "mcp__\nops__ops_fix_list",
+            "mcp__Büro 1/2__send'; exit 0; echo '",
+        ):
+            with self.subTest(tool=tool):
+                self.assertTrue(hook_refuses(settings, tool))
+
+    def test_the_hook_refuses_with_the_exit_status_that_blocks_a_call(self) -> None:
+        ((hook,),) = [entry["hooks"] for entry in limits.limited({}, {})["hooks"]["PreToolUse"]]
+        done = subprocess.run(["sh", "-c", hook["command"]], input="{}", capture_output=True, text=True, check=False)
+        self.assertEqual((done.returncode, done.stderr), (2, limits.REFUSAL + "\n"))
+
+    def test_the_limits_join_what_the_settings_hold_and_come_once(self) -> None:
+        hook = {"matcher": "Bash", "hooks": []}
+        before = {
+            "model": "m",
+            "permissions": {"deny": ["WebFetch"], "allow": ["Read"]},
+            "hooks": {"PreToolUse": [hook]},
+        }
+        self.session.parent.mkdir(parents=True)
+        self.session.write_text(json.dumps(before), encoding="utf-8")
+        self.begin_in_the_cloud()
+        once = json.loads(self.session.read_text(encoding="utf-8"))
+        self.assertEqual((once["model"], once["permissions"]["allow"]), ("m", ["Read"]))
+        self.assertEqual((once["permissions"]["deny"][0], once["hooks"]["PreToolUse"][0]), ("WebFetch", hook))
+        self.assertEqual(self.begin_in_the_cloud()[0], 0)
+        self.assertEqual(json.loads(self.session.read_text(encoding="utf-8")), once)
+
+    def test_only_a_run_that_is_due_in_a_cloud_session_is_limited(self) -> None:
+        self.assertEqual(self.call(at("2027-01-04", "16:00"), "begin", FIX, "--by", "b")[0], 0)
+        self.assertEqual(self.begin_in_the_cloud(), (3, ["RUN_HELD slot=2027-01-04 by=b"]))
+        self.assertFalse(self.session.exists())
+
+    def test_a_run_that_cannot_be_limited_does_not_go_on(self) -> None:
+        self.session.parent.mkdir(parents=True)
+        for unusable in ("{", "[]", '{"permissions": null}', '{"hooks": {"PreToolUse": {}}}'):
+            with self.subTest(settings=unusable):
+                self.session.write_text(unusable, encoding="utf-8")
+                self.assert_not_limited()
+        self.session.unlink()
+        self.session.mkdir()
+        self.assert_not_limited()
+        self.assertFalse(self.end_record("stopped")["limited"])
+
+    def test_a_run_outside_its_slot_is_limited_and_takes_no_slot(self) -> None:
+        os.environ["CLAUDE_CODE_REMOTE"] = "true"
+        self.assertEqual(self.call(at("2027-01-04", "03:00"), "limit", FIX), (0, runs.LIMITED))
+        self.assertTrue(limits.in_force(runs.load_runs()[1][FIX].connections))
+        self.assertFalse((self.folder / FIX).exists())
+
+    def test_a_run_without_its_record_is_limited_all_the_same(self) -> None:
+        (self.folder / "settings.json").unlink()
+        self.assertEqual(self.begin_in_the_cloud(), (1, [runs.LIMITED, "SETTINGS_MISSING"]))
+        self.assertTrue(limits.in_force(runs.load_runs()[1][FIX].connections))
+
+    def test_the_record_says_whether_the_limits_held_to_the_end(self) -> None:
+        self.begin_in_the_cloud()
+        self.assertTrue(self.end_record("changed")["limited"])
+        self.session.unlink()
+        self.assertFalse(self.end_record("changed")["limited"])
 
 
 if __name__ == "__main__":
