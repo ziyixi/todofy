@@ -123,8 +123,8 @@ message TodoistBudget {
   int32 window_call_limit = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// The daily D1 backup to the private R2 bucket (10:00 UTC), every table of Todofy's and of the Tasks app's D1 in
-// each one; the 7 newest stay, and one of each of the last 6 weeks. While a backup runs (a few minutes, never over 30) the ledger waits and owner writes are
+// The daily D1 backup to the private R2 bucket (10:00 UTC), every table of Todofy's D1 in each one; the newest 42 stay,
+// six weeks of them. While a backup runs (a few minutes, never over 30) the ledger waits and owner writes are
 // UNAVAILABLE.
 message BackupStatus {
   // The running job or the last outcome.

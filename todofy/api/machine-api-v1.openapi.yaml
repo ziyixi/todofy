@@ -135,8 +135,9 @@ paths:
       summary: The owner's dated tasks and settled reminders, for the reminders of today's edition.
       description: |
         Relayed to Personal MCP's NewsletterBridge; Todofy stores none of it. Read right before an edition is rendered.
-        Only open tasks with a time or a real deadline, today and the seven days after it, in the owner's time zone. A
-        source that cannot be read is empty and named in `unavailable`. The titles are the owner's: never logged.
+        Only open tasks: those with a time or a real deadline, today and the two weeks after it, in the owner's time
+        zone, and what is planned for today without either. A source that cannot be read is empty and named in
+        `unavailable`. The titles are the owner's: never logged.
       security:
         - reportBasic: []
       responses:
@@ -366,9 +367,9 @@ components:
                 properties:
                   key: {type: string, description: 'Stable across days: `todo.tasks.<task ID>`.'}
                   title: {type: string, maxLength: 200}
-                  kind: {enum: [timed, deadline]}
+                  kind: {enum: [timed, deadline, planned]}
                   day: {type: string, format: date}
-                  time: {type: string, pattern: '^([0-2][0-9]:[0-5][0-9])?$', description: Empty for a deadline.}
+                  time: {type: string, pattern: '^([0-2][0-9]:[0-5][0-9])?$', description: Empty for a deadline and a planned task.}
         agreements:
           type: array
           description: The owner's memories that are marked for the newsletter or silence some of its reminders.
