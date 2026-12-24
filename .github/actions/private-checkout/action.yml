@@ -1,5 +1,5 @@
 name: private-checkout
-description: Fetch one pinned private commit with the read-only key, printing no commit metadata and keeping no credential.
+description: Fetch one pinned private commit, printing no commit metadata and keeping no credential.
 inputs:
   revision:
     description: Exact 40-character private gitlink commit
@@ -8,13 +8,15 @@ inputs:
     description: Absent or empty destination directory, relative to the workspace
     required: true
   ssh-key:
-    description: Existing read-only private repository deploy key
+    description: "Private repository deploy key: the read-only one, or for branch 'advance' the one that may write"
     required: true
   history:
     description: "'commit' fetches only the pinned commit; 'ancestry' also fetches its complete ancestry"
     required: true
   branch:
-    description: "'main' refuses a commit not yet on the private repository's main branch; 'any' takes any reachable commit"
+    description: >-
+      'main' refuses a commit not yet on the private repository's main branch; 'advance' first moves that branch forward
+      to hold the commit; 'any' takes any reachable commit
     required: true
 runs:
   using: composite
@@ -39,7 +41,7 @@ runs:
           *) refuse PRIVATE_CHECKOUT_INPUT_INVALID ;;
         esac
         case "$PRIVATE_CHECKOUT_BRANCH" in
-          main|any) ;;
+          main|advance|any) ;;
           *) refuse PRIVATE_CHECKOUT_INPUT_INVALID ;;
         esac
         [[ "$PRIVATE_CHECKOUT_REVISION" =~ ^[0-9a-f]{40}$ ]] || refuse PRIVATE_CHECKOUT_INPUT_INVALID
@@ -89,17 +91,43 @@ runs:
             sleep $((10 + RANDOM % 11))
           done
         }
-        if [ "$PRIVATE_CHECKOUT_BRANCH" = main ]; then
+        remote=git@github.com:ziyixi/todofy-private.git
+        if [ "$PRIVATE_CHECKOUT_BRANCH" != any ]; then
           # Production jobs run only private commits already on the private main branch: main's history, fetched into
           # a scratch repository this step removes, must contain the pinned commit before anything is checked out.
           main_history="$credentials/main.git"
           git -c init.defaultBranch=private init -q --bare "$main_history" > "$log" 2>&1 || refuse PRIVATE_CHECKOUT_FAILED
-          private_fetch "$main_history" git@github.com:ziyixi/todofy-private.git +refs/heads/main:refs/heads/main
-          git -C "$main_history" merge-base --is-ancestor "$PRIVATE_CHECKOUT_REVISION" refs/heads/main > "$log" 2>&1 ||
-            refuse PRIVATE_CHECKOUT_NOT_ON_MAIN
+          private_fetch "$main_history" "$remote" +refs/heads/main:refs/heads/main
+          contains() { git -C "$main_history" merge-base --is-ancestor "$1" "$2" > "$log" 2>&1; }
+          # `advance` moves the branch when it lacks the commit, never by force: to the commit itself, or, when the
+          # branch has commits of its own, to a merge that keeps both sides. A conflict leaves the branch as it was.
+          if [ "$PRIVATE_CHECKOUT_BRANCH" = advance ] && ! contains "$PRIVATE_CHECKOUT_REVISION" refs/heads/main; then
+            private_fetch "$main_history" "$remote" "$PRIVATE_CHECKOUT_REVISION"
+            # Git refuses the push when the branch moved since the fetch; the next attempt starts from where it is now.
+            for attempt in 1 2 3; do
+              next=$PRIVATE_CHECKOUT_REVISION
+              if ! contains refs/heads/main "$PRIVATE_CHECKOUT_REVISION"; then
+                tree=$(git -C "$main_history" merge-tree --write-tree refs/heads/main "$PRIVATE_CHECKOUT_REVISION" \
+                  2> "$log") || refuse PRIVATE_MAIN_CONFLICT
+                next=$(git -C "$main_history" -c user.name='github-actions[bot]' \
+                  -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                  commit-tree "$tree" -p refs/heads/main -p "$PRIVATE_CHECKOUT_REVISION" \
+                  -m 'Merge the commit that the public main pins' 2> "$log") || refuse PRIVATE_CHECKOUT_FAILED
+              fi
+              if git -C "$main_history" push -q "$remote" "$next:refs/heads/main" > "$log" 2>&1; then
+                echo "::notice::PRIVATE_MAIN_ADVANCED"
+              else
+                code=$(cause)
+                if [ -n "$code" ] || [ "$attempt" = 3 ]; then refuse "${code:-PRIVATE_MAIN_PUSH_FAILED}"; fi
+              fi
+              private_fetch "$main_history" "$remote" +refs/heads/main:refs/heads/main
+              if contains "$PRIVATE_CHECKOUT_REVISION" refs/heads/main; then break; fi
+            done
+          fi
+          contains "$PRIVATE_CHECKOUT_REVISION" refs/heads/main || refuse PRIVATE_CHECKOUT_NOT_ON_MAIN
         fi
         git -c init.defaultBranch=private init -q "$destination" > "$log" 2>&1 || refuse PRIVATE_CHECKOUT_FAILED
-        private_fetch "$destination" ${depth[@]+"${depth[@]}"} git@github.com:ziyixi/todofy-private.git "$PRIVATE_CHECKOUT_REVISION"
+        private_fetch "$destination" ${depth[@]+"${depth[@]}"} "$remote" "$PRIVATE_CHECKOUT_REVISION"
         if ! {
           git -C "$destination" -c advice.detachedHead=false checkout -q --detach "$PRIVATE_CHECKOUT_REVISION" &&
             test "$(git -C "$destination" rev-parse HEAD)" = "$PRIVATE_CHECKOUT_REVISION"

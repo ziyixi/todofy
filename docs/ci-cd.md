@@ -15,7 +15,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS (a new service without a release on record is named, not waited for) and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; when Deploy state records another Newsletter image; manual | Validates the configuration in a released image and publishes the bundle when it changed. The image the server runs has to read it too ([Settings](#settings)). It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
-| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the cards of the private apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
+| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the cards of the private apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It first moves the private `main` forward to the pinned commit when that is not there yet. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
@@ -260,6 +260,15 @@ Newsletter image against the published bundle and a changed Model Router reader 
 Home needs no
 such check: a policy or `private_signals` it refuses leaves the last one it accepted in force. A version that a service
 refuses all the same is an item on Home that names the setting, the commit and the reason (`setting_refused`).
+
+Before it reads the private policy, Settings makes sure that the private `main` holds the pinned commit, which every
+production job requires ([Private checks](#private-checks)). As long as the private half merges first ([public half
+first](#public-half-first)) it is already there and nothing moves. Otherwise the checkout (`branch: advance` of
+[private-checkout](../.github/actions/private-checkout/action.yml)) moves that `main` with the private repository's
+write deploy key and prints `PRIVATE_MAIN_ADVANCED`: to the pinned commit, or, when that `main` has commits of its own,
+to a merge commit that keeps both sides; never by force. When it cannot, the run fails and that `main` stays as it was.
+`PRIVATE_MAIN_CONFLICT`: the two sides do not merge cleanly, so merge them on a private branch and pin its commit.
+`PRIVATE_MAIN_PUSH_FAILED`: three pushes were refused, and the hourly run tries again.
 
 ## Private checks
 
@@ -606,7 +615,7 @@ holds the private release lock it first requires the source to still be on `main
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
 application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
-private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
+private ledger`, which holds that repository's write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
 reads the workflows' last states with it; `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`,
 `PRIVATE_LEDGER_NO_DOCUMENT` when the release left none, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so the
 per-application details stay private while this repository's ledger names only the private unit's commit and state.
