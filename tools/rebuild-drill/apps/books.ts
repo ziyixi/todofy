@@ -114,6 +114,10 @@ async function read(account: Cloud): Promise<void> {
   await owner.recordReading(reading(account, 'the-tablet', 0, 500));
 }
 
+/** The books of this file; the automation puts one of its own beside them (flows.ts). */
+const mine = (name: string): boolean => name.slice('books/'.length) in TITLES;
+let others: string[] = [];
+
 export const books: AppRebuild = {
   name: 'books',
   namespace: 'books-copies',
@@ -162,13 +166,17 @@ export const books: AppRebuild = {
     );
     const files = await account.files('books', 'FILES');
     expect(files.map(({ key }) => key.split('/').at(-1)).sort()).toEqual(Object.keys(CONVERTED).sort());
+    others = (await shelf(account)).books.map(({ name }) => name).filter((name) => !mine(name));
   },
   restored: async (account) => {
     const { modes } = await statusOf(account, 'books');
     return modes['maintenance'] === false && (await shelf(account)).books.length > 0;
   },
   async works(account) {
-    const { books: all, items } = await shelf(account);
+    const { books: every, items: stands } = await shelf(account);
+    expect(every.map(({ name }) => name).filter((name) => !mine(name))).toEqual(others);
+    const all = every.filter(({ name }) => mine(name));
+    const items = stands.filter((item) => item.book === '' || mine(item.book));
     const book = (id: string) => all.find(({ name }) => name === `books/${id}`);
     expect(Object.fromEntries(all.map(({ name, title }) => [name.slice('books/'.length), title]))).toEqual(TITLES);
     expect(items).toMatchObject([

@@ -143,12 +143,13 @@ at most 10 a step), Mail Hero lists `snapshots-v2/` (`mail-hero/worker/src/nativ
 complete copy's manifest, nothing more is read. On a new account the bucket is empty: the app reads that copy back
 (`get`: one per object, its size and checksum checked) and puts it into the bucket under the same keys, the manifest
 last, then `latest.json` when the bucket has none. A copy that stays damaged through three tries, an hour apart, gives
-way to the one before it. Each copied Cloudflare app — Books, Memory, Money, Piano, Programs, Traces, Links, Tasks,
-Todofy, Home, Mailsort, Personal MCP, Watch, Mail Hero and Storage — holds writes while empty and restores itself
-automatically once the copy is pulled back (Books, Memory, Money, Piano, Programs, Traces, Home, Mailsort, Personal MCP
-and Watch via [`storeHost`](../packages/backup-kit/README.md#a-store-that-restores-itself-storehost); Links, Tasks and
+way to the one before it. Each copied Cloudflare app — Books, Flows, Memory, Money, Piano, Programs, Traces, Links,
+Tasks, Todofy, Home, Mailsort, Personal MCP, Watch, Mail Hero and Storage — holds writes while empty and restores itself
+automatically once the copy is pulled back (Books, Flows, Memory, Money, Piano, Programs, Traces, Home, Mailsort,
+Personal MCP and Watch via [`storeHost`](../packages/backup-kit/README.md#a-store-that-restores-itself-storehost); Links, Tasks and
 Todofy via `d1StoreHost`; Mail Hero via `native-restore.ts`; Storage via its own restore job). The synthetic account
-[rebuild drill](../tools/rebuild-drill/README.md) exercises this end to end across all of them.
+[rebuild drill](../tools/rebuild-drill/README.md) exercises this end to end across all of them, and an app with a second
+copy that the drill leaves out fails CI.
 
 The apps are released before Storage has a Dropbox connection, so the check waits for the owner to connect Dropbox in
 Storage's console: one `list` every five minutes on the object's first day, then one an hour (24 Durable Objects

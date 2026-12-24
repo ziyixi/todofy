@@ -20,9 +20,11 @@ SERVICES = ["//%s/faults:service" % app for app in [
     "books",
     "dashboard",
     "fleet",
+    "flows",
     "links",
     "mail-hero",
     "mailsort",
+    "memory",
     "model-router",
     "money",
     "newsletter-console",
@@ -57,6 +59,16 @@ SOURCES = APPS + glob([
     "testing/*.ts",
 ])
 
+# Which apps come back here, for the platform completeness check (tools/service-catalog/completeness.py).
+filegroup(
+    name = "rebuilt_apps",
+    srcs = APPS + ["BUILD.bazel"],
+    visibility = [
+        "//tools/new-app:__pkg__",
+        "//tools/service-catalog/tests:__pkg__",
+    ],
+)
+
 ts_source_library(
     name = "lib",
     testonly = True,
@@ -68,10 +80,12 @@ ts_source_library(
         "//proto/books/ui/v1:ts",
         "//proto/common/backup/v1:ts",
         "//proto/dashboard/ui/v1:ts",
+        "//proto/flows/ui/v1:ts",
         "//proto/kvstore/v1:ts",
         "//proto/links/ui/v1:ts",
         "//proto/mailhero/ui/v2:ts",
         "//proto/mailsort/ui/v2:ts",
+        "//proto/memory/ui/v1:ts",
         "//proto/money/feed/v1:ts",
         "//proto/money/ui/v1:ts",
         "//proto/piano/ui/v1:ts",
