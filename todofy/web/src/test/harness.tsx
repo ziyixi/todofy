@@ -61,8 +61,8 @@ function isReply(value: unknown): value is { status: number; body?: unknown } {
 
 /**
  * Stubs fetch with handlers keyed by "METHOD /api/v1/path" (the decoded path: `mailEvents/<id>:reconcile`). Unmatched
- * requests fail the test loudly. GET /api/v1/serviceStatus, /api/v1/modelSettings and /api/v1/metricDays have
- * defaults so every page can render.
+ * requests fail the test loudly. GET /api/v1/serviceStatus, /api/v1/modelSettings, /api/v1/metricDays and
+ * /api/v1/mailEvents:summarize have defaults so every page can render.
  */
 export function mockApi(handlers: Record<string, Handler>) {
   const calls: Call[] = [];
@@ -96,6 +96,7 @@ export function mockApi(handlers: Record<string, Handler>) {
       ],
     },
     'GET /api/v1/metricDays': dailyMetrics(),
+    'GET /api/v1/mailEvents:summarize': {},
     ...handlers,
   };
   function respond(input: RequestInfo | URL, init: RequestInit): Response {

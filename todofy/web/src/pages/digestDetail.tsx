@@ -11,7 +11,7 @@ import {
   type SummaryReport,
 } from '../api/types';
 import { Badge, Button, Facts, Time } from '../components/ui';
-import { latencyColumns, mailColumns, tokenColumns, tokensOf } from '../lib/digest';
+import { latencyColumns, tokenColumns, tokensOf } from '../lib/digest';
 import { formatDuration, formatNumber, shortDay } from '../lib/format';
 import { RECOMMENDATION_STATUS, SUMMARY_STATUS } from '../lib/labels';
 import type { ReportChoice } from './RecomputeDialog';
@@ -172,7 +172,6 @@ function DayBody({
 }) {
   const drawings = useMemo(
     () => ({
-      mail: mailColumns(days, onPick, index),
       half: latencyColumns(days, 'half', onPick, index),
       most: latencyColumns(days, 'most', onPick, index),
       tokens: tokenColumns(days, onPick, index),
@@ -182,8 +181,7 @@ function DayBody({
   const day = days[index];
   return (
     <>
-      <p className="pc-detail-lead">点某一天，这几张图和下面的数字一起变。</p>
-      <Chart drawing={drawings.mail} />
+      <p className="pc-detail-lead">按 UTC 日算。点某一天，这几张图和下面的数字一起变。</p>
       <div className="pc-detail-columns">
         <div>
           <h3>一半的信多久写完</h3>
@@ -219,7 +217,7 @@ interface DigestDetailProps {
 export function DigestDetail({ opened, days, reports, onPick, onAgain, onClose, lateTitle }: DigestDetailProps) {
   if (opened.kind === 'day') {
     return (
-      <Detail title={`${shortDay(idOf(days[opened.index]?.name ?? ''))} 的邮件`} onClose={onClose}>
+      <Detail title={`${shortDay(idOf(days[opened.index]?.name ?? ''))} 的摘要`} onClose={onClose}>
         <DayBody days={days} index={opened.index} onPick={onPick} />
       </Detail>
     );

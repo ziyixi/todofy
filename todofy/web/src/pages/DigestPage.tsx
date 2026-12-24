@@ -1,8 +1,8 @@
-import { Board, Chart, Facts, Figure, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
+import { Board, Chart, Facts, Figure, Legend, Panel, Steps, useDayClock } from '@ziyixi/ui-charts/react';
 import { LinkButton } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { useDailyMetrics, useOverview, useReports } from '../api/queries';
+import { useNavigate, useSearchParams } from 'react-router';
+import { useDailyMetrics, useEventDays, useOverview, useReports } from '../api/queries';
 import { idOf, type LatestReports, type MetricDay } from '../api/types';
 import { ErrorPanel, Loading } from '../components/ui';
 import {
@@ -15,16 +15,39 @@ import {
   tokenSpark,
   tokensOf,
 } from '../lib/digest';
+import { eventBins } from '../lib/events';
 import { formatCompact, formatDuration } from '../lib/format';
 import { DigestDetail, RankedTasks, StatusBadge, type Opened } from './digestDetail';
 import { RecomputeDialog, type ReportChoice } from './RecomputeDialog';
 
-const MAIL_LEGEND = [
-  { name: '写好摘要', colour: 1 },
-  { name: '摘要失败', colour: 'danger' },
-] as const;
-
 const NO_DAYS: readonly MetricDay[] = [];
+
+type EventDays = ReturnType<typeof useEventDays>;
+
+/** The numbers 事件 has under the same name; a day opens there, where its mail is listed. */
+function MailPanel({ mail }: { mail: EventDays }) {
+  const navigate = useNavigate();
+  const [now] = useDayClock();
+  const bins = useMemo(() => eventBins(mail.data, now), [mail.data, now]);
+  const drawing = useMemo(
+    () => mailColumns(bins, (range) => void navigate(`/events?range=${range}`)),
+    [bins, navigate],
+  );
+  return (
+    <Panel
+      title="每天的邮件"
+      note="最近 30 天。点一天看那天的信"
+      span={8}
+      aside={<Legend items={bins.series.map(({ name, colour = 'neutral' }) => ({ name, colour }))} />}
+    >
+      {mail.isError ? (
+        <ErrorPanel error={mail.error} onRetry={() => void mail.refetch()} />
+      ) : (
+        <Chart drawing={drawing} />
+      )}
+    </Panel>
+  );
+}
 
 interface PanelProps {
   reports: LatestReports;
@@ -83,12 +106,14 @@ function RecommendationPanel({ reports, onOpen, onAgain }: PanelProps) {
 }
 
 function DigestBoard({
+  mail,
   days,
   reports,
   lateTitle,
   onOpen,
   onAgain,
 }: {
+  mail: EventDays;
   days: readonly MetricDay[];
   reports: LatestReports;
   lateTitle: string | undefined;
@@ -97,11 +122,7 @@ function DigestBoard({
 }) {
   const openDay = useCallback((index: number) => onOpen({ kind: 'day', index }), [onOpen]);
   const drawings = useMemo(
-    () => ({
-      mail: mailColumns(days, openDay),
-      latency: latencySpark(days, openDay),
-      tokens: tokenSpark(days, openDay),
-    }),
+    () => ({ latency: latencySpark(days, openDay), tokens: tokenSpark(days, openDay) }),
     [days, openDay],
   );
   const last = lastCounted(days);
@@ -109,14 +130,7 @@ function DigestBoard({
   const most = last?.latencyP90Seconds;
   return (
     <Board>
-      <Panel
-        title="每天的邮件"
-        note="最近 30 天，按 UTC 日。点一天看那天"
-        span={8}
-        aside={<Legend items={MAIL_LEGEND} />}
-      >
-        <Chart drawing={drawings.mail} />
-      </Panel>
+      <MailPanel mail={mail} />
       <ReportPanel
         reports={reports}
         lateTitle={lateTitle}
@@ -169,6 +183,7 @@ export function DigestPage() {
   const reports = useReports();
   const lateTitle = lateReportTitle(reports.data?.summary, reports.dataUpdatedAt);
   const metrics = useDailyMetrics();
+  const mail = useEventDays();
   const overview = useOverview();
   const days = metrics.data ?? NO_DAYS;
   const [opened, setOpened] = useOpened(days);
@@ -189,12 +204,19 @@ export function DigestPage() {
         items={digestSteps({ status: overview.data, days, reports: reports.data }, reports.dataUpdatedAt)}
       />
       {metrics.isError ? <ErrorPanel error={metrics.error} onRetry={() => void metrics.refetch()} /> : null}
-      {reports.isPending || metrics.isPending ? (
+      {reports.isPending || metrics.isPending || mail.isPending ? (
         <Loading />
       ) : reports.isError ? (
         <ErrorPanel error={reports.error} onRetry={() => void reports.refetch()} />
       ) : (
-        <DigestBoard days={days} reports={reports.data} lateTitle={lateTitle} onOpen={setOpened} onAgain={makeAgain} />
+        <DigestBoard
+          mail={mail}
+          days={days}
+          reports={reports.data}
+          lateTitle={lateTitle}
+          onOpen={setOpened}
+          onAgain={makeAgain}
+        />
       )}
       {opened === null ? null : (
         <DigestDetail

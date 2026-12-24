@@ -1,10 +1,14 @@
 import {
   columns,
+  dayWords,
+  monthDay,
+  rangeOf,
   spark,
   type Colour,
   type ColumnSeries,
   type Drawing,
   type Fact,
+  type HistoryBins,
   type State,
   type Step,
 } from '@ziyixi/ui-charts';
@@ -72,19 +76,20 @@ export function modelSeries(days: readonly MetricDay[]): ColumnSeries[] {
   return [...series, { name: REST, colour: 'neutral', values: counted(days, tokensOfRest) }];
 }
 
-/** The mail of each day by what became of it. */
-export function mailColumns(days: readonly MetricDay[], pick: Pick, selected?: number): Drawing {
+/** As many days as 事件 opens on. */
+const MAIL_DAYS = 30;
+
+/** The mail of the last days as 事件 counts it: the browser's days, today the last. `pick` is given the day's range. */
+export function mailColumns(bins: HistoryBins, pick: (range: string) => void): Drawing {
+  const from = Math.max(0, bins.at.length - MAIL_DAYS);
+  const days = bins.at.slice(from);
   return columns({
     label: '每天的邮件',
-    at: axisOf(days),
-    series: [
-      { name: '写好摘要', colour: 1, values: counted(days, (day) => day.completedCount) },
-      { name: '摘要失败', colour: 'danger', values: counted(days, (day) => day.failedCount) },
-    ],
-    height: selected === undefined ? 330 : 150,
-    note: (index) => `这天收到 ${formatNumber(days[index]?.receivedCount ?? 0)} 封`,
-    pick,
-    ...(selected === undefined ? {} : { selected }),
+    at: days.map(monthDay),
+    title: (index) => dayWords(days[index] ?? 0),
+    series: bins.series.map((each) => ({ ...each, values: each.values.slice(from) })),
+    height: 330,
+    pick: (index) => pick(rangeOf([days[index] ?? 0, days[index + 1] ?? bins.to])),
   });
 }
 

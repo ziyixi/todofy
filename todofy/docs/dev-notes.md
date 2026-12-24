@@ -91,7 +91,8 @@ not slightly different copies in readers. A page of events names its index (`IND
 the time SQLite would leave the state's index for the one by time.
 
 The 事件 page (`/events`) counts the browser's days with `SummarizeMailEvents`, the hours of a day or two with the same
-method (`hours_start_time`, `hours_end_time`), and lists the chosen time with `ListMailEvents`. What needs the owner is
+method (`hours_start_time`, `hours_end_time`), and lists the chosen time with `ListMailEvents`. 每天的邮件 on 日报 draws
+the same days; its delay and tokens come from `ListMetricDays`, which counts finished UTC days. What needs the owner is
 one of its choices (`?state=attention`); a state is offered only while the chosen time has such mail, so the task states
 of older rows do not show.
 
