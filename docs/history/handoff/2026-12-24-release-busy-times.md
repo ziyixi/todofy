@@ -21,4 +21,4 @@ of the assistant's task times, set in a configuration file.
 - An independent review from four angles was worked in: Home's order, the backoff of a release that only waited, a bucket
   that never answers, a write that fails or comes late, gaps too short to come back in, and the room a repair needs.
 
-What is left after the release is in `handoff/release-busy-times-live.md`.
+The live check: [first release that waits](2026-12-24-release-busy-times-live.md).
