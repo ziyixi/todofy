@@ -1,12 +1,13 @@
 flow: page_broken
 title: 网页监视坏了
-description: 同一次连续故障只提醒一次。
+description: 同一次连续故障只提醒一次。现在是试运行，只记下来，任务仍由网页监视来建。
 start:
   list: watch.ListWatches
   every: 5m
   subject: '${item.name}@${item.failure_start_time}'
-  skip: ${item.broken == false}
-  # Activated with the change flow at the shared cutover time.
+  skip: ${item.broken == false || item.notify_policy == "none"}
+# Ends at the same cutover as page_changed.
+trial: true
 limits: {runs_per_day: 100, model_usd_per_month: 0}
 about: ['${item.display_name}']
 steps:

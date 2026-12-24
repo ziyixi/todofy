@@ -2,7 +2,9 @@
  * Flow runner: compiles checked-in definitions once, polls automatic triggers, and advances due runs one step at a time.
  * Outbound inputs are frozen into SQLite before any remote call; retries use deterministic UUIDv5 request IDs.
  */
+import { Effect } from '@ziyixi/proto/common/effect/v1/effect_pb';
 import { uuid5 } from '@ziyixi/worker-kit/task-input';
+import { method } from './catalog.ts';
 import { duration, compile, type Plan, type Step } from './definitions.ts';
 import rows from './definitions.json' with { type: 'json' };
 import type { Env } from './env.ts';
@@ -17,6 +19,9 @@ export const PLANS: readonly Plan[] = rows
 export const PLAN_BY_ID: ReadonlyMap<string, Plan> = new Map(PLANS.map((plan) => [plan.id, plan]));
 
 export type Transact = <T>(fn: () => T) => T;
+
+/** How a remote step came to its result. `held`: it would have changed another app, and was not carried out. */
+type Ending = 'done' | 'substituted' | 'held';
 
 interface StepContext {
   readonly store: Store;
@@ -53,7 +58,7 @@ interface SuccessRecord {
   readonly input: Fields;
   readonly cost: number;
   readonly deadline: number;
-  readonly substituted: boolean;
+  readonly ending: Ending;
   readonly outcome: Extract<NodeOutcome, { readonly ok: true }>;
   readonly now: number;
 }
@@ -93,6 +98,31 @@ function backoff(tries: number): number {
 
 function atMostDeadline(step: Step, started: number): number {
   return step.at_most ? started + duration(step.at_most) : started + 6 * 60 * 60_000;
+}
+
+/** When what an item tells of happened: a change was confirmed, a page began to fail. 0 when its app gives no time. */
+function happened(item: Fields): number {
+  const at = item['resolve_time'] ?? item['failure_start_time'];
+  return typeof at === 'number' ? at : 0;
+}
+
+function startsFrom(plan: Plan): number {
+  return plan.parsed.start.from ? Date.parse(plan.parsed.start.from) : 0;
+}
+
+/** From before the flow's start time or the last restore; without either, a change confirmed more than two days ago. */
+function tooOld(item: Fields, cutoff: number, now: number): boolean {
+  const at = happened(item);
+  if (at === 0) return false;
+  if (cutoff > 0) return at < cutoff;
+  // A page counts as broken only days after its first failure when it is checked once a day, so no failure is too old.
+  return item['resolve_time'] !== undefined && at < now - WATCH_LOOKBACK_MS;
+}
+
+/** Another path does what this run would do: the flow is on trial, or the run is left over from before its start time. */
+function heldBack(plan: Plan, item: Fields): boolean {
+  const at = happened(item);
+  return plan.parsed.trial === true || (at > 0 && at < startsFrom(plan));
 }
 
 function checkMonthlyBudget(store: Store, plan: Plan, now: number): boolean {
@@ -135,15 +165,13 @@ export async function pollDueFlows(store: Store, transact: Transact, env: Env, n
       store.savePoll(plan.id, { nextPoll: now + interval, error: result.failure });
       continue;
     }
-    const cutoff = Math.max(plan.parsed.start.from ? Date.parse(plan.parsed.start.from) : 0, row?.window ?? 0);
+    const cutoff = Math.max(startsFrom(plan), row?.window ?? 0);
     transact(() => {
       for (const item of result.items) {
         const scope: Scope = { inputs: {}, item, run: { start: now }, steps: {} };
         const read = lookup(scope);
         if (plan.parsed.start.skip && matches(plan.parsed.start.skip, read)) continue;
-        const resolveTime = typeof item['resolve_time'] === 'number' ? item['resolve_time'] : 0;
-        if (cutoff > 0 && resolveTime > 0 && resolveTime < cutoff) continue;
-        if (resolveTime > 0 && resolveTime < now - WATCH_LOOKBACK_MS && cutoff === 0) continue;
+        if (tooOld(item, cutoff, now)) continue;
         const subject = asText(render(plan.parsed.start.subject ?? '', read));
         if (!subject) continue;
         const title = resolveTitle(plan, scope);
@@ -252,9 +280,13 @@ function failStep(rec: FailureRecord): void {
   });
 }
 
+function endingLine(step: Step, ending: Ending): string {
+  if (ending === 'held') return `试运行：走到了「${step.title}」，没有真的去做`;
+  return ending === 'substituted' ? '模型暂不可用，已用备用结果' : `已完成「${step.title}」`;
+}
+
 function recordSuccess(rec: SuccessRecord): void {
-  const { store, plan, run, step, scope, position, started, tries, input, cost, deadline, substituted, outcome, now } =
-    rec;
+  const { store, plan, run, step, scope, position, started, tries, input, cost, deadline, ending, outcome, now } = rec;
   if (step.wait) {
     const satisfied = matches(step.until ?? '', lookup({ ...scope, answer: outcome.output }));
     if (!satisfied) {
@@ -283,17 +315,18 @@ function recordSuccess(rec: SuccessRecord): void {
       return;
     }
   }
+  const line = endingLine(step, ending);
   store.saveStep({
     run_id: run.id,
     step: step.id,
     position,
-    state: substituted ? 'substituted' : 'done',
+    state: ending === 'substituted' ? 'substituted' : 'done',
     started,
     ended: now,
     tries,
     input: JSON.stringify(input),
     output: JSON.stringify(outcome.output),
-    line: substituted ? '模型暂不可用，已用备用结果' : `已完成「${step.title}」`,
+    line,
     failure: '',
     cost,
     reserved: 0,
@@ -308,10 +341,10 @@ function recordSuccess(rec: SuccessRecord): void {
     uri: outcome.uri || run.uri,
     current: next,
     due: next ? now : null,
-    state: next ? 'running' : 'done',
+    state: next ? 'running' : ending === 'held' ? 'quiet' : 'done',
     ended: next ? null : now,
     retryable: 0,
-    line: next ? `等待「${plan.steps.get(next)?.title ?? next}」` : `已完成「${step.title}」`,
+    line: next ? `等待「${plan.steps.get(next)?.title ?? next}」` : line,
   });
 }
 
@@ -320,31 +353,35 @@ async function executeStep(
   input: Fields,
   deadline: number,
   runInputLink: string,
-): Promise<{ outcome: NodeOutcome; substituted: boolean }> {
+): Promise<{ outcome: NodeOutcome; ending: Ending }> {
   const { store, plan, run, step, env, now } = ctx;
   if (step.ask) {
     if (!checkMonthlyBudget(store, plan, now)) {
-      return { outcome: { ok: true, output: fallbackOutput(step.ask), costMicros: 0 }, substituted: true };
+      return { outcome: { ok: true, output: fallbackOutput(step.ask), costMicros: 0 }, ending: 'substituted' };
     }
     const answer = await askModel(env, step.ask, input);
     if (!answer.ok && (!answer.retryable || now >= deadline)) {
       return {
         outcome: { ok: true, output: fallbackOutput(step.ask), costMicros: answer.costMicros ?? 0 },
-        substituted: true,
+        ending: 'substituted',
       };
     }
-    return { outcome: answer, substituted: false };
+    return { outcome: answer, ending: 'done' };
   }
+  const methodName = step.call ?? step.wait ?? '';
+  const { effect, result } = method(methodName);
+  if (effect !== Effect.READ && heldBack(plan, JSON.parse(run.item) as Fields))
+    return { outcome: { ok: true, output: result }, ending: 'held' };
   const requestId = await uuid5(`flows/${run.id}/${step.id}`);
   const outcome = await callMethod({
     env,
-    methodName: step.call ?? step.wait ?? '',
+    methodName,
     input,
     requestId,
     runInputLink,
     now,
   });
-  return { outcome, substituted: false };
+  return { outcome, ending: 'done' };
 }
 
 async function runRemoteStep(ctx: StepContext): Promise<void> {
@@ -379,7 +416,7 @@ async function runRemoteStep(ctx: StepContext): Promise<void> {
   const tries = (existing?.tries ?? 0) + 1;
   const deadline = atMostDeadline(step, started);
   const runInputLink = typeof scope.inputs['link'] === 'string' ? scope.inputs['link'] : '';
-  const { outcome, substituted } = await executeStep(ctx, frozenInput, deadline, runInputLink);
+  const { outcome, ending } = await executeStep(ctx, frozenInput, deadline, runInputLink);
 
   transact(() => {
     const latest = store.find(run.id);
@@ -398,7 +435,7 @@ async function runRemoteStep(ctx: StepContext): Promise<void> {
         input: frozenInput,
         cost,
         deadline,
-        substituted,
+        ending,
         outcome,
         now,
       });

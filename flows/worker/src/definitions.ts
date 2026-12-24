@@ -27,6 +27,8 @@ export interface Definition {
   title: string;
   description?: string;
   start: { assistant?: string; list?: string; subject?: string; every?: string; skip?: string; from?: string };
+  /** Runs go all the way and are kept, but a step that would change another app is not carried out. */
+  trial?: boolean;
   inputs?: Record<string, { title: string; kind: 'link' }>;
   limits: { runs_per_day: number; model_usd_per_month: number };
   about: string[];
@@ -47,6 +49,8 @@ export interface Plan {
 }
 
 type Available = Map<string, Fields>;
+/** What a task may say of a watched page. Its words, and a model's words about it, stay in the run (watch/AGENTS.md). */
+const TASK_WORDS = new Set(['display_name', 'problem']);
 const identifier = /^[a-z][a-z0-9_]{0,47}$/u;
 
 export function duration(text: string): number {
@@ -77,6 +81,16 @@ function checkInputs(step: Step, keys: string[], available: Available): void {
   }
 }
 
+function checkTaskWords(step: Step, assistant: boolean): void {
+  if (assistant || step.call !== 'tasks.CreateInboxTask') return;
+  for (const key of ['title', 'description']) {
+    render(step.with?.[key] ?? '', (path) => {
+      if (!TASK_WORDS.has(path.slice(path.lastIndexOf('.') + 1))) throw new Error('page_text_in_task');
+      return '';
+    });
+  }
+}
+
 function checkCall(step: Step, available: Available, assistant: boolean): Fields {
   const name = step.call ?? step.wait ?? step.ask ?? '';
   const node = method(name);
@@ -87,6 +101,7 @@ function checkCall(step: Step, available: Available, assistant: boolean): Fields
     throw new Error('bad_node');
   if (step.wait && node.effect !== Effect.READ) throw new Error('unsafe_wait');
   checkInputs(step, node.fields, available);
+  checkTaskWords(step, assistant);
   if (step.wait) {
     if (duration(step.every ?? '') > duration(step.at_most ?? '')) throw new Error('bad_duration');
     matches(step.until ?? '', fieldsOf(new Map(available).set('answer', node.result)));
@@ -130,12 +145,14 @@ function checkStart(flow: Definition): Available {
   const start = flow.start;
   const available: Available = new Map([['run', { start: 0 }]]);
   if (start.assistant) {
-    if (start.list || flow.inputs?.['link']?.kind !== 'link') throw new Error('bad_starter');
+    if (start.list || flow.trial || flow.inputs?.['link']?.kind !== 'link') throw new Error('bad_starter');
     available.set('inputs', { link: '' });
   } else {
     const source = method(start.list ?? '');
     if (!source.source || start.every !== '5m' || !start.subject) throw new Error('bad_trigger');
-    if (start.from !== undefined && !Number.isFinite(Date.parse(start.from))) throw new Error('bad_start_time');
+    // Until its start time is agreed, a flow that starts by itself may only try: another path still does the work.
+    if (start.from === undefined ? flow.trial !== true : !Number.isFinite(Date.parse(start.from)))
+      throw new Error('bad_start_time');
     available.set('item', source.result);
     const read = fieldsOf(available);
     render(start.subject, read);
