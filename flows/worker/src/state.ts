@@ -19,8 +19,9 @@ import { API, flowsError } from './reasons.ts';
 import { Store } from './store.ts';
 
 const settled = {
-  ready: ({ env }: OwnerCall<ApiState>) => {
-    if (env.backup.settling()) throw flowsError('RESTORE_RUNNING');
+  ready: ({ env, now }: OwnerCall<ApiState>) => {
+    // What is written into an empty store would keep its own copy from coming back.
+    if (env.backup.expecting(now)) throw flowsError('RESTORE_RUNNING');
   },
 };
 
@@ -47,7 +48,7 @@ export class FlowsState extends DurableObject<Env> {
   private transact = <T>(fn: () => T): T => this.ctx.storage.transactionSync(fn);
 
   private workDue(now: number): number {
-    return this.backup.settling() ? Infinity : nextWorkDue(this.store, now);
+    return this.backup.expecting(now) ? Infinity : nextWorkDue(this.store, now);
   }
 
   private due(now: number): number {
@@ -63,7 +64,7 @@ export class FlowsState extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     const now = Date.now();
     try {
-      if (!this.backup.settling()) {
+      if (!this.backup.expecting(now)) {
         this.store.clean(now);
         await pollDueFlows(this.store, this.transact, this.env, now);
         await stepDueRuns(this.store, this.transact, this.env, now);
@@ -82,7 +83,7 @@ export class FlowsState extends DurableObject<Env> {
     return {
       flows: PLANS.length,
       activeRuns: this.store.totalActive(),
-      failedRuns: this.store.failedCount(),
+      failedRuns: this.store.failedCount(now),
       stuckFlows: stuckFlowCount(this.store, now),
       ...this.backup.report(now),
     };
