@@ -29,14 +29,27 @@ import { dayLabels, stateOf, type Day } from './today.ts';
 export const SETTINGS = 'config';
 export const OTHERS = 'others';
 
-/** The newest run that has said where its leads went, whose counts the whole page shows. */
-export const newestWithLeads = (days: readonly Day[]): Run | undefined =>
-  days.findLast(({ run }) => run?.funnel?.length)?.run;
+/** Whether a run came to its pool. While it searches, or when it stopped before, its 0 of every direction says nothing. */
+const hasPool = (run: Run | undefined): boolean =>
+  (run?.funnel ?? []).some((row) => (row.pooled_count ?? 0) > 0 || row.dropped_count !== undefined);
 
-/** 候选, as on the first screen: how many of a direction's leads a run took into the pool; nothing without a record. */
+/** 候选, as on the first screen: how many of a direction's leads a run took into the pool; nothing without a pool. */
 export function pooledOf(run: Run | undefined, direction: string | undefined): number | undefined {
-  const row = run?.funnel?.find((each) => each.direction === direction);
+  const row = hasPool(run) ? run?.funnel?.find((each) => each.direction === direction) : undefined;
   return row && (row.pooled_count ?? 0);
+}
+
+/** The newest day's run, when it was read: the one the directions' own states are of. */
+export const newestRun = (days: readonly Day[]): Run | undefined => days.findLast(({ status }) => status.run)?.run;
+
+/** The run whose counts the page shows, and what to call it: an earlier one, by its day, until the newest has a pool. */
+export interface Counted {
+  readonly run: Run;
+  readonly when: string;
+}
+export function countedOf(days: readonly Day[]): Counted | undefined {
+  const run = days.findLast((day) => hasPool(day.run))?.run;
+  return run && { run, when: run === newestRun(days) ? '最近一次' : issueDate(run.issue_date) };
 }
 
 /** A source a run only checks itself against: it gives no leads, and the run does not count it among its feeds. */
@@ -61,10 +74,10 @@ export function directionState(direction: Direction, sources: readonly FeedSourc
   return own === 'ok' && sources.some(failing) ? 'warn' : own;
 }
 
-/** The list beside the page: every direction with how it stands and what `newest` took from it, then the settings. */
-export function sourceRail(catalog: SourceCatalog, newest: Run | undefined): RailGroup[] {
+/** The list beside the page: every direction with how it stands and what `run` took from it, then the settings. */
+export function sourceRail(catalog: SourceCatalog, run: Run | undefined): RailGroup[] {
   const directions = (catalog.directions ?? []).map((direction) => {
-    const pooled = pooledOf(newest, direction.id);
+    const pooled = pooledOf(run, direction.id);
     return {
       id: direction.id ?? '',
       name: directionName(direction.id),
@@ -81,18 +94,18 @@ export function sourceRail(catalog: SourceCatalog, newest: Run | undefined): Rai
   ];
 }
 
-/** The line over the page about all of them; `newest` is the run the bars under it show. */
-export function sourceFacts(catalog: SourceCatalog, newest: Run | undefined): Fact[] {
+/** The line over the page about all of them; `counted` is the run the bars under it show. */
+export function sourceFacts(catalog: SourceCatalog, counted: Counted | undefined): Fact[] {
   const feeds = (catalog.sources ?? []).filter((source) => source.enabled && !isReference(source));
   const failed = feeds.filter(failing).length;
-  const pooled = newest?.funnel?.reduce((sum, { pooled_count: many }) => sum + (many ?? 0), 0);
+  const pooled = (counted?.run.funnel ?? []).reduce((sum, { pooled_count: many }) => sum + (many ?? 0), 0);
   const personal = catalog.personal_input;
   const read = personal?.last_fetch_time ? `最近读于 ${time(personal.last_fetch_time, true)}` : '还没有读过';
   const personalWords = personal?.last_error_code ? `没读到（${personal.last_error_code}）` : read;
   return [
     { name: '订阅源', value: `${feeds.length} 个${failed > 0 ? `，${failed} 个没读到` : '，都读到了'}` },
     { name: '方向', value: `${catalog.directions?.length ?? 0} 个` },
-    ...(pooled === undefined ? [] : [{ name: '最近一次', value: `${count(pooled)} 条候选` }]),
+    ...(counted === undefined ? [] : [{ name: counted.when, value: `${count(pooled)} 条候选` }]),
     { name: '个人事项', value: personal?.enabled ? personalWords : '没有启用' },
     { name: '记住不再写的', value: `${count(catalog.history_candidate_count ?? 0)} 条` },
   ];

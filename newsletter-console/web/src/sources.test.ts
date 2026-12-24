@@ -4,12 +4,13 @@ import type { SourceCatalog } from '@ziyixi/proto/newsletter/ui/v1/source_catalo
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import {
   budgetBars,
+  countedOf,
   directionHeat,
   directionState,
   failedSources,
-  newestWithLeads,
   OTHERS,
   outcomeText,
+  pooledOf,
   revisionRows,
   SETTINGS,
   sourceColumns,
@@ -24,7 +25,8 @@ const catalog = fixture<SourceCatalog>('source-catalog');
 const overview = fixture<Overview>('overview');
 const { runs } = fixture<{ runs: Run[] }>('recent-days');
 const days = daysOf(overview.days ?? [], runs);
-const newest = newestWithLeads(days);
+const counted = countedOf(days);
+const newest = counted?.run;
 const source = (id: string) => catalog.sources!.find((each) => each.id === id)!;
 
 describe('the directions beside the page', () => {
@@ -41,7 +43,7 @@ describe('the directions beside the page', () => {
   it('counts the candidates the newest run took into its pool, as the charts and the first screen do', () => {
     // It handed over 3 and 1; the pool, which 候选 means everywhere, took 2 and 2.
     expect(sourceRail(catalog, newest)[0]?.items.map(({ text }) => text)).toEqual(['2 条', '2 条']);
-    const none = { ...newest, funnel: [{ direction: '03-world' }] };
+    const none = { ...newest, funnel: [{ direction: '03-world', dropped_count: 0 }] };
     expect(sourceRail(catalog, none)[0]?.items.map(({ text }) => text)).toEqual([undefined, '0 条']);
     expect(sourceRail(catalog, undefined)[0]?.items.map(({ text }) => text)).toEqual([undefined, undefined]);
   });
@@ -61,7 +63,7 @@ describe('the directions beside the page', () => {
 
 describe('the page about all of them', () => {
   it('says how many sources and directions there are, and what the personal input did', () => {
-    const facts = (given: SourceCatalog) => sourceFacts(given, newest).map(({ name, value }) => `${name} ${value}`);
+    const facts = (given: SourceCatalog) => sourceFacts(given, counted).map(({ name, value }) => `${name} ${value}`);
     expect(facts(catalog).slice(0, 3)).toEqual(['订阅源 3 个，1 个没读到', '方向 2 个', '最近一次 4 条候选']);
     const personal = (given: NonNullable<SourceCatalog['personal_input']>) =>
       facts({ ...catalog, personal_input: given })[3];
@@ -73,7 +75,7 @@ describe('the page about all of them', () => {
   it("says the newest run's own numbers of feeds and candidates, and none before it is read", () => {
     const reference = { id: 'events', kind: 'current_events' as const, enabled: true, direction_id: '03-world' };
     const more = { ...catalog, sources: [...catalog.sources!, reference] };
-    const facts = Object.fromEntries(sourceFacts(more, newest).map(({ name, value }) => [name, value]));
+    const facts = Object.fromEntries(sourceFacts(more, counted).map(({ name, value }) => [name, value]));
     expect(facts['订阅源']).toBe(`${newest?.feeds?.source_count} 个，${newest?.feeds?.failed_count} 个没读到`);
     expect(facts['最近一次']).toBe(`${newest?.candidate_count} 条候选`);
     expect(sourceFacts(more, undefined).map(({ name }) => name)).not.toContain('最近一次');
@@ -82,12 +84,29 @@ describe('the page about all of them', () => {
     expect(failedSources({ sources: [failed] }, vi.fn())[0]?.rows[0]?.text).toBe('超时，只用来核对');
   });
 
-  it("counts a direction's leads day by day, a day without a record as nothing rather than zero", () => {
+  it('shows the last run with a pool, by its day, while the newest has none to count', () => {
+    // As the engine answers a run that still searches: every direction is there, and nothing is counted yet.
+    const going = {
+      ...newest,
+      state: 'running' as const,
+      funnel: [{ direction: '01-ai-ml' }, { direction: '03-world' }],
+    };
+    const [, ...before] = runs;
+    const now = countedOf(daysOf(overview.days ?? [], [going, ...before]));
+    expect(now).toMatchObject({ run: { issue_date: '2026-10-27' }, when: '10月27日' });
+    expect(sourceFacts(catalog, now)[2]).toEqual({ name: '10月27日', value: '4 条候选' });
+    expect(pooledOf(going, '01-ai-ml')).toBeUndefined();
+    expect(counted?.when).toBe('最近一次');
+  });
+
+  it("counts a direction's leads day by day, a day without a record or a pool as nothing rather than zero", () => {
     const open = vi.fn();
     const heat = directionHeat(catalog.directions!, days, open);
     const [ai] = heat.values;
     expect(ai?.at(-1)).toBe(2);
     expect(ai?.[0]).toBeNull();
+    // 10/28 stopped before it had a pool.
+    expect(ai?.at(-2)).toBeNull();
     heat.pick?.(1, 0);
     expect(open).toHaveBeenCalledWith('03-world');
   });
