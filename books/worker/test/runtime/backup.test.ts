@@ -6,7 +6,17 @@
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color as Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addBook, convertNext, ready, sendBook, startHarness, until, type Harness } from './harness.ts';
+import {
+  addBook,
+  convertNext,
+  ready,
+  reasonOf,
+  rejection,
+  sendBook,
+  startHarness,
+  until,
+  type Harness,
+} from './harness.ts';
 
 const A = 'invented-book-a';
 const HALF = 'invented-half-sent';
@@ -62,6 +72,14 @@ async function comesBack(revision: number): Promise<void> {
 }
 
 describe('the backup', () => {
+  it('finds a shelf still empty after a converter asked it for work, so that a late copy may fill it', async () => {
+    const refusal = async () => reasonOf(await rejection(h.backupApi.restoreBackup({ name: 'backupStatus' })));
+    expect((await h.converter.claimBook({ edition: 1 })).bookId).toBe('');
+    expect(await refusal()).toBe('BACKUP_NOT_FOUND');
+    await addBook(h, A);
+    expect(await refusal()).toBe('STORE_NOT_EMPTY');
+  });
+
   it('holds the shelf and the owner’s files, not what a conversion makes again', async () => {
     await backedUp();
     const copied = (await h.copies()).objects.map(({ key }) => key);

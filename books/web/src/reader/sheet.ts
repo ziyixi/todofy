@@ -14,6 +14,11 @@ function setCode(code: Element): void {
   const lines = [line];
   for (const node of [...code.childNodes]) {
     const kind = node instanceof Element ? node.className : '';
+    if (kind === 'pg') {
+      // No letters, but where the next page begins.
+      line.append(node);
+      continue;
+    }
     (node.textContent ?? '').split('\n').forEach((piece, k) => {
       if (k > 0) {
         line = el('span', { class: 'l' });

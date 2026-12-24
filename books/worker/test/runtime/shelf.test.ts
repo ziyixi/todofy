@@ -168,6 +168,24 @@ describe('the converter', () => {
     const now = `${A}/${String(first + 2)}/`;
     await until('the old files', async () => (await h.keys('FILES')).every((key) => key.startsWith(now)));
   });
+
+  it('makes the books on the shelf again once it makes better ones', async () => {
+    await addBook(h, A);
+    await convertNext(h);
+    await addBook(h, B);
+    await convertNext(h);
+    await h.api.deleteBook({ name: `books/${B}` });
+    const first = (await book(A))?.revision;
+    expect((await h.converter.claimBook({})).bookId).toBe('');
+    const { bookId, lease } = await h.converter.claimBook({ edition: 2 });
+    expect(bookId).toBe(A);
+    expect(await book(A)).toMatchObject({ state: State.CONVERTING, revision: first });
+    expect((await h.converter.claimBook({ edition: 2 })).bookId).toBe('');
+    await h.converter.failBook({ lease, cause: Cause.CONVERTER });
+    expect(await convertNext(h)).toBe(A);
+    for (const edition of [1, 2]) expect((await h.converter.claimBook({ edition })).bookId).toBe('');
+    expect((await h.converter.claimBook({ edition: 3 })).bookId).toBe(A);
+  });
 });
 
 describe('the shelf', () => {

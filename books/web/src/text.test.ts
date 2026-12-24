@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { chapterAt, chapterOfBlock, covered, find, mergeSpans, percent, printed, type Words } from './text.ts';
 import { lakeText } from './test/library.ts';
+import {
+  chapterAt,
+  chapterOfBlock,
+  chapterOfPage,
+  covered,
+  find,
+  mergeSpans,
+  pageAt,
+  pageWords,
+  percent,
+  printed,
+  type Text,
+  type Words,
+} from './text.ts';
 
 describe('places in a book', () => {
   it('knows the chapter of a letter and of a block', () => {
@@ -10,6 +23,24 @@ describe('places in a book', () => {
 
   it('counts pages as they are printed, from the first numbered one', () => {
     expect([1, 2, 3, 12].map((page) => printed(lakeText, page))).toEqual([null, null, 1, 10]);
+  });
+
+  it('says where a page is among the printed ones', () => {
+    expect([0, 2, 3, 12].map((page) => pageWords(lakeText, page))).toEqual([
+      '去第几页',
+      '正文前第 2 页',
+      '第 1 / 10 页',
+      '第 10 / 10 页',
+    ]);
+    expect(pageWords({ offset: 40, pages: 12 }, 7)).toBe('第 7 / 12 张');
+  });
+
+  it('knows the chapter that has a page, and about where in it a letter is printed', () => {
+    expect([1, 6, 7, 12, 99].map((page) => chapterOfPage(lakeText, page))).toEqual([0, 0, 1, 1, 1]);
+    expect([0, 20, 40, 70, 100].map((letter) => pageAt(lakeText, letter))).toEqual([1, 4, 7, 10, 12]);
+    // A heading says its page: half of the letters after it are on its last pages.
+    const toc = [...lakeText.toc, [2, 'Reeds', 1, 'b5', 11, 60]];
+    expect([59, 60, 80].map((letter) => pageAt({ ...lakeText, toc } as Text, letter))).toEqual([11, 11, 12]);
   });
 
   it('never says a book is read before its end', () => {

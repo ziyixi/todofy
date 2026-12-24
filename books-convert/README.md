@@ -40,6 +40,7 @@ printed contents and short fragments, and does not score recognition on scanned 
 | `src/books_convert/__main__.py` | `serve`, `identity` and `probe` |
 | `turn.py`, `shelf.py`, `tokens.py` | One book from the claim to the last file; the calls to the shelf; the tokens for them |
 | `apart.py`, `write.py`, `files.py` | The process of its own, and the files it leaves |
+| `contents.py` | The table of contents: the file's own outline, else the headings found |
 | `book.py`, `survey.py`, `stitch.py` | What is true of the whole book: its text size, running heads, chapters, text that goes on over a page |
 | `upright.py`, `page.py`, `columns.py`, `flow.py` | One page: columns and reading order, then headings, paragraphs, lists and notes |
 | `scan.py` | A scanned book: its pages as pictures, and what a model read off them as blocks |
@@ -67,6 +68,9 @@ process has, and one that takes longer than 45 minutes, to which each page of a 
 `turn.py`).
 
 ## Working on it
+
+A change that makes the books better raises `EDITION` in `shelf.py`: the shelf then has the books it holds converted again
+by themselves, all but the scanned ones ([converted files](../books/docs/design.md#converted-files)).
 
 ```sh
 bazel test //books-convert:check

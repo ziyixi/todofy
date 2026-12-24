@@ -74,49 +74,90 @@
   background: var(--paper);
 }
 
+/* The quiet rows stand in the margins over and under the text, on every page. */
 .run {
   position: absolute;
   inset: 0 0 auto;
+  z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: 40px;
-  padding: 0 60px;
-  overflow: hidden;
-  font-size: 12.5px;
-  opacity: 0.66;
+  gap: 4px;
+  height: 54px;
+  padding: 0 12px;
+  font-size: var(--pc-text-s);
   white-space: nowrap;
   pointer-events: none;
 }
 
 .run[data-at='low'] {
   inset: auto 0 0;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 20px;
+  gap: 10px;
+  height: 50px;
+}
+
+/* A message stands over the low row, not on its line. */
+html:has(.reader) .pc-toast-region {
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+}
+
+.reader[data-bars] .run {
+  visibility: hidden;
 }
 
 .run button {
-  min-height: 44px;
-  margin-right: -8px;
-  padding: 0 8px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--pc-read-rule);
-  text-underline-offset: 3px;
-  cursor: pointer;
   pointer-events: auto;
 }
 
-.stage > .way {
-  position: absolute;
-  bottom: 4px;
-  left: 50%;
-  z-index: 3;
-  transform: translateX(-50%);
+.reader .row-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  color: inherit;
+  font-weight: 400;
+  opacity: 0.72;
+}
+
+.reader .row-button:hover,
+.reader .row-button:focus-visible {
+  opacity: 1;
+}
+
+.row-tool {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.run-middle {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+}
+
+.run-title {
+  overflow: hidden;
+  opacity: 0.72;
+  text-overflow: ellipsis;
+}
+
+.run .way {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run .way[hidden],
+.way:not([hidden]) + .run-title {
+  display: none;
+}
+
+.run-part {
+  min-width: 3em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0.72;
 }
 
 /* ---- the bars ---- */
@@ -210,6 +251,16 @@
   height: 48px;
   cursor: pointer;
   touch-action: none;
+}
+
+.run .seek {
+  flex: 1;
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.run .strip {
+  height: 44px;
 }
 
 .strip-tip {
@@ -427,7 +478,7 @@ dialog.enlarged {
   overscroll-behavior: contain;
 }
 
-.panel-body > .pc-segmented {
+.panel-body > .pc-seg {
   margin-bottom: 14px;
 }
 
@@ -455,6 +506,29 @@ dialog.enlarged {
 
 .page-form .pc-form-row {
   width: 9em;
+}
+
+.jump {
+  width: 300px;
+  max-width: 100%;
+  padding: 12px 16px;
+}
+
+.jump .page-form {
+  margin-bottom: 6px;
+}
+
+.jump .page-form .pc-form-row {
+  flex: 1;
+}
+
+.jump-where {
+  min-height: 1.4em;
+  overflow: hidden;
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .toc,
@@ -770,9 +844,27 @@ button.map-tile {
   }
 }
 
+@media (width > 640px) {
+  /* The contents open on the side their button stands on. */
+  .panel[data-kind='contents'] {
+    inset: 0 auto 0 0;
+  }
+}
+
 @media (width <= 640px) {
   .run {
-    padding: 0 24px;
+    gap: 0;
+    height: 46px;
+    padding: 0 6px;
+  }
+
+  .run[data-at='low'] {
+    gap: 4px;
+    height: 46px;
+  }
+
+  .run-part {
+    display: none;
   }
 
   .tools {
