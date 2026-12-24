@@ -2,7 +2,7 @@
  * 删除这个网站的记录 in 设置 › 网站名单 (views/forget.ts) against the fake API: the question names the pages the pattern
  * covers, one press deletes once, and no view keeps what was deleted.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeServer, page, settle } from './test/fakeServer.ts';
 import { buttonNamed, open, testHost, toastText } from './test/helpers.ts';
 
@@ -59,6 +59,29 @@ describe('删除这个网站的记录', () => {
     await settle();
     expect(forgets(fake)).toEqual([{ site_only_pattern: 'forum.example.org', validate_only: true }]);
     expect(buttonNamed(root, NAME).disabled).toBe(false);
+  });
+
+  it('never asks on the page the owner went to while the pages were counted', async () => {
+    const fake = server();
+    const host = testHost();
+    const root = await open(fake, '/settings', host);
+    const answer = globalThis.fetch;
+    let count = () => {};
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input.endsWith('/pages:forget'))
+        await new Promise<void>((resolve) => {
+          count = resolve;
+        });
+      return answer(input, init);
+    });
+    buttonNamed(root, NAME).click();
+    root.querySelector<HTMLAnchorElement>('a[href="/"]')?.click();
+    await settle();
+    expect(window.location.pathname).toBe('/');
+    count();
+    await settle();
+    expect(host.asked).toEqual([]);
+    expect(forgets(fake)).toEqual([{ site_only_pattern: 'forum.example.org', validate_only: true }]);
   });
 
   it('says what goes on by itself, and when nothing is there', async () => {

@@ -10,7 +10,13 @@ import { count } from '../format.ts';
 import { act } from './common.ts';
 
 async function forget(ctx: ViewContext, siteOnlyPattern: string, button: HTMLButtonElement): Promise<void> {
+  let left = false;
+  ctx.onLeave(() => {
+    left = true;
+  });
   const { pageCount: pages } = await withRetry(() => api.forgetPages({ siteOnlyPattern, validateOnly: true }));
+  // The count of a large site can take a while: never ask to delete it on another page.
+  if (left) return;
   if (pages === 0) {
     toast(`${siteOnlyPattern} 没有可删除的记录`, { tone: 'info' });
     return;
