@@ -151,11 +151,11 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51626794659",
-      "source": "6dc5e9a2e1469e9bce030e58db17cab1b9fbc4a6",
-      "verified_at": "2026-12-24T16:41:33Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51663727745",
+      "source": "ddc2e46ca346035461a3e643a31b0c5dcf491597",
+      "verified_at": "2026-12-24T20:44:46Z",
       "versions": {
-        "personal-mcp": "3898bbec-4619-47fc-8fc4-3ba51969a833"
+        "personal-mcp": "ac4c3eec-713e-4510-9a21-96decefc6c48"
       }
     },
     "piano": {
