@@ -66,6 +66,7 @@ describe('the shell', () => {
     const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.pc-tabs a')];
     expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['每日简报', 'https://news.localhost/#/'],
+      ['书架', 'https://books.localhost/'],
       ['网页监视', 'https://watch.localhost/'],
       ['浏览记录', '/'],
       ['查找', '/search'],

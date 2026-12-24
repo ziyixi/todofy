@@ -72,6 +72,19 @@ describe('the page', () => {
     await shows('25 分钟');
   });
 
+  it('is the page 书架 of 阅读, whose tab leads back to the whole shelf and whose name comes back after a book', async () => {
+    await open('#settings', '每天自动备份');
+    const tab = document.querySelector<HTMLAnchorElement>('.pc-tab[aria-current]') ?? expect.unreachable();
+    expect([tab.textContent, tab.getAttribute('href'), document.title]).toEqual(['书架', '/', '书架 · 阅读']);
+    tab.click();
+    await shows('每天读了多久');
+    expect(location.hash).toBe('');
+    document.title = 'The Lake'; // as an open book names the page
+    location.hash = 'book/b-9';
+    await shows('书架上没有这本书');
+    expect(document.title).toBe('书架 · 阅读');
+  });
+
   it('says why the shelf does not open, and offers to try again', async () => {
     await open('', '正在从备份恢复', { 'GET /api/v1/shelf': refusal(503, 'RESTORE_RUNNING') });
     expect(document.body.textContent).toContain('再试一次');
