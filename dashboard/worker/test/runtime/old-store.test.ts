@@ -2,7 +2,7 @@
  * The first start of today's Worker on the store of a release before the errors' cards (schema 8; src/items/move.ts), in
  * workerd on the file that release left: its inbox gets the cards' columns, the ops rounds' tables and documents go, and
  * every item it had open starts anew, so the next tick decides by its card who has it, and a repair run takes what waited
- * for an approval before. An old backup's way to the same is in runtime/backup.test.ts. Synthetic rows only.
+ * for an approval before. What was set aside stays so, although its signature began with the severity. An old backup's way to the same is in runtime/backup.test.ts. Synthetic rows only.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -48,11 +48,17 @@ const OLD_SCHEMA = `
   );
 `;
 
-/** The items of that release: Mail Hero's one waiting for an approval, the self-test's, and one the owner set aside. */
+/** What that release kept of a condition: its severity first. */
+const OLD_SIGNATURE = '["warning",null,[],null]';
+/**
+ * The items of that release: Mail Hero's one waiting for an approval, the self-test's, one the owner set aside and one a
+ * round explained.
+ */
 const OLD_ITEMS: readonly { app?: string; code: string; state: string; plan?: string; shelved_until?: number }[] = [
   { code: 'endpoint_blocked', state: 'approved_pending_fix', plan: '{"id":"p-synthetic"}' },
   { app: 'dashboard', code: 'ops_selftest', state: 'in_progress' },
   { code: 'capacity_85', state: 'shelved', shelved_until: T + 2 * DAY },
+  { code: 'backup_stale', state: 'harmless' },
 ];
 
 /** Leaves the store under `dir` as that release left it. */
@@ -61,7 +67,7 @@ async function makeOld(dir: string): Promise<void> {
   db.exec(OLD_SCHEMA);
   const item = db.prepare(
     `INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at, last_seen,
-      state_at, attempts, evidence, plan, shelved_until) VALUES (?, ?, '', 'warning', ?, ?, '[]', 1, ?, ?, ?, ?, '[]', ?, ?, ?)`,
+      state_at, attempts, evidence, plan, shelved_until) VALUES (?, ?, '', 'warning', ?, ?, '${OLD_SIGNATURE}', 1, ?, ?, ?, ?, '[]', ?, ?, ?)`,
   );
   OLD_ITEMS.forEach(({ app = 'mail-hero', code, state, plan = null, shelved_until = null }, n) => {
     const evidence = '{"codes":[],"metrics":{},"times":{},"ids":{}}';
@@ -76,6 +82,10 @@ async function makeOld(dir: string): Promise<void> {
     'ok',
   );
   db.prepare('INSERT INTO ops_tokens VALUES (?, 1, ?, ?, ?, NULL)').run('x', 'i1-1', OPENED, OPENED + HOUR);
+  db.prepare(
+    `INSERT INTO attention_occurrences (key, name, source, code, target, signature, etag, dismissed_at, occurrence_seq)
+    VALUES ('k', 'n', 'mail-hero', 'backup_stale', '{"view":"home"}', ?, 'a1-1', ?, 1)`,
+  ).run(OLD_SIGNATURE, OPENED);
   db.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)').run('ops_incidents', '[]', OPENED);
   db.close();
 }
@@ -113,6 +123,7 @@ it('moves the inbox of the release before the cards, and a repair run takes what
     [
       { number: 1, state: 'new', shelved_until: null },
       { number: 3, state: 'shelved', shelved_until: T + 2 * DAY },
+      { number: 4, state: 'harmless', shelved_until: null },
     ].map((row) => ({
       ...row,
       handler: null,
@@ -126,17 +137,22 @@ it('moves the inbox of the release before the cards, and a repair run takes what
     await home.probeSelect("SELECT name FROM sqlite_schema WHERE name LIKE 'ops_rounds%' OR name LIKE 'ops_tokens%'"),
   ).toEqual([]);
   expect(await home.probeDoc('ops_incidents')).toBeNull();
+  expect(
+    await home.probeSelect(
+      "SELECT signature FROM ops_items UNION SELECT signature FROM attention_occurrences WHERE key = 'k'",
+    ),
+  ).toEqual([{ signature: '[null,[],null]' }]);
 
-  // The app still reports both: the next tick gives the open one to the repair run by its card, the other stays aside.
+  // The app still reports them: the next tick gives the open one to the repair run by its card, the others stay aside.
   await quiet(h, T);
-  await reports(h, 'mail-hero', signal('endpoint_blocked'), signal('capacity_85'));
+  await reports(h, 'mail-hero', signal('endpoint_blocked'), signal('capacity_85'), signal('backup_stale'));
   await storeAgentMode(home, 'allow_t1', T);
   await h.tick(T + 30 * MIN);
   const page = await h.fetch('/api/v1/opsInbox');
   const inbox = JSON.parse(expectWire(OpsInboxSchema, await page.text())) as OpsInbox;
   expect(inbox).toMatchObject({
     items: [{ name: 'opsItems/M-1', code: 'endpoint_blocked', state: 'new', handler: 'claude' }],
-    states: { new: 1, shelved: 1 },
+    states: { harmless: 1, new: 1, shelved: 1 },
   });
   await home.probeClock(T + 31 * MIN);
   const { ok } = await h.ops('AGENT', 'readFixes', {});

@@ -100,7 +100,14 @@ export function newsletterBatchCleared(code: string, counters: Readonly<Record<s
 }
 /** A workflow's failures on main: a new start (failures after a success the reads missed) is a new occurrence. */
 const ACTIONS_FAILED_CODES: readonly string[] = ACTIONS_WORKFLOWS.map((workflow) => workflow.code);
-/** A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it. */
+/** A free allowance almost used up (digest.ts rowCandidates) is something else than one that is only filling. */
+const almostUsedUp = (item: Pick<AttentionItem, 'source' | 'code' | 'severity'>): boolean =>
+  item.source === 'cloudflare' && item.code.endsWith('_high') && item.severity === 'critical';
+
+/**
+ * A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it.
+ * Its severity is no part of it: an error's card gives that, so another card opens nothing that was set aside.
+ */
 export function signature(
   item: Pick<AttentionItem, 'source' | 'code' | 'severity' | 'since' | 'metrics' | 'observed'>,
 ): string {
@@ -116,7 +123,7 @@ export function signature(
     (item.source === 'dashboard' && ACTIONS_FAILED_CODES.includes(item.code))
       ? item.since
       : null;
-  return JSON.stringify([item.severity, item.observed ?? null, counts, completedRun]);
+  return JSON.stringify([item.observed ?? null, almostUsedUp(item) ? [...counts, 'critical'] : counts, completedRun]);
 }
 
 export class AttentionState {

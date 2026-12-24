@@ -292,25 +292,23 @@ async function backupsBefore(bucket: R2Bucket, current: string, triggers: boolea
   }
 }
 
-/** One of a backup's conditions, with the severity as the app writes it (its proto's, or a word). */
-export interface BackupSignal<Code extends string, S> {
+/** One of a backup's conditions; what it costs the owner is on its card (plugin.toml `[[signals]]`). */
+export interface BackupSignal<Code extends string> {
   readonly code: Code;
-  readonly severity: S;
   readonly metrics: Record<string, number>;
 }
 
 /**
  * Ops' view of a backup: the counter backup_age_seconds and the last backup's time once there is one, the signals
- * backup_stale (critical) and backup_failed (warning: the last job that ended failed, also while a later one runs, so
- * only a success clears it). Nothing without the binding.
+ * backup_stale and backup_failed (the last job that ended failed, also while a later one runs, so only a success clears
+ * it). Nothing without the binding.
  */
-export function backupOps<S>(
+export function backupOps(
   facts: Pick<BackupFacts, 'status' | 'last_backup_at' | 'since' | 'retrying'> | null,
   now: number,
-  severity: { critical: S; warning: S },
 ) {
   const counters: Record<string, number> = {};
-  const signals: BackupSignal<'backup_stale' | 'backup_failed', S>[] = [];
+  const signals: BackupSignal<'backup_stale' | 'backup_failed'>[] = [];
   const last = facts?.last_backup_at ?? null;
   const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
   if (age !== null) counters.backup_age_seconds = age;
@@ -318,11 +316,9 @@ export function backupOps<S>(
   if (since !== null && now - since > BACKUP_STALE_MS)
     signals.push({
       code: 'backup_stale',
-      severity: severity.critical,
       metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 },
     });
-  if (facts?.status === 'failed' || facts?.retrying)
-    signals.push({ code: 'backup_failed', severity: severity.warning, metrics: {} });
+  if (facts?.status === 'failed' || facts?.retrying) signals.push({ code: 'backup_failed', metrics: {} });
   return { counters, signals, lastBackupAt: last === null ? null : new Date(last).toISOString() };
 }
 

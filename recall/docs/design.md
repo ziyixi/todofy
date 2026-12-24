@@ -476,7 +476,7 @@ until then: an upload is still read and answered with every item accepted, so th
 it is stored or written (no visit, text, screenshot, diagnostic or device row), so what is captured meanwhile is lost
 for good and the archive has nothing to catch up. Search, owner edits and the archive go on. The pause is three meta
 rows; a later run replaces it and an `until` at or before now ends it at once (counter `ended`). While it holds, the
-status reports `op_paused` (info, `seconds_left`). A desktop's heartbeats are not recorded either, so `device_stale`
+status reports `op_paused` (`seconds_left`). A desktop's heartbeats are not recorded either, so `device_stale`
 can rise during the pause and lasts until the first kept upload after it; the operation declares it as expected.
 
 Stopping the extension stops capture; disabling a credential stops its uploads after digest-cache expiry. Dropbox

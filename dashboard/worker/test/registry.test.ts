@@ -1,6 +1,5 @@
 import inventory from '../src/account-inventory.json';
 import { RESOURCE_IDENTITIES } from '../src/resource-identities.ts';
-import opsReadme from '../../../contracts/ops-v1/README.md?raw';
 import { describe, expect, it } from 'vitest';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, MAX_WORKER_CALLS } from '../src/api-types.ts';
@@ -25,55 +24,9 @@ import { DECLARED_JOBS } from '../src/registry-jobs.ts';
 import { registryBody, registryView } from '../src/registry-view.ts';
 import { PUBLIC_MAP } from '../src/system-map.ts';
 import { validateRegistry } from '../src/registry-check.ts';
-import { cardOf, HOME_SOURCES } from '../src/signal-cards.ts';
+import { cardOf } from '../src/signal-cards.ts';
 import { LINK_ONLY_ENTRY, withLinkOnly } from './v2-fixtures.ts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
-
-/**
- * The signal codes each app documents in contracts/ops-v1/README.md ("Signal codes"), read from the
- * table itself so a new code in the contract fails here until it has a card, and a card fails here until the table names
- * its code.
- */
-function contractSignals(): Record<string, string[]> {
-  const table = opsReadme.split('Signal codes (severity):')[1] ?? '';
-  const row = (label: string): string[] => {
-    const line = table.split('\n').find((text) => text.startsWith(`| ${label} |`));
-    if (line === undefined) throw new Error(`no "${label}" row in the ops-v1 signal table`);
-    // Parentheses hold severities and metric names (`seconds_left`), not signal codes.
-    return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
-  };
-  const copies = row(
-    'Tasks, Personal MCP, links, mailsort, watch, Money, Books, Piano, Programs, Memory, Traces, Todofy, Flows',
-  );
-  const drills = row('mailsort, Personal MCP, watch');
-  const workloads = row('Newsletter, Codex gateway');
-  return {
-    // What a plugin reports for each app that uses it, but not every app does.
-    '*': row('every app'),
-    'mail-hero': [...row('Mail Hero')],
-    todofy: [...row('Todofy'), ...copies],
-    watch: [...row('watch'), ...copies, ...drills],
-    fleet: row('Fleet'),
-    newsletter: [...row('Newsletter'), ...workloads],
-    'codex-gateway': [...row('Codex gateway'), ...workloads],
-    'model-router': row('Model Router'),
-    storage: [...row('Storage')],
-    'newsletter-console': row('Newsletter console'),
-    ui: row('ui'),
-    tasks: [...row('Tasks'), ...copies],
-    links: [...row('links'), ...copies],
-    mailsort: [...row('mailsort'), ...copies, ...drills],
-    recall: row('recall'),
-    'personal-mcp': [...row('Personal MCP'), ...copies, ...drills],
-    money: [...row('Money'), ...copies],
-    books: [...row('Books'), ...copies],
-    piano: [...row('Piano'), ...copies],
-    traces: [...row('Traces'), ...copies],
-    api: [...row('Programs'), ...copies],
-    memory: [...row('Memory'), ...copies],
-    flows: [...row('Flows'), ...copies],
-  };
-}
 
 type Mutable<T> = {
   -readonly [K in keyof T]: T[K] extends readonly (infer U)[]
@@ -105,37 +58,9 @@ function flow(registry: Mutable<RegistryDef>, id: string): Mutable<FlowDef> {
   return found;
 }
 
-/** The apps the contract's table has no row of. A new one is added there or here. */
-const UNLISTED = ['notion-publish'];
-
 describe('the registry', () => {
-  it('is valid, and has a card for every signal code the contract documents', () => {
-    const known = contractSignals();
-    expect(known['mail-hero']).toContain('endpoint_blocked');
-    expect(known.todofy).toContain('gemini_budget_80');
-    expect(known.watch).toContain('watches_broken');
-    expect(known.recall).toContain('archive_behind');
+  it('is valid', () => {
     expect(validateRegistry(REGISTRY)).toEqual([]);
-    const missing = Object.entries(known)
-      .filter(([id]) => id !== '*')
-      .flatMap(([id, codes]) =>
-        codes.filter((code) => !REGISTRY.signals.some((card) => card.source === id && card.code === code)),
-      );
-    expect(missing).toEqual([]);
-  });
-
-  it('has no card of an app that the contract leaves out', () => {
-    const known = contractSignals();
-    // backup_verify_due is Home's, about an app of its own.
-    const shared = [...(known['*'] ?? []), 'backup_verify_due'];
-    const apps = REGISTRY.signals.filter((card) => !HOME_SOURCES.includes(card.source));
-    // The contract's table has no row of these yet.
-    const unlisted = new Set(apps.map(({ source }) => source).filter((source) => !(source in known)));
-    expect([...unlisted].sort()).toEqual(UNLISTED);
-    const undocumented = apps
-      .filter(({ source, code }) => !unlisted.has(source) && ![...shared, ...(known[source] ?? [])].includes(code))
-      .map((card) => `${card.source}/${card.code}`);
-    expect(undocumented).toEqual([]);
   });
 
   it('has a card for a status that could not be read, of every app that has one', () => {

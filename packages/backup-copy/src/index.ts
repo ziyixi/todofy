@@ -34,12 +34,10 @@ export {
   COPY_STATUSES,
   copyFacts,
   copyOps,
-  copySignals,
   copyStale,
   type CopyFacts,
   type CopySignal,
   type CopyStatus,
-  type CopyWarning,
 } from './status.ts';
 export {
   copyDue,

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { digest } from '../src/keys.ts';
 import {
@@ -99,7 +98,7 @@ describe('the VPS backup in the status', () => {
     const fresh: VpsBackupState = { since: now - VPS_STALE_MS, at: null };
     expect(vpsOps(fresh, now)).toEqual({ counters: {}, signals: [] });
     expect(vpsOps({ since: now - VPS_STALE_MS - 1, at: null }, now).signals).toEqual([
-      { code: 'vps_backup_stale', severity: Severity.WARNING, metrics: { has_backup: 0 } },
+      { code: 'vps_backup_stale', metrics: { has_backup: 0 } },
     ]);
   });
 
@@ -110,7 +109,7 @@ describe('the VPS backup in the status', () => {
     });
     expect(vpsOps({ since: 0, at: now - 37 * HOUR }, now)).toEqual({
       counters: { vps_backup_age_hours: 37 },
-      signals: [{ code: 'vps_backup_stale', severity: Severity.WARNING, metrics: { has_backup: 1 } }],
+      signals: [{ code: 'vps_backup_stale', metrics: { has_backup: 1 } }],
     });
   });
 });

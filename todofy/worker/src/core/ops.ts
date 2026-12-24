@@ -3,7 +3,14 @@
  * written by `@ziyixi/ops-kit`; here is what Todofy says of itself.
  */
 import { backupReport, type BackupReport } from '@ziyixi/backup-kit/host';
-import { InvalidInput, statusTime, writeStatus, type SignalFacts, type StatusFrame } from '@ziyixi/ops-kit';
+import {
+  InvalidInput,
+  statusSignal,
+  statusTime,
+  writeStatus,
+  type SignalFacts,
+  type StatusFrame,
+} from '@ziyixi/ops-kit';
 import { create } from '@ziyixi/proto/protobuf';
 import {
   CanaryResult_State,
@@ -13,11 +20,11 @@ import {
   GuardLevel,
   GuardStateSchema,
   SetGuardInputSchema,
-  Severity,
   type GuardState,
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { formatMatches, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { SIGNALS } from '../signals.ts';
 
 export const CAPABILITIES = ['canary_consumer', 'guard', 'op_catalog'] as const;
 
@@ -198,7 +205,7 @@ export interface OpsFacts {
   readonly opPause?: readonly [number, number] | null;
 }
 
-function budgetSignals(facts: OpsFacts): SignalFacts[] {
+function budgetSignals(facts: OpsFacts): SignalFacts<keyof typeof SIGNALS>[] {
   const share = percent(facts.geminiUsed + facts.geminiReserved, facts.geminiBudget);
   if (share < 80) return [];
   const metrics = {
@@ -207,42 +214,45 @@ function budgetSignals(facts: OpsFacts): SignalFacts[] {
     reserved_tokens: facts.geminiReserved,
     budget_tokens: facts.geminiBudget,
   };
-  return share >= 95
-    ? [{ code: 'gemini_budget_95', severity: Severity.CRITICAL, metrics }]
-    : [{ code: 'gemini_budget_80', severity: Severity.WARNING, metrics }];
+  return share >= 95 ? [{ code: 'gemini_budget_95', metrics }] : [{ code: 'gemini_budget_80', metrics }];
 }
 
 /** What the owner or Home holds back now: the guard and a pause. */
-function holdSignals(facts: OpsFacts): SignalFacts[] {
+function holdSignals(facts: OpsFacts): SignalFacts<keyof typeof SIGNALS>[] {
   const { guard, now, opPause } = facts;
-  const out: SignalFacts[] = [];
+  const out: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (isShed(guard, now * 1000) && guard.untilMs !== null) {
     const metrics = { seconds_left: Math.max(Math.floor(guard.untilMs / 1000) - now, 0) };
-    out.push({ code: 'guard_shed', severity: Severity.INFO, metrics });
+    out.push({ code: 'guard_shed', metrics });
   }
   if (opPause != null && opPause[0] > now * 1000) {
     const metrics = { seconds_left: Math.ceil((opPause[0] - now * 1000) / 1000) };
-    out.push({ code: 'op_paused', severity: Severity.INFO, metrics, since: timestampMs(opPause[1]) });
+    out.push({ code: 'op_paused', metrics, since: timestampMs(opPause[1]) });
   }
   return out;
 }
 
-function mailSignals(facts: OpsFacts, oldestAge: number): SignalFacts[] {
-  const out: SignalFacts[] = [];
-  if (facts.maintenance) out.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
-  if (facts.processingPaused) out.push({ code: 'processing_paused', severity: Severity.WARNING });
+function mailSignals(facts: OpsFacts, oldestAge: number): SignalFacts<keyof typeof SIGNALS>[] {
+  const out: SignalFacts<keyof typeof SIGNALS>[] = [];
+  if (facts.maintenance) out.push({ code: 'maintenance_mode' });
+  if (facts.processingPaused) out.push({ code: 'processing_paused' });
   if (facts.attentionEvents > 0) {
-    out.push({ code: 'attention', severity: Severity.WARNING, metrics: { count: facts.attentionEvents } });
+    out.push({ code: 'attention', metrics: { count: facts.attentionEvents } });
   }
   if (oldestAge >= DUE_BACKLOG) {
-    out.push({ code: 'due_backlog', severity: Severity.WARNING, metrics: { oldest_age_seconds: oldestAge } });
+    out.push({ code: 'due_backlog', metrics: { oldest_age_seconds: oldestAge } });
   }
   return out;
 }
 
-function frame(now: number, switches: Pick<Switches, 'maintenance' | 'processingPaused'>, host: string): StatusFrame {
+function frame(
+  now: number,
+  switches: Pick<Switches, 'maintenance' | 'processingPaused'>,
+  host: string,
+): StatusFrame<typeof SIGNALS> {
   return {
     app: 'todofy',
+    cards: SIGNALS,
     now: now * 1000,
     host,
     capabilities: CAPABILITIES,
@@ -264,8 +274,8 @@ export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
       ...mailSignals(facts, oldestAge),
       ...budgetSignals(facts),
       ...kept.signals,
-      ...(backup === null ? [{ code: 'backup_disabled', severity: Severity.INFO }] : []),
-      ...(backupActive ? [{ code: 'backup_active', severity: Severity.INFO }] : []),
+      ...(backup === null ? [statusSignal('backup_disabled')] : []),
+      ...(backupActive ? [statusSignal('backup_active')] : []),
       ...holdSignals(facts),
     ],
     counters: {
@@ -297,7 +307,7 @@ export function unavailableStatus(
     down: true,
     modes: known.knownModes,
     guard: guardMessage(guard, now * 1000),
-    signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
+    signals: [{ code: 'status_unavailable' }],
     counters: {},
   }));
 }

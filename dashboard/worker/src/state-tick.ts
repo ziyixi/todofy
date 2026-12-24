@@ -71,6 +71,7 @@ import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollRefused, withRefusedIds, type RefusedDoc } from './refused-settings.ts';
 import { refusedConditions, SETTING_REFUSED_CODE } from './settings.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
+import { quietErrors } from './items/quiet.ts';
 import type { Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
@@ -83,7 +84,7 @@ import { NOT_YET_KEY, nextNotYet, type NotYetDoc } from './not-yet.ts';
 import { POLICY_INVALID_CODE, policyConditions } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, NEWSLETTER_BATCH_CODES, type AttentionCondition } from './attention-state.ts';
 import {
-  asAnyStatus,
+  asEntryStatus,
   OPS_APPS,
   opsCanaryDelivery,
   opsCanaryResult,
@@ -347,7 +348,7 @@ export abstract class HomeTick extends HomeOverview {
   protected async pollStatuses(now: number, apps: readonly OpsApp[]): Promise<Record<OpsApp, OpsStatus | null>> {
     const observed = perApp<OpsStatus | null>(() => null);
     const [results, sync] = await Promise.all([
-      Promise.all(apps.map(async (app) => [app, await opsStatus(this.env, app)] as const)),
+      Promise.all(apps.map(async (app) => [app, await opsStatus(this.env, app, this.registry.signals)] as const)),
       apps.includes('notion-publish') ? callWebsiteSyncStatus(this.env) : null,
     ]);
     for (const [app, result] of results) {
@@ -786,6 +787,7 @@ export abstract class HomeTick extends HomeOverview {
         closable: (item) => this.guardrails.closable(item, now),
         cards: this.registry.signals,
         notYet: this.notYet(now, items, tick),
+        quiet: quietErrors(this.statusDocs(), now),
         tick,
       });
       if (result.created + result.reopened + result.unavailable + result.recovered + result.held > 0)
@@ -815,7 +817,10 @@ export abstract class HomeTick extends HomeOverview {
   protected async pollProbes(now: number): Promise<Record<string, string>> {
     const due = this.probed.filter((probe) => probeDue(this.doc<ProbeDoc>(`probe:${probe.id}`), now));
     const results = await Promise.all(
-      due.map(async (probe) => [probe, await probeUrl(probe, undefined, undefined, asAnyStatus)] as const),
+      due.map(async (probe) => {
+        const read = asEntryStatus(probe.id, this.registry.signals);
+        return [probe, await probeUrl(probe, undefined, undefined, read)] as const;
+      }),
     );
     const summary: Record<string, string> = {};
     for (const [probe, result] of results) {

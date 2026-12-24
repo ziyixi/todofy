@@ -1,6 +1,6 @@
 /**
- * What an app reports of its second copy (src/status.ts): the closed status, ops-v1's counters and warnings, the same as
- * signals of the app's own severity, and whether the copy is stale; and the newest backup an app's state names.
+ * What an app reports of its second copy (src/status.ts): the closed status, ops-v1's counters and signals, and whether
+ * the copy is stale; and the newest backup an app's state names.
  */
 import { expect, it } from 'vitest';
 import {
@@ -9,7 +9,6 @@ import {
   COPY_STATUSES,
   copyFacts,
   copyOps,
-  copySignals,
   copyStale,
   newestOf,
   runCopy,
@@ -43,7 +42,7 @@ it('without the binding the copy is not_configured and ops-v1 hears nothing', ()
   const { bucket, kv } = setup();
   const facts = copyFacts({ kv, copies: undefined, source: source(bucket), newest: { prefix: FIRST, backup_at: T0 } });
   expect(facts).toEqual({ status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null });
-  expect(copyOps(facts, T0 + 100 * DAY, STALE)).toEqual({ counters: {}, warnings: [] });
+  expect(copyOps(facts, T0 + 100 * DAY, STALE)).toEqual({ counters: {}, signals: [] });
 });
 
 it('waits, copies, is ok; a newer backup waits again; counters name the copy and its backup', async () => {
@@ -57,7 +56,7 @@ it('waits, copies, is ok; a newer backup waits again; counters name the copy and
   expect(facts).toEqual({ status: 'ok', copied_at: T0 + 1000, backup_at: T0, code: null, since: T0 });
   expect(copyOps(facts, T0 + DAY, STALE)).toEqual({
     counters: { second_copy_at_ms: T0 + 1000, second_copy_backup_at_ms: T0 },
-    warnings: [],
+    signals: [],
   });
   expect(copyFacts(deps('backups/2026-11-29T100000Z/')).status).toBe('waiting');
   expect(COPY_STATUSES).toContain(facts.status);
@@ -73,18 +72,18 @@ it('warns second_copy_failed with its code until a copy completes, and second_co
   const failed = copyFacts(deps(FIRST));
   expect(failed).toMatchObject({ status: 'failed', code: 'copy_conflict', copied_at: null });
   expect(COPY_FAILURES).toContain(failed.code);
-  expect(copyOps(failed, T0 + DAY, STALE).warnings).toEqual([
+  expect(copyOps(failed, T0 + DAY, STALE).signals).toEqual([
     { code: 'second_copy_failed', metrics: { copy_conflict: 1 } },
   ]);
   // No copy for longer than the bound since the copy found its binding.
-  expect(copyOps(failed, T0 + STALE + 1, STALE).warnings).toEqual([
+  expect(copyOps(failed, T0 + STALE + 1, STALE).signals).toEqual([
     { code: 'second_copy_failed', metrics: { copy_conflict: 1 } },
     { code: 'second_copy_stale', metrics: { has_copy: 0 } },
   ]);
   // A copy whose backup is older than the bound.
   const old = { status: 'ok' as const, copied_at: T0 + 1000, backup_at: T0, code: null, since: T0 };
-  expect(copyOps(old, T0 + STALE, STALE).warnings).toEqual([]);
-  expect(copyOps(old, T0 + STALE + 5000, STALE).warnings).toEqual([
+  expect(copyOps(old, T0 + STALE, STALE).signals).toEqual([]);
+  expect(copyOps(old, T0 + STALE + 5000, STALE).signals).toEqual([
     { code: 'second_copy_stale', metrics: { age_seconds: STALE / 1000 + 5, has_copy: 1 } },
   ]);
 });
@@ -102,19 +101,16 @@ it('warns second_copy_missing with the files the last check found gone, until a 
   putBackup(bucket, FIRST, [10]);
   const facts = copyFacts(deps(FIRST));
   expect(facts).toMatchObject({ status: 'ok', missing: 2 });
-  expect(copyOps(facts, T0 + DAY, STALE).warnings).toEqual([
+  expect(copyOps(facts, T0 + DAY, STALE).signals).toEqual([
     { code: 'second_copy_missing', metrics: { copy_missing: 2 } },
   ]);
   kv.put(COPY_KEY, { ...state, missing: null });
   expect(copyFacts(deps(FIRST))).not.toHaveProperty('missing');
-  expect(copyOps(copyFacts(deps(FIRST)), T0 + DAY, STALE).warnings).toEqual([]);
+  expect(copyOps(copyFacts(deps(FIRST)), T0 + DAY, STALE).signals).toEqual([]);
 });
 
-it('reports nothing without facts; signals carry the warnings with the severity the app gives', () => {
-  for (const none of [null, undefined]) {
-    expect(copyOps(none, T0, STALE)).toEqual({ counters: {}, warnings: [] });
-    expect(copySignals(none, T0, STALE, 'WARNING')).toEqual({ counters: {}, signals: [] });
-  }
+it('reports nothing without facts nor when not configured, and every condition that holds', () => {
+  for (const none of [null, undefined]) expect(copyOps(none, T0, STALE)).toEqual({ counters: {}, signals: [] });
   const failed: CopyFacts = {
     status: 'failed',
     copied_at: T0 + 1000,
@@ -124,21 +120,16 @@ it('reports nothing without facts; signals carry the warnings with the severity 
     missing: 1,
   };
   const now = T0 + STALE + 2000;
-  const { counters, warnings } = copyOps(failed, now, STALE);
-  expect(copySignals(failed, now, STALE, 3)).toEqual({
-    counters,
-    signals: warnings.map((warning) => ({ code: warning.code, severity: 3, metrics: warning.metrics })),
-  });
-  expect(copySignals(failed, now, STALE, 3).signals.map((signal) => signal.code)).toEqual([
+  expect(copyOps(failed, now, STALE).signals.map((signal) => signal.code)).toEqual([
     'second_copy_failed',
     'second_copy_missing',
     'second_copy_stale',
   ]);
   const notConfigured: CopyFacts = { status: 'not_configured', copied_at: null, backup_at: T0, code: null, since: T0 };
-  expect(copySignals(notConfigured, now, STALE, 3)).toEqual({ counters: {}, signals: [] });
+  expect(copyOps(notConfigured, now, STALE)).toEqual({ counters: {}, signals: [] });
 });
 
-it('is stale exactly when copyOps warns second_copy_stale', () => {
+it('is stale exactly when copyOps reports second_copy_stale', () => {
   const ok: CopyFacts = { status: 'ok', copied_at: T0 + 1000, backup_at: T0, code: null, since: T0 };
   expect(copyStale(ok, T0 + STALE, STALE)).toBe(false);
   expect(copyStale(ok, T0 + STALE + 1, STALE)).toBe(true);

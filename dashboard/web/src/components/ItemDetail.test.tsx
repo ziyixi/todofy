@@ -211,6 +211,24 @@ describe('one item of 事项', () => {
     expect(evidence).not.toHaveTextContent('caller_');
   });
 
+  it('names the providers whose model calls have no known end, and how old the oldest is', async () => {
+    show({
+      app: 'model-router',
+      code: 'model_execution_unknown',
+      evidence: {
+        codes: [],
+        metrics: { count: 4, oldest_minutes: 95, provider_codex: 3, provider_unknown: 1 },
+        times: {},
+        ids: {},
+      },
+    });
+    const evidence = await screen.findByRole('region', { name: '证据' });
+    expect(evidence).toHaveTextContent('没有结果的调用Codex：3 次');
+    expect(evidence).toHaveTextContent('没有结果的调用不认识的模型：1 次');
+    expect(evidence).toHaveTextContent('最早一次已过（分钟）95');
+    expect(evidence).not.toHaveTextContent('provider_');
+  });
+
   it("shows Home's own evidence by name: its condition's start as a time, a canary skip's reason as a reason", async () => {
     show({
       app: 'dashboard',

@@ -452,6 +452,8 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   budget_calls_over_bound_month: counter('本月超过单次上限的调用'),
   budget_batches_over_reservation_month: counter('本月超过预留的批量'),
   calls_over_bound: counter('超过单次上限的调用'),
+  // model-router's calls without a known end (model_execution_unknown); its providers are named in ops-labels.ts
+  oldest_minutes: counter('最早一次已过（分钟）'),
   batches_over_reservation: counter('超过预留的批量'),
   openai_estimated_month_usd: counter('OpenAI 本月估算', 'usd'),
   gemini_estimated_month_usd: counter('Gemini 本月估算', 'usd'),
@@ -459,7 +461,7 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   openai_auth_failures: counter('OpenAI 密钥连续被拒'),
   gemini_auth_failures: counter('Gemini 密钥连续被拒'),
   last_sync_minutes: counter('距上次同步（分钟）'),
-  // Signals' metrics every app may use (ops-v1 README's signal table).
+  // Signals' metrics every app may use (the errors' cards say what each error is).
   count: counter('数量'),
   age_seconds: counter('距今', 'seconds'),
   age_hours: counter('距今（小时）'),

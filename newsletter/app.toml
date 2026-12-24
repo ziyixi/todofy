@@ -234,7 +234,7 @@ caused_by = [
   { source = "codex-gateway", code = "codex_gateway_unavailable" },
 ]
 stage = "daily-newsletter/fetch"
-note = "早上 6 点开始的那次，9 点半后还没有投递的记录，或结果 2.5 小时没有确认。指标里 run_ 是那次运行停下的原因，step_ 是哪一步出错。补发前先核对有没有真的寄出，免得寄两封。"
+note = "早上 6 点开始的那次，9 点半后还没有投递的记录，或结果 2.5 小时没有确认。指标里 run_ 是那次运行停下的原因，step_ 是哪一步出错（step_quota 是订阅的额度用完了，step_rate_limit 是一下子请求太多）。补发前先核对有没有真的寄出，免得寄两封。"
 
 [[signals]]
 code = "newsletter_delivery_rejected"

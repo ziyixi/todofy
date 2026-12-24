@@ -60,18 +60,27 @@
     },
     "signals": [
       {
-        "code": "backup_stale",
+        "code": "attention",
         "severity": "critical",
         "metrics": {
-          "age_seconds": 792000,
-          "has_backup": 1
+          "count": 2
         }
       },
       {
-        "code": "attention",
-        "severity": "warning",
+        "code": "due_backlog",
+        "severity": "critical",
         "metrics": {
-          "count": 2
+          "oldest_age_seconds": 7200
+        }
+      },
+      {
+        "code": "gemini_budget_80",
+        "severity": "critical",
+        "metrics": {
+          "percent": 82.4,
+          "used_tokens": 2460000,
+          "reserved_tokens": 12000,
+          "budget_tokens": 3000000
         }
       },
       {
@@ -80,20 +89,11 @@
         "metrics": {}
       },
       {
-        "code": "due_backlog",
+        "code": "backup_stale",
         "severity": "warning",
         "metrics": {
-          "oldest_age_seconds": 7200
-        }
-      },
-      {
-        "code": "gemini_budget_80",
-        "severity": "warning",
-        "metrics": {
-          "percent": 82.4,
-          "used_tokens": 2460000,
-          "reserved_tokens": 12000,
-          "budget_tokens": 3000000
+          "age_seconds": 792000,
+          "has_backup": 1
         }
       },
       {
@@ -163,12 +163,12 @@
         "metrics": {}
       },
       {
-        "code": "processing_paused",
-        "severity": "warning",
+        "code": "backup_disabled",
+        "severity": "info",
         "metrics": {}
       },
       {
-        "code": "backup_disabled",
+        "code": "processing_paused",
         "severity": "info",
         "metrics": {}
       }
@@ -211,13 +211,6 @@
     },
     "signals": [
       {
-        "code": "backup_stale",
-        "severity": "critical",
-        "metrics": {
-          "has_backup": 0
-        }
-      },
-      {
         "code": "gemini_budget_95",
         "severity": "critical",
         "metrics": {
@@ -225,6 +218,13 @@
           "used_tokens": 412880,
           "reserved_tokens": 0,
           "budget_tokens": 0
+        }
+      },
+      {
+        "code": "backup_stale",
+        "severity": "warning",
+        "metrics": {
+          "has_backup": 0
         }
       }
     ],

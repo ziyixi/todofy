@@ -253,6 +253,6 @@ test("Home's status arms the jobs object's Alarm and reports the newest day, wit
   expect(skew).toBeLessThan(HOUR);
   expect(status.counters).toMatchObject({ inbox_open: 5, inbox_oldest_days: 12, overdue: 3, completed_7d: 4 });
   expect(status.counters).not.toHaveProperty('review_age_days');
-  expect(status.signals).toEqual([{ code: 'gtd_stale', severity: 'warning', metrics: { age_hours: 72 } }]);
+  expect(status.signals).toEqual([{ code: 'gtd_stale', severity: 'critical', metrics: { age_hours: 72 } }]);
   expect(status.health).toBe('degraded');
 });

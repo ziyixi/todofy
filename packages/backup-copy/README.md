@@ -94,13 +94,11 @@ caller's own namespace), checks once, before its first copy, for a copy the buck
 
 `copyFacts` gives the closed status `not_configured`, `waiting`, `copying`, `ok` or `failed`, the newest complete
 copy's time and its backup's, and the failed job's code or what the pull-back waits for (`COPY_FAILURES`). `copyOps` gives ops-v1 the counters
-`second_copy_at_ms` and `second_copy_backup_at_ms` and the warnings `second_copy_failed` (its code counted),
+`second_copy_at_ms` and `second_copy_backup_at_ms` and the signals `second_copy_failed` (its code counted),
 `second_copy_missing` (`copy_missing`: the files the last check of a complete copy found gone or changed) and
 `second_copy_stale` (the copied backup older than the app's own `backup_stale` bound, or no copy that long after the
 binding came). Without the binding it reports nothing, nor without facts (null or undefined: the app read none).
-`copySignals` gives the same counters and each warning as an ops-v1 signal with the severity the app passes (its
-proto's `WARNING`, so the package needs no proto). `backupHost` reports these signals, while Mail Hero maps
-`copyOps` to its own signals. `copyStale` says whether `copyOps` warns
+`backupHost` reports them with the backup's; Mail Hero joins them itself. `copyStale` says whether `copyOps` reports
 `second_copy_stale`, what an app's backup status shows of its copy.
 
 `@ziyixi/backup-copy/testing` has the test doubles: an in-memory `FakeBackupObjects` and `MemoryKv` for Node, and a

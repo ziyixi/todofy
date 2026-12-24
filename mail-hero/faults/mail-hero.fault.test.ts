@@ -260,4 +260,4 @@ programFilesFaults('MailHeroUiApi', async (context) => {
   };
   return { service, files };
 });
-statusFaults('mail-hero', ['DB'], storage);
+statusFaults('mail-hero', ['DB'], storage, opened);

@@ -1,10 +1,10 @@
 import type { Env } from './types.ts';
 import { capacitySnapshot } from './capacity.ts';
+import { SIGNALS } from './signals.ts';
 
 interface Signal {
-  code: string;
+  code: keyof typeof SIGNALS;
   active: boolean;
-  severity: 'info' | 'warning' | 'critical';
   metrics: Record<string, number>;
 }
 
@@ -49,10 +49,9 @@ export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] 
     ? count('current_auto_recheck') > 0
     : blockedWaiting > 0 && count('blocked_permanent_waiting') === 0;
   return [
-    ...[70, 85, 95].map((threshold) => ({
-      code: `capacity_${threshold}`,
+    ...([70, 85, 95] as const).map((threshold) => ({
+      code: `capacity_${threshold}` as const,
       active: level === threshold,
-      severity: threshold >= 85 ? ('critical' as const) : ('warning' as const),
       metrics: {
         used_bytes: used,
         logical_bytes: value.logical_bytes,
@@ -64,43 +63,36 @@ export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] 
     {
       code: 'backup_stale',
       active: backupAge >= 36 * 3_600_000,
-      severity: 'critical',
       metrics: { age_seconds: Math.floor(backupAge / 1000), has_backup: value.last_backup_at ? 1 : 0 },
     },
     {
       code: 'pending_stale',
       active: pendingAge >= 3_600_000,
-      severity: 'warning',
       metrics: { oldest_age_seconds: Math.floor(pendingAge / 1000) },
     },
     {
       code: 'parse_failed',
       active: value.parse_failed > 0,
-      severity: 'warning',
       metrics: { count: count('parse_failed') },
     },
     {
       code: 'endpoint_blocked',
       active: currentBlocked || blockedWaiting > 0,
-      severity: 'critical',
       metrics: { waiting_deliveries: blockedWaiting, current_blocked: +currentBlocked, auto_recheck: +autoRecheck },
     },
     {
       code: 'endpoint_paused',
       active: count('current_paused') > 0,
-      severity: 'warning',
       metrics: { waiting_deliveries: count('paused_waiting') },
     },
     {
       code: 'delivery_failed',
       active: count('delivery_failed') > 0,
-      severity: 'warning',
       metrics: { count: count('delivery_failed') },
     },
     {
       code: 'policy_error',
       active: count('policy_error') > 0,
-      severity: 'warning',
       metrics: { count: count('policy_error') },
     },
   ];
@@ -240,7 +232,7 @@ export async function evaluateAlerts(env: Env, time = Date.now()): Promise<void>
       ).bind(
         signal.code,
         +signal.active,
-        signal.severity,
+        SIGNALS[signal.code] === 'now' ? 'critical' : 'warning',
         JSON.stringify(signal.metrics),
         timestamp,
         timestamp,

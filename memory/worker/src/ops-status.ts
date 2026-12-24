@@ -3,17 +3,17 @@
  * @ziyixi/ops-kit, which checks the contract's rules before a byte leaves. Kept free of `cloudflare:workers` so Node
  * tests import it.
  *
- * Signals, each a [[signals]] card of app.toml: access_not_configured (critical: it stops the owner's page, and no
- * assistant needs it), maintenance_mode (critical: a restore is unfinished), memory_unread (warning: assistants read the
+ * Signals, each a [[signals]] card of app.toml: access_not_configured (it stops the owner's page, and no
+ * assistant needs it), maintenance_mode (a restore is unfinished), memory_unread (assistants read the
  * memory before, and none has for days, so what connects them is broken) and the backup's and its second copy's. No
  * memory, topic or count of them leaves the app.
  */
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
 import { accessSignals, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { addDays, ownerDay } from './days.ts';
 import { UNREAD_DAYS } from './limits.ts';
+import { SIGNALS } from './signals.ts';
 
 /** What MemoryState knows of itself. */
 export interface StateReport extends StoreReport {
@@ -31,12 +31,12 @@ export interface AppFacts extends StateReport {
 export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   const maintenance = facts.restoring;
   const unread = facts.readDay !== null && facts.readDay < addDays(ownerDay(now), -UNREAD_DAYS);
-  const signals = [
-    ...accessSignals(facts.accessProblems),
-    ...(unread ? [statusSignal('memory_unread', Severity.WARNING, {})] : []),
-  ];
-  return writeStatus({ app: 'memory', now, host: facts.host, capabilities: [], knownModes: { maintenance } }, () => ({
-    modes: { maintenance },
-    ...joinParts({ signals }, storeReport(facts, now)),
-  }));
+  const signals = [...accessSignals(facts.accessProblems), ...(unread ? [statusSignal('memory_unread')] : [])];
+  return writeStatus(
+    { app: 'memory', cards: SIGNALS, now, host: facts.host, capabilities: [], knownModes: { maintenance } },
+    () => ({
+      modes: { maintenance },
+      ...joinParts({ signals }, storeReport(facts, now)),
+    }),
+  );
 }

@@ -15,6 +15,28 @@
   },
   "signals": [
     {
+      "code": "items_rejected",
+      "severity": "critical",
+      "metrics": {
+        "count": 3
+      }
+    },
+    {
+      "code": "no_captures",
+      "severity": "critical",
+      "metrics": {
+        "visits": 12
+      }
+    },
+    {
+      "code": "reads_over_budget",
+      "severity": "critical",
+      "metrics": {
+        "rows_read": 1000000,
+        "budget": 1500000
+      }
+    },
+    {
       "code": "archive_behind",
       "severity": "warning",
       "metrics": {
@@ -30,28 +52,6 @@
         "hours": 30
       },
       "since": "2026-10-09T08:00:00Z"
-    },
-    {
-      "code": "items_rejected",
-      "severity": "warning",
-      "metrics": {
-        "count": 3
-      }
-    },
-    {
-      "code": "no_captures",
-      "severity": "warning",
-      "metrics": {
-        "visits": 12
-      }
-    },
-    {
-      "code": "reads_over_budget",
-      "severity": "warning",
-      "metrics": {
-        "rows_read": 1000000,
-        "budget": 1500000
-      }
     },
     {
       "code": "storage_high",

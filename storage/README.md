@@ -296,26 +296,26 @@ capability `op_catalog`, ops.catalog.v1 runs, for a same-account service binding
 no deferrable background work, so `setGuard` is refused. The status reads only StorageState's own SQLite and KV, never
 Dropbox, and carries the daily backup's job record ([jobs](../docs/jobs.md)):
 
-| Signal                                                       | Severity          | When                                                                                                                                   |
-| ------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `maintenance_mode`                                           | critical          | A restore is unfinished: every request is refused                                                                                      |
-| `backup_stale`, `backup_failed`                              | critical, warning | No complete backup for 3 days; the last backup job failed                                                                              |
-| `second_copy_failed`, `second_copy_stale`, `second_copy_missing` | warning | The copy job failed, the copy is late or a checked object is missing |
-| `provider_not_connected`                                     | warning           | Dropbox is not connected                                                                                                               |
-| `provider_connection_invalid`, `provider_insufficient_space` | critical          | The newest provider error, while it still occurs                                                                                       |
-| `provider_error`, `provider_unavailable`                     | warning, info     | Another provider error, or a rate limit or outage, while it still occurs                                                               |
-| `quota_warning`, `quota_exceeded`                            | warning, critical | The namespaces' bytes reached 80%, or all, of the quota                                                                                |
-| `scan_stale`                                                 | warning           | Connected, and no object scan set the totals for a week (or ever)                                                                      |
-| `restore_drill_failed`                                       | warning           | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metrics `apps`, `app_<app>`, `reason_<reason>`)         |
-| `restore_drill_stale`                                        | warning           | An app without a passed restore drill for 35 days, or a new one without a first backup 3 days after its first drill (the same metrics) |
-| `vps_backup_stale`                                           | warning           | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`)                                  |
-| `vps_copy_stale`                                             | warning           | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`)           |
-| `kv_backup_stale`                                            | warning           | With the KV backup key, no `kv-backup-v1` manifest committed for 36 hours (metric `has_backup`)                                        |
-| `kv_copy_stale`                                              | warning           | A newer KV backup waited 3 days for its deduplicated R2 second copy in the bucket (metric `has_copy`)                                  |
-| `code_backup_stale`                                          | warning           | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`)                                   |
-| `code_drill_stale`                                           | warning           | With that key, no run's restore drill passed for 8 days (metric `has_drill`)                                                           |
-| `copy_retention_failed`                                      | warning           | A second copy's [rolling retention](#rolling-retention) plan failed 3 times in a row (hourly retries; metric `namespaces`)             |
-| `machine_auth_refused`                                       | warning           | At least 100 well-formed application keys that are not in force were refused in a UTC day, today or yesterday (metric `refused`)       |
+| Signal                                                           | When                                                                                                                                   |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance_mode`                                               | A restore is unfinished: every request is refused                                                                                      |
+| `backup_stale`, `backup_failed`                                  | No complete backup for 3 days; the last backup job failed                                                                              |
+| `second_copy_failed`, `second_copy_stale`, `second_copy_missing` | The copy job failed, the copy is late or a checked object is missing                                                                   |
+| `provider_not_connected`                                         | Dropbox is not connected                                                                                                               |
+| `provider_connection_invalid`, `provider_insufficient_space`     | The newest provider error, while it still occurs                                                                                       |
+| `provider_error`, `provider_unavailable`                         | Another provider error, or a rate limit or outage, while it still occurs                                                               |
+| `quota_warning`, `quota_exceeded`                                | The namespaces' bytes reached 80%, or all, of the quota                                                                                |
+| `scan_stale`                                                     | Connected, and no object scan set the totals for a week (or ever)                                                                      |
+| `restore_drill_failed`                                           | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metrics `apps`, `app_<app>`, `reason_<reason>`)         |
+| `restore_drill_stale`                                            | An app without a passed restore drill for 35 days, or a new one without a first backup 3 days after its first drill (the same metrics) |
+| `vps_backup_stale`                                               | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`)                                  |
+| `vps_copy_stale`                                                 | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`)           |
+| `kv_backup_stale`                                                | With the KV backup key, no `kv-backup-v1` manifest committed for 36 hours (metric `has_backup`)                                        |
+| `kv_copy_stale`                                                  | A newer KV backup waited 3 days for its deduplicated R2 second copy in the bucket (metric `has_copy`)                                  |
+| `code_backup_stale`                                              | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`)                                   |
+| `code_drill_stale`                                               | With that key, no run's restore drill passed for 8 days (metric `has_drill`)                                                           |
+| `copy_retention_failed`                                          | A second copy's [rolling retention](#rolling-retention) plan failed 3 times in a row (hourly retries; metric `namespaces`)             |
+| `machine_auth_refused`                                           | At least 100 well-formed application keys that are not in force were refused in a UTC day, today or yesterday (metric `refused`)       |
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,

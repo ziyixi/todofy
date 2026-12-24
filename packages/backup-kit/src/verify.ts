@@ -226,16 +226,15 @@ export interface VerifiedBackup {
 /**
  * Ops' view of the last verification: the counters backup_verify_at_ms (when it ended), backup_verify_ok (1 passed, 0
  * failed) and backup_verify_backup_at_ms (when the backup it checked completed), and while it failed the signal
- * backup_verify_failed at `severity` (the app's warning) with each problem's count by its code. Nothing before the
- * first verification ends.
+ * backup_verify_failed with each problem's count by its code. Nothing before the first verification ends.
  */
-export function verifyOps<S>(last: VerifiedBackup | null, severity: S) {
+export function verifyOps(last: VerifiedBackup | null) {
   const counters: Record<string, number> = {};
-  const signals: { code: 'backup_verify_failed'; severity: S; metrics: Record<string, number> }[] = [];
+  const signals: { code: 'backup_verify_failed'; metrics: Record<string, number> }[] = [];
   if (!last) return { counters, signals };
   counters.backup_verify_at_ms = last.finished_at;
   counters.backup_verify_ok = last.code === null ? 1 : 0;
   counters.backup_verify_backup_at_ms = last.backup_at;
-  if (last.code !== null) signals.push({ code: 'backup_verify_failed', severity, metrics: { ...last.failures } });
+  if (last.code !== null) signals.push({ code: 'backup_verify_failed', metrics: { ...last.failures } });
   return { counters, signals };
 }

@@ -100,7 +100,7 @@ describe('what makes a condition a new occurrence', () => {
     expect(of(other)).not.toBe(of(first));
   });
 
-  it('its start for a run that ended (the canary, the website sync, a rejected delivery), its level for any', () => {
+  it('its start for a run that ended (the canary, the website sync, a rejected delivery), its level when only observed', () => {
     const at = (code: string, since: string, source = 'newsletter') =>
       signature({ ...item(code), source, since, metrics: { run_id: Number(since.slice(8, 10)) } });
     const [first, later] = ['2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z'];
@@ -112,7 +112,7 @@ describe('what makes a condition a new occurrence', () => {
       expect(at(code, later, source), code).not.toBe(at(code, first, source));
     expect(at('host_stale', later)).toBe(at('host_stale', first));
     const warning = item('host_stale');
-    expect(signature({ ...warning, severity: 'critical' })).not.toBe(signature(warning));
+    expect(signature({ ...warning, severity: 'critical' })).toBe(signature(warning));
     expect(signature({ ...warning, observed: 'critical' })).not.toBe(signature({ ...warning, observed: 'warning' }));
   });
 

@@ -734,7 +734,7 @@ def test_map_aggregate_cannot_bypass_children_or_unmet_dependencies(repo):
 
 
 @pytest.mark.parametrize(
-    "code", ["authentication", "configuration", "rate_limit"]
+    "code", ["authentication", "configuration", "quota", "rate_limit"]
 )
 @pytest.mark.parametrize("mapped", [False, True])
 @pytest.mark.parametrize("ambiguous", [False, True])

@@ -16,6 +16,7 @@ import { JOBS_READ_MAX, JobRunStore, runView } from './job-runs.ts';
 import { RUNS_READ_MAX } from './limits.ts';
 import { MetricStore, type RangeName } from './metrics.ts';
 import { ReleaseStore } from './releases.ts';
+import type { App } from './apps.ts';
 import { freshness, parseReport, reportCodes, ReceiptError, type Report } from './report.ts';
 export const OBJECT_NAME = 'fleet-v1';
 
@@ -196,7 +197,7 @@ export class FleetState extends DurableObject<Env> {
     );
   }
 
-  status(app: string, now: number): ops.OpsStatus {
+  status(app: App, now: number): ops.OpsStatus {
     const doc = this.latest();
     const report: Report | null = doc ? (JSON.parse(doc.report) as Report) : null;
     return statusSnapshot(app, report, doc?.received_at ?? null, now, {
