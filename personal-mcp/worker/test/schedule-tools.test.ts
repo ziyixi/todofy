@@ -112,6 +112,19 @@ it('marks only the reads as reads', async () => {
   expect(reads).toEqual(['schedule_list']);
 });
 
+it('tells an assistant that holds only alarms not to report a list, which would stop every task', async () => {
+  const { records } = setup();
+  const tools = await listTools('records-test', (server) => {
+    registerAssistantRecordTools(server, records);
+  });
+  const sync = tools.find((tool) => tool.name === 'schedule_sync')?.description ?? '';
+  expect(sync).toContain('only alarms never calls this');
+  expect(sync).toContain('schedule_set');
+
+  records.schedules.sync('chan', [dueNow('check', 'checkin')], Date.now());
+  expect(records.schedules.sync('chan', [], Date.now())['stopped']).toEqual(['check']);
+});
+
 it("records the ops round and the brief's task from the calls they make", async () => {
   const { records, state } = setup();
   records.schedules.sync('chan', [dueNow('round', 'ops_round'), dueNow('brief', 'ops_brief')], Date.now());

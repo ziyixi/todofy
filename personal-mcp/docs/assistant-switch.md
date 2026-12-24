@@ -19,7 +19,14 @@ needs is held here and served over standard MCP, so a new one is set up by readi
 
 To go back, say 「你来接手，全部换回去」 to the other one: it calls `assistant_take_over` with `all`, and every task is its
 own again at once. No deploy, no file change and no button is part of it. What stays by hand is signing in, the vendor's
-connectors to other services, and one sentence.
+connectors to other services, and one message to each assistant. Three things belong in them (seen on 2026-12-23):
+
+- The one that takes back turns its own paused tasks or alarms on again. A Claude project session can pause them, not
+  start them.
+- A task that moved is watched from then on. An assistant whose scheduler holds the task's own prompt lets that prompt
+  begin with `schedule_start` and end with `schedule_finish`; else each run counts as missed and is started once more.
+- The one that hands over stops its alarms. One that still rings is handed a trial of every task that is no longer its
+  own ([trials](#trials)).
 
 ## Alarms
 
@@ -43,6 +50,7 @@ has a matching destination and prompt.
 
 An assistant whose scheduler holds each task by itself, with a prompt of its own, still works: its run starts with
 `schedule_start` and its list is reported with `schedule_sync` ([records](assistant-records.md)).
+An assistant on alarms never calls `schedule_sync`: its list holds no task, and every task a list leaves out is stopped.
 
 ## Trials
 
