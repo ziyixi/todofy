@@ -4,8 +4,8 @@ import {
   workContextSchema,
   workCreateSchema,
   workExportSchema,
-  workGetSchema,
   workListSchema,
+  workReadSchema,
   workReportSchema,
 } from './work-model.ts';
 import type { WorkStore } from './work-store.ts';
@@ -35,31 +35,27 @@ export function registerWorkTools(
   beforeRead?: () => Promise<unknown>,
   beforeWatchLink?: () => Promise<void>,
 ): void {
-  server.registerTool(
-    'work_context',
-    {
-      title: 'Read work context',
-      description:
-        'What to pick up at the start of a conversation: open work, unhandled reports first. sources.watch tells how current the linked watches are.',
-      inputSchema: workContextSchema,
-      annotations: readOnly,
-    },
-    (input) =>
-      answer(async () => {
-        const sources = await beforeRead?.();
-        return { ...work.context(input), ...(sources ? { sources } : {}) };
-      }),
-  );
+  const refreshed = async (read: () => Record<string, unknown>) => {
+    const sources = await beforeRead?.();
+    return { ...read(), ...(sources ? { sources } : {}) };
+  };
 
   server.registerTool(
     'work_list',
     {
       title: 'List work records',
-      description: 'A page of work summaries, by state (default open) or by what they link to.',
+      description:
+        'Work handed to you that goes on across conversations. Without state or link: what to pick up now, unhandled reports first; call it so at the start. Otherwise a page by state or by what they link to. sources.watch tells how current the linked watches are.',
       inputSchema: workListSchema,
       annotations: readOnly,
     },
-    (input) => answer(() => work.list(input)),
+    (input) =>
+      answer(() => {
+        const { state, link_type, page_size, page_token } = input;
+        if (state === undefined && link_type === undefined)
+          return refreshed(() => work.context({ page_size, page_token }));
+        return work.list(input);
+      }),
   );
 
   server.registerTool(
@@ -67,15 +63,26 @@ export function registerWorkTools(
     {
       title: 'Read work and reports',
       description:
-        'One work in full: checkpoint, links, history and the oldest unhandled reports. Reading does not mark them handled. sources.watch tells how current the linked watches are.',
-      inputSchema: workGetSchema,
+        'One work in full: checkpoint, links, history and the oldest unhandled reports. Reading does not mark them handled. export: every record for a handover, of all works without work_id; its next_page_token goes into entry_page_token.',
+      inputSchema: workReadSchema,
       annotations: readOnly,
     },
-    (input) =>
-      answer(async () => {
-        const sources = await beforeRead?.();
-        return { ...work.get(input), ...(sources ? { sources } : {}) };
+    ({ export: whole, work_id, ...pages }) =>
+      answer(() => {
+        if (!whole && work_id !== undefined) return refreshed(() => work.get({ ...pages, work_id }));
+        return work.export({ work_id, page_size: pages.entry_page_size, page_token: pages.entry_page_token });
       }),
+  );
+
+  server.registerTool(
+    'work_context',
+    {
+      title: 'Read work context',
+      description: 'Old name: work_list without state or link.',
+      inputSchema: workContextSchema,
+      annotations: readOnly,
+    },
+    (input) => answer(() => refreshed(() => work.context(input))),
   );
 
   server.registerTool(
@@ -126,7 +133,7 @@ export function registerWorkTools(
     'work_export',
     {
       title: 'Export work memory',
-      description: 'All work records and entries for a handover, or those of one work_id.',
+      description: 'Old name: work_get with export.',
       inputSchema: workExportSchema,
       annotations: readOnly,
     },

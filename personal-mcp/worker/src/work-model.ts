@@ -95,9 +95,10 @@ export const workReportSchema = z.strictObject({
 });
 
 export const workContextSchema = z.strictObject({ page_size: pageSize, page_token: pageToken });
+/** With no state and no link: what to pick up now (`workContextSchema`'s answer). A link alone means open works. */
 export const workListSchema = z
   .strictObject({
-    state: z.enum(['open', 'all', ...workStateSchema.options]).default('open'),
+    state: z.enum(['open', 'all', ...workStateSchema.options]).optional(),
     link_type: workLinkTypeSchema.optional(),
     link_ref: z.string().min(1).max(1000).optional(),
     page_size: pageSize,
@@ -111,6 +112,10 @@ export const workGetSchema = z.strictObject({
   report_page_size: pageSize,
   report_page_token: pageToken,
 });
+/** `work_get`'s arguments: one work, or with `export` every record of it, or of all works, paged as its entries are. */
+export const workReadSchema = z
+  .strictObject({ ...workGetSchema.shape, work_id: workIdSchema.optional(), export: z.boolean().default(false) })
+  .refine((input) => input.export || input.work_id !== undefined, 'work_id says which work; only export goes without.');
 export const workExportSchema = z.strictObject({
   work_id: workIdSchema.optional(),
   page_size: pageSize,

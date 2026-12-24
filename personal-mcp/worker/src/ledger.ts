@@ -99,18 +99,16 @@ const transaction = z.strictObject({
   name: z.string().max(1000),
   amount: dollars.describe('As it is, the sign included: positive leaves the account.'),
   type: z.enum(['REGULAR', 'INCOME', 'INTERNAL_TRANSFER']),
-  category: z.string().max(80).default('').describe('The category’s name; leave it out when there is none.'),
-  parent_category: z.string().max(80).default('').describe('The name of the group that holds it, when it has one.'),
-  account: z.string().min(1).max(80).describe('The account’s name.'),
+  category: z.string().max(80).default(''),
+  parent_category: z.string().max(80).default('').describe('The group that holds it.'),
+  account: z.string().min(1).max(80),
   account_mask: z
     .string()
     .regex(/^[A-Za-z0-9]{0,8}$/)
     .default('')
-    .describe(
-      'The account’s mask as it is; leave it out when there is none. It tells accounts of the same name apart.',
-    ),
-  isPending: z.boolean().default(false).describe('Leave it out when false.'),
-  isExcluded: z.boolean().default(false).describe('Leave it out when false.'),
+    .describe('Tells accounts of the same name apart.'),
+  isPending: z.boolean().default(false),
+  isExcluded: z.boolean().default(false),
 });
 
 /** The contract's row; a name is cut to the length the ledger keeps, and one the source left empty is said to be so. */
@@ -152,7 +150,7 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
             totalIncome: dollars,
             totalSpent: dollars,
           })
-          .describe('The finance app’s own totals of these days, never added up from the rows.'),
+          .describe('The finance app’s own, never added up from the rows.'),
         transactions: z.array(transaction).max(MAX_TRANSACTIONS),
       }),
       annotations: WRITES,

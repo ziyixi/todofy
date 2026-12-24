@@ -153,14 +153,15 @@ export function readWorkContext(storage: WorkStorage, raw: z.input<typeof workCo
 
 export function listWorks(storage: WorkStorage, raw: z.input<typeof workListSchema>) {
   const input = workListSchema.parse(raw);
-  const selectors = { state: input.state, link_type: input.link_type, link_ref: input.link_ref };
+  const { state = 'open' } = input;
+  const selectors = { state, link_type: input.link_type, link_ref: input.link_ref };
   const after = cursor(input.page_token, 'list', selectors)?.after ?? '';
   const where = ['w.id > ?'];
   const bindings: SqlStorageValue[] = [after];
-  if (input.state === 'open') where.push("w.state IN ('active','waiting')");
-  else if (input.state !== 'all') {
+  if (state === 'open') where.push("w.state IN ('active','waiting')");
+  else if (state !== 'all') {
     where.push('w.state = ?');
-    bindings.push(input.state);
+    bindings.push(state);
   }
   if (input.link_type) {
     where.push(

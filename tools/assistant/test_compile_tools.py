@@ -29,7 +29,7 @@ def table(*tools: dict, access: str = "read", guide: str = "", **more: object) -
 
 
 class CompileToolsTest(unittest.TestCase):
-    def refuses(self, message: str, *tools: dict, **more: str) -> None:
+    def refuses(self, message: str, *tools: dict, **more: object) -> None:
         with self.assertRaisesRegex(MethodsError, re.escape(message)):
             table(*tools, **more)
 
@@ -53,6 +53,18 @@ class CompileToolsTest(unittest.TestCase):
         flagged = table({**READ, "upfront": True, "own_records": True})["tools"][0]
         self.assertEqual([flagged[key] for key in ("untrusted", "upfront", "own_records")], [False, True, True])
         self.assertIn("watches/{watch}", json.loads(read["input_schema"])["properties"]["name"]["description"])
+
+    def test_a_table_says_a_field_in_its_own_words(self) -> None:
+        words = {"watch.intent": "What the owner wants to learn.", "request_id": "", "name": "The watch."}
+        tools = table({**READ, "words": {"name": "Its name."}}, UPDATE, access=WRITES, words=words)["tools"]
+        read, update = [json.loads(tool["input_schema"])["properties"] for tool in tools]
+        # A tool's own words win over the table's, and the empty ones leave the field's name to speak.
+        self.assertEqual(read["name"]["description"], "Its name.")
+        self.assertEqual(update["watch"]["properties"]["intent"]["description"], "What the owner wants to learn.")
+        self.assertNotIn("description", update["request_id"])
+        self.assertIn("watches/{watch}", update["watch"]["properties"]["name"]["description"])
+        self.refuses("words for watch.intent, which no tool opens", READ, words={"watch.intent": "Lost."})
+        self.refuses("tool a_get: words for etag, which", {**READ, "words": {"etag": "Lost."}})
 
     def test_it_refuses_what_the_proto_does_not_have(self) -> None:
         self.refuses("no service watch.ui.v1.Nothing", READ, service="watch.ui.v1.Nothing")

@@ -90,15 +90,15 @@ const pageToken = z
   .default('');
 const time = z.iso.datetime({ offset: true }).transform((value) => new Date(value).toISOString());
 const filterFields = {
-  include_inferred: z.boolean().default(false).describe('Also links a rule derived from other links.'),
-  include_candidates: z.boolean().default(false).describe('Also links not yet confirmed (candidates).'),
+  include_inferred: z.boolean().default(false).describe('Also those a rule derived.'),
+  include_candidates: z.boolean().default(false).describe('Also those not yet confirmed.'),
   include_refuted: z
     .boolean()
     .default(false)
     .describe(
-      'Also links whose evidence says the relation does not hold (ended: true when it held and then ended, with ended_year when known), or does not say.',
+      'Also those whose evidence denies them or does not say; ended: it held once.',
     ),
-  min_confidence: z.number().min(0).max(1).optional().describe('Only links at least this confident, 0 to 1.'),
+  min_confidence: z.number().min(0).max(1).optional(),
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
@@ -163,7 +163,7 @@ function registerGraphLookups(server: McpServer, env: GraphToolEnv): void {
           .min(1)
           .max(200)
           .refine((value) => !/[\r\n]/.test(value), 'Use one line.'),
-        node_kind: z.enum(NODE_KINDS).optional().describe('Only things of this kind.'),
+        node_kind: z.enum(NODE_KINDS).optional(),
         max_candidates: z.number().int().min(1).max(10).default(5),
       }),
       annotations: readOnly,
@@ -194,14 +194,14 @@ function registerGraphLookups(server: McpServer, env: GraphToolEnv): void {
         direction: z
           .enum(['outbound', 'inbound', 'both'])
           .default('both')
-          .describe('outbound: links where the thing is the subject; inbound: where it is the object.'),
+          .describe('outbound: the thing is the subject.'),
         predicates: z
           .array(z.enum(PREDICATES))
           .max(PREDICATES.length)
           .default([])
           .refine((values) => new Set(values).size === values.length, 'List each predicate once.')
-          .describe('Only these relations; empty for all.'),
-        observed_after: time.optional().describe('Only links first seen at or after this time.'),
+          .describe('Only these relations.'),
+        observed_after: time.optional(),
         ...filterFields,
         page_size: z.number().int().min(1).max(50).default(10),
         page_token: pageToken,
@@ -270,8 +270,8 @@ function registerGraphPaths(server: McpServer, env: GraphToolEnv): void {
       description:
         'Links that are new in the graph in a time window (default the last 7 days, at most 92), the most surprising first: ends that were not connected before (prior_graph_distance -1), then the farthest apart.',
       inputSchema: z.strictObject({
-        entered_after: time.optional().describe('The window’s start (inclusive); unset for seven days before its end.'),
-        entered_before: time.optional().describe('The window’s end (exclusive); unset for now.'),
+        entered_after: time.optional(),
+        entered_before: time.optional(),
         min_prior_graph_distance: z.number().int().min(0).max(5).default(0),
         ...filterFields,
         page_size: z.number().int().min(1).max(50).default(10),

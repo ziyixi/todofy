@@ -58,22 +58,22 @@ export const RULE_FIELDS = {
   valid_minutes: minutes.max(10_080).optional(),
 };
 
-const startSchema = z.strictObject({ task: slug.describe("The task's key in the registry, from its own prompt.") });
+const startSchema = z.strictObject({ task: slug });
 const finishSchema = z.strictObject({
   task: slug,
   outcome: z.enum(['done', 'failed']),
-  code: code.optional().describe('For failed: why, as a short lower-case code such as source_unavailable.'),
+  code: code.optional().describe('For failed, such as source_unavailable.'),
 });
 const syncSchema = z.strictObject({
-  channel: identifier.describe("The channel whose scheduled tasks these are, as the assistant's own list names it."),
+  channel: identifier,
   tasks: z
     .array(
       z.strictObject({
         trigger_id: identifier,
         name: line(80),
-        cron: line(120).describe('As the list has it: five fields in UTC, or CRON_TZ=<zone> before them.'),
+        cron: line(120).describe('UTC, or CRON_TZ=<zone> first.'),
         enabled: z.boolean(),
-        task: slug.optional().describe('A key for a new task; leave it out for one that is registered.'),
+        task: slug.optional().describe('Only for a new one.'),
         ...RULE_FIELDS,
         evidence: z.enum(EVIDENCE).optional(),
       }),
@@ -222,7 +222,7 @@ export function registerAssistantRecordTools(
   now: () => number = Date.now,
   env: object = {},
 ): void {
-  const { schedules, assistants } = stores;
+  const { schedules, assistants, texts } = stores;
 
   server.registerTool(
     'schedule_start',
@@ -270,10 +270,17 @@ export function registerAssistantRecordTools(
     {
       title: 'List the registered scheduled tasks',
       description:
-        "The assistant's scheduled tasks: time, rule, who runs it, next time, and how the last three runs ended.",
-      inputSchema: z.strictObject({}),
+        "The assistant's scheduled tasks: time, rule, who runs it, next time, and how the last three runs ended. With task that one alone, and the owner's text of what it does (version: an older one).",
+      inputSchema: z
+        .strictObject({ task: slug.optional(), version: z.number().int().min(1).optional() })
+        .refine(({ task, version }) => task !== undefined || version === undefined, 'version is of one task.'),
       annotations: READ,
     },
-    () => localAnswer(() => schedules.summary(now())),
+    ({ task, version }) =>
+      localAnswer(() => {
+        const all = schedules.summary(now());
+        if (task === undefined) return all;
+        return { ...all, tasks: all.tasks.filter((one) => one.task === task), text: texts.get(task, version) };
+      }),
   );
 }

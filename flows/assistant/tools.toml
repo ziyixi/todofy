@@ -2,11 +2,17 @@
 # owner-supplied inputs, and read how a run went.
 service = "flows.ui.v1.FlowsUiService"
 
+[words]
+parent = ""
+name = ""
+inputs = "By the names flow_list gives, each at most 2,000 characters."
+request_id = "A new UUID4."
+
 [[tools]]
 name = "flow_list"
 title = "List startable flows"
 method = "ListStarters"
-description = "List the flows the assistant may start, with when to use each and what inputs it takes."
+description = "The flows you may start: when to use each and the inputs it takes."
 untrusted = true
 fields = []
 
@@ -14,7 +20,7 @@ fields = []
 name = "flow_start"
 title = "Start a flow run"
 method = "StartRun"
-description = "Start a flow with inputs checked by the server; returns the run name immediately. Pass a UUID4 request_id."
+description = "Start a flow. It answers the run's name at once; flow_run says how it goes."
 untrusted = true
 fields = ["parent", "inputs", "request_id"]
 required = ["request_id"]
@@ -23,6 +29,6 @@ required = ["request_id"]
 name = "flow_run"
 title = "Read a flow run"
 method = "GetRun"
-description = "Check how a flow run stands and what each step did (pass name as flows/{flow}/runs/{run} or flows/-/runs/{run})."
+description = "How a run stands and what each step did. flows/-/runs/{run} works too."
 untrusted = true
 fields = ["name"]

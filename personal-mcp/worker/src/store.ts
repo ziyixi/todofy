@@ -229,7 +229,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
         : undefined;
     if (
       request.headers.get('Mcp-Method') === 'tools/call' &&
-      ['work_report', 'work_context', 'work_get'].includes(request.headers.get('Mcp-Name') ?? '')
+      ['work_report', 'work_context', 'work_list', 'work_get'].includes(request.headers.get('Mcp-Name') ?? '')
     )
       await this.ctx.storage.setAlarm(Date.now() + 1000);
     const handler = createMcpHandler(

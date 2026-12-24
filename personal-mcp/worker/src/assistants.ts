@@ -13,8 +13,9 @@
  *   nobody back.
  * - The assistant in charge is the one that took over last (`takeOver`); only it may report a list of tasks (`mayRun`).
  */
-import type { McpServer, ServerContext, Tool } from '@modelcontextprotocol/server';
+import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import type { ConnectionRole } from './connections.ts';
+import { listShort } from './listing.ts';
 
 export type AssistantStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
@@ -102,13 +103,14 @@ export async function clientOf(request: { readonly method: string; json(): Promi
   }
 }
 
-// Discovery advertises standard formats once. Validation still runs against the original SDK schema.
-function trimSchema(value: unknown): void {
-  if (!value || typeof value !== 'object') return;
-  const node = value as Record<string, unknown>;
-  delete node['$schema'];
-  if (node['format'] === 'uuid' || node['format'] === 'date' || node['format'] === 'date-time') delete node['pattern'];
-  for (const child of Object.values(node)) trimSchema(child);
+/** How many days back `calls` looks. */
+export const CALLS_DAYS = 90;
+
+export interface ToolCalls {
+  connection: ConnectionRole;
+  tool: string;
+  calls: number;
+  last_day: string;
 }
 
 export class AssistantStore {
@@ -141,17 +143,9 @@ export class AssistantStore {
     `);
   }
 
-  /** Keep discovery small while leaving the SDK's validators intact. Count only calls that it accepted. */
+  /** Counts the calls that the tools of `server` accepted, by day, and lists the tools in few words (listing.ts). */
   observe(server: McpServer, connection: ConnectionRole): McpServer {
-    server.server.use('tools/list', async (request, ctx, next) => {
-      const result = await next(request, ctx);
-      const tools = (result['tools'] as Tool[]).map((tool) => {
-        const inputSchema = structuredClone(tool.inputSchema);
-        trimSchema(inputSchema);
-        return { ...tool, inputSchema };
-      });
-      return { ...result, tools };
-    });
+    listShort(server);
     server.server.use('tools/call', async (request, ctx, next) => {
       const result = await next(request, ctx);
       const name = request.params?.['name'];
@@ -172,6 +166,19 @@ export class AssistantStore {
       return result;
     });
     return server;
+  }
+
+  /** How often each tool was called over the last CALLS_DAYS days, the most called first. A tool not in it never was. */
+  calls(now: number): { since: string; tools: ToolCalls[] } {
+    const since = iso(now - CALLS_DAYS * 24 * HOUR_MS).slice(0, 10);
+    const tools = this.storage.sql
+      .exec<ToolCalls>(
+        `SELECT connection, tool, sum(calls) AS calls, max(day) AS last_day FROM assistant_tool_counts WHERE day>=?
+         GROUP BY connection, tool ORDER BY calls DESC, connection, tool`,
+        since,
+      )
+      .toArray();
+    return { since, tools };
   }
 
   /** Notes that `client` reached `connection`; at most one write an hour for the same client and version. */

@@ -38,8 +38,9 @@ from methods import (
     text,
 )
 
-TABLE_KEYS = {"service", "tools"}
-TOOL_KEYS = {"name", "title", "description", "method", "fields", "required", "untrusted", "upfront", "own_records"}
+TABLE_KEYS = {"service", "tools", "words"}
+FLAGS = ("untrusted", "upfront", "own_records")
+TOOL_KEYS = {"name", "title", "description", "method", "fields", "required", "words", *FLAGS}
 TOOLS_MAX = 40
 # What a tool's effect is to the assistant (assistant.tools.v1.Effect), by the proto's (common.effect.v1.Effect).
 TOOL_EFFECTS = {
@@ -104,7 +105,24 @@ def called(schema: dict[str, Any], binding: dict[str, str], required: list[str],
     return schema
 
 
-def compiled_tool(api: Api, given: dict[str, Any]) -> dict[str, Any]:
+def worded(schema: dict[str, Any], words: dict[str, str]) -> set[str]:
+    """Puts the table's words in the place of the proto's comments, none where a field's name says it all; answers the
+    paths that `schema` has."""
+    found = set()
+    for path, said in words.items():
+        node: dict[str, Any] | None = schema
+        for name in path.split("."):
+            node = (node or {}).get("properties", {}).get(name)
+        if node is None:
+            continue
+        found.add(path)
+        node.pop("description", None)
+        if said:
+            node["description"] = said
+    return found
+
+
+def compiled_tool(api: Api, given: dict[str, Any], shared: dict[str, str], used: set[str]) -> dict[str, Any]:
     where = f"tool {given.get('name', '?')}"
     only_keys(given, TOOL_KEYS, where)
     method = api.methods.get(text(given, "method", where))
@@ -127,6 +145,10 @@ def compiled_tool(api: Api, given: dict[str, Any]) -> dict[str, Any]:
     if left_out:
         raise MethodsError(f"{where}: the request needs {', '.join(left_out)}: open it")
     arguments = called(opened(schema, fields, where), binding, given.get("required", []), where)
+    used |= worded(arguments, shared)
+    own = given.get("words", {})
+    if unknown := sorted(set(own) - worded(arguments, own)):
+        raise MethodsError(f"{where}: words for {', '.join(unknown)}, which the call does not have")
     return {
         "name": text(given, "name", where),
         "title": text(given, "title", where),
@@ -134,7 +156,7 @@ def compiled_tool(api: Api, given: dict[str, Any]) -> dict[str, Any]:
         "method": f"{api.name}.{method['name']}",
         "effect": TOOL_EFFECTS[effect],
         "repeatable": is_repeatable(method, request, effect),
-        **{key: given.get(key, False) for key in ("untrusted", "upfront", "own_records")},
+        **{key: given.get(key, False) for key in FLAGS},
         "binding": binding,
         "input_schema": json.dumps(arguments, ensure_ascii=False, separators=(",", ":")),
     }
@@ -147,9 +169,12 @@ def compiled_table(plugin: dict[str, Any], given: dict[str, Any], guide: str, im
     if guide.strip() and not guide.startswith("## "):
         raise MethodsError("guide.md: it is a section of the skill, so it starts with a ## heading")
     api = Api(image, text(given, "service", "tools.toml"))
-    tools = [compiled_tool(api, tool) for tool in given.get("tools", [])]
+    words, used = given.get("words", {}), set[str]()
+    tools = [compiled_tool(api, tool, words, used) for tool in given.get("tools", [])]
     if not 0 < len(tools) <= TOOLS_MAX:
         raise MethodsError(f"tools.toml: {len(tools)} tools; it takes 1 to {TOOLS_MAX}")
+    if unknown := sorted(set(words) - used):
+        raise MethodsError(f"tools.toml: words for {', '.join(unknown)}, which no tool opens")
     check_access(plugin, [tool["name"] for tool in tools if tool["effect"] != "read"], "app.toml [plugins.assistant]")
     return {"guide": guide.strip(), "tools": tools}
 

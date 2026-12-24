@@ -47,27 +47,23 @@ const editionSchema = z.strictObject({
 export const FEEDBACK_KINDS = ['more', 'less', 'wrong', 'note'] as const;
 
 export const newsletterTodaySchema = z.strictObject({
-  issue_date: z
-    .string()
-    .regex(DATE)
-    .optional()
-    .describe('An issue date (YYYY-MM-DD) to read; default the newest edition this connection has.'),
+  issue_date: z.string().regex(DATE).optional(),
 });
 
 export const newsletterFeedbackAddSchema = z.strictObject({
-  request_id: z.uuid().describe('A fresh UUID; reuse it when retrying the same feedback.'),
+  request_id: z.uuid(),
   kind: z
     .enum(FEEDBACK_KINDS)
     .describe(
-      'more: more of this kind of topic; less: less of it; wrong: this item was inaccurate or misjudged; note: any other preference.',
+      'more or less of such topics; wrong: the item was inaccurate or misjudged; note: any other wish.',
     ),
-  text: z.string().trim().min(1).max(300).describe("The owner's feedback in their own words, short."),
-  issue_date: z.string().regex(DATE).optional().describe('The edition the feedback is about, if any.'),
-  heading: z.string().trim().min(1).max(300).optional().describe('The headline the feedback is about, if any.'),
+  text: z.string().trim().min(1).max(300),
+  issue_date: z.string().regex(DATE).optional(),
+  heading: z.string().trim().min(1).max(300).optional(),
 });
 
 export const newsletterFeedbackRemoveSchema = z.strictObject({
-  id: z.uuid().describe('The feedback to retire: its id (the request_id it was added with).'),
+  id: z.uuid(),
 });
 
 export type NewsletterEdition = Omit<z.infer<typeof editionSchema>, 'reminders'> & { received_at: string };
