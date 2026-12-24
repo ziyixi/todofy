@@ -465,18 +465,19 @@ async def test_a_model_service_that_stays_away_is_unavailable(
 
 
 @pytest.mark.parametrize(
-    "status,code",
+    "status,reason,code",
     [
-        ("UNAUTHENTICATED", "authentication"),
-        ("PERMISSION_DENIED", "configuration"),
-        ("RESOURCE_EXHAUSTED", "rate_limit"),
-        ("INVALID_ARGUMENT", "configuration"),
+        ("UNAUTHENTICATED", "", "authentication"),
+        ("PERMISSION_DENIED", "", "configuration"),
+        ("RESOURCE_EXHAUSTED", "", "rate_limit"),
+        ("INVALID_ARGUMENT", "", "configuration"),
+        ("FAILED_PRECONDITION", "MODEL_NOT_CONFIGURED", "configuration"),
     ],
 )
 async def test_a_refused_context_is_not_tried_again(
-    tmp_path, fake_router, status, code
+    tmp_path, fake_router, status, reason, code
 ):
-    fake_router.open_errors = [models.ModelRouterError(status)]
+    fake_router.open_errors = [models.ModelRouterError(status, reason)]
     with pytest.raises(newsletter_errors.EditorError) as error:
         await run(
             editor.live_editor(tmp_path, open_retry_seconds=0.01),

@@ -80,6 +80,7 @@ def _failure(attempts, nodes=None, stop="", deadline=600):
         ("interrupted", "2026-10-28T14:10:00+00:00", KIND.RUN_DEADLINE),
         ("interrupted", "2026-10-28T14:05:00+00:00", KIND.INTERRUPTED),
         ("rate_limit", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
+        ("configuration", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("invalid_output", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("unavailable", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("no_findings", "2026-10-28T14:01:00+00:00", KIND.NO_FINDINGS),
