@@ -1,38 +1,35 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useMutation } from '@ziyixi/query-kit';
-import { Select } from '@ziyixi/ui-kit';
-import { useState } from 'react';
 import { todofy } from '../api/client';
 import { keys } from '../api/queries';
 import { ReportKind } from '../api/types';
 import { useRequestId } from '../api/useAction';
 import { Modal } from '../components/Modal';
 import { Button, ErrorPanel } from '../components/ui';
+import { BRIEF_PICKS } from '../lib/digest';
 
 /** Which report is made again. */
 export type ReportChoice = 'summary' | 'recommendation';
 
-/** The newsletter always asks for ?top=10 (api/recommendation-v1.schema.json). */
-const NEWSLETTER_TOP = 10;
-// '' is REPORT_DEFAULT_TOP; otherwise the top 1 to 10.
-const TOP_CHOICES = [
-  { value: '', label: '默认（REPORT_DEFAULT_TOP）' },
-  ...Array.from({ length: 10 }, (_, index) => ({ value: String(index + 1), label: `前 ${index + 1} 项` })),
-];
+const WORDS = {
+  summary: { title: '生成今天的日报', from: '用最近 24 小时的邮件摘要写一份。' },
+  recommendation: {
+    title: '生成推荐',
+    from: `从最近 24 小时的邮件和前几天仍待处理的邮件里，挑出最该先做的，最多 ${BRIEF_PICKS} 件。`,
+  },
+} as const;
 
-/** What a recompute changes for the newsletter, which reads only the `top` it asks for. */
-function newsletterEffect(kind: ReportChoice, top: string): string {
-  if (kind === 'summary') return '成功后，newsletter 下次读取的就是新结果。';
-  if (!top)
-    return '成功后，newsletter 下次读取的就是新结果（前提是 REPORT_DEFAULT_TOP 等于 newsletter 请求的数量 10）。';
-  const read = top === String(NEWSLETTER_TOP) ? '就是这一份' : '不会读到这一份';
-  return `只重新生成并保存「前 ${top} 项」的结果；newsletter 只读取它请求的 ?top=${NEWSLETTER_TOP} 对应的结果，${read}。`;
+interface RecomputeDialogProps {
+  kind: ReportChoice;
+  /** Whether there is one already, which this one replaces. */
+  made: boolean;
+  onClose: () => void;
 }
 
-export function RecomputeDialog({ kind, onClose }: { kind: ReportChoice; onClose: () => void }) {
+export function RecomputeDialog({ kind, made, onClose }: RecomputeDialogProps) {
   const client = useQueryClient();
   const { idFor } = useRequestId();
-  const [top, setTop] = useState('');
+  const again = made ? '重新' : '';
   const mutation = useMutation({
     mutationFn: (request: { topN: number; requestId: string }) =>
       todofy.recomputeReport({
@@ -47,14 +44,13 @@ export function RecomputeDialog({ kind, onClose }: { kind: ReportChoice; onClose
   });
 
   function submit() {
-    // 0 is REPORT_DEFAULT_TOP (RecomputeReportRequest.top_n).
-    const request = { topN: kind === 'recommendation' && top ? Number(top) : 0 };
+    const request = { topN: kind === 'recommendation' ? BRIEF_PICKS : 0 };
     mutation.mutate({ ...request, requestId: idFor({ kind, ...request }) });
   }
 
   return (
     <Modal
-      title={kind === 'summary' ? '重新生成每日摘要' : '重新生成推荐任务'}
+      title={`${again}${WORDS[kind].title}`}
       onClose={onClose}
       busy={mutation.isPending}
       footer={
@@ -63,19 +59,15 @@ export function RecomputeDialog({ kind, onClose }: { kind: ReportChoice; onClose
             取消
           </Button>
           <Button variant="primary" onClick={submit} disabled={mutation.isPending}>
-            {mutation.isPending ? '正在生成…' : '重新生成'}
+            {mutation.isPending ? '正在生成…' : `${again}生成`}
           </Button>
         </>
       }
     >
       <div className="stack">
         <p className="consequence">
-          用最近 24 小时的邮件摘要重新计算，会调用模型（窗口为空时除外）并计入每小时的报告计算上限。
-          {newsletterEffect(kind, top)}可能需要几十秒。
+          {WORDS[kind].from}每日简报下次读的就是这一份。会调用模型，每小时的次数有限，可能要几十秒。
         </p>
-        {kind === 'recommendation' ? (
-          <Select label="推荐数量" showLabel firstFocus value={top} options={TOP_CHOICES} onChange={setTop} />
-        ) : null}
         {mutation.isError ? <ErrorPanel error={mutation.error} /> : null}
       </div>
     </Modal>

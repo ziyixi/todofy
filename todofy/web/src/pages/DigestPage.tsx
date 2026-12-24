@@ -6,6 +6,7 @@ import { useDailyMetrics, useEventDays, useOverview, useReports } from '../api/q
 import { idOf, type LatestReports, type MetricDay } from '../api/types';
 import { ErrorPanel, Loading } from '../components/ui';
 import {
+  briefPicks,
   digestFacts,
   digestSteps,
   lateReportTitle,
@@ -85,7 +86,7 @@ function ReportPanel({ reports, onOpen, onAgain, lateTitle }: PanelProps & { lat
 const FIRST_TASKS = 3;
 
 function RecommendationPanel({ reports, onOpen, onAgain }: PanelProps) {
-  const [report] = reports.recommendations;
+  const report = briefPicks(reports);
   const all = report === undefined || report.tasks.length <= FIRST_TASKS ? '看理由' : `全部 ${report.tasks.length} 件`;
   return (
     <Panel
@@ -188,6 +189,11 @@ export function DigestPage() {
   const days = metrics.data ?? NO_DAYS;
   const [opened, setOpened] = useOpened(days);
   const [again, setAgain] = useState<ReportChoice | null>(null);
+  // A late report is another day's: today has none yet.
+  const made = {
+    summary: reports.data?.summary !== undefined && lateTitle === undefined,
+    recommendation: briefPicks(reports.data) !== undefined,
+  };
   const pickDay = useCallback((index: number) => setOpened({ kind: 'day', index }), [setOpened]);
 
   function makeAgain(kind: ReportChoice) {
@@ -229,7 +235,7 @@ export function DigestPage() {
           onClose={() => setOpened(null)}
         />
       )}
-      {again === null ? null : <RecomputeDialog kind={again} onClose={() => setAgain(null)} />}
+      {again === null ? null : <RecomputeDialog kind={again} made={made[again]} onClose={() => setAgain(null)} />}
     </>
   );
 }

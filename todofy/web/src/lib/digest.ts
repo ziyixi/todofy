@@ -28,6 +28,14 @@ import { formatCompact, formatDuration, formatNumber, formatTime, shortDay } fro
 /** A daily report older than this missed its morning. */
 const REPORT_STALE_MS = 26 * 3_600_000;
 
+/** How many picks the daily brief asks for (/api/recommendation?top=10). */
+export const BRIEF_PICKS = 10;
+
+/** The picks the daily brief reads. A shorter list made earlier is kept beside them and never made again here. */
+export function briefPicks(reports: LatestReports | undefined): RecommendationReport | undefined {
+  return reports?.recommendations.find(({ topN }) => topN === BRIEF_PICKS);
+}
+
 type Pick = (index: number) => void;
 
 function counted(days: readonly MetricDay[], value: (day: MetricDay) => number | undefined): (number | null)[] {
@@ -148,7 +156,7 @@ export function tokenSpark(days: readonly MetricDay[], pick: Pick): Drawing {
 /** The line under the title: when today's report was made and from what. */
 export function digestFacts(reports: LatestReports | undefined): Fact[] {
   const summary = reports?.summary;
-  const recommendation = reports?.recommendations[0];
+  const recommendation = briefPicks(reports);
   const made = summary?.computedAt;
   if (summary === undefined || !made) return [];
   return [
@@ -195,7 +203,7 @@ export function digestSteps(
 ): Step[] {
   const { status, days, reports } = data;
   const summary = reports?.summary;
-  const recommendation = reports?.recommendations[0];
+  const recommendation = briefPicks(reports);
   const received: Step =
     status === undefined
       ? { name: '收到', text: '还不知道', state: 'unknown' }

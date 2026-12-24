@@ -17,8 +17,9 @@ Worker hosts `TodofyCore`, the single D1 writer and scheduler. Daily backups go 
 - Owner UI: the configured `PUBLIC_HOST`, protected by Access. It is the 日报 tab of the 邮件 suite: `/digest` is one
   board of 30 days' mail, the delay and tokens of its summaries and the latest report. The mail is counted as on
   `/events`, by the browser's days with today, and a day opens there; delay and tokens are those of finished UTC days,
-  and a day of them opens its charts. The report and recommendations are checked separately when read. After 26 hours the report shows its
-  generation date, a warning and a button to start a new report. The events list moves its rolling range forward
+  and a day of them opens its charts. The report and recommendations are checked separately when read, and both can be
+  made again there; the recommendation shown and made is the ten the Newsletter reads. After 26 hours the report shows
+  its generation date, a warning and a button to start a new report. The events list moves its rolling range forward
   on a new local day, preserving any dates chosen by hand.
 - Mail Hero: `POST /hooks/mail` on a configured hooks host, with its existing Bearer credential.
 - Newsletter: summary/recommendation endpoints on the hooks host, with Basic authentication; with the same

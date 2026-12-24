@@ -11,7 +11,7 @@ import {
   type SummaryReport,
 } from '../api/types';
 import { Badge, Button, Facts, Time } from '../components/ui';
-import { latencyColumns, tokenColumns, tokensOf } from '../lib/digest';
+import { briefPicks, latencyColumns, tokenColumns, tokensOf } from '../lib/digest';
 import { formatDuration, formatNumber, shortDay } from '../lib/format';
 import { RECOMMENDATION_STATUS, SUMMARY_STATUS } from '../lib/labels';
 import type { ReportChoice } from './RecomputeDialog';
@@ -118,7 +118,7 @@ function SummaryBody({ report, onAgain, late }: { report: SummaryReport; onAgain
       <h3>从什么写成</h3>
       <MadeFrom report={report} />
       <RawJson value={toWire(SummaryReportSchema, report)} />
-      <Again label={late ? '现在生成日报' : '重新生成摘要'} onClick={onAgain} />
+      <Again label={late ? '现在生成日报' : '重新生成日报'} onClick={onAgain} />
     </>
   );
 }
@@ -231,7 +231,7 @@ export function DigestDetail({ opened, days, reports, onPick, onAgain, onClose, 
       </Detail>
     );
   }
-  const report = reports?.recommendations[0];
+  const report = briefPicks(reports);
   return report === undefined ? null : (
     <Detail title={`推荐任务 · 前 ${report.topN} 项`} onClose={onClose}>
       <RecommendationBody report={report} onAgain={() => onAgain('recommendation')} />
