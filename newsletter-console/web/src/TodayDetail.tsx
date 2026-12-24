@@ -25,6 +25,7 @@ import {
 } from './format.ts';
 import { dayMark } from './outcome.ts';
 import { issueHref, openToday, runHref, type Opened } from './route.ts';
+import { sourceName } from './sources.ts';
 import { dropped, endingOf, lanesOf, sentTime, stateOf, type Day } from './today.ts';
 import {
   candidateDays,
@@ -214,7 +215,6 @@ function DayWindow({ id, days, edition }: WindowProps) {
 function FeedsWindow({ days, run }: WindowProps) {
   const options = useMemo(() => feedDays(days, openToday), [days]);
   const catalog = useQuery(sourceCatalogQuery);
-  const names = new Map((catalog.data?.sources ?? []).map((source) => [source.id, source.display_name]));
   const failures = run?.feeds?.failures ?? [];
   return (
     <>
@@ -234,7 +234,7 @@ function FeedsWindow({ days, run }: WindowProps) {
           <ul className="pc-detail-rows">
             {failures.map((failure) => (
               <li key={failure.source_id}>
-                <span>{names.get(failure.source_id) ?? failure.source_id}</span>
+                <span>{sourceName(catalog.data, failure.source_id)}</span>
                 <span>{sourceCode(failure.code).label}</span>
               </li>
             ))}

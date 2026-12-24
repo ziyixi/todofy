@@ -3,12 +3,13 @@ import { useEffect, useRef } from 'react';
 import { Records } from '@ziyixi/ui-charts/react';
 import type { ModelCall } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
 import type { DirectionFunnel, ReferenceCheck, Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import { callsQuery, inProgress, runQuery } from './api.ts';
+import { callsQuery, inProgress, runQuery, sourceCatalogQuery } from './api.ts';
 import {
   REFERENCE_ORDER,
   callState,
   count,
   deliveryState,
+  directionName,
   disposition,
   dropReason,
   duration,
@@ -24,6 +25,7 @@ import {
   runState,
   seconds,
   short,
+  sourceCode,
   stopReason,
   storyResult,
   time,
@@ -34,7 +36,9 @@ import {
 import { Mark } from './Mark.tsx';
 import { interfaceRows } from './runs.ts';
 import { issueHref, runHref, runsHref, type RunPart } from './route.ts';
+import { sourceName } from './sources.ts';
 import { Timeline } from './Timeline.tsx';
+import { itemNamed } from './today.ts';
 
 const ROUTER_REQUEST = /^requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NOT_RECORDED = '上线前未记录';
@@ -49,9 +53,15 @@ const turns = (call: ModelCall): string =>
   `模型回合开始 ${String(call.turn_count ?? 0)} 次、完成 ${String(call.completed_turn_count ?? 0)} 次`;
 
 /** The failure line's parts: the node and item, why, its time against the frozen budget, and the call's turns. */
-function failureParts(failure: NonNullable<Run['failure']>, call: ModelCall | undefined, timed: boolean): string[] {
+function failureParts(
+  run: Run,
+  failure: NonNullable<Run['failure']>,
+  call: ModelCall | undefined,
+  timed: boolean,
+): string[] {
+  const { node_id: node, item_id: item } = failure;
   return [
-    failure.node_id ? nodeNameById(failure.node_id) + (failure.item_id ? `（${failure.item_id}）` : '') : null,
+    node ? nodeNameById(node) + (item ? `（${itemNamed(run, node, item)}）` : '') : null,
     failureKind(failure.kind, failure.error_code),
     failure.elapsed_seconds !== undefined
       ? `用时 ${wholeSeconds(failure.elapsed_seconds)}${failure.budget_seconds ? `（预算 ${wholeSeconds(failure.budget_seconds)}${timed ? '，含会话关闭最多约 30 秒' : ''}）` : ''}`
@@ -60,13 +70,14 @@ function failureParts(failure: NonNullable<Run['failure']>, call: ModelCall | un
   ].filter((part): part is string => part !== null);
 }
 
-/** Before the failure line: how many feed sources failed, and which with what code. */
+/** Before the failure line: how many feed sources failed, and which and why. */
 function FeedsPrelude({ feeds }: { feeds: NonNullable<Run['feeds']> }) {
+  const catalog = useQuery(sourceCatalogQuery);
   return (
     <p className="failure-prelude">
       订阅源 部分失败 {feeds.failed_count}/{feeds.source_count}
       {feeds.failures?.length
-        ? `：${feeds.failures.map((item) => `${item.source_id ?? '?'} ${item.code ?? ''}`.trim()).join('、')}`
+        ? `：${feeds.failures.map((item) => `${sourceName(catalog.data, item.source_id)} ${sourceCode(item.code).label}`).join('、')}`
         : ''}
     </p>
   );
@@ -115,7 +126,7 @@ export function FailurePanel({
   const feeds = run.feeds;
   const call = failure.model_call ? calls?.find((item) => item.name === failure.model_call) : undefined;
   const timed = failure.kind === 'node_budget' || failure.kind === 'run_deadline';
-  const parts = failureParts(failure, call, timed);
+  const parts = failureParts(run, failure, call, timed);
   const stop = stopReason(run.stop_reason) ?? run.stop_reason;
   const headline = `${failure.node_id ? nodeNameById(failure.node_id) : ''}${failureKind(failure.kind, failure.error_code)}`;
   return (
@@ -286,7 +297,7 @@ function FunnelRow({ row }: { row: DirectionFunnel }) {
   return (
     <tr>
       <th scope="row" data-label="方向">
-        {row.direction ?? '未命名方向'}
+        {directionName(row.direction)}
         {failed ? (
           <span className="cell-sub">
             <Mark word={nodeState(row.state)} />
@@ -416,8 +427,8 @@ function Headlines({ run }: { run: Run }) {
       <h3>头条共识</h3>
       {(run.headlines ?? []).map((summary) => (
         <p key={summary.direction} className="muted small">
-          {summary.direction} · 头条源 {summary.feed_ok_count ?? 0}/{summary.feed_count ?? 0} 正常 · 窗口内{' '}
-          {summary.entry_count ?? 0} 条，
+          {directionName(summary.direction)} · 头条源 {summary.feed_ok_count ?? 0}/{summary.feed_count ?? 0} 正常 ·
+          窗口内 {summary.entry_count ?? 0} 条，
           {summary.group_count ?? 0} 组，3 家及以上 {summary.consensus_group_count ?? 0} 组
           {summary.top_groups?.length
             ? `；前三组：${summary.top_groups.map((group) => `${group.title ?? ''}（${String(group.outlet_count ?? 0)} 家）`).join('、')}`
@@ -488,7 +499,7 @@ function Marked({ run }: { run: Run }) {
                   )}
                 </span>
                 <span className="must-tags">
-                  <span className="chip quiet">{item.direction}</span>
+                  <span className="chip quiet">{directionName(item.direction)}</span>
                   <Mark word={leadStage(item.stage, item.disposition)} />
                 </span>
                 {item.stage === 'dropped' ? (
@@ -624,7 +635,7 @@ function CallTiming({ call }: { call: ModelCall }) {
   );
 }
 
-function CallRow({ call }: { call: ModelCall }) {
+function CallRow({ run, call }: { run: Run; call: ModelCall }) {
   const word = callState(call.state);
   const what = purpose(call.purpose);
   // A call recorded before these fields existed has neither a purpose nor a start; a newer one without a Router answer
@@ -637,7 +648,7 @@ function CallRow({ call }: { call: ModelCall }) {
         <strong>{nodeNameById(call.node_id)}</strong>
         <span className="cell-sub">
           {what ?? NOT_RECORDED}
-          {call.item_id ? ` · ${call.item_id}` : ''}
+          {call.item_id ? ` · ${itemNamed(run, call.node_id, call.item_id)}` : ''}
         </span>
       </td>
       <td data-label="请求 · 实际模型">
@@ -708,7 +719,7 @@ function ModelCalls({ run }: { run: Run }) {
             </thead>
             <tbody>
               {list.map((call) => (
-                <CallRow key={call.name} call={call} />
+                <CallRow key={call.name} run={run} call={call} />
               ))}
             </tbody>
           </table>

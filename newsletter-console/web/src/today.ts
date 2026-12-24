@@ -368,6 +368,13 @@ function worthALane(node: RunNode): boolean {
 export const itemName = (node: RunNode, item: RunNodeItem): string =>
   node.type === 'discovery' ? directionName(item.item_id) : (item.label ?? item.item_id ?? '');
 
+/** The name of an item that a failure or a model call has only as its ID, as the run's own step names it. */
+export function itemNamed(run: Run, nodeId: string | undefined, itemId: string): string {
+  const node = run.nodes?.find((each) => each.node_id === nodeId);
+  const item = node?.items?.find((each) => each.item_id === itemId) ?? { item_id: itemId };
+  return node === undefined ? itemId : itemName(node, item);
+}
+
 const RUN_COLOURS: Readonly<Record<string, Colour>> = { failed: 'danger', unknown: 'warn', running: 'neutral' };
 
 const SEAM = 4000;

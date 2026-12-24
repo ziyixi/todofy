@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Run, RunNode, RunNodeItem } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import { duration, nodeName, nodeState, seconds, SHAPES, time, wholeSeconds } from './format.ts';
 import { Mark } from './Mark.tsx';
+import { itemName } from './today.ts';
 
 /** Tick spacings the axis may use, in seconds; the first that gives at most six ticks wins. */
 const STEPS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -143,6 +144,7 @@ function NodeRow({ node, frame }: { node: RunNode; frame: Frame }) {
       {open
         ? items.map((item) => {
             const itemWord = nodeState(item.state);
+            const name = itemName(node, item);
             const itemElapsed = seconds(item.start_time, item.end_time);
             const itemOver = budget > 0 && itemElapsed !== undefined && itemElapsed > budget;
             return (
@@ -151,8 +153,8 @@ function NodeRow({ node, frame }: { node: RunNode; frame: Frame }) {
                   <span className={`shape ${itemWord.tone}`} aria-hidden="true">
                     {SHAPES[itemWord.tone]}
                   </span>
-                  <span className="gantt-name" title={item.label}>
-                    {item.label || item.item_id}
+                  <span className="gantt-name" title={name}>
+                    {name}
                   </span>
                 </span>
                 <span className="gantt-track">

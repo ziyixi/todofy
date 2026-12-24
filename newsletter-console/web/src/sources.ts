@@ -103,6 +103,10 @@ export function directionHeat(
   };
 }
 
+/** A source's name where only its ID was recorded; the ID until the names are read, and for a source since removed. */
+export const sourceName = (catalog: SourceCatalog | undefined, id: string | undefined): string =>
+  catalog?.sources?.find((source) => source.id === id)?.display_name ?? id ?? '未命名来源';
+
 /**
  * A source's outcome in one run, in words: 4 条线索（14 条中 6 条可用）, or why it failed. A reference source gives no
  * leads, only the events the run is checked against.
