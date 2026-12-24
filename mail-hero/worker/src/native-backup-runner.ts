@@ -237,19 +237,20 @@ export class NativeBackupRunner {
   }
   /**
    * The daily snapshot's record; none while automatic snapshots are off. The slot of a snapshot that is not made again
-   * by itself stays open, for one the owner requests: its run says that no try follows, and only the tries there were.
+   * by itself stays open, for one the owner requests: its run says that no try follows. The looks after its last try
+   * are counted in no run, also not in one that is over.
    */
   reports(now: number) {
     if (!this.enabled()) return [];
     const report = this.job().report(now);
-    const [newest, ...before] = report.recent_runs ?? [];
-    if (newest?.error?.retryable !== true || !this.givenUp(this.read(), newest.attempt_count ?? 0)) return [report];
-    const run = {
-      ...newest,
-      error: { ...newest.error, retryable: false },
-      attempt_count: Math.min(newest.attempt_count ?? 0, SLOT_TRIES),
-    };
-    return [{ ...report, recent_runs: [run, ...before] }];
+    const runs = (report.recent_runs ?? []).map((run) => ({
+      ...run,
+      attempt_count: Math.min(run.attempt_count ?? 0, SLOT_TRIES),
+    }));
+    const [newest, ...before] = runs;
+    if (newest?.error?.retryable !== true || !this.givenUp(this.read(), newest.attempt_count))
+      return [{ ...report, recent_runs: runs }];
+    return [{ ...report, recent_runs: [{ ...newest, error: { ...newest.error, retryable: false } }, ...before] }];
   }
   /** Whether the failed snapshot is left as it is: until the owner looks, or until the next day's. */
   private givenUp(run: Run, tries: number): boolean {

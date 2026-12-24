@@ -75,6 +75,8 @@ test(
       assert.equal((await h.call('/test/tick')).backup_id, complete.backup_id);
       [slot] = await h.call('/test/slots');
       assert.equal(slot.state, 'done');
+      const [{ recent_runs: over }] = await h.call('/test/reports');
+      assert.deepEqual([over[0].state, over[0].attempt_count], ['succeeded', 2], 'nor are they any once it is over');
     } finally {
       await h.close();
     }
