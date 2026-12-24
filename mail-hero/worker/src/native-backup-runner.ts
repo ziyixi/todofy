@@ -235,9 +235,25 @@ export class NativeBackupRunner {
   private job(): ScheduledJob {
     return new ScheduledJob(JOBS['mail-hero-backup'], this.storage.kv);
   }
-  /** The daily snapshot's record; none while automatic snapshots are off. */
+  /**
+   * The daily snapshot's record; none while automatic snapshots are off. The slot of a snapshot that is not made again
+   * by itself stays open, for one the owner requests: its run says that no try follows, and only the tries there were.
+   */
   reports(now: number) {
-    return this.enabled() ? [this.job().report(now)] : [];
+    if (!this.enabled()) return [];
+    const report = this.job().report(now);
+    const [newest, ...before] = report.recent_runs ?? [];
+    if (newest?.error?.retryable !== true || !this.givenUp(this.read(), newest.attempt_count ?? 0)) return [report];
+    const run = {
+      ...newest,
+      error: { ...newest.error, retryable: false },
+      attempt_count: Math.min(newest.attempt_count ?? 0, SLOT_TRIES),
+    };
+    return [{ ...report, recent_runs: [run, ...before] }];
+  }
+  /** Whether the failed snapshot is left as it is: until the owner looks, or until the next day's. */
+  private givenUp(run: Run, tries: number): boolean {
+    return run.phase === 'failed' && (!!run.manual_required || tries >= SLOT_TRIES);
   }
   /** Whether a manual or requested snapshot runs. The schedule waits for its end, and is due where it was. */
   private unscheduled(run: Run): boolean {

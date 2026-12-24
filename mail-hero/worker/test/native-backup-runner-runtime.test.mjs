@@ -63,6 +63,13 @@ test(
       assert.deepEqual([waiting.native.phase, waiting.native.backup_id], ['failed', failed[1]], 'nothing pauses again');
       let [slot] = await h.call('/test/slots');
       assert.deepEqual([slot.state, slot.code], ['failed', 'native_backup_lease_expired']);
+      await h.call('/test/tick');
+      const [{ recent_runs: runs }] = await h.call('/test/reports');
+      assert.deepEqual(
+        [runs[0].error, runs[0].attempt_count],
+        [{ reason: 'native_backup_lease_expired', retryable: false }, 2],
+        'no try follows that day, and the looks since are none',
+      );
       await h.call('/backup/native/run', { version: 2, request_id: crypto.randomUUID() });
       const complete = await advance(h, (value) => value.native.phase === 'complete');
       assert.equal((await h.call('/test/tick')).backup_id, complete.backup_id);
@@ -649,6 +656,14 @@ test(
         assert.equal(state.native.error, 'native_backup_readback_failed');
         assert.equal((await h.db.prepare('SELECT last_backup_at FROM app_settings').first()).last_backup_at, null);
         assert.equal((await (await h.bucket('BACKUP_STORE')).list({ prefix: 'verified-v2/' })).objects.length, 0);
+        const failed = await advance(h, (value) => value.native.phase === 'failed');
+        assert.deepEqual([failed.native.manual_required, failed.native.next_at], [true, null]);
+        const [{ recent_runs: runs }] = await h.call('/test/reports');
+        assert.deepEqual(
+          [runs[0].error, runs[0].attempt_count],
+          [{ reason: 'native_backup_readback_failed', retryable: false }, 1],
+          'the snapshot waits for the owner, so its run promises no other try',
+        );
       } finally {
         await h.close();
       }

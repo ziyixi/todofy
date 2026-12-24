@@ -62,6 +62,10 @@ describe('a job in words', () => {
     expect(label(withRuns([]))).toBe('还没跑过');
     expect(label(withRuns([run({ ...open, error })]))).toBe('等着再试');
     expect(label(withRuns([run({ state: 'failed', error })]))).toBe('上次没做成');
+    // Mail Hero's snapshot after its second try: its slot is still open, and no try follows.
+    expect(label(withRuns([run({ ...open, attempt_count: 2, error: { ...error, retryable: false } })]))).toBe(
+      '上次没做成',
+    );
     expect(label(withRuns([run(open)]))).toBe('在做');
     expect(label(withRuns([run()]))).toBe('正常');
   });
@@ -176,7 +180,7 @@ describe('后台任务', () => {
     const chart = await screen.findByRole('region', { name: '最近 7 天跑得怎样' });
     // 17:00Z less seven hours is 18:00 in Shanghai.
     expect(
-      within(chart).getByRole('button', { name: /^Home 备份，9\/29 18:00.*这以前的没有保留，只留最近 8 次/ }),
+      within(chart).getByRole('button', { name: /^个人控制台备份，9\/29 18:00.*这以前的没有保留，只留最近 8 次/ }),
     ).toBeInTheDocument();
     // The daily job's eight runs fill the seven days.
     expect(within(chart).getAllByRole('button', { name: /没有保留/ })).toHaveLength(1);

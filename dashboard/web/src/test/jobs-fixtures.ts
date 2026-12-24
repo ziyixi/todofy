@@ -51,7 +51,7 @@ const FAILED: Partial<Operation> = {
 };
 
 const PLANS: readonly Plan[] = [
-  { id: 'home-backup', entry: 'home', title: 'Home 备份', at: [5, 47], took: 4000 },
+  { id: 'home-backup', entry: 'home', title: '个人控制台备份', at: [5, 47], took: 4000 },
   {
     id: 'mail-backup',
     entry: 'mail-hero',

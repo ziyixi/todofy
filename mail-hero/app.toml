@@ -152,7 +152,7 @@ personal = true
 # the wait for a manual one's lease, the rotation and the clean-up after a failure.
 [[jobs]]
 id = "mail-hero-backup"
-title = "收件快照备份"
+title = "邮件 › 收件的快照备份"
 schedule = "17 4 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"

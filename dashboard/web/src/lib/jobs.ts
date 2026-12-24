@@ -33,7 +33,8 @@ export interface Run {
 function kindOf({ state, attempt_count: tries = 0, error }: Operation): RunKind {
   if (state === 'succeeded') return tries > 1 ? 'retried' : 'ok';
   if (state === 'failed' || state === 'cancelled') return 'failed';
-  if (error !== undefined) return 'waiting';
+  // Not over, yet its application does not try it again by itself (Mail Hero's snapshot after its second try).
+  if (error !== undefined) return error.retryable === true ? 'waiting' : 'failed';
   return tries === 0 ? 'due' : 'running';
 }
 
