@@ -16,11 +16,11 @@ The New account drill was red four times on 2026-12-24, each time in another tes
 
 A drill that waits in vain now shows the end of the apps' log, and a cron trigger whose Worker failed stands in it.
 
-## Tests that proved nothing
+## Tests that did not show the week
 
-"… for a week without Dropbox" (Memory, Money, Piano, Flows) looked after the first hour of a new store, in which every
-store refuses. They passed without the week. They now pass that hour first (`pastFirstHour`, `tools/backup/testing`), and
-fail when `expecting` in `packages/backup-kit/src/store.ts` forgets the patience.
+"… for a week without Dropbox" (Memory, Money, Piano, Flows) looked only within the first hour of a new store, in which
+every store refuses anyway, so they did not show the week. They now pass that hour first (`pastFirstHour`,
+`tools/backup/testing`), and fail when `expecting` in `packages/backup-kit/src/store.ts` forgets the patience.
 
 ## The rest
 
@@ -31,7 +31,8 @@ fail when `expecting` in `packages/backup-kit/src/store.ts` forgets the patience
 - `tools/service-catalog/inventory.py`: `first_deploy_pending` ends by itself once the first deployment's IDs are recorded.
 - `tools/cloud-bootstrap`: a generator that fails ends `cloud` with `INVENTORY_GENERATION_FAILED`, not a traceback. A
   private input may bring the digest of the webhook token the restored Mail Hero sends, and then no other token is made up.
-  Settings of the trigger that the installer does not know are dropped, as the Newsletter's are.
+  A login or token beside a digest that does not accept it is refused (`INTEGRATION_CREDENTIAL_MISMATCH`). Settings of the
+  trigger that the installer does not know are dropped and named, as the Newsletter's are.
 - The recovery vault's tool in the private repository fills that private input (`bootstrap-input`, docs/rebuild.md step 2).
 
 ## Evidence

@@ -233,6 +233,25 @@ class PrivateInput(unittest.TestCase):
         newsletter = private_input.vps_credentials(private, scalar, "x" * 32)["newsletter_env"]
         self.assertEqual((newsletter["TODO_API_USER"], newsletter["TODO_API_PASSWORD"]), ("old-user", "old-password"))
 
+    def test_a_login_or_token_beside_another_ones_digest_is_refused(self):
+        login = {"report_user": "user", "report_password": "password"}
+        digest = hashlib.sha256(b"user:password").hexdigest()
+        accepted = {"TODOFY_REPORT_BASIC_AUTH_SHA256": "0" * 64 + "," + digest}
+        made = private_input.generated_secrets({"integration_credentials": login, "github_secrets": accepted})
+        self.assertEqual(made["TODOFY_REPORT_BASIC_AUTH_SHA256"], accepted["TODOFY_REPORT_BASIC_AUTH_SHA256"])
+        for name, integration in (
+            ("TODOFY_REPORT_BASIC_AUTH_SHA256", login),
+            ("TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", {"mail_webhook_token": "token"}),
+        ):
+            with (
+                self.subTest(name),
+                self.assertRaisesRegex(BootstrapError, "^INTEGRATION_CREDENTIAL_MISMATCH$") as raised,
+            ):
+                private_input.generated_secrets(
+                    {"integration_credentials": dict(integration), "github_secrets": {name: "0" * 64}}
+                )
+            self.assertEqual(raised.exception.details, {"name": name})
+
     def test_private_files_refuse_repo_and_non_owner_permissions(self):
         with self.assertRaises(BootstrapError):
             private_input.write_private(ROOT / "secret.json", {}, ROOT)

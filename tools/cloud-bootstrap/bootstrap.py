@@ -217,7 +217,9 @@ def main(argv: list[str] | None = None) -> int:
             private_only=kept_private,
             vps_private_written=True,
             vps_settings_dropped=sorted(
-                set(private.get("vps", {}).get("newsletter_env", {})) - set(vps.get("newsletter_env", {}))
+                name
+                for field in ("newsletter_env", "trigger_env")
+                for name in set(private.get("vps", {}).get(field, {})) - set(vps.get(field, {}))
             ),
             **setup,
         )

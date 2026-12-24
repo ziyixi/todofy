@@ -271,7 +271,7 @@ async function callTool(role: Role, token: string, tool: string, input: Record<s
 
 async function toolNames(role: Role, token: string): Promise<string[]> {
   const response = await post(HOSTS[role], 'tools/list', token);
-  const reply = (await response.json()) as { result?: { tools: { name: string }[] }; error?: unknown };
+  const reply = await response.json<{ result?: { tools: { name: string }[] }; error?: unknown }>();
   expect(response.status, JSON.stringify(reply)).toBe(200);
   expect(reply.error).toBeUndefined();
   for (const tool of reply.result?.tools ?? []) expect(tool).not.toHaveProperty('inputSchema.$schema');
@@ -292,7 +292,7 @@ it('each connection takes the owner with its own audience and lists exactly its 
   // An operations connection answers MCP as its own server: tools, and no events.
   for (const role of ['ops_agent', 'ops_owner'] as const) {
     const discovered = await post(HOSTS[role], 'server/discover', await login(AUDIENCES[role]));
-    const reply = (await discovered.json()) as { result: { capabilities: Record<string, unknown> } };
+    const reply = await discovered.json<{ result: { capabilities: Record<string, unknown> } }>();
     expect(discovered.status).toBe(200);
     expect(reply.result.capabilities).toHaveProperty('tools');
     expect(reply.result.capabilities).not.toHaveProperty('events');
@@ -301,10 +301,9 @@ it('each connection takes the owner with its own audience and lists exactly its 
     });
     if (role === 'ops_agent')
       expect(reply.result).toMatchObject({ instructions: expect.stringContaining('ops-owner') as string });
-    const events = (await (await post(HOSTS[role], 'events/list', await login(AUDIENCES[role]))).json()) as {
-      result?: unknown;
-      error?: unknown;
-    };
+    const events = await (
+      await post(HOSTS[role], 'events/list', await login(AUDIENCES[role]))
+    ).json<{ result?: unknown; error?: unknown }>();
     expect(events.result).toBeUndefined();
     expect(events.error).toBeDefined();
   }

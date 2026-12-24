@@ -250,14 +250,14 @@ def generate_missing(value: dict, result: dict[str, str]) -> None:
     integration.setdefault("report_password", secrets.token_urlsafe(32))
     if any(not isinstance(item, str) or not item for item in integration.values()):
         raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
+    held = {"TODOFY_REPORT_BASIC_AUTH_SHA256": integration["report_user"] + ":" + integration["report_password"]}
     if "mail_webhook_token" in integration:
-        result.setdefault(
-            "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", hashlib.sha256(integration["mail_webhook_token"].encode()).hexdigest()
-        )
-    result.setdefault(
-        "TODOFY_REPORT_BASIC_AUTH_SHA256",
-        hashlib.sha256((integration["report_user"] + ":" + integration["report_password"]).encode()).hexdigest(),
-    )
+        held["TODOFY_MAIL_WEBHOOK_TOKEN_SHA256"] = integration["mail_webhook_token"]
+    for name, item in held.items():
+        digest = hashlib.sha256(item.encode()).hexdigest()
+        # Todofy may accept several; a login or token it accepts none of would open nothing.
+        if digest not in result.setdefault(name, digest).split(","):
+            raise BootstrapError("INTEGRATION_CREDENTIAL_MISMATCH", {"name": name})
     for name in (
         "NEWSLETTER_EDITOR_TOKEN",
         "NEWSLETTER_SEND_TOKEN",

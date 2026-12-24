@@ -218,7 +218,7 @@ export function mcp(
 /** The result of an MCP request that must succeed. */
 export async function call<T>(runtime: Miniflare, method: string, params: Record<string, unknown> = {}): Promise<T> {
   const response = await mcp(runtime, method, params);
-  const reply = (await response.json()) as { result: T; error?: unknown };
+  const reply = await response.json<{ result: T; error?: unknown }>();
   expect(response.status, JSON.stringify(reply)).toBe(200);
   expect(reply.error, method).toBeUndefined();
   return reply.result;
