@@ -26,7 +26,7 @@ import {
 import { dayMark } from './outcome.ts';
 import { issueHref, openToday, runHref, type Opened } from './route.ts';
 import { sourceName } from './sources.ts';
-import { dropped, endingOf, lanesOf, sentTime, stateOf, type Day } from './today.ts';
+import { dropped, lanesOf, runWords, sentTime, stateOf, type Day } from './today.ts';
 import {
   candidateDays,
   deliveryGrid,
@@ -196,7 +196,7 @@ function DayWindow({ id, days, edition }: WindowProps) {
         <StateMark state={stateOf(mark.tone)} />
         {run
           ? words(
-              endingOf(run, sent),
+              runWords(run, sent),
               run.end_time !== undefined && `用了 ${duration(seconds(run.start_time, run.end_time))}`,
               run.usage?.call_count !== undefined && `调用模型 ${count(run.usage.call_count)} 次`,
             )
@@ -333,7 +333,7 @@ function DeliveryWindow({ days, run, edition }: WindowProps) {
   return (
     <>
       <Lead>
-        {run ? `${issueDate(run.issue_date)}：${endingOf(run, sentTime(run, edition))}。` : ''}
+        {run ? `${issueDate(run.issue_date)}：${runWords(run, sentTime(run, edition))}。` : ''}
         {run?.delivery_state === 'unknown' ? '先核对实际邮件，不能换请求键重发。' : ''}
         发出是邮件服务收下了；点一天看那次运行。
       </Lead>

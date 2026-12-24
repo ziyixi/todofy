@@ -12,12 +12,11 @@ import {
   month,
   seconds,
   time,
-  trigger,
   UNKNOWN_CATEGORIES,
 } from './format.ts';
 import { dayMark, deliveryOutcome } from './outcome.ts';
 import { dateOf, datesBetween, dayStart, everyWords, inSpan } from './times.ts';
-import { endingOf, stateOf } from './today.ts';
+import { runWords, stateOf } from './today.ts';
 
 const markOf = (run: Run) =>
   dayMark({ run: run.name, run_state: run.state, delivery_state: run.delivery_state, edition: run.edition });
@@ -77,12 +76,6 @@ export function onlyRun(runs: readonly Run[], [from, to]: Span): Run | undefined
   return found.length === 1 ? found[0] : undefined;
 }
 
-/** 手动，写好了，没有发出: a run that was not the day's own says so first, or a test looks like a failed issue. */
-function rowWords(run: Run): string {
-  const { trigger: begun = 'scheduled' } = run;
-  return begun === 'scheduled' ? endingOf(run) : `${trigger(begun)}，${endingOf(run)}`;
-}
-
 const tokens = (run: Run): number => (run.usage?.input_tokens ?? 0) + (run.usage?.output_tokens ?? 0);
 
 /** One line a run under its month; the bar is its time beside the longest of them. */
@@ -94,7 +87,7 @@ export function runRows(runs: readonly Run[], open: (run: Run) => void): RecordG
       id: run.name ?? '',
       state: stateOf(markOf(run).tone),
       name: issueDate(run.issue_date, true),
-      text: rowWords(run),
+      text: runWords(run),
       ...(elapsed === undefined ? {} : { size: elapsed / longest }),
       figures: [
         elapsed === undefined ? '' : duration(elapsed),
@@ -120,7 +113,7 @@ export function runRows(runs: readonly Run[], open: (run: Run) => void): RecordG
 export function runFacts(overview: Overview, runs: readonly Run[]): Fact[] {
   const { service, latest_run: run } = overview;
   const facts: Fact[] = [];
-  if (run) facts.push({ name: issueDate(run.issue_date), value: endingOf(run) });
+  if (run) facts.push({ name: issueDate(run.issue_date), value: runWords(run) });
   if (runs.length > 0) facts.push({ name: `${issueDate(runs.at(-1)?.issue_date)}以来`, value: `${runs.length} 次` });
   const waiting = [
     { name: '排队', value: service?.queued_count },

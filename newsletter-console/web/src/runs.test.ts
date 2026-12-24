@@ -83,6 +83,13 @@ describe('the engine and what it calls', () => {
     expect(busy).toEqual(['排队 1 次', '进行中 2 次', '结果没有确认 3 条']);
   });
 
+  it('names a newest run by hand as one', () => {
+    const newest = (trigger: Run['trigger']) =>
+      runFacts({ ...overview, latest_run: { ...overview.latest_run, trigger } }, runs)[0];
+    expect(newest('scheduled')).toEqual({ name: '10月29日', value: '已发出' });
+    expect(newest('manual')).toEqual({ name: '10月29日', value: '手动，已发出' });
+  });
+
   it('never calls an engine it has not heard from healthy', () => {
     const states = ({ rows }: { rows: readonly { state?: string }[] }) => rows.map(({ state }) => state);
     expect(states(serviceRows(overview))).toEqual(['ok', 'ok']);

@@ -33,6 +33,7 @@ import {
   seconds,
   shortDate,
   time,
+  trigger,
   wholeSeconds,
   type Tone,
 } from './format.ts';
@@ -92,7 +93,7 @@ function deliveryWords(run: Run, sent: string | undefined): string {
   }
 }
 
-/** How a run ended, for the facts line. */
+/** How a run ended, beside words that say which run it was. */
 export function endingOf(run: Run, sent?: string): string {
   switch (run.state) {
     case 'queued':
@@ -107,6 +108,12 @@ export function endingOf(run: Run, sent?: string): string {
   }
 }
 
+/** 手动，写好了，没有发出: a run that was not the day's own says so first, or a test looks like a failed issue. */
+export function runWords(run: Run, sent?: string): string {
+  const { trigger: begun = 'scheduled' } = run;
+  return begun === 'scheduled' ? endingOf(run, sent) : `${trigger(begun)}，${endingOf(run, sent)}`;
+}
+
 /** The line under the bar: today, the last 14 days, how long it took, the feeds. */
 export function factsOf(overview: Overview): Fact[] {
   const days = overview.days ?? [];
@@ -117,7 +124,7 @@ export function factsOf(overview: Overview): Fact[] {
   if (run.issue_date !== today) facts.push({ name: '今天', value: '还没有运行' });
   facts.push({
     name: run.issue_date === today ? '今天' : issueDate(run.issue_date),
-    value: endingOf(run, sentTime(run, overview.latest_edition)),
+    value: runWords(run, sentTime(run, overview.latest_edition)),
   });
   const sent = days.filter((day) => day.delivery_state === 'provider_accepted').length;
   facts.push({ name: `最近 ${days.length} 天`, value: `发出 ${sent} 天` });
@@ -505,7 +512,7 @@ const minutes = (value: number | undefined): number | null => (value === undefin
 /** What happened on a day, under its column's number. */
 export function dayWords(day: Day): string {
   const mark = dayMark(day.status);
-  return day.run === undefined || mark.tone === 'ok' ? mark.label : endingOf(day.run);
+  return day.run === undefined || mark.tone === 'ok' ? mark.label : runWords(day.run);
 }
 
 /** How long each day's run took, red on the days without an issue, against the whole run's deadline. */

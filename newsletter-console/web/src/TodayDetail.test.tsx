@@ -25,6 +25,14 @@ describe("the first screen's window (TodayDetail)", () => {
     expect(detail.queryByRole('link', { name: '读这一期' })).toBeNull();
   });
 
+  it("says that a day's only run was by hand", async () => {
+    const recent = fixture<{ runs: Record<string, unknown>[] }>('recent-days');
+    const runs = recent.runs.map((run) => ({ ...run, trigger: 'manual' }));
+    serve(world({ [RECENT_DAYS]: { runs } }));
+    show('#/?open=day-2026-10-28');
+    expect(await (await window_('10月28日 周三')).findByText(/^手动，没有发出，选题/)).toBeVisible();
+  });
+
   it('says a day had no run', async () => {
     serve(world());
     show('#/?open=day-2026-10-17');

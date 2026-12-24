@@ -43,6 +43,11 @@ describe('the facts line', () => {
     expect(values(factsOf({ ...overview, latest_run: run }))['今天']).toBe('发出了没有还不确定');
   });
 
+  it("does not take a run by hand for the day's own issue", () => {
+    const run: Run = { ...overview.latest_run, trigger: 'manual', delivery_state: 'not_requested' };
+    expect(values(factsOf({ ...overview, latest_run: run }))['今天']).toBe('手动，写好了，没有发出');
+  });
+
   it('starts empty', () => {
     expect(factsOf({})).toEqual([{ name: '今天', value: '还没有运行过' }]);
   });
@@ -209,6 +214,8 @@ describe('the last 14 days', () => {
     expect(chart.note?.(12)).toMatch(/^没有发出/);
     chart.pick?.(12);
     expect(open).toHaveBeenLastCalledWith({ kind: 'day', id: '2026-10-28' });
+    const byHand = runs.map((run) => (run === blocked ? { ...run, trigger: 'manual' as const } : run));
+    expect(minutesOf(daysOf(overview.days ?? [], byHand), open).note?.(12)).toMatch(/^手动，没有发出/);
   });
 });
 
