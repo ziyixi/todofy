@@ -10,7 +10,7 @@ import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_State, WatchHealth_Outcome, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { CheckNow } from '../check-now.ts';
-import { el, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
+import { el, emptyState, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
 import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf, type FormOptions } from '../settings.ts';
@@ -193,7 +193,7 @@ function renderSettings(
       if (!edited) return false;
       if (!sameSettings(draft.base ?? stored, stored)) return true;
       Object.assign(draft, { base: stored, etag: stored.etag, ignoredLines: draftOf(stored).ignoredLines });
-      form.sync();
+      form.syncIgnored();
       return true;
     },
   };
@@ -207,7 +207,8 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<() => voi
   const changes = el('section', { class: 'list', 'aria-label': '变化' });
   const tabs = el('div', { class: 'row filters' });
   const settings = el('details', { class: 'more-settings' }, el('summary', {}, '设置'));
-  ctx.main.replaceChildren(head, evidence, settings, el('h2', {}, '变化'), tabs, changes);
+  const page = [head, evidence, settings, el('h2', {}, '变化'), tabs, changes];
+  ctx.main.replaceChildren(...page);
 
   let ignoredLines: readonly string[] = [];
   const loadChanges = async () => {
@@ -262,12 +263,29 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<() => voi
   };
   let section: SettingsSection | null = null;
   let opened = false;
+  /** What stands there instead of the page of a watch that could not be read at all. */
+  let nothing: HTMLElement | null = null;
+  /** A watch that was shown stays when it cannot be read again. */
+  const unreadable = (message: string) => {
+    if (section !== null) {
+      if (head.isConnected) toast(message, { tone: 'danger' });
+      return;
+    }
+    if (!head.isConnected && nothing?.isConnected !== true) return;
+    nothing = emptyState(
+      message,
+      '',
+      kitButton('看所有监视', () => ctx.go('/watches'), { size: 's' }),
+    );
+    ctx.main.replaceChildren(nothing);
+  };
   /** Reads the watch again; `saved` draws its settings afresh, any other action keeps what is typed there. */
   const load = async (saved = false) => {
     try {
       const watch = await api.getWatch({ name });
       ignoredLines = watch.normalize?.ignoredLines ?? [];
       renderHead(watch);
+      if (nothing?.isConnected === true) ctx.main.replaceChildren(...page);
       if (saved || section?.take(watch) !== true) {
         const block = blockOf(watch);
         section =
@@ -282,7 +300,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<() => voi
       if ((!opened || saved) && watch.state === Watch_State.ACTIVE && unread) void checks.follow(watch);
       opened = true;
     } catch (error) {
-      head.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
+      unreadable(errorMessage(error));
     }
   };
   await load();

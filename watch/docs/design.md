@@ -260,12 +260,13 @@ say for long, so a watch keeps what a reader would go by.
   at most 10,000 CSS pixels from the top, the place, text, kind and source of at most 1,000 blocks, and the few the
   owner most likely came for: named numbers and dates near the top, the largest print first. No HTML of the page leaves
   the Worker. With a `watch` it also says where that watch's block is now, to pick it again. An address that answers a
-  feed or JSON is handed to PreviewWatch without another request. The capture is kept 15 minutes (`captures`), and a
+  feed or JSON is handed to PreviewWatch without another request; one that answers a file the browser would save, such as
+  a PDF, is `WRONG_CONTENT_TYPE` with its type, and no network error. The capture is kept 15 minutes (`captures`), and a
   watch made from it takes its first read a minute after it: that read is the capture's second look.
 - **The fingerprint** (`worker/page/fingerprint.ts`, at most 4,000 characters of JSON) holds the texts beside the block,
   its own text and its shape without digits, the heading above it, its tag, id and classes as far as no build made them
-  up, and how large and where it is. A capture's block also has a `title` of at most 24 letters: its own name, the
-  words beside it or the heading above it, offered as the watch's name.
+  up, and how large and where it is. A capture's block also has a `title` of at most 24 letters: its own name (a
+  heading's own text), the words beside it or the heading above it, offered as the watch's name.
 - **Finding a block again** (`worker/page/match.ts`) trusts the old selector first, if what stands there still fits;
   else it scores every block of the page and takes the best only when it is good enough and clearly better than the
   second. Otherwise the check fails `BLOCK_LOST`: never another block's text, never "no change". After each find the
@@ -481,16 +482,19 @@ The page saves the scroll position with that entry before leaving and restores i
   When the charts cannot be read the list still is. Beside those not read stands 都看过了: it marks the unread changes of
   that time as read, at most 500 at a time, and 撤销 in the toast makes just those unread again. It goes up to the newest
   confirmation among the lines shown (`latest_resolve_time`): one found since, or found before and confirmed since, stays
-  unread. After a failed read it waits until the lines are those of the time chosen.
+  unread. The lines of the choice before stand paler while the next one is read, and are gone when it cannot be read.
 - A change shown in a window is read: the page acknowledges it, and nothing has to be pressed. A suppressed change offers
   "忽略这一行" per line there, which adds the line to the watch's ignored lines (dropped from both sides of every comparison
   from the next check on; the notified state stays). The toast offers 撤销 at once; every ignored line can be taken back
-  later in the window or on the watch's page.
+  later in the window or on the watch's page. A change that is only a self-changing part (a counter) does not offer it: the
+  next read brings another line.
 - `/watches`, `/watches/<id>`: each watch's health in words (in the list also its changes a day), check now, pause or resume, delete, the settings form
   and the changes by state. The form keeps the stored watch under its draft and saves with an update_mask of the
   fields it edits (and the etag: an edit made elsewhere is refused and the latest loaded), so what it does not show
   (the confirmation delay, a trigger's share, the AI intent) survives a save and the ignored lines are never written
-  back stale. 立即检查 shows what it found by itself (`src/check-now.ts`): the page reads the watch every 3 seconds from the
+  back stale. A watch that is gone leaves one line and the way to the list; one that was shown stays, with
+  a toast, when it cannot be read again. 立即检查 shows what it found by itself (`src/check-now.ts`): the page reads the
+  watch every 3 seconds from the
   time its check may start until it is done, for two minutes at most, and once more after the read that confirms a change;
   a new watch's page shows its first check the same way. The form offers the masks (numbers too, or none of the
   defaults), whether landmarks count, and lists the ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
@@ -502,6 +506,8 @@ The page saves the scroll position with that entry before leaving and restores i
   box with it, shows its host and removes the fragment from the address bar and history, and fetches nothing until the
   owner taps 打开网页 (the watch host is public in this repository: a link anyone sends must not make the Worker request
   a URL, a beacon, by being opened). Then CapturePage's picture stands there with a piece of glass on it.
+  An address typed without a scheme gets https:// here and in `/new/whole`. 重新拍 asks before it drops what was picked, and
+  leaves the picture when the page does not open again.
   - The glass (`glass.ts`, `geometry.ts`) goes to the smallest block under the pointer and names it. It is the same
     picture drawn larger, no filter, so it works in every browser and costs one layout-free frame: 1,000 blocks on a
     10,000-pixel page stay at 60 frames a second. The real pointer is never hidden. It stays while the pointer crosses
@@ -515,9 +521,11 @@ The page saves the scroll position with that entry before leaving and restores i
 - `/new?watch=<id>`: the same page to pick a watch's block again after `BLOCK_LOST` or a change of mind (重新选). It opens
   with the block where the page has it now, or with the likeliest ones, and saves only the source and what was edited. On
   that block, where the page surely has it, a condition kept as it was stays as it is stored; on another one it is saved
-  anew, so that 到某个数 is waited for from the side that block's number is on now. The history stays.
+  anew, so that 到某个数 is waited for from the side that block's number is on now. The history stays. When the page does
+  not open, the one way offered is back to the watch: watching its whole text would be a second watch.
 - `/new/whole`, `/new/whole#u=…`: watching a whole page, a feed or a JSON address, linked from `/new` and offered there
-  when a page cannot be pictured (an address that answered data arrives with the data source that reads it). The owner
+  when a page cannot be pictured (an address that answered data arrives with the data source that reads it; a file, such
+  as a PDF, is not offered). The owner
   taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")
   selectors (a landmark block says it does not count unless picked), sees the lines that will be compared, adjusts the
   settings and saves. Another address needs its own preview, and saving one that could not be read is asked again.

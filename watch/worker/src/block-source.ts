@@ -3,6 +3,7 @@
  * store hold, and the value the page program reads. The owner's client hands back what CapturePage gave it, so the text
  * is untrusted: only a fingerprint of the right shape and size is one.
  */
+import { plainWords } from './extract/plain.ts';
 import type { BlockKind, Fingerprint, Label } from './page-types.ts';
 import { BLOCK_PRINT_MAX, BLOCK_TITLE_MAX } from './limits.ts';
 
@@ -56,18 +57,22 @@ export function readPrint(text: string): Fingerprint | null {
   return { v: 1, kind: kind as BlockKind, cls, labels, ...texts, ...numbers };
 }
 
-/** A text longer than this is named by how it opens; a shorter one is a value, and is named by what stands beside it. */
+/**
+ * A text longer than this is named by how it opens; a shorter one is a value, and is named by what stands beside it. A
+ * heading is a name itself: what stands beside it is what it names.
+ */
 const VALUE_MAX = 14;
 
 /**
  * A name for a watch of the block. A name reaches the owner's tasks, and this one is the page's text: it keeps only
- * letters, digits and spaces, too few to say anything, and the owner sees it before it is saved.
+ * letters, numbers and spaces, too few to say anything, and the owner sees it before it is saved.
  */
-export function blockTitle({ kind, name, text, labels, head }: Fingerprint): string {
-  const own = name !== text || (kind === 'text' && text.length > VALUE_MAX) ? name : '';
+export function blockTitle({ kind, tag, name, text, labels, head }: Fingerprint): string {
+  const says = kind === 'text' && (text.length > VALUE_MAX || /^H[1-6]$/.test(tag));
+  const own = name !== text || says ? name : '';
   // What starts with a number is the value beside a name, not a name.
   const label = labels.find(({ raw }) => !/^\P{L}{0,8}\d/u.test(raw));
-  const words = [own, label?.raw, head, text].map((part) => (part ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+  const words = [own, label?.raw, head, text].map((part) => plainWords(part ?? ''));
   return Array.from(words.find((part) => part !== '') ?? '')
     .slice(0, BLOCK_TITLE_MAX)
     .join('')

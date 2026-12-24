@@ -3,11 +3,18 @@
  * "已读" acknowledges a new change where opening it does not. Each line of a suppressed change can be ignored
  * ("忽略这一行": the line goes into the watch's normalize.ignored_lines, and is dropped from both sides of every
  * comparison from the next check on; the notified state stays). The toast offers 撤销 at once; any ignored line can be taken back later on the watch's
- * page (its settings list them, each with 取消忽略; its own suppressed changes offer 取消忽略 on such a line).
+ * page (its settings list them, each with 取消忽略; its own suppressed changes offer 取消忽略 on such a line). A line that
+ * changes by itself, such as a counter, is another line at the next read: there 忽略这一行 would do nothing.
  *
  * For a screen reader each line says 新增 or 删除 in words (the +/− glyph is hidden), and each line's button names it.
  */
-import { Change_State, Change_TriggerKind, DiffLine_Kind, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
+import {
+  Change_State,
+  Change_SuppressionReason,
+  Change_TriggerKind,
+  DiffLine_Kind,
+  type Change,
+} from '@ziyixi/proto/watch/ui/v1/change_pb';
 import type { ListChangesResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { el, emptyState, kitButton, kitLink, toast } from '@ziyixi/ui-dom';
@@ -39,7 +46,7 @@ export async function setIgnored(watchName: string, line: string, ignore: boolea
 export interface CardOptions {
   /** Show the watch's name (lists across watches). */
   readonly showWatch: boolean;
-  /** Offer "忽略这一行" on each line (a suppressed change). */
+  /** Offer "忽略这一行" on each line (a suppressed change, but for one that changes by itself). */
   readonly ignorable: boolean;
   /** The watch's ignored lines, when known (its own page): such a line offers 取消忽略 instead. */
   readonly ignoredLines?: readonly string[];
@@ -104,7 +111,7 @@ function lineActions(watchName: string, options: CardOptions) {
 /** A diff line, with 忽略这一行 (or 取消忽略 for an ignored one) where the card offers it. */
 function lineRow(
   line: Change['diffLines'][number],
-  options: CardOptions,
+  { selfChanging, ...options }: CardOptions & { readonly selfChanging: boolean },
   actions: ReturnType<typeof lineActions>,
 ): HTMLElement {
   const added = line.kind === DiffLine_Kind.ADDED;
@@ -126,7 +133,7 @@ function lineRow(
         { 'aria-label': `取消忽略：${short}` },
       ),
     );
-  } else if (options.ignorable) {
+  } else if (options.ignorable && !selfChanging) {
     row.append(
       kitLink(
         '忽略这一行',
@@ -155,9 +162,10 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
   const valueText = values(change);
   const lines = el('ul', { class: 'diff' });
   const actionsOf = lineActions(watchName, options);
+  const selfChanging = change.suppressionReason === Change_SuppressionReason.SELF_CHANGING;
   const renderLines = (all: boolean) => {
     const shown = all ? change.diffLines : change.diffLines.slice(0, LINES_SHOWN);
-    lines.replaceChildren(...shown.map((line) => lineRow(line, options, actionsOf)));
+    lines.replaceChildren(...shown.map((line) => lineRow(line, { ...options, selfChanging }, actionsOf)));
     if (!all && change.diffLines.length > LINES_SHOWN)
       lines.append(
         el(

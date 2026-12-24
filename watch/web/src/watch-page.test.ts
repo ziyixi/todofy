@@ -1,14 +1,15 @@
 /**
  * A watch's page while things change under it, against the fake owner API: its settings show the interval the Worker
- * uses, what is typed there stays while another button is used, every save is its own request, an action refused
+ * uses, what is typed there stays while another button is used or a check ends, every save is its own request, an action refused
  * because the watch changed elsewhere loads the latest, the change lists reach past their first page, and 立即检查 shows
  * what the check found by itself. Synthetic data only.
  */
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
-import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
+import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import {
   FailureReason,
+  NormalizeOptionsSchema,
   Watch_Fetcher,
   WatchHealth_Outcome,
   WatchHealthSchema,
@@ -63,6 +64,29 @@ describe('the settings', () => {
     button(root, '保存设置').click();
     await until(() => stored(server).displayName === '合成：水壶');
     await until(() => text(root.querySelector('h1') ?? root) === '合成：水壶');
+  });
+
+  it('keep the box that is typed in while a check ends', async () => {
+    const health = (last: number, next: number) =>
+      create(WatchHealthSchema, { lastCheckTime: timestampFromMs(last), nextCheckTime: timestampFromMs(next) });
+    const server = new FakeServer([watch('kettle', { health: health(NOW - 9, NOW) })]);
+    let end = () => undefined as void;
+    const root = await mount(server, '/watches/kettle', () => new Promise<void>((done) => (end = done)));
+    await until(() => buttons(root, '保存设置').length === 1);
+    button(root, '立即检查').click();
+    await until(() => buttons(root, '正在检查…').length === 1);
+    field(root, NAME).focus();
+    type(root, NAME, '合成：水');
+    const box = field(root, NAME);
+    server.write({
+      ...stored(server),
+      health: health(NOW, NOW + 3_600_000),
+      normalize: create(NormalizeOptionsSchema, { ignoredLines: ['Visitors 121'] }),
+    });
+    end();
+    await until(() => buttons(root, '立即检查').length === 1);
+    expect(document.activeElement === box).toBe(true);
+    expect(root.querySelectorAll('ul.ignored li')).toHaveLength(1);
   });
 
   it('changed elsewhere meanwhile are never written over: the save is refused and the latest is shown', async () => {
@@ -128,6 +152,41 @@ describe('the lists of changes', () => {
     button(document.getElementById('toast') ?? document.body, '撤销').click();
     await until(() => buttons(root, '忽略这一行').length === 2);
     expect(root.querySelectorAll('ul.ignored li')).toHaveLength(0);
+  });
+});
+
+describe('a line that changes by itself', () => {
+  it('offers no 忽略这一行, but takes one back that was ignored', async () => {
+    const counter = change('kettle', '0mvg000000000001', {
+      state: Change_State.SUPPRESSED,
+      suppressionReason: Change_SuppressionReason.SELF_CHANGING,
+    });
+    const ignored = { normalize: { ignoredLines: ['Price 80'] } };
+    const root = await openWatch(new FakeServer([watch('kettle', ignored)], [counter]));
+    await until(() => root.querySelectorAll('ul.diff li').length === 2);
+    expect(buttons(root, '忽略这一行')).toHaveLength(0);
+    expect(root.querySelectorAll('ul.diff button[aria-label^="取消忽略"]')).toHaveLength(1);
+  });
+});
+
+describe('a watch that cannot be read', () => {
+  it('that is gone leaves one line and the way to the others, no empty page of it', async () => {
+    const root = await mount(new FakeServer([watch('kettle')]), '/watches/gone');
+    expect(root.querySelectorAll('.pc-empty')).toHaveLength(1);
+    expect(root.querySelector('.more-settings, main h2')).toBeNull();
+    button(root, '看所有监视').click();
+    await until(() => text(root).includes('Watch kettle'));
+    expect(window.location.pathname).toBe('/watches');
+  });
+
+  it('again keeps its page and says so', async () => {
+    const server = new FakeServer([watch('kettle')]);
+    const root = await openWatch(server);
+    server.loseNextResponse = '/watches/kettle';
+    button(root, '暂停').click();
+    await until(() => text(document.getElementById('toast') ?? root).includes('网络异常'));
+    expect(text(root.querySelector('h1') ?? root)).toBe('Watch kettle');
+    expect(buttons(root, '保存设置')).toHaveLength(1);
   });
 });
 

@@ -103,7 +103,13 @@ export type Obtained =
       readonly capture?: PageCapture;
     })
   | (AnswerMeta & { readonly kind: 'not_modified' })
-  | (AnswerMeta & { readonly kind: 'failed'; readonly failure: FailureCode; readonly retryAfter: number | null })
+  | (AnswerMeta & {
+      readonly kind: 'failed';
+      readonly failure: FailureCode;
+      readonly retryAfter: number | null;
+      /** What the address answered instead of a page. */
+      readonly contentType?: string | null;
+    })
   /** A host on the way was busy (spacing) or backing off: try again at `until`. Not a failure of the page. */
   | (AnswerMeta & { readonly kind: 'deferred'; readonly until: number });
 
@@ -274,7 +280,11 @@ export function browserNextAt(store: Store): number {
   return Number(store.getMeta('browser_next_at') ?? '0');
 }
 
-type Failing = (failure: FailureCode, meta?: Partial<AnswerMeta>, retryAfter?: number | null) => Obtained;
+type Failing = (
+  failure: FailureCode,
+  meta?: Partial<AnswerMeta>,
+  retryAfter?: number | null,
+) => Extract<Obtained, { kind: 'failed' }>;
 
 /** A failure of a fetch of `uri`. */
 export function failing(uri: string): Failing {
@@ -440,6 +450,10 @@ async function render(
     return failed(rendered.failure, sent);
   }
   if (rendered.kind === 'refused') return refusedAnswer(rendered.refusal, sent, failed);
+  if (rendered.kind === 'file') {
+    const { status, finalUrl, contentType } = rendered;
+    return { ...failed('WRONG_CONTENT_TYPE', { ...sent, status, finalUrl }), contentType };
+  }
   budget.bytes +=
     rendered.html.byteLength +
     (rendered.block?.raw?.byteLength ?? 0) +
