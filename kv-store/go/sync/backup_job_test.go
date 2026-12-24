@@ -308,6 +308,23 @@ func TestBackupWaitsOutAStorageThatRefuses(t *testing.T) {
 	}
 }
 
+func TestBackupWhoseManifestIsWrittenNeedsNoStorage(t *testing.T) {
+	whole, s := newJobStorage(t), newJobStorage(t)
+	dir := t.TempDir()
+	jobData(t, dir)
+	whole.look(t, backupJob, dir, "2026-12-22T11:35:00Z", 0)
+	dir = t.TempDir()
+	jobData(t, dir)
+	cleanup := 1 + whole.uploads + 1 // its first request comes after the list and every upload, the manifest's last
+	if ended, line := s.look(t, backupJob, dir, "2026-12-22T11:35:00Z", cleanup); ended || len(s.manifests()) != 1 {
+		t.Fatalf("not cut off in its cleanup: %v, %v", line, s.manifests())
+	}
+	s.refuse = true
+	if _, done := s.look(t, backupJob, dir, "2026-12-22T12:35:00Z", 0); done["state"] != durable.StateDone {
+		t.Fatalf("second look: %v", done)
+	}
+}
+
 func TestBackupNeverPutsAnOlderBaseBack(t *testing.T) {
 	s := newJobStorage(t)
 	dir := t.TempDir()

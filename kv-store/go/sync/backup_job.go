@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	gosync "sync"
 	"time"
 
 	"github.com/ziyixi/todofy/kv-store/go/engine"
@@ -46,10 +47,8 @@ func backupSteps(run *durable.Run, eng *engine.Engine, storage *gojobkit.Storage
 	if err := checkSnapshot(eng, file, snapshot); err != nil {
 		return nil, err
 	}
-	remote, err := existingRemoteObjects(storage) // no step: a later look must not trust an older list
-	if err != nil {
-		return nil, err
-	}
+	// Asked once, by the first step that sends something, and no step itself: a later look must not trust an older list.
+	remote := gosync.OnceValues(func() (map[string]bool, error) { return existingRemoteObjects(storage) })
 	parts := make([]snapshotPart, snapshot.Chunks)
 	for i := range parts {
 		parts[i], err = durable.Step(run, fmt.Sprintf("chunk/%d", i), func(context.Context) (snapshotPart, error) {
@@ -64,7 +63,11 @@ func backupSteps(run *durable.Run, eng *engine.Engine, storage *gojobkit.Storage
 		return nil, err
 	}
 	manifest, err := durable.Step(run, "manifest", func(context.Context) (writtenManifest, error) {
-		blobObjects, _, err := uploadMissingBlobs(eng, storage, blobs, remote)
+		keys, err := remote()
+		if err != nil {
+			return writtenManifest{}, err
+		}
+		blobObjects, _, err := uploadMissingBlobs(eng, storage, blobs, keys)
 		if err != nil {
 			return writtenManifest{}, err
 		}
@@ -140,8 +143,13 @@ func baseManifestKey(snapshot takenSnapshot) string {
 
 // uploadChunk stores one chunk under its hash, unless Storage has it from an earlier day. Sent again, it is the same
 // object, and Storage keeps the first.
-func uploadChunk(storage *gojobkit.StorageObjects, remote map[string]bool, file string, index int64, chunkBytes int,
+func uploadChunk(storage *gojobkit.StorageObjects, remote func() (map[string]bool, error), file string, index int64,
+	chunkBytes int,
 ) (snapshotPart, error) {
+	keys, err := remote()
+	if err != nil {
+		return snapshotPart{}, err
+	}
 	source, err := os.Open(file)
 	if err != nil {
 		return snapshotPart{}, err
@@ -157,7 +165,7 @@ func uploadChunk(storage *gojobkit.StorageObjects, remote map[string]bool, file 
 	}
 	part := snapshotPart{SHA256: sha256Hex(gz), Bytes: len(gz), RawBytes: len(raw)}
 	key := "objects/" + part.SHA256
-	if remote[key] {
+	if keys[key] {
 		return part, nil
 	}
 	return part, storage.PutAlone(key, gz)
