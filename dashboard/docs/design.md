@@ -1250,8 +1250,9 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   not read; at 等你决定 what is left to decide, and apart from it how many Home closes by itself;
   `#/items/state/<state>` lists one step's; what is shelved or harmless is not on the way and has its filter beside the
   list only while there is any); and the items of two weeks on one time axis, a lane an app by group, a band from an
-  item's opening to its end or to now, the agent's writes as dots on a lane of their own. A band or a dot leads to the
-  item.
+  item's opening to its end or to now, the agent's writes as dots on a lane of their own. The page reads the ended ones on
+  until one ended before those days, and draws nothing before it has them all; shelved ones are not drawn. A band or a
+  dot leads to the item.
 - **事项**, its list: dense lines, the open ones or one state's, every app's or one group's (`#/items/group/<domain>`,
   with or without a state after it; the account's and Home's own items are the platform's), 50 a page by number, the
   closed and the harmless ones by when they ended, the last one first. Those that wait for the owner come first under
