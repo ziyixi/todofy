@@ -12,9 +12,9 @@
 // bodies are at most 1 MiB. Errors: errors.proto (this app's reasons) and common/errors/v1/errors.proto (the reasons
 // every API shares).
 //
-// Authentication of the page, in front of the transcoder (packages/edge-auth): the whole host is behind Cloudflare Access, and every
-// route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header, a custom
-// CSRF header and a JSON body.
+// Authentication of the page, in front of the transcoder (packages/edge-auth): the whole host is behind Cloudflare
+// Access, and every route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin
+// header, a custom CSRF header and a JSON body.
 //
 // Days are the source's calendar days (YYYY-MM-DD); the API has no time zone. Amounts are US cents.
 //
