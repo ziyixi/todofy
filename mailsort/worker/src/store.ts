@@ -10,8 +10,9 @@
  * decisions and the ledger for DECISIONS_KEPT_MS, their content (subject, sender, summary, the sender's domain) and the
  * review queue for CONTENT_KEPT_MS; the replay for REPLAY_KEPT_MS; the daily usage and the retired flow counters for
  * USAGE_KEPT_DAYS; request IDs for a day; operation runs for @ziyixi/ops-kit's retention, at most its MAX_RUNS started
- * and MAX_REFUSED refused ones. `prune` runs once per UTC day in every mode, off included (pipeline.ts retain). Examples (masked summaries) and trusted domains are what the retired learning path kept: they stay until
- * deleted, never pruned. The sender of a decision is kept only as a salted hash (mask.ts senderHash).
+ * and MAX_REFUSED refused ones. `prune` runs once per UTC day in every mode, off included (pipeline.ts retain).
+ * Examples (masked summaries) and trusted domains are what the retired learning path kept: they stay until deleted,
+ * never pruned. The sender of a decision is kept only as a salted hash (mask.ts senderHash).
  *
  * Nothing here logs. Rows hold the owner's personal data (subjects, senders, domains); they leave the object only
  * through the owner API behind Access, and the masked text only to the selected model through Model Router.

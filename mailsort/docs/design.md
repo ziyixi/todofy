@@ -223,10 +223,11 @@ initial checks and established retry behavior.
 
 Gmail corrections update verdicts and the label report. They create no example; a historical example
 stays until the owner deletes it (or withdraws the verdict it came from). The Workers AI embedding, weak-learning and
-replay code is removed, and so are the methods that started them; GET history remains readable. The prior initializer keeps its original identity and
-resume behavior. The label consolidation finished on 2026-10-11 and its code and Gmail operations are removed; its
-three RPCs answer RELOAD_REQUIRED and its tables stay as history. A state restored from its run (an unfinished job)
-refuses every owner mutation but settings with CONSOLIDATION_ACTIVE, so no priority setup or write starts over it.
+replay code is removed, and so are the methods that started them; GET history remains readable. The prior initializer
+keeps its original identity and resume behavior. The label consolidation finished on 2026-10-11 and its code and Gmail
+operations are removed; its three RPCs answer RELOAD_REQUIRED and its tables stay as history. A state restored from its
+run (an unfinished job) refuses every owner mutation but settings with CONSOLIDATION_ACTIVE, so no priority setup or
+write starts over it.
 
 ## 7. UI and Ops
 

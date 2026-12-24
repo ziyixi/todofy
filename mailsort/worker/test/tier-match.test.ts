@@ -106,6 +106,15 @@ describe('matchTiers', () => {
     ]);
   });
 
+  it('answers the tier the owner gave a mail Mailsort had none for, and no other tier before that', async () => {
+    const s = await store();
+    await decided(s, 'b', { sender: BANK, at: T0 + 2 * MINUTE, label: null });
+    const letter = { key: 'letter', sender: BANK, at: T0 + 2 * MINUTE + 5 * SECOND };
+    expect(await find(s, [letter])).toEqual([]);
+    s.run(`UPDATE decisions SET verdict = 'corrected', verdict_label = 'p2' WHERE message_id = 'b'`);
+    expect(await find(s, [letter])).toEqual([{ key: 'letter', tier: 'p2' }]);
+  });
+
   it('refuses a letter without a key, a sender or a time, and more than a hundred', async () => {
     const receive_time = new Date(T0).toISOString();
     const letter = { key: 'k', sender: BANK, receive_time };

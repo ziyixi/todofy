@@ -33,7 +33,7 @@ const MATCH_AFTER_MS = MINUTE;
 const DECIDED_WITHIN_MS = 7 * DAY;
 const CANDIDATES_MAX = 20;
 
-/** `tier` is null where the owner took the label off in Gmail. */
+/** `tier` is null where Mailsort gave no label, or the owner took it off in Gmail. */
 type Candidate = { message_id: string; received_at: number; tier: string | null };
 
 const KEY_CHARS_MAX = 100;
@@ -69,7 +69,7 @@ function candidates(store: Store, letter: LetterQuery): Candidate[] {
     `SELECT d.message_id, d.received_at, CASE WHEN d.verdict = 'corrected' THEN d.verdict_label ELSE d.label_id END AS tier
      FROM decisions d
      WHERE d.sender_hash = ? AND d.dmarc IN (0, 1) AND d.decided_at >= ? AND d.decided_at < ?
-       AND d.received_at BETWEEN ? AND ? AND d.label_id IS NOT NULL
+       AND d.received_at BETWEEN ? AND ?
      LIMIT ?`,
     letter.senderHash,
     from,
@@ -81,8 +81,8 @@ function candidates(store: Store, letter: LetterQuery): Candidate[] {
 }
 
 /**
- * The tier of each letter that has one, in the letters' order; a decision answers one letter at most. A letter whose
- * label the owner took off is left out here and not in the SQL: there it would get a neighbouring mail's tier.
+ * The tier of each letter that has one, in the letters' order; a decision answers one letter at most. A mail without a
+ * tier is left out here and not in the SQL: there its letter would get a neighbouring mail's tier.
  */
 export function matchTiers(store: Store, letters: readonly LetterQuery[]): LetterTier[] {
   const pairs = letters.flatMap((letter) =>
