@@ -441,7 +441,8 @@ private repository's K3s README) and each failed cluster command as
 `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example `PATCH_PERMISSION`).
 A private batch job's failure
 code shows as the step `JOB_<CODE>`: every code of the shared job kit (`packages/py-jobkit` `FAILURE_CODES`) is
-accepted as the kit defines it, and a private job's own code only once it is listed in the script's
+accepted as the kit defines it, the job framework's own (`packages/go-jobkit/durable`) are listed in the script's
+`JOB_FRAMEWORK_CODES`, which a test holds to the framework, and a private job's own code only once it is listed in
 `PRIVATE_JOB_CODES`.
 
 A failed private release operation keeps that runner file for diagnosis the way a failing Private Bazel job keeps its

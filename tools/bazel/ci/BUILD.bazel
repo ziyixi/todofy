@@ -176,6 +176,7 @@ py_library(
 py_test(
     name = "private_diagnostics_test",
     srcs = ["test_private_diagnostics.py"],
+    data = ["//packages/go-jobkit/durable:job.go"],
     legacy_create_init = False,
     main = "test_private_diagnostics.py",
     deps = [":private_diagnostics"],
