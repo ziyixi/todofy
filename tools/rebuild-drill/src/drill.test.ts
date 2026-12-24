@@ -15,7 +15,7 @@ import { chosen, newestBackup, type AppRebuild } from './account.ts';
 import { Cloud } from './cloud.ts';
 import { Dropbox, DROPBOX_ORIGINS } from './dropbox.ts';
 import { Outside } from './outside.ts';
-import { missing, objectTables, type Lost, type Tables } from './state.ts';
+import { missing, objectTables, unexcused, type Lost, type Tables } from './state.ts';
 import { REPORT_KEYS, storageKeys } from './vps.ts';
 
 const MINUTE = 60_000;
@@ -72,6 +72,8 @@ const common = (reportKey: string) => ({
 const before = new Map<string, Tables>();
 const after = new Map<string, Tables>();
 const notes = new Map<string, Note>(apps.map(({ name }) => [name, {}]));
+/** By app: when the copy that comes back was begun. */
+const copies = new Map<string, Date>();
 const noteOf = (app: AppRebuild): Note => notes.get(app.name) ?? {};
 let root = '';
 let old: Cloud | undefined;
@@ -135,6 +137,7 @@ async function oldAccount(): Promise<number> {
   for (const app of apps) {
     const copy = copyOf(app);
     if (copy === undefined) continue;
+    copies.set(app.name, new Date(copy.time));
     Object.assign(noteOf(app), { copy: copy.backup, copyAgeHours: round((end - copy.time) / HOUR) });
   }
   await snapshot(account, before);
@@ -227,20 +230,36 @@ test('every row is back, or the drill says why not', async () => {
   await snapshot(fresh, after);
   const report = apps.map(({ name, lost: expected = {}, omitSamples }) => {
     const had = before.get(name) ?? new Map<string, string[]>();
-    const lost = typeof expected === 'function' ? expected(had) : expected;
-    const gone: Lost = missing(had, after.get(name) ?? new Map());
-    if (omitSamples) for (const [table, entry] of gone) gone.set(table, { ...entry, sample: '' });
+    const lost = typeof expected === 'function' ? expected(had, copies.get(name) ?? new Date(0)) : expected;
+    const has = after.get(name) ?? new Map<string, string[]>();
+    const gone: Lost = missing(had, has);
     const rows = Object.fromEntries([...had].map(([table, all]) => [table, all.length]));
-    const unexplained = [...gone.keys()].filter((table) => !(table in lost));
+    // Of a table with an excuse, only the rows that it does not cover.
+    const unexplained: Lost = new Map([
+      ...[...gone].filter(([table]) => lost[table] === undefined),
+      ...Object.entries(lost).flatMap(([table, excuse]) => [...unexcused(table, excuse, had, has)]),
+    ]);
+    if (omitSamples)
+      for (const found of [gone, unexplained])
+        for (const [table, entry] of found) found.set(table, { ...entry, sample: '' });
     // For the reader: whether an hourly count or a receipt kept for a day is back depends on when the drill started.
     const cameBack = Object.keys(lost).filter((table) => !gone.has(table));
-    return { name, ...notes.get(name), rows, gone: Object.fromEntries(gone), unexplained, cameBack };
+    return {
+      name,
+      ...notes.get(name),
+      rows,
+      gone: Object.fromEntries(gone),
+      unexplained: Object.fromEntries(unexplained),
+      cameBack,
+    };
   });
   const text = `${JSON.stringify(report, null, 1)}\n`;
   const folder = process.env['TEST_UNDECLARED_OUTPUTS_DIR'];
   if (folder !== undefined) await writeFile(join(folder, 'report.json'), text);
   process.stdout.write(text);
-  expect(report.flatMap(({ name, unexplained }) => unexplained.map((table) => `${name}: ${table}`))).toEqual([]);
+  expect(
+    report.flatMap(({ name, unexplained }) => Object.keys(unexplained).map((table) => `${name}: ${table}`)),
+  ).toEqual([]);
 });
 
 if (apps.some((app) => app.afterSnapshot))

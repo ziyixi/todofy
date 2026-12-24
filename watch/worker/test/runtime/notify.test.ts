@@ -4,13 +4,14 @@
  * request_id it answered. Covered: an urgent change leaves in the alarm that confirms it, as its watch's own task; the
  * digest takes every other event (a BROKEN watch included) once, at the first alarm from 14:00 UTC, and the alarm is
  * armed for it; at most 9 urgent tasks a UTC day, the next urgent change waits for the digest; a lost or refused call
- * is retried with the same bytes and makes one task; a task never holds the watched URL or the page's text.
+ * is retried with the same bytes and makes one task; a task never holds the watched URL or the page's text; what happens
+ * from TOLD_BY_FLOWS_FROM on makes no task here.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { Watch_NotifyPolicy } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import { NOTIFICATIONS_MAX } from '../../src/limits.ts';
+import { NOTIFICATIONS_MAX, TOLD_BY_FLOWS_FROM } from '../../src/limits.ts';
 import { page } from '../fake-sites.ts';
 import {
   DAY,
@@ -472,6 +473,49 @@ describe('the Tasks sink', () => {
     expect(digest?.title).toBe(`网页监视 ${new Date(day).toISOString().slice(0, 10)} · 1 个监视`);
     expect(digest?.subtasks).toEqual([{ title: '合成：kept · 任何变化 1 次变化', description: link('kept') }]);
     expect(JSON.stringify(tasks)).not.toContain('合成：removed');
+    expect(invalid).toBe(0);
+    expect(await pending()).toBe(0);
+  });
+
+  it('tells only what happened before 自动化 took over, and keeps a row of every event', async () => {
+    const cut = TOLD_BY_FLOWS_FROM;
+    const url = (id: string) => `https://${id}.example.com/p`;
+    const down = { status: 500, body: 'down' };
+    await watchAt(cut - 4 * HOUR, 'both', url('both'), Watch_NotifyPolicy.DIGEST);
+    await watchAt(cut - 4 * HOUR, 'later', url('later'), Watch_NotifyPolicy.URGENT);
+    await watchAt(cut - 4 * HOUR, 'down-before', url('down-before'), Watch_NotifyPolicy.DIGEST);
+    await watchAt(cut - 4 * HOUR, 'down-later', url('down-later'), Watch_NotifyPolicy.DIGEST);
+    await h.tasksState();
+
+    h.sites.html(url('both'), secret(1));
+    h.sites.set(url('down-before'), down);
+    await h.run(cut - HOUR);
+    h.sites.html(url('both'), secret(2));
+    h.sites.html(url('later'), secret(1));
+    h.sites.set(url('down-later'), down);
+    for (const hour of [1, 3, 5, 6]) await h.run(cut + hour * HOUR);
+    // The urgent change came after: no task of ours. A failure counts by its first failed check, not by its third.
+    expect((await h.tasksState()).calls).toEqual([]);
+    expect(
+      await h.sql(
+        'SELECT watch_id, kind, delivered_at IS NULL AS ours FROM notifications ORDER BY watch_id, created_at, id',
+      ),
+    ).toEqual([
+      { watch_id: 'both', kind: 'change_confirmed', ours: 1 },
+      { watch_id: 'both', kind: 'change_confirmed', ours: 0 },
+      { watch_id: 'down-before', kind: 'watch_broken', ours: 1 },
+      { watch_id: 'down-later', kind: 'watch_broken', ours: 0 },
+      { watch_id: 'later', kind: 'change_confirmed', ours: 0 },
+    ]);
+    expect(await told(cut + 6 * HOUR)).toEqual({ sent: 0, waiting: 1, unsent: 0 });
+
+    await h.step(cut - (cut % DAY) + 14 * HOUR + MINUTE);
+    const { tasks, calls, invalid } = await h.tasksState();
+    expect(calls).toHaveLength(1);
+    expect(tasks.find((task) => task.request_id === calls[0])?.subtasks).toEqual([
+      { title: '合成：both · 任何变化 1 次变化', description: link('both') },
+      { title: '合成：down-before · 检查失效', description: link('down-before') },
+    ]);
     expect(invalid).toBe(0);
     expect(await pending()).toBe(0);
   });

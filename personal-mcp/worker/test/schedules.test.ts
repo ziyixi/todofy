@@ -117,6 +117,32 @@ describe('a run', () => {
     expect(run('check', '2030-01-03T16:21:00Z', '2030-01-03T17:00:00Z')).toMatchObject({ state: 'done', starts: 1 });
   });
 
+  it('that ends after the next time has come is the one recorded, and the next one still comes', () => {
+    const hourly: ListedTask = { ...check, trigger_id: 'trig_hourly', task: 'hourly', cron: `${PACIFIC} 0 * * * *` };
+    const { store, run } = setup([hourly]);
+    const [ten, eleven] = ['2030-01-02T18:00:00Z', '2030-01-02T19:00:00Z'] as const;
+    expect(store.start('hourly', at('2030-01-02T18:50:00Z'))).toMatchObject({ due_at: '2030-01-02T18:00:00.000Z' });
+    const now = '2030-01-02T19:01:00Z';
+    expect(store.finish('hourly', 'done', null, at(now))).toMatchObject({ due_at: '2030-01-02T18:00:00.000Z' });
+    expect(run('hourly', ten, now)).toMatchObject({ state: 'done' });
+    // The same end, sent again after a lost answer, is not the next run's.
+    expect(store.finish('hourly', 'done', null, at(now) + 5000)).toEqual({ task: 'hourly', recorded: false });
+    expect(run('hourly', eleven, now)).toMatchObject({ state: 'waiting', starts: 0 });
+    store.start('hourly', at('2030-01-02T19:02:00Z'));
+    store.finish('hourly', 'done', null, at('2030-01-02T19:05:00Z'));
+    expect(run('hourly', eleven, '2030-01-02T19:05:00Z')).toMatchObject({ state: 'done' });
+    // A run that fell silent long ago is not what ends now, and an end said twice reaches no other run.
+    store.start('hourly', at('2030-01-02T20:00:00Z'));
+    store.start('hourly', at('2030-01-02T21:00:00Z'));
+    const end = at('2030-01-02T21:05:00Z');
+    expect(store.finish('hourly', 'done', null, end)).toMatchObject({ due_at: '2030-01-02T21:00:00.000Z' });
+    expect(store.finish('hourly', 'done', null, end)).toEqual({ task: 'hourly', recorded: false });
+    store.start('hourly', at('2030-01-02T22:00:00Z'));
+    expect(store.finish('hourly', 'done', null, at('2030-01-03T00:01:00Z'))).toMatchObject({
+      due_at: '2030-01-03T00:00:00.000Z',
+    });
+  });
+
   it('is unknown, not missed, until the task reports for the first time', () => {
     const { store } = setup();
     const before = store.view(at('2030-01-05T00:00:00Z')).tasks.map((task) => [task.watched_since, task.runs.length]);
@@ -385,6 +411,40 @@ it('records a start and an end the server saw for the task that has that evidenc
   store.finishBy('day_brief', 'done', null, at('2030-01-02T15:57:00Z'));
   expect(run('morning', due, '2030-01-02T16:00:00Z')).toMatchObject({ state: 'done' });
   store.noteStart('ops_round', at(due));
+});
+
+describe('an assistant on alarms, which reports no list', () => {
+  it('has its old runs dropped, but for the last one that was done', () => {
+    const { store } = setup();
+    store.hand(['morning', 'check'], 'first', START);
+    const kept = (task: string, now: number) =>
+      store
+        .view(now, 0)
+        .tasks.find((entry) => entry.task === task)
+        ?.runs.map((entry) => entry.due_at) ?? [];
+    expect(store.next('first', at('2030-01-02T15:30:00Z'))).toMatchObject({ task: 'morning' });
+    store.finish('morning', 'done', null, at('2030-01-02T15:31:00Z'));
+    const later = at('2030-01-02T15:30:00Z') + 400 * 24 * 60 * MINUTE;
+    expect(kept('check', later)).toHaveLength(401);
+    store.next('first', later);
+    expect(kept('check', later)[0]).toBe('2030-10-10T15:21:00.000Z');
+    // Of the task that was done once, that run stays beside those of the last 120 days.
+    expect(kept('morning', later).slice(0, 2)).toEqual(['2030-01-02T15:30:00.000Z', '2030-10-10T14:30:00.000Z']);
+  });
+
+  it('has its registry confirmed by each task it is handed, and by nothing else', () => {
+    const { store } = setup();
+    store.hand(['morning', 'check'], 'first', START);
+    const synced = (now: string) => store.view(at(now)).last_sync_at;
+    expect(synced('2030-01-12T15:00:00Z')).toBe('2030-01-01T00:00:00.000Z');
+    expect(store.next('first', at('2030-01-12T14:00:00Z'))).toBeNull();
+    expect(synced('2030-01-12T15:00:00Z')).toBe('2030-01-01T00:00:00.000Z');
+    expect(store.next('first', at('2030-01-12T15:30:00Z'))).toMatchObject({
+      task: 'morning',
+      due_at: expect.any(String) as string,
+    });
+    expect(synced('2030-01-12T15:31:00Z')).toBe('2030-01-12T15:30:00.000Z');
+  });
 });
 
 it('answers Home and the assistant in the shape of the contract', () => {

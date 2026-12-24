@@ -32,6 +32,9 @@ export function parseSchedule(expression: string): Schedule | null {
   }
 }
 
+/** Its five fields, with a name such as @daily written out. */
+export const fieldsOf = (schedule: Schedule): string[] => (job(schedule).getPattern() ?? '').split(' ');
+
 /** The first due time after `after`. */
 export function nextDue(schedule: Schedule, after: number): number | null {
   return job(schedule).nextRun(new Date(after))?.valueOf() ?? null;

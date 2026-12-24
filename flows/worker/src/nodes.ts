@@ -18,6 +18,8 @@ import type { Env } from './env.ts';
 import { asText, type Fields } from './expressions.ts';
 import {
   BOOKS_WAIT_MS,
+  BROKEN_AFTER_FAILURES,
+  MAX_CHANGE_PAGES,
   MAX_DESCRIPTION_CHARS,
   MAX_PASSAGE_CHARS,
   MAX_TITLE_CHARS,
@@ -104,10 +106,12 @@ function pageName(watch: Watch): string {
 }
 
 function watchFields(watch: Watch): Fields {
-  const broken =
-    watch.state === Watch_State.BROKEN ||
-    (watch.state === Watch_State.PAUSED && watch.pauseReason === Watch_PauseReason.BROKEN_TOO_LONG);
   const failureStart = watch.health?.failureStartTime ? timestampMs(watch.health.failureStartTime) : 0;
+  // Paused for its failures, a watch stays so when a check the owner asked for succeeds. Its failures count anew then.
+  const broken =
+    (watch.health?.consecutiveFailureCount ?? 0) >= BROKEN_AFTER_FAILURES &&
+    (watch.state === Watch_State.BROKEN ||
+      (watch.state === Watch_State.PAUSED && watch.pauseReason === Watch_PauseReason.BROKEN_TOO_LONG));
   const problem =
     watch.state === Watch_State.PAUSED && watch.pauseReason === Watch_PauseReason.BROKEN_TOO_LONG
       ? '连续失败过久已自动暂停'
@@ -171,11 +175,18 @@ export async function pollSource(
   const client = createHttpClient(WatchUiService, boundSend('watch', env.WATCH, WATCH_WAIT_MS));
   try {
     if (methodName === 'watch.ListChanges') {
-      const response = await client.listChanges({ parent: 'watches/-', filter: 'state = NEW', pageSize: 100 });
-      return { ok: true, items: response.changes.map(changeFields) };
+      const items: Fields[] = [];
+      let pageToken = '';
+      for (let page = 0; page < MAX_CHANGE_PAGES; page++) {
+        const response = await client.listChanges({ parent: 'watches/-', filter: 'state = NEW', pageToken });
+        items.push(...response.changes.map(changeFields));
+        pageToken = response.nextPageToken;
+        if (!pageToken) break;
+      }
+      return { ok: true, items };
     }
     if (methodName === 'watch.ListWatches') {
-      const response = await client.listWatches({ pageSize: 100 });
+      const response = await client.listWatches({});
       return { ok: true, items: response.watches.map(watchFields) };
     }
     return { ok: false, failure: 'unknown_source' };

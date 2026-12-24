@@ -3,7 +3,7 @@
  * Kept free of `cloudflare:workers` so Node unit tests can import it directly.
  */
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
-import { joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
+import { accessSignals, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 
@@ -15,7 +15,8 @@ export interface StateReport extends StoreReport {
 }
 
 export interface AppFacts extends StateReport {
-  readonly access: boolean;
+  /** The settings that keep every owner request from being verified; none when it can be. */
+  readonly accessProblems: readonly string[];
   readonly host: string | null;
 }
 
@@ -24,7 +25,7 @@ export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
     { app: 'flows', now, host: facts.host, capabilities: [], knownModes: { maintenance: facts.restoring } },
     () => {
       const signals = [
-        ...(facts.access ? [] : [statusSignal('access_not_configured', Severity.CRITICAL, {})]),
+        ...accessSignals(facts.accessProblems),
         ...(facts.failedRuns > 0 ? [statusSignal('run_failed', Severity.WARNING, { count: facts.failedRuns })] : []),
         ...(facts.stuckFlows > 0 ? [statusSignal('start_stuck', Severity.WARNING, { count: facts.stuckFlows })] : []),
       ];

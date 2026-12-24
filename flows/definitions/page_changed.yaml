@@ -1,19 +1,20 @@
 flow: page_changed
 title: 网页变了，帮我看一看
-description: 按监视意图判断变化是否值得看，拿不准时也放进收件箱。现在是试运行，只记下结论，任务仍由网页监视来建。
+description: 按监视意图判断变化是否值得看，拿不准时也放进收件箱。
 start:
   list: watch.ListChanges
   every: 5m
   subject: ${item.name}
   skip: ${item.shadow == true}
-# Watch still makes the tasks. At the cutover start.from takes this line's place (docs/design.md, section 8).
-trial: true
+  # Watch tells of what was confirmed earlier (TOLD_BY_FLOWS_FROM in watch/worker/src/limits.ts).
+  from: 2026-12-24T07:00:00Z
 limits: {runs_per_day: 100, model_usd_per_month: 0.5}
 about: ['${steps.page.display_name}', '${item.watch_display_name}']
 steps:
   - id: page
     title: 查看监视设置
     call: watch.GetWatch
+    at_most: 1d
     with: {name: '${item.name | parent}'}
   - id: policy
     title: 要提醒吗
@@ -28,6 +29,7 @@ steps:
           - id: direct
             title: 建任务
             call: tasks.CreateInboxTask
+            at_most: 1d
             with:
               title: '看一下 ${steps.page.display_name}'
               link: '${item.name | link watch}'
@@ -54,6 +56,7 @@ steps:
                   - id: notify
                     title: 建任务
                     call: tasks.CreateInboxTask
+                    at_most: 1d
                     with:
                       title: '看一下 ${steps.page.display_name}'
                       link: '${item.name | link watch}'

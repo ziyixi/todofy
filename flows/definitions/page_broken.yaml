@@ -1,19 +1,20 @@
 flow: page_broken
 title: 网页监视坏了
-description: 同一次连续故障只提醒一次。现在是试运行，只记下来，任务仍由网页监视来建。
+description: 同一次连续故障只提醒一次。
 start:
   list: watch.ListWatches
   every: 5m
   subject: '${item.name}@${item.failure_start_time}'
   skip: ${item.broken == false || item.notify_policy == "none"}
-# Ends at the same cutover as page_changed.
-trial: true
+  # The same moment as page_changed: Watch tells of failures that began earlier.
+  from: 2026-12-24T07:00:00Z
 limits: {runs_per_day: 100, model_usd_per_month: 0}
 about: ['${item.display_name}']
 steps:
   - id: repair
     title: 建检查任务
     call: tasks.CreateInboxTask
+    at_most: 1d
     with:
       title: '检查网页监视 ${item.display_name}'
       description: '${item.problem}'

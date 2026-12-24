@@ -139,6 +139,16 @@ def workload(kind: str, name: str, app: str | None, alias: str | None = None, po
     return f"kind: {kind}\nmetadata:\n  name: {name}\n  labels:{own or ' {}'}\nspec:\n  {body}\n"
 
 
+def rebuild_build(*lists: tuple[str, ...]) -> str:
+    """The rebuild drill's BUILD file, with these lists of apps."""
+    return "".join(
+        f'LIST_{number} = ["//%s/faults:service" % app for app in [\n'
+        + "".join(f'    "{app}",\n' for app in apps)
+        + "]]\n"
+        for number, apps in enumerate(lists)
+    )
+
+
 class Fixture:
     def __init__(self, test: unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
@@ -148,6 +158,7 @@ class Fixture:
         self.write("handoff/demo-gap.md", "# Demo gap\n")
         self.write("packages/ui-shell/src/apps.ts", APPS_TS)
         self.write("platform/k3s/demo.yaml", "")
+        self.rebuild("demo-copies")
         self.demo()
         self.storage()
 
@@ -174,6 +185,11 @@ class Fixture:
             config("storage", f"BACKUP_OBJECT_CALLERS = '{json.dumps(callers)}'\n")
             + '[[r2_buckets]]\nbinding = "STORAGE_BACKUPS"\nbucket_name = "storage-backups"\n',
         )
+
+    def rebuild(self, namespace: str, *lists: tuple[str, ...], name: str = "demo") -> None:
+        part = f"  name: '{name}',\n  namespace: '{namespace}',\n"
+        self.write("tools/rebuild-drill/apps/demo.ts", f"export const demo = {{\n{part}}};\n")
+        self.write("tools/rebuild-drill/BUILD.bazel", rebuild_build(*(lists or (("storage", "demo"),))))
 
     def findings(self) -> list[tuple[str, str, str]]:
         """Every finding but the clocks', which have a test of their own."""
@@ -581,6 +597,7 @@ metadata:
         copy's stale signal (vps_copy_stale for the platform backup, kv_copy_stale for the KV store's), and only the
         backups of a job Storage keeps a fixed client for are copied."""
         fixture = Fixture(self)
+        fixture.rebuild("vps-copies")
         fixture.write("platform/k3s/demo.yaml", workload("CronJob", "platform-backup", "demo"))
         platform = (
             DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "platform-backup"').replace(
@@ -610,6 +627,7 @@ metadata:
             'BACKUP_OBJECT_CALLERS = \'{"private-backup":"private-backup-copies"}\'',
         )
         # The KV store's job: its copy reports kv_copy_stale, not the platform backup's signal.
+        fixture.rebuild("kv-copies")
         fixture.write("platform/k3s/demo.yaml", workload("CronJob", "kv-store-backup", "demo"))
         fixture.demo(platform=platform.replace('job = "platform-backup"', 'job = "kv-store-backup"'), bindings="")
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
@@ -627,6 +645,42 @@ metadata:
             bindings='[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "demo-backups"\n',
         )
         self.assertIn(("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy"), fixture.findings())
+
+    def test_a_second_copy_no_rebuild_drill_brings_back(self):
+        fixture = Fixture(self)
+        missing = [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")]
+        # A file for another namespace, and an app the drill's account does not run.
+        fixture.rebuild("other-copies")
+        self.assertEqual(fixture.findings(), missing)
+        fixture.rebuild("demo-copies", ("storage",))
+        self.assertEqual(fixture.findings(), missing)
+        # A Worker below the app's directory, and a program on the VPS in the second list.
+        fixture.rebuild("demo-copies", ("storage", "demo/gateway"))
+        self.assertEqual(fixture.findings(), [])
+        fixture.rebuild("demo-copies", ("storage",), ("demo",))
+        self.assertEqual(fixture.findings(), [])
+        # No drill at all is not taken for a complete one.
+        (fixture.root / "tools/rebuild-drill/BUILD.bazel").unlink()
+        self.assertEqual(fixture.findings(), missing)
+        # The backup job's copy is the namespace that job writes.
+        fixture.rebuild("demo-copies")
+        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "platform-backup", "demo"))
+        by_storage = DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "platform-backup"').replace(DEMO_DATA, "")
+        fixture.demo(
+            platform=by_storage.replace('namespace = "demo-copies"', 'by = "storage"')
+            + "[platform.vps]\nvolumes = []\n",
+            bindings="",
+        )
+        fixture.storage(
+            callers={"private-backup": "private-backup-copies"},
+            signals='["restore_drill_failed", "restore_drill_stale", "vps_copy_stale"]',
+        )
+        self.assertEqual(fixture.findings(), missing)
+        # Another app of the same job has its file; this one has none.
+        fixture.rebuild("vps-copies", name="other")
+        self.assertEqual(fixture.findings(), missing)
+        fixture.rebuild("vps-copies")
+        self.assertEqual(fixture.findings(), [])
 
     def test_a_self_drill_run_by_a_cronjob(self):
         fixture = Fixture(self)

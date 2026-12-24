@@ -187,6 +187,9 @@ export interface AccessPolicy {
   readonly serviceTokens?: string | undefined;      // comma-separated client IDs, ≤ 8 (#38)
 }
 
+export type AccessPolicyProblem = 'issuer' | 'audience' | 'owner' | 'aliases' | 'service_tokens' | 'policy';  // the fields step 2 refuses; 'policy': the numbers and options
+export function accessPolicyProblems(policy: AccessPolicy): readonly AccessPolicyProblem[];  // none: not `not_configured`
+
 export function createAccessVerifier(options?: { readonly fetch?: (url: string, init: RequestInit) => Promise<Response> }): AccessVerifier;
 export interface AccessVerifier { verify(request: Request, policy: AccessPolicy): Promise<AccessResult> }
 export function asciiLowerCase(value: string): string;   // A–Z → a–z only (#36)
@@ -204,7 +207,8 @@ export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX
    least one service token), which matches no `email`; aliases ≤ 2048 characters (after trim), ≤ 8 after
    split/trim/drop-empty. `case-insensitive` folds owner and aliases with `asciiLowerCase`.
    `audienceMatch` is `member` or `exact`; `serviceTokens` ≤ 2048 characters, ≤ 8 client IDs after
-   split/trim/drop-empty, each `^[A-Za-z0-9._-]{1,128}$`.
+   split/trim/drop-empty, each `^[A-Za-z0-9._-]{1,128}$`. `accessPolicyProblems` answers this step alone, naming
+   every field that fails it and no value.
 3. **Token.** Header `cf-access-jwt-assertion`; if absent (or empty under `use-cookie`) the
    `CF_Authorization` cookie at the `first`/`last` occurrence. Empty or > 16,000 → `missing_token`.
 4. **Parse.** Three parts; header and payload base64url (optional `=`/`==`, `[A-Za-z0-9_-]`,
@@ -263,8 +267,9 @@ ignores a pair without `=`.
 Every app whose pages are the owner's passes the same values, the owner-app preset (`src/owner-app.ts`):
 `ownerAppPolicy(settings)` builds the policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables,
 `ownerAppOrigins(publicHost, url, bypassed)` the Origin list, and `createOwnerAppAuth(publicHost)` both checks with one
-verifier per isolate, plus `configured(env)`: whether the settings can verify an owner at all, for the app's Ops
-status, answered without a network call.
+verifier per isolate, plus `problems(env)`: the settings that keep every owner request from being verified, for the
+app's Ops status, answered without a network call. It names the Worker variables in lower case (`access_issuer`,
+`access_audience`, `access_owner`, `access_owner_aliases`, and `dev_auth_bypass` while that flag is on), never a value.
 
 | Parameter | Preset |
 | --- | --- |

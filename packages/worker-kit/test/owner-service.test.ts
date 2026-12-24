@@ -258,9 +258,9 @@ describe('an owner app from its proto', () => {
     expect(refused).toMatchObject({ status: 401, reason: 'UNAUTHORIZED' });
   });
 
-  it('says whether an owner request can be verified', async () => {
-    expect(await service.configured(env)).toBe(true);
-    expect(await service.configured({ ...env, ACCESS_AUDIENCE: '' })).toBe(false);
+  it('names the settings that keep an owner request from being verified', () => {
+    expect(service.accessProblems(env)).toEqual([]);
+    expect(service.accessProblems({ ...env, ACCESS_AUDIENCE: '' })).toEqual(['access_audience']);
     expect(logs).toEqual([]);
   });
 });

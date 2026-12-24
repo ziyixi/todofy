@@ -78,7 +78,7 @@ it('tries each task beside the assistant that still does it, moves it once it wa
     ],
     skill_version: SKILL_VERSION,
     alarm_prompt: ALARM_PROMPT,
-    alarms: [{ time: `${hour}:00`, time_zone: 'UTC', days: 'daily', tasks: ['check', 'empty'] }],
+    alarms: [{ time: `${hour}:00`, time_zone: 'UTC', days: 'daily', tasks: ['check', 'empty'] }, { make_up: true }],
     tasks: [
       { task: 'check', assistant: 'claude', text_kept: true },
       { task: 'empty', assistant: 'claude', text_kept: false },
@@ -115,6 +115,7 @@ it('tries each task beside the assistant that still does it, moves it once it wa
     connection_ops_owner: 'ok',
     skill: 'ok',
     texts_kept: 'todo',
+    tasks_channel: 'ok',
     tasks_tried: 'waiting',
     tasks_yours: 'todo',
     tasks_ran: 'waiting',
@@ -329,7 +330,7 @@ it('sets up a separate prompt and destination for each alarm at the same hour', 
     ['first', 'A'],
     ['second', 'B'],
   ] as const) {
-    await old('schedule_sync', { channel, tasks: [{ ...dueNow(task, task), cron }] });
+    await old('schedule_sync', { channel, tasks: [{ ...dueNow(task, task), cron, make_up: 'none' }] });
   }
   const steps = await next('assistant_setup');
   expect(steps).toMatchObject({
@@ -356,9 +357,69 @@ it('sets up a separate prompt and destination for each alarm at the same hour', 
   expect(SETUP_INSTRUCTIONS).toMatch(/5\..*alarms.*channel.*prompt/);
 });
 
+it('asks for the alarms of missed runs too, and gives the times for a single conversation beside them', async () => {
+  const { old } = setup();
+  const morning = { cron: 'CRON_TZ=UTC 30 7 * * *', valid_minutes: 270 };
+  await old('schedule_sync', { channel: 'A', tasks: [{ ...dueNow('early', 'trig_a'), ...morning }] });
+  const later = { ...dueNow('late', 'trig_b'), cron: 'CRON_TZ=UTC 0 10 * * *', make_up: 'none' };
+  await old('schedule_sync', { channel: 'B', tasks: [later] });
+  const wanted = {
+    alarm_prompt: ALARM_PROMPT,
+    alarms: [
+      { channel: 'A', time: '07:30', tasks: ['early'] },
+      { channel: 'B', time: '10:00', tasks: ['late'] },
+      {
+        channel: 'A',
+        time: '09:30',
+        days: 'daily',
+        tasks: ['early'],
+        make_up: true,
+        prompt: expect.stringContaining('schedule_next({"channel":"A"})') as string,
+      },
+    ],
+    // The other channel's alarm comes in time where there is only one.
+    alarms_one_chat: [
+      { time: '07:30', time_zone: 'UTC', days: 'daily', tasks: ['early'] },
+      { time: '10:00', time_zone: 'UTC', days: 'daily', tasks: ['late'] },
+    ],
+  };
+  const steps = await old('assistant_setup');
+  expect(steps).toMatchObject(wanted);
+  expect((steps['alarms'] as Answer[]).slice(0, 2).every((alarm) => !('make_up' in alarm))).toBe(true);
+  expect(steps['alarms_one_chat']).toEqual(wanted.alarms_one_chat);
+  expect(await old('schedule_set', { task: 'early' })).toMatchObject(wanted);
+  expect(SETUP_INSTRUCTIONS).toMatch(/make_up.*alarms_one_chat.*alarm_prompt/);
+});
+
+it('names the tasks that have no channel, until each has one', async () => {
+  const { records, old, next } = setup();
+  const [earlier, { cron }] = [Date.now() - 2 * 60 * 60_000, dueNow('any', 'any')];
+  const add = (task: string, rest: { channel?: string; enabled?: boolean } = {}) =>
+    records.schedules.set({ task, name: 'Synthetic', cron, ...rest }, 'claude', earlier);
+  add('settled', { channel: 'A' });
+  add('homeless');
+  add('stopped', { enabled: false });
+  const listed = async (call = old) =>
+    ((await call('assistant_check')) as unknown as CheckAnswer).checks.find(({ id }) => id === 'tasks_channel');
+  expect(await listed()).toMatchObject({ state: 'todo', tasks: ['homeless'] });
+  // Another assistant cannot change it, so that one has nothing to do.
+  expect(await listed(next)).toMatchObject({ state: 'waiting', tasks: ['homeless'] });
+  // It gets no alarm by channel, and no alarm of a real channel does it.
+  const steps = await old('assistant_setup');
+  expect(steps['tasks_without_channel']).toEqual(['homeless']);
+  expect(JSON.stringify(steps['alarms'])).not.toContain('homeless');
+  expect(JSON.stringify(steps['alarms_one_chat'])).toContain('homeless');
+  expect(await old('schedule_next', { channel: 'A' })).toMatchObject({ task: 'settled' });
+  expect(await old('schedule_next', { channel: 'A' })).toMatchObject({ task: null });
+  const placed = await old('schedule_set', { task: 'homeless', channel: 'A' });
+  expect(placed).not.toHaveProperty('tasks_without_channel');
+  expect(JSON.stringify(placed['alarms'])).toContain('homeless');
+  expect(await listed()).toEqual({ id: 'tasks_channel', state: 'ok', say: expect.any(String) as string });
+});
+
 it('accepts the same channel identifiers on both alarm tools and refuses invalid ones', async () => {
   const { old } = setup();
-  const task = { task: 'check', name: 'Synthetic', cron: 'CRON_TZ=UTC 30 7 * * *' };
+  const task = { task: 'check', name: 'Synthetic', cron: 'CRON_TZ=UTC 30 7 * * *', make_up: 'none' };
   for (const channel of ['', 'a b', 'a'.repeat(65), '频道']) {
     expect(await old('schedule_next', { channel })).toEqual({ refused: true });
     expect(await old('schedule_set', { ...task, channel })).toEqual({ refused: true });
@@ -388,16 +449,22 @@ it('moves a task with its owner, rule and runs but requires a fresh trial in the
   await next('schedule_finish', { task, outcome: 'done' });
   expect(await next('schedule_set', { task, channel: 'B' })).toEqual({ refused: true });
   expect(await old('schedule_set', { task, channel: 'A' })).toMatchObject({ created: false });
-  expect(await old('schedule_set', { task })).toMatchObject({ alarms: [{ channel: 'A' }] });
+  expect(await old('schedule_set', { task })).toMatchObject({
+    alarms: [{ channel: 'A' }, { channel: 'A', make_up: true }],
+  });
   expect(records.trials.of('chatgpt', now).get(task)?.state).toBe('passed');
   const moved = await old('schedule_set', { task, channel: 'B' });
   expect(moved).toMatchObject({
     created: false,
-    alarms: [{ channel: 'B', prompt: expect.stringContaining('schedule_next({"channel":"B"})') as string }],
+    alarms: [
+      { channel: 'B', prompt: expect.stringContaining('schedule_next({"channel":"B"})') as string },
+      { channel: 'B', make_up: true },
+    ],
   });
   expect(records.schedules.registered(now)).toEqual([{ ...before, channel: 'B' }]);
   expect(records.trials.of('chatgpt', now).has(task)).toBe(false);
   expect(await next('assistant_take_over')).toEqual({ refused: true });
-  expect(await next('schedule_next', { channel: 'A' })).toMatchObject({ task: null });
+  // Nothing is left in the old channel, so an alarm that still names it is told so.
+  expect(await next('schedule_next', { channel: 'A' })).toEqual({ refused: true });
   expect(await next('schedule_next', { channel: 'B' })).toMatchObject({ task, trial: true });
 });

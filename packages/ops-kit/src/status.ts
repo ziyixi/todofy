@@ -45,6 +45,20 @@ export function statusSignal(
   });
 }
 
+/** Names as a signal's metrics, each 1: what is wrong of several things that can be. */
+export const flagMetrics = (names: readonly string[]): Record<string, number> =>
+  Object.fromEntries(names.map((name) => [name, 1]));
+
+/**
+ * The signals of the owner's login (contracts/ops-v1 `access_not_configured`): one critical while `problems` names a
+ * setting that keeps every owner request from being verified (@ziyixi/worker-kit owner-service `accessProblems`), each
+ * a metric of 1, so the report says which to set.
+ */
+export function accessSignals(problems: readonly string[]): Signal[] {
+  if (problems.length === 0) return [];
+  return [statusSignal('access_not_configured', Severity.CRITICAL, flagMetrics(problems))];
+}
+
 /** A signal as a part of the app gives it: `statusSignal`'s, or the plain fields of one. */
 export interface SignalFacts {
   readonly code: string;

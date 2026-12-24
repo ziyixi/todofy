@@ -18,13 +18,16 @@ flowchart LR
   Hero -->|tiers, briefs: read only| Mailsort & Todofy
   Mailsort -->|today's counts: read only| Hero & Todofy
   Todofy -->|machine reports| Newsletter
-  Watch -->|create-only notification| Tasks
+  Watch -->|changes and failures: read only| Flows[自动化]
+  Flows -->|create-only task| Tasks
+  Flows --> Books
   Gmail <-->|own labels and Inbox only| Mailsort
   Browser[Chrome / Orion extension] --> Recall
   Recall -->|confirmed archive| Dropbox
   Todofy --> Router[Model Router]
   Mailsort --> Router
   Books --> Router
+  Flows --> Router
   Convert[Books converter on VPS] -->|asks for work| Books
   Newsletter --> Router
   Router --> OpenAI[OpenAI API]
@@ -80,9 +83,11 @@ mutation Origin/CSRF checks happen before body reads. Pages are bounded/indexed;
 outside JSON transcoding under the same authentication and private response rules.
 
 Every owner page opens from the owner's device ([offline shell](../packages/offline-shell/README.md)): the page and its
-files are kept there, and a login that ran out is renewed when the service refuses a read. The service still checks the
-login of every read. Pages of states, counts and public text also show the answers they were given last while they read
-again; the pages of mail, money, tasks, browsing and watched sites keep none.
+files are kept there, and a login that ran out is renewed when the service refuses a read, after which the page looks as
+before. It loads itself again for nothing else: a new release is there at the next open. Only 书架 and 练琴, which work
+without a network, go over to one by loading again while nobody looks. The service still checks the login of every read.
+Pages of states, counts and public text also show the answers they were given last while they read again; the pages of
+mail, money, tasks, browsing and watched sites keep none.
 
 Fleet's owner API is read-only. Machine interfaces have their own narrow authentication; they never inherit owner
 permissions implicitly. Personal MCP uses the official managed-OAuth MCP handler and native private app clients.
@@ -99,7 +104,7 @@ Its PWA and Mac app read generated APIs and bounded pages, with details loaded o
 Todoist.
 
 Todofy keeps mail/summary data. Tasks reads its private Mail entry and creates a task only on explicit conversion.
-An app sends the owner a reminder through create-only TaskInbox under its own name (`packages/notify-kit`; Watch).
+An app sends the owner a reminder through create-only TaskInbox under its own name. For watched pages 自动化 does it.
 Personal MCP uses its declared generic Tasks API access. A drag into a day changes the execution queue, not the real
 due date or Deadline.
 
@@ -141,12 +146,12 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Todofy | Thin TS gateway and private TS DO, the ledger's only writer. Model Router calls, retained summaries and machine reports; no task creation. Daily D1 backups, the newest also in Dropbox through `BackupObjects` over JS RPC. |
 | Tasks | Native task/planning store and PWA, bounded private APIs, TaskJobs scheduling and its own backup. |
 | Links | Public/private short links and owner launcher. Anonymous resolve is one primary-key read, zero writes/logs, 302/no-store; no enumeration. Independent backup Alarm. |
-| Watch | SQLite DO and private evidence R2, no model judgment. Stored rendered/text/screenshot evidence goes to the assistant. Notifications contain only permitted metadata, never watched text/URL. |
+| Watch | SQLite DO and private evidence R2, no model judgment. Stored rendered/text/screenshot evidence goes to the assistant. 自动化 lists its changes and tells the owner. |
 | Mailsort | Existing Gmail grant, own labels/Inbox only, one maintained prompt through Router. No mark-read/send/delete. Bounded recent intake, modes/write ledger and independent backups. |
 | Recall | Multi-device extension intake, visit/index state and retained text/screenshots. Files leave Cloudflare only after confirmed Dropbox archive. Machine tokens are route-scoped digests. |
 | Books | The owner's PDFs as books that turn pages: shelf, places, marks and reading time in one SQLite DO, the files and their converted text in two private buckets. A converter on the VPS asks for work with its own token; nothing calls it. Deleted books come back for 30 days. Titles and words stay out of logs and of Home. |
 | Memory | What an assistant should know about the owner for months, whichever assistant it is: short memories with every version and who wrote it, in one SQLite DO with its own search. The assistant reads and writes through two tools of Personal MCP, a scheduled run is handed the list with its start, and the owner edits on the page. No model call, no secrets; no program and no operations tool reaches it. Texts stay out of logs and of Home. |
-| 自动化 (`flows`) | The small links between apps, so that no app holds code for another: checked-in definitions, a fixed list of proto methods over service bindings, runs and their steps in one SQLite DO. No text of a page or a model chooses an address, a destination or a branch; no step deletes, sends or operates. A step's input is stored before it is sent, and a step sent twice changes nothing twice. |
+| 自动化 (`flows`) | The small links between apps, so that no app holds code for another: checked-in definitions, a fixed list of proto methods over service bindings, runs and their steps in one SQLite DO. No text of a page or a model chooses an address, a destination or a branch; no step deletes, sends or operates. A step's input is stored before it is sent, and a step sent twice changes nothing twice. Runs are kept for 400 days. A task about a watched page holds the owner's name of it and a link, never its text. |
 | Piano | The owner's scores for practising at an iPad: shelf, passages, pencil lines and practice counts in one SQLite DO, the files in a private bucket. Every device keeps a whole copy and plays without a network; a change names what it makes, so sending it twice changes nothing. Deleted pieces come back for 30 days. Titles and notes stay out of logs and of Home. |
 | 程序入口 (`api`) | What the owner does on a page, for programs: the methods of every app that declares it, called over service bindings with the app's own checks. Holds each program's key as a digest, what it may do and a record of its calls without their content; no app's data or rules. Its few addresses outside Access answer to a key alone. |
 | Money | The owner's ledger in one SQLite DO, handed over by the assistant through Personal MCP a range of days at a time and kept only when the source's totals agree. Fetches nothing; Home sees states and backup times, no number about money. Own daily backup. |
