@@ -62,14 +62,14 @@ it('needs one alarm for the tasks of one time, on the days they come', () => {
     week: zone('47 19 * * 0'),
   };
   const at = { time_zone: 'America/Los_Angeles' };
-  expect(alarmsFor(tasks(wanted), START)).toEqual([
+  expect(alarmsFor(tasks(wanted))).toEqual([
     { ...at, time: '07:30', days: 'daily', tasks: ['first', 'morning'] },
     { ...at, time: '10:33', days: 'daily', tasks: ['round'] },
     { ...at, time: '19:52', days: ['Sun', 'Wed'], tasks: ['shop', 'week'] },
     { ...at, time: '21:33', days: 'daily', tasks: ['round'] },
   ]);
   // Two zones share no alarm, and one that comes on no fixed weekday needs every day.
-  expect(alarmsFor(tasks({ a: zone('0 8 1 * *'), b: 'CRON_TZ=UTC 0 8 * * 1-5' }), START)).toMatchObject([
+  expect(alarmsFor(tasks({ a: zone('0 8 1 * *'), b: 'CRON_TZ=UTC 0 8 * * 1-5' }))).toMatchObject([
     { time_zone: 'America/Los_Angeles', time: '08:00', days: 'daily' },
     { time_zone: 'UTC', time: '08:00', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] },
   ]);
@@ -83,7 +83,7 @@ function alarmsOf(tasks: Record<string, [channel: string, cron: string, valid?: 
     schedule: parseSchedule(zone(cron)) ?? expect.fail(cron),
     valid_minutes,
   }));
-  return alarmsFor(wanted, START).map(({ channel, time, days, tasks: names, make_up }) => [
+  return alarmsFor(wanted).map(({ channel, time, days, tasks: names, make_up }) => [
     channel,
     time,
     days === 'daily' ? days : days.join(' '),
@@ -151,19 +151,28 @@ it.each([
   expect(extra.map(([, time, days, names]) => [time, days, names].join(' '))).toEqual(wanted);
 });
 
-it('keeps the same alarms over the weeks, across a change of clocks', () => {
-  const tasks = [
-    { task: 'week', schedule: parseSchedule(zone('52 19 * * 3')) ?? expect.fail(), valid_minutes: 720 },
-    { task: 'night', schedule: parseSchedule(zone('0 20 * * 6')) ?? expect.fail(), valid_minutes: 720 },
-    { task: 'day', schedule: parseSchedule(zone('30 7 * * *')) ?? expect.fail(), valid_minutes: 270 },
-    { task: 'month', schedule: parseSchedule(zone('0 12 31 * *')) ?? expect.fail(), valid_minutes: 60 },
-  ];
-  const first = alarmsFor(tasks, START);
-  // Clocks go forward on 2027-03-14 and back on 2027-11-07.
-  for (let now = Date.parse('2027-02-10T00:10:00Z'); now < Date.parse('2027-03-16T00:00:00Z'); now += HOUR)
-    expect(alarmsFor(tasks, now), new Date(now).toISOString()).toEqual(first);
-  for (let now = Date.parse('2027-10-06T00:10:00Z'); now < Date.parse('2027-11-09T00:00:00Z'); now += HOUR)
-    expect(alarmsFor(tasks, now), new Date(now).toISOString()).toEqual(first);
+it.each([
+  ['once for each day’s own end', { a: ['A', '0 0,23 * * 1,2', 720] }, ['02:00 Mon Tue a', '01:00 Wed a']],
+  ['none where a later alarm is in time', { a: ['A', '0 8 * * 1,3', 10_080], b: ['A', '0 12 * * 2,6'] }, []],
+  ['none for a daily task the next morning’s alarm helps', { a: ['A', '0 8 * * *', 1440], b: ['A', '30 7 * * *'] }, []],
+  ['one for a weekly task at night', { a: ['A', '30 2 * * 0', 300] }, ['04:30 Sun a']],
+  ['one for each time of a rare task', { a: ['A', '0 9,18 1 1,7 *', 240] }, ['11:00 daily a', '20:00 daily a']],
+  ['one that may come two days running', { a: ['A', '0 8 1,28 * *', 2000] }, ['10:00 daily a']],
+  ['none for the first Friday when Monday’s is in time', { a: ['A', '0 8 * * 5#1', 5000], b: ['A', '0 9 * * *'] }, []],
+] as [string, Parameters<typeof alarmsOf>[0], string[]][])('works out %s', (_label, tasks, wanted) => {
+  const extra = alarmsOf(tasks).filter((alarm) => alarm.at(-1) === 'make-up');
+  expect(extra.map(([, time, days, names]) => [time, days, names].join(' ')).sort()).toEqual([...wanted].sort());
+});
+
+it('needs the regular alarms of every cron form at any date', () => {
+  const regular = (cron: string) =>
+    alarmsOf({ a: ['A', cron] }).map(([, time, days]) => `${String(time)} ${String(days)}`);
+  expect(regular('30 2 * * 0')).toEqual(['02:30 Sun']);
+  expect(regular('0 7 29 2 *')).toEqual(['07:00 daily']);
+  expect(regular('0 9,18 1 1,4,7,10 *')).toEqual(['09:00 daily', '18:00 daily']);
+  expect(regular('0 7 * 1-3 MON')).toEqual(['07:00 Mon']);
+  expect(regular('0 7 31 * 1')).toEqual(['07:00 daily']);
+  expect(regular('@daily')).toEqual(['00:00 daily']);
 });
 
 it('hands out what is due, the most urgent first, each once, and a missed one with the next alarm', () => {
@@ -339,7 +348,10 @@ it('changes the registry as the only schedule there is, and says which alarms it
   expect(await next({ task: 'new', name: 'Synthetic new', cron: 'every day' })).toBeUndefined();
   const made = await next({ task: 'new', name: 'Synthetic new', cron: zone('0 8 * * *') });
   expect(made).toMatchObject({ created: true, next_at: '2026-12-22T16:00:00.000Z' });
-  expect(nextFor(records, 'chatgpt', START + HOUR, 'own')).toMatchObject({ task: 'new', trial: false, work: null });
+  // It has no channel yet, so only a call without one is handed it.
+  expect(made).toMatchObject({ tasks_without_channel: ['new'] });
+  expect(() => nextFor(records, 'chatgpt', START + HOUR, 'own')).toThrow('unknown_channel');
+  expect(nextFor(records, 'chatgpt', START + HOUR)).toMatchObject({ task: 'new', trial: false, work: null });
 });
 
 it('marks both alarm tools as writes', async () => {
@@ -359,7 +371,7 @@ it('groups from the first due time within each channel and zone, even at the ten
     schedule: parseSchedule(zone(`${String(minute)} 7 * * *`)) ?? expect.fail(task),
   });
   const tasks = [need('other', 'B', 30), need('last', 'A', 41), need('first', 'A', 30), need('middle', 'A', 40)];
-  expect(alarmsFor(tasks, START)).toMatchObject([
+  expect(alarmsFor(tasks)).toMatchObject([
     { channel: 'A', time: '07:40', tasks: ['first', 'middle'] },
     { channel: 'A', time: '07:41', tasks: ['last'] },
     { channel: 'B', time: '07:30', tasks: ['other'] },

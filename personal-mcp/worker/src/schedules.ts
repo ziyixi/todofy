@@ -337,8 +337,9 @@ export class ScheduleStore {
     return this.storage.sql.exec('SELECT 1 FROM scheduled_tasks WHERE task=?', task).toArray().length > 0;
   }
 
-  /** Whether any task, also a stopped one, is in `channel`. */
+  /** Whether any task, also a stopped one, is in `channel`; NO_CHANNEL is none. */
   hasChannel(channel: string): boolean {
+    if (channel === NO_CHANNEL) return false;
     return this.storage.sql.exec('SELECT 1 FROM scheduled_tasks WHERE channel=?', channel).toArray().length > 0;
   }
 
@@ -372,7 +373,7 @@ export class ScheduleStore {
 
   /**
    * The task says how it ended. That is the run under way, also when the task's next time has come meanwhile. One that
-   * was due and never said it started is taken as started now.
+   * was due and never said it started is taken as started now, unless an end was just told: that one is told again.
    */
   finish(key: string, outcome: 'done' | 'failed', code: string | null, now: number): Record<string, unknown> {
     return this.storage.transactionSync(() => {
@@ -381,7 +382,7 @@ export class ScheduleStore {
       let run = this.newest(row.task);
       if ((run?.starts ?? 0) === 0) {
         run = this.underWay(row.task, now);
-        if (run === undefined) {
+        if (run === undefined && !this.justEnded(row.task, now)) {
           this.begin(row, now);
           run = this.newest(row.task);
         }
@@ -699,6 +700,15 @@ export class ScheduleStore {
         now - RUNNING_MS,
       )
       .toArray()[0];
+  }
+
+  /** Whether a run of `task` ended so lately that another end is the same one, said again. */
+  private justEnded(task: string, now: number): boolean {
+    return (
+      this.storage.sql
+        .exec('SELECT 1 FROM scheduled_runs WHERE task=? AND finished_at>?', task, now - REPLAY_MS)
+        .toArray().length > 0
+    );
   }
 
   private runs(task: string, since: number): RunRow[] {

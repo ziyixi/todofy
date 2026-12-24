@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { ALARM_PROMPT, alarmPrompt, alarmsFor, type AlarmTask, nextCall } from './alarms.ts';
 import { assistantOf, UNNAMED } from './assistants.ts';
 import { parseSchedule } from './cron.ts';
-import { cronOf, type RegisteredTask, RUNNING_MS } from './schedules.ts';
+import { cronOf, NO_CHANNEL, type RegisteredTask, RUNNING_MS } from './schedules.ts';
 import { type AssistantRecordStores, identifier, line, RULE_FIELDS, slug, WRITE } from './schedule-tools.ts';
 import { RUN_MEMORY, withMemory } from './run-memory.ts';
 import { localAnswer } from './source-tools.ts';
@@ -49,22 +49,23 @@ const TRIED_ALL =
 type TrialTask = Pick<RegisteredTask, 'task' | 'channel' | 'name' | 'evidence'>;
 
 /**
- * The alarms the enabled tasks need, each with the prompt for its channel. `alarms_one_chat` are the times for an
- * assistant that has a single conversation: all of them take `alarm_prompt`, which names no channel.
+ * The alarms the enabled tasks need, each with the prompt for its channel; a task without one gets none until the owner
+ * names it. `alarms_one_chat` are the times for an assistant that has a single conversation: they have every task and
+ * all take `alarm_prompt`, which names no channel.
  */
-export function alarms(stores: AssistantRecordStores, now: number) {
+export function alarms(stores: AssistantRecordStores) {
   const tasks = stores.schedules.enabledTasks().flatMap((row): AlarmTask[] => {
     const schedule = parseSchedule(cronOf(row));
     const valid_minutes = row.make_up === 'none' ? undefined : row.valid_minutes;
     return schedule === null ? [] : [{ task: row.task, channel: row.channel, schedule, valid_minutes }];
   });
+  const placed = tasks.filter(({ channel }) => channel !== NO_CHANNEL);
+  const homeless = tasks.filter(({ channel }) => channel === NO_CHANNEL).map(({ task }) => task);
   return {
-    alarms: alarmsFor(tasks, now).map((alarm) => ({ ...alarm, prompt: alarmPrompt(alarm.channel) })),
+    alarms: alarmsFor(placed).map((alarm) => ({ ...alarm, prompt: alarmPrompt(alarm.channel) })),
+    ...(homeless.length ? { tasks_without_channel: homeless } : {}),
     alarm_prompt: ALARM_PROMPT,
-    alarms_one_chat: alarmsFor(
-      tasks.map((task) => ({ ...task, channel: undefined })),
-      now,
-    ),
+    alarms_one_chat: alarmsFor(tasks.map((task) => ({ ...task, channel: undefined }))),
   };
 }
 
@@ -113,7 +114,7 @@ export function nextFor(
   if (channel !== undefined && !stores.schedules.hasChannel(channel))
     throw new ProtocolError(
       -32602,
-      'unknown_channel: no scheduled task has this channel, so nothing was started. Tell the owner in one sentence that this alarm has to be set again from assistant_setup.',
+      'unknown_channel: no scheduled task has this channel, so nothing was started. The connection works. Tell the owner in one sentence that this alarm has no task any more and that the alarms have to be set again from assistant_setup.',
       { reason: 'unknown_channel' },
     );
   const run = stores.schedules.next(who, now, channel);
@@ -160,7 +161,7 @@ export function registerAlarmTools(
     {
       title: 'Change a scheduled task',
       description:
-        "Only at the owner's request, add, change or stop a task. New tasks need name and cron, and the channel they speak in (own, the default, is none). Omit channel to keep it. Set each returned alarm with its prompt in its channel, those with make_up too.",
+        "Only at the owner's request, add, change or stop a task. New tasks need name and cron, and the channel they speak in (own, the default, is none). Omit channel to keep it. The returned alarms are the complete list: set the missing ones, each with its prompt in its channel, and stop the others. With a single conversation, use alarms_one_chat with alarm_prompt.",
       inputSchema: z.strictObject({
         task: slug,
         channel: identifier.optional().describe('Keep the existing channel if omitted. New tasks default to own.'),
@@ -180,7 +181,7 @@ export function registerAlarmTools(
         const set = stores.schedules.set(change, who ?? UNNAMED, at);
         if (known !== undefined && change.channel !== undefined && change.channel !== known.channel)
           stores.trials.forget([change.task]);
-        return { task: change.task, ...set, ...alarms(stores, at) };
+        return { task: change.task, ...set, ...alarms(stores) };
       }),
   );
 }

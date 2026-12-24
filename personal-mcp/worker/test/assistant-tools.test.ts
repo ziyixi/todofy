@@ -392,20 +392,28 @@ it('asks for the alarms of missed runs too, and gives the times for a single con
 });
 
 it('names the tasks that have no channel, until each has one', async () => {
-  const { records, old } = setup();
+  const { records, old, next } = setup();
   const [earlier, { cron }] = [Date.now() - 2 * 60 * 60_000, dueNow('any', 'any')];
   const add = (task: string, rest: { channel?: string; enabled?: boolean } = {}) =>
     records.schedules.set({ task, name: 'Synthetic', cron, ...rest }, 'claude', earlier);
   add('settled', { channel: 'A' });
   add('homeless');
   add('stopped', { enabled: false });
-  const listed = async () =>
-    ((await old('assistant_check')) as unknown as CheckAnswer).checks.find(({ id }) => id === 'tasks_channel');
+  const listed = async (call = old) =>
+    ((await call('assistant_check')) as unknown as CheckAnswer).checks.find(({ id }) => id === 'tasks_channel');
   expect(await listed()).toMatchObject({ state: 'todo', tasks: ['homeless'] });
-  // No alarm of a real channel does it.
+  // Another assistant cannot change it, so that one has nothing to do.
+  expect(await listed(next)).toMatchObject({ state: 'waiting', tasks: ['homeless'] });
+  // It gets no alarm by channel, and no alarm of a real channel does it.
+  const steps = await old('assistant_setup');
+  expect(steps['tasks_without_channel']).toEqual(['homeless']);
+  expect(JSON.stringify(steps['alarms'])).not.toContain('homeless');
+  expect(JSON.stringify(steps['alarms_one_chat'])).toContain('homeless');
   expect(await old('schedule_next', { channel: 'A' })).toMatchObject({ task: 'settled' });
   expect(await old('schedule_next', { channel: 'A' })).toMatchObject({ task: null });
-  await old('schedule_set', { task: 'homeless', channel: 'A' });
+  const placed = await old('schedule_set', { task: 'homeless', channel: 'A' });
+  expect(placed).not.toHaveProperty('tasks_without_channel');
+  expect(JSON.stringify(placed['alarms'])).toContain('homeless');
   expect(await listed()).toEqual({ id: 'tasks_channel', state: 'ok', say: expect.any(String) as string });
 });
 

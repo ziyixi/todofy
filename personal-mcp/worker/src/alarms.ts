@@ -4,16 +4,18 @@
  * channel without sending one channel's work to another. A missed run waits for the next alarm of its channel: where
  * none rings while it is still worth making up, one more alarm is asked for (`make_up`), silent when nothing was missed.
  */
-import { dueBetween, nextDue, type Schedule } from './cron.ts';
+import { dueBetween, fieldsOf, nextDue, type Schedule } from './cron.ts';
 import { RUNNING_MS } from './schedules.ts';
 
 const MINUTE = 60_000;
 const DAY_MINUTES = 24 * 60;
-const WEEK_MINUTES = 7 * DAY_MINUTES;
-/** Whole weeks, so that every weekday comes equally often. */
-const WEEKS = 4;
-/** An hour more, so that a change of clocks takes none of them away. */
-const SPAN_MS = (WEEKS * WEEK_MINUTES + 60) * MINUTE;
+const WEEK_DAYS = 7;
+const WEEK_MINUTES = WEEK_DAYS * DAY_MINUTES;
+const DAY_MS = DAY_MINUTES * MINUTE;
+/** A Sunday, from which a cron's fields are read in UTC: there no change of clocks moves or drops a time. */
+const SUNDAY = Date.UTC(2023, 0, 1);
+/** With a leap day, so that every distance between two dates comes up. */
+const TWO_YEARS_MS = 731 * DAY_MS;
 /** Tasks due within this many minutes of the first one share the alarm of the last of them. */
 export const SHARED_MINUTES = 10;
 /** A run that was cut off counts as unfinished only after this, so an earlier alarm finds nothing to make up. */
@@ -52,57 +54,65 @@ export interface Alarm {
   make_up?: true;
 }
 
-/** A clock time in one channel and zone, on some weekdays (0 is Sunday). */
+/** A clock time in one channel and zone. */
 interface Time {
   channel: string | undefined;
   zone: string;
   /** Of the day. */
   minute: number;
-  days: Set<number>;
 }
-/** A time a task is due at, and for how many minutes after it the run is still worth making up. */
+/** A time a task is due at, with the weekdays (0 is Sunday) and for how long after it the run is worth making up. */
 interface Need extends Time {
   task: string;
-  room: number;
+  days: ReadonlyMap<number, number>;
 }
 /** A time an alarm rings at. */
 interface Ring extends Time {
+  days: Set<number>;
   tasks: Set<string>;
 }
 interface RegularRing extends Ring {
   needs: Need[];
 }
 
+/** The minutes after SUNDAY's start at which `cron` is due within `days` days. */
+const minutesOf = (cron: string, days: number): number[] =>
+  dueBetween({ cron, zone: 'UTC' }, SUNDAY - 1, SUNDAY + days * DAY_MS - 1).map((at) => (at - SUNDAY) / MINUTE);
+
+/** The fewest days from one date of `cron` to the next; no run is worth making up for more than a week. */
+function fewestDays(cron: string): number {
+  const dates: Schedule = { cron, zone: 'UTC' };
+  let fewest = WEEK_DAYS;
+  let last = nextDue(dates, SUNDAY - 1);
+  while (last !== null && last < SUNDAY + TWO_YEARS_MS && fewest > 1) {
+    const next = nextDue(dates, last);
+    if (next !== null) fewest = Math.min(fewest, (next - last) / DAY_MS);
+    last = next;
+  }
+  return fewest;
+}
+
 /** Each clock time a task is due at. One that comes on no fixed weekday, such as a monthly one, may come on any. */
-function needs({ task, schedule, channel, valid_minutes = 0 }: AlarmTask, now: number): Need[] {
-  const clock = new Intl.DateTimeFormat('en-US', {
-    timeZone: schedule.zone,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  const times = dueBetween(schedule, now, now + SPAN_MS);
-  if (times.length === 0) {
-    // One that is not due for a while, such as a yearly one, needs its alarm by then all the same.
-    const next = nextDue(schedule, now);
-    if (next !== null) times.push(next);
-  }
-  const found = new Map<number, { count: Map<number, number>; room: number }>();
-  for (const [index, at] of times.entries()) {
-    const parts = Object.fromEntries(clock.formatToParts(at).map(({ type, value }) => [type, value]));
-    const minute = Number(parts['hour']) * 60 + Number(parts['minute']);
-    const day = WEEKDAYS.indexOf(parts['weekday'] ?? '');
-    const known = found.get(minute) ?? { count: new Map<number, number>(), room: valid_minutes };
-    known.count.set(day, (known.count.get(day) ?? 0) + 1);
-    // A run is never made up past the task's next time.
-    const until = times[index + 1] ?? nextDue(schedule, at) ?? Number.POSITIVE_INFINITY;
-    known.room = Math.min(known.room, (until - at) / MINUTE);
-    found.set(minute, known);
-  }
-  return [...found].map(([minute, { count, room }]) => {
-    const fixed = [...count.values()].every((weeks) => weeks >= WEEKS);
-    return { task, channel, zone: schedule.zone, minute, room, days: new Set(fixed ? count.keys() : WEEKDAYS.keys()) };
+function needs({ task, schedule, channel, valid_minutes = 0 }: AlarmTask): Need[] {
+  const [minute = '*', hour = '*', date = '*', month = '*', weekday = '*'] = fieldsOf(schedule);
+  const minutes = minutesOf(`${minute} 0 * * *`, 1);
+  const times = minutesOf(`0 ${hour} * * *`, 1).flatMap((start) => minutes.map((past) => start + past));
+  const fixed = date === '*' && !/[#L]/i.test(weekday);
+  const days = fixed
+    ? minutesOf(`0 0 * * ${weekday}`, WEEK_DAYS).map((start) => start / DAY_MINUTES)
+    : [...WEEKDAYS.keys()];
+  const fewest = fixed ? null : fewestDays(`0 0 ${date} ${month} ${weekday}`);
+  /** How many days on the task comes next, by day. */
+  const waits = days.map(
+    (day, index) => [day, fewest ?? (days[index + 1] ?? (days[0] ?? 0) + WEEK_DAYS) - day] as const,
+  );
+  return times.map((time, index) => {
+    const rooms = waits.map(([day, wait]) => {
+      // A run is never made up past the task's next time.
+      const next = times[index + 1] ?? (times[0] ?? 0) + wait * DAY_MINUTES;
+      return [day, Math.min(valid_minutes, next - time)] as const;
+    });
+    return { task, channel, zone: schedule.zone, minute: time, days: new Map(rooms) };
   });
 }
 
@@ -120,10 +130,10 @@ function regularRings(all: readonly Need[]): RegularRing[] {
       ring.minute = need.minute;
       ring.needs.push(need);
       ring.tasks.add(need.task);
-      for (const day of need.days) ring.days.add(day);
+      for (const day of need.days.keys()) ring.days.add(day);
     } else {
       const { channel, zone, minute, days, task } = need;
-      rings.push({ channel, zone, minute, days: new Set(days), tasks: new Set([task]), needs: [need] });
+      rings.push({ channel, zone, minute, days: new Set(days.keys()), tasks: new Set([task]), needs: [need] });
     }
   }
   return rings;
@@ -159,12 +169,11 @@ function makeUpRings(regular: readonly RegularRing[]): Ring[] {
   for (const { minute, needs: met } of regular)
     for (const need of met) {
       const silent = minute - need.minute + SILENT_MINUTES;
-      const delay = need.room > MAKE_UP_MINUTES ? MAKE_UP_MINUTES : Math.floor((silent + need.room) / 2);
-      if (delay <= silent) continue;
-      for (const day of need.days) {
+      for (const [day, room] of need.days) {
         const from = day * DAY_MINUTES + need.minute;
-        const helps = (ring: Ring): boolean => samePlace(ring, need) && comesWithin(ring, from, silent, need.room);
-        if (regular.some(helps)) continue;
+        const delay = room > MAKE_UP_MINUTES ? MAKE_UP_MINUTES : Math.floor((silent + room) / 2);
+        const helps = (ring: Ring): boolean => samePlace(ring, need) && comesWithin(ring, from, silent, room);
+        if (delay <= silent || regular.some(helps)) continue;
         const ring = rings.find(helps) ?? ringAt(rings, need, (from + delay) % WEEK_MINUTES);
         ring.tasks.add(need.task);
       }
@@ -187,8 +196,8 @@ const alarmOf = ({ channel, zone, minute, days, tasks }: Ring): Alarm => ({
  * The fewest alarms at which each of `tasks` is handed out within SHARED_MINUTES of its time in its channel and zone,
  * and after them those for missed runs: an assistant that can set only some sets the first ones.
  */
-export function alarmsFor(tasks: readonly AlarmTask[], now: number): Alarm[] {
-  const regular = regularRings(tasks.flatMap((task) => needs(task, now)).sort(byPlace));
+export function alarmsFor(tasks: readonly AlarmTask[]): Alarm[] {
+  const regular = regularRings(tasks.flatMap(needs).sort(byPlace));
   const makeUp = makeUpRings(regular).map((ring) => ({ ...alarmOf(ring), make_up: true as const }));
   return [...regular.map(alarmOf), ...makeUp];
 }

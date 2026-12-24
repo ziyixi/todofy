@@ -125,6 +125,8 @@ describe('a run', () => {
     const now = '2030-01-02T19:01:00Z';
     expect(store.finish('hourly', 'done', null, at(now))).toMatchObject({ due_at: '2030-01-02T18:00:00.000Z' });
     expect(run('hourly', ten, now)).toMatchObject({ state: 'done' });
+    // The same end, sent again after a lost answer, is not the next run's.
+    expect(store.finish('hourly', 'done', null, at(now) + 5000)).toEqual({ task: 'hourly', recorded: false });
     expect(run('hourly', eleven, now)).toMatchObject({ state: 'waiting', starts: 0 });
     store.start('hourly', at('2030-01-02T19:02:00Z'));
     store.finish('hourly', 'done', null, at('2030-01-02T19:05:00Z'));
