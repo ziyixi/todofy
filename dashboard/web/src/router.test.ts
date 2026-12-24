@@ -22,7 +22,7 @@ describe('hash routes', () => {
     expect(parseHash('#/')).toEqual({ view: 'home' });
     expect(parseHash('#/items')).toEqual({ view: 'items' });
     expect(parseHash('#/items/M-17')).toEqual({ view: 'items', item: 'M-17' });
-    expect(parseHash('#/items/state/needs_owner')).toEqual({ view: 'items', state: 'needs_owner' });
+    expect(parseHash('#/items/state/shelved')).toEqual({ view: 'items', state: 'shelved' });
     expect(parseHash('#/items/group/mail')).toEqual({ view: 'items', domain: 'mail' });
     expect(parseHash('#/items/group/mail/state/closed')).toEqual({ view: 'items', domain: 'mail', state: 'closed' });
     expect(parseHash('#/apps')).toEqual({ view: 'apps' });
@@ -52,7 +52,9 @@ describe('hash routes', () => {
     expect(parseHash('#/flows/mail-to-task/Bad Stage')).toEqual({ view: 'flows', flow: 'mail-to-task' });
     expect(parseHash('#/apps/Mail Hero')).toEqual({ view: 'apps' });
     expect(parseHash('#/apps/a/b')).toEqual({ view: 'apps' });
-    // An item that is not M-<n>, or a state that is not one, opens the list.
+    // An item that is not M-<n>, or a state no list shows (an open item stands on the page itself), opens the list.
+    expect(parseHash('#/items/state/needs_owner')).toEqual({ view: 'items' });
+    expect(parseHash('#/items/state/in_progress')).toEqual({ view: 'items' });
     expect(parseHash('#/items/17')).toEqual({ view: 'items' });
     expect(parseHash('#/items/M-0')).toEqual({ view: 'items' });
     expect(parseHash('#/items/state/pending')).toEqual({ view: 'items' });

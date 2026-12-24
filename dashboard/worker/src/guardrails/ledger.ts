@@ -1,17 +1,18 @@
 /**
- * The operation ledger (`ops_runs`, docs/design.md §14 and §15): every run, proposal and undo the guardrails accepted,
- * kept for the policy's audit retention (the Alarm: conditions.ts). The caps count it, the attempts per item and rule are
+ * The operation ledger (`ops_runs`, docs/design.md §14 and §15): every run and undo the guardrails accepted, kept for the
+ * policy's audit retention (the Alarm: conditions.ts). The caps count it, how often a card's operation ran for its item is
  * read from it (across a close and a reopen: the item's number stays), the opposite-operation block and the changes in
- * effect too (one undone by hand until its app's status shows it put back: `restored`). Its runs and undos wait
- * `queued` for the operation queue (../op-queue.ts), which runs them from the Alarm and writes their dispatch back here
- * (`dispatch`); nothing here calls an app.
+ * effect too (one undone by hand until its app's status shows it put back: `restored`). Its rows wait `queued` for the
+ * operation queue (../op-queue.ts), which runs them from the Alarm and writes their dispatch back here (`dispatch`);
+ * nothing here calls an app.
  */
 import type { ReadRows } from '../items/audit.ts';
-import { checkParams, METRICS_MAX, SELFTEST_CODE, type Scalar, type Via } from '../items/schema.ts';
+import { checkParams, METRICS_MAX, type Scalar, type Via } from '../items/schema.ts';
 import type { Tier, Undo } from '../ops-policy.ts';
 import type { RegistryDef } from '../registry-types.ts';
 import { type RunState } from './schema.ts';
 
+/** `proposal`: of releases before the cards (schema.ts). */
 export type RunKind = 'run' | 'proposal' | 'undo';
 
 export interface LedgerRow {
@@ -21,7 +22,6 @@ export interface LedgerRow {
   readonly lease_id: string | null;
   readonly request_id: string | null;
   readonly item: number | null;
-  readonly rule_id: string | null;
   readonly kind: RunKind;
   readonly app: string;
   readonly op: string;
@@ -35,9 +35,9 @@ export interface LedgerRow {
   readonly undo_of: string | null;
   readonly undone_at: number | null;
   readonly state: RunState;
-  /** The item's metrics when the run was accepted: what a `decreased` verification compares with. */
+  /** The item's metrics when the run was accepted. */
   readonly baseline: Readonly<Record<string, number>>;
-  /** When the queue looks at the run next; null once it ended (and for a proposal). */
+  /** When the queue looks at the run next; null once it ended. */
   readonly next_at: number | null;
   /** The queue's calls for it (sends and reads), and its sends. */
   readonly calls: number;
@@ -55,6 +55,8 @@ export interface LedgerRow {
 /** What the guardrails record: the run as accepted; the dispatch's fields start empty. */
 export type NewLedgerRow = Omit<
   LedgerRow,
+  | 'kind'
+  | 'state'
   | 'undone_at'
   | 'baseline'
   | 'next_at'
@@ -65,7 +67,7 @@ export type NewLedgerRow = Omit<
   | 'finished_at'
   | 'effect_until'
   | 'counters'
-> & { readonly baseline?: Readonly<Record<string, number>> };
+> & { readonly kind: 'run' | 'undo'; readonly baseline?: Readonly<Record<string, number>> };
 
 /** The queue's write of a run's dispatch (../op-queue.ts). */
 export type Dispatch = Pick<
@@ -125,15 +127,13 @@ export function numbers(value: Readonly<Record<string, unknown>>): Record<string
   return checkParams(Object.fromEntries(kept)) === null ? {} : Object.fromEntries(kept);
 }
 
-/** What the caps count: the runs, proposals and undos accepted since a day's start. */
+/** What the caps count: the runs accepted since a day's start. */
 export interface DayCounts {
-  /** Runs and proposals of the round's lease. */
-  readonly round: number;
   /** Runs in the operation's app, by anyone. */
   readonly app: number;
   /** T1 runs, by anyone. */
   readonly t1: number;
-  /** The agent's runs of this very operation. */
+  /** Home's own runs of this very operation. */
   readonly op: number;
 }
 
@@ -176,23 +176,21 @@ export class Ledger {
 
   /**
    * Records `row` (its parameters in the closed schema; a value outside it is a bug and throws), with the numbers of its
-   * baseline. A queued run or undo is due for the queue at once.
+   * baseline: due for the queue at once.
    */
   record(row: NewLedgerRow): LedgerRow {
     const params = checkParams(row.params);
     if (params === null) throw new Error('invalid_ledger');
     const baseline = numbers(row.baseline ?? {});
-    const nextAt = row.state === 'queued' ? row.at : null;
     this.sql.exec(
-      `INSERT INTO ops_runs (run_id, at, via, lease_id, request_id, item, rule_id, kind, app, op, tier, undo, target, until, params, undo_of,
-        undone_at, state, baseline, next_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+      `INSERT INTO ops_runs (run_id, at, via, lease_id, request_id, item, kind, app, op, tier, undo, target, until, params, undo_of,
+        undone_at, state, baseline, next_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'queued', ?, ?)`,
       row.run_id,
       row.at,
       row.via,
       row.lease_id,
       row.request_id,
       row.item,
-      row.rule_id,
       row.kind,
       row.app,
       row.op,
@@ -202,16 +200,16 @@ export class Ledger {
       row.until,
       JSON.stringify(params),
       row.undo_of,
-      row.state,
       JSON.stringify(baseline),
-      nextAt,
+      row.at,
     );
     return {
       ...row,
       params,
       baseline,
       undone_at: null,
-      next_at: nextAt,
+      state: 'queued',
+      next_at: row.at,
       calls: 0,
       sends: 0,
       code: null,
@@ -237,43 +235,16 @@ export class Ledger {
     this.sql.exec('UPDATE ops_runs SET undone_at = NULL WHERE run_id = ?', runId);
   }
 
-  /**
-   * The counts the caps judge a new run of `app`'s `op` by, since `dayStart`, for round `leaseId` (null: not a round's).
-   * Home's self-test item's runs and proposals count towards none of the round's, the app's or the T1 caps: they touch
-   * nothing real (selftest.ts); its operations' own day counts them.
-   */
-  counts(dayStart: number, leaseId: string | null, app: string, op: string): DayCounts {
-    const row = this.readRows<{ round: number | null; app: number | null; t1: number | null; op: number | null }>(
-      `SELECT
-        sum(real AND lease_id IS NOT NULL AND lease_id = ? AND kind IN ('run','proposal')) AS round,
-        sum(real AND at >= ? AND kind = 'run' AND app = ?) AS app,
-        sum(real AND at >= ? AND kind = 'run' AND tier = 'T1') AS t1,
-        sum(at >= ? AND kind = 'run' AND via = 'ops' AND app = ? AND op = ?) AS op
-      FROM (SELECT *, item IS NOT (SELECT number FROM ops_items WHERE app = 'dashboard' AND code = ?) AS real FROM ops_runs WHERE at >= ? OR lease_id = ?)`,
-      leaseId,
-      dayStart,
-      app,
-      dayStart,
-      dayStart,
+  /** The counts the caps judge a new run of `app`'s `op` by, since `dayStart`. */
+  counts(dayStart: number, app: string, op: string): DayCounts {
+    const row = this.readRows<{ app: number | null; t1: number | null; op: number | null }>(
+      `SELECT sum(app = ?1) AS app, sum(tier = 'T1') AS t1, sum(via = 'ops' AND app = ?1 AND op = ?2) AS op
+      FROM ops_runs WHERE at >= ?3 AND kind = 'run'`,
       app,
       op,
-      SELFTEST_CODE,
       dayStart,
-      leaseId,
     )[0];
-    return { round: row?.round ?? 0, app: row?.app ?? 0, t1: row?.t1 ?? 0, op: row?.op ?? 0 };
-  }
-
-  /** The agent's automatic attempts (runs and proposals) on item `item` under rule `ruleId` since `since`. */
-  attempts(item: number, ruleId: string, since: number): number {
-    return (
-      this.readRows<{ n: number }>(
-        "SELECT count(*) AS n FROM ops_runs WHERE item = ? AND rule_id = ? AND at >= ? AND via = 'ops' AND kind IN ('run','proposal')",
-        item,
-        ruleId,
-        since,
-      )[0]?.n ?? 0
-    );
+    return { app: row?.app ?? 0, t1: row?.t1 ?? 0, op: row?.op ?? 0 };
   }
 
   /** When the owner last undid `app`'s `op` on `target` at or after `since` (the change they reversed), or null. */
@@ -360,7 +331,7 @@ export class Ledger {
     );
   }
 
-  /** Item `item`'s runs (not its proposals or undos), newest first, at most `limit`. */
+  /** Item `item`'s runs (not its undos), newest first, at most `limit`. */
   runsOf(item: number, limit: number): LedgerRow[] {
     return this.readRows<Row>(
       "SELECT * FROM ops_runs WHERE item = ? AND kind = 'run' ORDER BY at DESC, rowid DESC LIMIT ?",

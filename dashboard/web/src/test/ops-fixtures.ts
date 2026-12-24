@@ -7,10 +7,11 @@ import type {
   AppBackup,
   AppRecord,
   BackupOverview,
+  OpsActivity,
   OpsInbox,
   OpsItem,
   OpsItemSummary,
-  OpsPlanOption,
+  OpsReport,
   OpsSwitch,
   PasskeyStatus,
   UsageHistory,
@@ -21,44 +22,51 @@ import { NOW, TICK } from './fixtures';
 
 // ---- the incident inbox and the passkeys (dashboard.ui.v1 OpsInbox, OpsItem, PasskeyStatus) ---------------
 
-/** A synthetic plan option of a synthetic item. */
-export function planOption(patch: Partial<OpsPlanOption> = {}): OpsPlanOption {
-  return {
-    plan_id: 'plan-synthetic-1',
-    fingerprint: '0123456789abcdef',
-    version: 1,
-    type: 'runtime_op',
-    op: 'shed',
-    target: 'mail-hero',
-    params: { hours: 3 },
-    scope: [],
-    summary: '合成：延后后台任务 3 小时，等用量回落。',
-    approvable: true,
-    home_only: false,
-    op_title: '延后后台任务',
-    ...patch,
-  };
-}
-
-/** A synthetic item that needs the owner, as a list shows it. */
+/** A synthetic item the repair run is on, as a list shows it. */
 export function itemSummary(patch: Partial<OpsItemSummary> = {}): OpsItemSummary {
   return {
     name: 'opsItems/M-17',
     etag: 'i1-synthetic',
     app: 'mail-hero',
-    code: 'pending_stale',
-    severity: 'warning',
-    state: 'needs_owner',
+    code: 'inbound_silent',
+    state: 'in_progress',
     active: true,
-    security: false,
     opened_at: '2026-09-29T14:00:00.000Z',
     state_at: '2026-09-29T15:00:00.000Z',
     shelved_until: null,
-    conclusion: '合成：投递积压超过一小时，影响任务及时创建。',
-    recommendation: planOption(),
+    handler: 'claude',
     ...patch,
   };
 }
+
+/** A synthetic report: a repair that was merged. */
+export function report(patch: Partial<OpsReport> = {}): OpsReport {
+  return {
+    at: '2026-09-29T15:30:00.000Z',
+    result: 'merged',
+    summary: '合成：读取超时太短，改长了。',
+    pull_request: 42,
+    ask: null,
+    step: null,
+    answer: null,
+    ...patch,
+  };
+}
+
+/** A question only the owner can answer: `patch` may make it a step instead. */
+export const asking = (patch: Partial<OpsReport> = {}): OpsReport =>
+  report({
+    result: 'ask',
+    summary: '合成：旧表没有人再读，删掉就不会再满。',
+    pull_request: null,
+    ask: 'delete',
+    step: '可以删掉合成的旧表吗？',
+    ...patch,
+  });
+
+/** An item that waits for the owner's answer. */
+export const askedItem = (patch: Partial<OpsItemSummary> = {}): OpsItemSummary =>
+  itemSummary({ state: 'new', handler: 'owner', report: asking(), ...patch });
 
 export function opsSwitch(name: 'agent_mode' | 'mcp_command', patch: Partial<OpsSwitch> = {}): OpsSwitch {
   return {
@@ -68,112 +76,83 @@ export function opsSwitch(name: 'agent_mode' | 'mcp_command', patch: Partial<Ops
     changed_at: '2026-09-20T08:00:00.000Z',
     changed_via: 'home',
     reason: 'owner',
-    blocked_by: [],
     ...patch,
   };
 }
 
-/** The inbox: nothing needs the owner unless `patch` says so. */
+/** The inbox: nothing is broken unless `patch` says so. */
 export function opsInbox(patch: Partial<OpsInbox> = {}): OpsInbox {
   return {
     name: 'opsInbox',
     generated_at: NOW.toISOString(),
     policy: 'active',
-    needs_owner: [],
-    needs_owner_omitted: 0,
+    items: [],
+    items_omitted: 0,
+    not_yet: [],
     activity: [],
     changes: [],
     switches: [opsSwitch('agent_mode'), opsSwitch('mcp_command')],
-    incidents: [],
     health: {
-      last_round_result: 'ok',
-      last_round_at: '2026-09-29T13:35:00.000Z',
-      round_running: false,
       agent_stopped: false,
-      agent_missing: false,
       brief_read_at: '2026-09-29T14:00:00.000Z',
       last_tick_at: TICK,
+      repair_seen_at: '2026-09-29T13:35:00.000Z',
+      repair_unanswered: false,
     },
     states: {},
     ...patch,
   };
 }
 
-/** A synthetic item in full. */
-export function opsItem(patch: Partial<OpsItem> = {}): OpsItem {
-  const option = planOption();
+/** One row of an item's history or of what was done lately. */
+export function activity(op: string, patch: Partial<OpsActivity> = {}): OpsActivity {
   return {
-    name: 'opsItems/M-17',
-    etag: 'i1-synthetic',
+    at: '2026-09-29T15:00:00.000Z',
+    via: 'ops',
+    item: 'opsItems/M-17',
     app: 'mail-hero',
-    code: 'pending_stale',
-    object: '',
-    severity: 'warning',
-    state: 'needs_owner',
-    active: true,
-    security: false,
-    first_seen: '2026-09-29T12:00:00.000Z',
-    opened_at: '2026-09-29T14:00:00.000Z',
-    critical_at: null,
-    last_seen: '2026-09-29T16:30:00.000Z',
-    state_at: '2026-09-29T15:00:00.000Z',
-    attempts: 1,
-    harmless_until: null,
-    shelved_until: null,
-    reason: null,
-    evidence: { codes: ['pending_stale'], metrics: { waiting_deliveries: 12 }, times: {}, ids: {} },
-    plan: {
-      conclusion: '合成：投递积压超过一小时，影响任务及时创建。',
-      root_cause: '合成：消费者答 503，重试按退避等待。',
-      consequence: '合成：积压继续增长。',
-      options: [
-        option,
-        planOption({
-          plan_id: 'plan-synthetic-2',
-          fingerprint: 'fedcba9876543210',
-          type: 'code_change',
-          op: '',
-          target: 'mail-hero',
-          params: {},
-          scope: ['mail-hero/worker/src/pipeline.ts'],
-          summary: '合成：把重试上限改为可配置。',
-          op_title: null,
-        }),
-      ],
-    },
-    approved: null,
-    owner_note: null,
-    runs: [],
-    history: [
-      {
-        at: '2026-09-29T15:00:00.000Z',
-        via: 'ops',
-        item: 'opsItems/M-17',
-        app: 'mail-hero',
-        code: 'pending_stale',
-        op: 'escalate',
-        result: 'ok',
-        verify: null,
-        op_title: null,
-      },
-      {
-        at: '2026-09-29T14:30:00.000Z',
-        via: 'ops',
-        item: 'opsItems/M-17',
-        app: 'mail-hero',
-        code: 'pending_stale',
-        op: 'start',
-        result: 'ok',
-        verify: null,
-        op_title: null,
-      },
-    ],
-    decisions: ['approve', 'reject', 'shelve', 'close', 'owner_done'],
-    shelve_until_max: '2026-10-13T17:00:00.000Z',
-    incidents: [],
+    code: 'inbound_silent',
+    op,
+    result: 'ok',
+    verify: null,
+    op_title: null,
     ...patch,
   };
 }
+
+/** A synthetic item in full: the repair run is on it. */
+export function opsItem(patch: Partial<OpsItem> = {}): OpsItem {
+  return {
+    ...itemSummary(),
+    object: '',
+    first_seen: '2026-09-29T12:00:00.000Z',
+    last_seen: '2026-09-29T16:30:00.000Z',
+    harmless_until: null,
+    reason: null,
+    evidence: { codes: [], metrics: { waiting_deliveries: 12 }, times: {}, ids: {} },
+    owner_note: null,
+    runs: [],
+    history: [activity('take')],
+    decisions: ['shelve', 'close'],
+    passkey_decisions: ['close', 'shelve'],
+    shelve_until_max: '2026-10-13T17:00:00.000Z',
+    joined: [],
+    openings: ['2026-09-29T14:00:00.000Z'],
+    ...patch,
+  };
+}
+
+/** The same item while it waits for the owner's answer. */
+export const askedOpsItem = (patch: Partial<OpsItem> = {}): OpsItem =>
+  opsItem({
+    state: 'new',
+    handler: 'owner',
+    report: asking(),
+    history: [activity('ask')],
+    decisions: ['answer', 'note', 'shelve', 'close'],
+    passkey_decisions: ['yes', 'close', 'shelve'],
+    ...patch,
+  });
 
 export function passkeyStatus(patch: Partial<PasskeyStatus> = {}): PasskeyStatus {
   return {

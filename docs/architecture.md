@@ -118,8 +118,8 @@ Ops/service bindings, fixed public probes, bounded platform metadata and, with a
 conclusions of an allowlist of this repository's workflows on `main` (ids, codes and times only). HomeState performs
 scheduled observation, canary/digest, usage and drift work; the edge Worker forwards pre-encoded views with the existing
 caching rules.
-Home may forward an operation of the catalog to its app, as its guardrails accept it (the ops agent's T1 run, the
-owner's approval or command), through that app's Ops entrypoint; the VPS apps have no operation. The app performs the
+Home may forward an operation of the catalog to its app, as its guardrails accept it (the one an error's card names, or
+the owner's own command), through that app's Ops entrypoint; the VPS apps have no operation. The app performs the
 operation itself, and Home keeps only the run's codes, numbers and ids, never business content.
 
 It never reads app D1/R2, private configuration or business bodies. Fleet projects VPS/Newsletter/Codex status,
@@ -219,12 +219,14 @@ initiate `restore_trash`.
   Both forward only to Home's `OpsAgentApi`. Home calls each app's own Ops entrypoint through same-account service
   bindings. Keep the default fetch, email and scheduled paths unchanged and add no public Ops HTTP route. Home starts
   no operation on VPS apps.
-- The owner or listed Access service tokens can use `/ops` for unattended rounds and fixes. Rounds run only the T1
-  operations the owner's policy offers for the item and can propose T2. Fix runs can read and write only fixes the
-  owner approved or Home approved under that policy. Security and guarded paths always need the owner in Home.
-  A non-security item awaiting the owner that Home cannot approve may only be set aside as explained, without code
-  changes. The owner may revoke this standing authority in agent mode. `/ops-owner` requires the owner and accepts
-  only tightening instructions and approvals bound to a fingerprint and a single-use token. Only Home can grant access.
+- Home handles each error by its card ([its design](../dashboard/docs/design.md#11-incident-inbox)): it waits, starts the
+  T1 operation the card names, or hands the item to the repair run. The owner or listed Access service tokens can use
+  `/ops`, where that run takes Home's tickets and reports each. It starts no operation and decides nothing for the
+  owner. Guarded code is merged once another Claude reviewed it independently and every check is green
+  ([Repairs without the owner](ci-cd.md#repairs-without-the-owner)). Who may log in, what a key may do, the repair
+  system's own brakes, budgets and deleting data need the owner's yes. The owner may stop all of it with the agent mode.
+- `/ops-owner` requires the owner. It answers items and accepts only tightening commands. A yes to wider access or to
+  deleting data is given on Home alone, with the passkey.
 - Bound the response and omit business content. Shedding expires automatically and leaves intake, parsing, delivery,
   retries and processing running. A pause that stops delivery, processing, checks or collection requires T2 and an
   expiry within the declared `app.toml` maximum. End it when its expiry is at or before the application's clock.

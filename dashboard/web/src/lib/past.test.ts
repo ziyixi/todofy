@@ -20,10 +20,12 @@ const HOUR = 3_600_000;
 const REG = registry();
 
 describe('an app’s two weeks', () => {
-  it('draw an item from its start to its end, quiet once it is over, else by how bad it is', () => {
+  it('draw an item from its start to its end, quiet once it is over, else by what it costs the owner', () => {
     const pick = vi.fn();
-    const open = itemRun(REG, itemSummary({ severity: 'critical', opened_at: '2026-09-28T00:00:00Z' }), NOW, pick);
+    const open = itemRun(REG, itemSummary({ opened_at: '2026-09-28T00:00:00Z' }), NOW, pick);
     expect([open.from, open.to, open.colour]).toEqual([at('2026-09-28T00:00:00Z'), NOW.getTime(), 'danger']);
+    const later = itemRun(REG, itemSummary({ app: 'links', code: 'backup_stale' }), NOW, pick);
+    expect(later.colour).toBe('warn');
     const over = itemRun(
       REG,
       itemSummary({ state: 'closed', opened_at: '2026-09-28T00:00:00Z', state_at: '2026-09-28T06:00:00Z' }),
@@ -31,7 +33,7 @@ describe('an app’s two weeks', () => {
       pick,
     );
     expect([over.to, over.colour]).toEqual([at('2026-09-28T06:00:00Z'), 'quiet']);
-    expect(over.tip.rows?.map(({ name }) => name)).toEqual(['现在', '轻重', '开始', '结束']);
+    expect(over.tip.rows?.map(({ name }) => name)).toEqual(['结果', '影响', '开始', '结束']);
   });
 
   it('make a release that took more than one try stand out', () => {

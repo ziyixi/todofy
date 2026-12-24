@@ -1,12 +1,12 @@
 /**
  * The inbox's audit (docs/design.md §11): one `ops_audit` row per write, a refused one included: the connection it came
- * through, the lease (the agent's round) or request id it carried, the item, the rule it cited, the operation or event,
+ * through, the lease (the repair run's lock) or request id it carried, the item, the operation or event,
  * its bounded parameters, the result and the verification. Codes, numbers and ids only. Rows are kept as long as the ops
  * policy says and pruned by HomeState's Alarm (store.ts prune); the brief reads a window of them (brief.ts).
  */
 import { checkParams, isCode, isId, VIAS, type Scalar, type Via } from './schema.ts';
 
-/** Who wrote: the connection, the lease or request id it came with (at least one), and the rule it cited. */
+/** Who wrote: the connection, the lease or request id it came with (at least one). `rule_id`: only in rows of older releases. */
 export interface AuditRef {
   readonly via: Via;
   readonly lease_id?: string;
@@ -72,25 +72,6 @@ export function recordAudit(sql: SqlStorage, entry: AuditEntry): void {
     entry.result,
     entry.verify,
   );
-}
-
-/** The newest `limit` rows at or after `since`, newest first, with their items' app and code. */
-export function auditWindow(readRows: ReadRows, since: number, limit: number): ActivityRow[] {
-  return readRows<ActivityRow>(
-    `SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op, a.result AS result,
-      a.verify AS verify FROM ops_audit a LEFT JOIN ops_items i ON i.number = a.item WHERE a.at >= ? ORDER BY a.at DESC, a.rowid DESC LIMIT ?`,
-    since,
-    limit,
-  );
-}
-
-/** The successful rows at or after `since`, counted by operation or event. */
-export function auditCounts(readRows: ReadRows, since: number): Record<string, number> {
-  const rows = readRows<{ op: string; n: number }>(
-    "SELECT op, count(*) AS n FROM ops_audit WHERE at >= ? AND result = 'ok' GROUP BY op ORDER BY op",
-    since,
-  );
-  return Object.fromEntries(rows.map((row) => [row.op, row.n]));
 }
 
 /** Drops the rows older than `before` (HomeState's Alarm, by the policy's audit retention). */

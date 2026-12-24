@@ -245,7 +245,7 @@ name = "供应商本月估算已到模型路由上限，调用已停"
 loss = "now"
 loss_text = "用这家模型的功能这个月都停了"
 repair = "owner"
-owner_step = "要不要把这家本月的上限调高；不调就等下个月 1 号"
+owner_step = "把这家本月的上限调高，或者等下个月 1 号"
 note = "指标名里写了是哪一家和估算的美元数。上限在 model-router/settings/budget.json；先看是哪个调用方花得最多。"
 
 [[signals]]
@@ -254,7 +254,7 @@ name = "有调用方已到自己的月度上限"
 loss = "now"
 loss_text = "那个功能这个月不再用模型"
 repair = "owner"
-owner_step = "要不要把那个功能本月的上限调高；不调就等下个月 1 号"
+owner_step = "把那个功能本月的上限调高，或者等下个月 1 号"
 note = "指标 caller_ 后面是哪个调用方，数字是用掉的百分比。上限在 model-router/settings/budget.json；先看它这个月为什么比平时多。"
 
 [[signals]]

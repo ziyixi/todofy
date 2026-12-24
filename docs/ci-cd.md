@@ -15,7 +15,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS (a new service without a release on record is named, not waited for) and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; when Deploy state records another Newsletter image; manual | Validates the configuration in a released image and publishes the bundle when it changed. The image the server runs has to read it too ([Settings](#settings)). It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
-| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy, the paths a code change may name in the private apps (`fix_splits`) and the cards of those apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
+| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the cards of the private apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
@@ -40,7 +40,7 @@ it). A workflow that runs on `main` by itself is read by Home (`watch = "home"`,
 schedule) or by a workflow Home reads that runs after it; Home's bundled copy is generated from the list
 ([Home design §4.1](../dashboard/docs/design.md#41-github-actions-on-main)). A failed run, a schedule GitHub has not
 started for longer than `overdue_hours` and a disabled workflow each become an item of Home's inbox, which the
-unattended ops rounds and fix runs pick up; GitHub starts scheduled runs on this repository hours late and sometimes
+[repair run](#repairs-without-the-owner) takes; GitHub starts scheduled runs on this repository hours late and sometimes
 drops one, so no bound is under a day. A scheduled workflow whose dispatch without inputs does what its schedule does
 also has `redispatch_hours`: once its newest run on `main` that a schedule started, or a workflow's job token
 dispatched, is older than that, Deploy's job `schedules` (`.github/scripts/redispatch.py`, after every CI run on `main`
@@ -241,14 +241,14 @@ pass, and the service keeps its last good values when a published one is refused
 | --- | --- | --- |
 | `model-router/settings/` | `//model-router:settings_check` | [Settings](../.github/workflows/settings.yml), into the Router's D1 |
 | `newsletter/content-config/` | `//newsletter:settings_check` | [Newsletter Content Config](../newsletter/docs/content-config.md) |
-| The private ops policy, rules and prompts, what they let a code change name in each private app, and those apps' [error cards](service-catalog.md#signals) | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
+| The private ops policy and prompts, and the private apps' [error cards](service-catalog.md#signals) | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
 | A private application's rule list | The private check of the pull request that pins it | [Flux](../platform/flux/README.md), from the private repository's `main`, into the cluster within a minute |
 
 A branch push that changes only files in these directories takes the settings lane
 ([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
 plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere, a
 handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. An
-unattended fix run's branch gets the usual plan as well, since the fix-run gate ([Private checks](#private-checks))
+repair run's branch gets the usual plan as well, since the fix-run gate ([Private checks](#private-checks))
 guards settings too. The lane uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run
 after the merge checks everything the values reach. To add a group, add its directory and target to `LANES`, and both
 with its workflow to this table; the full plan runs the same target through the application's `check`.
@@ -258,7 +258,7 @@ names, read the value; one it cannot read is published once the release that can
 starts the workflow again. A changed reader must still accept the value in force, which stays until then. CI checks each candidate
 Newsletter image against the published bundle and a changed Model Router reader against the branch base's budget.
 Home needs no
-such check: a policy, `fix_splits` or `private_signals` it refuses leaves the last one it accepted in force. A version that a service
+such check: a policy or `private_signals` it refuses leaves the last one it accepted in force. A version that a service
 refuses all the same is an item on Home that names the setting, the commit and the reason (`setting_refused`).
 
 ## Private checks
@@ -307,11 +307,12 @@ request that pins such a revision updates `GUARD_SINCE` too.
 On branch pushes the plan job also runs the private fix-run gate (`ops/fix_gate.py`) of the private revision the
 merge base pins, main's, never the branch's own pin. It applies to a
 branch named `claude/ops-fix-*` or `codex/ops-fix-*`, or one whose commits since the merge base carry an
-`Ops-Fix-Item:` trailer, the unattended fix runs of Home's incident inbox
-([Home design §11](../dashboard/docs/design.md#11-incident-inbox)): the change, the private files between the two pins
-included, must touch no guarded path of the base's policy, add no production file, stay within a file and line bound
-(a smaller one for production files) and stay inside the scope that was approved. The log shows only `OPS_FIX_GATE_OK`,
-`OPS_FIX_GATE_SKIPPED` or a fixed code with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`,
+`Ops-Fix-Item:` trailer: the [repair runs](#repairs-without-the-owner)' branches. The change, the private files between
+the two pins included, must touch none of the owner's guarded paths, touch a reviewed path only with the trailer of a
+review of exactly this change (`Ops-Fix-Review:`), add no production file, stay within a file and line bound (a smaller
+one for production files) and stay inside the scope of the ticket's grant when it carries one. The log shows only
+`OPS_FIX_GATE_OK`, `OPS_FIX_GATE_SKIPPED` or a fixed code with counts (`OPS_FIX_GATE_GUARDED`,
+`OPS_FIX_GATE_NOT_REVIEWED`, `OPS_FIX_GATE_TOO_LARGE`,
 `OPS_FIX_GATE_PROD_TOO_LARGE`, `OPS_FIX_GATE_NEW_PROD_FILE`, `OPS_FIX_GATE_GRANT_INVALID`, `OPS_FIX_GATE_OUT_OF_SCOPE`,
 `OPS_FIX_GATE_FAILED`); a fix run's branch whose base pin has no gate, or that has no merge base, fails
 (`OPS_FIX_GATE_UNAVAILABLE`). The same gate refuses a new script under `tools/` or `.github/`, tests excepted, on the
@@ -925,6 +926,20 @@ an organization owns. Reuse by whole tree saved little in that traffic, because 
 several merges: the last seven `main` pushes that logged a decision were all `NO_GREEN_TREE_RUN`. Scope `merged`
 reuses each merged pull request's run check by check instead.
 
+### Repairs without the owner
+
+Home gives its repair run, a Claude session, a ticket for each error it cannot repair by itself
+([Home design §14](../dashboard/docs/design.md#14-guardrails)). The run changes code and configuration through pull
+requests like any other branch. Nobody has to say yes, except where the owner's own rights are at stake:
+
+| What the change touches | Before the merge |
+| --- | --- |
+| Nothing guarded | `CI gate` green on the exact head |
+| A path the private gate lists as reviewed (login, deployment, backups, budgets' enforcement and other code whose mistakes are costly) | The same, and another Claude has reviewed the change: a session of its own that did not write it, on the final head, with every finding settled. The run then puts the reviewed change's digest into a commit as the trailer `Ops-Fix-Review:`; without one that fits the head the machine gate refuses it (`OPS_FIX_GATE_NOT_REVIEWED`), so a later change needs the review again |
+| Who may log in, what a key may do, the repair system's own brakes (its switches, limits, gates and the list of guarded paths), a budget, or deleting data | The owner's yes. The run asks for it through its report and changes nothing until then |
+
+A run never weakens a check to pass it, approves a deployment or changes a repository, branch or environment protection.
+
 ## Desired and observed state
 
 Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, the k3s
@@ -1137,7 +1152,7 @@ The release job stays failed and writes no receipt. The next record reads that r
 releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
 released from the same commit again until 1, 2, 4 … hours after the failed run ended, at most a day, and every Deploy
 run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=… retry_at=… run=…`), so Home opens
-`actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
+`actions_deploy_failed`, which the repair run takes up, and 发布 shows the unit 卡住. A newer desired commit (the fix
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
 R2, KV) are never rolled back.
 

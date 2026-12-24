@@ -1,15 +1,16 @@
 /**
- * Home starts the Claude repair run itself (docs/design.md §14, "Waking a fix run"): one POST to the owner's scheduled
+ * Home starts the Claude repair run itself (docs/design.md §14, "Waking a repair run"): one POST to the owner's scheduled
  * task, whose id the private policy names (`fix_run.wake_task`) and whose token is the optional secret
  * REPAIR_WAKE_TOKEN. The token can start that one task and nothing else.
  *
- * - When: a repair waits that ops_fix_list would hand out now (gate-round.ts repairsWaiting: the agent may act, so
- *   Home's agent switch stops the wakes too, the day's merges are not used up, and no other run holds an approval). A
- *   new task or token is also tried once with nothing waiting, so a broken one shows before it is needed.
+ * - When: a repair waits that ops_fix_list would hand out now (gate-repair.ts repairsWaiting: the agent may act, so
+ *   Home's agent switch stops the wakes too, the day's merges are not used up, and no other run holds an item). A new
+ *   task or token is also tried once with nothing waiting, so a broken one shows before it is needed.
  * - How often: one run at a time. A wake nobody answered within WAKE_ANSWER_MS is sent once more, then rests for
- *   WAKE_REST_MS; at most WAKES_PER_DAY in the policy's cap day. A run answers by calling ops_fix_list, which a wake
- *   allows outside the policy's window for WAKE_OPEN_MS. The run takes everything that waits, so the next wake keeps
- *   WAKE_QUIET_MS from the run's last call.
+ *   WAKE_REST_MS; at most WAKES_PER_DAY in the policy's cap day. A run answers by calling ops_fix_list or
+ *   ops_fix_report. It takes everything that waits, so the next wake keeps WAKE_QUIET_MS from its last call.
+ * - Two sends without an answer are an error of their own (`unanswered`, conditions.ts repair_unanswered) until a wake is
+ *   answered; Home goes on trying at the resting pace, with nothing waiting too, so it notices when waking works again.
  * - What it sends: a fixed text. No item, no app, no plan leaves Home this way, and the answer's text is not read.
  * - The endpoint has no idempotency key: the state is written before the POST, so a lost answer or a restarted Home
  *   counts as a wake and never becomes a second one at once.
@@ -31,7 +32,8 @@ export const WAKES_PER_DAY = 6;
 export const WAKE_SENDS = 2;
 export const WAKE_ANSWER_MS = 15 * MINUTE_MS;
 export const WAKE_REST_MS = 2 * HOUR_MS;
-export const WAKE_OPEN_MS = 4 * HOUR_MS;
+/** A run's call this long after a wake answers it: the task may wait for the plan's limits before it starts. */
+export const WAKE_COUNTS_MS = 4 * HOUR_MS;
 export const WAKE_QUIET_MS = 10 * MINUTE_MS;
 export const WAKE_TIMEOUT_MS = 10_000;
 
@@ -51,11 +53,11 @@ interface WakeDoc {
   readonly answered: boolean;
   /** The last send was refused: no run came of it, so none can answer it. */
   readonly refused: boolean;
-  /** Until when ops_fix_list answers outside its window; null after a send that surely started nothing. */
-  readonly open_until: number | null;
+  /** Whether a wake went unanswered, both its sends, since the last answered one. */
+  readonly missed: boolean;
   /** A run's last call. */
   readonly seen_at: number | null;
-  /** The task and token that were tried (their hash, cut), whether a run came or not. */
+  /** The task and token that were tried with nothing waiting (their hash, cut), whether a run came or not. */
   readonly tried: string | null;
 }
 
@@ -66,10 +68,14 @@ const NO_WAKE: WakeDoc = {
   sends: 0,
   answered: false,
   refused: false,
-  open_until: null,
+  missed: false,
   seen_at: null,
   tried: null,
 };
+
+/** Whether the last wake had both its sends without an answer, or an earlier one since the last answer did. */
+const missed = (doc: WakeDoc): boolean =>
+  doc.missed || (doc.sent_at !== null && !doc.answered && doc.sends >= WAKE_SENDS);
 
 export type WakeFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -77,16 +83,15 @@ export interface WakeDeps {
   readonly storage: ItemStorage;
   readonly docs: DocStore;
   readonly policy: () => PolicyState;
-  /** REPAIR_WAKE_TOKEN; unset (or not a token): Home wakes nobody and the policy's windows stand alone. */
+  /** REPAIR_WAKE_TOKEN; unset (or not a token): Home wakes nobody, and the task's own schedule stands alone. */
   readonly token: string | undefined;
-  /** The repairs a run could take now; null while none may start (gate-round.ts repairsWaiting). */
+  /** The repairs a run could take now; null while none may start (gate-repair.ts repairsWaiting). */
   readonly waiting: (now: number) => number | null;
   readonly fetcher?: WakeFetch;
 }
 
-/** What the guardrails tell and ask of the wakes (gate-round.ts fixList, fixReport). */
+/** What the guardrails tell the wakes: a run called (gate-repair.ts fixList, fixReport). */
 export interface FixWake {
-  open(now: number): boolean;
   seen(now: number): void;
 }
 
@@ -116,7 +121,7 @@ export class RepairWake implements FixWake {
     if (this.sentToday(doc, capDayStart(policy.policy, now)) >= WAKES_PER_DAY) return Infinity;
     const untried = this.key?.task === task && doc.tried !== this.key.hash;
     const waiting = this.deps.waiting(now);
-    if (waiting === null || (waiting === 0 && !untried)) return Infinity;
+    if (waiting === null || (waiting === 0 && !untried && !missed(doc))) return Infinity;
     const after = doc.sent_at === null || doc.answered ? 0 : doc.sent_at + this.pause(doc);
     return Math.max(now, after, doc.seen_at === null ? 0 : doc.seen_at + WAKE_QUIET_MS);
   }
@@ -141,37 +146,39 @@ export class RepairWake implements FixWake {
       sends,
       answered: false,
       refused: false,
-      open_until: now + WAKE_OPEN_MS,
+      missed: missed(before),
       seen_at: before.seen_at,
-      // Tried after the second send without an answer: a wrong key is not tried again by itself.
+      // Tried after the second send without an answer: with nothing waiting, a wrong key is not tried again by itself.
       tried: sends >= WAKE_SENDS ? (this.key?.hash ?? before.tried) : before.tried,
     };
     this.deps.docs.putDoc(WAKE_KEY, sent, now);
     const code = await this.send(task);
     this.deps.storage.transactionSync(() => {
       if (code !== 'ok' && code !== 'uncertain')
-        this.deps.docs.putDoc(
-          WAKE_KEY,
-          { ...sent, count: sent.count - 1, refused: true, open_until: before.open_until },
-          now,
-        );
+        this.deps.docs.putDoc(WAKE_KEY, { ...sent, count: sent.count - 1, refused: true }, now);
       this.audit('wake', { sends }, code, now);
     });
     return { code };
   }
 
-  /** Whether a wake lets ops_fix_list answer outside the policy's window at `now`. */
-  open(now: number): boolean {
-    const until = this.stored().open_until;
-    return until !== null && now < until;
+  /** Whether nobody answers Home's wakes at `now`: both sends of one had their time, and none was answered since. */
+  unanswered(now: number): boolean {
+    const doc = this.stored();
+    if (this.task() === null) return false;
+    return doc.missed || (missed(doc) && now - (doc.sent_at ?? now) >= WAKE_ANSWER_MS);
+  }
+
+  /** When a run last called; null before the first. */
+  lastSeen(): number | null {
+    return this.stored().seen_at;
   }
 
   /** A run called (ops_fix_list or ops_fix_report); in the caller's transaction. Answers the wake that was out. */
   seen(now: number): void {
     if (this.task() === null) return;
     const doc = this.stored();
-    const answers = !doc.answered && !doc.refused && this.open(now);
-    const answer = answers ? { answered: true, tried: this.key?.hash ?? doc.tried } : {};
+    const answers = !doc.answered && !doc.refused && doc.sent_at !== null && now - doc.sent_at < WAKE_COUNTS_MS;
+    const answer = answers ? { answered: true, missed: false, tried: this.key?.hash ?? doc.tried } : {};
     this.deps.docs.putDoc(WAKE_KEY, { ...doc, seen_at: now, ...answer }, now);
     if (answers) this.audit('wake_answered', {}, 'ok', now);
   }

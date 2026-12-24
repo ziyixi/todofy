@@ -11,7 +11,7 @@ import {
   todofyUnreachable,
   type Scenario,
 } from '../test/fixtures';
-import { itemSummary, opsInbox } from '../test/ops-fixtures';
+import { askedItem, asking, itemSummary, opsInbox } from '../test/ops-fixtures';
 
 async function showItems(scenario: Scenario) {
   freezeClock();
@@ -30,126 +30,38 @@ describe('提醒', () => {
     expect(within(strip).queryByRole('list')).toBeNull();
   });
 
-  it('never says 全部正常 over what the inbox has for the owner: it counts it and links to those items', async () => {
-    const incident = {
-      name: 'opsIncidents/out_of_window',
-      first_at: '2026-09-29T13:00:00.000Z',
-      last_at: '2026-09-29T13:10:00.000Z',
-      count: 1,
-      item: 'opsItems/M-20',
-    };
-    await showItems({ ...healthy(), inbox: opsInbox({ incidents: [incident] }) });
-    expect(screen.queryByText('全部正常')).toBeNull();
-    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ });
-    const link = within(strip).getByRole('link', { name: '有 1 件需要你处理' });
-    expect(link).toHaveAttribute('href', '#/items/state/needs_owner');
-    // An incident is critical; an item that needs the owner is as severe as it is.
-    expect(link.querySelector('.level-danger')).not.toBeNull();
-  });
-
-  it('counts what needs the owner as warning while none of it is critical', async () => {
+  it('never says 全部正常 while something waits for the owner: it counts it and links to 事项', async () => {
     await showItems({
       ...healthy(),
-      inbox: opsInbox({ needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' })] }),
+      inbox: opsInbox({
+        items: [
+          askedItem(),
+          askedItem({ name: 'opsItems/M-18', report: asking({ ask: 'step', step: '合成的一步' }) }),
+          itemSummary({ name: 'opsItems/M-19' }),
+          askedItem({ name: 'opsItems/M-20', active: false }),
+        ],
+      }),
     });
-    const strip = await screen.findByRole('region', { name: /^有 2 件需要你处理 ?· 下次巡检 01:30$/ });
-    expect(within(strip).getByRole('link', { name: '有 2 件需要你处理' }).querySelector('.level-warn')).not.toBeNull();
     expect(screen.queryByText('全部正常')).toBeNull();
+    // What Claude is on and what recovered by itself are not the owner's.
+    const strip = screen.getByRole('region', { name: /^有 2 件等你 ?· 下次巡检 01:30$/ });
+    expect(within(strip).getByRole('link', { name: '有 2 件等你' })).toHaveAttribute('href', '#/items');
+  });
+
+  it('says 全部正常 while others are on what is broken', async () => {
+    await showItems({ ...healthy(), inbox: opsInbox({ items: [itemSummary()] }) });
+    expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument();
   });
 
   it('counts what waits for the owner beside the reminders, so the two never contradict each other', async () => {
-    await showItems({
-      ...oneWarning(),
-      inbox: opsInbox({
-        needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' }), itemSummary({ name: 'opsItems/M-19' })],
-      }),
-    });
-    const strip = await screen.findByRole('region', { name: '1 项需关注' });
-    expect(await within(strip).findByRole('link', { name: '3 件需要你处理' })).toHaveAttribute(
-      'href',
-      '#/items/state/needs_owner',
-    );
-  });
-
-  it('counts no item whose condition recovered: 全部正常 stays', async () => {
-    await showItems({
-      ...healthy(),
-      inbox: opsInbox({
-        needs_owner: [
-          itemSummary({ name: 'opsItems/M-19', severity: 'critical', active: false }),
-          itemSummary({ name: 'opsItems/M-20', severity: 'critical', active: false }),
-        ],
-      }),
-    });
-    expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument();
-    expect(screen.queryByText(/件需要你处理/)).toBeNull();
-  });
-
-  it('counts only the items whose condition is present, and is critical only for those', async () => {
-    await showItems({
-      ...healthy(),
-      inbox: opsInbox({
-        needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-19', severity: 'critical', active: false })],
-      }),
-    });
-    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ });
-    expect(within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-warn')).not.toBeNull();
-  });
-
-  it('counts no security item whose condition recovered either: Home closes it by itself', async () => {
-    await showItems({
-      ...healthy(),
-      inbox: opsInbox({
-        needs_owner: [
-          itemSummary({ name: 'opsItems/M-19', severity: 'critical', security: true, active: false }),
-          itemSummary({ name: 'opsItems/M-20', active: false }),
-        ],
-      }),
-    });
-    expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument();
-  });
-
-  it('counts a recovered item while Home has no policy it can use, as nothing closes it then', async () => {
-    await showItems({
-      ...healthy(),
-      inbox: opsInbox({
-        policy: 'missing',
-        needs_owner: [itemSummary({ name: 'opsItems/M-19', severity: 'critical', security: true, active: false })],
-      }),
-    });
-    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ });
-    expect(
-      within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-danger'),
-    ).not.toBeNull();
-  });
-
-  // The Worker lists the live items first: what it left out recovered too once its list holds a recovered item.
-  const cut: [string, ReturnType<typeof itemSummary>[], number][] = [
-    [
-      'ends with recovered items, so the ones left out recovered too',
-      [
-        ...Array.from({ length: 18 }, (_, n) => itemSummary({ name: `opsItems/M-${String(n + 1)}` })),
-        itemSummary({ name: 'opsItems/M-31', active: false }),
-        itemSummary({ name: 'opsItems/M-32', active: false }),
-      ],
-      18,
-    ],
-    [
-      'holds live items only, so the ones left out count as live',
-      Array.from({ length: 20 }, (_, n) => itemSummary({ name: `opsItems/M-${String(n + 1)}` })),
-      23,
-    ],
-  ];
-  it.each(cut)('reads a cut list that %s', async (_name, items, count) => {
-    await showItems({ ...healthy(), inbox: opsInbox({ needs_owner: items, needs_owner_omitted: 3 }) });
-    expect(
-      screen.getByRole('region', { name: new RegExp(`^有 ${String(count)} 件需要你处理 ?· 下次巡检 01:30$`) }),
-    ).toBeInTheDocument();
+    await showItems({ ...oneWarning(), inbox: opsInbox({ items: [askedItem()] }) });
+    const strip = await screen.findByRole('region', { name: '1 项现在就有影响' });
+    expect(await within(strip).findByRole('link', { name: '1 件等你' })).toHaveAttribute('href', '#/items');
   });
 
   it('shows one warning, with what it costs the owner', async () => {
     await showItems(oneWarning());
-    const strip = screen.getByRole('region', { name: '1 项需关注' });
+    const strip = screen.getByRole('region', { name: '1 项现在就有影响' });
     const item = within(strip).getByRole('listitem');
     expect(item).toHaveTextContent('邮件 → 任务 › 生成摘要：模型预算超过 80%（82%） · 开始于 昨天 11:20');
     expect(within(item).getAllByRole('link')[0]).toHaveAttribute('href', '#/flows/mail-to-task/consume');
@@ -181,7 +93,8 @@ describe('提醒', () => {
       badges: { ...base.home.badges, ops: 1 },
     };
     await showItems({ ...base, home });
-    const strip = screen.getByRole('region', { name: '1 项故障' });
+    // By what it costs, not by how bad its app calls it.
+    const strip = screen.getByRole('region', { name: '1 项以后才有影响' });
     expect(within(strip).getByRole('listitem')).toHaveTextContent('短链接：备份过旧');
     expect(within(strip).getByRole('link', { name: /^查看：短链接/ })).toHaveAttribute('href', '#/apps/links');
     expect(within(strip).getByText('影响：这几天的新数据还没有备份，出事就找不回来')).toBeVisible();
@@ -189,22 +102,22 @@ describe('提醒', () => {
 
   it('names the app that cannot be reached and opens its page', async () => {
     await showItems(todofyUnreachable());
-    const strip = screen.getByRole('region', { name: '1 项故障' });
+    const strip = screen.getByRole('region', { name: '1 项现在就有影响' });
     expect(within(strip).getByRole('listitem')).toHaveTextContent('邮件 › 摘要：应用无法连接');
     expect(within(strip).getByRole('link', { name: /^查看/ })).toHaveAttribute('href', '#/apps/todofy');
   });
 
-  it('never says 全部正常 while a tile is 未知 or 需关注: observed items lead, unknown first', async () => {
+  it('never says 全部正常 while a tile is 未知 or 需关注: what is missing now leads, what cannot be read follows', async () => {
     await showItems(observedOnly());
     expect(screen.queryByText('全部正常')).toBeNull();
-    const strip = screen.getByRole('region', { name: '1 项未知 · 1 项需关注' });
+    const strip = screen.getByRole('region', { name: '1 项现在就有影响 · 1 项看不清' });
     const items = within(strip).getAllByRole('listitem');
     expect(items.map((item) => item.querySelector('.strip-text')?.textContent)).toEqual([
-      '邮件 › 摘要：无法连接',
       '个人网站：HTTP 状态异常',
+      '邮件 › 摘要：无法连接',
     ]);
     // An observed item of an entry opens the entry's page.
-    expect(within(items[0]!).getByRole('link')).toHaveAttribute('href', '#/apps/todofy');
+    expect(within(items[1]!).getByRole('link')).toHaveAttribute('href', '#/apps/todofy');
   });
 
   it('says so when the scheduled checks stopped (C3)', async () => {
@@ -225,7 +138,7 @@ describe('提醒', () => {
       refresh: { ...base.home.refresh, last_tick_at: lastTick },
     };
     await showItems({ ...base, home });
-    const strip = screen.getByRole('region', { name: '1 项需关注' });
+    const strip = screen.getByRole('region', { name: '1 项现在就有影响' });
     expect(within(strip).getByText(/定时检查已/, { selector: '.strip-note' })).toHaveTextContent(
       '定时检查已 3 小时 未运行：自动降载和金丝雀都已停止，页面数据可能过时。',
     );
@@ -275,7 +188,7 @@ describe('提醒', () => {
     };
     await showItems({ ...base, home });
     const user = userEvent.setup();
-    const strip = screen.getByRole('region', { name: /1 项故障 · 3 项需关注/ });
+    const strip = screen.getByRole('region', { name: '3 项现在就有影响 · 1 项以后才有影响' });
 
     expect(within(strip).getByText(/2 项提醒暂不能关闭：提醒控制存储已满/)).toBeInTheDocument();
 

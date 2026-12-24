@@ -5,7 +5,7 @@ needs is held here and served over standard MCP, so a new one is set up by readi
 
 ## How to switch
 
-1. The owner adds the three connections to the new assistant and signs in. Only the owner can: each vendor puts it in
+1. The owner adds the two connections to the new assistant, the main one and `/ops-owner`, and signs in. Only the owner can: each vendor puts it in
    its own settings page, and the login is Access's. The server knows a connection by its address, so any name will do:
    ChatGPT refuses "Personal Cloud", and it is "Todofy Cloud" there.
 2. The owner tells it: **「你来接手做我的个人助理：调用工具 assistant_setup，照着做。」** It keeps the skill,
@@ -110,8 +110,7 @@ It can recur during the 90 minutes after the last finish. A channel without enab
 
 - A trial is not the day's run. It is kept apart (`task_trials`), so the last assistant's run is neither stopped nor
   counted twice, and the owner sees the trial's message marked 「试跑」.
-- It writes only what the task's text itself says. The operations round is tried by reading `ops_overview` alone;
-  `ops_checkin` refuses a trial before it reaches Home.
+- It writes only what the task's text itself says.
 - It is finished with `schedule_finish` on the connection the task writes on, which shows that the vendor lets a run
   write there without asking.
 - Changing hands or moving a task to another channel with `schedule_set` clears that task’s trials.
@@ -122,9 +121,9 @@ Anything the assistant uses follows these rules, so that it survives a change:
 
 | Rule | How it is held |
 | --- | --- |
-| The assistant reads and writes only through Personal MCP's tools, never through a vendor's own API or file | One Worker, three connections ([Connection](connection.md)) |
+| The assistant reads and writes only through Personal MCP's tools, never through a vendor's own API or file | One Worker, two connections of the assistant's ([Connection](connection.md)) |
 | Every text it works from has its source here; what the assistant keeps is a copy | Below |
-| How to act on an answer travels with the answer (`instructions`), not in a prompt | `day_brief`, `schedule_start`, `assistant_setup`; Home serves the operations prompts |
+| How to act on an answer travels with the answer (`instructions`), not in a prompt | `day_brief`, `schedule_start`, `assistant_setup`; Home serves the operations brief's |
 | A tool, a text or a page calls it 「助理」, never a product's name | `worker/test/skill.test.ts` for the skill; review for the rest |
 | Who calls is told by the server from the client's own name in the MCP envelope, never by an argument | `worker/src/assistants.ts` |
 | A scheduled task is one assistant's at a time | `scheduled_tasks.assistant`, moved by `assistant_take_over`; another one's run of it stops |
@@ -146,7 +145,7 @@ own connector to that service.
 | When the alarms of a channel ring | `channel_slots` | The new one sets the same alarms from `alarms` |
 | Which tasks run, when, whose they are, and their history | `scheduled_tasks`, `scheduled_runs` | `assistant_take_over` moves them; the history goes on |
 | What each task does | `task_texts` (`schedule_list` with a task, `schedule_text_set`) | Handed to the run by `schedule_next` or `schedule_start` as `work` |
-| The operations round's and briefs' instructions | The private policy, served by Home | Nothing to do |
+| The operations brief's instructions | The private policy, served by Home | Nothing to do |
 | Which assistant is in charge | `assistant_terms` | `assistant_take_over` |
 | Logins to other services (accounts) | Each vendor's account | The owner connects them again |
 | The assistant's own memory and chats | The vendor | Lost, but for what is in Memory and Work |
@@ -156,17 +155,15 @@ repository or a log. A text changes only when the owner asks in the conversation
 20), and the next morning's brief names a changed one, so that a text that something else talked the assistant into is
 seen and put back.
 
-A task without a text is handed out as no trial, the operations round included, so it cannot move: `assistant_check`
-names it under `texts_kept`.
+A task without a text is handed out as no trial, so it cannot move: `assistant_check` names it under `texts_kept`.
 
 ## What stops a double run
 
 A run is done once: whoever starts it second is told to stop while the first runs or once it is done. `holdsBack` also
 stops a run whose task is another assistant's, when the caller is certainly not that one: a vendor the server knows, or
 one that was in charge before. A client without a name, or with a name never heard of, goes on: a vendor that renames
-its client must not stop the owner's tasks. The operations round matters most, because Home counts a second round in a
-day as a fault and lowers the agent's mode; `ops_checkin` therefore refuses it before it reaches Home. The name is what
-the client says of itself, so it only divides the work. Access alone decides who may connect.
+its client must not stop the owner's tasks. The name is what the client says of itself, so it only divides the work.
+Access alone decides who may connect.
 
 A task nobody ever reported on is nobody's, and holds nobody back. Scheduled runs of the owner's Claude project use none
 of these calls and are never held back.

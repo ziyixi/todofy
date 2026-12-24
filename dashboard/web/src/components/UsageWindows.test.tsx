@@ -82,9 +82,8 @@ describe('the windows of expected usage', () => {
     });
     const cards = within(windows).getAllByRole('listitem');
     expect(cards[0]).toHaveTextContent('Durable Objects 请求进行中');
-    // An expected window is not a problem: an informational mark on a plain card, never a warning.
+    // An expected window is not a problem: an informational mark, never a warning.
     expect(cards[0]?.querySelector('.pill')).toHaveClass('pill-info');
-    expect(cards[0]?.className).not.toMatch(/card-tone/);
     expect(cards[0]).toHaveTextContent('预计多用 40,000 次 · 你在 Home 上登记');
     expect(cards[1]).toHaveTextContent('全部额度已结束');
     expect(cards[1]).toHaveTextContent('未填预计增量 · 运维 agent 登记');

@@ -1,18 +1,18 @@
 /**
  * The guardrails' test harness (src/guardrails/): HomeState's real schema on node:sqlite (backup-fixture.ts), the inbox
- * and the guardrails over it, and a synthetic policy compiled from the policy fixture with synthetic operations, rules
- * and registry declarations of its own (none of its values is the private policy's). Instants are fixed: the fixture's
- * zone is Asia/Tokyo, its ops-round slots 06:10 and 18:40 (window 3 minutes before to 35 after, lease 17 minutes) and
- * its fix-run slot 09:20 (2 before, 25 after). The owner's passkey proofs are a stand-in (FakeProofs) with
- * src/passkeys.ts's rules: one purpose, spent at the first check, expiring.
+ * and the guardrails over it, a synthetic policy compiled from the policy fixture, and synthetic operations and error
+ * cards beside the registry's (none of the values is the private policy's). The policy's bounds the tests lean on: two
+ * operations an app and nine T1 a day (UTC days), seven owner writes a day with four closes or shelves among them, one
+ * merge a day under a lock of 95 minutes, six days of shelving, 30 hours before an undone operation runs again. The
+ * owner's passkey proofs are a stand-in (FakeProofs) with src/passkeys.ts's rules: one purpose, spent at the first
+ * check, expiring.
  */
 import { expect } from 'vitest';
 import type { ReadRows } from '../src/items/audit.ts';
 import type { OpsSeverity } from '../src/api-types.ts';
 import { ITEMS_MAX, type Item } from '../src/items/schema.ts';
 import { ItemStore } from '../src/items/store.ts';
-import type { FixSplits } from '../src/fix-splits.ts';
-import { Guardrails, type LeaseRef } from '../src/guardrails/gate.ts';
+import { Guardrails } from '../src/guardrails/gate.ts';
 import type { MergedScopeEnv, ScopeFetch } from '../src/guardrails/fix-grant.ts';
 import { SWITCHES_KEY, type DocStore, type SwitchesDoc } from '../src/guardrails/switches.ts';
 import { RepairWake, type WakeFetch } from '../src/guardrails/wake.ts';
@@ -21,23 +21,21 @@ import { hashProof, purposeKey, type PasskeyProofs, type PasskeyPurpose, type Pr
 import { toBase64Url } from '../src/webauthn.ts';
 import { REGISTRY } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
+import type { SignalCard } from '../src/signal-cards.ts';
 import { homeStore, type SqliteStore } from './backup-fixture.ts';
-import { at, edited, listAt, type Json, type JsonObject } from './ops-policy-fixture.ts';
+import { at, edited, listAt, type JsonObject } from './ops-policy-fixture.ts';
 
 export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
 export const DAY = 86_400_000;
-/** 18:40 in Tokyo on 2026-11-28: an ops-round slot. */
-export const ROUND = Date.parse('2026-11-28T09:40:00Z');
-/** 06:10 in Tokyo on 2026-11-29: the next slot. */
-export const NEXT_ROUND = Date.parse('2026-11-28T21:10:00Z');
-/** 09:20 in Tokyo on 2026-11-29: a fix-run slot. */
-export const FIX = Date.parse('2026-11-29T00:20:00Z');
+/** The tests' instant: 09:40 of a UTC day, so an hour or a few of a test stay within one day of the caps. */
+export const NOW = Date.parse('2026-11-28T09:40:00Z');
 
-/** Synthetic declarations the tests' registry adds to the real one. */
-const declared = (
-  def: Pick<OperationDef, 'entry' | 'id' | 'tier' | 'undo' | 'until_max_hours' | 'target' | 'expected_signals'>,
-): OperationDef => ({
+type SyntheticOp = Pick<OperationDef, 'entry' | 'id' | 'tier' | 'undo' | 'until_max_hours' | 'target'> &
+  Partial<OperationDef>;
+
+/** A synthetic operation as an app's app.toml declares it. */
+const declared = (def: SyntheticOp): OperationDef => ({
   title: '合成操作',
   description: '测试用的合成操作。',
   method: 'run_op',
@@ -45,145 +43,132 @@ const declared = (
   per_utc_day: null,
   via: null,
   cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+  expected_signals: [],
   ...def,
 });
-export const TEST_REGISTRY: RegistryDef = {
-  ...REGISTRY,
-  operations: [
-    ...REGISTRY.operations,
-    declared({
-      entry: 'mail-hero',
-      id: 'synthetic_pause',
-      tier: 'T2',
-      undo: 'expires',
-      until_max_hours: 20,
-      target: null,
-      expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }],
-    }),
-    declared({
-      entry: 'mail-hero',
-      id: 'synthetic_retry',
-      tier: 'T1',
-      undo: 'idempotent',
-      until_max_hours: null,
-      target: 'plan',
-      expected_signals: [],
-    }),
-    declared({
-      entry: 'home',
-      id: 'synthetic_switch',
-      tier: 'T2',
-      undo: 'manual',
-      until_max_hours: null,
-      target: null,
-      expected_signals: [],
-    }),
-    declared({
-      entry: 'mail-hero',
-      id: 'synthetic_hold',
-      tier: 'T1',
-      undo: 'expires',
-      until_max_hours: 16,
-      target: null,
-      expected_signals: [],
-    }),
-  ],
-};
 
-const rule = (id: string, app: string, source: string, signals: string[], disposition: JsonObject): JsonObject => ({
-  app,
-  disposition,
-  id,
-  security: false,
-  signals,
-  source,
+/** Mail Hero's synthetic operations, and one of Home's: timed ones, one on the item's own object, one done by hand. */
+const OPERATIONS: readonly OperationDef[] = [
+  declared({
+    entry: 'mail-hero',
+    id: 'synthetic_pause',
+    tier: 'T2',
+    undo: 'expires',
+    until_max_hours: 20,
+    target: null,
+    expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }],
+  }),
+  declared({
+    entry: 'mail-hero',
+    id: 'synthetic_hold',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 16,
+    target: null,
+  }),
+  declared({
+    entry: 'mail-hero',
+    id: 'synthetic_mute',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 5,
+    target: 'plan',
+  }),
+  declared({
+    entry: 'mail-hero',
+    id: 'synthetic_retry',
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: 'plan',
+  }),
+  declared({
+    entry: 'home',
+    id: 'synthetic_switch',
+    tier: 'T2',
+    undo: 'manual',
+    until_max_hours: null,
+    target: null,
+  }),
+];
+
+/** An error's card: Mail Hero's, something missing later, the repair run's at once, unless `fields` say other. */
+const card = (code: string, fields: Partial<SignalCard> = {}): SignalCard => ({
+  source: 'mail-hero',
+  code,
+  name: '合成：一个错误',
+  loss: 'later',
+  loss_text: '合成：晚一点会少一样东西',
+  repair: 'claude',
+  wait_minutes: 0,
+  ...fields,
 });
 
-/** The synthetic policy's documents: the fixture's, approved, with the tests' operations, rules and lists. */
+const CARDS: readonly SignalCard[] = [
+  // The repair run's: something missing now, something later, and one that follows from the first.
+  card('synthetic_down', { loss: 'now', loss_text: '合成：现在少一样东西' }),
+  card('synthetic_slow'),
+  card('synthetic_echo', { caused_by: [{ source: '*', code: 'synthetic_down' }] }),
+  // A ready operation's: Mail Hero's own, its shed, and Home's refresh, named by a card for any app and by Mail Hero's.
+  card('synthetic_late', { repair: 'op', op: 'backup_now' }),
+  card('synthetic_load', { repair: 'op', op: 'shed', loss: 'now' }),
+  card('synthetic_unread', { source: '*', repair: 'op', op: 'refresh' }),
+  card('synthetic_stale', {
+    repair: 'op',
+    op: 'refresh',
+    op_app: 'dashboard',
+    caused_by: [{ source: '*', code: 'synthetic_down' }],
+  }),
+  // Operations Home may not run by itself: on an object the item lacks, a T2 one, one planned only.
+  card('synthetic_stuck', { repair: 'op', op: 'synthetic_retry' }),
+  card('synthetic_held', { repair: 'op', op: 'synthetic_pause' }),
+  card('synthetic_drift', { source: 'dashboard', repair: 'op', op: 'synthetic_refresh' }),
+  // The owner's step, and one that passes by itself.
+  card('synthetic_login', { repair: 'owner', owner_step: '合成：重新登录一次' }),
+  card('synthetic_passing', { repair: 'self', loss: 'nothing' }),
+];
+
+/** The registry with the synthetic operations and cards. */
+export const TEST_REGISTRY: RegistryDef = {
+  ...REGISTRY,
+  operations: [...REGISTRY.operations, ...OPERATIONS],
+  signals: [...REGISTRY.signals, ...CARDS],
+};
+
+/** The synthetic policy's documents: the fixture's, approved, with Home's and the tests' operations and their lists. */
 export function basePolicy(value: JsonObject): void {
   value.status = 'approved';
   const policy = at(value, 'policy');
-  policy.auto_read_only = { agent_mode: ['out_of_window', 'cap_exhausted'], mcp_command: ['forbidden_request'] };
+  policy.auto_read_only = { agent_mode: [], mcp_command: ['forbidden_request'] };
   at(policy, 'home_only').ops = [
     { app: 'synthetic-infra', op: 'synthetic_repair' },
     { app: 'home', op: 'synthetic_switch' },
   ];
   at(policy, 'ops_command').ops = [
     { app: 'home', op: 'synthetic_refresh' },
+    { app: 'home', op: 'usage_window' },
+    { app: 'mail-hero', op: 'backup_now' },
     { app: 'mail-hero', op: 'synthetic_hold' },
+    { app: 'mail-hero', op: 'synthetic_mute' },
     { app: 'mail-hero', op: 'synthetic_pause' },
   ];
+  const t1 = { agent_per_day: 3, effects: [], tier: 'T1' };
   listAt(value, 'ops').push(
+    { ...t1, app: 'home', op: 'refresh', undo: 'idempotent' },
+    { ...t1, app: 'home', op: 'usage_window', undo: 'expires', until_max_hours: 72 },
+    { ...t1, app: 'mail-hero', op: 'synthetic_hold', undo: 'expires', until_max_hours: 16 },
+    { ...t1, app: 'mail-hero', op: 'synthetic_mute', undo: 'expires', until_max_hours: 5 },
+    { ...t1, app: 'mail-hero', op: 'synthetic_retry', undo: 'idempotent' },
     {
-      agent_per_day: 2,
+      ...t1,
       app: 'mail-hero',
-      effects: [],
       expected_signals: [{ code: 'synthetic_paused', source: 'mail-hero' }],
       op: 'synthetic_pause',
       tier: 'T2',
       undo: 'expires',
       until_max_hours: 20,
     },
-    { agent_per_day: 3, app: 'mail-hero', effects: [], op: 'synthetic_retry', tier: 'T1', undo: 'idempotent' },
-    {
-      agent_per_day: 1,
-      app: 'home',
-      effects: ['synthetic_effect_a'],
-      op: 'synthetic_switch',
-      tier: 'T2',
-      undo: 'manual',
-    },
-    {
-      agent_per_day: 2,
-      app: 'mail-hero',
-      effects: [],
-      op: 'synthetic_hold',
-      tier: 'T1',
-      undo: 'expires',
-      until_max_hours: 16,
-    },
-  );
-  const then = { hint: 'Synthetic: read the step that failed.', plan: 'code_change' };
-  listAt(value, 'rules').push(
-    rule('R-mail-hero-44', 'mail-hero', 'mail-hero', ['synthetic_load'], {
-      hours: 5,
-      kind: 't1_op',
-      max_attempts: 2,
-      op: 'shed',
-      then,
-      verify: { expect: 'cleared' },
-    }),
-    rule('R-mail-hero-45', 'mail-hero', 'mail-hero', ['synthetic_stuck'], {
-      hint: 'Synthetic: pause, then look.',
-      hours: 6,
-      kind: 't2_proposal',
-      max_attempts: 1,
-      op: 'synthetic_pause',
-    }),
-    rule('R-mail-hero-46', 'mail-hero', 'mail-hero', ['synthetic_plan_fail'], {
-      kind: 't1_op',
-      max_attempts: 2,
-      op: 'synthetic_retry',
-      then,
-      verify: { expect: 'cleared' },
-    }),
-    rule('R-mail-hero-47', 'mail-hero', 'mail-hero', ['synthetic_slow'], {
-      hint: 'Synthetic: pause it a while.',
-      kind: 'needs_owner',
-      ops: ['synthetic_pause'],
-      plan: 'runtime_op',
-    }),
-    rule('R-home-44', 'home', '*', ['synthetic_drift'], {
-      hint: 'Synthetic: switch it on Home.',
-      kind: 'needs_owner',
-      ops: ['synthetic_switch'],
-      plan: 'runtime_op',
-    }),
-    rule('R-home-45', 'home', 'dashboard', ['ops_selftest'], {
-      hint: 'Synthetic: the self-test path.',
-      kind: 'needs_owner',
-      plan: 'code_change',
-    }),
+    { ...t1, app: 'home', effects: ['synthetic_effect_a'], op: 'synthetic_switch', tier: 'T2', undo: 'manual' },
   );
 }
 
@@ -233,13 +218,14 @@ export class FakeProofs implements PasskeyProofs {
 
 export interface Harness {
   readonly store: SqliteStore;
-  /** The owner's passkey proofs the guardrails spend (Home's approvals, switches up, incidents cleared). */
+  /** The owner's passkey proofs the guardrails spend. */
   readonly proofs: FakeProofs;
   readonly items: ItemStore;
   readonly guard: Guardrails;
   readonly readRows: ReadRows;
   readonly docs: DocStore;
   readonly wake: RepairWake;
+  readonly registry: RegistryDef;
   /** The policy state the inbox and the guardrails read; tests may replace it. */
   state: PolicyState;
 }
@@ -247,7 +233,6 @@ export interface Harness {
 export interface HarnessOptions {
   /** The private registration entries' app directories by entry id. */
   readonly fixRoots?: Readonly<Record<string, string>>;
-  readonly fixSplits?: FixSplits;
   readonly fixGrantKey?: string | undefined;
   readonly mergedScopeEnv?: MergedScopeEnv | undefined;
   readonly scopeFetch?: ScopeFetch | undefined;
@@ -256,18 +241,9 @@ export interface HarnessOptions {
   readonly wakeFetch?: WakeFetch;
 }
 
-/** A new HomeState store with the inbox and the guardrails under the synthetic policy (`edit`ed). */
-export async function harness(
-  edit?: (value: JsonObject) => void,
-  registry: RegistryDef = TEST_REGISTRY,
-  options: HarnessOptions = {},
-): Promise<Harness> {
-  const store = homeStore();
-  const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(
-    query: string,
-    ...values: SqlStorageValue[]
-  ): T[] => store.storage.sql.exec<T>(query, ...values).toArray();
-  const docs: DocStore = {
+/** HomeState's `state` documents on `store`. */
+function docStore(store: SqliteStore, readRows: ReadRows): DocStore {
+  return {
     doc: (key) => {
       const row = readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', key)[0];
       return row === undefined ? null : (JSON.parse(row.doc) as unknown);
@@ -281,12 +257,27 @@ export async function harness(
       );
     },
   };
+}
+
+/** A new HomeState store with the inbox and the guardrails under the synthetic policy (`edit`ed). */
+export async function harness(
+  edit?: (value: JsonObject) => void,
+  registry: RegistryDef = TEST_REGISTRY,
+  options: HarnessOptions = {},
+): Promise<Harness> {
+  const store = homeStore();
+  const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(
+    query: string,
+    ...values: SqlStorageValue[]
+  ): T[] => store.storage.sql.exec<T>(query, ...values).toArray();
+  const docs = docStore(store, readRows);
   const proofs = new FakeProofs();
   const h: Harness = {
     store,
     readRows,
     docs,
     proofs,
+    registry,
     state: await policyState(edit, registry),
     items: undefined as unknown as ItemStore,
     guard: undefined as unknown as Guardrails,
@@ -301,56 +292,25 @@ export async function harness(
     ...(options.wakeFetch === undefined ? {} : { fetcher: options.wakeFetch }),
   });
   const items = new ItemStore(store.storage, readRows, () => inboxPolicy(h.state));
-  const guard = observed(
-    new Guardrails({
-      storage: store.storage,
-      readRows,
-      docs,
-      inbox: items,
-      policy: () => h.state,
-      registry,
-      ...(options.fixRoots === undefined ? {} : { fixRoots: options.fixRoots }),
-      ...(options.fixSplits === undefined ? {} : { fixSplits: () => options.fixSplits ?? {} }),
-      proofs,
-      fixGrantKey: options.fixGrantKey,
-      wake,
-      mergedScopeEnv: options.mergedScopeEnv,
-      scopeFetch: options.scopeFetch,
-    }),
-  );
+  const guard = new Guardrails({
+    storage: store.storage,
+    readRows,
+    docs,
+    inbox: items,
+    policy: () => h.state,
+    registry: () => registry,
+    ...(options.fixRoots === undefined ? {} : { fixRoots: options.fixRoots }),
+    proofs,
+    fixGrantKey: options.fixGrantKey,
+    wake,
+    mergedScopeEnv: options.mergedScopeEnv,
+    scopeFetch: options.scopeFetch,
+  });
   return Object.assign(h, { items, guard, wake });
 }
 
-/** Every refusal code a harness's guardrails answered in this file's tests (guardrails.test.ts checks they cover all). */
-export const OBSERVED = new Set<string>();
-
-function record(outcome: unknown): void {
-  if (typeof outcome === 'object' && outcome !== null && (outcome as { ok?: unknown }).ok === false)
-    OBSERVED.add(String((outcome as { code?: unknown }).code));
-}
-
-/** `guard` with every method's answer recorded in OBSERVED. */
-function observed(guard: Guardrails): Guardrails {
-  return new Proxy(guard, {
-    get(target, key, receiver) {
-      const value: unknown = Reflect.get(target, key, receiver);
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => {
-        const result: unknown = (value as (...inner: unknown[]) => unknown).apply(target, args);
-        if (result instanceof Promise)
-          return result.then((answer: unknown) => {
-            record(answer);
-            return answer;
-          });
-        record(result);
-        return result;
-      };
-    },
-  });
-}
-
-/** Stores the switches as the owner would on Home (with the passkey of a later release), well before the tests' instants. */
-export function setSwitches(h: Harness, agent: string | null, command: string | null, set = ROUND - 30 * DAY): void {
+/** Stores the switches as the owner raised them on Home, well before the tests' instants. */
+export function setSwitches(h: Harness, agent: string | null, command: string | null, set = NOW - 30 * DAY): void {
   const doc: SwitchesDoc = {
     ...(agent === null
       ? {}
@@ -362,12 +322,12 @@ export function setSwitches(h: Harness, agent: string | null, command: string | 
   h.docs.putDoc(SWITCHES_KEY, doc, set);
 }
 
-/** An item of `code` (Mail Hero's by default), created at `now`. */
+/** An item of `code` (Mail Hero's by default), created at `now`; nobody has it until Home goes through the inbox. */
 export function newItem(
   h: Harness,
   code: string,
   options: { app?: string; object?: string; severity?: OpsSeverity; metrics?: Record<string, number> } = {},
-  now = ROUND - HOUR,
+  now = NOW - HOUR,
 ): Item {
   expect(h.items.count()).toBeLessThan(ITEMS_MAX);
   return h.items.create(
@@ -385,38 +345,7 @@ export function newItem(
   );
 }
 
-/** Checks in a round at `now` (ROUND by default) and answers its lease. */
-export async function checkIn(h: Harness, now = ROUND): Promise<LeaseRef> {
-  const outcome = await h.guard.checkin('ops', { action: 'start' }, now);
-  if (!outcome.ok || outcome.token === undefined)
-    throw new Error(`synthetic check-in refused: ${outcome.ok ? 'no token' : outcome.code}`);
-  return { lease_id: outcome.lease_id, token: outcome.token };
-}
-
 export const text = (value: string) => ({ text: value, agent_authored: true as const });
-
-/** The files a synthetic code change touches: none of them under the fixture's guarded path. */
-export const FIX_SCOPE = ['synthetic/app/step.ts', 'synthetic/app/step.test.ts'];
-
-/** A plan draft as the agent writes it: no ids, versions or fingerprints; a code change (the default) names FIX_SCOPE. */
-export function draft(recommendation: JsonObject = {}, alternatives: JsonObject[] = []): Record<string, Json> {
-  const option = (fields: JsonObject): JsonObject => ({
-    type: 'code_change',
-    op: '',
-    target: 'mail-hero',
-    params: {},
-    summary: text('Synthetic: change the step.'),
-    ...((fields.type ?? 'code_change') === 'code_change' ? { scope: FIX_SCOPE } : {}),
-    ...fields,
-  });
-  return {
-    conclusion: text('合成：一个合成问题。'),
-    root_cause: text('Synthetic: the step fails at its second call.'),
-    recommendation: option(recommendation),
-    alternatives: alternatives.map(option),
-    consequence: text('Synthetic: it keeps failing.'),
-  };
-}
 
 /** A request id `n`. */
 export const request = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -427,15 +356,12 @@ export function audit(h: Harness): {
   lease_id: string | null;
   request_id: string | null;
   item: number | null;
-  rule_id: string | null;
   op: string;
   params: string;
   result: string;
   verify: string | null;
 }[] {
-  return h.readRows(
-    'SELECT via, lease_id, request_id, item, rule_id, op, params, result, verify FROM ops_audit ORDER BY rowid',
-  );
+  return h.readRows('SELECT via, lease_id, request_id, item, op, params, result, verify FROM ops_audit ORDER BY rowid');
 }
 
 /** The stored switches. */

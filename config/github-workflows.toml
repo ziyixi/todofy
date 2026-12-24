@@ -5,8 +5,8 @@
 # itself on main has nobody watching it, or Home's copy is stale. Home bundles that copy
 # (dashboard/worker/src/actions-workflows.json, written by `python3 .github/scripts/github_workflows.py`): it reads the
 # latest runs on main of every workflow whose `watch` is "home" (dashboard/worker/src/github-actions.ts) and opens one
-# ops item per failing workflow, one while any is overdue and one while GitHub gives a run no machine; the ops rounds and
-# fix runs take those items like any other (private ops rule for the `actions_*` codes). Deploy's job `schedules`
+# ops item per failing workflow, one while any is overdue and one while GitHub gives a run no machine; Home handles those
+# items by their cards like any other (the `actions_*` cards of dashboard/app.toml). Deploy's job `schedules`
 # (.github/scripts/redispatch.py) starts such a run without a machine again by itself.
 #
 #   file           the workflow's file under .github/workflows/ of `repository`.

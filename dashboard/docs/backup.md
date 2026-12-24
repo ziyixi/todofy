@@ -1,7 +1,7 @@
 # Backup and restore
 
 HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the guard's acknowledgements,
-the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the incident inbox's items
+the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the inbox's items
 and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `BACKUPS`), copies
 the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
 inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job
@@ -19,16 +19,17 @@ outbound calls are unchanged. There is no cron of its own and no secret; the bac
 Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
-  `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
+  `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_runs`, `ops_requests` and
   `ops_fix_locks`, the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)) and
   the status history's `status_days` ([status history](design.md#21-status-history)), with each row's rowid (schema
-  version 8; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
-  before version 6 with no usage history, which starts again from the next day, and one before version 7 with no status
-  history). A table added later is backed up without a change to the backup;
-  `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the guardrails' one-time decision tokens
-  (`ops_tokens`), which a restore must not bring back, and the owner's passkeys, `passkeys` and `passkey_challenges`
-  ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a passkey the owner
-  removed after it; none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
+  version 9; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
+  before version 6 with no usage history, which starts again from the next day, one before version 7 with no status
+  history, and the open items of one before version 9 start anew, so that the next tick decides by their cards who has
+  them). A table added later is backed up without a change to the backup;
+  `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the owner's passkeys, `passkeys` and
+  `passkey_challenges` ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a
+  passkey the owner removed after it, and two tables that only an older backup still names (`ops_rounds`,
+  `ops_tokens`); none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
   `_cf_*` tables, among them the KV, which holds only the own state of this job, a verification, the second copy, a
   restore and the restore drill, and the [settings](design.md#13-ops-policy) Home accepted last, which it reads again
   from its D1. The Alarm is not data: a restored store sets its own.
@@ -84,12 +85,13 @@ that as below.
 
 ### Verification due
 
-Once the private policy is approved, Home's tick adds its own inbox condition `backup_verify_due` (info; never on the
+While the private policy is in force, Home's tick adds its own inbox condition `backup_verify_due` (info; never on the
 strip or an app's level; `worker/src/verify-due.ts`) for each app whose catalog declares `backup_verify` (Tasks,
 Personal MCP and Home itself, under its source `dashboard`) when the app has a complete backup and its newest
 verification ended 30 days ago or more, or there is none (metrics `has_verify`, `age_seconds`). It reads only what the
-backup overview reads. A T1 rule of the private policy runs that app's `backup_verify` for it; the condition is gone at
-the next tick after a verification ends, which recovers the item. A draft policy adds nothing.
+backup overview reads. Its card names the operation `backup_verify`, which Home starts itself
+([design §11](design.md#11-incident-inbox)); the condition is gone at the next tick after a verification ends, which
+recovers the item. A draft policy adds nothing.
 
 ## Second copy
 
@@ -99,9 +101,8 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
 [`@ziyixi/backup-copy`](../../packages/backup-copy/README.md).
 
 - **What.** The backup as it is: the parts its manifest names, in its order, then the manifest, each under its key in
-  the bucket (`backups/<job start>/...`). The tables a backup leaves out (`EXCLUDED_TABLES`: the guardrails' one-time
-  tokens `ops_tokens` and the owner's `passkeys` and `passkey_challenges`) are in no copy, so none of them reaches
-  Dropbox, and `latest.json` is not copied. A copy is complete only once its manifest is there.
+  the bucket (`backups/<job start>/...`). The tables a backup leaves out (`EXCLUDED_TABLES`, the owner's `passkeys` and
+  `passkey_challenges` among them) are in no copy, so none of them reaches Dropbox, and `latest.json` is not copied. A copy is complete only once its manifest is there.
 - **When.** After a backup completes, the Alarm starts a copy job; its steps follow a second apart, each after a
   verification step due then and never in an invocation of the queue's. It waits while a
   backup job runs, and while a restore is unfinished the Alarm takes only the restore's step.
@@ -238,7 +239,8 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
 - **The operation queue.** The ledger (`ops_runs`) may hold runs the backup caught unfinished (queued, sent or
   running); the lost store may have sent or ended them after the backup. The restore ends each of them `lost`
   (`restored`), so the queue never continues one (design.md §15): one an app may still run is read on that app's own
-  page, and the agent's next round sees it lost. A change lost before it was ever sent is no longer listed in effect.
+  page. A change lost before it was ever sent is no longer listed in effect. An item in progress starts anew, and its
+  repair run's lock is gone, so the next tick decides again who has it.
 
 Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
 guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup

@@ -58,6 +58,8 @@ describe('the pushed private cards', () => {
       text([unwaited]),
       text([{ ...STUCK, repair: 'op' }]),
       text([{ ...STUCK, repair: 'owner' }]),
+      // A step longer than the ops calls can carry (ops_agent.proto Step).
+      text([{ ...STUCK, repair: 'owner', owner_step: '长'.repeat(201) }]),
       text([{ ...STUCK, op: 'refresh' }]),
       text([{ ...QUIET, repair: 'claude', wait_minutes: 30 }]),
       // Of a public app, of none, of any app, or twice.

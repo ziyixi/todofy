@@ -5,10 +5,10 @@ import type { HomeView as HomeViewData, ShellFields } from '../../worker/src/api
 import { useOpsInbox, useRefreshHome, useRegistry, useView } from './api/queries';
 import { AttentionStrip } from './components/AttentionStrip';
 import { AttentionFeedback, AttentionProvider } from './components/AttentionActions';
-import { ownerWaiting } from './components/OpsCards';
 import { errorMessage, PageAge, PageUnread, ReadAgain, ViewLoading } from './components/PageRead';
 import { StorageRestore } from './components/StorageRestore';
 import { Button, useNow } from './components/ui';
+import { ownerWaiting } from './lib/items';
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format';
 import type { Reg } from './lib/registry';
 import { TAB_VIEW, useRoute, type Route } from './router';
@@ -46,8 +46,7 @@ export function App() {
   const inbox = useOpsInbox(tab === 'items');
   const views = { home, flows, cloudflare, ops };
   const active = views[shellView];
-  // The strip never says 全部正常 over what the inbox has for the owner; an item that
-  // only waits for Home to close it (its condition recovered, a security item too) asks nothing, so it does not count.
+  // The strip never says 全部正常 over what waits for the owner.
   const owner = inbox.data ? ownerWaiting(inbox.data) : undefined;
   const shell: ShellFields | undefined = active.data;
   const [pageAge, setPageAge] = useState<string | null>();
@@ -79,7 +78,7 @@ export function App() {
       <SuiteBar
         app="home"
         route={tab === 'home' ? '/#/' : `/#/${tab}`}
-        count={owner && { path: '/#/items', many: owner.count, words: `${String(owner.count)} 件等你` }}
+        count={owner === undefined ? undefined : { path: '/#/items', many: owner, words: `${String(owner)} 件等你` }}
       >
         <TopRefresh at={age} home={home.data} now={now} />
       </SuiteBar>
@@ -131,7 +130,7 @@ interface TabContentProps {
   /** The view the shown tab's shell is read from. */
   active: ViewQueries[keyof ViewQueries];
   inbox: ReturnType<typeof useOpsInbox>;
-  owner: ReturnType<typeof ownerWaiting> | undefined;
+  owner: number | undefined;
   now: Date;
 }
 

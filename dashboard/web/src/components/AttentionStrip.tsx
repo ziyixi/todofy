@@ -8,7 +8,7 @@ import {
 } from '../../../worker/src/api-types.ts';
 import { formatClock, formatDayTime, formatDuration, formatFullTime } from '../lib/format';
 import { flowOf, nameOf, stageOf, targetHash, targetLabel, type Reg } from '../lib/registry';
-import { heldName, signalName } from '../lib/signals';
+import { heldName, lossOf, LOSSES, signalName, type Loss } from '../lib/signals';
 import { routeHash } from '../router';
 import { LevelMark, LevelShape } from './status';
 import { AttentionActions } from './AttentionActions';
@@ -24,36 +24,30 @@ export function itemText(reg: Reg, item: Pick<AttentionItem, 'source' | 'code' |
   return item.observed === undefined && typeof percent === 'number' ? `${name}（${Math.round(percent)}%）` : name;
 }
 
-type StripLevel = 'critical' | 'unknown' | 'warning';
+/** What a reminder costs the owner, by its error's card; one whose source cannot be read is unknown. */
+const lossOfItem = (reg: Reg, item: AttentionItem): Loss =>
+  attentionLevel(item) === 'unknown' ? 'unknown' : lossOf(reg, item.source, item.code);
 
-/**
- * The incident inbox's count for the owner, and whether any of it is critical (an incident, or a critical item):
- * OpsCards.tsx ownerWaiting, which leaves out the items that only wait for Home to close them.
- */
-interface OwnerWaiting {
-  readonly count: number;
-  readonly critical: boolean;
+const LOSS_LEVEL = { now: 'critical', unknown: 'unknown', later: 'warning', nothing: 'unmonitored' } as const;
+const LOSS_COUNT: Readonly<Record<Loss, string>> = {
+  now: '项现在就有影响',
+  unknown: '项看不清',
+  later: '项以后才有影响',
+  nothing: '项没有影响',
+};
+
+/** "1 项现在就有影响 · 2 项看不清 · 1 项以后才有影响", with the first one's mark. */
+function title(reg: Reg, items: readonly AttentionItem[]): { level: (typeof LOSS_LEVEL)[Loss]; text: string } {
+  const parts = LOSSES.flatMap((loss) => {
+    const many = items.filter((item) => lossOfItem(reg, item) === loss).length;
+    return many === 0 ? [] : [{ loss, text: `${String(many)} ${LOSS_COUNT[loss]}` }];
+  });
+  return { level: LOSS_LEVEL[parts[0]?.loss ?? 'nothing'], text: parts.map(({ text }) => text).join(' · ') };
 }
 
-const STRIP_WORDS: readonly (readonly [StripLevel, string])[] = [
-  ['critical', '项故障'],
-  ['unknown', '项未知'],
-  ['warning', '项需关注'],
-];
-
-/** "1 项故障 · 2 项未知 · 1 项需关注", with the worst level (critical > unknown > warning) for the mark. */
-function title(items: readonly AttentionItem[]): { level: StripLevel; text: string } {
-  const count = (level: StripLevel) => items.filter((item) => stripLevel(item) === level).length;
-  const parts = STRIP_WORDS.flatMap(([level, word]) =>
-    count(level) > 0 ? [{ level, text: `${count(level)} ${word}` }] : [],
-  );
-  return { level: parts[0]?.level ?? 'warning', text: parts.map((part) => part.text).join(' · ') };
-}
-
-function stripLevel(item: AttentionItem): StripLevel {
-  const level = attentionLevel(item);
-  return level === 'info' ? 'warning' : level;
-}
+/** What the owner is missing now first; the others in the order Home gave them. */
+const byLoss = (reg: Reg, items: readonly AttentionItem[]): AttentionItem[] =>
+  items.toSorted((a, b) => LOSSES.indexOf(lossOfItem(reg, a)) - LOSSES.indexOf(lossOfItem(reg, b)));
 
 type Attention = ShellFields['attention'];
 
@@ -108,20 +102,12 @@ function StripExtras({ reg, held, info }: { reg: Reg; held: Attention['held']; i
 }
 
 /** The quiet line's word: no patrol yet, what waits in the inbox, only dismissed reminders, or 全部正常. */
-function QuietTitle({
-  neverRan,
-  owner,
-  anyDismissed,
-}: {
-  neverRan: boolean;
-  owner: OwnerWaiting | undefined;
-  anyDismissed: boolean;
-}) {
+function QuietTitle({ neverRan, owner, anyDismissed }: { neverRan: boolean; owner: number; anyDismissed: boolean }) {
   if (neverRan) return <LevelMark level="unknown" word="尚未完成巡检" />;
-  if (owner !== undefined && owner.count > 0) {
+  if (owner > 0) {
     return (
-      <a href={routeHash({ view: 'items', state: 'needs_owner' })}>
-        <LevelMark level={owner.critical ? 'critical' : 'warning'} word={`有 ${String(owner.count)} 件需要你处理`} />
+      <a href={routeHash({ view: 'items' })}>
+        <LevelMark level="warning" word={`有 ${String(owner)} 件等你`} />
       </a>
     );
   }
@@ -135,7 +121,7 @@ function StripItem({ reg, item, now }: { reg: Reg; item: Attention['items'][numb
   const text = `${where}：${itemText(reg, item)}`;
   return (
     <li className="strip-item">
-      <LevelShape level={stripLevel(item)} size={10} />
+      <LevelShape level={LOSS_LEVEL[lossOfItem(reg, item)]} size={10} />
       <span className="strip-text">
         {text}
         {item.since ? (
@@ -157,8 +143,8 @@ function StripItem({ reg, item, now }: { reg: Reg; item: Attention['items'][numb
 }
 
 /**
- * Home's own reminders, a part of 事项 (docs/design-v2.md §1): one quiet line when all is fine, else the worst items
- * first (at most 3, then "还有 N 项"), each explained and linking to where it is shown. Held switches are small ‖ 已暂停
+ * Home's own reminders, a part of 事项 (docs/design-v2.md §1): one quiet line when all is fine, else what the owner is
+ * missing now first (at most 3, then "还有 N 项"), each explained and linking to where it is shown. Held switches are small ‖ 已暂停
  * tags and page-only info items are plain notes; neither counts as an alarm. While the inbox has something for the
  * owner, the quiet line says how many and links to them instead of 全部正常, and beside reminders the same count does.
  */
@@ -166,16 +152,17 @@ export function AttentionStrip({
   reg,
   shell,
   now,
-  owner,
+  owner = 0,
 }: {
   reg: Reg;
   shell: ShellFields;
   now: Date;
-  /** What waits for the owner in the incident inbox (the 事项 tab's count), once the inbox was read. */
-  owner?: OwnerWaiting;
+  /** How many items wait for the owner (the count beside 事项), once the inbox was read. */
+  owner?: number | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { items, info, held } = shell.attention;
+  const { info, held } = shell.attention;
+  const items = byLoss(reg, shell.attention.items);
   const dismissed = shell.attention.dismissed_items ?? [];
   const unavailable = shell.attention.control_unavailable_count ?? 0;
   const nextTick = formatClock(shell.refresh.next_tick_at);
@@ -201,17 +188,20 @@ export function AttentionStrip({
     );
   }
 
-  const head = title(items);
+  const head = title(reg, items);
   return (
-    <section className={`strip strip-${head.level}`} aria-labelledby="strip-title">
+    <section
+      className={`strip strip-${head.level === 'unmonitored' ? 'quiet' : head.level}`}
+      aria-labelledby="strip-title"
+    >
       <div className="strip-head">
         <h2 id="strip-title" className="strip-title">
           <LevelMark level={head.level} word={head.text} size={13} />
         </h2>
-        {/* The reminders are not the inbox: what waits for the owner is counted beside them, never left to contradict 需要你处理. */}
-        {owner !== undefined && owner.count > 0 ? (
-          <a className="strip-owner" href={routeHash({ view: 'items', state: 'needs_owner' })}>
-            {owner.count} 件需要你处理
+        {/* The reminders are not the inbox: what waits for the owner is counted beside them. */}
+        {owner > 0 ? (
+          <a className="strip-owner" href={routeHash({ view: 'items' })}>
+            {owner} 件等你
           </a>
         ) : null}
         <span className="strip-meta">下次巡检 {nextTick}</span>

@@ -19,19 +19,9 @@ worker_tests(
     vitest = vitest.vitest_test,
 )
 
-# The synthetic registration, and Home's path semantics as cases, for the catalog's own tests and its Python port
-# (tools/service-catalog/fix_splits.py).
+# The synthetic registration, for the catalog's own tests.
 filegroup(
     name = "private_catalog_fixture",
     srcs = ["fixtures/private-catalog.json"],
-    visibility = ["//tools/service-catalog/tests:__pkg__"],
-)
-
-filegroup(
-    name = "guarded_path_cases",
-    srcs = [
-        "fixtures/guarded-path-cases.json",
-        "fixtures/guarded-path-touch-cases.json",
-    ],
     visibility = ["//tools/service-catalog/tests:__pkg__"],
 )

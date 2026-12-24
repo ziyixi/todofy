@@ -3,7 +3,7 @@
  * brief"). One call reads Tasks (today's queue and the today/inbox counts), Todofy's Mail entry (the mail that needs
  * action), Home's cached attention counts and the private apps' action notices, each on its own, so one source that
  * fails leaves the rest and is named in `unavailable`. It returns short fields only (titles and one-sentence briefs,
- * never a summary or a notice's items) and a `speak` level in the manner of the ops brief: `report` for the morning
+ * never a summary or a notice's items) and a `speak` level: `report` for the morning
  * read, `light` when something new needs the owner, `none` to stay silent. The presentation rules travel with the
  * answer as `instructions`, so changing them needs a deploy, not a new skill upload. Operations items (M-n) stay on
  * the ops-owner connection; this read only counts Home's attention. On a Sunday the morning read adds `week`: whether

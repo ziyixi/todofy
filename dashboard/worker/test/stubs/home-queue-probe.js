@@ -1,7 +1,7 @@
 // Home's Worker with a probe of HomeState for the workerd suite (test/runtime/harness.ts, option `queueProbe`): the same
 // Worker, routes and object, whose wall-clock Alarm stays off. The tests record ledger rows as the guardrails do
-// (src/guardrails/ledger.ts), run one Alarm at a pinned instant (HomeState.runAlarm: src/op-queue.ts) and read the
-// object's tables. Nothing here is in the release bundle.
+// (src/guardrails/ledger.ts), run one Alarm at a pinned instant (HomeState.runAlarm: src/op-queue.ts), pin the instant
+// of the ops agent's calls and read the object's tables. Nothing here is in the release bundle.
 import worker, { HomeApi, HomeState, OpsAgentApi, OpsReportApi } from '../../src/index.ts';
 import { Ledger } from '../../src/guardrails/ledger.ts';
 import { observedAfter } from '../../src/guardrails/verify.ts';
@@ -12,8 +12,24 @@ export { HomeApi, OpsAgentApi, OpsReportApi };
 export default worker;
 
 export class HomeQueueProbe extends HomeState {
+  /** The instant of the ops agent's calls (probeClock); null: the wall clock, as the entrypoints leave it. */
+  #clock = null;
+
   /** The wall clock never runs an Alarm here: the tests run it at their own instants (probeAlarm). */
   async alarm() {}
+
+  /** Pins the instant of OpsAgentApi's calls and OpsReportApi's reports from now on. */
+  probeClock(at) {
+    this.#clock = at;
+  }
+
+  opsCall(role, method, input) {
+    return super.opsCall(role, method, input, this.#clock);
+  }
+
+  opsReport(app, input) {
+    return super.opsReport(app, input, this.#clock);
+  }
 
   #rows(query, ...bindings) {
     return this.ctx.storage.sql.exec(query, ...bindings).toArray();

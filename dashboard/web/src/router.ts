@@ -29,7 +29,7 @@ export type RequestsRoute = { readonly view: 'requests' } & { readonly [Part in 
 
 export type Route =
   | { readonly view: 'home' }
-  | { readonly view: 'items'; readonly item?: string; readonly state?: string; readonly domain?: string }
+  | { readonly view: 'items'; readonly item?: string; readonly state?: RecordState; readonly domain?: string }
   | { readonly view: 'apps'; readonly app?: string; readonly batch?: string }
   | { readonly view: 'releases' }
   | { readonly view: 'usage'; readonly script?: string }
@@ -61,16 +61,9 @@ export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
 };
 
 const ITEM_ID = /^M-[1-9][0-9]{0,9}$/;
-const ITEM_STATES = [
-  'new',
-  'in_progress',
-  'fixed_pending_verify',
-  'closed',
-  'harmless',
-  'needs_owner',
-  'approved_pending_fix',
-  'shelved',
-];
+/** The lists under 事项's 记录: what ended, what is set aside, and what needed no change. */
+export const RECORD_STATES = ['closed', 'shelved', 'harmless'] as const;
+export type RecordState = (typeof RECORD_STATES)[number];
 /** The groups of apps (registry.proto Domain.id). */
 const DOMAINS = ['work', 'mail', 'info', 'money', 'platform'];
 const FLOW_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -98,19 +91,19 @@ function flowsRoute(rest: string[]): Route {
 }
 
 /**
- * #/items/M-17: one item; #/items/group/<domain>, #/items/state/<state> or the first with the second: the list narrowed
- * to one group's apps, to one state, or to both.
+ * #/items/M-17: one item; #/items/group/<domain>: 事项 of one group's apps; #/items/state/<state>, also after a group:
+ * with that list of its 记录 (RECORD_STATES).
  */
 function itemsRoute(rest: string[]): Route {
   if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string };
   const [first, domain, ...then] = rest;
   const grouped = first === 'group' && DOMAINS.includes(domain as string);
   const [key, state, ...more] = grouped ? then : rest;
-  const stated = key === 'state' && more.length === 0 && ITEM_STATES.includes(state as string);
+  const stated = key === 'state' && more.length === 0 ? RECORD_STATES.find((each) => each === state) : undefined;
   return {
     view: 'items',
     ...(grouped ? { domain: domain as string } : {}),
-    ...(stated ? { state: state as string } : {}),
+    ...(stated === undefined ? {} : { state: stated }),
   };
 }
 

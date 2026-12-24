@@ -4,11 +4,11 @@ The parent then adds each entry's domain (tools/service-catalog/completeness.py 
 private applications' capability reports (`private_capabilities`), from their app.toml `[platform]` and the catalogue's
 entries, which Home's `capability_unreported` follows, their places in the shared app switcher (`private_switcher`, from
 `[platform.switcher]`), from which Home makes the private rows every owner page's switcher lists, and each entry's
-app directory (`private_fix_roots`), which Home gives the ops round as the root of a code change's scope, and which app
+app directory (`private_fix_roots`), which Home names to the repair run of an item, and which app
 each private caller of the Model Router is (tools/service-catalog/model_callers.py), which the Router's page names it
 by, and the private apps' scheduled jobs (tools/service-catalog/private_jobs.py), which Home lists with the public ones.
 The catalogue has a small bound (Home's PRIVATE_CATALOG_MAX_BYTES), so a list that grows with the private tree does not
-belong here: such a one is a setting of its own (tools/service-catalog/fix_splits.py).
+belong here: such a one is a setting of its own (tools/service-catalog/signals.py).
 
 The revision is the selected parent's exact gitlink (`--source gitlink`, the default), the newest released private
 source on the parent's history (`--source released`, see private_source.py), or an exact `--revision` a repair

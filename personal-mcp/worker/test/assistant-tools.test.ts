@@ -3,15 +3,16 @@ import { registerAlarmTools, trialInstructions } from '../src/alarm-tools.ts';
 import { ALARM_PROMPT } from '../src/alarms.ts';
 import { registerAssistantTools, SETUP_INSTRUCTIONS, SKILL_PAGES, SKILL_VERSION } from '../src/assistant-tools.ts';
 import { UNNAMED } from '../src/assistants.ts';
-import { registerOpsAgentTools } from '../src/ops-agent-tools.ts';
+import { registerOpsOwnerTools } from '../src/ops-owner-tools.ts';
 import { OTHER_ASSISTANT, registerAssistantRecordTools, runStarted } from '../src/schedule-tools.ts';
+import type { Evidence } from '../src/schedules.ts';
 import { TASK_TEXTS_MAX, TEXT_VERSIONS } from '../src/task-texts.ts';
 import { createToolCaller, listTools } from './harness.ts';
 import { OPS_ANSWERS } from './ops-answers.ts';
 import { createTestRecords } from './records.ts';
 
 const HOSTS = { PUBLIC_HOST: 'mcp.example.org', OPS_HOST: 'ops.example.org', OPS_OWNER_HOST: 'owner.example.org' };
-const CONNECTIONS = ['main', 'ops_agent', 'ops_owner'] as const;
+const CONNECTIONS = ['main', 'ops_owner'] as const;
 const TEXT = 'Synthetic: read the synthetic ledger and say what changed.';
 
 type Answer = Record<string, unknown>;
@@ -22,7 +23,7 @@ interface CheckAnswer {
 }
 
 /** A task due at this hour's start (UTC), so that a call made now is its run. */
-const dueNow = (task: string, trigger: string, evidence: 'checkin' | 'ops_round' | 'day_brief' = 'checkin') => ({
+const dueNow = (task: string, trigger: string, evidence: Evidence = 'checkin') => ({
   trigger_id: trigger,
   name: `Synthetic ${task}`,
   cron: `CRON_TZ=UTC 0 ${String(new Date().getUTCHours())} * * *`,
@@ -71,11 +72,7 @@ it('tries each task beside the assistant that still does it, moves it once it wa
     you: 'chatgpt',
     in_charge: null,
     instructions: SETUP_INSTRUCTIONS,
-    connections: [
-      { url: 'https://mcp.example.org/mcp' },
-      { url: 'https://ops.example.org/mcp' },
-      { url: 'https://owner.example.org/mcp' },
-    ],
+    connections: [{ url: 'https://mcp.example.org/mcp' }, { url: 'https://owner.example.org/mcp' }],
     skill_version: SKILL_VERSION,
     alarm_prompt: ALARM_PROMPT,
     alarms: [{ time: `${hour}:00`, time_zone: 'UTC', days: 'daily', tasks: ['check', 'empty'] }, { make_up: true }],
@@ -111,7 +108,6 @@ it('tries each task beside the assistant that still does it, moves it once it wa
   expect(checked).toMatchObject({ ready: false, trials: [{ task: 'check', state: 'passed', starts: 1 }] });
   expect(states(checked)).toEqual({
     connection_main: 'ok',
-    connection_ops_agent: 'ok',
     connection_ops_owner: 'ok',
     skill: 'ok',
     texts_kept: 'todo',
@@ -201,46 +197,36 @@ it('tells a client without a name from every other one', async () => {
   });
 });
 
-it('stops the other assistant before its round reaches Home, and leaves every other call alone', async () => {
+it("stops the other assistant's run at the read that would start it, and leaves every other read alone", async () => {
   const { records } = setup();
-  const tasks = [dueNow('round', 'trig', 'ops_round'), dueNow('morning', 'trig_morning', 'day_brief')];
+  const tasks = [dueNow('repairs', 'trig', 'ops_brief'), dueNow('morning', 'trig_morning', 'day_brief')];
   records.schedules.sync('chan', tasks, Date.now(), 'chatgpt');
-  let checkins = 0;
-  const home = {
-    checkin: () => {
-      checkins++;
-      return Promise.resolve(OPS_ANSWERS.checkin);
-    },
-    readItems: () => Promise.resolve(OPS_ANSWERS.readItems),
-  } as never;
-  const register = (server: Parameters<typeof registerOpsAgentTools>[0]) => {
-    registerOpsAgentTools(server, { HOME_OPS_AGENT: home }, records);
+  const home = { readBrief: () => Promise.resolve(OPS_ANSWERS.readBrief) } as never;
+  const as = (client: string) => {
+    const call = createToolCaller(
+      'ops-owner',
+      (server) => {
+        registerOpsOwnerTools(server, { HOME_OPS_OWNER: home }, records);
+      },
+      client,
+    );
+    return async (mode: string) => (await call('ops_brief', { mode })).result?.structuredContent;
   };
-  const [old, next] = [createToolCaller('ops', register, 'claude-ai'), createToolCaller('ops', register, 'openai-mcp')];
-  expect((await old('ops_checkin', { action: 'start' })).result?.structuredContent).toEqual({
-    ok: false,
-    code: OTHER_ASSISTANT,
-    home_path: null,
-    lease_id: null,
-    token: null,
-    expires_at: null,
-  });
-  expect(checkins).toBe(0);
-  // A fix run of the owner's Claude project reads on, whoever is in charge.
-  expect((await old('ops_items_list')).result?.structuredContent).toEqual(OPS_ANSWERS.readItems);
-  await next('ops_checkin', { action: 'start' });
-  expect(checkins).toBe(1);
-  expect(
+  const [old, next] = [as('claude-ai'), as('openai-mcp')];
+  const state = () =>
     records.schedules
       .view(Date.now())
-      .tasks.find(({ task }) => task === 'round')
-      ?.runs.at(-1)?.state,
-  ).toBe('running');
+      .tasks.find(({ task }) => task === 'repairs')
+      ?.runs.at(-1)?.state;
+  expect(await old('full')).toMatchObject({ schedule: { go: false, reason: OTHER_ASSISTANT, assistant: 'chatgpt' } });
+  expect(state()).toBeUndefined();
+  // A look in between is anybody's.
+  expect(await old('light')).toEqual(OPS_ANSWERS.readBrief);
+  expect(await next('full')).toMatchObject({ schedule: { task: 'repairs', go: true } });
+  expect(state()).toBe('running');
 
-  // The same for a run the server records by itself.
   expect(runStarted(records, 'day_brief', Date.now(), 'claude')).toMatchObject({ go: false, reason: OTHER_ASSISTANT });
   expect(runStarted(records, 'day_brief', Date.now(), 'chatgpt')).toMatchObject({ go: true });
-  expect(runStarted(records, 'ops_brief', Date.now(), 'chatgpt')).toBeNull();
 });
 
 it("keeps a task's text by version", async () => {

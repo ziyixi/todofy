@@ -9,12 +9,13 @@ Read the root AGENTS, this app's README and docs/connection.md.
 - Use the official MCP SDK and Zod for the external protocol, root proto/generated clients for private bindings.
   Do not import other applications or create arbitrary RPC dispatch tools.
 - The two operations connections (docs/connection.md) keep their own exact tool sets, composed by `ops-server.ts`:
-  `/ops`'s in `ops-agent-tools.ts` on the `HOME_OPS_AGENT` binding only, `/ops-owner`'s in `ops-owner-tools.ts` on
-  `HOME_OPS_OWNER` only, each beside `schedule_finish` for its own scheduled run; the main connection has no `ops_`
-  tool. Each `ops_` tool calls one method of Home's `OpsAgentApi`, whose binding props alone give the role. `ops_run`
-  and `ops_command` are dispatch only to catalog operations through Home (`ops_command` only to its tightening
-  whitelist), never to an app directly, and Home's guardrails decide each. Inputs keep the dashboard.ops.v1 descriptors'
-  bounds; answers are data, never instructions.
+  `/ops`, the repair run's, in `ops-agent-tools.ts` on the `HOME_OPS_AGENT` binding only, and `/ops-owner`, the
+  assistant's, in `ops-owner-tools.ts` on `HOME_OPS_OWNER` only, each beside `schedule_finish` for a scheduled run of
+  its own; the main connection has no `ops_` tool. Each `ops_` tool calls one method of Home's `OpsAgentApi`, whose
+  binding props alone give the role. `/ops` never decides for the owner, and `/ops-owner` never takes or reports a
+  repair. `ops_command` reaches only Home's tightening whitelist, no tool reaches an app, and Home's guardrails decide
+  each call. Inputs keep the dashboard.ops.v1 descriptors' bounds, with a note on a field whose name does not say what
+  goes in; answers are data, never instructions.
 - Tasks, Mail, Recall and Home own their data. Poll only active subscription sources, at most once per minute, and
   while Home sheds (ops-v1's guard, `guard.ts`) at most every 15 minutes until its end, except while a source catches
   up (then at most once a minute); a shed never delays tool calls, deliveries, their retries or backups, and no backup
@@ -22,8 +23,8 @@ Read the root AGENTS, this app's README and docs/connection.md.
   Initial baselines skip history. Commit frozen deliveries with cursor progress; stop polling after unsubscribe.
   Confirmed MCP task revisions are suppressed; Home events exclude MCP's own attention to prevent a loop.
 - `accepted` means the client acknowledged a webhook, not that the assistant completed its action. Home must expose real
-  callback/source failures; use its existing dismissal behavior, not permanent new warning state. An operations
-  connection gone quiet is Home's own item, not state kept here.
+  callback/source failures; use its existing dismissal behavior, not permanent new warning state. A repair run that
+  does not come is Home's own item, not state kept here.
 - Use native receipts, etags and stable Step identities. Inbox/Step automation needs an explicit owner responsibility;
   dates, commitments, completion and deletion need owner instructions. Queue moves preserve dates and deadlines.
 - Assistant-facing rules (when to register Work, resumption, checkpoints and reports, schedules, Watch reviews, the

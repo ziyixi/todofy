@@ -12,10 +12,9 @@
  * stores the credential: its ID, public key (an uncompressed P-256 point), sign count, label code and creation time. At
  * most MAX_PASSKEYS.
  *
- * Assertion. StartPasskeyAssertion issues a challenge bound to a purpose (PasskeyPurpose: an approval or a Home-only
- * operation of an item's plan option, by item, plan ID and fingerprint; a switch to a value; the clearing of one of the
- * guardrails' incidents; a passkey's registration or removal; a quota plan; the clearing of an app's shed; the undo of
- * a change; the close or shelve of an item), only for a purpose its action can take now (PasskeyHooks.actionable).
+ * Assertion. StartPasskeyAssertion issues a challenge bound to a purpose (PasskeyPurpose: a decision on an item, a switch
+ * to a value, a passkey's registration or removal, a quota plan, the clearing of an app's shed, a batch of Storage's
+ * trash, the undo of a change), only for a purpose its action can take now (PasskeyHooks.actionable).
  * VerifyPasskeyAssertion checks the authenticator's signature with a registered credential (UP, UV, a sign count that
  * never goes back) and answers a proof: 32 random bytes bound to the challenge's purpose, valid for PROOF_TTL_MS and
  * once. Whoever acts on the purpose consumes the proof (PasskeyProofs), so the action and its passkey are two requests
@@ -76,7 +75,6 @@ const REGISTER = '["register"]';
 /** A registration challenge a registered passkey's proof opened (purpose `register_passkey`). */
 const REGISTER_PROVED = '["register","proof"]';
 const PASSKEY_NAME = /^passkeys\/([A-Za-z0-9_-]{2,340})$/;
-const FINGERPRINT = /^[0-9a-f]{16,64}$/; // as items/schema.ts checks a plan option's
 const PROOF = /^[A-Za-z0-9_-]{43}$/;
 
 export const PASSKEY_SCHEMA = [
@@ -109,17 +107,8 @@ export const PASSKEY_SCHEMA = [
  * dashboard.ui.v1's PasskeyPurpose.
  */
 export type PasskeyPurpose =
-  /** An approval of an item's plan option on Home, or a Home-only operation of it: the item, the option's plan ID and fingerprint. */
-  | {
-      readonly kind: 'approve' | 'home_op';
-      readonly item: string;
-      readonly plan_id: string;
-      readonly fingerprint: string;
-    }
   /** A switch (the agent mode, the MCP command switch) to a value. */
   | { readonly kind: 'switch'; readonly setting: string; readonly value: string }
-  /** The clearing of one of the guardrails' incidents (guardrails/switches.ts IncidentName). */
-  | { readonly kind: 'clear_incident'; readonly incident: string }
   /** The removal of a passkey (`passkeys/<credential ID>`). */
   | { readonly kind: 'remove_passkey'; readonly passkey: string }
   /** Another passkey's registration (StartPasskeyRegistration). */
@@ -132,8 +121,11 @@ export type PasskeyPurpose =
   | { readonly kind: 'guard_clear'; readonly app: string }
   /** The undo of a change in effect, by its run id (guardrails/gate.ts undoChange). */
   | { readonly kind: 'undo'; readonly change: string }
-  /** A close or shelve on Home of an item of the security class, or of a critical one whose condition is present. */
-  | { readonly kind: 'decide'; readonly item: string; readonly decision: 'close' | 'shelve' };
+  /** A decision on an item that only Home takes (guardrails/gate-owner.ts proofDecision): a yes, a close or a shelve. */
+  | { readonly kind: 'decide'; readonly item: string; readonly decision: ProofDecision };
+/** What a proof of the purpose `decide` allows: the yes to a question, or an error's close or shelve. */
+export const PROOF_DECISIONS = ['yes', 'close', 'shelve'] as const;
+export type ProofDecision = (typeof PROOF_DECISIONS)[number];
 
 export type PasskeyRefusal =
   | WebAuthnRefusal
@@ -163,10 +155,9 @@ export type PasskeyOutcome<T extends object> =
   ({ readonly ok: true } & T) | { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal };
 
 /**
- * The check of the owner's passkey by an action on Home that needs it (guardrails/gate.ts: Home's approvals, a switch
- * raised, an incident cleared): it takes the proof from its request, hashes
- * it before its transaction (hashProof: WebCrypto is asynchronous) and,
- * inside the transaction, calls consumeProof with the purpose built from what the action acts on, never from the proof.
+ * The check of the owner's passkey by an action on Home that needs it (guardrails/gate.ts: a decision on an item, a
+ * switch raised, a change undone): it takes the proof from its request, hashes it before its transaction (hashProof:
+ * WebCrypto is asynchronous) and, inside the transaction, calls consumeProof with the purpose built from what the action acts on, never from the proof.
  * `ok`, or a ProofRefusal it answers as its own refusal. A proof is spent by its first check, a mismatched one too.
  */
 export interface PasskeyProofs {
@@ -321,21 +312,12 @@ const matches =
 const isItem: FieldCheck = (value) => typeof value === 'string' && parseItemId(value) !== null;
 export const isStorageBatch = (value: unknown): value is string =>
   typeof value === 'string' && formatMatches(PasskeyPurposeSchema.file, 'StorageBatch', value);
-const OPTION_FIELDS = [
-  ['item', isItem],
-  ['plan_id', isId],
-  ['fingerprint', matches(FINGERPRINT)],
-] as const;
-
 /** Each purpose's fields after its kind, in the order of its canonical text, with their formats. */
 const PURPOSE_FIELDS: Readonly<Record<PasskeyPurpose['kind'], readonly (readonly [string, FieldCheck])[]>> = {
-  approve: OPTION_FIELDS,
-  home_op: OPTION_FIELDS,
   switch: [
     ['setting', isCode],
     ['value', isCode],
   ],
-  clear_incident: [['incident', isCode]],
   remove_passkey: [['passkey', matches(PASSKEY_NAME)]],
   register_passkey: [],
   quota_plan: [['value', isCode]],
@@ -344,14 +326,13 @@ const PURPOSE_FIELDS: Readonly<Record<PasskeyPurpose['kind'], readonly (readonly
   undo: [['change', isId]],
   decide: [
     ['item', isItem],
-    ['decision', (value) => value === 'close' || value === 'shelve'],
+    ['decision', (value) => (PROOF_DECISIONS as readonly unknown[]).includes(value)],
   ],
 };
 
 /**
  * The canonical text of a purpose, as its challenge stores it and a proof's consumer compares it; null when a field is
- * missing, extra or not of its format (an item `M-<n>`, a plan ID, a hex fingerprint, codes, a passkey's name, a key id,
- * an app, a run id, a decision).
+ * missing, extra or not of its format (an item `M-<n>`, codes, a passkey's name, an app, a run id, a decision).
  */
 export function purposeKey(purpose: unknown): string | null {
   if (typeof purpose !== 'object' || purpose === null || Array.isArray(purpose)) return null;

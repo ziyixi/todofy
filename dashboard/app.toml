@@ -317,7 +317,7 @@ attempt_ms = 10000
 deadline_ms = 10000
 attempts = 1
 
-# Only the page 定时任务 reads it, never a round.
+# Only the page 定时任务 reads it, never a tick.
 [[dependencies]]
 id = "assistant_records"
 app = "personal-mcp"
@@ -328,7 +328,7 @@ attempt_ms = 10000
 deadline_ms = 10000
 attempts = 1
 
-# Only the page 请求 reads it, never a round. The first call for an archived day brings that day back.
+# Only the page 请求 reads it, never a tick. The first call for an archived day brings that day back.
 [[dependencies]]
 id = "trace_store"
 app = "traces"
@@ -613,7 +613,7 @@ loss = "now"
 loss_text = "所有应用坏了都发现不了"
 wait_minutes = 0
 repair = "claude"
-note = "控制台半小时一次的检查停了。看它的定时触发、对象的闹钟和最近一轮的错误。"
+note = "控制台半小时一次的检查停了，或者每次都在处理事项时出错（日志 `items` 的 `exception`、`repair_exception`）。看它的定时触发、对象的闹钟和最近一轮的错误。"
 
 [[signals]]
 from = "status"
@@ -738,33 +738,19 @@ code = "ops_policy_invalid"
 name = "运维策略缺失或无效"
 loss = "later"
 loss_text = "自动维修停着，坏了没人修"
-repair = "claude"
-note = "控制台没有一份能用的运维策略。看策略的检查和最近一次设置发布。"
-
-[[signals]]
-code = "ops_out_of_window"
-name = "运维时间窗外有调用"
-loss = "later"
-loss_text = "可能有不认识的程序在用运维的连接"
 repair = "owner"
-owner_step = "在控制台看一眼这次调用是不是你的助理"
-note = "运维连接在规定的时间外又被用了一次。"
+owner_step = "跟 Claude 说：运维策略读不出来，把它修好重新发布"
+note = "控制台没有一份能用的运维策略，所以叫不来修复轮。看策略的检查和最近一次设置发布。"
 
 [[signals]]
-code = "ops_cap_exhausted"
-name = "运维调用用完了上限"
+code = "repair_unanswered"
+name = "叫不醒自动维修"
 loss = "later"
-loss_text = "今天的自动维修停了"
-repair = "self"
-note = "每天的次数用完了，第二天重算。"
-
-[[signals]]
-code = "agent_missing"
-name = "Agent 已连续错过运维轮"
-loss = "later"
-loss_text = "助理的定时运维没有跑"
-repair = "claude"
-note = "助理连着几次没有来。看它的定时任务还在不在。"
+loss_text = "坏了的东西要等到每天中午那一次才有人修"
+repair = "owner"
+owner_step = "看看 Claude 这周的额度是不是用完了。没用完的话，在 Claude Code 的维修任务里换一把启动钥匙，存进 1Password"
+test = "dashboard/faults/home.fault.test.ts"
+note = "控制台叫了两次，维修都没有来。它会隔两小时再试，叫醒了这条就自己消失。"
 
 [[signals]]
 code = "connection_renewal"

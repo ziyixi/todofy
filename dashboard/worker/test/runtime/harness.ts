@@ -5,9 +5,10 @@
  * and the Access certs endpoint. All data is synthetic.
  */
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
@@ -92,25 +93,29 @@ export async function agentPolicy(): Promise<string> {
   return canonicalJson({ ...value, sha256 });
 }
 
+/** What opsAgentPolicy adds to the fixture's fix runs. */
+export interface FixRunPolicy {
+  /** The scheduled task Home starts for a repair (src/guardrails/wake.ts); default: none, so Home wakes nobody. */
+  readonly wakeTask?: string;
+  /** The day's merges (default: the fixture's one). */
+  readonly mergesPerDay?: number;
+}
+
 /**
- * The policy (option `policy`) of OpsAgentApi's suite (runtime/ops-agent.test.ts): the fixture's synthetic policy as `status`,
- * its ops rounds and fix runs open all day (two slots of twelve hours: the entrypoints take the wall clock), both
- * switches read-only by default; `wakeTask` is the scheduled task Home starts for a repair (src/guardrails/wake.ts).
+ * The policy (option `policy`) of the suites that call OpsAgentApi or decide on Home's pages: the fixture's synthetic
+ * policy as `status`, both switches read-only by default, with `run`'s fix runs.
  */
-export async function opsAgentPolicy(status: 'draft' | 'approved', wakeTask?: string): Promise<string> {
+export async function opsAgentPolicy(status: 'draft' | 'approved', run: FixRunPolicy = {}): Promise<string> {
   const { canonicalJson } = await policyText();
   const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<
     string,
     unknown
-  > & {
-    policy: { windows: Record<string, unknown>; defaults: Record<string, unknown>; fix_run: Record<string, unknown> };
-  };
+  > & { policy: { defaults: Record<string, unknown>; fix_run: Record<string, unknown> } };
   delete value.sha256;
   value.status = status;
-  const allDay = { at: ['01:10', '13:10'], open_before_minutes: 0, close_after_minutes: 720 };
-  value.policy.windows = { ...value.policy.windows, ops_round: allDay, fix_run: allDay };
   value.policy.defaults = { agent_mode: 'read_only', mcp_command: 'read_only' };
-  if (wakeTask !== undefined) value.policy.fix_run.wake_task = wakeTask;
+  if (run.wakeTask !== undefined) value.policy.fix_run.wake_task = run.wakeTask;
+  if (run.mergesPerDay !== undefined) value.policy.fix_run.merges_per_day = run.mergesPerDay;
   const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
   return canonicalJson({ ...value, sha256 });
 }
@@ -141,6 +146,17 @@ export async function storeAgentMode(
     JSON.stringify({ agent_mode: { value, at, via, reason: value === 'allow_t1' ? 'synthetic' : 'command' } }),
     at,
   );
+}
+
+/** The SQLite file of HomeState's `state` table under a disposed harness's directory (option `persist`). */
+export async function stateFile(dir: string): Promise<string> {
+  for (const file of (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.sqlite'))) {
+    const db = new DatabaseSync(join(dir, file));
+    const found = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'state'").get() !== undefined;
+    db.close();
+    if (found) return join(dir, file);
+  }
+  throw new Error('no HomeState storage');
 }
 
 /**
@@ -283,8 +299,8 @@ export interface HarnessOptions {
   readonly catalogClient?: boolean;
   /**
    * Runs "home" with HomeState's probe as its object (test/stubs/home-queue-probe.js, class HomeQueueProbe): the same
-   * Worker and object, whose wall-clock Alarm stays off, with methods to record ledger rows and to run one Alarm at a
-   * pinned instant (test/runtime/op-queue.test.ts, harness.queue()). Default: the release's Worker.
+   * Worker and object, whose wall-clock Alarm stays off, with methods to record ledger rows, to run one Alarm at a
+   * pinned instant and to pin the instant of the ops agent's calls (harness.queue()). Default: the release's Worker.
    */
   readonly queueProbe?: boolean;
   /**
@@ -299,6 +315,8 @@ export interface HarnessOptions {
 export interface QueueProbe {
   probeRecord(rows: readonly Record<string, unknown>[]): Promise<void>;
   probeItem(fields: Record<string, unknown>, now: number): Promise<{ number: number; id: string; etag: string }>;
+  /** Pins the instant of the ops agent's calls and reports (null: the wall clock); a redeploy forgets it. */
+  probeClock(at: number | null): Promise<void>;
   probeAlarm(now: number): Promise<void>;
   probeArmed(): Promise<number | null>;
   probeSelect<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): Promise<T[]>;

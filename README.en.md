@@ -31,7 +31,7 @@ flowchart TB
 
   subgraph Control["Control Plane & Shared Services (Cloudflare)"]
     MCP["Personal MCP (Tools + Separate Ops Connections)"]
-    Home["Home (Health · Usage · Canary · Passkey Approvals)"]
+    Home["Home (Health · Usage · Canary · Repairs)"]
     Fleet["Fleet (Read-Only VPS / k3s Telemetry)"]
     API["Program Entry (One Key per Program)"]
     Traces["Traces (Request Timelines)"]
@@ -112,12 +112,12 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - **Reading, practice & money**: [Books](books/README.md) turns PDFs into reflowable books with marks and one reading place across devices; [Piano](piano/README.md) shows scores on an iPad with page turns and passage loops, offline too; [Money](money/README.md) takes in the ledger once a day and, once the totals agree, draws where the money went.
    - **Publishing & launcher**: [Website](website/README.md) exports a purely static personal site from Notion; [Links](links/README.md) runs a zero-write, anti-enumeration short link redirector and owner launcher.
 3. **AI agents ([Personal MCP](personal-mcp/README.md))**
-   - Managed OAuth MCP connects the personal assistant, which can be [changed at any time](personal-mcp/docs/assistant-switch.md), to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let it read and act on Home's operations inbox within policy guardrails.
+   - Managed OAuth MCP connects the personal assistant, which can be [changed at any time](personal-mcp/docs/assistant-switch.md), to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let a repair run take Home's tickets and let the owner ask about the inbox and decide, each within Home's guardrails.
    - [Memory](memory/README.md) keeps the facts, preferences, decisions and standing arrangements an assistant should know for months. Each can be looked up and corrected, and they stay here when the assistant changes.
    - [Automation](flows/README.md) links the apps in small steps, such as a paper's link that becomes a book, a three-sentence summary and a reading task. Each flow is drawn on its page and runs by itself, and every run can be looked up.
    - [Program entry](api/README.md) lets scripts and coding agents call the same app interfaces over HTTPS or MCP: one key per program, which can use only the methods it was given.
 4. **Control plane, budgets & resilience**
-   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, gating sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
+   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, handles each error as its card says, and gates sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
 
 ---
 
@@ -146,7 +146,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | [api](api/README.md) | Program entry: apps' own methods for scripts and coding agents, one key per program | Cloudflare |
 | [memory](memory/README.md) | Long-term memory of the owner's assistants: facts, preferences, decisions, arrangements | Cloudflare |
 | [personal-mcp](personal-mcp/README.md) | Managed OAuth MCP server, work memory, and operations connections | Cloudflare |
-| [dashboard](dashboard/README.md) | Home control plane: health checks, usage, canaries, passkey ops inbox | Cloudflare |
+| [dashboard](dashboard/README.md) | Home control plane: health checks, usage, canaries, error handling | Cloudflare |
 | [fleet](fleet/README.md) | Read-only VPS, k3s workload, host metrics, and release provenance view | Cloudflare |
 | [model-router](model-router/README.md) | Unified model inference gateway, request logs, playground, and monthly caps | Cloudflare |
 | [storage](storage/README.md) | Application-isolated Dropbox object gateway, second copies, and restore drills | Cloudflare |

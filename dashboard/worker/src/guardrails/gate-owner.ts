@@ -3,73 +3,48 @@
  * Home), and `/ops-owner`'s commands: tightening, the undo of a change in effect and an owner's question.
  */
 
-import { GuardRound, EXPECT_UNTIMED_MS, isObject, itemRef } from './gate-round.ts';
-import {
-  type GuardCode,
-  type Refused,
-  type Outcome,
-  type ItemRef,
-  type OwnerDecision,
-  type DecideInput,
-  type CommandInput,
-  type OwnerItemView,
-  type ProofInput,
-  type AuditCall,
-  type Deciding,
-  type Approve,
-  type ApprovalChecked,
-  type ApprovedRun,
-  refused,
-  options,
-  hoursBound,
-  securityClass,
-  approvalHomeOnly,
-} from './gate-base.ts';
 import type { AuditRef } from '../items/audit.ts';
 import { decide, type ItemEvent } from '../items/machine.ts';
 import {
   checkNote,
+  HOME_ASKS,
   isId,
-  isSelftest,
   isSource,
   ITEMS_MAX,
   NO_EVIDENCE,
+  OPEN_STATES,
+  openAsk,
   parseItemId,
   type Item,
-  type PlanOption,
   type Via,
 } from '../items/schema.ts';
-import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
-import { hashProof, type PasskeyPurpose } from '../passkeys.ts';
-import { HOUR_MS, MINUTE_MS } from '../time.ts';
-import { commandCapHit, ownerCapHit, type OwnerClass } from './caps.ts';
+import type { OpsPolicy } from '../ops-policy.ts';
+import { hashProof, type ProofDecision } from '../passkeys.ts';
+import { HOUR_MS } from '../time.ts';
+import { capHit, ownerCapHit, type OwnerClass } from './caps.ts';
 import { cappedUntil, parseCommand, type OwnerCommand } from './command.ts';
-import { fingerprintHolds, hoursOf, optionOf } from './fingerprint.ts';
 import {
-  appOfSource,
-  HOME_APP,
-  HOME_SOURCE,
-  isHomeOnly,
-  lookupOp,
-  OWNER_QUESTION,
-  ruleOf,
-  runtimeOps,
-  targetOf,
-} from './rules.ts';
-import { SWITCH_ORDER, type SwitchValue } from './switches.ts';
-import { isSecret, newId, newSecret, sha256 } from './tokens.ts';
+  isObject,
+  itemRef,
+  refused,
+  type AuditCall,
+  type CommandInput,
+  type DecideInput,
+  type ItemDetail,
+  type ItemRef,
+  type Outcome,
+  type OwnerDecision,
+  type ProofInput,
+} from './gate-base.ts';
+import { GuardRepair } from './gate-repair.ts';
+import { appOfSource, HOME_APP, HOME_SOURCE, isHomeOnly, lookupOp, OWNER_QUESTION } from './rules.ts';
+import { SWITCH_ORDER } from './switches.ts';
+import { newId, sha256 } from './tokens.ts';
 import { capDayStart } from './windows.ts';
 
-/** Whether an owner's decision is well formed: one of the kinds, and an approval's plan id, fingerprint and token. */
+/** Whether an owner's decision is well formed: one of the kinds. */
 function decisionValid(decision: OwnerDecision | null): decision is OwnerDecision {
-  return (
-    decision !== null &&
-    ['approve', 'reject', 'shelve', 'close', 'owner_done'].includes(decision.kind) &&
-    (decision.kind !== 'approve' ||
-      (isId(decision.plan_id) &&
-        typeof decision.fingerprint === 'string' &&
-        (decision.token === undefined || isSecret(decision.token))))
-  );
+  return decision !== null && ['owner_done', 'answer', 'note', 'shelve', 'close'].includes(decision.kind);
 }
 
 export async function proofInput(proof: string | undefined): Promise<ProofInput> {
@@ -90,76 +65,22 @@ export async function digestOf(value: unknown): Promise<string> {
   return sha256(JSON.stringify(sorted(value)));
 }
 
-/** Why `/ops-owner`'s switch (`command`) refuses a decision: it takes `allow`, or `read_only` on the self-test item. */
-function ownerSwitchDenied(command: SwitchValue, before: Item | null): GuardCode | null {
-  const selftest = command === 'read_only' && before !== null && isSelftest(before);
-  if (command !== 'allow' && !selftest) return command === 'off' ? 'switch_off' : 'switch_read_only';
-  return null;
-}
-
-export abstract class GuardOwner extends GuardRound {
-  /**
-   * `/ops-owner`'s ops_item_get: every item in full, the security class's too, with its plan, what may be approved, the
-   * agent's view of it, and while the switch allows it (`read_only` on Home's self-test item) and something may be
-   * approved through the assistant, a one-time decision token bound to this version. Only Home decides a security item:
-   * each of its options is `home_only`, and it takes no token.
-   */
-  async ownerItem(via: Via, itemId: string, now: number): Promise<Outcome<OwnerItemView>> {
+export abstract class GuardOwner extends GuardRepair {
+  /** `/ops-owner`'s ops_item_get: the item with its card, what follows from it, and its newest operations. */
+  ownerItem(via: Via, itemId: string): Outcome<ItemDetail> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
-    const number = parseItemId(itemId);
-    if (number === null) return refused('invalid_input');
-    const state = this.state();
-    const policy = state.policy;
-    const command = this.switches.effective('mcp_command', state);
-    if (via === 'ops_owner' && command === 'off') return refused('switch_off');
-    const token = newSecret();
-    const hash = await sha256(token);
-    return this.storage.transactionSync((): Outcome<OwnerItemView> => {
-      const item = this.inbox.get(number);
-      if (item === null) return refused('item_not_found');
-      const security = securityClass(policy, item);
-      const approvable =
-        item.state !== 'needs_owner'
-          ? []
-          : options(item.plan)
-              .filter((option) => option.type !== 'owner_only')
-              .map((option) => ({
-                plan_id: option.plan_id,
-                fingerprint: option.fingerprint,
-                home_only: security || approvalHomeOnly(policy, item, option),
-              }));
-      const issue =
-        via === 'ops_owner' &&
-        policy !== null &&
-        !security &&
-        (command === 'allow' || (command === 'read_only' && isSelftest(item))) &&
-        approvable.length > 0;
-      if (issue) this.tokens.issue(hash, item.number, item.etag, now, policy.policy.decision_token_minutes * MINUTE_MS);
-      return {
-        ok: true,
-        id: item.id,
-        security,
-        etag: item.etag,
-        app: item.app,
-        code: item.code,
-        severity: item.severity,
-        state: item.state,
-        plan: item.plan,
-        owner_note: item.owner_note,
-        approvable,
-        token: issue ? { token, expires_at: now + policy.policy.decision_token_minutes * MINUTE_MS } : null,
-        detail: this.itemView(policy, item, now),
-      };
-    });
+    if (via === 'ops_owner' && this.switches.effective('mcp_command', this.state()) === 'off')
+      return refused('switch_off');
+    return this.itemDetail(itemId);
   }
 
   // ---- /ops-owner: decisions and commands ---------------------------------------------------------------------
 
   /**
-   * ops_decide, and the owner's decision on Home: approve, reject (with the owner's relayed note), shelve, close or "done"
-   * on one item. Only Home's approval carries a passkey proof, which it spends after every other check passed.
+   * ops_decide, and the owner's decision on Home, on one item: the step is done, an answer to its question, a note, set
+   * it aside, or close it. Home's own takes the passkey where `proofDecision` says so, spent after every other check.
    */
-  async decide(via: Via, input: DecideInput, now: number): Promise<Outcome<{ item: ItemRef; run_id?: string }>> {
+  async decide(via: Via, input: DecideInput, now: number): Promise<Outcome<{ item: ItemRef }>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
     if (!isObject(input)) return refused('invalid_input');
     if (input.proof !== undefined && (via !== 'home' || typeof input.proof !== 'string'))
@@ -169,197 +90,98 @@ export abstract class GuardOwner extends GuardRound {
     if (number === null || !isId(input.request_id) || typeof input.etag !== 'string' || !decisionValid(decision))
       return refused('invalid_input');
     const digest = await digestOf({ tool: 'decide', item_id: input.item_id, etag: input.etag, decision });
-    const tokenHash = decision.kind === 'approve' && decision.token !== undefined ? await sha256(decision.token) : null;
     // The proof is not part of the request's digest: a repeat of the same request with another proof answers the first result.
     const proof = await proofInput(input.proof);
-    const before = this.inbox.get(number);
-    const chosen = decision.kind === 'approve' && before !== null ? optionOf(before, decision.plan_id) : undefined;
-    const holds = chosen === undefined || before === null ? false : await fingerprintHolds(chosen, before);
     const ref: AuditRef = { via, request_id: input.request_id };
     return this.storage.transactionSync(() => {
       const replay = this.requests.replay(input.request_id, digest);
-      if (replay.kind === 'replay') return replay.result as Outcome<{ item: ItemRef; run_id?: string }>;
+      if (replay.kind === 'replay') return replay.result as Outcome<{ item: ItemRef }>;
       if (replay.kind === 'conflict') return refused('request_conflict');
       // Home's own writes count towards none of the owner's caps (they are `/ops-owner`'s).
       const kind: OwnerClass =
         via === 'home'
           ? 'exempt'
-          : decision.kind === 'approve'
-            ? chosen?.type === 'code_change'
-              ? 'approve_code_fix'
-              : 'approve_t2'
-            : decision.kind === 'close' || decision.kind === 'shelve'
-              ? 'close_or_shelve'
-              : 'other';
-      const call: AuditCall = { ref, item: number, op: decision.kind, now };
-      const deciding: Deciding = { via, number, etag: input.etag, decision, before, holds, tokenHash, proof, kind };
-      const outcome = this.decided(call, deciding);
+          : decision.kind === 'close' || decision.kind === 'shelve'
+            ? 'close_or_shelve'
+            : 'other';
+      const outcome = this.decided({ ref, item: number, op: decision.kind, now }, input.etag, decision, {
+        kind,
+        proof,
+      });
       this.requests.remember(input.request_id, digest, kind, outcome, now);
       return outcome;
     });
   }
 
-  private decided(call: AuditCall, d: Deciding): Outcome<{ item: ItemRef; run_id?: string }> {
-    const { via, decision, before } = d;
-    const { now } = call;
-    const state = this.state();
-    const policy = state.policy;
-    if (via === 'ops_owner') {
-      const denied = ownerSwitchDenied(this.switches.effective('mcp_command', state), before);
-      if (denied !== null) return this.refuse(call, denied);
-    }
-    if (policy === null) return this.refuse(call, 'policy_unavailable');
-    const item = this.inbox.get(d.number);
-    if (item === null) return this.refuse(call, 'item_not_found');
-    if (item.etag !== d.etag || before?.etag !== item.etag) return this.refuse(call, 'item_changed');
-    // A security item is Home's for every decision. The owner reads it in full through the assistant (ownerItem), its
-    // etag too, so a decision that names it is the owner asking in the wrong place: refused with Home's path, the
-    // switch kept.
-    if (via === 'ops_owner' && securityClass(policy, item)) return this.refuse(call, 'security_home_only', true);
-    if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), d.kind)) {
-      this.exhausted('mcp_command', now);
-      return this.refuse(call, 'cap_exhausted');
-    }
-    if (decision.kind === 'close' && via === 'ops_owner' && item.severity === 'critical' && item.active) {
-      return this.refuse(call, 'condition_present');
-    }
-    if (decision.kind !== 'approve') return this.otherDecided(call, d, decision, item);
-    return this.approved(call, d, decision, policy, item);
-  }
-
-  private otherDecided(
-    call: AuditCall,
-    { via, proof }: Deciding,
-    decision: Exclude<OwnerDecision, Approve>,
-    item: Item,
+  private decided(
+    call: AuditCall & { readonly item: number },
+    etag: string,
+    decision: OwnerDecision,
+    { kind, proof }: { readonly kind: OwnerClass; readonly proof: ProofInput },
   ): Outcome<{ item: ItemRef }> {
+    const { ref, now } = call;
+    const state = this.state();
+    const { policy } = state;
+    const assistant = ref.via === 'ops_owner';
+    const command = this.switches.effective('mcp_command', state);
+    if (assistant && command !== 'allow')
+      return this.refuse(call, command === 'off' ? 'switch_off' : 'switch_read_only');
+    if (policy === null) return this.refuse(call, 'policy_unavailable');
+    const item = this.inbox.get(call.item);
+    if (item === null) return this.refuse(call, 'item_not_found');
+    if (item.etag !== etag) return this.refuse(call, 'item_changed');
+    const via = assistant ? 'ops_owner' : 'home';
     const event: ItemEvent =
-      decision.kind === 'reject'
-        ? decision.note === undefined
-          ? { kind: 'reject' }
-          : { kind: 'reject', note: decision.note }
-        : decision.kind === 'shelve'
-          ? { kind: 'shelve', until: decision.until }
-          : decision.kind === 'close'
-            ? { kind: 'close', reason: decision.reason }
-            : { kind: 'owner_done' };
-    if (via === 'home' && (event.kind === 'close' || event.kind === 'shelve')) {
-      const denied = this.decideDenied(item, event, proof, call.now);
+      decision.kind === 'answer' || decision.kind === 'owner_done' ? { ...decision, via } : decision;
+    const proving = this.proofDecision(item, decision);
+    if (proving !== null) {
+      // What the inbox would refuse is refused before Home is named, and before the proof is spent.
+      const dry = decide(item, event, 'owner', now, this.inbox.policy());
+      if (!dry.ok) return this.refuse(call, dry.code);
+      // The owner asks in the wrong place: refused with Home's path, the switch kept.
+      if (assistant) return this.refuse(call, 'home_only', true);
+      const denied = this.proofDenied(proof, { kind: 'decide', item: item.id, decision: proving }, now);
       if (denied !== null) return this.refuse(call, denied);
     }
-    const outcome = this.inbox.step(item, event, call.ref, call.now);
-    return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
-  }
-
-  private approved(
-    call: AuditCall,
-    d: Deciding,
-    decision: Approve,
-    policy: OpsPolicy,
-    item: Item,
-  ): Outcome<{ item: ItemRef; run_id?: string }> {
-    const { now } = call;
-    const checked = this.approvalChecked(call, d, decision, policy, item);
-    if (!checked.ok) return checked;
-    const { option, rule, approval, run } = checked;
-    const event: ItemEvent = { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint };
-    if (d.via === 'home') {
-      const dry = decide(item, event, 'owner', now, { policy: this.inbox.policy() });
-      if (!dry.ok) return this.refuse(approval, dry.code);
-      const purpose: PasskeyPurpose = {
-        kind: approvalHomeOnly(policy, item, option) ? 'home_op' : 'approve',
-        item: item.id,
-        plan_id: option.plan_id,
-        fingerprint: option.fingerprint,
-      };
-      const denied = this.proofDenied(d.proof, purpose, now);
-      if (denied !== null) return this.refuse(approval, denied);
-    }
-    const outcome = this.inbox.step(item, event, approval.ref, now);
+    if (assistant && ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), kind))
+      return this.refuse(call, 'cap_exhausted');
+    const outcome = this.inbox.step(item, event, ref, now);
     if (!outcome.ok) return refused(outcome.code);
-    if (run === null) return { ok: true, item: itemRef(outcome.item) };
-    const runId = newId('op');
-    this.ledger.record({
-      run_id: runId,
-      at: now,
-      via: d.via,
-      lease_id: null,
-      request_id: call.ref.request_id ?? null,
-      item: d.number,
-      rule_id: rule?.id ?? null,
-      kind: 'run',
-      app: run.offered.policy.app,
-      op: run.offered.policy.op,
-      tier: run.offered.policy.tier,
-      undo: run.offered.def.undo,
-      target: run.target,
-      until: run.until,
-      params: run.until === null ? {} : { until: run.until },
-      undo_of: null,
-      state: 'queued',
-      baseline: item.evidence.metrics,
-    });
-    this.audit({ ...approval, op: run.offered.policy.op }, { run_id: runId }, 'ok');
-    this.expect(outcome.item, run.offered, null, { until: run.until ?? now + EXPECT_UNTIMED_MS, runId }, now);
-    return { ok: true, item: itemRef(outcome.item), run_id: runId };
+    // An item put away holds no repair back: the lock of the run that had it ends with it.
+    if (!OPEN_STATES.includes(outcome.item.state)) this.leases.end(call.item, now);
+    this.assign(outcome.item, now);
+    return { ok: true, item: itemRef(outcome.item) };
   }
 
-  private approvalChecked(
-    call: AuditCall,
-    d: Deciding,
-    decision: Approve,
-    policy: OpsPolicy,
-    item: Item,
-  ): Refused | ApprovalChecked {
-    const { now } = call;
-    const option = optionOf(item, decision.plan_id);
-    if (d.via === 'ops_owner' && option !== undefined && approvalHomeOnly(policy, item, option)) {
-      this.forbidden('mcp_command', now);
-      return this.refuse(call, 'home_only', true);
+  /**
+   * What the owner's passkey signs for `decision` on `item`, which only Home then takes; null when it needs none: a yes
+   * to wider access or to deleting data, and closing or setting aside an error that costs something now, or whose step
+   * only the owner can take.
+   */
+  proofDecision(item: Item, decision: Pick<OwnerDecision, 'kind'> & { yes?: boolean }): ProofDecision | null {
+    if (decision.kind === 'answer') {
+      const asked = openAsk(item)?.ask;
+      return decision.yes === true && asked !== undefined && HOME_ASKS.includes(asked) ? 'yes' : null;
     }
-    const denied = this.approvalDenied(d, item, now);
-    if (denied !== null) return this.refuse(call, denied);
-    if (option === undefined) return this.refuse(call, 'plan_not_found');
-    if (option.fingerprint !== decision.fingerprint || !d.holds) return this.refuse(call, 'plan_changed');
-    if (!this.writerEnded(item, now)) return this.refuse(call, 'proposal_open');
-    const rule = ruleOf(policy, item, this.inbox.openCodes(item));
-    const approval: AuditCall = rule === null ? call : { ...call, ref: { ...call.ref, rule_id: rule.id } };
-    const run = option.type === 'runtime_op' ? this.approvedRun(policy, item, option, rule, now) : null;
-    if (typeof run === 'string') return this.refuse(approval, run);
-    return { ok: true, option, rule, approval, run };
+    if (decision.kind !== 'close' && decision.kind !== 'shelve') return null;
+    const card = this.cardOf(item);
+    // By the card and the question, not by who has it now: a note gives it to the repair run and changes neither.
+    const theirs = card?.loss === 'now' || card?.repair === 'owner' || openAsk(item) !== null;
+    return item.active && theirs ? decision.kind : null;
   }
 
-  /** Through `/ops-owner` its one-time token (spent); on Home the passkey, which a later step checks. */
-  private approvalDenied(d: Deciding, item: Item, now: number): GuardCode | null {
-    if (d.via === 'home') return null;
-    if (d.tokenHash === null) return 'token_invalid';
-    const spent = this.tokens.spend(d.tokenHash, item.number, item.etag, now);
-    return spent === 'ok' ? null : spent;
-  }
-
-  private approvedRun(
-    policy: OpsPolicy,
-    item: Item,
-    option: PlanOption,
-    rule: PolicyRule | null,
-    now: number,
-  ): GuardCode | ApprovedRun {
-    const app = appOfSource(option.target);
-    const found = lookupOp(policy, this.registry, app, option.op);
-    if (!found.ok) return found.code;
-    if (!runtimeOps(policy, this.registry, item, rule).has(`${option.target}:${option.op}`)) return 'rule_mismatch';
-    const target = targetOf(found.op.def, item);
-    if (target === undefined) return 'target_missing';
-    if (this.ledger.reversedAt(app, option.op, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null)
-      return 'opposite_op';
-    const hours = hoursOf(option.params);
-    const bound = hoursBound(rule, app, option.op, found.op.def.until_max_hours);
-    const until =
-      found.op.def.undo === 'expires' && bound !== null
-        ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS
-        : null;
-    if (this.shortensPause(found.op, target, until, now)) return 'pause_in_force';
-    return { offered: found.op, target, until };
+  /** Whether `decision` on the item takes the owner's passkey, and the inbox would take it at `now`. */
+  protected decisionOpen(itemId: string, decision: ProofDecision, now: number): boolean {
+    const number = parseItemId(itemId);
+    const item = number === null ? null : this.inbox.get(number);
+    if (item === null || this.validPolicy() === null) return false;
+    const events = {
+      yes: { kind: 'answer', yes: true, via: 'home' },
+      close: { kind: 'close', reason: 'owner' },
+      shelve: { kind: 'shelve', until: now + 1 },
+    } as const satisfies Readonly<Record<ProofDecision, ItemEvent>>;
+    const event = events[decision];
+    return this.proofDecision(item, event) === decision && decide(item, event, 'owner', now, this.inbox.policy()).ok;
   }
 
   /** ops_command: the owner's tightening commands (command.ts). */
@@ -419,10 +241,8 @@ export abstract class GuardOwner extends GuardRound {
       return { ok: true, applied: command.switch };
     }
     if (policy === null) return this.refuse(call, 'policy_unavailable');
-    if (ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), kind)) {
-      this.exhausted('mcp_command', now);
+    if (ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), kind))
       return this.refuse(call, 'cap_exhausted');
-    }
     switch (command.kind) {
       case 'usage_window':
         // Home's own operation of that name, tightened like any other (its window: usage-history.ts).
@@ -473,12 +293,8 @@ export abstract class GuardOwner extends GuardRound {
       now,
     );
     if (until === null) return this.refuse(call, 'invalid_input');
-    if (
-      commandCapHit(policy, this.ledger.counts(capDayStart(policy.policy, now), null, app, command.op), found.op.policy)
-    ) {
-      this.exhausted('mcp_command', now);
+    if (capHit(policy, this.ledger.counts(capDayStart(policy.policy, now), app, command.op), found.op.policy))
       return this.refuse(call, 'cap_exhausted');
-    }
     if (this.ledger.reversedAt(app, command.op, null, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
       return this.refuse(call, 'opposite_op');
     }
@@ -491,7 +307,6 @@ export abstract class GuardOwner extends GuardRound {
       lease_id: null,
       request_id: requestId,
       item: null,
-      rule_id: null,
       kind: 'run',
       app,
       op: command.op,
@@ -501,7 +316,6 @@ export abstract class GuardOwner extends GuardRound {
       until,
       params: { until },
       undo_of: null,
-      state: 'queued',
     });
     this.audit(call, { run_id: runId, until }, 'ok');
     return { ok: true, applied: command.op, until, run_id: runId };
@@ -541,7 +355,6 @@ export abstract class GuardOwner extends GuardRound {
       lease_id: null,
       request_id: requestId,
       item: change.item,
-      rule_id: null,
       kind: 'undo',
       app: change.app,
       op: change.op,
@@ -551,7 +364,6 @@ export abstract class GuardOwner extends GuardRound {
       until: null,
       params: {},
       undo_of: change.run_id,
-      state: 'queued',
     });
     this.ledger.markUndone(change.run_id, now);
     this.audit({ ...call, item: change.item }, { run_id: runId, undo_of: change.run_id }, 'ok');
@@ -588,31 +400,5 @@ export abstract class GuardOwner extends GuardRound {
     const item = this.inbox.update(created, { owner_note: note, active: false });
     this.audit({ ...call, item: item.number }, {}, 'ok');
     return { ok: true, applied: OWNER_QUESTION, item: itemRef(item) };
-  }
-
-  /** Whether `item` is of the security class: only Home decides it (the assistant and Home both show it in full). */
-  isSecurity(item: Item): boolean {
-    return securityClass(this.validPolicy(), item);
-  }
-
-  /** Whether closing or shelving `item` on Home takes the owner's passkey: one of the security class, or critical and present. */
-  decideNeedsProof(item: Item): boolean {
-    return this.isSecurity(item) || (item.severity === 'critical' && item.active);
-  }
-
-  /**
-   * Why Home's close or shelve of `item` is refused before it steps (null: it may step): for an item that takes the
-   * owner's passkey (decideNeedsProof), what the inbox would refuse, then the proof for exactly that decision, spent last.
-   */
-  private decideDenied(
-    item: Item,
-    event: Extract<ItemEvent, { kind: 'close' | 'shelve' }>,
-    proof: ProofInput,
-    now: number,
-  ): GuardCode | null {
-    if (!this.decideNeedsProof(item)) return null;
-    const dry = decide(item, event, 'owner', now, { policy: this.inbox.policy() });
-    if (!dry.ok) return dry.code;
-    return this.proofDenied(proof, { kind: 'decide', item: item.id, decision: event.kind }, now);
   }
 }

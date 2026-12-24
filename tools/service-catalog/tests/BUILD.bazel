@@ -167,19 +167,6 @@ unittest_test(
     deps = ["//tools/service-catalog:domains"],
 )
 
-# The private splits against Home's path semantics: the shared cases beside Home's guardrails tests.
-unittest_test(
-    name = "test_fix_splits",
-    srcs = ["test_fix_splits.py"],
-    data = ["//dashboard/worker/test:guarded_path_cases"],
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_fix_splits"],
-    deps = ["//tools/service-catalog:fix_splits"],
-)
-
 unittest_test(
     name = "test_model_callers",
     srcs = ["test_model_callers.py"],
@@ -261,7 +248,6 @@ test_suite(
         ":test_catalog",
         ":test_completeness",
         ":test_domains",
-        ":test_fix_splits",
         ":test_inventory",
         ":test_model_callers",
         ":test_private_jobs",

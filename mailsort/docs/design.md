@@ -275,7 +275,7 @@ apply only while Claude is selected. For seven days after the owner saves the pr
 `rpc_code`, `http_status`, its reason and `age_hours` since the first failure in a row (`model-error.ts`). With
 capability `op_catalog` it runs Home's `backup_now` (ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run,
 kept apart from the 30 scheduled copies, with the pipeline waiting while it copies
-([backup](backup.md#manual-backups-backup_now)). With the owner's approval it also runs `mode_off` and `mode_live`,
+([backup](backup.md#manual-backups-backup_now)). It also declares `mode_off` and `mode_live` (T2: Home never starts one by itself, and its pages have no button for them),
 which set the owner's mode as the settings do (no expiry; the settings change it back); `mode_live`, which writes labels
 to Gmail, runs only when the owner starts it on Home (`owner_home_only` otherwise), never asks for more than the
 deployment's `MODE` allows and is refused `mode_limited` below live. It declares no guard capability: shedding model

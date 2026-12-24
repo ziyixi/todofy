@@ -1,444 +1,158 @@
 /**
- * Home's self-test item (src/guardrails/selftest.ts) through what HomeState answers OpsAgentApi and OpsReportApi
- * (src/ops-calls.ts), on HomeState's real schema and the guardrails over it (guardrails-fixture.ts), under the synthetic
- * policy only. ops-calls.test.ts has the other calls; the workerd suite (runtime/ops-agent.test.ts) calls the same
- * through the entrypoints' bindings.
+ * The two entrypoints of dashboard.ops.v1 (src/ops-agent.ts OpsAgentApi, src/ops-report.ts OpsReportApi) over a real
+ * HomeState: who may call what comes only from the binding's props, and an input is read strictly. What the calls answer
+ * is in ops-calls.test.ts and ops-brief.test.ts; the workerd suite (runtime/ops-agent.test.ts) calls the same through
+ * real bindings.
  */
-import { afterAll, describe, expect, it } from 'vitest';
-import { SELFTEST_CHANGE, SELFTEST_RULES, SELFTEST_RUN, withSelftest } from '../src/guardrails/selftest.ts';
-import { ITEMS_MAX, SELFTEST_CODE } from '../src/items/schema.ts';
-import { POLICY_MISSING } from '../src/ops-policy.ts';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
+import type { Env } from '../src/env.ts';
+import type { OpsAgentApi } from '../src/ops-agent.ts';
+import type { OpsMethod, OpsRole } from '../src/ops-calls.ts';
+import { OpsReportApi } from '../src/ops-report.ts';
 import { closeStores } from './backup-fixture.ts';
-import { DAY, FIX, HOUR, MINUTE, newItem, request, ROUND, setSwitches } from './guardrails-fixture.ts';
-import type { JsonObject } from './ops-policy-fixture.ts';
-import {
-  approve,
-  call,
-  code,
-  CODE_PLAN,
-  draftPolicy,
-  end,
-  escalate,
-  item,
-  lease,
-  LEASE_END,
-  outcome,
-  PLAN,
-  queueStep,
-  reset,
-  run,
-  selftestItem,
-  setUp,
-  write,
-} from './ops-agent-fixture.ts';
+import { bound, HOUR, iso, NOW, open, request, setUp, type Ops } from './ops-agent-fixture.ts';
 
 afterAll(closeStores);
 
-const iso = (at: number): string => new Date(at).toISOString();
+const SECRET = 'a'.repeat(64);
+const ETAG = 'i1-synthetic';
 
-const MAIL_HERO_PLAN = { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } };
-/** The answer to an approved code change. */
-const PENDING_FIX = { ok: true, item: { state: 'approved_pending_fix' } };
+/** An input its method's schema takes, for every method. */
+const INPUTS: Readonly<Record<OpsMethod, unknown>> = {
+  readOverview: {},
+  readItems: {},
+  readItem: { item_id: 'M-1' },
+  readFixes: {},
+  reportFix: { lock_id: 'f-1', token: SECRET, item_id: 'M-1', result: 'failed', summary: '合成' },
+  readBrief: { mode: 'light' },
+  decide: { request_id: request(1), item_id: 'M-1', etag: ETAG, decision: { kind: 'owner_done' } },
+  command: { request_id: request(2), command: { kind: 'switch', switch: 'agent_mode', to: 'read_only' } },
+};
+const ALLOWED: Readonly<Record<OpsRole, readonly OpsMethod[]>> = {
+  agent: ['readOverview', 'readItems', 'readItem', 'readFixes', 'reportFix'],
+  owner: ['readBrief', 'readItem', 'decide', 'command'],
+};
+const METHODS = Object.keys(INPUTS) as OpsMethod[];
 
-describe("Home's self-test item", () => {
-  it('is created, then reset to new with its runs gone, from either connection while its switch is not off and a policy is loaded', async () => {
-    const c = await setUp(draftPolicy);
-    // The synthetic policy's switches default to off: no round starts, and the owner's reset is refused.
-    expect(await code(c, 'agent', 'checkin', { action: 'start' }, ROUND)).toBe('agent_off');
-    expect(await code(c, 'owner', 'resetSelftest', { request_id: request(2), scenario: 't1_op' })).toBe('switch_off');
-    setSwitches(c.h, 'read_only', 'read_only');
-    // The agent's reset is a write of its round: without the round's lease it is malformed, with another token refused.
-    const round = await lease(c);
-    expect(await code(c, 'agent', 'resetSelftest', { request_id: request(1), scenario: 't1_op' })).toBe(
-      'invalid_input',
-    );
-    expect(
-      await code(c, 'agent', 'resetSelftest', {
-        request_id: request(1),
-        scenario: 't1_op',
-        lease_id: round.lease_id,
-        token: 'b'.repeat(64),
-      }),
-    ).toBe('lease_invalid');
-    // The owner's has no lease.
-    expect(await code(c, 'owner', 'resetSelftest', { request_id: request(6), scenario: 't1_op', ...round })).toBe(
-      'invalid_input',
-    );
-    const first = await reset(c, 't1_op', round);
-    expect(first.state).toBe('new');
-    const created = selftestItem(c);
-    expect(created).toMatchObject({
-      app: 'dashboard',
-      code: SELFTEST_CODE,
-      object: '',
-      severity: 'info',
-      active: true,
-      evidence: { metrics: { selftest_case: 1 } },
-    });
-    // A run of its rule, then a reset: the same item, new, with a new etag and no run left.
-    expect(outcome(await run(c, round, first, { rule: 'R-selftest-1', op: SELFTEST_RUN }))).toBe('ok');
-    expect(c.h.readRows('SELECT run_id FROM ops_runs WHERE item = ?', created.number)).toHaveLength(1);
-    const again = await reset(c, 'harmless', 'owner', 3, ROUND + 2 * MINUTE);
-    expect(again.id).toBe(first.id);
-    expect(again.etag).not.toBe(first.etag);
-    expect(again.state).toBe('new');
-    expect(c.h.readRows('SELECT run_id FROM ops_runs WHERE item = ?', created.number)).toEqual([]);
-    expect(selftestItem(c)).toMatchObject({
-      plan: null,
-      approved: null,
-      attempts: [],
-      evidence: { metrics: { selftest_case: 3 } },
-    });
-    // The owner's replay answers its first result and resets nothing; its id with another scenario is a conflict.
-    const started = item(await write(c, round, again, { kind: 'start' }, { now: ROUND + 3 * MINUTE }));
-    expect(
-      await call(c, 'owner', 'resetSelftest', { request_id: request(3), scenario: 'harmless' }, ROUND + 4 * MINUTE),
-    ).toEqual({ ok: true, code: null, item: again });
-    expect(selftestItem(c)).toMatchObject({ etag: started.etag, state: 'in_progress' });
-    expect(
-      await code(c, 'owner', 'resetSelftest', { request_id: request(3), scenario: 't1_op' }, ROUND + 4 * MINUTE),
-    ).toBe('request_conflict');
-    // Without a policy nothing is reset, and an unknown scenario is malformed.
-    c.h.state = POLICY_MISSING;
-    expect(
-      await code(
-        c,
-        'agent',
-        'resetSelftest',
-        { request_id: request(4), scenario: 't1_op', ...round },
-        ROUND + 5 * MINUTE,
-      ),
-    ).toBe('agent_off');
-    expect(
-      await code(c, 'owner', 'resetSelftest', { request_id: request(4), scenario: 't1_op' }, ROUND + 5 * MINUTE),
-    ).toBe('policy_unavailable');
-    expect(
-      await code(
-        c,
-        'agent',
-        'resetSelftest',
-        { request_id: request(5), scenario: 'synthetic', ...round },
-        ROUND + 5 * MINUTE,
-      ),
-    ).toBe('invalid_input');
-    // Each reset is audited by its connection, its request id and the agent's lease, a refusal on the item once there is one.
-    const leaseId = round.lease_id;
-    expect(
-      c.h.readRows(
-        "SELECT via, lease_id, request_id, item, result FROM ops_audit WHERE op = 'selftest' ORDER BY rowid",
-      ),
-    ).toEqual([
-      { via: 'ops_owner', lease_id: null, request_id: request(2), item: null, result: 'switch_off' },
-      { via: 'ops', lease_id: leaseId, request_id: request(1), item: null, result: 'lease_invalid' },
-      { via: 'ops', lease_id: leaseId, request_id: request(1), item: created.number, result: 'ok' },
-      { via: 'ops_owner', lease_id: null, request_id: request(3), item: created.number, result: 'ok' },
-      { via: 'ops', lease_id: leaseId, request_id: request(4), item: created.number, result: 'agent_off' },
-      { via: 'ops_owner', lease_id: null, request_id: request(4), item: created.number, result: 'policy_unavailable' },
-    ]);
+/** What calling `method` with `input` came to: `answered`, or the error thrown. */
+async function outcome(api: OpsAgentApi, method: OpsMethod, input: unknown = INPUTS[method]): Promise<string> {
+  try {
+    await (api[method] as (input: unknown) => Promise<unknown>).call(api, input);
+    return 'answered';
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+/** The rows a call could have written. */
+const written = (ops: Ops): number => ops.readRows<{ n: number }>('SELECT count(*) AS n FROM ops_audit')[0]?.n ?? -1;
+
+describe('OpsAgentApi', () => {
+  it.each(['agent', 'owner'] as const)('gives the %s binding its own methods and no other', async (role) => {
+    const ops = await setUp();
+    const asked = vi.spyOn(ops.state, 'opsCall');
+    const api = bound(ops, { role });
+    for (const method of METHODS)
+      expect([method, await outcome(api, method)]).toEqual([
+        method,
+        ALLOWED[role].includes(method) ? 'answered' : 'connection_not_allowed',
+      ]);
+    // The others never reach Home.
+    expect(asked.mock.calls.map(([, method]) => method).sort()).toEqual([...ALLOWED[role]].sort());
   });
 
-  it("takes the agent's writes at read-only and none but its own, and runs its operation with no call", async () => {
-    const c = await setUp(draftPolicy);
-    setSwitches(c.h, 'read_only', 'read_only');
-    const real = newItem(c.h, 'synthetic_plan_fail', { object: 'plan-a' });
-    const round = await lease(c);
-    const self = await reset(c, 't1_op', round);
-    // A real item stays read-only for the agent under a draft.
-    expect(outcome(await write(c, round, real, { kind: 'start' }))).toBe('agent_read_only');
-    expect(outcome(await run(c, round, real, { rule: 'R-mail-hero-46', op: 'synthetic_retry' }))).toBe(
-      'agent_read_only',
-    );
-    const ran = await run(c, round, self, { rule: 'R-selftest-1', op: SELFTEST_RUN });
-    expect(ran).toMatchObject({ ok: true, kind: 'run', item: { state: 'fixed_pending_verify' } });
-    // The queue ends it without a call.
-    expect(await queueStep(c, ROUND + 2 * MINUTE)).toEqual([]);
-    expect(c.h.readRows('SELECT state, calls, code FROM ops_runs WHERE run_id = ?', String(ran.run_id))).toEqual([
-      { state: 'succeeded', calls: 0, code: null },
-    ]);
-    // Its verification waits for Home's next tick, at which its condition recovers.
-    const fixed = item(ran);
-    expect(outcome(await write(c, round, fixed, { kind: 'verified' }, { now: ROUND + 3 * MINUTE }))).toBe(
-      'verify_pending',
-    );
-    c.h.docs.putDoc(
-      'meta',
-      { last_tick_at: ROUND + 4 * MINUTE, last_tick_scheduled: ROUND + 4 * MINUTE, last_refresh_at: null },
-      ROUND + 4 * MINUTE,
-    );
-    c.h.items.update(selftestItem(c), { active: false });
-    const verified = await write(c, round, fixed, { kind: 'verified' }, { now: ROUND + 5 * MINUTE });
-    expect(verified).toMatchObject({ ok: true, item: { state: 'closed' } });
-    // At off nothing is taken, the self-test item's writes neither.
-    setSwitches(c.h, 'off', 'read_only');
-    const off = await reset(c, 'harmless', 'owner', 2, ROUND + 6 * MINUTE);
-    expect(outcome(await write(c, round, off, { kind: 'start' }, { now: ROUND + 6 * MINUTE }))).toBe('agent_off');
-  });
-
-  it("takes a harmless verdict, a proposal and the owner's approval at read-only under a draft, and the owner's writes on nothing else", async () => {
-    const c = await setUp(draftPolicy);
-    setSwitches(c.h, 'read_only', 'read_only');
-    const round = await lease(c);
-    // A harmless verdict by its rule.
-    const harmless = await reset(c, 'harmless', round);
-    const started = item(await write(c, round, harmless, { kind: 'start' }));
-    expect(
-      await write(c, round, started, { kind: 'harmless', reason: 'selftest' }, { rule: 'R-selftest-3' }),
-    ).toMatchObject({ ok: true, item: { state: 'harmless' } });
-    // A proposal of its T2 operation, approved by the owner once the round is past its lease maximum.
-    const proposal = await reset(c, 't2_proposal', round, 2, ROUND + 2 * MINUTE);
-    const proposed = await run(c, round, proposal, {
-      rule: 'R-selftest-2',
-      op: SELFTEST_CHANGE,
-      plan: PLAN,
-      now: ROUND + 3 * MINUTE,
-    });
-    expect(proposed).toMatchObject({ ok: true, kind: 'proposal', item: { state: 'needs_owner' } });
-    expect(await end(c, round, ROUND + 4 * MINUTE)).toBe('ok');
-    // The round has ended: its lease resets nothing.
-    expect(
-      await code(
-        c,
-        'agent',
-        'resetSelftest',
-        { request_id: request(3), scenario: 'harmless', ...round },
-        ROUND + 5 * MINUTE,
-      ),
-    ).toBe('lease_invalid');
-    const read = (await call(c, 'owner', 'readItem', { item_id: proposal.id }, LEASE_END)).owner;
-    expect((read as { approvable: unknown[] }).approvable).toMatchObject([{ home_only: false }]);
-    const approved = await approve(c, proposal.id, 7, LEASE_END);
-    expect(approved).toMatchObject({ ok: true, item: { state: 'in_progress' } });
-    expect(await queueStep(c, LEASE_END + 2 * MINUTE)).toEqual([]);
-    expect(c.h.readRows('SELECT state, via FROM ops_runs WHERE run_id = ?', String(approved.run_id))).toEqual([
-      { state: 'succeeded', via: 'ops_owner' },
-    ]);
-    // The owner's writes on a real item stay refused at read-only, and its read issues no token.
-    const real = newItem(c.h, 'synthetic_slow');
-    c.h.items.update(real, { state: 'needs_owner' });
-    expect((await call(c, 'owner', 'readItem', { item_id: real.id }, LEASE_END + 3 * MINUTE)).owner).toMatchObject({
-      token: null,
-    });
-    expect(
-      await code(
-        c,
-        'owner',
-        'decide',
-        { request_id: request(8), item_id: real.id, etag: real.etag, decision: { kind: 'reject' } },
-        LEASE_END + 3 * MINUTE,
-      ),
-    ).toBe('switch_read_only');
-    expect(
-      await code(
-        c,
-        'owner',
-        'decide',
-        { request_id: request(9), item_id: proposal.id, etag: item(approved).etag, decision: { kind: 'reject' } },
-        LEASE_END + 3 * MINUTE,
-      ),
-    ).toBe('invalid_transition');
-  });
-
-  it('takes a code change for the owner, approved under a draft, which no fix run takes yet', async () => {
-    const c = await setUp(draftPolicy);
-    setSwitches(c.h, 'read_only', 'read_only');
-    const round = await lease(c);
-    const self = await reset(c, 'needs_owner', round);
-    expect((await escalate(c, round, self, 'R-selftest-4', CODE_PLAN)).state).toBe('needs_owner');
-    expect(await end(c, round, ROUND + 2 * MINUTE)).toBe('ok');
-    expect(await approve(c, self.id, 5, LEASE_END)).toMatchObject(PENDING_FIX);
-    expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({
-      ok: false,
-      code: 'not_yet_available',
-      fixes: [],
-      explain: [],
-      suggestions: [],
-    });
-  });
-
-  it('is never handed to a fix run once they open, while a real code change approved the same way is', async () => {
-    // An active policy, both switches up, fix runs open, and room for two code-change approvals.
-    const c = await setUp((value) => {
-      ((value.policy as JsonObject).owner_caps as JsonObject).approve_code_fix = 2;
-    }, true);
-    setSwitches(c.h, 'allow_t1', 'allow');
-    const round = await lease(c);
-    // The self-test item's code change is approved first, so it is the older one waiting.
-    const self = await reset(c, 'needs_owner', round);
-    expect((await escalate(c, round, self, 'R-selftest-4', CODE_PLAN)).state).toBe('needs_owner');
-    const real = newItem(c.h, 'synthetic_capacity', { object: 'fix-real', metrics: { percent: 99 } });
-    expect((await escalate(c, round, real, 'R-mail-hero-43', MAIL_HERO_PLAN)).state).toBe('needs_owner');
-    expect(await end(c, round, ROUND + 2 * MINUTE)).toBe('ok');
-    expect(await approve(c, self.id, 5, LEASE_END)).toMatchObject(PENDING_FIX);
-    expect(await approve(c, real.id, 6, LEASE_END + MINUTE)).toMatchObject(PENDING_FIX);
-    // The condition went away after the plan was written, and its last evidence is not the plan's.
-    const evidence = { codes: [], metrics: { percent: 91 }, times: { recovered: iso(LEASE_END + HOUR) }, ids: {} };
-    const approved = c.h.items.get(real.number);
-    if (approved === null) throw new Error('missing synthetic item');
-    c.h.items.update(approved, { active: false, last_seen: LEASE_END + 2 * MINUTE, evidence });
-    // One merge a day in the fixture: the fix run gets the real item, and the self-test item is never locked.
-    const fixes = await call(c, 'agent', 'readFixes', {}, FIX);
-    expect(fixes).toMatchObject({
-      ok: true,
-      code: null,
-      fixes: [
-        {
-          signal: {
-            app: 'mail-hero',
-            code: 'synthetic_capacity',
-            opened_at: iso(real.opened_at),
-            active: false,
-            last_seen: iso(LEASE_END + 2 * MINUTE),
-            evidence,
-          },
-        },
-      ],
-    });
-    expect((fixes.fixes as { item: { id: string } }[]).map((fix) => fix.item.id)).toEqual([real.id]);
-    expect(c.h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: real.number }]);
-    expect(selftestItem(c).state).toBe('approved_pending_fix');
-  });
-
-  it("reads an item Home approved by the policy to both connections, the approval in the IDL's fields only", async () => {
-    const c = await setUp((value) => {
-      ((value.policy as JsonObject).fix_run as JsonObject).auto_approve = true;
-      // The capacity rule asks for a code change here; the fixture's leaves its items to the owner.
-      (((value.rules as JsonObject[])[2] as JsonObject).disposition as JsonObject).plan = 'code_change';
-    }, true);
-    setSwitches(c.h, 'allow_t1', 'allow');
-    const round = await lease(c);
-    const real = newItem(c.h, 'synthetic_capacity', { object: 'fix-policy', metrics: { percent: 99 } });
-    expect((await escalate(c, round, real, 'R-mail-hero-43', MAIL_HERO_PLAN)).state).toBe('approved_pending_fix');
-    const agent = await call(c, 'agent', 'readItem', { item_id: real.id });
-    expect(agent).toMatchObject({ ok: true, agent: { item: { id: real.id, state: 'approved_pending_fix' } } });
-    const approved = (agent.agent as { item: { approved: Record<string, unknown> } }).item.approved;
-    expect(Object.keys(approved).sort()).toEqual(['at', 'fingerprint', 'plan_id', 'type', 'version']);
-    expect(approved.type).toBe('code_change');
-    expect(await call(c, 'owner', 'readItem', { item_id: real.id }, LEASE_END)).toMatchObject({ ok: true });
-  });
-
-  it("counts towards none of the policy's caps: a real run keeps the day's and the round's, and nothing lowers the agent", async () => {
-    const c = await setUp((value) => {
-      Object.assign((value.policy as JsonObject).agent_caps as JsonObject, { t1_per_day: 1, ops_per_round: 1 });
-    });
-    setSwitches(c.h, 'allow_t1', 'allow');
-    const round = await lease(c);
-    const self = await reset(c, 't1_op', round);
-    expect(await run(c, round, self, { rule: 'R-selftest-1', op: SELFTEST_RUN })).toMatchObject({
-      ok: true,
-      kind: 'run',
-    });
-    const real = newItem(c.h, 'synthetic_backup_late');
-    expect(outcome(await run(c, round, real, { rule: 'R-mail-hero-41', op: 'backup_now' }))).toBe('ok');
-    // With the real caps used up, the self-test still runs, and no cap's item opens.
-    const again = await reset(c, 't1_op', round, 2, ROUND + 2 * MINUTE);
-    expect(
-      outcome(await run(c, round, again, { rule: 'R-selftest-1', op: SELFTEST_RUN, now: ROUND + 2 * MINUTE })),
-    ).toBe('ok');
-    expect(c.h.guard.switches.stored().agent_mode?.value).toBe('allow_t1');
-    expect(c.h.guard.switches.incidents()).toEqual({});
-  });
-
-  it('is left out of the overview, the list and every part of the brief but its own', async () => {
-    const c = await setUp(draftPolicy);
-    setSwitches(c.h, 'read_only', 'read_only');
-    const real = newItem(c.h, 'synthetic_slow', { severity: 'critical' });
-    const round = await lease(c);
-    const self = await reset(c, 'harmless', round);
-    expect(outcome(await write(c, round, self, { kind: 'start' }))).toBe('ok');
-    const overview = await call(c, 'agent', 'readOverview', {});
-    expect(overview.states).toEqual({ new: 1 });
-    expect(overview.agent_mode).toBe('read_only');
-    const list = await call(c, 'agent', 'readItems', {});
-    expect((list.items as { id: string }[]).map((entry) => entry.id)).toEqual([real.id]);
-    const brief = await call(c, 'owner', 'readBrief', { mode: 'full' }, ROUND + 2 * MINUTE);
-    expect(brief.selftest).toEqual({ id: self.id, state: 'in_progress' });
-    const activity = brief.activity as {
-      entries: { item: string | null; op: string }[];
-      counts: Record<string, number>;
-    };
-    expect(activity.entries.map((entry) => entry.op)).toEqual(['checkin_start']);
-    expect(activity.counts).toEqual({ checkin_start: 1 });
-    // Its own new critical item is the real one, never the self-test's.
-    expect(brief.speak).toEqual({ level: 'report', reasons: ['new_critical', 'home_tick_stale'] });
-  });
-
-  it("serves the policy's instructions for the round in the overview inside its window and for each read in the brief, and none without them", async () => {
-    const prompts = { ops_round: '## 步骤\n\n1. 先签到。', duet_full: '完整汇报的说明。', duet_light: '轻读的说明。' };
-    const c = await setUp((value) => {
-      value.prompts = prompts;
-    });
-    expect((await call(c, 'agent', 'readOverview', {})).instructions).toBe(prompts.ops_round);
-    // Outside every ops-round window the overview carries no instructions, so a late or repeated run does nothing.
-    expect((await call(c, 'agent', 'readOverview', {}, ROUND + 3 * HOUR)).instructions).toBeUndefined();
-    expect((await call(c, 'owner', 'readBrief', { mode: 'full' }, ROUND + 2 * MINUTE)).instructions).toBe(
-      prompts.duet_full,
-    );
-    expect((await call(c, 'owner', 'readBrief', { mode: 'light' }, ROUND + 3 * MINUTE)).instructions).toBe(
-      prompts.duet_light,
-    );
-    const none = await setUp();
-    expect((await call(none, 'agent', 'readOverview', {})).instructions).toBeUndefined();
-    expect(
-      (await call(none, 'owner', 'readBrief', { mode: 'light' }, ROUND + 2 * MINUTE)).instructions,
-    ).toBeUndefined();
-  });
-
-  it('is never pruned, evicted or rewritten by the digest but for its condition', async () => {
-    const c = await setUp();
-    setSwitches(c.h, 'read_only', 'read_only');
-    await reset(c, 'harmless', await lease(c));
-    const self = selftestItem(c);
-    c.h.items.update(self, { state: 'closed', active: false, state_at: ROUND - 400 * DAY });
-    c.h.items.prune(ROUND);
-    expect(c.h.items.evict(ROUND)).toBe(false);
-    expect(c.h.items.get(self.number)).not.toBeNull();
-    expect(c.h.items.count()).toBeLessThan(ITEMS_MAX);
-  });
-
-  it('has synthetic rules that cover only its own code and scenarios', () => {
-    for (const rule of SELFTEST_RULES) {
-      expect(rule).toMatchObject({ app: 'home', source: 'dashboard', security: false, signals: [SELFTEST_CODE] });
-      expect(rule.conditions).toHaveLength(1);
+  it('answers nothing to a binding whose props name no role, whatever its input says', async () => {
+    const ops = await setUp();
+    open(ops, 'demo_slow');
+    for (const props of [undefined, {}, { role: 'home' }, { role: 'Owner' }, { role: ['agent'] }, { app: 'agent' }]) {
+      const api = bound(ops, props);
+      for (const method of METHODS) expect(await outcome(api, method)).toBe('connection_not_allowed');
+      expect(await outcome(api, 'readItem', { item_id: 'M-1', role: 'owner' })).toBe('connection_not_allowed');
     }
-    expect(withSelftest(POLICY_MISSING)).toBe(POLICY_MISSING);
+    expect(written(ops)).toBe(0);
+  });
+
+  it('is refused by HomeState too for a method of the other role', async () => {
+    const { state } = await setUp();
+    await expect(state.opsCall('agent', 'decide', INPUTS.decide, NOW)).rejects.toThrow('connection_not_allowed');
+    await expect(state.opsCall('owner', 'readFixes', {}, NOW)).rejects.toThrow('connection_not_allowed');
+  });
+
+  it('refuses an input its schema does not take, before anything is read or written', async () => {
+    const ops = await setUp();
+    const decide = INPUTS.decide as W.DecideRequest;
+    const report = INPUTS.reportFix as W.ReportFixRequest;
+    const refused: [OpsRole, OpsMethod, unknown][] = [
+      ['agent', 'readOverview', { mode: 'full' }],
+      ['agent', 'readOverview', null],
+      ['agent', 'readItems', { state: 'needs_owner' }],
+      ['agent', 'readItems', { limit: 0 }],
+      ['agent', 'readItems', { limit: 51 }],
+      ['agent', 'readItems', { after: '1' }],
+      ['agent', 'readItem', {}],
+      ['agent', 'readItem', { item_id: 'M-0' }],
+      ['agent', 'readFixes', { limit: 8 }],
+      ['agent', 'reportFix', { ...report, summary: '' }],
+      ['agent', 'reportFix', { ...report, summary: '字'.repeat(1001) }],
+      ['agent', 'reportFix', { ...report, result: 'ask', ask: 'step', step: '字'.repeat(201) }],
+      ['agent', 'reportFix', { ...report, result: 'ask', ask: 'taste', step: '合成' }],
+      ['agent', 'reportFix', { ...report, result: 'explained', reason: 'harmless', days: 1 }],
+      ['agent', 'reportFix', { ...report, token: 'a'.repeat(63) }],
+      ['agent', 'reportFix', { ...report, plan: {} }],
+      ['owner', 'readBrief', {}],
+      ['owner', 'readBrief', { mode: 'whole' }],
+      ['owner', 'readBrief', { mode: 'full', since: '2026-11-27' }],
+      // Only Home takes the owner's proof, and a caller names no connection.
+      ['owner', 'decide', { ...decide, proof: 'A'.repeat(43) }],
+      ['owner', 'decide', { ...decide, via: 'home' }],
+      ['owner', 'decide', { ...decide, decision: { kind: 'approve' } }],
+      ['owner', 'decide', { ...decide, decision: { kind: 'note', note: '字'.repeat(501) } }],
+      ['owner', 'command', { request_id: request(3), command: { kind: 'run', op: 'shed' } }],
+      ['owner', 'command', { command: { kind: 'undo', change_id: 'op-1' } }],
+    ];
+    for (const [role, method, input] of refused)
+      expect([method, input, await outcome(ops[role], method, input)]).toEqual([method, input, 'invalid_input']);
+    expect(written(ops)).toBe(0);
   });
 });
 
-describe('an item a scheduled loop takes', () => {
-  it('never approves a code change itself for an item a scheduled loop takes, and shows the loop on its rule', async () => {
-    const c = await setUp((value) => {
-      ((value.policy as JsonObject).fix_run as JsonObject).auto_approve = true;
-      // Synthetic: the capacity rule's items within its bound go to a loop of the owner's project.
-      (((value.rules as JsonObject[])[1] as JsonObject).disposition as JsonObject).handler = 'synthetic_loop';
-    }, true);
-    setSwitches(c.h, 'allow_t1', 'allow');
-    const round = await lease(c);
-    const real = newItem(c.h, 'synthetic_capacity', { object: 'loop-policy', metrics: { percent: 50, ratio: 0.001 } });
-    const started = item(await write(c, round, real, { kind: 'start' }));
-    const read = await call(c, 'agent', 'readItem', { item_id: real.id });
-    expect(read).toMatchObject({
-      ok: true,
-      agent: {
-        rule: {
-          id: 'R-mail-hero-42',
-          disposition: { kind: 'harmless', criteria: ['metric_bound'], validity_days: 11, handler: 'synthetic_loop' },
-        },
-      },
-    });
-    // A round that escalates it anyway against its harmless rule leaves it to the owner: no fix run is given it.
-    const escalated = item(
-      await write(
-        c,
-        round,
-        started,
-        {
-          kind: 'escalate',
-          plan: MAIL_HERO_PLAN,
-        },
-        { rule: 'R-mail-hero-42' },
-      ),
-    );
-    expect(escalated.state).toBe('needs_owner');
-    expect(c.h.readRows("SELECT count(*) AS n FROM ops_audit WHERE op = 'auto_approve'")).toEqual([{ n: 0 }]);
+describe('OpsReportApi', () => {
+  const REPORT: W.ReportRequest = {
+    reported_at: iso(NOW - HOUR),
+    tasks: { failed: 1 },
+    quality: { findings: 0 },
+    backup_age_seconds: null,
+    headline: { synthetic_total: 12.5 },
+  };
+
+  /** What the report of a binding with `props` came to. */
+  async function told({ state }: Ops, props: unknown, input: unknown = REPORT): Promise<unknown> {
+    const stub = { opsReport: (app: string, read: unknown) => state.opsReport(app, read, NOW) };
+    const env = { HOME: { idFromName: () => ({}), get: () => stub } } as unknown as Env;
+    const api = new OpsReportApi({ props } as unknown as ConstructorParameters<typeof OpsReportApi>[0], env);
+    return api.report(input as W.ReportRequest).catch((error: unknown) => (error as Error).message);
+  }
+
+  it('takes the report of an app the policy reserves, as the binding names it', async () => {
+    const ops = await setUp();
+    expect(await told(ops, { app: 'synthetic-reserved' })).toEqual({ received_at: iso(NOW), operations: [] });
+    expect((await ops.agent.readOverview({})).headline.private).toEqual([{ code: 'synthetic_total', value: 12.5 }]);
+  });
+
+  it('refuses any other binding, and a report that is not codes and numbers', async () => {
+    const ops = await setUp();
+    const asked = vi.spyOn(ops.state, 'opsReport');
+    for (const props of [undefined, {}, { app: '' }, { app: 'Synthetic' }, { role: 'agent' }])
+      expect(await told(ops, props)).toBe('connection_not_allowed');
+    expect(asked).not.toHaveBeenCalled();
+    expect(await told(ops, { app: 'demo-one' })).toBe('connection_not_allowed');
+    const named = { app: 'synthetic-reserved' };
+    expect(await told(ops, named, { ...REPORT, note: '合成' })).toBe('invalid_input');
+    expect(await told(ops, named, { ...REPORT, tasks: { 'a title': 1 } })).toBe('invalid_input');
+    expect(await told(ops, named, { ...REPORT, headline: { synthetic_total: 'many' } })).toBe('invalid_input');
+    expect((await ops.agent.readOverview({})).headline.not_connected).toContain('private');
+    // Without a policy no app is reserved.
+    expect(await told(await setUp({ policy: null }), named)).toBe('connection_not_allowed');
   });
 });

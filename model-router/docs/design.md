@@ -277,7 +277,7 @@ Router 继续用上一份，Home 再问一次 `listSettings`，把是哪个版�
 Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-catalog.ts`）：用同样的步骤立即做一份手动备份，
 只保留最新一份，不占每日备份、不改每日计划，期间推理照常。运行账本在 `RouterEngine` 的 SQLite 里，不在 D1、不进备份。
 
-Home 经 owner 批准还可调 `pause_background_callers`（T2）：到 until（最长 24 小时，必须提供）前，非交互调用方
+owner 可以让助理经 Home 调 `pause_background_callers`（T2，Home 自己从不发起）：到 until（最长 24 小时，必须提供）前，非交互调用方
 （应用绑定 mailsort、todofy、books、flows、Newsletter 机器凭据和两个私有调用方）的新推理答可重试的 `UNAVAILABLE`（原因
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式重试
 （[ops-v1 实现参考](../../contracts/ops-v1/IMPLEMENTATION.md#model-router)），24 小时的暂停不会让邮件放弃。

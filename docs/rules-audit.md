@@ -23,7 +23,7 @@ It owns rule drift, not the areas other scheduled runs already keep:
 | Third-party versions, Renovate | [Dependency upgrades](dependency-upgrades.md), a run of its own |
 | Flaky and near-limit tests, slow builds | [CI health](ci-health.md), another part of the upkeep |
 | Branches and pull requests | [Branch hygiene](branch-hygiene.md), the upkeep's first part |
-| Home's ops items | the ops fix run (daily) |
+| Home's ops items | Home and its repair run ([Repairs without the owner](ci-cd.md#repairs-without-the-owner)) |
 | A private application's own review loop (its checks and cases) | that loop's runbook in the private repository |
 
 Where a finding belongs to one of these, the run leaves it and names it in its suggestions (below).

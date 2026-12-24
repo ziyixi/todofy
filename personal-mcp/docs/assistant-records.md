@@ -34,11 +34,10 @@ where the next one comes too late. Each continuation uses the original arguments
 including after a `schedule_finish` on another connection. A global alarm uses `schedule_next({})` throughout and
 can take work across channels.
 
-Three tasks are recorded by the server itself, from a call only they make, whatever their prompt says: the morning's
-full `day_brief`, the ops round's `ops_checkin` (its start and its end; a check-in Home refuses records nothing) and
-the full `ops_brief`. The first and the last answer the start's fields as `schedule`; the ops round is handed no owed
-run, because its window on Home is short. Both operations tasks use their own connection alone, so `schedule_finish` is
-on each. Who else reads a full brief is told to ignore the field. Recording never fails the call it comes from.
+Two tasks are recorded by the server itself, from a call only they make, whatever their prompt says: the morning's full
+`day_brief` and the full `ops_brief`. Both answer the start's fields as `schedule`. A task that uses one operations
+connection alone ends its run there, so `schedule_finish` is on each. Who else reads a full brief is told to ignore the
+field. Recording never fails the call it comes from.
 
 ## How a missed run is made up
 
@@ -49,7 +48,10 @@ Each task has a rule, set when it is registered:
 | `grace_minutes` | Not started this long after its time: late, and owed | 30 |
 | `valid_minutes` | Still worth making up until this long after its time, and never past its next time | By how often it comes, below |
 | `make_up` | `rerun` (never started, failed, or silent for 90 minutes after its start), `rerun_unstarted` (only when it never started), `none` | `rerun` |
-| `evidence` | The call that proves it runs: `checkin`, `day_brief`, `ops_round`, `ops_brief` | `checkin` |
+| `evidence` | The call that proves it runs: `checkin`, `day_brief`, `ops_brief` | `checkin` |
+
+A stored task whose `evidence` is none of these reads as stopped, with its text and history kept. `schedule_set` can
+switch it on again.
 
 Where nobody set `valid_minutes`, a run ends by when the task comes next (`worker/src/slots.ts`, `limitsOf`):
 
@@ -140,7 +142,7 @@ What the owner decided, prefers or has under way, and whatever else the assistan
 An answer that starts work (`schedule_start`, `schedule_next`, the morning's full `day_brief`, the full `ops_brief`)
 carries its list as `memory`: `{list, hint, tidy?}`, read over the binding `ASSISTANT_MEMORY` (`worker/src/run-memory.ts`).
 A run that nobody watches is the one most likely to forget to look, so it does not have to. `memory` is null when the
-app does not answer within five seconds: the run goes on without it. The operations round and its connection get none.
+app does not answer within five seconds: the run goes on without it. The `/ops` connection gets none.
 
 The daily newsletter gets a part of it (`context` in [the connection](connection.md)): the memories in force that are
 marked for it (`newsletter`), at most 30, because their text leaves this account's systems. `mutes` holds the prefixes of

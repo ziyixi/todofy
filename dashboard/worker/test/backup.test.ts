@@ -60,9 +60,9 @@ describe('the daily job', () => {
   it("takes every table but SQLite's, Cloudflare's and the excluded ones, and writes nothing for an empty store", async () => {
     const store = homeStore();
     const bucket = new MemoryBucket();
-    // The guardrails' one-time tokens and the owner's passkeys (src/passkeys.ts): a restore of an older backup must not
-    // bring back a removed passkey.
-    expect(EXCLUDED_TABLES).toEqual(['ops_tokens', 'passkey_challenges', 'passkeys']);
+    // The owner's passkeys (src/passkeys.ts): a restore of an older backup must not bring back a removed one. The two
+    // tables of the ops rounds are only in backups of those releases.
+    expect(EXCLUDED_TABLES).toEqual(['ops_rounds', 'ops_tokens', 'passkey_challenges', 'passkeys']);
     expect(job.storeTables(store.storage.sql).map((table) => table.name)).toEqual([
       'attention_occurrences',
       'canary_runs',
@@ -72,7 +72,6 @@ describe('the daily job', () => {
       'ops_fix_locks',
       'ops_items',
       'ops_requests',
-      'ops_rounds',
       'ops_runs',
       'state',
       'status_days',
@@ -80,11 +79,6 @@ describe('the daily job', () => {
       'usage_windows',
       'website_sync_requests',
     ]);
-    // The guardrails' one-time tokens are never data: a store holding only them is empty.
-    store.database
-      .prepare("INSERT INTO ops_tokens (hash, item, etag, issued_at, expires_at) VALUES ('synthetic', 1, 'i1-a', 0, 1)")
-      .run();
-    expect(job.storeIsEmpty(store.storage.sql)).toBe(true);
     // A registered passkey does not make a store non-empty: the owner may register one before a restore.
     store.database.exec(
       `INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('c3ludGhldGlj', '${'A'.repeat(87)}', 0, 'phone', 1)`,
@@ -132,7 +126,6 @@ describe('the daily job', () => {
     expect(first.state?.job?.tables?.map((table) => table.name)).toEqual([
       'ops_fix_locks',
       'ops_requests',
-      'ops_rounds',
       'ops_runs',
       'status_days',
       'usage_days',
@@ -169,7 +162,7 @@ describe('the daily job', () => {
       format: BACKUP_FORMAT,
       schema_version: SCHEMA_VERSION,
       started_at: '2026-11-28T05:47:00Z',
-      excluded: { tables: ['ops_tokens', 'passkey_challenges', 'passkeys'] },
+      excluded: { tables: ['ops_rounds', 'ops_tokens', 'passkey_challenges', 'passkeys'] },
     });
     expect(manifest.tables.map((table) => table.name)).toEqual(
       Object.keys(source).filter((name) => name !== '_cf_KV' && !EXCLUDED_TABLES.includes(name)),

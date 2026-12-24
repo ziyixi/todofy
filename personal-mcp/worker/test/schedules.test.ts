@@ -400,17 +400,31 @@ describe("a channel's list", () => {
   });
 });
 
-it('records a start and an end the server saw for the task that has that evidence, and for no other', () => {
-  const { store, run } = setup();
+it('records a start the server saw for the task that has that evidence, and for no other', () => {
+  const { store } = setup();
   const due = '2030-01-02T15:30:00Z';
   expect(store.startBy('ops_brief', at(due))).toBeNull();
   expect(store.startBy('day_brief', at(due))).toMatchObject({ task: 'morning', go: true });
   // The task said so itself before it read its brief: it goes on, however long that took.
   expect(store.startBy('day_brief', at('2030-01-02T15:55:00Z'))).toMatchObject({ go: true, reason: 'running' });
-  store.finishBy('ops_round', 'done', null, at('2030-01-02T15:56:00Z'));
-  store.finishBy('day_brief', 'done', null, at('2030-01-02T15:57:00Z'));
-  expect(run('morning', due, '2030-01-02T16:00:00Z')).toMatchObject({ state: 'done' });
-  store.noteStart('ops_round', at(due));
+});
+
+it('stops a task whose evidence no call gives any more, and keeps it for the owner to start again', () => {
+  const storage = createTestWorkStorage();
+  const old = new ScheduleStore(storage);
+  old.sync('chan-synthetic', [morning, check], START, 'claude');
+  old.start('check', at('2030-01-01T16:21:00Z'));
+  old.finish('check', 'done', null, at('2030-01-01T16:25:00Z'));
+  storage.sql.exec("UPDATE scheduled_tasks SET evidence='ops_round' WHERE task='check'");
+
+  const store = new ScheduleStore(storage);
+  const seen = (now: number) => store.registered(now).find((entry) => entry.task === 'check');
+  const later = at('2030-01-04T00:00:00Z');
+  expect(seen(later)).toMatchObject({ enabled: false, evidence: 'checkin', assistant: 'claude', next_at: null });
+  expect(store.view(later).tasks.find((entry) => entry.task === 'check')?.runs).toMatchObject([{ state: 'done' }]);
+  expect(store.next('claude', at('2030-01-03T16:21:00Z'))).toBeNull();
+  store.set({ task: 'check', enabled: true }, 'claude', later);
+  expect(seen(later)).toMatchObject({ enabled: true, evidence: 'checkin' });
 });
 
 describe('an assistant on alarms, which reports no list', () => {

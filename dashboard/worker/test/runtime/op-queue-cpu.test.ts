@@ -41,10 +41,9 @@ const row = (fields: Record<string, unknown>): Record<string, unknown> => ({
   run_id: runId(),
   at: T0 + 10 * MIN,
   via: 'ops',
-  lease_id: 'l-synthetic',
-  request_id: null,
+  lease_id: null,
+  request_id: 'h-synthetic',
   item: null,
-  rule_id: 'R-mail-hero-41',
   kind: 'run',
   app: 'mail-hero',
   op: 'backup_now',
@@ -73,9 +72,7 @@ async function startIsolate(): Promise<QueueIsolate> {
     // Far more than the measured Alarms take: Home's refreshes and Mail Hero's runs, interleaved.
     await home.probeRecord(
       Array.from({ length: 240 }, (_, n) =>
-        n % 6 === 0
-          ? row({ app: 'home', op: 'refresh', rule_id: 'R-home-41', at: T0 + 10 * MIN + n })
-          : row({ at: T0 + 10 * MIN + n }),
+        n % 6 === 0 ? row({ app: 'home', op: 'refresh', at: T0 + 10 * MIN + n }) : row({ at: T0 + 10 * MIN + n }),
       ),
     );
     const meter = await connectCpuMeter(h.mf, 'home');

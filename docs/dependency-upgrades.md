@@ -97,7 +97,7 @@ push to it.
    branch `claude/deps-revert-<package>-<date>`, `git revert <commit>`, and in the same commit a `packageRules` entry in
    `.github/renovate.json` that skips exactly that version (`"allowedVersions": "!/^1\\.2\\.3$/"`), message trailer
    `Dependency-Revert: <commit>` (plus `Release-All: true` when the revert touches the release recipe). Merge it once
-   green. Live failures that Home sees after a release reach Home as its own items, which the ops fix runs take.
+   green. Live failures that Home sees after a release reach Home as its own items, which its repair run takes.
 3. **Mechanical fixes.** For each open Renovate pull request whose `CI gate` failed, read the failing job's log
    (sealed private logs: see [CI/CD](ci-cd.md#private-checks)). When the cause is one of these, fix it on Renovate's
    branch as a commit of its own:

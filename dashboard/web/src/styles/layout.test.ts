@@ -57,12 +57,6 @@ describe('the base components on a phone', () => {
     expect(rulesIn(base, 'max-width: 719px', '.table tr').join('\n')).toMatch(/display:\s*block/);
   });
 
-  it('wrap a few actions evenly, two to a row, never one left alone', () => {
-    expect(topRules(base, '.btn-grid').join('\n')).toMatch(
-      /grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(min\(100%,\s*128px\),\s*1fr\)\)/,
-    );
-  });
-
   it('put the two columns of a wide page into one on a phone, in the same order', () => {
     expect(topRules(base, '.cols').join('\n')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
     expect(rulesIn(base, 'min-width: 960px', '.cols').join('\n')).toMatch(
