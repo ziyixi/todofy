@@ -1,5 +1,5 @@
 /**
- * CPU inside workerd against Workers Free (../../../docs/design.md §5.3, §10), measured and calibrated by the shared meter
+ * CPU inside workerd (../../../docs/design.md §5.3, §10), measured and calibrated by the shared meter
  * (tools/workerd-cpu/workerd-cpu.mts). RecallState runs in a Worker of its own (HarnessOptions.splitObject), as on
  * Cloudflare, so the two limits are measured apart:
  *
@@ -23,7 +23,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   INSPECTOR_TIMEOUT_MS,
   measureInIsolates,
   summarize,
@@ -53,14 +52,14 @@ import {
   type Harness,
 } from './harness.ts';
 
-const FREE_OBJECT_CPU_MS = 30_000;
+const OBJECT_CPU_MS = 30_000;
 /** The fetch handler: a JWT or a token digest, CSRF, the object's answer passed on (mailsort's bounds). */
-const WORKER_COLD_BOUND_MS = 0.6 * FREE_CPU_MS;
-const WORKER_BOUND_MS = 0.25 * FREE_CPU_MS;
+const WORKER_COLD_BOUND_MS = 6;
+const WORKER_BOUND_MS = 2.5;
 /** RecallState: its API calls and feed pages; the heaviest upload (expected well under a second); an alarm pass. */
-const OBJECT_API_BOUND_MS = 0.01 * FREE_OBJECT_CPU_MS;
-const OBJECT_UPLOAD_BOUND_MS = 0.03 * FREE_OBJECT_CPU_MS;
-const OBJECT_ALARM_BOUND_MS = 0.05 * FREE_OBJECT_CPU_MS;
+const OBJECT_API_BOUND_MS = 0.01 * OBJECT_CPU_MS;
+const OBJECT_UPLOAD_BOUND_MS = 0.03 * OBJECT_CPU_MS;
+const OBJECT_ALARM_BOUND_MS = 0.05 * OBJECT_CPU_MS;
 const RUNS = 5;
 const HANDLER = 'fetch handler';
 const ENTRYPOINT = 'Ops entrypoint';
@@ -435,7 +434,7 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
   return [cold, ...measured, alarm, archive, retention];
 }
 
-describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocation)', () => {
+describe('CPU of requests and Durable Object invocations', () => {
   it(
     'the fetch handler stays far below 10 ms and RecallState far below 30 s, the heaviest upload and the alarm too',
     { timeout: CPU_TEST_TIMEOUT_MS },

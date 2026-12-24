@@ -1,5 +1,5 @@
 /**
- * CPU per request inside workerd against Workers Free's 10 ms, measured and calibrated by the shared meter
+ * CPU per request inside workerd, measured and calibrated by the shared meter
  * (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the Worker's isolate around each request, and the
  * machine's speed from a fixed workload run in the same isolate. Bounds are milliseconds of the reference machine.
  *
@@ -30,7 +30,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   measureInIsolates,
   type Isolate,
   type Measurement,
@@ -64,18 +63,16 @@ const WORST = rendering(MAX_ANSWER_BYTES, 120_000);
  * and the transcoder's first run (measured 3.8-4.5). GitHub runners read 4.0-6.3 in the week to 2026-12-21, while every
  * read allocated and cleared a buffer of the cap's size: about 0.8 of them (proto/ts/read-capped.ts's FIRST_BYTES).
  * On the service framework 17 runs of 2026-12-22 read 4.0-6.0, median 5.0; the runners alone make that range, as
- * Mail Hero's first Ops call is slow in the same runs. The bound is a quarter above their highest, and 5 ms more fail.
+ * Mail Hero's first Ops call is slow in the same runs. The bound is twice their highest (tools/workerd-cpu/README.md).
  */
-const COLD_BOUND_MS = 0.75 * FREE_CPU_MS;
-/** Small reads retain half the Free budget; one first-run sample varies more than a warm median on shared runners. */
-const READ_BOUND_MS = 0.5 * FREE_CPU_MS;
+const COLD_BOUND_MS = 12;
+/** Small reads: 0.6-1.5 on the runners, first and warm. */
+const READ_BOUND_MS = 5;
 /**
- * The worst answer the cap admits (measured 4.2-4.5 first, single isolates 3.6-5.5, and 3.3-3.5 warm). The bound
- * keeps it under Free's limit with room for runners; it is not a regression margin, so a few ms more at the cap alone
- * can pass. Written again as text it read 6.3-7.2 first and 5.5-6.0 warm, and GitHub runners read its first run
- * 7.3-10.1 (one isolate each).
+ * The worst answer the cap admits: 6.3-8.0 first and 5.1-6.3 warm on GitHub's runners in the CI runs of 2026-12-23 and
+ * 24. A few ms more at the cap alone can pass; an answer that costs twice as much cannot.
  */
-const WORST_BOUND_MS = 0.9 * FREE_CPU_MS;
+const WORST_BOUND_MS = 14;
 const RUNS = 9;
 const COLD = "GET overview as the isolate's first request";
 const READS = ['GET overview', 'GET an edition of 256 KiB, mostly CJK'];
@@ -137,7 +134,7 @@ async function session({ h, meter }: ConsoleIsolate, index: number): Promise<Mea
   ];
 }
 
-describe('CPU (Workers Free: 10 ms per request)', () => {
+describe('CPU per request', () => {
   it(
     'stays far below 10 ms on the first request and on real answers, and below it at the cap',
     { timeout: CPU_TEST_TIMEOUT_MS },

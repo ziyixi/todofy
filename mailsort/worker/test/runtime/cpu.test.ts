@@ -1,5 +1,5 @@
 /**
- * CPU inside workerd against Workers Free (../../../docs/design.md §8), measured and calibrated by the shared meter
+ * CPU inside workerd (../../../docs/design.md §8), measured and calibrated by the shared meter
  * (tools/workerd-cpu/workerd-cpu.mts). MailsortState runs in a Worker of its own (HarnessOptions.splitObject), as on
  * Cloudflare, so the two limits are measured apart:
  *
@@ -22,7 +22,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   INSPECTOR_TIMEOUT_MS,
   measureInIsolates,
   summarize,
@@ -45,18 +44,18 @@ import {
   type Harness,
 } from './harness.ts';
 
-const FREE_OBJECT_CPU_MS = 30_000;
+const OBJECT_CPU_MS = 30_000;
 /** The most historical trusted domains per label and examples the retired learning path kept. */
 const TRUSTED_DOMAINS_PER_LABEL = 50;
 const EXAMPLES = 2000;
 /** The fetch handler: a JWT, a CSRF token and the object's answer passed on (watch measured 2-2.2 ms cold). */
-const WORKER_COLD_BOUND_MS = 0.6 * FREE_CPU_MS;
-const WORKER_BOUND_MS = 0.25 * FREE_CPU_MS;
+const WORKER_COLD_BOUND_MS = 6;
+const WORKER_BOUND_MS = 2.5;
 /** MailsortState: its API calls, and an alarm pass at the bounds (a few hundred ms, not the 30 s of the limit). */
-const OBJECT_API_BOUND_MS = 0.01 * FREE_OBJECT_CPU_MS;
-const OBJECT_ALARM_BOUND_MS = 0.05 * FREE_OBJECT_CPU_MS;
+const OBJECT_API_BOUND_MS = 0.01 * OBJECT_CPU_MS;
+const OBJECT_ALARM_BOUND_MS = 0.05 * OBJECT_CPU_MS;
 /** One step of the backup or the restore at its byte and part budgets. */
-const OBJECT_BACKUP_BOUND_MS = 0.1 * FREE_OBJECT_CPU_MS;
+const OBJECT_BACKUP_BOUND_MS = 0.1 * OBJECT_CPU_MS;
 const RUNS = 7;
 const HANDLER = 'fetch handler';
 const OBJECT = 'MailsortState';
@@ -397,7 +396,7 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
   ];
 }
 
-describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocation)', () => {
+describe('CPU of requests and Durable Object invocations', () => {
   it(
     'the fetch handler stays far below 10 ms and MailsortState far below 30 s, on the alarm path too',
     { timeout: CPU_TEST_TIMEOUT_MS },

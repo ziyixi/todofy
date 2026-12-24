@@ -1,6 +1,5 @@
 /**
- * CPU of the owner API requests inside workerd, against Workers Free's 10 ms per Worker request, measured and
- * calibrated by the shared meter (tools/workerd-cpu/workerd-cpu.mts) like the tick in cpu.test.ts. HomeState runs in
+ * CPU of the owner API requests inside workerd, measured and calibrated by the shared meter (tools/workerd-cpu/workerd-cpu.mts) like the tick in cpu.test.ts. HomeState runs in
  * the same isolate here, so a view's number includes the object's share (building and serializing the view), which
  * Cloudflare meters apart from the fetch handler (a Durable Object invocation, 30 s): an upper bound for the handler.
  *
@@ -22,7 +21,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   measureInIsolates,
   type Isolate,
   type Measurement,
@@ -34,24 +32,25 @@ import { answerProbes, NOW, PATHS, startFlows, type FlowHarness } from './flows.
 
 const COLD_LABEL = "GET ops as the isolate's first API request";
 /**
- * The bound of the isolate's first API request, in reference milliseconds: 5.1-5.2 on the reference machine, so about
- * 4 ms of headroom for the runners' slower cold runs (about 1.2 times, tools/workerd-cpu/README.md) while a 5 ms
- * regression fails, and below Free's 10.
+ * The bound of the isolate's first API request, in reference milliseconds: twice the slowest GitHub runner of
+ * 2026-12-23 and 24 (4.8-7.4; tools/workerd-cpu/README.md).
  */
-const COLD_BOUND_MS = 0.9 * FREE_CPU_MS;
-/** The bound of every other request's first run, in reference milliseconds (at most 3.8 today). */
-const FIRST_BOUND_MS = 0.7 * FREE_CPU_MS;
-/** The bound of a view's warm median, in reference milliseconds (at most 2.1 on CI runners on 2026-12-10). */
-const WARM_BOUND_MS = 0.3 * FREE_CPU_MS;
+const COLD_BOUND_MS = 15;
+/** The bound of every other request's first run, in reference milliseconds (the guard override's: 5.3-6.8 on those runs). */
+const FIRST_BOUND_MS = 14;
+/**
+ * The bound of a view's warm median, in reference milliseconds. The overview of all apps read 2.0-3.1 on those runs, once
+ * over the former bound of 3 with unchanged code; 5 ms more still fail.
+ */
+const WARM_BOUND_MS = 5;
 const GUARD_LABEL = 'POST guard';
 /**
  * A guard override's warm median bound, in reference milliseconds. Besides the transcoder it reads every app's status,
  * applies the guard and re-runs the digest, whose capability clocks, second copies and restore drills brought it to
  * 2.4-3.0 on the runners and locally (2026-12-10, at the views' 3 ms bound), and each source a new app adds costs about
- * 0.1-0.3 more. Allow 4 ms for this documented work and 0.3 ms more per added source: a doubling still fails, and the
- * owner's rare override stays far below Free's 10 ms.
+ * 0.1-0.3 more. Allow 4 ms for this documented work and 0.3 ms more per added source: a doubling still fails.
  */
-const GUARD_WARM_BOUND_MS = 0.4 * FREE_CPU_MS + 0.3 * Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
+const GUARD_WARM_BOUND_MS = 4 + 0.3 * Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
 const RUNS = 11;
 const MIN = 60_000;
 
@@ -127,7 +126,7 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
   return requests;
 }
 
-describe('CPU per owner API request (Workers Free: 10 ms)', () => {
+describe('CPU per owner API request', () => {
   it(
     'the views, a conditional view, the backup overview and a guard override stay below their bounds',
     { timeout: CPU_TEST_TIMEOUT_MS },

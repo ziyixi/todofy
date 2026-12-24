@@ -2,8 +2,7 @@
  * CPU of the dashboard's cron tick inside workerd, measured and calibrated by the shared meter
  * (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the isolate of "home" around each tick, and the
  * machine's speed from a fixed workload run in the same isolate. The scheduled handler only calls HomeState.tick(),
- * so nearly all of a number is the object's invocation, which Workers Free limits to 30 s of CPU (a Durable Object
- * request), not the 10 ms of a Worker request. The stub apps run in isolates of their own and are not counted.
+ * so nearly all of a number is the object's invocation, which may take 30 s of CPU. The stub apps run in isolates of their own and are not counted.
  *
  * A tick is the dashboard's heaviest invocation: it reads every app's status() (each answer read with ops-v1's rules:
  * the wire codec and the protobuf-es runtime), runs the probes, the guard, the canary and the digest. What the bounds
@@ -20,7 +19,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   measureInIsolates,
   type Isolate,
   type Measurement,
@@ -37,18 +35,15 @@ const MORE_SOURCES = Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
  * (2026-10-04); the capability clocks, second copies and restore drills since brought it to 20.1-20.2 ms
  * (2026-12-10, at the old 20 ms bound). By 2026-12-21 14 of 76 CI runs read 90% or more of this bound; reading each
  * stored document once a tick and checking an answer's rules once took about a twentieth off (nearly all of the rest is
- * code running for the first time). With four or five more sources 20 runs of 2026-12-22 read 17.8-24.0 ms, median 21.7.
- * Allow 26 ms for this documented work, and 0.5 ms more per source a new app adds, about a fifth above the slowest
- * runner, rather than optimizing sub-ms runner differences. This invocation belongs to HomeState's 30-second DO
- * limit; it is not an HTTP-handler allowance.
+ * code running for the first time). The runs of 2026-12-23 and 24 read 19.1-25.2 ms, so unchanged code came within a
+ * sixth of the bound. It is now about twice the slowest runner (tools/workerd-cpu/README.md), and 0.5 ms more per source
+ * a new app adds: a tick that costs much more fails, a slow runner does not. The invocation's own limit is 30 s.
  */
-const COLD_BOUND_MS = 2.6 * FREE_CPU_MS + 0.5 * MORE_SOURCES;
+const COLD_BOUND_MS = 45 + 0.5 * MORE_SOURCES;
 /**
- * Per-service guard targets and reminder projection measured 4.51 ms in Linux CI (2026-10-04).
- * A 6 ms regression budget allows runner variation, and 0.2 ms more per added source; the DO still has its separate
- * 30-second limit.
+ * A warm tick: 5.1-7.1 ms on the same runs. 5 ms more still fail.
  */
-const WARM_BOUND_MS = 0.6 * FREE_CPU_MS + 0.2 * MORE_SOURCES;
+const WARM_BOUND_MS = 9 + 0.2 * MORE_SOURCES;
 const RUNS = 11;
 const HALF_HOUR = 30 * 60_000;
 /** src/state.ts's HOME_OBJECT (that module imports cloudflare:workers, which Node cannot load). */

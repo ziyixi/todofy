@@ -1,5 +1,4 @@
-// contracts/ops-v1: CPU of Mail Hero's Ops calls inside workerd, against Workers Free's 10 ms per invocation, measured
-// and calibrated by the shared meter (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the Worker's isolate
+// contracts/ops-v1: CPU of Mail Hero's Ops calls inside workerd, measured and calibrated by the shared meter (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the Worker's isolate
 // around each call, and the machine's speed from a fixed workload run in the same isolate. A second Worker plays the
 // dashboard and calls Ops through a real service binding. The coordinator (a Durable Object) runs in Mail Hero's
 // isolate here, so a number includes its share of /ops/status and /ops/guard, which Cloudflare meters separately: an
@@ -19,10 +18,10 @@
 // calibration). Other calls' first runs at most 2.7 ms (runners 3.7); warm medians at most 2.2 ms (status() the
 // heaviest: six D1 reads and the coordinator's /ops/status). Before the move onto proto/ the first status() took
 // 3.1-5.2 ms. On the service framework GitHub runners read medians of three 6.4-9.2 ms (18 runs of 2026-12-22, median
-// 7.5). COLD_BOUND_MS is 11 ms, a fifth above their highest: it keeps a regression out (5 ms more would fail on each of
-// those runs), and no longer stands for Free's 10 ms, as the account is on Workers Paid. A warm status() on the framework
+// 7.5). COLD_BOUND_MS is about twice their highest (tools/workerd-cpu/README.md): code that costs much more fails, a slow
+// runner does not. A warm status() on the framework
 // reads 2.1-2.7 ms there (16 runs of that day) and once 3.25 ms, without a change to its code (20 runs beside each other
-// with and without that run's change: 2.33 and 2.38 ms), so WARM_STATUS_BOUND_MS is 4 ms, a fifth above. runOp and getOpRun
+// with and without that run's change: 2.33 and 2.38 ms), so WARM_STATUS_BOUND_MS is 5 ms. runOp and getOpRun
 // (ops.catalog.v1, added 2026-11-28; locally, a loaded machine, medians of six isolates): first runs 1.4 and 0.2 ms
 // of reference time, warm medians about 0.3 ms. runOp of retry_failed_deliveries (added with it) is measured on its
 // refusal after the coordinator's D1 read; its pass is one more statement in the coordinator, not in the entrypoint.
@@ -32,20 +31,19 @@ import {
   assertBelow,
   COLD_ISOLATES,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   measureInIsolates,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { bundle, DASHBOARD_WORKER, ENV, migrate, opsCaller, startIsolate } from './isolate.mjs';
 
 const COLD_LABEL = "status() as the isolate's first Ops call";
 /** The bound of the isolate's first status() (the median of COLD_ISOLATES isolates), in reference milliseconds. */
-const COLD_BOUND_MS = 1.1 * FREE_CPU_MS;
+const COLD_BOUND_MS = 18;
 /** The bound of every other call's first run, in reference milliseconds (today at most 2.7). */
-const FIRST_BOUND_MS = 0.8 * FREE_CPU_MS;
+const FIRST_BOUND_MS = 8;
 /** The bound of a warm status() (shed or not), the heaviest call, in reference milliseconds. */
-const WARM_STATUS_BOUND_MS = 0.4 * FREE_CPU_MS;
+const WARM_STATUS_BOUND_MS = 5;
 /** The bound of every other call's warm median, in reference milliseconds (today at most 1.5). */
-const WARM_BOUND_MS = 0.3 * FREE_CPU_MS;
+const WARM_BOUND_MS = 3;
 const RUNS = 11;
 const UNKNOWN_EVENT = '6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31';
 /** An op.catalog run this app does not offer: recorded once (refused), then answered from the ledger. */

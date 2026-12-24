@@ -1,5 +1,5 @@
 /**
- * CPU inside workerd against Workers Free (../../../docs/design.md §8), measured and calibrated by the shared meter
+ * CPU inside workerd (../../../docs/design.md §8), measured and calibrated by the shared meter
  * (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of an isolate around each request, and the machine's speed
  * from a fixed workload run in the same isolate. Bounds are milliseconds of the reference machine (an Apple M1 Max).
  *
@@ -30,7 +30,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   INSPECTOR_TIMEOUT_MS,
   measureInIsolates,
   summarize,
@@ -51,23 +50,23 @@ import {
 import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { HOUR, OBJECT_WORKER, op, PUBLIC_HOST, startHarness, SYNTHETIC_BINDINGS, T0, type Harness } from './harness.ts';
 
-/** Workers Free's CPU per Durable Object invocation (an alarm, a request). */
-const FREE_OBJECT_CPU_MS = 30_000;
+/** The CPU limit of a Durable Object invocation (an alarm, a request). */
+const OBJECT_CPU_MS = 30_000;
 /**
  * The fetch handler, in reference milliseconds. It verifies a JWT and a CSRF token and passes the object's answer on:
  * measured (2026-10-01) 1.9-2.2 ms on its isolate's very first request (the Access keys fetched and imported, the CSRF
  * key derived; once 4.3 ms with the whole suite running), 0.4-1 ms on every other first run and 0.4-0.95 ms warm,
  * whatever the answer's size. The first request's bound holds the median of COLD_ISOLATES isolates.
  */
-const WORKER_COLD_BOUND_MS = 0.6 * FREE_CPU_MS;
-const WORKER_BOUND_MS = 0.2 * FREE_CPU_MS;
+const WORKER_COLD_BOUND_MS = 6;
+const WORKER_BOUND_MS = 2;
 /**
  * WatchState, in reference milliseconds (measured: ../../../docs/design.md §8): its heaviest API calls (a full page of
  * changes about 25 ms), and an alarm pass or the largest preview (a pass over pages of 2 MiB is the most: seconds, not
  * the 30 s of the limit).
  */
-const OBJECT_API_BOUND_MS = 0.01 * FREE_OBJECT_CPU_MS;
-const OBJECT_ALARM_BOUND_MS = 0.25 * FREE_OBJECT_CPU_MS;
+const OBJECT_API_BOUND_MS = 0.01 * OBJECT_CPU_MS;
+const OBJECT_ALARM_BOUND_MS = 0.25 * OBJECT_CPU_MS;
 /**
  * The wall-clock limits here. This test bounds CPU; wall time is the test machine's, and a timeout that trips on a slow
  * machine changes what a pass does: the page goes unread and its parse uncounted. A page request has production's
@@ -400,7 +399,7 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
   return [cold, firstPass, changed, ...api, ...huge, ...hostile, worst];
 }
 
-describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocation)', () => {
+describe('CPU of requests and Durable Object invocations', () => {
   it(
     'the fetch handler stays far below 10 ms and WatchState far below 30 s, on the alarm path too',
     { timeout: CPU_TEST_TIMEOUT_MS },
@@ -435,7 +434,7 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
       assertBelow(
         'the hostile preview: WatchState',
         get(`${HOSTILE_PREVIEW}: ${OBJECT}`).first,
-        Math.max(2 * hugeObject, 0.05 * FREE_OBJECT_CPU_MS),
+        Math.max(2 * hugeObject, 0.05 * OBJECT_CPU_MS),
       );
       for (const label of [ALARM_FIRST, ALARM_CHANGED, ALARM_WORST])
         assertBelow(label, get(label).first, OBJECT_ALARM_BOUND_MS);
