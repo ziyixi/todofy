@@ -765,9 +765,10 @@
               {
                 "id": "send",
                 "name": "交给「任务」",
-                "entry": "watch",
-                "signals": ["notify_unsettled"],
-                "counters": ["intents_sent_today"]
+                "entry": "flows",
+                "signals": ["start_stuck"],
+                "counters": ["active_runs"],
+                "note": "正在运行的数目算上自动化的每条流程，不只网页监视的两条"
               }
             ],
             "canary": null
@@ -5247,6 +5248,15 @@
             "last_at": "2026-09-29T13:37:00.000Z"
           },
           {
+            "id": "flows",
+            "title": "自动化",
+            "entry": "flows",
+            "column": 2,
+            "row": 3,
+            "throughput": null,
+            "last_at": null
+          },
+          {
             "id": "tasks",
             "title": "任务",
             "entry": "tasks",
@@ -5320,7 +5330,8 @@
           { "source": "feeds", "target": "newsletter", "via": 2, "last_day": null, "last_week": null },
           { "source": "newsletter", "target": "reading", "via": null, "last_day": null, "last_week": null },
           { "source": "pages", "target": "watch", "via": null, "last_day": 517, "last_week": 3477 },
-          { "source": "watch", "target": "tasks", "via": 3, "last_day": 2, "last_week": 11 },
+          { "source": "watch", "target": "flows", "via": null, "last_day": null, "last_week": null },
+          { "source": "flows", "target": "tasks", "via": null, "last_day": null, "last_week": null },
           { "source": "browsing", "target": "recall", "via": null, "last_day": 168, "last_week": 1143 },
           { "source": "recall", "target": "search", "via": 4, "last_day": 61, "last_week": 470 }
         ],

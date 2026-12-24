@@ -23,8 +23,9 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   whose identifier, day, amount or category changed at the source leaves nothing behind.
 - **The totals must agree.** The call carries the source's own count, income and spending, which the assistant reads
   from a different call than the rows. The app adds the rows up and refuses everything on a difference: a row the
-  assistant dropped, repeated or mistyped shows up here. The source leaves excluded categories out of some totals, so
-  the rows may agree with or without them, but both totals under one reading.
+  assistant dropped, repeated or mistyped shows up here. The source leaves excluded categories out of some totals, and
+  spending without a category out of its spending, so the rows may agree with or without them, but both totals under one
+  reading.
 - **A sudden drop is refused.** Days that held 20 transactions or more and would keep fewer than half (`too_few`) are
   left as they are, whatever the totals say: an empty answer from the source agrees with itself.
 - **Gaps fill themselves.** An accepted call answers the newest range of missing days before it, which the next daily
@@ -130,8 +131,10 @@ memory only. The address and the history entry never record names, amounts or po
   level by 3% or more and are back on it within three days are passed over (`steady` in `model/worth.ts`). Paydays and
   bills are taken off first, so they are never such a jump. The newest days can't be judged yet.
 
-What the finance app leaves out of its own totals is left out here and counted among the ledger's steps. Categories
-keep their colour and their place whatever is chosen; green always means saved.
+The categories the finance app leaves out of its own totals are left out here and counted among the ledger's steps.
+Spending without a category is not one of them: the finance app's total passes over it, but it was spent, so it counts
+here under a name of its own, and the ledger's steps list it. Categories keep their colour and their place whatever is
+chosen; green always means saved.
 
 The import reads the finance app's export (CSV) in the browser and sends only the fields the ledger keeps, never a
 note and at most the last four digits of an account, a part of the days at a time. By default it fills only the days the

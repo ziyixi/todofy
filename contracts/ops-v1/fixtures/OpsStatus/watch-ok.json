@@ -4,8 +4,7 @@
   "generated_at": "2026-10-01T14:00:00Z",
   "health": "ok",
   "modes": {
-    "maintenance": false,
-    "notifications": true
+    "maintenance": false
   },
   "guard": {
     "level": "normal",
@@ -22,9 +21,6 @@
     "watches_failing": 1,
     "changes_new": 2,
     "fetches_today": 37,
-    "notifications_pending": 1,
-    "intents_open": 0,
-    "intents_sent_today": 1,
     "backup_age_seconds": 9416
   },
   "last_backup_at": "2026-10-01T11:23:04Z",

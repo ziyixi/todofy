@@ -78,6 +78,23 @@ describe('the totals', () => {
     expect(problem(300_000, 10_900)).toBe('spending_differs');
   });
 
+  it('agree with spending that has no category counted or left out, and never with a part of it', () => {
+    const unsorted = [...rows, entry({ category: '', amountCents: 4_000 }), entry({ category: '', amountCents: -500 })];
+    const read = (incomeCents: number, spendingCents: number) =>
+      totalsProblem(unsorted, { transactionCount: unsorted.length, incomeCents, spendingCents });
+    expect(read(300_700, 10_900)).toBeNull();
+    expect(read(300_700, 14_400)).toBeNull();
+    expect(read(300_000, 1_000)).toBeNull();
+    expect(read(300_700, 14_900)).toBe('spending_differs');
+    expect(read(300_700, 10_400)).toBe('spending_differs');
+  });
+
+  it('count income without a category, which the source never gives one', () => {
+    const paid = [entry({ kind: Kind.INCOME, category: '', amountCents: -300_000 })];
+    expect(totalsProblem(paid, { transactionCount: 1, incomeCents: 300_000, spendingCents: 0 })).toBeNull();
+    expect(totalsProblem(paid, { transactionCount: 1, incomeCents: 0, spendingCents: 0 })).toBe('income_differs');
+  });
+
   it('name what differs first', () => {
     expect(problem(300_700, 10_900, 5)).toBe('count_differs');
     expect(problem(300_701, 10_900)).toBe('income_differs');

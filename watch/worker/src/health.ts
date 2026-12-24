@@ -1,7 +1,7 @@
 /**
  * Stage 0 of the noise pipeline, the health gate (../../docs/design.md §5): whether an answer is the page at all. A
- * check that fails here is FAILED with one of these codes, never "no change": three in a row make the watch BROKEN
- * (its line goes to the daily digest, never an urgent alert), fourteen days of them pause it.
+ * check that fails here is FAILED with one of these codes, never "no change": three in a row make the watch BROKEN,
+ * fourteen days of them pause it.
  *
  * Pure functions over the answer's status, headers and bytes; the codes are watch.ui.v1.FailureReason's names.
  */

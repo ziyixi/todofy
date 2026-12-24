@@ -215,39 +215,63 @@ function registerMailDismiss(server: McpServer, { mail }: ContentTools): void {
   );
 }
 
+/** This app's own id among the entries Home reads. */
+const OWN_APP = 'personal-mcp';
+
+/** One app's status as Home cached it; for this app `own` too, which says how the connection is also while Home does not. */
+async function appStatus(
+  env: Pick<ContentToolEnv, 'HOME'>,
+  app: string,
+  own: OwnStatus | undefined,
+): Promise<Record<string, unknown>> {
+  if (app !== OWN_APP || own === undefined) return { ...(await readAppStatus(env, app)) };
+  const [connection, cached] = await Promise.all([
+    own(),
+    readAppStatus(env, app).catch(() => ({ home: 'unavailable' })),
+  ]);
+  return { ...cached, connection };
+}
+
+/** What this connection says of itself: its build, its event delivery and how often each tool was called. */
+export type OwnStatus = () => Promise<Record<string, unknown>>;
+
 /** Home's cached reads: every entry's state, and one app's whole status. */
-export function registerCloudReads(server: McpServer, env: Pick<ContentToolEnv, 'HOME'>): void {
+export function registerCloudReads(server: McpServer, env: Pick<ContentToolEnv, 'HOME'>, own?: OwnStatus): void {
+  const app = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+  const ofOwn =
+    own === undefined ? '' : ` ${OWN_APP}: also this connection itself, its build and how often each tool was called.`;
   server.registerTool(
     'cloud_status',
     {
       title: 'Read current cloud status',
-      description:
-        "Read Home's cached service status and open items. Check the times. This does not refresh any service.",
-      inputSchema: z.strictObject({}),
+      description: `Home's cached state of every service and what needs attention now. With app (an id from that answer) one app's counters, modes, signals, guard and last backup, null when Home reads none for it.${ofOwn} It refreshes nothing: look at the times.`,
+      inputSchema: z.strictObject({ app: app.optional() }),
       annotations: readOnly,
     },
-    () => answer('HOME', async () => ({ ...(await readHomeSnapshot(env)) })),
+    (input) =>
+      answer('HOME', async () =>
+        input.app === undefined ? { ...(await readHomeSnapshot(env)) } : await appStatus(env, input.app, own),
+      ),
   );
 
   server.registerTool(
     'cloud_app_status',
     {
       title: 'Read one app’s cached status',
-      description:
-        "One app's last status as Home cached it: counters, modes, signals, guard, last backup. app is an id from cloud_status. Null means Home reads none for it.",
-      inputSchema: z.strictObject({ app: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/) }),
+      description: 'Old name: cloud_status with app.',
+      inputSchema: z.strictObject({ app }),
       annotations: readOnly,
     },
     (input) => answer('HOME', async () => ({ ...(await readAppStatus(env, input.app)) })),
   );
 }
 
-export function registerContentTools(server: McpServer, env: ContentToolEnv): void {
+export function registerContentTools(server: McpServer, env: ContentToolEnv, own?: OwnStatus): void {
   const mail = createMailClient(env);
   const tasks = createTasksClient(env);
   registerRecallTools(server, env);
   const tools: ContentTools = { env, mail, tasks };
   registerMailReads(server, tools);
   registerMailDismiss(server, tools);
-  registerCloudReads(server, env);
+  registerCloudReads(server, env, own);
 }

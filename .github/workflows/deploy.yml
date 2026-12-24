@@ -327,11 +327,10 @@ jobs:
 
   watch-deploy:
     name: watch deploy
-    needs: [record, tasks-deploy, storage-deploy, ui-deploy]
+    needs: [record, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'

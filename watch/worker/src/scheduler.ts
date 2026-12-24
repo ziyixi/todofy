@@ -1,6 +1,6 @@
 /**
  * One alarm of WatchState (../../docs/design.md §4, §6): the due watches checked within the alarm's budgets, then the
- * outbox, the bounds and the next alarm. WatchState arms the next one itself (setAlarm, no cron) and re-arms after an
+ * bounds and the next alarm. WatchState arms the next one itself (setAlarm, no cron) and re-arms after an
  * error; every owner API call re-arms one when none is set.
  *
  * Budgets of one alarm (Workers Free: 50 external requests per invocation, 30 s of CPU; DO alarms may run 15 minutes):
@@ -18,7 +18,6 @@
  * and the daily sweep waits for the shed's end. While the operation pause_checks holds (op-runs.ts), only the checks the
  * owner asked for run: no scheduled check and no confirmation fetch, until its end, when the alarm comes back.
  */
-import { deliver, type NotificationSink } from './notify.ts';
 import { utcDay } from './etiquette.ts';
 import {
   ALARM_BYTES_BUDGET,
@@ -41,8 +40,6 @@ import { activePause } from './op-runs.ts';
 export interface AlarmDeps extends CheckDeps {
   /** Monotonic milliseconds for the wall budget (performance.now in the Worker). */
   readonly elapsed: () => number;
-  /** Where the outbox goes (tasks.ts; null without the TASKS binding: it only fills). */
-  readonly sink: NotificationSink | null;
 }
 
 /** An error as a short code for a log line (never a message that could carry data). */
@@ -78,7 +75,7 @@ export async function runAlarm(deps: AlarmDeps, now: number): Promise<AlarmResul
   const start = deps.elapsed();
   const budget: Budget = { requests: ALARM_FETCH_BUDGET, used: 0, bytes: 0 };
   // The dashboard's guard (ops-v1 setGuard): while shed, scheduled checks wait for a day since the last one and the
-  // daily sweep waits; an owner's check, a confirmation and the notifications go on (ops-status.ts).
+  // daily sweep waits; an owner's check and a confirmation go on (ops-status.ts).
   const shed = activeShed(deps.store, now);
   const stretch = shed === null ? null : SHED_CHECK_SPACING_MS;
   // pause_checks: the owner's own checks only; everything else stays due for its end.
@@ -141,18 +138,14 @@ export async function runAlarm(deps: AlarmDeps, now: number): Promise<AlarmResul
   await Promise.all(Array.from({ length: Math.min(ALARM_CONCURRENCY, queue.length) }, worker));
 
   deps.store.addLedger(utcDay(now), budget.used);
-  // Urgent changes this pass confirmed leave now; the digest when its hour has come (notify.ts, tasks.ts).
-  await deliver(deps.store, deps.sink, now, deps.transact);
   deps.store.pruneWatches(grown);
   deps.store.pruneGlobal(now, shed !== null);
   deps.store.setMeta('last_alarm_at', String(now));
 
   const nextDue = deps.store.nextDue(stretch, paused !== null);
-  const sinkAt = deps.sink?.nextAt(now) ?? null;
   // A shed's end brings the deferred work back, and so does a pause's.
   let next = Math.min(
     nextDue ?? now + ALARM_IDLE_MS,
-    sinkAt ?? now + ALARM_IDLE_MS,
     shed?.until ?? now + ALARM_IDLE_MS,
     paused?.until ?? now + ALARM_IDLE_MS,
   );

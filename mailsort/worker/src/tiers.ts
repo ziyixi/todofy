@@ -7,7 +7,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as wire from '@ziyixi/proto/mailsort/tiers/v1/tiers_wire';
 import { MAILSORT_OBJECT, type Env } from './env.ts';
-import { letterQueries } from './tier-match.ts';
+import { arrivalsAfter, letterQueries } from './tier-match.ts';
 
 export class MailTiers extends WorkerEntrypoint<Env> implements wire.MailTiersService {
   async matchTiers(input: wire.MatchTiersRequest): Promise<wire.MatchTiersResponse> {
@@ -16,6 +16,17 @@ export class MailTiers extends WorkerEntrypoint<Env> implements wire.MailTiersSe
     try {
       const sorter = this.env.MAILSORT.get(this.env.MAILSORT.idFromName(MAILSORT_OBJECT));
       return { matches: await sorter.matchTiers(letters) };
+    } catch {
+      throw new Error('unavailable' satisfies wire.ErrorCode);
+    }
+  }
+
+  async countArrivals(input: wire.CountArrivalsRequest): Promise<wire.CountArrivalsResponse> {
+    const after = arrivalsAfter(input);
+    if (after === null) throw new Error('invalid_input' satisfies wire.ErrorCode);
+    try {
+      const sorter = this.env.MAILSORT.get(this.env.MAILSORT.idFromName(MAILSORT_OBJECT));
+      return await sorter.countArrivals(after);
     } catch {
       throw new Error('unavailable' satisfies wire.ErrorCode);
     }

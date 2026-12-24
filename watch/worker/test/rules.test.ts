@@ -690,7 +690,7 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     }) as ReadConfig;
     expect(confirmWindowMs(defaultCfg)).toBe(4 * 15 * MINUTE + 15 * MINUTE);
 
-    const calls: { change?: unknown; watch?: unknown; enqueue?: unknown; count?: unknown } = {};
+    const calls: { change?: unknown; watch?: unknown; count?: unknown } = {};
     const deps = {
       store: {
         updateChange: (id: string, fields: unknown) => {
@@ -698,9 +698,6 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
         },
         updateWatch: (id: string, fields: unknown) => {
           calls.watch = { id, fields };
-        },
-        enqueue: (...args: unknown[]) => {
-          calls.enqueue = args;
         },
         // The hourly count (activity.ts): the change's hour and its watch.
         run: (_query: string, ...params: unknown[]) => {
@@ -719,7 +716,6 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
       id: 'w1',
       fields: { pending_change: null, baseline_id: 42 },
     });
-    expect(calls.enqueue).toEqual(['change_confirmed', 'w1', 'c1', cfg.notify, T]);
     expect(calls.count).toEqual([Math.floor(T / (60 * MINUTE)) - 1, 'w1']);
   });
 });

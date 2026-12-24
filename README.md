@@ -62,7 +62,7 @@ flowchart TB
   Prog -->|HTTPS / MCP| API
 
   Mail -->|Mail API| Tasks
-  Knowledge -->|Watch 只建不改 TaskInbox| Tasks
+  Knowledge -->|网页变化由自动化建任务| Tasks
   MCP --> Tasks
   MCP --> Mail
   MCP --> Knowledge
@@ -112,7 +112,7 @@ flowchart TB
 2. **邮件与信息流**
    - **邮件**：[Mail Hero](mail-hero/README.md) 在专用子域收件并归档，经冻结 webhook 投递给 [Todofy](todofy/README.md) 生成摘要与日报；摘要呈现在 Tasks 的 Mail 视图中，由人决定是否收进 Inbox 创建任务。[Mailsort](mailsort/README.md) 独立按阅读时效（P1–P4）分拣 Gmail，不标已读、不删邮件。
    - **每日简报**：[Newsletter](newsletter/README.md) 在 VPS 上每日采编、审校并投递中文简报，[Newsletter Console](newsletter-console/README.md) 只读查看期刊正文、来源漏斗、模型花费与备份状态。
-   - **阅读与监视**：[Recall](recall/README.md) 通过 Chrome / Orion 扩展记录浏览时间线、全文搜索与截图，确认归档到 Dropbox 后再释放热存储；[Watch](watch/README.md) 确定性监视网页、订阅与 JSON 变化，保留正文与截图证据并按需向 Tasks 发出防注入通知。
+   - **阅读与监视**：[Recall](recall/README.md) 通过 Chrome / Orion 扩展记录浏览时间线、全文搜索与截图，确认归档到 Dropbox 后再释放热存储；[Watch](watch/README.md) 确定性监视网页、订阅与 JSON 变化，保留正文与截图证据，值得看的由自动化在 Tasks 建任务，任务里不带页面文字。
    - **看书、练琴与记账**：[Books](books/README.md) 把 PDF 变成可重排、可批注的书，各设备接着读；[Piano](piano/README.md) 在 iPad 上看谱、翻页、循环难点，断网也能用；[Money](money/README.md) 每天收一次账，对上总数后画成收支流向图。
    - **对外展示与导航**：[Website](website/README.md) 从 Notion 事务式构建纯静态个人站；[Links](links/README.md) 提供零写入、防枚举短链接与 owner 启动器。
 3. **AI 代理协作（[Personal MCP](personal-mcp/README.md)）**

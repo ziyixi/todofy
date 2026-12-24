@@ -178,7 +178,7 @@ describe('labels', () => {
     expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久');
   });
   it("names Mail Hero's intake warnings and Mailsort's prompt change", () => {
-    expect(signalLabel('inbound_silent')).toBe('36 小时没有收件');
+    expect(signalLabel('inbound_silent')).toBe('新邮件没有进来');
     expect(signalLabel('ingest_rejecting')).toBe('今日有拒收');
     expect(signalLabel('prompt_changed')).toBe('分级提示词近期改过');
   });
@@ -441,11 +441,6 @@ describe('labels', () => {
     expect(counterShort('inbox_open', 23)).toBe('收件箱开放 23');
     expect(signalLabel('review_overdue')).toBe('每周回顾已超过 10 天');
     expect(signalLabel('gtd_stale')).toBe('GTD 统计超过 48 小时未更新');
-  });
-
-  it("labels the watch app's hand-over to Tasks", () => {
-    expect(counterInfo('intents_sent_today').label).toBe('今日交给「任务」');
-    expect(signalLabel('notify_unsettled')).toBe('提醒交给「任务」未完成');
   });
 
   it('labels Mailsort Claude usage in dollars and tokens, with safe failure reasons', () => {

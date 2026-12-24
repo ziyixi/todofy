@@ -75,17 +75,13 @@ describe('the settings form', () => {
     expect(saved.notifyPolicy).toBe(Watch_NotifyPolicy.NONE);
   });
 
-  it('saves a new watch for the change list and the brief only, and keeps a stored digest or urgent choice', () => {
+  it('saves a new watch for the change list and the brief only, and keeps a stored choice to be told', () => {
     const fresh = emptyDraft('https://example.com/page');
     expect(watchOf(fresh).notifyPolicy).toBe(Watch_NotifyPolicy.NONE);
-    expect(watchOf({ ...fresh, digest: true }).notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
-    expect(watchOf({ ...fresh, digest: true, urgent: true }).notifyPolicy).toBe(Watch_NotifyPolicy.URGENT);
-    for (const policy of [Watch_NotifyPolicy.DIGEST, Watch_NotifyPolicy.UNSPECIFIED]) {
-      expect(watchOf(draftOf(watch('digest', { notifyPolicy: policy }))).notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
-    }
-    expect(watchOf(draftOf(watch('urgent', { notifyPolicy: Watch_NotifyPolicy.URGENT }))).notifyPolicy).toBe(
-      Watch_NotifyPolicy.URGENT,
-    );
+    expect(watchOf({ ...fresh, told: true }).notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
+    // URGENT reads as DIGEST: both are told by 自动化 the same way.
+    for (const policy of [Watch_NotifyPolicy.DIGEST, Watch_NotifyPolicy.URGENT, Watch_NotifyPolicy.UNSPECIFIED])
+      expect(watchOf(draftOf(watch('told', { notifyPolicy: policy }))).notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
   });
 
   it('keeps browser capture selected through an unrelated settings save', () => {

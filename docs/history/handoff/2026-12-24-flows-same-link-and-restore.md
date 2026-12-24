@@ -37,4 +37,4 @@ purpose its test fails. `flows/worker/test/ops-status.test.ts` holds the two sig
 ## Left open
 
 The first real paper: the owner sends a link to the assistant. The two Watch flows have their own file,
-[handoff/watch-notice-cutover.md](../../../handoff/watch-notice-cutover.md).
+[2026-12-24-watch-notice-path-removed.md](2026-12-24-watch-notice-path-removed.md).

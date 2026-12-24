@@ -8,7 +8,6 @@ worker_sources(
         "//packages/backup-copy",
         "//packages/backup-kit",
         "//packages/edge-auth",
-        "//packages/notify-kit",
         "//packages/ops-kit",
         "//packages/tracing",
         "//packages/worker-jobs",
@@ -17,7 +16,6 @@ worker_sources(
     ],
     protos = [
         "//proto/common/backup/v1:ts",
-        "//proto/tasks/inbox/v1:ts",
         "//proto/ts:filter",
         "//proto/ts:http-client",
         "//proto/watch/ui/v1:ts",

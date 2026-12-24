@@ -117,16 +117,7 @@ async function changes(id: string) {
   return (await h.api.listChanges({ parent: `watches/${id}` })).changes;
 }
 
-/** Capture changes have a separate evidence feed in the same table as the notification outbox. */
-async function confirmed(id: string) {
-  const notices = await h.sql(
-    "SELECT change_id FROM notifications WHERE watch_id=? AND kind='change_confirmed' AND evidence_only=0",
-    id,
-  );
-  const reported = (await changes(id)).filter((c) => c.state === Change_State.CONFIRMED);
-  expect(notices).toHaveLength(reported.length);
-  return reported;
-}
+const confirmed = async (id: string) => (await changes(id)).filter((change) => change.state === Change_State.CONFIRMED);
 
 async function blockRow(id: string) {
   return (

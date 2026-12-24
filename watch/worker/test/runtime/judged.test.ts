@@ -7,7 +7,7 @@
 import { gzipSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { FailureReason, Watch_NotifyPolicy, type WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { FailureReason, type WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { atom, page } from '../fake-sites.ts';
 import { DAY, HOUR, MINUTE, op, resetWatches, startHarness, T0, watchRow, type Harness } from './harness.ts';
@@ -177,31 +177,6 @@ describe('the same thing said otherwise', () => {
     expect(change?.suppressionReason).toBe(reason);
     for (let i = 0; i < 9; i++) await check();
     expect(await changes('same')).toHaveLength(1);
-  });
-});
-
-describe('many reports in one day', () => {
-  it('the third waits for the digest although the watch is urgent', async () => {
-    const url = 'https://often.example.com/p';
-    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-    const closed = (n: number) => lines(...NEWS, ...days.slice(0, n).map((day) => `The library is closed on ${day}`));
-    h.sites.html(url, closed(0));
-    await watchOf('often', url, { notifyPolicy: Watch_NotifyPolicy.URGENT, checkIntervalMinutes: 60 });
-    for (let n = 1; n <= 4; n++) {
-      h.sites.html(url, closed(n));
-      await wait(2 * HOUR);
-      await wait(2 * MINUTE);
-    }
-    const policies = async () =>
-      (await h.sql<{ policy: string }>("SELECT policy FROM notifications WHERE watch_id = 'often' ORDER BY id")).map(
-        (row) => row.policy,
-      );
-    expect(await policies()).toEqual(['urgent', 'urgent', 'digest', 'digest']);
-    await wait(2 * DAY);
-    h.sites.html(url, closed(5));
-    await wait(2 * HOUR);
-    await wait(2 * MINUTE);
-    expect((await policies()).at(-1)).toBe('urgent');
   });
 });
 

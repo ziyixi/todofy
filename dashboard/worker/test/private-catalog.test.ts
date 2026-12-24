@@ -472,8 +472,8 @@ describe("the private apps' part of the system map", () => {
   const withMap = (map: unknown) => JSON.stringify({ ...fixture, map });
 
   it('joins the public part, and is refused whole when a stop reads an unknown entry', () => {
-    const stop = { id: 'sample', title: '样例', entry: own, column: 2, row: 3 };
-    const link = { source: 'pages', target: 'sample', via: 3 };
+    const stop = { id: 'sample', title: '样例', entry: own, column: 2, row: 4 };
+    const link = { source: 'pages', target: 'sample', via: 4 };
     const { map } = homeCatalog(withMap({ stops: [stop], links: [link], base: [] }));
     expect(map.stops).toHaveLength(PUBLIC_MAP.stops.length + 1);
     expect(map.links.at(-1)).toEqual(link);

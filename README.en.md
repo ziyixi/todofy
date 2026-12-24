@@ -61,7 +61,7 @@ flowchart TB
   Prog -->|HTTPS / MCP| API
 
   Mail -->|Mail API| Tasks
-  Knowledge -->|Watch create-only TaskInbox| Tasks
+  Knowledge -->|Automation makes tasks of page changes| Tasks
   MCP --> Tasks
   MCP --> Mail
   MCP --> Knowledge
@@ -108,7 +108,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
 2. **Mail & information streams**
    - **Mail**: [Mail Hero](mail-hero/README.md) receives forwarded mail on a dedicated subdomain and delivers frozen webhooks to [Todofy](todofy/README.md) for summaries and daily reports. Summaries show up in Tasks' Mail view where you choose whether to turn them into tasks. [Mailsort](mailsort/README.md) independently sorts Gmail into P1–P4 reading queues without marking read or deleting.
    - **Daily briefing**: [Newsletter](newsletter/README.md) researches, reviews, and emails a daily briefing from the VPS; [Newsletter Console](newsletter-console/README.md) provides a read-only view of editions, source funnels, model spend, and backup status.
-   - **Browsing & monitoring**: [Recall](recall/README.md) captures browsing timelines, full-text search, and screenshots via Chrome and Orion extensions, moving hot blobs out of R2 only after confirmed Dropbox archiving. [Watch](watch/README.md) deterministically monitors pages, feeds, and JSON endpoints, storing evidence for review and sending prompt-injection-safe task notifications.
+   - **Browsing & monitoring**: [Recall](recall/README.md) captures browsing timelines, full-text search, and screenshots via Chrome and Orion extensions, moving hot blobs out of R2 only after confirmed Dropbox archiving. [Watch](watch/README.md) deterministically monitors pages, feeds, and JSON endpoints, storing evidence for review; Automation turns the changes worth a look into tasks that hold no page text.
    - **Reading, practice & money**: [Books](books/README.md) turns PDFs into reflowable books with marks and one reading place across devices; [Piano](piano/README.md) shows scores on an iPad with page turns and passage loops, offline too; [Money](money/README.md) takes in the ledger once a day and, once the totals agree, draws where the money went.
    - **Publishing & launcher**: [Website](website/README.md) exports a purely static personal site from Notion; [Links](links/README.md) runs a zero-write, anti-enumeration short link redirector and owner launcher.
 3. **AI agents ([Personal MCP](personal-mcp/README.md))**

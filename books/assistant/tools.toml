@@ -2,6 +2,17 @@
 # changed on the shelf's own page. A book's words are its author's, and so is the title a file brings.
 service = "books.ui.v1.BooksUiService"
 
+[words]
+page_size = ""
+page_token = ""
+parent = "books/{book}, or books/- for all."
+filter = "Up to 5 words or \"phrases\", all of which it has to hold."
+start_letter = ""
+end_letter = "0: the book's end."
+name = ""
+start_day = "YYYY-MM-DD."
+end_day = "Included, at most 3,660 days later."
+
 [[tools]]
 name = "books_list"
 title = "List books"
@@ -17,6 +28,7 @@ method = "ListSections"
 description = "The headings of one book, each with the letter its text starts at."
 untrusted = true
 fields = ["parent", "page_size", "page_token"]
+words = { parent = "" }
 
 [[tools]]
 name = "books_text"

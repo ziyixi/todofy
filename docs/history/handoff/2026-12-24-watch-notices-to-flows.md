@@ -33,4 +33,4 @@ Archived: 2026-12-24
 
 ## Left open
 
-Watch's old path: [handoff/watch-notice-cutover.md](../../../handoff/watch-notice-cutover.md).
+Watch's old path: [2026-12-24-watch-notice-path-removed.md](2026-12-24-watch-notice-path-removed.md).

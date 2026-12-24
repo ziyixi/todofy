@@ -141,7 +141,6 @@ AUDIT_ROOTS = [
     "//packages/go-service",
     "//packages/go-tracing",
     "//packages/model-router-client",
-    "//packages/notify-kit",
     "//packages/offline-shell",
     "//packages/ops-kit",
     "//packages/owner-client",

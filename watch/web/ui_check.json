@@ -1918,8 +1918,6 @@
         "new_change_count": 5,
         "pending_change_count": 1,
         "suppressed_change_count": 428,
-        "sent_task_count": 2,
-        "waiting_change_count": 3,
         "browser_enabled": true,
         "browser_used_ms": 96000,
         "browser_limit_ms": 480000,

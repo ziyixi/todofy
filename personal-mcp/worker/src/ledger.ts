@@ -99,31 +99,36 @@ const transaction = z.strictObject({
   name: z.string().max(1000),
   amount: dollars.describe('As it is, the sign included: positive leaves the account.'),
   type: z.enum(['REGULAR', 'INCOME', 'INTERNAL_TRANSFER']),
-  category: z.string().max(80).default('').describe('The category’s name; leave it out when there is none.'),
-  parent_category: z.string().max(80).default('').describe('The name of the group that holds it, when it has one.'),
-  account: z.string().min(1).max(80).describe('The account’s name.'),
+  category: z.string().max(80).default(''),
+  parent_category: z.string().max(80).default('').describe('The group that holds it.'),
+  account: z.string().max(80).default(''),
   account_mask: z
     .string()
     .regex(/^[A-Za-z0-9]{0,8}$/)
     .default('')
-    .describe(
-      'The account’s mask as it is; leave it out when there is none. It tells accounts of the same name apart.',
-    ),
-  isPending: z.boolean().default(false).describe('Leave it out when false.'),
-  isExcluded: z.boolean().default(false).describe('Leave it out when false.'),
+    .describe('Tells accounts of the same name apart.'),
+  isPending: z.boolean().default(false),
+  isExcluded: z.boolean().default(false),
 });
 
-/** The contract's row; a name is cut to the length the ledger keeps, and one the source left empty is said to be so. */
+/**
+ * A name as the ledger keeps it. The finance app has non-breaking spaces and characters it could not read in some
+ * account names, and an assistant may copy them or not: one account must not become two. One left empty is said to be
+ * so; an account the owner no longer has linked can come without its name.
+ */
+const nameOf = (text: string): string => text.replace(/[\s\uFFFD]+/gu, ' ').trim() || '（无名称）';
+
+/** The contract's row; a merchant's name is cut to the length the ledger keeps. */
 function row(entry: z.infer<typeof transaction>) {
   return {
     key: entry.id,
     day: entry.date,
-    merchant: entry.name.trim().slice(0, 200) || '（无名称）',
+    merchant: nameOf(entry.name).slice(0, 200),
     amount_cents: cents(entry.amount),
     kind: KINDS[entry.type],
     category: entry.category,
     parent_category: entry.parent_category,
-    account: entry.account,
+    account: nameOf(entry.account),
     account_ending: entry.account_mask,
     pending: entry.isPending,
     excluded: entry.isExcluded,
@@ -152,7 +157,7 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
             totalIncome: dollars,
             totalSpent: dollars,
           })
-          .describe('The finance app’s own totals of these days, never added up from the rows.'),
+          .describe('The finance app’s own, never added up from the rows.'),
         transactions: z.array(transaction).max(MAX_TRANSACTIONS),
       }),
       annotations: WRITES,
