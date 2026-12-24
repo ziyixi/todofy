@@ -1,8 +1,9 @@
 name: browser-packages
 description: >-
   Install the OS libraries the pinned browsers need, from the packages main kept in the Actions cache when it has a set
-  that fits this runner image, otherwise from Ubuntu's mirror (some runners read it at 55 KB/s). Only account-drill.yml
-  keeps them, on main. No job with production secrets uses it, since a cached package carries no signature.
+  that fits this runner image, otherwise from Ubuntu's mirror (some runners read it at 55 KB/s). Only
+  dependency-audit.yml keeps them, on main. No job with production secrets uses it, since a cached package carries no
+  signature.
 inputs:
   browsers:
     description: chromium, or chromium-webkit when a test starts WebKit too.

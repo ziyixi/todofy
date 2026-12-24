@@ -2,53 +2,54 @@ name: New account drill
 
 # A synthetic Cloudflare account stands in for a new one (tools/cloud-bootstrap/account_drill.py): this commit is
 # regenerated for it as docs/rebuild.md steps 2 to 4 do (profile, private input, bootstrap HCL planned from empty state
-# with a local backend, the applied plan's export, the VPS private file), then every test whose inputs that changed runs
+# with a local backend, the applied plan's export, the VPS private file), then the tests whose inputs that changed run
 # on the result, as CI would on the new owner's first pull request. Every value is synthetic and nothing reaches
-# Cloudflare or GitHub: no secret, no state, no provider call. It runs on main when the rebuild path changes, weekly, and on
-# demand (a branch is checked by dispatching it there); branch pushes do not start it, so it never takes CI's runners
-# from pull requests. Home reports a failed run on main.
+# Cloudflare or GitHub: no secret, no state, no provider call.
 #
-# The plan job rebuilds the checkout once and groups the tests as CI does (tools/bazel/ci/drill_shards.py over
-# plan.target_groups: workerd, Node and browser leaves in their shards); each group runs in its own job on the plan
-# job's rebuild, applied from its patch and checked against the plan's digests. The gate passes only when every planned
-# group passed, or when no test reads a changed file.
+# A branch that changes what the rebuild reads must pass the quick form before it merges: ci.yml calls it and its CI
+# gate requires it (docs/ci-cd.md, "The new account drill"). That is the plan job alone, which rebuilds the checkout and
+# runs its Python tests there; since 2026-12-20 every gap the drill found had failed the rebuild or one of those.
+#
+# The full form runs all of the tests, weekly and on demand (on a branch too, by dispatching it there); Home reports a
+# failed run on main. Its plan job groups them as CI does (tools/bazel/ci/drill_shards.py over plan.target_groups:
+# workerd, Node and browser leaves in their shards); each group runs in its own job on the plan job's rebuild, applied
+# from its patch and checked against the plan's digests. The gate passes only when every planned group passed, or when
+# no test reads a changed file.
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/account-drill.yml
-      - .opentofu-version
-      - MODULE.bazel
-      - config/**
-      - infra/**
-      - '**/app.toml'
-      - '**/wrangler.toml'
-      - dashboard/worker/src/registry.ts
-      - tools/bazel/ci/drill_shards.py
-      - tools/bazel/ci/plan.py
-      - tools/bazel/ci/run.py
-      - tools/cloud-bootstrap/**
-      - tools/cloud-config/**
-      - tools/cloud-release/**
-      - tools/service-catalog/**
-      - tools/vps-bootstrap/config.py
-      - tools/vps-bootstrap/prepare.py
+  workflow_call:
+    inputs:
+      # The quick form, for a branch run: the rebuild and its Python tests, in one job.
+      quick:
+        type: boolean
+        required: false
+        default: false
+      # The runner slots a branch run's jobs share while many branches run (branch_slots.py), or empty.
+      slots:
+        type: string
+        required: false
+        default: ''
   schedule:
     - cron: '41 10 * * 4'
   workflow_dispatch:
 
 # Read-only: the checkout and the Actions cache. The drill writes nothing outside its runners but this run's own plan
-# artifact (the synthetic rebuild's patch and test groups, kept a day); the job beside it caches Ubuntu packages.
+# artifact (the synthetic rebuild's patch and test groups, kept a day).
 permissions:
   contents: read
 
 concurrency:
-  group: account-drill-${{ github.ref }}
+  group: account-drill-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   plan:
     name: Rebuild for a new account and plan its tests
+    # While many branches run, their heavy jobs share a fixed number of runners (tools/bazel/ci/branch_slots.py); the
+    # clean VPS drill of the same run takes the first of these slots.
+    concurrency:
+      group: ${{ fromJSON(inputs.slots || '[]')[1] || format('account-drill-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -66,6 +67,26 @@ jobs:
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-repository-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository/contents
+          key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-9.4.0-${{ runner.os }}-go-tools-
+      - name: Cache bucket (UTC ISO week)
+        if: inputs.quick
+        id: cache-bucket
+        run: printf 'week=%s\n' "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      # Main's entry of the Python tests, for the quick form's last step: the drill never saves a cache.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.quick
+        with:
+          path: ~/.cache/personal-cloud-bazel/actions
+          key: bazel-9.4.0-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-python
+          restore-keys: |
+            bazel-9.4.0-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-
+            bazel-9.4.0-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.4.0-${{ runner.os }}-python-
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version_file: .opentofu-version
@@ -92,6 +113,7 @@ jobs:
           python3 tools/bazel/ci/drill_shards.py plan --work "$work"
       # A re-run of this job replaces the artifact its earlier attempt uploaded.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.quick }}
         with:
           name: account-drill-plan
           path: |
@@ -100,12 +122,17 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
+      # The checkout is the rebuilt one already. A plan without a Python test fails here: the account's values always
+      # reach some.
+      - name: Run the Python tests on the rebuild
+        if: inputs.quick
+        run: python3 tools/bazel/ci/run.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group python --keep-going
 
   # One job per CI group, each restoring its own family's action cache from main: the drill never saves a cache.
   tests:
     name: Drill tests (${{ matrix.group }})
     needs: plan
-    if: needs.plan.outputs.has_work == 'true'
+    if: ${{ !inputs.quick && needs.plan.outputs.has_work == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -171,36 +198,12 @@ jobs:
           BAZEL_GROUP: ${{ matrix.group }}
         run: python3 tools/bazel/ci/run.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" --keep-going
 
-  # Not part of the drill: the browsers' Ubuntu packages, which CI, the private checks and the drill install from the
-  # cache. A runner that has had about 100 MB from Ubuntu's mirror may get the rest at 55 KB/s, so they are fetched here,
-  # where nothing waits for them and this workflow runs often. A set that is there costs a lookup. A failure is no
-  # finding: the next run tries again, and until then the other jobs ask the mirror themselves.
-  browser-packages:
-    name: Keep the packages of ${{ matrix.browsers }}
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        browsers: [chromium, chromium-webkit]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bazel
-      - uses: ./.github/actions/browser-packages
-        with:
-          browsers: ${{ matrix.browsers }}
-          disk-cache: ~/.cache/personal-cloud-bazel/actions
-          keep: true
-
-  # Home reads the run's conclusion: no test to run is a pass, and any planned group that did not pass is a failure.
+  # Home reads the run's conclusion: no test to run is a pass, and any planned group that did not pass is a failure. The
+  # quick form has one job, whose result is the call's.
   gate:
     name: New account drill gate
     needs: [plan, tests]
-    if: always()
+    if: ${{ always() && !inputs.quick }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

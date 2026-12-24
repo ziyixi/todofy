@@ -809,7 +809,7 @@ def earlier_runs(
     with a readable push plan of that commit's tree. `nearest` is the first that proved a leaf, however it ended: a
     group's job passes only when each of its leaves did, and the plan also names the leaves it left out because the run
     before it had proved them, so one commit stands for the whole branch. `green` is the first whose `CI gate` passed,
-    or None: only that one passed the clean VPS drill it needed. A failed lookup ends the search with what it found.
+    or None: only that one passed the drills it needed. A failed lookup ends the search with what it found.
     """
     if env.get("GITHUB_EVENT_NAME") != "push" or main_push(env):
         return None, "NOT_BRANCH_PUSH"
@@ -1241,7 +1241,7 @@ def main(argv: list[str] | None = None) -> None:
             reason = fast_lane(os.environ, values, shadow, documents, args.repository_cache_hit or "")
             print(fast_lane_line(reason), flush=True)
             # A branch push also writes its earlier runs for an incremental plan, to the same file, which only a main
-            # push's reuse has written, and names the green one, whose run passed the clean VPS drill.
+            # push's reuse has written, and names the green one, whose run passed the drills it needed.
             earlier, why = earlier_runs(os.environ, *bounded_reads())
             print(incremental_line(earlier["nearest"]["head"] if earlier else "", why), flush=True)
             if earlier:

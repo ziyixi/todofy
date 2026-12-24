@@ -33,6 +33,7 @@ class BazelCI(unittest.TestCase):
             "private-order",
             "vps-drill",
             "vps-drill-again",
+            "new-account",
         }
     )
 
@@ -72,17 +73,26 @@ class BazelCI(unittest.TestCase):
         order, so none is cancelled by a newer one."""
         private = workflow_data(ROOT / ".github/workflows/private-check.yml")
         drill = workflow_data(ROOT / ".github/workflows/vps-drill.yml")
+        account = workflow_data(ROOT / ".github/workflows/account-drill.yml")
         own = "github.run_id, inputs.order"
-        for job, slots, fallback in (
-            (self.jobs["checks"], "needs.changes.outputs.checks_slots", "'ci-{0}-checks-{1}', github.run_id"),
-            (self.jobs["artifacts"], "needs.changes.outputs.artifacts_slots", "'ci-{0}-artifacts-{1}', github.run_id"),
-            (private["jobs"]["plan"], "inputs.slots", f"'private-check-{{0}}-{{1}}-plan', {own}"),
-            (private["jobs"]["shards"], "inputs.slots", f"'private-check-{{0}}-{{1}}-shard-{{2}}', {own}"),
-            (drill["jobs"]["drill"], "inputs.slots", "'vps-drill-{0}', github.run_id"),
+        each = "strategy.job-index"
+        for job, slots, index, fallback in (
+            (self.jobs["checks"], "needs.changes.outputs.checks_slots", each, "'ci-{0}-checks-{1}', github.run_id"),
+            (
+                self.jobs["artifacts"],
+                "needs.changes.outputs.artifacts_slots",
+                each,
+                "'ci-{0}-artifacts-{1}', github.run_id",
+            ),
+            (private["jobs"]["plan"], "inputs.slots", "0", f"'private-check-{{0}}-{{1}}-plan', {own}"),
+            (private["jobs"]["shards"], "inputs.slots", each, f"'private-check-{{0}}-{{1}}-shard-{{2}}', {own}"),
+            # The two drills of one run share a list, so each takes a slot of its own.
+            (drill["jobs"]["drill"], "inputs.slots", "0", "'vps-drill-{0}', github.run_id"),
+            (account["jobs"]["plan"], "inputs.slots", "1", "'account-drill-{0}', github.run_id"),
         ):
             with self.subTest(slots=slots, fallback=fallback):
-                matrix = "strategy" in job
-                index, suffix = ("strategy.job-index", ", strategy.job-index") if matrix else ("0", "")
+                self.assertEqual("strategy" in job, index == each)
+                suffix = f", {each}" if index == each else ""
                 group = f"${{{{ fromJSON({slots} || '[]')[{index}] || format({fallback}{suffix}) }}}}"
                 self.assertEqual(job["concurrency"], {"group": group, "cancel-in-progress": "false", "queue": "max"})
         for steps, uses in (
@@ -160,7 +170,7 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(decide["env"], {"VERIFIED_ANCESTOR": "${{ steps.baseline.outputs.verified_ancestor }}"})
         self.assertEqual(
             decide["run"],
-            "python3 .github/scripts/vps_drill_needed.py --plan bazel-plan.json "
+            "python3 .github/scripts/drills_needed.py --plan bazel-plan.json "
             '--ancestor "$VERIFIED_ANCESTOR" --github-output "$GITHUB_OUTPUT"',
         )
         self.assertEqual(changes["outputs"]["vps_drill"], "${{ steps.drill.outputs.vps_drill }}")
@@ -200,6 +210,32 @@ class BazelCI(unittest.TestCase):
                 self.assertIs(evaluate(second["if"], context, strict=True), again)
                 outcome = self.run_gate(HAS_DRILL=needed, DRILL_PASSED=passed, DRILL_AGAIN=result)
                 self.assertEqual(outcome == 0, green)
+
+    def test_a_branch_that_changes_the_rebuild_passes_the_account_drill_before_it_merges(self):
+        """The same decision step, the drill's quick form, and a gate that takes nothing but its success."""
+        output = "needs.changes.outputs.account_drill"
+        self.assertEqual(self.jobs["changes"]["outputs"]["account_drill"], "${{ steps.drill.outputs.account_drill }}")
+        job = self.jobs["new-account"]
+        self.assertEqual(job["uses"], "./.github/workflows/account-drill.yml")
+        self.assertEqual(job["with"], {"quick": "true", "slots": "${{ needs.changes.outputs.drill_slots }}"})
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertNotIn("secrets", job)
+        self.assertEqual(job["needs"], "changes")
+        gate = self.jobs["gate"]["steps"][0]["env"]
+        self.assertEqual(gate["HAS_ACCOUNT"], f"${{{{ {output} }}}}")
+        self.assertEqual(gate["ACCOUNT"], "${{ needs.new-account.result }}")
+        # An empty answer: main, a dispatch or a settings change, which decide nothing.
+        for needed, result, green in (
+            ("", "skipped", True),
+            ("false", "skipped", True),
+            ("true", "success", True),
+            ("true", "failure", False),
+            ("true", "cancelled", False),
+            ("true", "skipped", False),
+        ):
+            with self.subTest(needed=needed, result=result):
+                self.assertIs(evaluate(job["if"], {output: needed}, strict=True), needed == "true")
+                self.assertEqual(self.run_gate(HAS_ACCOUNT=needed, ACCOUNT=result) == 0, green)
 
     def test_a_drill_that_breaks_off_leaves_no_red_job_while_another_try_follows(self):
         drill = workflow_data(ROOT / ".github/workflows/vps-drill.yml")

@@ -1354,6 +1354,8 @@ class Workflow(unittest.TestCase):
                 # A branch's clean VPS drill and its second try: synthetic inputs on throwaway machines, no secret.
                 "vps-drill",
                 "vps-drill-again",
+                # A branch's rebuild for a synthetic account: no secret and no provider call either.
+                "new-account",
                 "gate",
                 # The private lane's echo-only Home marker waits for Changes alone and holds nothing.
                 "home-lane-marker",

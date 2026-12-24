@@ -73,8 +73,8 @@ leaves deal round-robin. The matrix starts the groups in `GROUPS` order, longest
 `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit
 CI step, the composite action `browser-packages`: Chromium's OS libraries for every browser group (about 15 seconds),
 WebKit's 222 MB of packages only for a group with a test tagged `webkit` (`browser_host.py` says which); owner browser
-profiles are never used. A job of the drill's workflow keeps both sets in the Actions cache on `main`, one for each
-runner image. Every other run installs its image's set, or another image's when that gives every library asked for,
+profiles are never used. A job of the daily Dependency audit keeps both sets in the Actions cache on `main`, one for
+each runner image. Every other run installs its image's set, or another image's when that gives every library asked for,
 without asking Ubuntu's mirror, which some runners read at 55 KB/s; otherwise the packages are downloaded. `run.py
 --keep-going` adds Bazel's `--keep_going`, so a target that fails to build does not stop the group's other targets
 from being built and tested; the new-account drill's groups use it, CI's don't. A failing test never stops a group
@@ -90,7 +90,9 @@ job restores its family's action cache from main (never saves one), downloads th
 refuses a plan whose digest is not the plan job's output, another code tree or an unclean checkout, applies the patch
 and requires the checkout's changed list and whole diff to have the plan's digests before `run.py --group <group>
 --keep-going`. An empty plan is `has_work=false`: the matrix jobs are skipped and the drill's gate passes, so Home does
-not report a failure for a rebuild no test reads.
+not report a failure for a rebuild no test reads. The quick form that a branch run waits for
+([CI/CD](../../../docs/ci-cd.md#the-new-account-drill)) is the plan job alone: it runs the `python` group on the checkout
+it rebuilt.
 
 After the group's tests, `run.py` reads their build events and prints, for tests that executed in this run (not
 cached), each bound a test recorded with `tools/workerd-cpu`'s `assertBelow` (`TEST_BOUND`, or `TEST_BOUND_NEAR` from
