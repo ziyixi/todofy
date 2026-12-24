@@ -32,6 +32,15 @@ py_library(
     imports = ["."],
 )
 
+# The times a unit is in use, around which it is not released (docs/ci-cd.md#busy-times). It reads config/deploy.toml,
+# which is no dependency of the recipe: a hold written there is no change of how a Worker is released.
+py_library(
+    name = "busy_times",
+    srcs = ["busy_times.py"],
+    imports = ["."],
+    deps = [":api"],
+)
+
 py_library(
     name = "cloudflare",
     srcs = ["cloudflare.py"],
@@ -45,6 +54,7 @@ py_library(
     imports = ["."],
     deps = [
         "//tools/cloud-release:api",
+        "//tools/cloud-release:busy_times",
         "//tools/cloud-release:cloudflare",
         "//tools/cloud-release:deployments",
         "//tools/cloud-release:placeholders",

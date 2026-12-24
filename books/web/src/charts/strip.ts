@@ -110,7 +110,7 @@ export function seekOn(svg: SVGSVGElement, text: Text, seek: Seek, signal: Abort
   let held = false;
   const over = (event: PointerEvent): number => {
     const x = scale();
-    const letter = x.invert(pointer(event, svg)[0]);
+    const letter = Math.round(x.invert(pointer(event, svg)[0]));
     const chapter = text.chapters[chapterAt(text, letter)];
     if (held) select(svg).select('.pin').attr('cx', x(letter));
     if (chapter !== undefined)
@@ -140,7 +140,7 @@ export function seekOn(svg: SVGSVGElement, text: Text, seek: Seek, signal: Abort
   svg.addEventListener(
     'pointerup',
     (event) => {
-      if (held) seek.go(Math.round(over(event)));
+      if (held) seek.go(over(event));
       leave();
     },
     { signal },

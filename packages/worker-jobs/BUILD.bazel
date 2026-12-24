@@ -18,6 +18,12 @@ exports_files(
     visibility = ["//packages/worker-jobs:__subpackages__"],
 )
 
+# Its signal cards, for the catalog.
+exports_files(
+    ["plugin.toml"],
+    visibility = ["//tools:__pkg__"],
+)
+
 npm_link_all_packages(name = "node_modules")
 
 npm_package(

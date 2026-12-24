@@ -46,6 +46,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import busy_times
 import releases
 import same_content
 import state
@@ -164,12 +165,13 @@ def _hold(entry: object, known: set[str]) -> Hold:
 
 def load_config(text: str, known: set[str], now: datetime) -> Config:
     """config/deploy.toml, strictly: a hold of an unknown unit or of Home (the private lane releases it too), more than
-    HOLD_HORIZON ahead, or with a `source` while the controller is on, is an error."""
+    HOLD_HORIZON ahead, or with a `source` while the controller is on, is an error. So is a busy time that is not one:
+    only the release itself reads it (tools/cloud-release/busy_times.py), so the record says nothing of it."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         raise DesiredError("DEPLOY_CONFIG_INVALID") from None
-    if set(data) - {"controller", "hold"} or data.get("controller") not in CONTROLLERS:
+    if set(data) - {"controller", "hold", "busy"} or data.get("controller") not in CONTROLLERS:
         raise DesiredError("DEPLOY_CONFIG_INVALID")
     entries = data.get("hold", [])
     if not isinstance(entries, list):
@@ -182,6 +184,10 @@ def load_config(text: str, known: set[str], now: datetime) -> Config:
     # A release is forward only (worker-release.yml forward_only): it never moves a unit back to an older commit.
     if data["controller"] == "on" and any(hold.source for hold in holds):
         raise DesiredError("DEPLOY_HOLD_ROLLBACK_UNSUPPORTED")
+    try:
+        busy_times.parse(data.get("busy", []), {unit for unit in known if kind_of(unit) == "worker" and unit != HOME})
+    except ReleaseError as error:
+        raise DesiredError(str(error)) from None
     return Config(data["controller"], holds)
 
 
@@ -639,10 +645,15 @@ def last_attempts(
 
 
 def failures(
-    previous: Mapping[str, object] | None, identifier: int | None, ended: str | None, jobs: Mapping[str, str]
+    previous: Mapping[str, object] | None,
+    identifier: int | None,
+    ended: str | None,
+    jobs: Mapping[str, str],
+    verdicts: Mapping[str, dict],
 ) -> dict[str, dict]:
     """Per unit, the failed releases of one desired commit: carried over while no release job ran it, counted once
-    for each failed job (a run read twice counts once), dropped after a successful one."""
+    for each failed job (a run read twice counts once), dropped after a successful one. A job that succeeded while
+    the unit is still due to run the commit (`verdicts`) only waited for a busy time to end, which ends no failure."""
     previous = previous or {}
     carried = previous.get("failures")
     found = {
@@ -655,7 +666,12 @@ def failures(
     for unit, conclusion in sorted(jobs.items()):
         before = found.get(unit)
         if conclusion == "success":
-            found.pop(unit, None)
+            verdict = verdicts.get(unit, {})
+            waited = verdict.get("state") in {"due", "unknown"} and verdict.get("desired") == (before or {}).get(
+                "source"
+            )
+            if not waited:
+                found.pop(unit, None)
             continue
         source = (attempted.get(unit) or {}).get("desired") if isinstance(attempted.get(unit), dict) else None
         if conclusion not in FAILED_JOBS or not isinstance(source, str) or not SHA.fullmatch(source):
@@ -784,7 +800,7 @@ def record(
     desired["units"][PRIVATE] = private_unit(desired, lambda tree: private_gitlink(api, repository, tree))
     verdicts = judge(desired, observed, config.holds, ancestor, now)
     identifier, ended, jobs = last_attempts(api, repository, previous, set(verdicts))
-    found = lane_failure(failures(previous, identifier, ended, jobs), observed.get(PRIVATE, {}))
+    found = lane_failure(failures(previous, identifier, ended, jobs, verdicts), observed.get(PRIVATE, {}))
     done = retried(previous, found, verdicts)
     verdicts, failed, waits = quarantine(verdicts, found, now)
     desired = {

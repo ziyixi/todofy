@@ -46,6 +46,45 @@ message Registry {
   repeated Flow flows = 8 [(google.api.field_behavior) = REQUIRED];
   // The groups the owner manages the apps by, in the order every page shows them.
   repeated Domain domains = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What can go wrong, one card per source and code (docs/service-catalog.md "Signals").
+  repeated SignalCard signals = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// What the owner reads about an error: its name, what it costs them and who repairs it.
+message SignalCard {
+  // An entry's id, `dashboard` or `cloudflare`; `*` for any entry.
+  string source = 1 [(google.api.field_behavior) = REQUIRED];
+  // The code the source reports.
+  string code = 2 [(google.api.field_behavior) = REQUIRED];
+  // 中文, at most 32 characters.
+  string name = 3 [(google.api.field_behavior) = REQUIRED];
+  // What the owner is missing: something now, something once it lasts (later), or nothing.
+  string loss = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "now",
+        "later",
+        "nothing"
+      ]
+    }
+  ];
+  // What that is; left out for `nothing`.
+  optional string loss_text = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Who repairs it: it passes by itself, a ready operation, the repair run, or the owner.
+  string repair = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "self",
+        "op",
+        "claude",
+        "owner"
+      ]
+    }
+  ];
+  // The owner's smallest step, only when nobody else can repair it.
+  optional string owner_step = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One of the owner's groups of apps (docs/service-catalog.md "Domains"): what the apps in it do for them.
@@ -171,7 +210,7 @@ message RegistryEntry {
   bool access = 8 [(google.api.field_behavior) = REQUIRED];
   // The one number the tile shows next to its level.
   TileMetricDef tile_metric = 9 [(google.api.field_behavior) = REQUIRED];
-  // Signals of this entry shown only on its detail, claimed by no flow stage.
+  // Signals of this entry shown only on its detail, on no flow stage. Kept for a page loaded before `Registry.signals`.
   repeated string app_only_signals = 10 [(google.api.field_behavior) = REQUIRED];
   // The place within the group; tiles never reorder by status.
   int32 order = 11 [(google.api.field_behavior) = REQUIRED];

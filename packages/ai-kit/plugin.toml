@@ -1,0 +1,3 @@
+# Why this plugin has no cards (docs/service-catalog.md "Signals").
+id = "ai"
+signals_none = "模型调用失败，由调用它的应用和模型路由的卡说。"

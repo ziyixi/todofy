@@ -127,6 +127,13 @@
     border-radius: 0;
     background: var(--pc-backdrop);
   }
+
+  /* The app list hangs under its own button here: the sheet starts lower than the wide layout's column. */
+  .sidebar .brand .pc-switcher-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: -6px;
+  }
   .sidebar .nav-item {
     min-height: var(--pc-touch);
   }

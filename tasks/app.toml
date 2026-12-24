@@ -26,7 +26,6 @@ group = "apps"
 icon = "list-checks"
 accent = "green"
 access = true
-app_only_signals = ["backup_stale", "backup_failed", "backup_verify_failed", "second_copy_failed", "second_copy_stale", "second_copy_missing", "mac_app_behind"]
 order = 30
 worker = "tasks"
 url_path = "/"
@@ -156,3 +155,27 @@ by = "storage"
 
 [platform.switcher]
 order = 1
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "backup"
+codes = ["backup_verify_failed", "backup_verify_due"]
+
+[[signals]]
+code = "gtd_stale"
+name = "GTD 统计超过 48 小时未更新"
+loss = "now"
+loss_text = "收件箱、逾期和完成的每日统计停住了"
+repair = "claude"
+caused_by = [{ code = "maintenance_mode" }]
+stage = "gtd/reflect"
+note = "看每日作业对象的定时器和它最近一次运行。"
+
+[[signals]]
+code = "mac_app_behind"
+name = "「任务」的 Mac 应用超过 6 小时没更新到最新版"
+loss = "later"
+loss_text = "Mac 上用的还是旧版，新修好的地方没有生效"
+repair = "claude"
+note = "应用每小时检查更新，下载后在没人用时安装并重启。在用版本已累计落后最新发布 6 小时以上，Mac 睡眠的时间不算，说明它没有装上。看「任务」记下的两个版本号、最新的 Mac 发布和应用的更新代码；一周没有报告则不再提示。"

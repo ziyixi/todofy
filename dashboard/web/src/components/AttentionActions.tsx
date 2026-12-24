@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode,
 import type { Attention, AttentionItem, Target } from '../../../worker/src/api-types.ts';
 import { ApiError, newRequestId } from '../api/client';
 import { useAttentionAction } from '../api/queries';
-import { alertGuidance } from '../lib/alert-guidance';
+import type { Reg } from '../lib/registry';
+import { signalHelp, type SignalHelp } from '../lib/signals';
 import { Button, Pill } from './ui';
 
 const AttentionContext = createContext<Attention | undefined>(undefined);
@@ -133,17 +134,22 @@ function Controls({ item }: { item: AttentionItem & { name: string; etag: string
   );
 }
 
-/** A reminder's explanation and next step (when its code has its own), and its close or restore control. */
-export function AttentionActions({ item }: { item: AttentionItem }) {
-  const guidance = alertGuidance(item.code, item.source);
+/** What an error costs the owner and who repairs it; nothing for one that nobody registered. */
+function Help({ help }: { help: SignalHelp | null }) {
+  if (help === null) return null;
+  return (
+    <>
+      {help.loss === null ? null : <p className="small">影响：{help.loss}</p>}
+      {help.next === null ? null : <p className="small muted">{help.next}</p>}
+    </>
+  );
+}
+
+/** What a reminder means and what is left to the owner, and its close or restore control. */
+export function AttentionActions({ reg, item }: { reg: Reg; item: AttentionItem }) {
   return (
     <div className={`attention-help${item.dismissed_at ? ' attention-help-dismissed' : ''}`}>
-      {guidance === null ? null : (
-        <>
-          <p className="small">{guidance.explanation}</p>
-          <p className="small muted">下一步：{guidance.next}</p>
-        </>
-      )}
+      <Help help={signalHelp(reg, item.source, item.code)} />
       {item.name && item.etag ? (
         <Controls key={item.etag} item={{ ...item, name: item.name, etag: item.etag }} />
       ) : null}
@@ -152,13 +158,17 @@ export function AttentionActions({ item }: { item: AttentionItem }) {
 }
 
 /** The raw health signal remains visible, with its current reminder state beside it. */
-export function SignalActions({ source, code, target }: { source: string; code: string; target?: Partial<Target> }) {
+export function SignalActions({
+  reg,
+  source,
+  code,
+  target,
+}: {
+  reg: Reg;
+  source: string;
+  code: string;
+  target?: Partial<Target>;
+}) {
   const item = useAttentionFor(source, code, target);
-  const guidance = alertGuidance(code, source);
-  if (item) return <AttentionActions item={item} />;
-  return guidance === null ? null : (
-    <p className="small muted">
-      {guidance.explanation} 下一步：{guidance.next}
-    </p>
-  );
+  return item ? <AttentionActions reg={reg} item={item} /> : <Help help={signalHelp(reg, source, code)} />;
 }

@@ -13,8 +13,11 @@ name: Deploy
 # (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
 # commit releases at once. Home waits for its private source's release, which the private lane does first; while the
 # private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
-# run waits out the same backoff). Each run on main also dispatches the listed workflows whose schedule GitHub skipped,
-# and starts the runs again that GitHub gave no machine (job `schedules`). Any other branch only reads and prints.
+# run waits out the same backoff). A release that falls into a busy time of its unit (config/deploy.toml: Personal MCP,
+# around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that time
+# ends, and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also
+# dispatches the listed workflows whose schedule GitHub skipped, and starts the runs again that GitHub gave no machine
+# (job `schedules`). Any other branch only reads and prints.
 on:
   push:
     branches: ['**']
@@ -26,6 +29,7 @@ on:
       - tools/bazel/ci/plan.py
       - tools/bazel/ci/releases.py
       - tools/cloud-release/api.py
+      - tools/cloud-release/busy_times.py
       - tools/cloud-release/deployments.py
   schedule:
     - cron: '17 * * * *'
@@ -35,6 +39,11 @@ on:
     branches: [main]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      through_busy_times:
+        description: An urgent repair. Release now, also in the minutes around a unit's busy times
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -245,10 +254,10 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|')) && needs.todofy-deploy.outputs.busy_until == ''
+      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|')) && needs.mailsort-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.mail_hero_deploy == 'true' }}
     permissions:
@@ -262,6 +271,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.mail_hero_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       MAIL_HERO_ACCESS_OWNER: ${{ secrets.MAIL_HERO_ACCESS_OWNER }}
@@ -275,9 +285,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|')) && needs.model-router-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.todofy_deploy == 'true' }}
     permissions:
@@ -291,6 +301,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.todofy_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       TODOFY_ACCESS_OWNER: ${{ secrets.TODOFY_ACCESS_OWNER }}
@@ -304,8 +315,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.links_deploy == 'true' }}
     permissions:
@@ -319,6 +330,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.links_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -331,8 +343,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.watch_deploy == 'true' }}
     permissions:
@@ -346,6 +358,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.watch_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -358,7 +371,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.website_relay_deploy == 'true' }}
     permissions:
@@ -372,6 +385,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.website_relay_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       WEBSITE_RELAY_WORKER_SECRETS: ${{ secrets.WEBSITE_RELAY_WORKER_SECRETS }}
@@ -382,7 +396,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.fleet_deploy == 'true' }}
     permissions:
@@ -396,6 +410,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.fleet_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       FLEET_ACCESS_OWNER: ${{ secrets.FLEET_ACCESS_OWNER }}
@@ -410,10 +425,10 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|')) && needs.todofy-deploy.outputs.busy_until == ''
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|')) && needs.model-router-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.mailsort_deploy == 'true' }}
     permissions:
@@ -427,6 +442,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.mailsort_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -439,7 +455,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.recall_deploy == 'true' }}
     permissions:
@@ -453,6 +469,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.recall_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -465,9 +482,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|')) && needs.todofy-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.tasks_deploy == 'true' }}
     permissions:
@@ -481,6 +498,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.tasks_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       TASKS_WORKER_SECRETS: ${{ secrets.TASKS_WORKER_SECRETS }}
@@ -491,16 +509,16 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
-      && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
-      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|')) && needs.todofy-deploy.outputs.busy_until == ''
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|')) && needs.watch-deploy.outputs.busy_until == ''
+      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|')) && needs.recall-deploy.outputs.busy_until == ''
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|')) && needs.tasks-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
+      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|')) && needs.money-deploy.outputs.busy_until == ''
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|')) && needs.books-deploy.outputs.busy_until == ''
+      && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|')) && needs.memory-deploy.outputs.busy_until == ''
+      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|')) && needs.flows-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.personal_mcp_deploy == 'true' }}
     permissions:
@@ -514,6 +532,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.personal_mcp_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -526,7 +545,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && (needs.codex-gateway-deploy.result == 'success' || needs.record.outputs.codex_gateway_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.model_router_deploy == 'true' }}
@@ -541,6 +560,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.model_router_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       MODEL_ROUTER_WORKER_SECRETS: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
@@ -551,7 +571,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && (needs.newsletter-deploy.result == 'success' || needs.record.outputs.newsletter_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.newsletter_console_deploy == 'true' }}
@@ -566,6 +586,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.newsletter_console_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -578,7 +599,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.storage_deploy == 'true' }}
     permissions:
@@ -592,6 +613,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.storage_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -619,6 +641,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.ui_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -631,8 +654,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.money_deploy == 'true' }}
     permissions:
@@ -646,6 +669,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.money_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -658,8 +682,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.traces_deploy == 'true' }}
     permissions:
@@ -673,6 +697,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.traces_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
@@ -684,9 +709,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|')) && needs.model-router-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.books_deploy == 'true' }}
     permissions:
@@ -700,6 +725,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.books_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -714,8 +740,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.piano_deploy == 'true' }}
     permissions:
@@ -729,6 +755,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.piano_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -741,21 +768,21 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|'))
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|'))
-      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
-      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
-      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
+      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|')) && needs.mail-hero-deploy.outputs.busy_until == ''
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|')) && needs.todofy-deploy.outputs.busy_until == ''
+      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|')) && needs.links-deploy.outputs.busy_until == ''
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|')) && needs.watch-deploy.outputs.busy_until == ''
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|')) && needs.fleet-deploy.outputs.busy_until == ''
+      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|')) && needs.mailsort-deploy.outputs.busy_until == ''
+      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|')) && needs.recall-deploy.outputs.busy_until == ''
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|')) && needs.tasks-deploy.outputs.busy_until == ''
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|')) && needs.model-router-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
+      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|')) && needs.money-deploy.outputs.busy_until == ''
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|')) && needs.books-deploy.outputs.busy_until == ''
+      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|')) && needs.piano-deploy.outputs.busy_until == ''
+      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|')) && needs.flows-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.api_deploy == 'true' }}
     permissions:
@@ -769,6 +796,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.api_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -781,8 +809,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.memory_deploy == 'true' }}
     permissions:
@@ -796,6 +824,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.memory_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -808,12 +837,12 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|')) && needs.watch-deploy.outputs.busy_until == ''
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|')) && needs.tasks-deploy.outputs.busy_until == ''
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|')) && needs.model-router-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|')) && needs.books-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.flows_deploy == 'true' }}
     permissions:
@@ -827,11 +856,36 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.flows_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
       DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
       DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+
+  # A release that fell into a busy time of its unit (config/deploy.toml) changed nothing and waits. A
+  # run of deploy-resume.yml waits for it, outside this workflow's queue, so that nothing else does.
+  resume:
+    name: Go on once the waiting releases may
+    needs: [mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy, books-deploy, piano-deploy, api-deploy, memory-deploy, flows-deploy]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && join(needs.*.outputs.busy_until, '') != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts deploy-resume.yml
+    steps:
+      - name: Have Deploy start again at the first of their times
+        env:
+          BUSY_UNTIL: ${{ join(needs.*.outputs.busy_until, ' ') }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          at=$(for time in $BUSY_UNTIL; do echo "$time"; done | sort | head -n 1)
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/deploy-resume.yml"
+          for wait in 5 20 0; do
+            gh api -X POST "$workflow/dispatches" -f ref=main -f "inputs[at]=$at" && exit 0
+            sleep "$wait"
+          done
+          exit 1
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
@@ -841,27 +895,27 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|'))
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.website-relay-deploy.result == 'success' || needs.record.outputs.website_relay_deploy == 'false' || contains(needs.record.outputs.unreleased, '|website-relay|'))
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|'))
-      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.personal-mcp-deploy.result == 'success' || needs.record.outputs.personal_mcp_deploy == 'false' || contains(needs.record.outputs.unreleased, '|personal-mcp|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.newsletter-console-deploy.result == 'success' || needs.record.outputs.newsletter_console_deploy == 'false' || contains(needs.record.outputs.unreleased, '|newsletter-console|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
-      && (needs.traces-deploy.result == 'success' || needs.record.outputs.traces_deploy == 'false' || contains(needs.record.outputs.unreleased, '|traces|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
-      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
-      && (needs.api-deploy.result == 'success' || needs.record.outputs.api_deploy == 'false' || contains(needs.record.outputs.unreleased, '|api|'))
-      && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
-      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
+      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|')) && needs.mail-hero-deploy.outputs.busy_until == ''
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|')) && needs.todofy-deploy.outputs.busy_until == ''
+      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|')) && needs.links-deploy.outputs.busy_until == ''
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|')) && needs.watch-deploy.outputs.busy_until == ''
+      && (needs.website-relay-deploy.result == 'success' || needs.record.outputs.website_relay_deploy == 'false' || contains(needs.record.outputs.unreleased, '|website-relay|')) && needs.website-relay-deploy.outputs.busy_until == ''
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|')) && needs.fleet-deploy.outputs.busy_until == ''
+      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|')) && needs.mailsort-deploy.outputs.busy_until == ''
+      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|')) && needs.recall-deploy.outputs.busy_until == ''
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|')) && needs.tasks-deploy.outputs.busy_until == ''
+      && (needs.personal-mcp-deploy.result == 'success' || needs.record.outputs.personal_mcp_deploy == 'false' || contains(needs.record.outputs.unreleased, '|personal-mcp|')) && needs.personal-mcp-deploy.outputs.busy_until == ''
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|')) && needs.model-router-deploy.outputs.busy_until == ''
+      && (needs.newsletter-console-deploy.result == 'success' || needs.record.outputs.newsletter_console_deploy == 'false' || contains(needs.record.outputs.unreleased, '|newsletter-console|')) && needs.newsletter-console-deploy.outputs.busy_until == ''
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|')) && needs.storage-deploy.outputs.busy_until == ''
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|')) && needs.ui-deploy.outputs.busy_until == ''
+      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|')) && needs.money-deploy.outputs.busy_until == ''
+      && (needs.traces-deploy.result == 'success' || needs.record.outputs.traces_deploy == 'false' || contains(needs.record.outputs.unreleased, '|traces|')) && needs.traces-deploy.outputs.busy_until == ''
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|')) && needs.books-deploy.outputs.busy_until == ''
+      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|')) && needs.piano-deploy.outputs.busy_until == ''
+      && (needs.api-deploy.result == 'success' || needs.record.outputs.api_deploy == 'false' || contains(needs.record.outputs.unreleased, '|api|')) && needs.api-deploy.outputs.busy_until == ''
+      && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|')) && needs.memory-deploy.outputs.busy_until == ''
+      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|')) && needs.flows-deploy.outputs.busy_until == ''
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}
@@ -876,6 +930,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.dashboard_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -1231,6 +1286,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/redispatch.py
+
+  # GitHub sends no event for the end of a run that a job token dispatched, as Deploy resume dispatches Deploy: such a
+  # run starts Deploy state itself, once its Workers' releases are over (Home's is the last), or Home would show them as
+  # still to come until something else records. A person's dispatch is recorded twice, alike.
+  observe:
+    name: Record what a dispatched run released
+    needs: dashboard-deploy
+    if: >-
+      ${{ !cancelled()
+      && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts deploy-state.yml
+    steps:
+      - name: Start Deploy state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/deploy-state.yml"
+          for wait in 5 20 0; do
+            gh api -X POST "$workflow/dispatches" -f ref=main && exit 0
+            sleep "$wait"
+          done
+          echo '::warning::DEPLOY_STATE_NOT_STARTED'
 
   # A unit whose release failed (a check after the deploy failed and its Workers went back, docs/ci-cd.md#rollback) is
   # not released from the same commit again until its backoff ends. Until then every run on main fails here, so Home

@@ -109,7 +109,7 @@ Supplemental entries use `public_http` or `link_only`, owner-zone HTTPS links, a
 probe of an Access-protected service needs its own declared bypass path, a 2xx expectation and a content type.
 It makes one fetch per due interval and reads no body, except with `body = "ops_v1"` (`application/json`, `expect`
 `[200]`): then the answer is the app's contracts/ops-v1 `OpsStatus`, read up to 32 KiB, and its signals and counters
-count as an ops_v1 app's (the tile, the attention items with the entry's `app_only_signals`, a row in the backup
+count as an ops_v1 app's (the tile, the attention items, a row in the backup
 overview); an answer that is not one fails the probe as `content_type`. Supplemental entries add no Ops binding,
 control or flow.
 Worker configuration and exact storage identities join the same owner views and read-only reconciliation; the

@@ -8,6 +8,7 @@ const CALLBACK = 'https://receiver.example.org';
 const VERSION = '2026-07-28';
 const STORE = { worker: 'personal-mcp', object: 'owner' };
 const WORK = '00000000-0000-4000-8000-000000000301';
+const BUSY_TIMES = 'busy-times.json';
 
 /** Every event the assistant's callback took, by its ID. */
 const received: string[] = [];
@@ -160,6 +161,7 @@ export const personalMcp: AppRebuild = {
     'SubscriptionStore assistant_tool_counts': 'tool usage starts anew for the assistant in this account',
     'SubscriptionStore kv:last_tool_at': 'the assistant read its work and schedules on the new account',
     'SubscriptionStore kv:own_restore_drill': 'monthly scratch checks belong to the account that ran them',
+    BACKUPS: { why: 'the times that releases keep clear of are written again', rows: ({ key }) => key === BUSY_TIMES },
   },
   namespace: 'personal-mcp-copies',
   outside: receiver,
@@ -195,6 +197,8 @@ export const personalMcp: AppRebuild = {
     });
   },
   afterSnapshot: async (account) => {
+    const listed = async () => (await account.files('personal-mcp', 'BACKUPS')).some(({ key }) => key === BUSY_TIMES);
+    await account.until('the list of busy times', listed, 5000);
     const { work: saved } = await tool<{ work: { etag: string } }>(account, 'work_get', { work_id: WORK });
     await tool(account, 'work_checkpoint', {
       work_id: WORK,

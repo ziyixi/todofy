@@ -3,8 +3,9 @@ import { ExternalLink } from 'lucide-react';
 import { useId } from 'react';
 import type { Stage as StageDef, StageState } from '../../../worker/src/api-types.ts';
 import { formatDayHour, formatDayTime, formatNumber, formatPercent } from '../lib/format';
-import { CANARY_BADGE, SEVERITY, counterShort, isKnownCounter, reasonLabel, signalLabel } from '../lib/labels';
+import { CANARY_BADGE, SEVERITY, counterShort, isKnownCounter } from '../lib/labels';
 import { entryOf, readIn, stageScripts, type Reg } from '../lib/registry';
+import { signalName } from '../lib/signals';
 import { httpsUrl } from '../lib/url';
 import { routeHash } from '../router';
 import { SignalActions, dismissedFor, useAttention } from './AttentionActions';
@@ -13,11 +14,13 @@ import { Metrics, Pill, RawCounts, Time } from './ui';
 
 /** Why a stage shows less than its level: no data, a stage the panel does not watch, or a reason no signal names. */
 function StageNotes({
+  reg,
   stage,
   entry,
   state,
   unseen,
 }: {
+  reg: Reg;
   stage: StageDef;
   entry: ReturnType<typeof entryOf>;
   state: StageState | undefined;
@@ -34,7 +37,7 @@ function StageNotes({
       state.level !== 'ok' &&
       !unseen &&
       !state.signals.some((signal) => signal.code === state.reason) ? (
-        <p className="small">原因：{reasonLabel(state.reason)}</p>
+        <p className="small">原因：{signalName(reg, stage.entry ?? '', state.reason)}</p>
       ) : null}
     </>
   );
@@ -137,11 +140,11 @@ export function StageDetail({
         </span>
         {dismissed ? <Pill tone="neutral">本批提醒已关闭</Pill> : <LevelMark level={level} />}
       </h3>
-      <StageNotes stage={stage} entry={entry} state={state} unseen={unseen} />
+      <StageNotes reg={reg} stage={stage} entry={entry} state={state} unseen={unseen} />
       {state && state.signals.length > 0 ? (
         <ul className="signal-list" aria-label="信号">
           {state.signals.map((signal) => {
-            const label = signalLabel(signal.code);
+            const label = signalName(reg, stage.entry ?? '', signal.code);
             return (
               <li key={signal.code} className="signal">
                 <div className="signal-head">
@@ -156,6 +159,7 @@ export function StageDetail({
                 <Metrics metrics={signal.metrics} />
                 {stage.entry ? (
                   <SignalActions
+                    reg={reg}
                     source={stage.entry}
                     code={signal.code}
                     target={{ flow, stage: stage.id, entry: stage.entry }}

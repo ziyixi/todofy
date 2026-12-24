@@ -8,6 +8,7 @@ The generated literal regions remain readable by the independent infrastructure 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from pathlib import Path, PurePosixPath
 from typing import NoReturn
 
 import scheduled_jobs
+import signals as signal_cards
 import vps_release
 
 REPO = (
@@ -608,6 +610,15 @@ class Catalog:
     def worker_configs(self) -> dict[str, str]:
         return {worker["script"]: worker["config"] for worker in self.workers}
 
+    @functools.cached_property
+    def signals(self) -> signal_cards.Signals:
+        """Every public signal card. Read when first asked for: it also reads the plugins' plugin.toml files, which most
+        users of the catalog neither need nor have."""
+        try:
+            return signal_cards.load(self.root, self.apps)
+        except signal_cards.SignalError as error:
+            raise CatalogError(f"Invalid service catalog field: {error}") from error
+
 
 # The five domains the owner manages the apps by, each for one thing it does for them, in the order every list shows
 # them (docs/service-catalog.md "Domains"). domains.py holds the rules of who may depend on whom.
@@ -636,6 +647,9 @@ MANIFEST_FIELDS = {
     "jobs",
     "deployment",
     "platform",
+    # What can go wrong, one card each, or why nothing can (signals.py).
+    "signals",
+    "signals_none",
     *SECTIONS,
 }
 WORKER_FIELDS = {
@@ -665,7 +679,6 @@ ENTRY_FIELDS = {
     "access",
     "status",
     "tile_metric",
-    "app_only_signals",
     "order",
     "position",
 }
@@ -902,11 +915,6 @@ def _load_entry(state: _Loading, app: str, data: dict, raw: object) -> dict:
         f"{app}.entry position",
     )
     state.entry_positions.add(entry["position"])
-    require(
-        isinstance(entry["app_only_signals"], list)
-        and all(isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]*", code) for code in entry["app_only_signals"]),
-        f"{app}.signals",
-    )
     worker = entry.get("worker")
     if worker is not None:
         identifier(worker, f"{app}.entry worker")
@@ -1167,7 +1175,6 @@ def entries_region(catalog: Catalog) -> str:
         "access",
         "status",
         "tile_metric",
-        "app_only_signals",
         "order",
     )
     domains = {entry["id"]: app["domain"] for app in catalog.apps.values() for entry in app["entries"]}
@@ -2080,6 +2087,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         lane_path: lane,
         reconcile_path: reconcile,
         recipe_path: recipe,
+        signal_cards.HOME_FILE: signal_cards.home_file(catalog.signals),
         **operation_table_files(catalog),
         **job_files(catalog),
         **vault_credentials_files(catalog),
@@ -2208,6 +2216,11 @@ def registration_files(catalog: Catalog) -> dict[str, str]:
             + "".join(f'    "{target}",\n' for target in targets)
             + "]\n\nVPS_APPS = [\n"
             + "".join(f'    "//{app}",\n' for app in apps if on_vps(catalog, app))
+            + "]\n\nPLUGIN_CARDS = [\n"
+            + "".join(
+                f'    "//{path.parent.relative_to(catalog.root).as_posix()}:{path.name}",\n'
+                for path in signal_cards.plugin_files(catalog.root)
+            )
             + "]",
             "#",
         ),

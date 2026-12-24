@@ -15,7 +15,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS (a new service without a release on record is named, not waited for) and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; when Deploy state records another Newsletter image; manual | Validates the configuration in a released image and publishes the bundle when it changed. The image the server runs has to read it too ([Settings](#settings)). It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
-| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the paths a code change may name in the private apps (`fix_splits`), into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
+| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy, the paths a code change may name in the private apps (`fix_splits`) and the cards of those apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
@@ -25,6 +25,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
 | [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
+| [Deploy resume](../.github/workflows/deploy-resume.yml) | Dispatched by Deploy when a release waits out a [busy time](#busy-times) | Sleeps until that time ends, then starts Deploy again; it runs beside Deploy, so no other release waits for it |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
 | [New account drill](../.github/workflows/account-drill.yml) | On `main` when the rebuild path changes; weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([CI tools](../tools/bazel/ci/README.md)) |
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
@@ -64,6 +65,8 @@ GitHub's own.
 | See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`; `desired.json` for what Deploy releases toward); its history is the history of what ran |
 | See what production should run, and what lags | `desired.json` on `deploy-state`: each release unit's desired commit and `converged`, `due`, `held`, `unknown` or `untracked` |
 | Keep a release unit where it runs | A `[[hold]]` in `config/deploy.toml` (any unit but Home, `until` at most 30 days ahead, `why`); remove it once it expires. Rolling back (`source`) is refused while the controller is on |
+| Keep releases clear of the times a unit is in use | A `[[busy]]` in `config/deploy.toml` ([Busy times](#busy-times)); the times come from the unit itself |
+| Release at once in spite of a busy time | Deploy with `through_busy_times` (`gh workflow run deploy.yml -f through_busy_times=true`) |
 | Pause every Deploy release | `controller = "shadow"` in `config/deploy.toml`: Deploy only records |
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Add, remove or reschedule a workflow | Edit its entry in `config/github-workflows.toml` in the same change, then `python3 .github/scripts/github_workflows.py` to regenerate Home's copy |
@@ -238,7 +241,7 @@ pass, and the service keeps its last good values when a published one is refused
 | --- | --- | --- |
 | `model-router/settings/` | `//model-router:settings_check` | [Settings](../.github/workflows/settings.yml), into the Router's D1 |
 | `newsletter/content-config/` | `//newsletter:settings_check` | [Newsletter Content Config](../newsletter/docs/content-config.md) |
-| The private ops policy, rules and prompts, and what they let a code change name in each private app | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
+| The private ops policy, rules and prompts, what they let a code change name in each private app, and those apps' [error cards](service-catalog.md#signals) | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
 | A private application's rule list | The private check of the pull request that pins it | [Flux](../platform/flux/README.md), from the private repository's `main`, into the cluster within a minute |
 
 A branch push that changes only files in these directories takes the settings lane
@@ -255,7 +258,7 @@ names, read the value; one it cannot read is published once the release that can
 starts the workflow again. A changed reader must still accept the value in force, which stays until then. CI checks each candidate
 Newsletter image against the published bundle and a changed Model Router reader against the branch base's budget.
 Home needs no
-such check: a policy or `fix_splits` it refuses leaves the last one it accepted in force. A version that a service
+such check: a policy, `fix_splits` or `private_signals` it refuses leaves the last one it accepted in force. A version that a service
 refuses all the same is an item on Home that names the setting, the commit and the reason (`setting_refused`).
 
 ## Private checks
@@ -330,13 +333,6 @@ python3 tools/bazel/ci/public_names.py branch --branch <name> --base "$(git merg
 
 A squash commit's title repeats the pull request's. The weekly [rules audit](rules-audit.md) reads the titles that
 landed on `main` and adds the words the list lacked.
-
-On branch pushes the plan job also checks the pinned private ops policy's signal inventory against this tree
-(`ops/check_inventory.py`): every code that an `ops_v1` entry of an `app.toml` declares in `app_only_signals` must be
-in it, or Home would open an item for that code with no rule to handle it. The log shows only `OPS_INVENTORY_OK` or a
-fixed code (`OPS_INVENTORY_MISSING` with a count, `OPS_INVENTORY_CHECK_FAILED`), and a revision without the check is
-skipped. So a pull request that declares a new status code pins a private commit that lists it, with its rule, in the
-same pull request; run the script with `--list` against your checkout to see which codes are missing.
 
 The private check job restores the shared repository cache and a public Bazel action cache read-only (under main's
 save path, which is part of an entry's version, then moved to an ephemeral directory) and never saves, so unchanged
@@ -951,8 +947,8 @@ commit is that one or newer. A public VPS service with [identical release conten
 can stay on its verified running commit. The entry records the newer equivalent source under `same`.
 A green CI dispatch on `main` asks again for the Workers and VPS images it built. Each should run from a release
 verified after the dispatch. `config/deploy.toml` on `main` is the hand-written half:
-`controller` (`on`) and the holds, each of which keeps one unit where it runs until a time at most 30 days ahead. The
-two writers own separate files and carry the other's over, so neither erases the other.
+`controller` (`on`), the holds, each of which keeps one unit where it runs until a time at most 30 days ahead, and the
+[busy times](#busy-times). The two writers own separate files and carry the other's over, so neither erases the other.
 
 With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
 until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
@@ -1087,6 +1083,36 @@ drift the daily run found instead of clearing that run's failure), or in a manua
 the reconcile passes over (stopped, superseded or `ci_not_green`), or one after which `main` moved on, compares
 nothing and its reconcile still concludes success, as does a comparison that finds a newer `main` once it holds its
 lock ([A newer main under the lock](#a-newer-main-under-the-lock)).
+
+### Busy times
+
+Releases have no set hours, with one exception (owner, 2026-12-24): Personal MCP is not released in the minutes around
+the times at which the assistant works through its scheduled tasks on it. A `[[busy]]` in
+[`config/deploy.toml`](../config/deploy.toml) names the unit, how many minutes before and after each time count
+(`before_minutes`, `after_minutes`: 10 each) and where the unit publishes its times. The times are not written there:
+Personal MCP writes them from the assistant's alarms and tasks to its own bucket
+([busy-times-v1](../contracts/busy-times-v1/README.md)) seconds after a scheduled task or a channel's fixed times change.
+
+The shared recipe looks at them in its preflight, once it holds the unit's lock and right before the first step that
+changes anything ([`busy_times.py`](../tools/cloud-release/busy_times.py)):
+
+- **In a busy time**, or less than three minutes before one, the release job ends green without a change or a receipt
+  (`RELEASE_WAITS <unit> until=…`). The unit stays `due`, which Home shows as 收敛中 and not as a failure; a failure it had
+  before keeps its count. Deploy's job `resume` starts Deploy resume, which starts Deploy again when the time is over.
+  Every other unit goes ahead, but for Home, which binds Personal MCP and follows its release as always
+  ([order](#production-ordering-and-recovery)). Two times with a gap of ten minutes or less count as one: a release that
+  comes back would miss it.
+- **An urgent release** goes through with `through_busy_times` on a dispatch of Deploy. A run that waits behind another
+  one can be replaced by a newer run without it, and then shows as cancelled: dispatch it again. A repair that someone
+  dispatches goes through too. The daily one, which needs fifteen minutes before the next busy time, passes the unit over
+  until the next day and still concludes `success`. A rollback after a failed check never waits.
+- **When the times cannot be read**, the release goes on with a warning (`RELEASE_BUSY_TIMES_UNREADABLE`), or a broken
+  Personal MCP could not be fixed. The daily reconcile fails instead while the list is wrong or more than three days
+  old, and only warns while there is none (`RELEASE_BUSY_TIMES_NOT_WRITTEN_YET`: a new or rebuilt account). A day without
+  a gap holds a release for three hours at most (`RELEASE_BUSY_WITHOUT_A_GAP`).
+
+Times follow their own time zone through both changes of clocks. Only the unit's own release waits, not those of the
+services it calls.
 
 ### Rollback
 

@@ -6,7 +6,7 @@ import { dayGroups, shortDay, type RecordGroup, type RecordRow, type State } fro
 import { Records } from '@ziyixi/ui-charts/react';
 import type { OpsInbox, OpsItemSummary } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { formatClock, formatDayTime, formatDuration } from '../lib/format';
-import { reasonLabel } from '../lib/labels';
+import { signalName } from '../lib/signals';
 import { itemIdOf, ITEM_STATE } from '../lib/ops-labels';
 import { itemOver } from '../lib/past';
 import { nameOf, type Reg } from '../lib/registry';
@@ -24,8 +24,8 @@ const stateOf = (item: OpsItemSummary): State =>
         : 'idle';
 
 /** Its one line of reason, and what else the owner should know before opening it: a sentence with its full stop stays one. */
-function words(item: OpsItemSummary, now: Date): string {
-  const reason = item.conclusion ?? reasonLabel(item.code);
+function words(reg: Reg, item: OpsItemSummary, now: Date): string {
+  const reason = item.conclusion ?? signalName(reg, item.app, item.code);
   const rest = [
     ...(item.security ? ['安全类'] : []),
     ...(item.shelved_until === null ? [] : [`搁置到 ${formatDayTime(item.shelved_until, now)}`]),
@@ -43,7 +43,7 @@ function rowOf(reg: Reg, item: OpsItemSummary, now: Date, withApp: boolean, time
     time: timed ? formatClock(item.opened_at) : shortDay(Date.parse(item.opened_at)),
     state: stateOf(item),
     name: withApp ? nameOf(reg, item.app) : id,
-    text: words(item, now),
+    text: words(reg, item, now),
     kind: ITEM_STATE[item.state].label,
     figures: [formatDuration(Math.max(60_000, end - Date.parse(item.opened_at))), ...(withApp ? [id] : [])],
     href: routeHash({ view: 'items', item: id }),

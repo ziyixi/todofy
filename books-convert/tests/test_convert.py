@@ -7,9 +7,12 @@ import unittest
 from pathlib import Path
 
 from books_convert.book import Converted, convert
-from books_convert.files import author_of, files, title_of
-from books_convert.model import Block
+from books_convert.columns import lines_between
+from books_convert.files import author_of, files, manifest, title_of
+from books_convert.model import Block, Span
 from books_convert.styles import strip
+from books_convert.survey import Survey
+from books_convert.write import Chapter, Written
 from tests import books
 
 
@@ -118,6 +121,43 @@ class RuledPages(unittest.TestCase):
         self.assertIn("<tr><td>Rope of hemp</td><td>3</td></tr>", self.tables[-1])
 
 
+class Paper(unittest.TestCase):
+    """Two columns are read one after the other on every page, also where that page alone would not show them."""
+
+    rows: list[str]
+    text: list[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            books.paper(path)
+            cls.rows = [row for chapter in convert(path).written.chapters for row in chapter.rows]
+        cls.text = [strip(row) for row in cls.rows]
+
+    def test_no_line_holds_words_of_both_columns(self) -> None:
+        said = " ".join(self.text)
+        self.assertEqual((said.count(books.TEXT), said.count(books.SHORE)), (2 + 4 * 4 + 2, 2 + 4 * 4))
+
+    def test_a_line_over_both_is_not_cut(self) -> None:
+        self.assertEqual(" ".join(self.text).count(books.ACROSS), 6)
+
+    def test_a_blank_between_words_is_no_gutter(self) -> None:
+        west = Span(40, 80, 208, 92, 90, "tiro", 9, 0, "Whoever reads this line")
+        for x, lines in ((212, 1), (219, 2)):
+            east = Span(x, 80, 380, 92, 90, "tiro", 9, 0, "goes on to its end.")
+            self.assertEqual(len(lines_between([west, east], [210.0], Survey(body=9))), lines, x)
+
+    def test_small_print_of_two_sizes_keeps_its_lines(self) -> None:
+        said = " ".join(self.text)
+        for name in ("Heron", "Otter", "Teal", "Swan", "Crane", "Gull", "Tern"):
+            self.assertIn(f"{name} and others, 1901. On keeping lamps beside a river. The Boat Press.", said)
+
+    def test_the_end_of_a_loop_is_no_title(self) -> None:
+        self.assertIn("end while", " ".join(self.text))
+        self.assertFalse([row for row in self.rows if row.startswith("<h") and "end while" in row])
+
+
 class Catalogue(unittest.TestCase):
     """Rules at one place of every page may also be a table's."""
 
@@ -157,6 +197,18 @@ class Facts(unittest.TestCase):
             book.title = "main.tex"
             book.blocks = [Block("h", 1, 0, html=head, size=20 - at) for at, head in enumerate(heads)]
             self.assertEqual(title_of(book), title, heads)
+
+    def test_what_stands_before_the_first_title_has_the_name_its_contents_give(self) -> None:
+        book = Converted.__new__(Converted)
+        book.title, book.author, book.blocks, book.seen = "The Keeper's Book", "", [], Survey()
+        chapters = [Chapter("", 1, letters=90), Chapter("1 Boats", 2, start=90)]
+        for contents, name in (
+            ([(1, "Abstract", 0, "b0", 1, 0), (1, "1 Boats", 1, "b9", 2, 90)], "Abstract"),
+            ([(1, "Thanks", 0, "b5", 1, 60), (1, "1 Boats", 1, "b9", 2, 90)], "Front matter"),
+        ):
+            book.written = Written(chapters=chapters, contents=contents)
+            about = manifest(book, 9, (3, 4))
+            self.assertEqual([chapter["t"] for chapter in about["chapters"]], [name, "1 Boats"])
 
 
 if __name__ == "__main__":

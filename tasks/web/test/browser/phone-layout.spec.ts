@@ -43,6 +43,22 @@ test('on a phone the tab bar reaches the daily pages and More opens every other 
   await tabs.getByRole('button', { name: 'More', exact: true }).click();
   await expect(sheet.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
   await expect.poll(async () => (await sheet.boundingBox())!.width).toBe(390);
+
+  // The list of all apps opens under its button, inside the sheet.
+  const apps = sheet.locator('.pc-switcher-button');
+  await expect
+    .poll(async () => {
+      const b = (await sheet.boundingBox())!;
+      return Math.round(b.y + b.height);
+    })
+    .toBe(bar.y);
+  await apps.click();
+  const button = (await apps.boundingBox())!;
+  const list = (await sheet.locator('.pc-switcher-menu').boundingBox())!;
+  expect(list.y).toBeGreaterThanOrEqual(button.y + button.height);
+  expect(list.y + list.height).toBeLessThanOrEqual(bar.y);
+  expect(list.x + list.width).toBeLessThanOrEqual(390);
+  await apps.click();
   await sheet.getByRole('link', { name: 'Plan', exact: true }).click();
   await expect(page).toHaveURL(/#\/plan$/u);
   await expect(sheet.getByRole('link', { name: 'Plan', exact: true })).toBeHidden();

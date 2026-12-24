@@ -62,6 +62,7 @@ import type { Env } from './env.ts';
 import { readCounts, readRequests, readWork, type StoreAnswer } from './requests.ts';
 import { registryBody } from './registry-view.ts';
 import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
+import { pageRegistry } from './settings.ts';
 import { fnv1a } from './views.ts';
 import type { PasskeyRefusal, PasskeyStatusView, ProofRefusal } from './passkeys.ts';
 import type { HomeAnswer } from './ops-home.ts';
@@ -404,15 +405,17 @@ function storeAnswer<T>(read: StoreAnswer<T>): T {
 }
 
 export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiContext> = {
-  getRegistry(_request, ctx) {
-    // Static per build: answered by the Worker from the string it serialized once, never by HomeState.
+  async getRegistry(_request, ctx) {
+    // The same for a build and the private apps' cards: answered by the Worker from the string it serialized once, never
+    // by HomeState.
     const build = buildSha(ctx.env);
     const attached = joinPrivateCatalog(ctx.env);
     const catalog = homeCatalog(attached);
-    const serialized = registryBody(build, catalog.registry);
+    const registry = attached ? await pageRegistry(ctx.env.DB, catalog.registry) : catalog.registry;
+    const serialized = registryBody(build, registry);
     const etag = attached ? `"${build}:${fnv1a(serialized)}"` : `"${build}"`;
     const body = etagMatches(ctx.request.headers.get('if-none-match'), etag) ? null : serialized;
-    return Promise.resolve(new PreEncoded(body, { etag }));
+    return new PreEncoded(body, { etag });
   },
   getHomeView: (_request, ctx) => viewAnswer(ctx, 'home', false),
   refreshHomeView: (_request, ctx) => viewAnswer(ctx, 'home', true),

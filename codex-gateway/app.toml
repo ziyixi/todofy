@@ -12,18 +12,6 @@ group = "services"
 icon = "server"
 accent = "slate"
 access = false
-app_only_signals = [
-  "host_never_seen",
-  "host_stale",
-  "host_missing",
-  "codex_gateway_unavailable",
-  "codex_login_invalid",
-  "deployment_pending",
-  # Fleet's alerts on the gateway's own labelled jobs and Deployments besides the main process (fleet/worker/src/health.ts).
-  "workload_unready",
-  "workload_job_failed",
-  "workload_image_pull_failed",
-]
 order = 5
 position = 32
 [entries.status]
@@ -82,3 +70,69 @@ name = "codex_login"
 held_in = "k8s_volume"
 vault = false
 note = "换服务器后重新登录 Codex"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "fleet"
+code = "host_never_seen"
+caused_by = [{ source = "fleet", code = "host_never_seen" }]
+
+[[signals]]
+from = "fleet"
+code = "host_stale"
+caused_by = [{ source = "fleet", code = "host_stale" }]
+
+[[signals]]
+from = "fleet"
+code = "host_missing"
+caused_by = [{ source = "fleet", code = "host_missing" }]
+
+[[signals]]
+from = "status"
+code = "status_unavailable"
+caused_by = [{ source = "fleet", code = "status_unavailable" }]
+note = "它的状态由服务器页面代答，这次没有答出来。看 fleet/worker/src/health.ts 读的报告和它最近一次发布。"
+
+[[signals]]
+from = "fleet"
+code = "deployment_pending"
+caused_by = [{ code = "codex_gateway_unavailable" }, { source = "fleet", code = "workload_image_pull_failed" }]
+
+[[signals]]
+from = "fleet"
+code = "workload_unready"
+caused_by = [{ code = "codex_gateway_unavailable" }, { code = "workload_image_pull_failed" }, { source = "fleet", code = "cluster_unavailable" }]
+
+[[signals]]
+from = "fleet"
+code = "workload_job_failed"
+caused_by = [{ code = "codex_gateway_unavailable" }, { code = "workload_image_pull_failed" }, { source = "fleet", code = "cluster_unavailable" }]
+
+[[signals]]
+from = "fleet"
+code = "workload_image_pull_failed"
+caused_by = [{ source = "fleet", code = "host_missing" }]
+
+[[signals]]
+code = "codex_gateway_unavailable"
+name = "Codex 推理服务暂不可用"
+loss = "now"
+loss_text = "用 Codex 订阅的功能停着，简报可能写不出来"
+repair = "claude"
+caused_by = [
+  { code = "host_missing" },
+  { source = "fleet", code = "cluster_unavailable" },
+  { source = "fleet", code = "daemon_k3s_failed" },
+  { source = "fleet", code = "daemon_k3s_inactive" },
+]
+note = "最近的报告没有看到它在跑，或它自己说不健康。看它的 Pod、等着的新版本和进程的日志。"
+
+[[signals]]
+code = "codex_login_invalid"
+name = "Codex 登录失效，网关调用被拒"
+loss = "now"
+loss_text = "用 Codex 订阅的功能都停了，明天可能没有简报"
+repair = "owner"
+owner_step = "重新登录一次 Codex 的订阅账号"
+note = "模型那边连续三次拒绝了登录，之后没有成功过。"

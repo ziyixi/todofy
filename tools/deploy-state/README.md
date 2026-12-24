@@ -73,13 +73,14 @@ reads and prints without the variables (they are readable only inside a workflow
 writes `desired.json`: the commit each release unit should run, and whether production runs it. It is the one place
 every Deploy release reads what to run.
 
-- **The hand-written half** is `config/deploy.toml` on `main`: `controller` and the `[[hold]]` list. With `on`, Deploy
+- **The hand-written half** is `config/deploy.toml` on `main`: `controller`, the `[[hold]]` list and the `[[busy]]`
+  list (times around which a unit's own release waits; only checked here, [Busy times](../../docs/ci-cd.md#busy-times)). With `on`, Deploy
   releases every unit that does not run what it should; `shadow` only records, which pauses every release (CI has no
   release jobs). A hold keeps one unit where production runs it until `until`, at most 30 days ahead; an expired hold is
   ignored and logged `DEPLOY_HOLD_EXPIRED <unit>`. A hold on Home (the private lane also releases it) fails the record
   (`DEPLOY_HOLD_UNIT_UNCONTROLLED`), and
   so does a rollback `source` while the controller is on (`DEPLOY_HOLD_ROLLBACK_UNSUPPORTED`: releases are forward only).
-  An unknown unit, a bad field or a longer hold fails it too.
+  An unknown unit, a bad field or a longer hold fails it too, and so does a `[[busy]]` that is not one.
 - **The folded half** comes from `main`'s green CI push runs. Each uploads its plan (`bazel-plan-<tree>`, kept 7 days),
   and its base is the previous green run's commit, so the plans chain. Deploy replays each plan's release selection with
   CI's own functions (`tools/bazel/ci/releases.py`: the changed units, the shared recipe's canary, `Release-All`, and the
@@ -164,7 +165,8 @@ every Deploy release reads what to run.
   how many runs failed it, when the last one ended and its id). While the unit is still due to run that commit it is
   `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that end, at most a day (less 10
   minutes, so the hourly run retries), releases nothing and fails the Deploy run (`Fail while a release waits after its
-  failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
+  failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it;
+  a job that only waited for a busy time to end does not.
   Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
   and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
   After a successful release `retried` keeps the commit and the attempt that succeeded for `history.json`, while the

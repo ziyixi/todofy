@@ -50,7 +50,6 @@ export const LINK_ONLY_ENTRY: EntryDef = {
   access: true,
   status: { type: 'link_only' },
   tile_metric: null,
-  app_only_signals: [],
   order: 3,
 };
 

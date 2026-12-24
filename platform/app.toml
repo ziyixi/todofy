@@ -4,6 +4,7 @@ id = "platform"
 domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-platform"
+signals_none = "这里是集群的声明和只读的状态接口；哪里坏了由服务器页面和用它的应用报。"
 
 [[entries]]
 id = "platform-runtime"
@@ -13,7 +14,6 @@ group = "hidden"
 icon = "server"
 accent = "slate"
 access = false
-app_only_signals = []
 order = 3
 position = 13
 # The runtime's release records and workloads are part of Fleet's own status (release and runtime signals).

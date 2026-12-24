@@ -1,5 +1,6 @@
 import type { OpsStatus } from '../../../worker/src/api-types.ts';
-import { signalLabel } from '../lib/labels';
+import type { Reg } from '../lib/registry';
+import { signalName } from '../lib/signals';
 import { httpsUrl } from '../lib/url';
 import { Fact, Facts, Pill, Section, Time } from './ui';
 
@@ -13,7 +14,7 @@ const GUIDANCE: Readonly<Record<string, string>> = {
 };
 
 /** Configuration clocks come from Newsletter, independently of Home's successful status() poll. */
-export function NewsletterConfigDetails({ status, now }: { status: OpsStatus; now: Date }) {
+export function NewsletterConfigDetails({ reg, status, now }: { reg: Reg; status: OpsStatus; now: Date }) {
   const signal = status.signals.find((item) => item.code.startsWith('newsletter_config_'));
   const code = signal?.code ?? 'newsletter_config_unobserved';
   const url = httpsUrl(status.ui_url);
@@ -27,7 +28,9 @@ export function NewsletterConfigDetails({ status, now }: { status: OpsStatus; no
       id="newsletter-config"
       level={3}
       title="内容配置"
-      aside={<Pill tone={signal?.severity === 'warning' ? 'warn' : 'neutral'}>{signalLabel(code)}</Pill>}
+      aside={
+        <Pill tone={signal?.severity === 'warning' ? 'warn' : 'neutral'}>{signalName(reg, status.app, code)}</Pill>
+      }
     >
       <p className="small muted">{GUIDANCE[code]}</p>
       <Facts>

@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import catalog
 import completeness
+import signals
 
 PROFILE = """version = 1
 zone = "ziyixi.science"
@@ -29,12 +30,24 @@ expected_daemons = ["k3s", "ssh"]
 """
 
 
-def manifest(app: str, position: int, platform: str, signals: str = "[]", domain: str = "work") -> str:
+FAULT_TEST = "demo/faults/demo.fault.test.ts"
+
+
+def card(code: str, extra: str = f'test = "{FAULT_TEST}"\n') -> str:
+    """A signal card, with a fault test unless `extra` says otherwise."""
+    return (
+        f'[[signals]]\ncode = "{code}"\nname = "演示错误"\nloss = "later"\nloss_text = "演示会少的东西"\n'
+        f'repair = "claude"\n{extra}'
+    )
+
+
+def manifest(app: str, position: int, platform: str, signals: str = "", domain: str = "work") -> str:
+    none = "" if signals else 'signals_none = "合成的应用，没有可报的错"\n'
     return f'''version = 1
 id = "{app}"
 domain = "{domain}"
 target = "cloudflare"
-[[workers]]
+{none}[[workers]]
 config = "{app}/wrangler.toml"
 hosts = ["{app}"]
 entry = "{app}"
@@ -50,14 +63,13 @@ accent = "blue"
 worker = "{app}"
 url_path = "/"
 access = false
-app_only_signals = {signals}
 order = {position}
 position = {position}
 [entries.status]
 type = "none"
 reason = "binding_pending"
 note = "合成的入口，Home 绑定后接入"
-{platform}'''
+{signals}{platform}'''
 
 
 def config(app: str, extra: str = "") -> str:
@@ -110,6 +122,7 @@ by = "self"
 [platform.switcher]
 order = 1
 """
+DRILL_CARDS = card("restore_drill_failed") + card("restore_drill_stale")
 CALLERS = {"demo": "demo-copies", "private-backup": "private-backup-copies"}
 APPS_TS = """export const APPS: readonly ShellApp[] = [
   { id: 'demo', name: '演示', group: 'work', icon: 'mail', hue: 'blue', host: 'demo', path: '/' },
@@ -167,7 +180,7 @@ class Fixture:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def demo(self, platform: str = DEMO_PLATFORM, bindings: str = DEMO_BINDINGS, signals: str = "[]") -> None:
+    def demo(self, platform: str = DEMO_PLATFORM, bindings: str = DEMO_BINDINGS, signals: str = "") -> None:
         self.write("demo/app.toml", manifest("demo", 1, platform, signals))
         self.write("demo/wrangler.toml", config("demo", bindings))
 
@@ -175,7 +188,7 @@ class Fixture:
         self,
         callers: dict | None = None,
         platform: str = STORAGE_PLATFORM,
-        signals: str = '["restore_drill_failed", "restore_drill_stale"]',
+        signals: str = DRILL_CARDS,
         domain: str = "platform",
     ) -> None:
         callers = CALLERS if callers is None else callers
@@ -286,6 +299,35 @@ class FindingTests(unittest.TestCase):
     def test_fixture_is_complete(self):
         self.assertEqual(Fixture(self).findings(), [])
 
+    def test_a_card_names_the_fault_test_that_proves_it(self):
+        """A new card without one is a finding; one of the baseline is not, until it has one."""
+        fixture = Fixture(self)
+        fixture.demo(signals=card("sync_failed", extra=""))
+        unproven = [("PLATFORM_SIGNAL_UNPROVEN", "demo", "signals")]
+        self.assertEqual(fixture.findings(), unproven)
+        fixture.write(signals.BASELINE, signals.baseline_text(["demo/sync_failed"]))
+        self.assertEqual(fixture.findings(), [])
+        # The baseline only shrinks: writing it drops the proved card and adds no new one.
+        fixture.demo(signals=card("sync_failed") + card("sync_late", extra=""))
+        self.assertEqual(sorted(fixture.findings()), [("PLATFORM_SIGNAL_BASELINE", "demo", "signals"), *unproven])
+        with contextlib.redirect_stdout(io.StringIO()):
+            completeness.main(["--root", str(fixture.root), "--write-baseline"])
+        self.assertEqual((fixture.root / signals.BASELINE).read_text(), signals.baseline_text([]))
+        self.assertEqual(fixture.findings(), unproven)
+
+    def test_a_dependency_without_a_card_for_its_failure(self):
+        """An app Home does not read itself: only a card of the app that needs it says that it failed."""
+        fixture = Fixture(self)
+        needs = (
+            '[[dependencies]]\nid = "copies"\napp = "storage"\nvia = "binding"\nname = "BACKUP_COPIES"\n'
+            "attempt_ms = 1000\ndeadline_ms = 1000\nattempts = 1\n"
+        )
+        fixture.demo(platform=needs + DEMO_PLATFORM)
+        self.assertIn(("PLATFORM_SIGNAL_DEPENDENCY", "demo", "signals"), fixture.findings())
+        proved = f'test = "{FAULT_TEST}"\ndependencies = ["demo/copies"]\n'
+        fixture.demo(platform=needs + DEMO_PLATFORM, signals=card("copies_unreachable", extra=proved))
+        self.assertNotIn(("PLATFORM_SIGNAL_DEPENDENCY", "demo", "signals"), fixture.findings())
+
     def test_an_app_without_a_platform_block(self):
         fixture = Fixture(self)
         fixture.demo(platform="")
@@ -361,7 +403,7 @@ class FindingTests(unittest.TestCase):
 
     def test_a_self_drill_without_its_signals(self):
         fixture = Fixture(self)
-        fixture.storage(signals="[]")
+        fixture.storage(signals="")
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "storage", "restore_drill")])
 
     def test_covered_by_needs_the_other_app_to_declare_it(self):
@@ -583,6 +625,7 @@ metadata:
     def test_a_clock_is_the_look_of_a_job_or_a_poll(self):
         """A Worker's cron and a CronJob each belong to a declared job, or are named as a poll with the reason."""
         fixture = Fixture(self)
+        fixture.write("packages/worker-jobs/plugin.toml", 'id = "jobs"\nsignals_none = "合成的插件，没有可报的错"\n')
         job = (
             '[[jobs]]\nid = "demo-sync"\ntitle = "每日核对"\nschedule = "17 10 * * *"\ntime_zone = "Etc/UTC"\n'
             'catch_up = "latest"\ntimeout_minutes = 1\ngive_up_hours = 22\n[plugins.jobs]\n'
@@ -622,7 +665,7 @@ metadata:
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
         fixture.storage(
             callers={"private-backup": "private-backup-copies"},
-            signals='["restore_drill_failed", "restore_drill_stale", "vps_copy_stale"]',
+            signals=DRILL_CARDS + card("vps_copy_stale"),
         )
         self.assertEqual(fixture.findings(), [])
         loaded = catalog.load_catalog(fixture.root)
@@ -646,7 +689,7 @@ metadata:
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
         fixture.storage(
             callers={"private-backup": "private-backup-copies"},
-            signals='["restore_drill_failed", "restore_drill_stale", "kv_copy_stale"]',
+            signals=DRILL_CARDS + card("kv_copy_stale"),
         )
         self.assertEqual(fixture.findings(), [])
         # A job Storage keeps no client for is not copied.
@@ -685,7 +728,7 @@ metadata:
         )
         fixture.storage(
             callers={"private-backup": "private-backup-copies"},
-            signals='["restore_drill_failed", "restore_drill_stale", "vps_copy_stale"]',
+            signals=DRILL_CARDS + card("vps_copy_stale"),
         )
         self.assertEqual(fixture.findings(), missing)
         # Another app of the same job has its file; this one has none.
@@ -698,11 +741,11 @@ metadata:
         fixture = Fixture(self)
         on_vps = STORAGE_PLATFORM + "[platform.vps]\n"
         platform = on_vps.replace('by = "self"', 'by = "self"\njob = "storage-drill"')
-        fixture.storage(platform=platform, signals="[]")
+        fixture.storage(platform=platform, signals="")
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "storage", "restore_drill")])
         fixture.write("platform/k3s/demo.yaml", workload("CronJob", "storage-drill", "storage"))
         self.assertEqual(fixture.findings(), [])
-        fixture.storage(platform=on_vps, signals='["restore_drill_failed", "restore_drill_stale"]')
+        fixture.storage(platform=on_vps, signals=DRILL_CARDS)
         self.assertEqual(fixture.findings(), [("PLATFORM_UNOWNED", "", "backup")])
 
     def test_a_backup_its_own_process_writes_reports_staleness(self):
@@ -712,7 +755,7 @@ metadata:
         fixture.demo(platform=platform, bindings=DEMO_BINDINGS.replace("BACKUPS", "ARCHIVE"))
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "backup")])
         fixture.demo(
-            platform=platform, bindings=DEMO_BINDINGS.replace("BACKUPS", "ARCHIVE"), signals='["backup_stale"]'
+            platform=platform, bindings=DEMO_BINDINGS.replace("BACKUPS", "ARCHIVE"), signals=card("backup_stale")
         )
         self.assertEqual(fixture.findings(), [])
 
@@ -799,6 +842,31 @@ metadata:
         self.assertEqual(
             findings(), [("PLATFORM_WORKLOAD_UNLABELLED", "beta", "vps"), ("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")]
         )
+
+    def test_the_cards_of_private_apps_under_the_same_rules(self):
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        public = catalog.load_catalog(fixture.root)
+
+        def findings() -> list[tuple[str, str]]:
+            return [(f.code, f.app) for f in completeness.private_signal_findings(public, private)]
+
+        needs = '[[dependencies]]\nid = "engine"\napp = "external"\n'
+        fixture.write("private/alpha/app.toml", needs)
+        self.assertEqual(findings(), [])
+        test = "alpha/tests/test_status.py"
+        proved = f'test = "{test}"\ndependencies = ["alpha/engine"]\n'
+        fixture.write("private/alpha/app.toml", needs + card("engine_silent", extra=""))
+        self.assertEqual(
+            findings(), [("PLATFORM_SIGNAL_DEPENDENCY", "alpha"), ("PLATFORM_SIGNAL_UNPROVEN", "alpha-ops")]
+        )
+        fixture.write("private/ops/signal_baseline.json", signals.baseline_text(["alpha-ops/engine_silent"]))
+        fixture.write("private/alpha/app.toml", needs + card("engine_silent", extra=proved))
+        self.assertEqual(findings(), [("PLATFORM_SIGNAL_BASELINE", "alpha-ops"), ("PLATFORM_SIGNAL_TEST", "alpha-ops")])
+        fixture.write(f"private/{test}", "engine_silent")
+        with contextlib.redirect_stdout(io.StringIO()):
+            completeness.main(["--root", str(fixture.root), "--private", str(private), "--write-baseline"])
+        self.assertEqual(findings(), [])
 
     def test_private_checkout_under_the_same_rules(self):
         """A synthetic private checkout: each directory with an app.toml is an application; its files are the evidence,

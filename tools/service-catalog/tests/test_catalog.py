@@ -26,6 +26,7 @@ DEMO = """version = 1
 id = "demo"
 domain = "work"
 target = "cloudflare"
+signals_none = "合成的应用，没有可报的错"
 [[workers]]
 config = "demo/wrangler.toml"
 hosts = ["demo"]
@@ -42,7 +43,6 @@ accent = "blue"
 worker = "demo"
 url_path = "/"
 access = false
-app_only_signals = []
 order = 1
 position = 1
 [entries.status]
@@ -784,7 +784,6 @@ group = "hidden"
 icon = "server"
 accent = "slate"
 access = false
-app_only_signals = []
 order = 2
 position = 2
 [entries.status]
@@ -812,7 +811,6 @@ group = "services"
 icon = "newspaper"
 accent = "amber"
 access = false
-app_only_signals = []
 order = 2
 position = 2
 [entries.status]
@@ -1233,7 +1231,8 @@ class CiJobsTests(unittest.TestCase):
         self.assertIn("needs: [record, storage-deploy]", job)
         self.assertIn(
             "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false'"
-            " || contains(needs.record.outputs.unreleased, '|storage|'))",
+            " || contains(needs.record.outputs.unreleased, '|storage|'))"
+            " && needs.storage-deploy.outputs.busy_until == ''",
             job,
         )
         self.assertIn("needs.record.outputs.tasks_deploy == 'true' }}", job)
@@ -1241,6 +1240,7 @@ class CiJobsTests(unittest.TestCase):
         # A VPS service has no placeholder: its first release holds the Worker that waits for it.
         router = ci_jobs.deploy_job(public(), "model-router", ["codex-gateway"], name="model-router deploy")
         self.assertNotIn("unreleased", router)
+        self.assertNotIn("busy_until", router)
 
     def test_a_release_job_passes_only_its_units_secrets_and_explains_its_permissions(self):
         """zizmor's secrets-inherit and undocumented-permissions: a job names each secret its unit's release reads (the

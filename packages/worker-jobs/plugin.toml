@@ -1,0 +1,3 @@
+# Why this plugin has no cards (docs/service-catalog.md "Signals").
+id = "jobs"
+signals_none = "只记下定时任务跑得怎样；哪里坏了由应用自己的卡说。"

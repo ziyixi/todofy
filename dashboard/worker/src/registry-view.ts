@@ -1,7 +1,17 @@
 /** The registry's public view: what GetRegistry answers (proto/dashboard/ui/v1/registry.proto). */
-import type { Domain, EntryGroup, FlowGroup, Registry, RegistryEntry, Stage, TileMetricDef } from './api-types.ts';
+import type {
+  Domain,
+  EntryGroup,
+  FlowGroup,
+  Registry,
+  RegistryEntry,
+  RegistrySignalCard,
+  Stage,
+  TileMetricDef,
+} from './api-types.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { flowsOfScript, REGISTRY } from './registry.ts';
+import type { SignalCard } from './signal-cards.ts';
 
 function hostOf(url: string | null): string | null {
   return url === null ? null : new URL(url).hostname;
@@ -34,6 +44,19 @@ function stageView(stage: Stage): Stage {
   };
 }
 
+/** What a page shows of a card; the rest is for Home and the repair run. */
+function signalView(card: SignalCard): RegistrySignalCard {
+  return {
+    source: card.source,
+    code: card.code,
+    name: card.name,
+    loss: card.loss,
+    ...(card.loss_text !== undefined && { loss_text: card.loss_text }),
+    repair: card.repair,
+    ...(card.owner_step !== undefined && { owner_step: card.owner_step }),
+  };
+}
+
 /** The body of GetRegistry; no binding names or probe URLs. */
 export function registryView(build: string, registry: RegistryDef = REGISTRY): Registry {
   return {
@@ -51,7 +74,12 @@ export function registryView(build: string, registry: RegistryDef = REGISTRY): R
       url: entry.url,
       access: entry.access,
       tile_metric: tileMetricView(entry.tile_metric),
-      app_only_signals: entry.app_only_signals,
+      app_only_signals: [
+        ...(entry.app_only_signals ?? []),
+        ...registry.signals.flatMap((card) =>
+          card.source === entry.id && card.stage === undefined ? [card.code] : [],
+        ),
+      ],
       order: entry.order,
       status_type: entry.status.type,
       host: hostOf(entry.url),
@@ -86,6 +114,7 @@ export function registryView(build: string, registry: RegistryDef = REGISTRY): R
             },
     })),
     domains: registry.domains.map(({ id, name }): Domain => ({ id, name })),
+    signals: registry.signals.map(signalView),
   };
 }
 

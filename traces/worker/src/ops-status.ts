@@ -2,7 +2,7 @@
  * contracts/ops-v1 for traces: the status its `Ops` entrypoint (ops.ts) answers, written by @ziyixi/ops-kit, which
  * checks the contract's rules before a byte leaves. Kept free of `cloudflare:workers` so Node tests import it.
  *
- * Signals, each in app.toml's app_only_signals: ingest_not_configured (critical: every export is refused),
+ * Signals, each a [[signals]] card of app.toml: ingest_not_configured (critical: every export is refused),
  * ingest_silent (warning: exports came before and stopped), archive_late (warning: a closed day waits for the archive),
  * maintenance_mode (critical: the archive's index is being restored) and the backup's and its second copy's.
  */

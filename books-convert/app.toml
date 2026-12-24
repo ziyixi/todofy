@@ -4,6 +4,7 @@ domain = "info"
 target = "vps"
 # Its images live in the platform's package, under tags of their own (docs/service-kit.md "Releasing to the VPS").
 image = "ghcr.io/ziyixi/todofy-platform"
+signals_none = "没有自己的状态入口：书转不动时，书架报「有书等了两小时还没开始转换」，进程坏了由服务器页面报。"
 
 [[entries]]
 id = "books-convert"
@@ -13,7 +14,6 @@ group = "hidden"
 icon = "notebook-pen"
 accent = "slate"
 access = false
-app_only_signals = []
 order = 7
 position = 41
 # Its workload and health are part of Fleet's node status.

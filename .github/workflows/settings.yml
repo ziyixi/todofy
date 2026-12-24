@@ -87,9 +87,13 @@ jobs:
           sparse-checkout: |
             /.github/actions/private-checkout/
             /.node-version
+            /*/app.toml
+            /packages/*/plugin.toml
+            /tools/*/plugin.toml
             /dashboard/deploy/push-settings.ts
             /dashboard/wrangler.toml
             /tools/service-catalog/fix_splits.py
+            /tools/service-catalog/signals.py
             /tools/settings/d1-settings.mts
       - name: Read the private commit main pins
         id: pin
@@ -122,3 +126,12 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/fix-splits.json"' EXIT
           env -u CLOUDFLARE_API_TOKEN python3 tools/service-catalog/fix_splits.py --private private --output "$RUNNER_TEMP/fix-splits.json"
           node dashboard/deploy/push-settings.ts --fix-splits "$RUNNER_TEMP/fix-splits.json" --revision "$PRIVATE_REVISION"
+      # The private apps' error cards, which stand beside the public ones of Home's release.
+      - name: Write the private apps' error cards
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+          PRIVATE_REVISION: ${{ steps.pin.outputs.revision }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/private-signals.json"' EXIT
+          env -u CLOUDFLARE_API_TOKEN python3 tools/service-catalog/signals.py --private private --output "$RUNNER_TEMP/private-signals.json"
+          node dashboard/deploy/push-settings.ts --private-signals "$RUNNER_TEMP/private-signals.json" --revision "$PRIVATE_REVISION"

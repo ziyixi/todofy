@@ -147,14 +147,13 @@ describe('提醒', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows one warning, without a sentence that fits every code', async () => {
+  it('shows one warning, with what it costs the owner', async () => {
     await showItems(oneWarning());
     const strip = screen.getByRole('region', { name: '1 项需关注' });
     const item = within(strip).getByRole('listitem');
     expect(item).toHaveTextContent('邮件 → 任务 › 生成摘要：模型预算超过 80%（82%） · 开始于 昨天 11:20');
     expect(within(item).getAllByRole('link')[0]).toHaveAttribute('href', '#/flows/mail-to-task/consume');
-    // A code without guidance of its own gets none.
-    expect(within(item).queryByText(/下一步/)).toBeNull();
+    expect(within(item).getByText(/^影响：/)).toBeVisible();
   });
 
   it('links a stale backup to the page of its app, and spells the reason out', async () => {
@@ -185,7 +184,7 @@ describe('提醒', () => {
     const strip = screen.getByRole('region', { name: '1 项故障' });
     expect(within(strip).getByRole('listitem')).toHaveTextContent('短链接：备份过旧');
     expect(within(strip).getByRole('link', { name: /^查看：短链接/ })).toHaveAttribute('href', '#/apps/links');
-    expect(within(strip).getByText(/没有新的完整成功备份记录/)).toBeVisible();
+    expect(within(strip).getByText('影响：这几天的新数据还没有备份，出事就找不回来')).toBeVisible();
   });
 
   it('names the app that cannot be reached and opens its page', async () => {

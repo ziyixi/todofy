@@ -13,6 +13,7 @@ py_library(
         "ci_jobs.py",
         "rebuild_order.py",
         "service_sections.py",
+        "signals.py",
         "stores.py",
         "vps_jobs.py",
     ],
@@ -87,6 +88,7 @@ py_binary(
 py_library(
     name = "completeness",
     srcs = ["completeness.py"],
+    data = ["signal_baseline.json"],
     imports = ["."],
     deps = [
         ":catalog",

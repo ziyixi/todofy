@@ -11,7 +11,9 @@ import type {
   TileMetricDef,
 } from '../../../worker/src/api-types.ts';
 import { formatDayHour, formatNumber } from './format';
-import { LEVEL, counterInfo, counterShort, counterValue, reasonLabel } from './labels';
+import { LEVEL, counterInfo, counterShort, counterValue } from './labels';
+import type { Reg } from './registry';
+import { signalName } from './signals';
 
 /** The one number of an entry: "今日收件 37", "24 小时 41 封", "响应 180 ms", "今天 06 时有请求". */
 export function metricText(metric: TileMetric | null, now: Date): string | null {
@@ -59,7 +61,12 @@ export interface StatusLine {
 }
 
 /** What a card says about its entry; null for a link-only one (it has no status). */
-export function statusLine(entry: RegistryEntry, state: EntryState | undefined, now: Date): StatusLine | null {
+export function statusLine(
+  reg: Reg,
+  entry: RegistryEntry,
+  state: EntryState | undefined,
+  now: Date,
+): StatusLine | null {
   if (entry.status_type === 'link_only' || state?.level === 'link') return null;
   if (!state) return { level: 'unknown', word: '未知', detail: null };
   if (state.level === 'unmonitored') return { level: 'unmonitored', word: '未接入监控', detail: null };
@@ -68,7 +75,7 @@ export function statusLine(entry: RegistryEntry, state: EntryState | undefined, 
     return { level: state.level, word: '无法连接', detail: `连续 ${state.consecutive_failures} 次` };
   }
   const metric = metricText(state.metric, now);
-  const reason = state.level !== 'ok' && state.reason ? reasonLabel(state.reason) : null;
+  const reason = state.level !== 'ok' && state.reason ? signalName(reg, entry.id, state.reason) : null;
   // A level that is not ok says why first; the number then waits for its page.
   return { level: state.level, word: LEVEL[state.level].word, detail: reason ?? metric };
 }

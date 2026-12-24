@@ -82,7 +82,7 @@ describe('owner reminder actions', () => {
     expect(screen.queryByText('暂无未处理提醒')).toBeNull();
     expect(calls.filter((call) => call.path === path)).toHaveLength(1);
     expect(
-      within(screen.getByRole('list', { name: '需关注的项目' })).getByText(/它不等于失败邮件数/),
+      within(screen.getByRole('list', { name: '需关注的项目' })).getByText(/^影响：不知道有几次发信/),
     ).toBeInTheDocument();
   });
 
@@ -133,14 +133,13 @@ describe('owner reminder actions', () => {
     expect(attentionFor(attention, 'newsletter', 'newsletter_side_effect_unknown', { stage: 'fetch' })).toBe(item);
   });
 
-  it('names the Newsletter batch and its safe next step, also for an older Fleet warning', async () => {
+  it('says what an error costs the owner, and no step that is not theirs', async () => {
     const scenario = warned();
     serve(scenario, () => apiError(404, 'not_found'));
     renderApp('#/items');
     expect(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' })).toBeInTheDocument();
-    expect(
-      screen.getAllByText(/先在每日简报核对相关期刊的投递记录，再核对实际邮件，避免重复发送/).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getByText('影响：不知道有几次发信或采编到底成没成')).toBeInTheDocument();
+    expect(screen.queryByText(/需要你|不用处理/)).toBeNull();
   });
 
   it('counts an older Fleet newsletter_unknown batch by unknown_count', async () => {

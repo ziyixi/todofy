@@ -31,8 +31,8 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy: strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
-| `worker/src/settings.ts`, `fix-splits.ts` | D1 settings and the last policy and directory splits HomeState accepted (§13) |
-| `worker/src/item-codes.ts`, `item-codes.json`, `stage-codes.json` | The item codes Home raises itself, by source, and the codes an app's status carries for its flow stages and the platform; the JSON files are their checked copies that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
+| `worker/src/settings.ts`, `fix-splits.ts`, `private-signals.ts` | D1 settings and the last policy, directory splits and private apps' error cards HomeState accepted (§13) |
+| `worker/src/signal-cards.ts`, `registry-signals.ts` | Every error's card, generated from the apps' `app.toml` ([Signals](../../docs/service-catalog.md#signals)), and how one is looked up; a test fails on a code Home raises without a card |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
 | `worker/src/views.ts`, `evaluate.ts`, `idl.ts` | Current view evaluation, typed wire output and IDL-derived bounds |
@@ -59,8 +59,8 @@ wrapper supplies validated operational switches, private identity values, the re
 build identity. `CANARY_ENABLED=false` starts no new canary. Malformed switch input never starts one.
 `DEV_AUTH_BYPASS` and `DEV_NOW` are local/test-only, absent from production configuration.
 
-Registry entries own their tile/status sources; flow stages claim their signals and counters. A stage may be
-unmonitored without making the flow healthy. Public probes use fixed registered paths, manual redirects and
+Registry entries own their tile/status sources; a signal's card names its flow stage, and stages
+claim their counters. A stage may be unmonitored without making the flow healthy. Public probes use fixed registered paths, manual redirects and
 status/media-type checks; Access login redirects cannot satisfy a public probe. The shipped UI receives public
 registry data at runtime, not probe URLs, binding names or provider credentials in its bundle.
 
@@ -420,7 +420,7 @@ The ordinary-view regression budgets are documented separately from larger stres
 
 | Route | Served by | Budget |
 | --- | --- | --- |
-| `GET /api/v1/registry` | Worker, no object call | ≤ 20 KiB |
+| `GET /api/v1/registry` | Worker, no object call | ≤ 96 KiB |
 | `GET /api/v1/homeView` | HomeState, one object call | ≤ 10 KiB; ≤ 44 rows read |
 | `GET /api/v1/flowsView` | HomeState, one object call | ≤ 20 KiB; ≤ 44 rows read |
 | `GET /api/v1/cloudflareView` | HomeState, one object call | ≤ 24 KiB; ≤ 44 rows read |
@@ -849,8 +849,9 @@ outbound calls are unchanged; the workerd suite also calls it over real service 
 The ops agent's policy lives in the private submodule; Home reads only its compiled form (`worker/src/ops-policy.ts`),
 so the public code holds none of its schedules, caps, thresholds or lists. The pull request gate of the private check
 compiles the pinned private revision's policy and checks it with Home's own parser and registry, and with it the
-private apps' split directories (§4.3; `deploy/ops-policy.mjs`, bundled by Bazel; `OPS_POLICY_INVALID`,
-`FIX_SPLITS_INVALID`, `PRIVATE_CATALOG_INVALID` or `PRIVATE_CATALOG_TOO_LARGE`, nothing else printed).
+private apps' split directories (§4.3) and error cards (`deploy/ops-policy.mjs`, bundled by Bazel; `OPS_POLICY_INVALID`,
+`FIX_SPLITS_INVALID`, `PRIVATE_SIGNALS_INVALID`, `PRIVATE_CATALOG_INVALID` or `PRIVATE_CATALOG_TOO_LARGE`, nothing else
+printed).
 
 **Delivery.** When `main` moves the pin, [Settings](../../docs/ci-cd.md#settings) compiles the pinned commit's policy
 and writes the text into the row `ops_policy` of Home's D1 table `settings` (`migrations/0001_settings.sql`,
@@ -860,8 +861,10 @@ the same parser and registry, and keeps the version it accepted in its own stora
 that is missing, cannot be read or is refused changes nothing, also for an instance that starts then, so a policy that
 needs a newer Home waits for that Home; until then Home's own item `dashboard`/`setting_refused` names the reason and
 the commit. Another service's signal `setting_refused` opens the same item under that service, and Home asks its
-`listSettings` for them, one service a tick (`worker/src/refused-settings.ts`). The workflow writes the row
-`fix_splits` (§4.3) beside it from the same commit, which Home reads, keeps and reports alike; one item names both. The
+`listSettings` for them, one service a tick (`worker/src/refused-settings.ts`). The workflow writes the rows
+`fix_splits` (§4.3) and `private_signals` beside it from the same commit, which Home reads, keeps and reports alike; one
+item names them all. `private_signals` holds the private apps' [cards](../../docs/service-catalog.md#signals)
+(`worker/src/private-signals.ts`), which join the registry's own in HomeState and in the registry a page asks for. The
 table holds nothing else and has no backup: the repository holds it, and the hourly run writes it again. A Home release
 carries neither.
 
@@ -1290,8 +1293,8 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   critical item among them) and links to those items; beside reminders it names the same count, which every page shows
   beside 事项 in the suite's bar and beside the tab that holds it.
   The count is the incidents and the items that need the owner, less those that only wait for Home to close them,
-  which neither count nor make it critical. A code with guidance of its own (`lib/alert-guidance.ts`) is explained;
-  a code without any gets no sentence.
+  which neither count nor make it critical. Each says what the error costs the owner and who repairs it,
+  from its card (`lib/signals.ts`); a code without a card gets no sentence.
 - **应用** (`#/apps`): every entry with a page on one time axis over two weeks, by the owner's group (an entry's `domain`;
   Home itself among 平台): how it stood (§21, §22), its releases as dots (§4.4; one that took more than one try stands out) and
   today's requests. A name opens the app's page, a mark the day it is on, in the window 总览 opens. Beside it who had the most

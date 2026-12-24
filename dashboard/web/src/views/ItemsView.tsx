@@ -42,7 +42,8 @@ import {
   Time,
 } from '../components/ui';
 import { formatNumber, formatTime } from '../lib/format';
-import { canaryCodeLabel, counterInfo, counterValue, isKnownCounter, reasonLabel, SEVERITY } from '../lib/labels';
+import { signalName } from '../lib/signals';
+import { canaryCodeLabel, counterInfo, counterValue, isKnownCounter, SEVERITY } from '../lib/labels';
 import {
   activityLabel,
   CLOSE_REASONS,
@@ -339,7 +340,7 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
       <ReadAgain query={query} at={query.dataUpdatedAt} now={now} />
       <header className="stack">
         <h1 id="item-title" className="wrap">
-          {id} · {nameOf(reg, item.app)} · {reasonLabel(item.code)}
+          {id} · {nameOf(reg, item.app)} · {signalName(reg, item.app, item.code)}
           {jobs.length > 0 ? `：${jobs.join('、')}` : null}
         </h1>
         {/* One mark, the item's state; its severity and whether its condition holds are words beside it. */}
@@ -626,7 +627,10 @@ function Evidence({ item, reg, now }: { item: OpsItem; reg: Reg; now: Date }) {
   // canary_skipped's reason is its metric's key (contracts/ops-v1 README "Daily canary": {"no_endpoint": 1}).
   const skipped = item.code === 'canary_skipped' ? Object.keys(metrics) : [];
   // A reason the same as the signal itself says nothing more.
-  const reasons = [...codes.filter((code) => code !== item.code).map(reasonLabel), ...skipped.map(canaryCodeLabel)];
+  const reasons = [
+    ...codes.filter((code) => code !== item.code).map((code) => signalName(reg, item.app, code)),
+    ...skipped.map(canaryCodeLabel),
+  ];
   // A metric, time or id without a Chinese name is never a row of its own: its key and value go under 原始计数.
   const jobs = failedJobs(item.code, metrics);
   const spoken = namedMetrics(item.code, metrics, (app) => nameOf(reg, app));
@@ -638,7 +642,7 @@ function Evidence({ item, reg, now }: { item: OpsItem; reg: Reg; now: Date }) {
   return (
     <Card id="evidence" title="证据" level={2}>
       <Facts>
-        <Fact label="信号">{reasonLabel(item.code)}</Fact>
+        <Fact label="信号">{signalName(reg, item.app, item.code)}</Fact>
         {item.object !== '' ? (
           <Fact label="对象">
             <code>{item.object}</code>

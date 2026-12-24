@@ -7,8 +7,8 @@ import {
   type ShellFields,
 } from '../../../worker/src/api-types.ts';
 import { formatClock, formatDayTime, formatDuration, formatFullTime } from '../lib/format';
-import { heldLabel, reasonLabel, signalLabel } from '../lib/labels';
 import { flowOf, nameOf, stageOf, targetHash, targetLabel, type Reg } from '../lib/registry';
+import { heldName, signalName } from '../lib/signals';
 import { routeHash } from '../router';
 import { LevelMark, LevelShape } from './status';
 import { AttentionActions } from './AttentionActions';
@@ -18,10 +18,10 @@ import { Notice } from './ui';
  * "Gemini 预算超过 80%（82%）": the label, plus a rounded percent metric when the item has one. An
  * observed item's code is a tile/stage reason ("无法连接", "HTTP 状态异常").
  */
-export function itemText(item: Pick<AttentionItem, 'code' | 'metrics' | 'observed'>): string {
-  if (item.observed !== undefined) return reasonLabel(item.code);
+export function itemText(reg: Reg, item: Pick<AttentionItem, 'source' | 'code' | 'metrics' | 'observed'>): string {
+  const name = signalName(reg, item.source, item.code);
   const percent = item.metrics.percent;
-  return `${signalLabel(item.code)}${typeof percent === 'number' ? `（${Math.round(percent)}%）` : ''}`;
+  return item.observed === undefined && typeof percent === 'number' ? `${name}（${Math.round(percent)}%）` : name;
 }
 
 type StripLevel = 'critical' | 'unknown' | 'warning';
@@ -67,9 +67,9 @@ function DismissedList({ reg, dismissed }: { reg: Reg; dismissed: Attention['ite
         {dismissed.map((item) => (
           <li key={item.name ?? `${item.source}:${item.code}`}>
             <strong>
-              {targetLabel(reg, item.target, item.source)}：{itemText(item)}
+              {targetLabel(reg, item.target, item.source)}：{itemText(reg, item)}
             </strong>
-            <AttentionActions item={item} />
+            <AttentionActions reg={reg} item={item} />
           </li>
         ))}
       </ul>
@@ -90,7 +90,7 @@ function StripExtras({ reg, held, info }: { reg: Reg; held: Attention['held']; i
           <li key={`held:${item.entry}:${item.code}`}>
             <a className="tag tag-held" href={targetHash(reg, item.target)}>
               <LevelShape level="held" size={10} />
-              已暂停：{what}（{heldLabel(item.code)}）
+              已暂停：{what}（{heldName(reg, item.entry, item.code)}）
             </a>
           </li>
         );
@@ -99,7 +99,7 @@ function StripExtras({ reg, held, info }: { reg: Reg; held: Attention['held']; i
         <li key={`info:${item.source}:${item.code}`}>
           <a className="tag" href={targetHash(reg, item.target)}>
             <Info size={13} aria-hidden="true" />
-            {signalLabel(item.code)}
+            {signalName(reg, item.source, item.code)}
           </a>
         </li>
       ))}
@@ -132,7 +132,7 @@ function QuietTitle({
 /** One reminder in the strip: its shape, where and what, since when, the link to its explanation and its controls. */
 function StripItem({ reg, item, now }: { reg: Reg; item: Attention['items'][number]; now: Date }) {
   const where = targetLabel(reg, item.target, item.source);
-  const text = `${where}：${itemText(item)}`;
+  const text = `${where}：${itemText(reg, item)}`;
   return (
     <li className="strip-item">
       <LevelShape level={stripLevel(item)} size={10} />
@@ -151,7 +151,7 @@ function StripItem({ reg, item, now }: { reg: Reg; item: Attention['items'][numb
         查看<span className="visually-hidden">：{text}</span>
         <span aria-hidden="true"> →</span>
       </a>
-      <AttentionActions item={item} />
+      <AttentionActions reg={reg} item={item} />
     </li>
   );
 }

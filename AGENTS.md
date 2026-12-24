@@ -129,7 +129,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 两仓工作流在 `config/github-workflows.toml` 同步登记用途、定时与责任，新增、删除、改定时同时跑 `.github/scripts/github_workflows.py`。权限逐项注释，复合 action 与脚本同审。ShellCheck 例外在上一行写编号和原因，私仓检查用 Mac/Linux 均支持的工具语法 [规则 WORKFLOW]。
 - 界面只做浅色。CSS 用 `@ziyixi/ui-tokens`，颜色值与颜色函数只在令牌文件，不用 `!important` [规则 CSS]。网页用 `packages/ui-kit`，缺控件先补库，不复制控件或新增原生下拉、日期、勾选、确认框 [规则 UI-KIT]。每个页面进入 `ui_check()`，合成 `ui_check.json`，Chromium 1440/390 验无障碍、横滚和错误 [规则 UI]。
 - Tasks 功能两端都有 [规则 TASKS-PARITY]，同屏一起改 [规则 TASKS-UI-PARITY]。Mac 只用自绘控件 [规则 MAC-CONTROLS]，悬停区整块可点 [规则 MAC-HIT-AREA]，初始状态不放 onAppear [规则 MAC-APPEAR-STATE]。
-- 用 `tools/new_app.py` 建应用。在 `app.toml` 的 `[platform]` 声明备份、第二副本、恢复演练、监控或明确豁免。每个 D1、R2、Durable Object 类和 VPS 卷在 `[[platform.data]]` 记内容、丢失影响与上限 [规则 PLATFORM]。
+- 用 `tools/new_app.py` 建应用。在 `app.toml` 的 `[platform]` 声明备份、第二副本、恢复演练、监控或明确豁免。每个 D1、R2、Durable Object 类和 VPS 卷在 `[[platform.data]]` 记内容、丢失影响与上限。应用能报的每个错误在 [`[[signals]]`](docs/service-catalog.md#signals) 写一张卡，几个应用共有的写在插件的 `plugin.toml`；新卡必须写能触发它的故障测试 [规则 PLATFORM]。
 
 ## IDL 与合同
 

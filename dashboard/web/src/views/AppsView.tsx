@@ -169,7 +169,7 @@ function AppHeader({
 }) {
   // The app's own word, only where it says something the entry's level does not (a probe failing beside an ok app).
   const health = card?.status ? healthOf(card.status) : null;
-  const word = statusLine(entry, state, now)?.word;
+  const word = statusLine(reg, entry, state, now)?.word;
   const checked = state?.checked_at ?? card?.checked_at ?? null;
   const url = httpsUrl(entry.url);
   const reader = readIn(reg, entry);
@@ -183,7 +183,7 @@ function AppHeader({
       <div>
         <div className="cluster">
           <h1 id="app-title">{entry.name}</h1>
-          {leveled ? <EntryLevel entry={entry} state={state} now={now} /> : null}
+          {leveled ? <EntryLevel reg={reg} entry={entry} state={state} now={now} /> : null}
           {health !== null && health.label !== word ? <Pill tone={health.tone}>应用自报：{health.label}</Pill> : null}
         </div>
         <p className="small muted">
@@ -347,6 +347,7 @@ function AppPage({ reg, entry, now, ...read }: AppPageProps) {
       <StatusNotices card={card} now={now} />
       <Board>
         <AppPast
+          reg={reg}
           entry={entry}
           overview={overview}
           releases={releases}
@@ -417,7 +418,7 @@ function partsOf({ reg, entry, now, home, ops, cloudflare }: AppPageProps, facts
     {
       id: 'signals',
       label: '信号',
-      body: <SignalsSection entry={entry} card={card} state={state} own={own} now={now} />,
+      body: <SignalsSection reg={reg} entry={entry} card={card} state={state} own={own} now={now} />,
     },
     { id: 'usage', label: '用量', body: <UsageSection reg={reg} entry={entry} cloudflare={cloudflare} now={now} /> },
     { id: 'items', label: '历史事项', body: <ItemsSection reg={reg} record={record} now={now} /> },

@@ -98,6 +98,9 @@ is then a dict or a generated JSON file. An app may use such a plugin more than 
 | `exports` | Classes the release bundle must export |
 | `platform` | Platform capabilities the app must have declared, such as `backup` |
 
+The errors it can report have their [cards](service-catalog.md#signals) in `plugin.toml` beside its code: every app that
+uses it has them. A plugin that reports nothing says why there (`signals_none`).
+
 The code is plain functions: no registry, no life cycle, no base class. The app passes in bindings and settings; a
 plugin reads no `env`, does not import `cloudflare:workers` (the Ops entrypoint, which must extend its class, is the one
 exception) and names no Cloudflare type in its interface, only the methods it calls. Storage bindings are used as they

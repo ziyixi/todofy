@@ -1,7 +1,16 @@
 /** The settings the Settings workflow pushes (src/settings.ts), as HomeState takes them: synthetic values and database. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POLICY_INVALID_CODE } from '../src/ops-policy.ts';
-import { ACCEPTED_POLICY_KEY, ACCEPTED_SPLITS_KEY, SETTING_REFUSED_CODE, SETTINGS_TTL_MS } from '../src/settings.ts';
+import { homeCatalog } from '../src/private-catalog.ts';
+import {
+  ACCEPTED_POLICY_KEY,
+  ACCEPTED_SIGNALS_KEY,
+  ACCEPTED_SPLITS_KEY,
+  pageRegistry,
+  SETTING_REFUSED_CODE,
+  SETTINGS_TTL_MS,
+} from '../src/settings.ts';
+import { cardOf } from '../src/signal-cards.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 import { home, policyRow } from './home-fixture.ts';
 import { NOW } from './items-fixture.ts';
@@ -56,11 +65,11 @@ describe('the pushed ops policy', () => {
     };
     await tick(0);
     expect(item(POLICY_INVALID_CODE)).toMatchObject({ active: 1 });
-    expect(asked).toEqual(['ops_policy', 'fix_splits']);
+    expect(asked).toEqual(['ops_policy', 'fix_splits', 'private_signals']);
 
     row = () => Promise.resolve(policyRow(POLICY_RAW));
     await tick(SETTINGS_TTL_MS - 1);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
     await tick(30 * 60_000);
     expect(item(POLICY_INVALID_CODE)).toMatchObject({ active: 0 });
     expect(item(SETTING_REFUSED_CODE)).toBeUndefined();
@@ -162,5 +171,47 @@ describe("the pushed splits of the private apps' directories", () => {
       active: 1,
       evidence: { metrics: { count: 2 }, ids: { fix_splits: 'invalid', ops_policy: 'invalid' } },
     });
+  });
+});
+
+describe("the pushed cards of the private apps' errors", () => {
+  const card = {
+    source: 'demo-one',
+    code: 'synthetic_stuck',
+    name: '演示错误',
+    loss: 'now',
+    loss_text: '看不到新的演示',
+    repair: 'claude',
+    wait_minutes: 30,
+  };
+  const good = JSON.stringify({ cards: [card], version: 1 });
+
+  it('are kept by HomeState over a version it refuses, which is an item', async () => {
+    const store = homeStore();
+    const rows: Record<string, Row> = {
+      ops_policy: () => Promise.resolve(policyRow(POLICY_RAW)),
+      private_signals: () => Promise.resolve(policyRow(good)),
+    };
+    const bindings = { DB: database(rows), PRIVATE_CATALOG: JSON.stringify(registration) };
+    const refused = async (at: number) => {
+      await home(store, undefined, undefined, bindings).tick(at);
+      return store.database.prepare('SELECT active FROM ops_items WHERE code = ?').get(SETTING_REFUSED_CODE);
+    };
+    expect(await refused(NOW)).toBeUndefined();
+    rows.private_signals = () => Promise.resolve(policyRow(good.replace('demo-one', 'nobody')));
+    expect(await refused(NOW + 30 * 60_000)).toEqual({ active: 1 });
+    expect(store.kv.get(ACCEPTED_SIGNALS_KEY)).toMatchObject({ body: good });
+  });
+
+  it('reach a page with the registry, and leave it as it is until they can be read', async () => {
+    const { registry } = homeCatalog(JSON.stringify(registration));
+    const rows: Record<string, Row> = { private_signals: () => Promise.reject(new Error('synthetic outage')) };
+    const db = database(rows) as unknown as D1Database;
+    expect(await pageRegistry(db, registry)).toBe(registry);
+    rows.private_signals = () => Promise.resolve(policyRow(good));
+    const joined = await pageRegistry(db, registry);
+    expect(cardOf(joined.signals, 'demo-one', 'synthetic_stuck')).toEqual(card);
+    // One object while the text stands, so its body is serialized once.
+    expect(await pageRegistry(db, registry)).toBe(joined);
   });
 });
