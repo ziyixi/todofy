@@ -1,0 +1,17 @@
+# The Mac app's release after main has moved on
+
+Branch: claude/project-thread-6e3a5p
+Status: merged
+Updated: 2026-12-24
+Archived: 2026-12-24
+Area: tasks, workflows
+
+On 2026-12-24 the Mac build of `81d15731a` waited more than two hours for a machine, passed, and its release was refused
+with HTTP 403. GitHub refuses a release on a commit whose workflow files differ from the default branch, unless a branch
+or tag already points at the commit, and `GITHUB_TOKEN` cannot be given that right
+([REST API, "Create a release"](https://docs.github.com/en/rest/releases/releases#create-a-release)). `main` had changed
+two workflow files meanwhile, so no re-run could have helped.
+
+The job now names `main`'s newest commit when a workflow file changed and the app's inputs did not. When they did, the
+run of that push publishes. The merge of this change touches the workflow, so it starts the run that carries the waiting
+changes of the app (todofy#1267 and #1281).
