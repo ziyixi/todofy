@@ -31,6 +31,8 @@ type Options struct {
 // FetchBlob reads a blob the local cache dropped, for as long as the request's context lasts.
 type FetchBlob func(ctx context.Context, digest string) ([]byte, error)
 
+var errBlobNotFound = goservice.NewError(goservice.NotFound, "KV_BLOB_NOT_FOUND", "Blob not found")
+
 // RemoteBlobs reads blobs from their second copy in Storage.
 func RemoteBlobs(storage *goservice.Dependency) FetchBlob {
 	return func(ctx context.Context, digest string) ([]byte, error) {
@@ -42,6 +44,9 @@ func RemoteBlobs(storage *goservice.Dependency) FetchBlob {
 		})
 		if err != nil {
 			return nil, err
+		}
+		if answer.Status == http.StatusNotFound { // both copies are gone, which no later try changes
+			return nil, errBlobNotFound
 		}
 		if answer.Status != http.StatusOK {
 			return nil, goservice.NewError(goservice.Internal, "KV_REMOTE_BLOB_REFUSED", "Storage refused the blob")
@@ -272,7 +277,7 @@ func (h *handler) getBlob(ctx context.Context, r *http.Request, _ []byte) (*gose
 		return nil, err
 	}
 	if data == nil {
-		return nil, engine.NewKvError("NOT_FOUND", "KV_BLOB_NOT_FOUND", "Blob not found")
+		return nil, errBlobNotFound
 	}
 	return &goservice.Raw{Headers: map[string]string{"X-Content-Sha256": digest}, Body: data}, nil
 }

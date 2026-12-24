@@ -91,8 +91,8 @@ subjects:
     name: kustomize-controller
     namespace: flux-system
 ---
-# The platform namespace's releases: the kinds the release daemon writes there (platform/k3s/bootstrap/rbac.yaml), and deleting
-# what a release no longer holds.
+# The platform namespace's releases: the kinds a service's directory under platform/k3s holds, and deleting what a
+# release no longer holds.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

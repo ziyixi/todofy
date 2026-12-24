@@ -433,11 +433,11 @@ func TestRunEventsSecretAndLoopbackTransport(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	resp, err := gojobkit.Request(srv.URL+"/big", gojobkit.RequestOptions{Limit: 10, Attempts: 1})
+	resp, err := gojobkit.RequestContext(t.Context(), srv.URL+"/big", gojobkit.RequestOptions{Limit: 10, Attempts: 1})
 	if err != nil || len(resp.Body) != 11 {
 		t.Fatalf("bounded body len=%d err=%v", len(resp.Body), err)
 	}
-	resp, err = gojobkit.Request(srv.URL+"/moved", gojobkit.RequestOptions{Attempts: 1})
+	resp, err = gojobkit.RequestContext(t.Context(), srv.URL+"/moved", gojobkit.RequestOptions{Attempts: 1})
 	if err != nil || resp.Status != http.StatusFound {
 		t.Fatalf("expected 302 without redirect, got %d err=%v", resp.Status, err)
 	}
