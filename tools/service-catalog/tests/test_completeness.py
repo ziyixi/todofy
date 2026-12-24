@@ -667,8 +667,7 @@ metadata:
         fixture.write("platform/k3s/demo.yaml", workload("CronJob", "platform-backup", "demo"))
         by_storage = DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "platform-backup"').replace(DEMO_DATA, "")
         fixture.demo(
-            platform=by_storage.replace('namespace = "demo-copies"', 'by = "storage"')
-            + "[platform.vps]\nvolumes = []\n",
+            platform=by_storage.replace('namespace = "demo-copies"', 'by = "storage"') + "[platform.vps]\n",
             bindings="",
         )
         fixture.storage(
