@@ -117,7 +117,7 @@ class CardTests(Case):
         )
 
     def test_a_card_needs_a_status_that_can_carry_its_error(self):
-        for status in ("none", "public_http", "analytics"):
+        for status in ("none", "public_http"):
             with self.subTest(status):
                 self.refused(f'a status of type "{status}"', shelf=app("shelf", row("stuck"), status=status))
         quiet = {**app("shelf", status="none"), "signals_none": "没有自己的状态入口"}

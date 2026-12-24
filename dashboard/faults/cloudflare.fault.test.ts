@@ -14,7 +14,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { RESOURCE_IDENTITIES } from '../worker/src/resource-identities.ts';
-import { allHealthy, HOME, ready, round } from './support.ts';
+import { allHealthy, healthy, HOME, ready, round } from './support.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -43,7 +43,8 @@ interface Account {
   databases: Readonly<Record<string, number>>;
   buckets: Readonly<Record<string, number>>;
   objects: number;
-  /** The part of the requests that failed. */
+  /** The one Worker that answers requests, and the part of them that failed. */
+  script: string;
   errors: number;
 }
 
@@ -53,6 +54,7 @@ const quiet = (): Account => ({
   databases: { synthetic: 1 },
   buckets: { synthetic: 1 },
   objects: 1,
+  script: 'synthetic-worker',
   errors: 0,
 });
 
@@ -71,7 +73,7 @@ function analytics(account: Account, asked: Readonly<Record<'day' | 'month' | 'b
   const sum = (first: string): number => days(first, asked.day).reduce((total, day) => total + account.use(day), 0);
   const [period, month] = [sum(asked.billingDay), sum(asked.month)];
   const row = (use: object, dimensions = {}) => [{ sum: use, dimensions }];
-  const script = { scriptName: 'synthetic-worker' };
+  const script = { scriptName: account.script };
   const d1 = (part: number) => ({ rowsRead: part * INCLUDED.rowsRead, rowsWritten: part * INCLUDED.rowsWritten });
   const objects = (part: number) => ({
     ...d1(part),
@@ -147,12 +149,12 @@ class Watching {
     await this.#service.call(HOME, 'putDoc', 'meta', { ...meta, quota_plan: 'paid' }, Date.now());
   }
 
-  /** The warnings about the account that the page shows. */
-  async codes(): Promise<string[]> {
+  /** The warnings about the account that the page shows, or those about one app. */
+  async codes(of = 'cloudflare'): Promise<string[]> {
     const { attention } = await this.#service.client(DashboardUiService).getHomeView({ name: 'homeView' });
     const items = attention?.items ?? [];
     return items
-      .filter(({ source }) => source === 'cloudflare')
+      .filter(({ source }) => source === of)
       .map(({ code }) => code)
       .sort();
   }
@@ -274,4 +276,31 @@ serviceTest('warns of one kind of object, one store and one unknown Worker by th
   expect(await home.codes()).toEqual(
     expect.arrayContaining(['d1_store_over_limit', 'do_namespace_duration_high', 'error_rate', 'r2_store_over_limit']),
   );
+});
+
+serviceTest('says that an app answers part of its requests with errors', async (context) => {
+  const address = onCall(context.mockHost('https://s.ziyixi.science', 'GET', '/robots.txt'));
+  address.willByDefault(reply<unknown, RawReply>({ headers: { 'content-type': 'text/plain' }, body: '' }));
+  const account = { ...quiet(), use: () => 0.01, script: 'links' };
+  const home = await watching(context, account);
+  await home.round();
+  expect(await home.codes('links')).toEqual([]);
+  account.errors = 0.5;
+  await home.round();
+  expect(await home.codes('links')).toEqual(['error_rate']);
+  account.errors = 0;
+  await home.round();
+  expect(await home.codes('links')).toEqual([]);
+});
+
+serviceTest('asks the apps to do less once the free allowance of a day is nearly used up', async (context) => {
+  const account = { ...quiet(), use: () => 0 };
+  const home = await watching(context, account);
+  onCall(context.binding('MAIL_HERO')).willByDefault(healthy('mail-hero', { capabilities: ['guard'] }));
+  await home.round();
+  expect(await home.codes('dashboard')).not.toContain('guard_shed');
+  // Of 100,000 rows a day.
+  account.use = () => 98_000 / INCLUDED.rowsWritten;
+  await home.round();
+  expect(await home.codes('dashboard')).toContain('guard_shed');
 });

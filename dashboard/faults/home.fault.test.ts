@@ -2,8 +2,6 @@
  * Home while the apps it watches, its own stores or Storage are silent, slow or wrong: the production bundle with its
  * real Durable Object, D1 and R2. Every app of app.toml's `[[dependencies]]` takes its turn, a new one by itself.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import {
   blackhole,
@@ -23,7 +21,7 @@ import {
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { allHealthy, apps, healthy, HOME, MINUTE, ready, round } from './support.ts';
+import { allHealthy, approvedPolicy, apps, healthy, HOME, MINUTE, publishPolicy, ready, round } from './support.ts';
 
 const TICKED = /"event":"tick","ran":true/u;
 
@@ -152,29 +150,16 @@ serviceTest('asks the website for one sync when its answer was lost, and learns 
   expect(sent.calls).toBe(1);
 });
 
-/** The synthetic ops policy, approved, with a scheduled task for Home to start; compiled as the generator does. */
-function approvedPolicy(): string {
-  const file = new URL('../worker/test/fixtures/ops-policy.json', import.meta.url);
-  const { ops, policy, reserved_apps } = JSON.parse(readFileSync(file, 'utf8')) as {
-    readonly ops: unknown;
-    readonly policy: { readonly fix_run: object };
-    readonly reserved_apps: unknown;
-  };
-  const fix_run = { ...policy.fix_run, wake_task: 'trig_synthetic01' };
-  const body = { ops, policy: { ...policy, fix_run }, reserved_apps };
-  const end = { status: 'approved', version: 1 };
-  const sha256 = createHash('sha256')
-    .update(JSON.stringify({ ...body, ...end }))
-    .digest('hex');
-  return JSON.stringify({ ...body, sha256, ...end });
-}
+/** An approved policy with a scheduled task for Home to start. */
+const wakingPolicy = (): string =>
+  approvedPolicy((policy) => ({ ...policy, fix_run: { ...policy['fix_run'], wake_task: 'trig_synthetic01' } }));
 
 serviceTest('opens repair_unanswered once Home called the repair run twice and nobody came', async (context) => {
   allHealthy(context);
   const task = context.mockHost('https://api.anthropic.com', 'POST', '/v1/claude_code/routines/trig_synthetic01/fire');
   onCall(task).willByDefault(reply<unknown, RawReply>({ status: 200 }));
   const service = await context.start({ timeScale: 0.1, env: { REPAIR_WAKE_TOKEN: 'synthetic_repair_wake_token' } });
-  await service.sql('DB', "INSERT INTO settings VALUES ('ops_policy', ?, 'synthetic', 0)", approvedPolicy());
+  await publishPolicy(service, wakingPolicy());
   await ready(service);
   // The owner raised the agent's switch on Home, which takes their passkey.
   const raised = { value: 'allow_t1', at: Date.now(), via: 'home', reason: 'synthetic' };

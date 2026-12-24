@@ -1050,7 +1050,7 @@ guard = false
         with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
             catalog.load_catalog(self.operations_fixture(""))
         self.assertEqual(catalog.load_catalog(self.operations_fixture("", "")).operations, [])
-        # A status Home reaches some other way (a probe, the analytics) has no Ops entrypoint to run it.
+        # A status Home reaches some other way (a probe) has no Ops entrypoint to run it.
         status = 'type = "public_http"\npath = "/health"\nexpect = [200]\nenabled = true'
         with self.assertRaisesRegex(catalog.CatalogError, "operations entry"):
             catalog.load_catalog(self.operations_fixture(self.OPERATION, status=status))

@@ -683,12 +683,11 @@ ENTRY_FIELDS = {
     "position",
 }
 ENTRY_REQUIRED = ENTRY_FIELDS - {"worker", "url_path", "tile_metric"}
-STATUS_FIELDS = {"type", "provider", "binding", "guard", "probe", "enabled", "max_idle_hours", "reason", "note"}
+STATUS_FIELDS = {"type", "provider", "binding", "guard", "probe", "enabled", "reason", "note"}
 # Each status type's (allowed, required) fields.
 STATUS_SHAPES = {
     "ops_v1": ({"type", "provider", "binding", "guard", "probe"}, {"type", "binding", "guard"}),
     "public_http": ({"type", "enabled", *PROBE_FIELDS}, {"type", "path", "expect", "enabled"}),
-    "analytics": ({"type", "max_idle_hours"}, {"type", "max_idle_hours"}),
     "self": ({"type"}, {"type"}),
     "none": ({"type", "reason", "note"}, {"type", "reason", "note"}),
 }
@@ -957,8 +956,6 @@ def _entry_status(
     if kind == "ops_v1":
         # Home's binding to it is generated (dashboard/wrangler.toml region `ops-bindings`).
         state.ops_bindings[entry_id] = _ops_binding(status, app, data, worker, entry_id=entry_id)
-    if kind == "analytics":
-        require(type(status["max_idle_hours"]) is int and 1 <= status["max_idle_hours"] <= 168, f"{app}.idle")
     return status
 
 

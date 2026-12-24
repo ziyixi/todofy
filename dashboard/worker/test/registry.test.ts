@@ -477,10 +477,8 @@ describe('validateRegistry', () => {
       expect: [200],
       enabled: true,
     };
-    entry(r, 'newsletter').status = { type: 'analytics', max_idle_hours: 26 };
     const found = problems(r);
     expect(found).toContain('entry link-demo: an Access-protected host cannot be probed publicly');
-    expect(found).toContain('entry newsletter: analytics needs a worker');
     // Declaring the path outside Access (and the rest of what that needs) is what allows it.
     const exempt = copy();
     entry(exempt, 'link-demo').status = {
