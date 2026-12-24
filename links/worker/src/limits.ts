@@ -36,7 +36,7 @@ export const TAG_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /**
  * The most links the store holds, deleted ones included until they are purged: it bounds every list, the export
- * and the import, so each request stays far below Workers Free's 10 ms of CPU and D1's per-request limits.
+ * and the import, so each request stays within the CPU bounds of test/runtime/cpu.test.ts and one answer of D1.
  */
 export const LINKS_MAX = 1000;
 /** ListLinks: the default and largest page. */
@@ -61,6 +61,8 @@ export const REQUEST_ID_TTL_MS = 86_400_000;
 
 /** How long a redirect waits for its D1 read before it answers 503 (the read takes milliseconds). */
 export const RESOLVE_MS = 5000;
+/** How long the owner API waits for one statement or batch; a write may still be stored, and its request_id is kept. */
+export const D1_WAIT_MS = 15_000;
 /** How long a status (ops.ts) waits for one of its reads: two in a row stay under the 10 s Home waits for it. */
 export const STATUS_READ_MS = 4000;
 

@@ -28,7 +28,7 @@ import { RpcError } from '@ziyixi/proto/rpc-status';
 import { within } from '@ziyixi/worker-kit/dependency';
 import { handlers, isReason, linksError, REASONS, type ApiContext } from './api.ts';
 import { isOwner, login } from './auth.ts';
-import type { Env } from './env.ts';
+import { withLimits, type Env } from './env.ts';
 import { checkRestored } from './gate.ts';
 import { parseShortPath, type ShortPath } from './keys.ts';
 import { MAX_BODY_BYTES, RESOLVE_MS, REST_MAX } from './limits.ts';
@@ -210,7 +210,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     const requestId = newRequestId();
     let routed: Routed;
     try {
-      routed = await owned({ request, env, url, requestId });
+      routed = await owned({ request, env: withLimits(env), url, requestId });
     } catch {
       const error = linksError('UNAVAILABLE');
       routed = { response: api.errorResponse(error, requestId, request.method === 'HEAD'), reason: error.reason };
