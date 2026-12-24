@@ -13,5 +13,5 @@ or tag already points at the commit, and `GITHUB_TOKEN` cannot be given that rig
 two workflow files meanwhile, so no re-run could have helped.
 
 The job now names `main`'s newest commit when a workflow file changed and the app's inputs did not. When they did, the
-run of that push publishes. The merge of this change touches the workflow, so it starts the run that carries the waiting
-changes of the app (todofy#1267 and #1281).
+run of that push publishes. The changes that were waiting (todofy#1267
+and #1281) went out before this one, with a fresh run on the newest `main`: version 1.0.3507.
