@@ -129,16 +129,18 @@ export function usePlusData(options: PlusDataOptions) {
   );
   const pendingCards = useMemo(() => new Set(pending.flatMap((change) => change.pending)), [pending]);
   const [said, setSaid] = useState('');
-  // The last timer read's failure, apart: the next read that succeeds takes back only this one, never what a write said
-  // was not saved, although both can have the same words.
+  // What the last full read and the last timer read failed with, apart: a read that succeeds takes back only what reads
+  // said, never what a write said was not saved, although both can have the same words.
+  const [readError, setReadError] = useState('');
   const [timerError, setTimerError] = useState('');
-  const setError = useCallback<Setter<string>>((next) => {
+  const setError = useCallback((next: string) => {
     setSaid(next);
+    setReadError('');
     setTimerError('');
   }, []);
   // Confirmed completions stay visible but disabled until a re-read shows the result.
   const [completing, setCompleting] = useState<ReadonlySet<string>>(new Set());
-  const sinks = { setConfirmed, setError, setTimerError, setCompleting, say };
+  const sinks = { setConfirmed, setError, setReadError, setTimerError, setCompleting, say };
   const reads = useReads(ledgerRef, { ...sinks, actions, onReady: options.onReady, stale: Boolean(snapshot) });
   const writes = useWriteQueue(ledgerRef, { ...sinks, setPending, language, revalidate: reads.revalidate });
   // A confirmed planning write on Saturday also changes next week's choices, which only ReadPlan lists.
@@ -162,7 +164,7 @@ export function usePlusData(options: PlusDataOptions) {
     confirmed,
     data,
     pendingCards,
-    error: said || timerError,
+    error: said || readError || timerError,
     setError,
     completing,
     setCompleting,
@@ -176,7 +178,9 @@ export function usePlusData(options: PlusDataOptions) {
 /** The setters and copy a group of reads or writes reports through. */
 interface Sinks {
   setConfirmed: Setter<PlusData | undefined>;
-  setError: Setter<string>;
+  /** Says what a write or a week's read failed with, or with '' nothing, in place of every other failure. */
+  setError: (message: string) => void;
+  setReadError: Setter<string>;
   setTimerError: Setter<string>;
   setCompleting: Setter<ReadonlySet<string>>;
   /** What the page says of a failure. */
@@ -188,7 +192,7 @@ function useReads(
   ledgerRef: RefObject<Ledger>,
   sinks: Sinks & { actions: PlusActions; onReady: PlusDataOptions['onReady']; stale: boolean },
 ) {
-  const { actions, onReady, setConfirmed, setError, setCompleting, say } = sinks;
+  const { actions, onReady, setConfirmed, setError, setReadError, setTimerError, setCompleting, say } = sinks;
   // Shown data that needs a complete read before it is written: a remembered snapshot, which may predate a
   // completion or midnight.
   const [stale, setStale] = useState(sinks.stale);
@@ -236,17 +240,18 @@ function useReads(
           return;
         }
       }
+      // It read the timer too.
+      setReadError('');
+      setTimerError('');
     } catch (failure) {
-      const message = say(failure);
       // A remembered board only bridges this visit's first read, as with a first load.
       if (ledgerRef.current.remembered) setConfirmed(undefined);
-      // A failed write's error stays: it says what was not saved.
-      setError((current) => current || message);
+      setReadError(say(failure));
     } finally {
       setReading((count) => count - 1);
     }
-  }, [load, say, ledgerRef, setConfirmed, setError]);
-  const readTimer = useTimerRead(ledgerRef, { actions, setConfirmed, setTimerError: sinks.setTimerError, say });
+  }, [load, say, ledgerRef, setConfirmed, setReadError, setTimerError]);
+  const readTimer = useTimerRead(ledgerRef, { actions, setConfirmed, setTimerError, say });
   const changeWeek = useWeekChange(ledgerRef, { actions, setConfirmed, setError, say, setWeekLoading });
   return { stale, setStale, weekLoading, reading, revalidate, readTimer, changeWeek };
 }
@@ -291,7 +296,7 @@ function useTimerRead(
 /** Shows another week: its queues replace the shown week's once read; Tasks' current week shows as empty. */
 function useWeekChange(
   ledgerRef: RefObject<Ledger>,
-  sinks: Omit<Sinks, 'setCompleting' | 'setTimerError'> & { actions: PlusActions; setWeekLoading: Setter<boolean> },
+  sinks: Pick<Sinks, 'setConfirmed' | 'setError' | 'say'> & { actions: PlusActions; setWeekLoading: Setter<boolean> },
 ) {
   const { actions, setConfirmed, setError, say, setWeekLoading } = sinks;
   return function changeWeek(week: string): Promise<void> {
@@ -416,7 +421,7 @@ export interface ReadTriggers {
   mini: MiniWindow | undefined;
   reading: number;
   setStale: Setter<boolean>;
-  setError: Setter<string>;
+  setError: (message: string) => void;
   revalidate: () => Promise<void>;
   readTimer: () => Promise<void>;
 }

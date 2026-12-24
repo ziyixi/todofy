@@ -170,10 +170,17 @@ async function runningPomodoro(readTimer: () => Promise<unknown>, finish: () => 
     etag: 'running',
   };
   const timer = vi.fn(finish);
-  const actions = { load: vi.fn().mockResolvedValue(loaded), readTimer, timer } as unknown as PlusActions;
-  render(<App {...props(actions)} />);
+  const load = vi.fn().mockResolvedValue(loaded);
+  const actions = { load, readTimer, timer } as unknown as PlusActions;
+  const page = props(actions);
+  const { rerender } = render(<App {...page} />);
   await act(async () => {});
-  return { timer, state: { timerEtag: 'running', timer: loaded.focus.timer } };
+  /** Tasks asks for a full read, as after a connection that came back. */
+  const reread = async (refreshRevision: number) => {
+    rerender(<App {...page} refreshRevision={refreshRevision} />);
+    await act(async () => {});
+  };
+  return { timer, load, reread, state: { timerEtag: 'running', timer: loaded.focus.timer } };
 }
 const wait = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 
@@ -208,6 +215,24 @@ it('keeps saying that a pause was not saved after a read of the timer that faile
   // The pause never reached Tasks, and nothing sent it again.
   expect(timer).toHaveBeenCalledOnce();
   expect(alerts().join()).toContain('Synthetic storage is away');
+});
+
+it('takes back that the page could not be read once it was read, although the timer failed alike meanwhile', async () => {
+  const lost = new TypeError('Synthetic lost connection');
+  const readTimer = vi.fn<() => Promise<unknown>>().mockRejectedValue(lost);
+  const { load, reread, state } = await runningPomodoro(readTimer, () => Promise.resolve({ timerEtag: 'finished' }));
+  const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
+  load.mockRejectedValueOnce(lost);
+  await reread(1);
+  await wait(60_000);
+  expect(readTimer).toHaveBeenCalledOnce();
+  expect(alerts().join()).toContain('Synthetic lost connection');
+  // The connection is back: Tasks has the page read itself, and the timer's next minute is due.
+  readTimer.mockResolvedValue(state);
+  await reread(2);
+  await wait(60_000);
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(alerts()).toEqual([]);
 });
 
 it('does not send a refused Finish over and over', async () => {
