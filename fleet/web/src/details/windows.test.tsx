@@ -2,8 +2,9 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { client } from '../api.ts';
+import { time } from '../format.ts';
 import { dayKey } from '../links.ts';
-import { JOB_RUNS } from '../test/nodes.ts';
+import { INVENTORY, JOB_RUNS } from '../test/nodes.ts';
 import { enter, leave, mock, OLD_STATUS, REPORT, show, STATUS } from '../test/page.tsx';
 
 beforeEach(enter);
@@ -79,6 +80,79 @@ describe('the days of the jobs', () => {
     expect(window.location.hash).toBe('#/job/newsletter-daily');
     expect(await screen.findByText(/最近 14 次用了多久/)).toBeVisible();
     expect(screen.queryByText(/超出内存上限被终止/)).toBeNull();
+  });
+
+  it('tell of a job with its own record when it last worked, not when it last looked', async () => {
+    const jobs = INVENTORY.jobs.map((job) =>
+      job.workload_key === 'newsletter-backup'
+        ? {
+            ...job,
+            last_schedule_time: '2026-10-02T23:35:00Z',
+            last_success_time: '2026-10-02T23:35:04Z',
+            job: {
+              name: 'jobs/newsletter-backup',
+              late: false,
+              recent_runs: [
+                {
+                  name: 'operations/newsletter-backup-20261002t0900',
+                  state: 'succeeded',
+                  create_time: '2026-10-02T09:00:00Z',
+                  start_time: '2026-10-02T09:00:01Z',
+                  end_time: '2026-10-02T09:04:00Z',
+                },
+              ],
+            },
+          }
+        : job,
+    );
+    mock({ status: { ...STATUS, report: { ...REPORT, workload_inventory: { ...INVENTORY, jobs } } } });
+    const user = show('#/backups');
+    const box = await dialog();
+    const list = await within(box).findByRole('list', { name: '上次跑得怎么样' });
+    expect(list).toHaveTextContent('15 小时前成功');
+    await user.click(within(list).getByRole('button', { name: /备份$/ }));
+    expect(
+      within(await dialog())
+        .getByText('最近一次成功')
+        .closest('li'),
+    ).toHaveTextContent(time('2026-10-02T09:04:00Z'));
+  });
+
+  it('say why a run that is tried again did not end yet', async () => {
+    const open = {
+      name: 'jobs/newsletter-backup/runs/1791018000',
+      schedule_time: '2026-10-02T21:00:00Z',
+      state: 'running',
+      failure: 'job_timeout',
+    };
+    mock({ runs: [open, ...JOB_RUNS] });
+    show('#/job/newsletter-backup');
+    const box = await dialog();
+    await vi.waitFor(() =>
+      expect(box).toHaveTextContent(
+        `${time(open.schedule_time)} 的这一次还没做成（超过一次能用的时间），之后会接着试。`,
+      ),
+    );
+    expect(box).not.toHaveTextContent('正在跑');
+  });
+
+  it('leave out the observer, whose every run is a report, and its window says so', async () => {
+    const observer = {
+      ...INVENTORY.jobs[0],
+      workload_key: 'platform-observer',
+      app: 'platform',
+      last_schedule_time: '2026-10-03T00:05:00Z',
+      last_success_time: '2026-10-03T00:05:03Z',
+    };
+    const inventory = { ...INVENTORY, jobs: [...INVENTORY.jobs, observer] };
+    mock({ status: { ...STATUS, report: { ...REPORT, workload_inventory: inventory } } });
+    const user = show('#/jobs');
+    const box = await dialog();
+    await vi.waitFor(() => expect(texts(box, '.pc-chart-name')).toEqual(['备份', '每日运行']));
+    await user.click(within(box).getByRole('button', { name: '平台运行时 · 上报' }));
+    const own = await screen.findByRole('dialog', { name: /上报$/ });
+    expect(own).toHaveTextContent('它跑一次就上报一次，不另外记录。最近一次上报：刚刚。');
+    expect(own).not.toHaveTextContent('还没有运行记录');
   });
 
   it('say of a day without runs that nothing was recorded', async () => {

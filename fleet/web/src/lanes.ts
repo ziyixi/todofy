@@ -17,20 +17,22 @@ export function toRuns(rows: readonly JobRun[] | undefined): Run[] {
   return (rows ?? []).flatMap((row) => {
     const from = ms(row.schedule_time);
     const job = /^jobs\/([^/]+)\/runs\//.exec(row.name ?? '')?.[1];
-    const { state } = row;
-    if (from === null || job === undefined || state === undefined) return [];
-    return [{ job, from, to: ms(row.end_time), state, failure: row.failure ?? null, exitCode: row.exit_code ?? null }];
+    if (from === null || job === undefined || row.state === undefined) return [];
+    const failure = row.failure ?? null;
+    const state = row.state === 'running' && failure !== null ? 'retrying' : row.state;
+    return [{ job, from, to: ms(row.end_time), state, failure, exitCode: row.exit_code ?? null }];
   });
 }
 
 export const OUTCOMES: Readonly<Record<Run['state'], string>> = {
   running: '还在跑',
+  retrying: '还没做成，会接着试',
   succeeded: '成功',
   failed: '失败',
   unseen: '没有看到结果',
 };
 
-/** A run on a lane: a bar as long as it took, a diamond when it failed, a pale dot when its end was not seen. */
+/** A run on a lane: a bar as long as it took, a diamond when it or its last try failed, a pale dot for an unseen end. */
 export function runMark(
   run: Run,
   { title, colour, now, pick }: { title: string; colour: Colour; now: number; pick: () => void },
@@ -47,6 +49,7 @@ export function runMark(
     ...(reason === null ? {} : { note: reason }),
   };
   if (run.state === 'failed') return { from: run.from, to: run.from, colour: 'danger', shape: 'diamond', tip, pick };
+  if (run.state === 'retrying') return { from: run.from, to: run.from, colour: 'warn', shape: 'diamond', tip, pick };
   if (run.state === 'unseen') return { from: run.from, to: run.from, colour: 'neutral', size: 3, tip, pick };
   return { from: run.from, to: run.to ?? now, colour, tip, pick };
 }
@@ -259,8 +262,10 @@ export function dayCells(runs: readonly Run[], days: readonly number[]): MatrixC
     if (own.length === 0) return { state: end <= first ? 'unknown' : 'idle' };
     const good = own.filter((run) => run.state === 'succeeded').length;
     const failed = own.filter((run) => run.state === 'failed').length;
+    const open = own.filter((run) => run.state === 'retrying').length;
     const total = `${String(own.length)} 次`;
     if (failed > 0) return { state: good === 0 ? 'danger' : 'warn', text: `${total}，${String(failed)} 次失败` };
+    if (open > 0) return { state: 'warn', text: `${total}，${String(open)} 次还没做成` };
     return { state: 'ok', text: good === own.length ? `${total}，都成功` : `${total}，看到 ${String(good)} 次成功` };
   });
 }

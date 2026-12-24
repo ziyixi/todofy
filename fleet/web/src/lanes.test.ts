@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
-import { busySpans, dayCells, lastDays, serverLanes, toRuns, troubles, type LaneSource } from './lanes.ts';
+import { busySpans, dayCells, lastDays, runMark, serverLanes, toRuns, troubles, type LaneSource } from './lanes.ts';
 import { toGrid } from './metrics.ts';
 import { DAY, HOUR, MINUTE, serverApps, type Run } from './server.ts';
 import { daySummary, INVENTORY, JOB_RUNS } from './test/nodes.ts';
@@ -30,6 +30,17 @@ describe('the lanes under the load', () => {
     const runs = toRuns([...JOB_RUNS, { name: 'jobs/x/runs/1', state: 'failed' }, { name: 'odd', schedule_time: 'x' }]);
     expect(runs).toHaveLength(JOB_RUNS.length);
     expect(toRuns(undefined)).toEqual([]);
+  });
+  it('tells a run that is tried again from one under way: a warning until it ends', () => {
+    const row = { name: 'jobs/x/runs/1', schedule_time: '2026-10-02T21:00:00Z', state: 'running' } as const;
+    const [open, again] = toRuns([row, { ...row, failure: 'job_timeout' }]);
+    if (open === undefined || again === undefined) throw new Error('no runs');
+    expect([open.state, again.state]).toEqual(['running', 'retrying']);
+    const mark = runMark(again, { title: 'x', colour: 1, now: NOW, pick: nothing });
+    expect(mark).toMatchObject({ from: again.from, to: again.from, colour: 'warn', shape: 'diamond' });
+    expect(mark.tip?.note).toBe('超过一次能用的时间');
+    const [cell] = dayCells([again], [new Date(again.from).setHours(0, 0, 0, 0)]);
+    expect(cell).toEqual({ state: 'warn', text: '1 次，1 次还没做成' });
   });
   it('gives each busy app a lane, the quiet ones one lane, and the backups of all apps one lane', () => {
     const lanes = serverLanes(source());

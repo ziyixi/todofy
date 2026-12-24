@@ -5,11 +5,12 @@ import { MINUTE, type Run } from './server.ts';
 
 const GB = 1024 ** 3;
 
-/** Minutes per run, the failed ones in their own series; a run whose end nobody saw has no length. */
+/** Minutes per run, the failed ones in their own series; a run without an end has no length, unless it is going on. */
+const OPEN: ReadonlySet<Run['state']> = new Set(['unseen', 'retrying']);
 export function runColumns(runs: readonly Run[], now: number): ColumnSeries[] {
   const of = (failed: boolean): (number | null)[] =>
     runs.map((run) =>
-      run.state === 'unseen' || (run.state === 'failed') !== failed ? null : ((run.to ?? now) - run.from) / MINUTE,
+      OPEN.has(run.state) || (run.state === 'failed') !== failed ? null : ((run.to ?? now) - run.from) / MINUTE,
     );
   const failures = { name: '失败', values: of(true), colour: 'danger' } as const;
   return [{ name: '用时', values: of(false) }, ...(runs.some((run) => run.state === 'failed') ? [failures] : [])];

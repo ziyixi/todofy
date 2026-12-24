@@ -81,6 +81,10 @@ const FAILURES: Readonly<Record<string, string>> = {
   deadline_exceeded: '超过运行时限',
   evicted: '被节点驱逐',
   error: '出错退出',
+  // From a job's own record (docs/jobs.md).
+  job_timeout: '超过一次能用的时间',
+  job_too_late: '过了时限还没做成',
+  job_superseded: '没赶上，下一次接着做',
 };
 /** Why a run failed, in words, with its exit code when there is one; null when the report did not say. */
 export function failureWords(failure: string | null | undefined, exitCode: number | null | undefined): string | null {

@@ -168,7 +168,7 @@ message ListJobRunsRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).child_type = "fleet.ziyixi.science/JobRun"
   ];
-  // At most this many runs of each job: 0 means 400, a larger value is read as 400.
+  // At most this many runs of each job: 0 means 700, a larger value is read as 700.
   int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
   // Reserved for paging; always empty, as what is kept of a job fits one page.
   string page_token = 3 [(google.api.field_behavior) = OPTIONAL];

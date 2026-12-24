@@ -9,7 +9,7 @@ import { failureWords, partTitle } from '../names.ts';
 import { ago, time } from '../format.ts';
 import type { Opened } from '../links.ts';
 import type { Grid } from '../metrics.ts';
-import type { Run, ServerApp } from '../server.ts';
+import { lastRun, type Run, type ServerApp } from '../server.ts';
 
 export interface ServerData {
   readonly view: FleetStatus;
@@ -97,7 +97,7 @@ export function serviceRow(item: WorkloadObservation, app: ServerApp, pick?: () 
 }
 
 export function jobRow(item: WorkloadObservation, app: ServerApp, now: number, pick: () => void): Row {
-  const { last_schedule_time: last, last_success_time: success } = item;
+  const { run: last, success } = lastRun(item);
   const suspended = item.suspended === true;
   const failure =
     item.state === 'degraded' ? (failureWords(item.last_failure, item.last_exit_code) ?? '上次失败') : null;

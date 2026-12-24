@@ -2,8 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import { describe, expect, it } from 'vitest';
 import { JobRunStore, RUNS_KEPT_DAYS, runView } from '../src/job-runs.ts';
+import { GRID_DAYS, RUNS_READ_MAX } from '../src/limits.ts';
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const NINE = Date.parse('2026-12-01T09:00:00Z');
 const iso = (at: number): string => new Date(at).toISOString();
 
@@ -106,6 +109,16 @@ describe('the runs of scheduled jobs', () => {
     expect(runs.runs('nightly', 1)).toHaveLength(1);
   });
 
+  it('reads every day of the grid of a job that starts every half hour', () => {
+    const runs = store();
+    const starts = GRID_DAYS * 48;
+    for (let index = 0; index < starts; index += 1) {
+      const at = NINE + index * 30 * MINUTE;
+      runs.ingest([job({ last_schedule_time: iso(at), last_success_time: iso(at + 1000) })], at + MINUTE);
+    }
+    expect(runs.runs('nightly', RUNS_READ_MAX, NINE)).toHaveLength(starts);
+  });
+
   it('writes a run as the owner API names it, absent fields left out', () => {
     const base = { job: 'nightly', scheduled_at: NINE, reason: null, exit_code: null };
     expect(runView({ ...base, state: 'running', finished_at: null })).toEqual({
@@ -124,5 +137,77 @@ describe('the runs of scheduled jobs', () => {
     runs.ingest([job({ last_schedule_time: iso(NINE), last_success_time: iso(NINE + MINUTE) })], NINE + MINUTE);
     runs.ingest([job({ active_count: 1, last_schedule_time: iso(later) })], later);
     expect(runs.runs('nightly', 5).map((run) => run.scheduled_at)).toEqual([later]);
+  });
+});
+
+describe('the runs of a job that leaves its own record', () => {
+  type Recorded = NonNullable<NonNullable<WorkloadObservation['job']>['recent_runs']>[number];
+  /** The run of the slot `days` before today's, newest first in a record. */
+  const slot = (days: number, over: Recorded): Recorded => {
+    const at = NINE - days * DAY;
+    return { create_time: iso(at), start_time: iso(at + 1000), end_time: iso(at + 5 * MINUTE), ...over };
+  };
+  /** A look at `at`, an hourly start of the CronJob that ended well, and the record it left. */
+  const look = (at: number, ...recent: Recorded[]): WorkloadObservation =>
+    job({
+      last_schedule_time: iso(at),
+      last_success_time: iso(at + 2000),
+      job: { name: 'jobs/nightly', recent_runs: recent },
+    });
+  const all = (runs: JobRunStore) => runs.runs('nightly', 50).map((run) => [run.scheduled_at, run.state, run.reason]);
+
+  it('are what the record tells, however often the CronJob looked', () => {
+    const runs = store();
+    const yesterday = slot(1, { state: 'succeeded' });
+    const { end_time: _, ...open } = slot(0, {
+      state: 'running',
+      error: { reason: 'upload_refused', retryable: true },
+    });
+    runs.ingest([look(NINE, open, yesterday)], NINE + MINUTE);
+    runs.ingest([look(NINE + HOUR, open, yesterday)], NINE + HOUR + MINUTE);
+    expect(all(runs)).toEqual([
+      [NINE, 'running', 'upload_refused'],
+      [NINE - DAY, 'succeeded', null],
+    ]);
+    const late = slot(0, { state: 'failed', error: { reason: 'upload_refused' }, end_time: iso(NINE + 12 * HOUR) });
+    runs.ingest([look(NINE + 13 * HOUR, late, yesterday)], NINE + 13 * HOUR + MINUTE);
+    expect(all(runs)).toEqual([
+      [NINE, 'failed', 'upload_refused'],
+      [NINE - DAY, 'succeeded', null],
+    ]);
+    expect(runs.runs('nightly', 1)[0]?.finished_at).toBe(NINE + 12 * HOUR);
+  });
+
+  it('leave out a time that nothing was tried for, and one before the job was there', () => {
+    const runs = store();
+    const owed = { create_time: iso(NINE), state: 'queued' } as const;
+    const before = slot(2, { state: 'failed', error: { reason: 'job_first_seen' } });
+    runs.ingest([look(NINE, owed, slot(1, { state: 'succeeded' }), before)], NINE + MINUTE);
+    expect(all(runs)).toEqual([[NINE - DAY, 'succeeded', null]]);
+  });
+
+  it('take the place of the looks kept since the record’s oldest run', () => {
+    const runs = store();
+    const plain = (at: number) => job({ last_schedule_time: iso(at), last_success_time: iso(at + 2000) });
+    const old = NINE - 3 * DAY;
+    for (const at of [old, NINE - DAY + HOUR, NINE - HOUR]) runs.ingest([plain(at)], at + MINUTE);
+    const kept = [slot(0, { state: 'succeeded' }), slot(1, { state: 'succeeded' })];
+    runs.ingest([look(NINE, ...kept)], NINE + 6 * MINUTE);
+    expect(all(runs).map(([at]) => at)).toEqual([NINE, NINE - DAY, old]);
+    // A report that could not read the record keeps the look until the next one that did.
+    runs.ingest([plain(NINE + HOUR)], NINE + HOUR + MINUTE);
+    runs.ingest([look(NINE + 2 * HOUR, ...kept)], NINE + 2 * HOUR + MINUTE);
+    expect(all(runs).map(([at]) => at)).toEqual([NINE, NINE - DAY, old]);
+  });
+
+  it('end without an outcome once the record has forgotten them, and are kept as long as any other', () => {
+    const runs = store();
+    const { end_time: _, ...open } = slot(3, { state: 'running' });
+    runs.ingest([look(NINE - 3 * DAY, open)], NINE - 3 * DAY + MINUTE);
+    const old = slot(RUNS_KEPT_DAYS + 1, { state: 'succeeded' });
+    runs.ingest([look(NINE, slot(0, { state: 'succeeded' }), slot(1, { state: 'succeeded' }))], NINE + 6 * MINUTE);
+    expect(all(runs).at(-1)).toEqual([NINE - 3 * DAY, 'unseen', null]);
+    runs.ingest([look(NINE + HOUR, slot(0, { state: 'succeeded' }), old)], NINE + HOUR);
+    expect(all(runs)).toEqual([[NINE, 'succeeded', null]]);
   });
 });
