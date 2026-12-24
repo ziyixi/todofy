@@ -99,3 +99,6 @@ async def test_every_call_of_todofy(waits):
     await digest.fetch(datetime.datetime.now(datetime.UTC).date().isoformat())
     assert len(asked) >= 4
     assert (max(asked), max(waits)) == declared("todofy")[:2]
+    # A copy outlasts the 110 s its relay waits for the notes application: one
+    # given up earlier is sent again while the first is still being written.
+    assert max(asked) > 110

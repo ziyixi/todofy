@@ -8,6 +8,7 @@ import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb
 import {
   blackhole,
   callReal,
+  delay,
   expect,
   expectCall,
   reply,
@@ -96,6 +97,14 @@ serviceTest('answers the newsletter in time while the applications behind its ro
   expect(await newsletter(service, 'POST', '/api/newsletter/archive', { title: 'Synthetic' })).toBe(503);
   expect(Date.now() - started).toBeLessThan(patience / 10);
   expect(await newsletter(service, 'GET', '/api/newsletter/feedback')).toBe(200);
+  expect(await newsletter(service, 'POST', '/api/newsletter/archive', { title: 'Synthetic' })).toBe(200);
+});
+
+serviceTest('answers a copy that the notes application writes for more than a minute', async (context) => {
+  neighbours(context);
+  // 3.5 s are 84 s of the gateway's own time. Given up, the newsletter would send it again beside the first write.
+  expectCall(context.binding('NEWSLETTER_ARCHIVE')).willOnce(delay(3500, reply({ outcome: 'created' })));
+  const service = await context.start({ env, timeScale: 0.03 });
   expect(await newsletter(service, 'POST', '/api/newsletter/archive', { title: 'Synthetic' })).toBe(200);
 });
 

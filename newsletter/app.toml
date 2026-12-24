@@ -43,8 +43,9 @@ no_proto = "reports and the owner's notes on paths other systems use too (todofy
 host = "daily"
 via = "http"
 name = "TODO_API_BASE"
-attempt_ms = 60000
-deadline_ms = 65000
+# The longest is a copy for the notes: Todofy itself waits 110 s for the notes application.
+attempt_ms = 115000
+deadline_ms = 120000
 attempts = 1
 
 # Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
