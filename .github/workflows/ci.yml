@@ -89,6 +89,8 @@ jobs:
       recipe_check_matrix: ${{ steps.releases.outputs.recipe_check_matrix }}
       # A branch push that changes a VPS service's image or the install path: the clean VPS drill must pass.
       vps_drill: ${{ steps.drill.outputs.vps_drill }}
+      # A branch push that changes what a rebuild on another Cloudflare account reads: the new account drill must pass.
+      account_drill: ${{ steps.drill.outputs.account_drill }}
       base: ${{ steps.baseline.outputs.base }}
       # Tree reuse: none, full, partial or merged, and the green branch run that scope relies on (merged: the newest
       # merged pull request's).
@@ -294,13 +296,13 @@ jobs:
           REUSE_RUN: ${{ steps.baseline.outputs.reuse_run_id }}
         run: |
           python3 tools/bazel/ci/releases.py select --plan bazel-plan.json --app "$RELEASE_APP" --reuse-run "$REUSE_RUN"
-      - name: Decide whether the clean VPS drill must pass
+      - name: Decide which drills must pass
         id: drill
         if: github.event_name == 'push' && github.ref != 'refs/heads/main' && steps.settings.outputs.targets == ''
         env:
           VERIFIED_ANCESTOR: ${{ steps.baseline.outputs.verified_ancestor }}
         run: >-
-          python3 .github/scripts/vps_drill_needed.py --plan bazel-plan.json --ancestor "$VERIFIED_ANCESTOR"
+          python3 .github/scripts/drills_needed.py --plan bazel-plan.json --ancestor "$VERIFIED_ANCESTOR"
           --github-output "$GITHUB_OUTPUT"
       # In full scope the reused branch run compared this same tree against this same base (its Changes job, which
       # its CI gate required, ran this step), so main does not repeat it. Partial and none compare here.
@@ -792,9 +794,22 @@ jobs:
     permissions:
       contents: read
 
+  # A rebuild step that a change forgot shows only with another account's values: the branch is rebuilt for a synthetic
+  # Cloudflare account and its Python tests run there (docs/ci-cd.md).
+  new-account:
+    name: New account drill
+    needs: changes
+    if: needs.changes.outputs.account_drill == 'true'
+    uses: ./.github/workflows/account-drill.yml
+    with:
+      quick: true
+      slots: ${{ needs.changes.outputs.drill_slots }}
+    permissions:
+      contents: read
+
   gate:
     name: CI gate
-    needs: [changes, checks, artifacts, private-prep, private, private-order, vps-drill, vps-drill-again]
+    needs: [changes, checks, artifacts, private-prep, private, private-order, vps-drill, vps-drill-again, new-account]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -814,6 +829,8 @@ jobs:
           HAS_DRILL: ${{ needs.changes.outputs.vps_drill }}
           DRILL_PASSED: ${{ needs.vps-drill.outputs.passed }}
           DRILL_AGAIN: ${{ needs.vps-drill-again.result }}
+          HAS_ACCOUNT: ${{ needs.changes.outputs.account_drill }}
+          ACCOUNT: ${{ needs.new-account.result }}
           REUSE_SCOPE: ${{ needs.changes.outputs.reuse_scope }}
           REUSE_RUN: ${{ needs.changes.outputs.reuse_run_id }}
         run: |
@@ -824,6 +841,7 @@ jobs:
           if [ "$HAS_PRIVATE" = true ]; then test "$PRIVATE" = success; fi
           if [ "$HAS_PRIVATE_ORDER" = true ]; then test "$PRIVATE_ORDER" = success; fi
           if [ "$HAS_DRILL" = true ] && [ "$DRILL_PASSED" != true ]; then test "$DRILL_AGAIN" = success; fi
+          if [ "$HAS_ACCOUNT" = true ]; then test "$ACCOUNT" = success; fi
           # Checks and archives another run proved are not selected here; full, partial or merged reuse names that
           # green run.
           case "$REUSE_SCOPE" in

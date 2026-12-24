@@ -14,7 +14,7 @@ from workflow_sources import workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
 WORKFLOWS = {"tasks-mac.yml": "build"}
-# vps_drill_needed.py reads the drill's paths, for the branch runs of ci.yml.
+# drills_needed.py reads the drill's paths, for the branch runs of ci.yml.
 READ = (*WORKFLOWS, "vps-drill.yml")
 PATHS = ["newsletter/**", "!newsletter/docs/**", "go.mod", "tools/bundle*"]
 

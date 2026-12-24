@@ -218,7 +218,7 @@ class DependencyWorkspaces(unittest.TestCase):
         workflow = workflow_data(ROOT / ".github/workflows/dependency-audit.yml")
         self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        [job] = workflow["jobs"].values()
+        job = workflow["jobs"]["audit"]
         self.assertEqual(job["permissions"], {"contents": "read"})
         checkout, install, scan = job["steps"]
         self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
