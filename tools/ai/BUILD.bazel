@@ -54,4 +54,7 @@ source_audit_files(
     deps = ["//tools/ai/test:source_audit_files"],
 )
 
-scripts_lint(visibility = ["//tools:__pkg__"])
+scripts_lint(
+    sources = ["//tools/ai/test:lint_sources"],
+    visibility = ["//tools:__pkg__"],
+)

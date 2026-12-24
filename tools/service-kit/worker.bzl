@@ -411,17 +411,15 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
             web = web,
             worker = worker_name or app,
         )
-    ts_source_library(
-        name = "support",
-        testonly = True,
-        srcs = native.glob(["*.ts"], allow_empty = True, exclude = ["*.fault.test.ts"]),
-    )
+    helpers = native.glob(["*.ts"], allow_empty = True, exclude = ["*.fault.test.ts"])
+    ts_source_library(name = "support", testonly = True, srcs = helpers)
     service_test(
         name = "fault_test",
         srcs = native.glob(["*.fault.test.ts"]),
         also = {"vps": ":service_vps"} if vps else {},
         data = data,
         fakes = [":support", _worker(app) + "/src:plugin_fakes"] + fakes,
+        lint_srcs = helpers,
         service = ":service",
     )
     source_audit_files()

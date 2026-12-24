@@ -209,12 +209,12 @@ def typecheck_test(name, srcs, data):
         include_types = True,
     )
 
-def _checked(name, srcs, data):
+def _checked(name, srcs, data, lint_srcs = []):
     typecheck_test(name = name + "_types", srcs = srcs, data = data)
 
     # A package of the private checkout is linted by its own repository's preset, from an eslint.config.js beside it.
     config = {"data": ["//:eslint_preset"], "source_root": "private"} if native.repo_name() else {"config": _LINT}
-    eslint_test(name = name + "_lint", sources = srcs, **config)
+    eslint_test(name = name + "_lint", sources = srcs + lint_srcs, **config)
 
 def service_fakes(name = "testing", srcs = ["index.ts"], deps = []):
     """`tools/<plugin>/testing/`: a plugin's fakes and ready fault tests, imported as `@ziyixi/service-test/<plugin>`.
@@ -234,7 +234,7 @@ def service_fakes(name = "testing", srcs = ["index.ts"], deps = []):
     native.test_suite(name = "check", tests = [":" + name + "_lint", ":" + name + "_types"], visibility = ["//tools:__pkg__"])
     source_audit_files()
 
-def service_test(name, service, srcs, also = {}, fakes = [], data = [], size = "medium", tags = [], **kwargs):
+def service_test(name, service, srcs, also = {}, fakes = [], data = [], lint_srcs = [], size = "medium", tags = [], **kwargs):
     """Fault tests of a running service, one test per `serviceTest(...)` in the files; `:check` runs them with the type
     check and the lint of the files.
 
@@ -245,6 +245,7 @@ def service_test(name, service, srcs, also = {}, fakes = [], data = [], size = "
       also: the same service run another way, by the suffix of its test: every test runs there as well.
       fakes: libraries of fakes, each `//tools/<name>/testing`, imported as `@ziyixi/service-test/<name>`.
       data: further files the tests read.
+      lint_srcs: the helper files beside the tests; no other target lints them.
       size: the Bazel test size; a fault test must not wait for real timeouts, so it stays small.
       tags: further tags; every one of these tests also has the tag `service`.
       **kwargs: passed to the test rule.
@@ -267,7 +268,7 @@ def service_test(name, service, srcs, also = {}, fakes = [], data = [], size = "
             tags = ["service"] + tags,
             **kwargs
         )
-    _checked(name, srcs, inputs + [service])
+    _checked(name, srcs, inputs + [service], lint_srcs)
     native.test_suite(
         name = "check",
         tests = [":" + test for test in tests] + [":" + name + "_lint", ":" + name + "_types"],

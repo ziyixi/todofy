@@ -113,20 +113,21 @@ def package_lint(deps, name = "lint", **kwargs):
         **kwargs
     )
 
-def scripts_lint(name = "lint", **kwargs):
+def scripts_lint(name = "lint", sources = [], **kwargs):
     """Lint the scripts of this package and its plain subdirectories (deploy scripts, owner tools, their tests).
 
     The package's eslint.config.js calls the `scripts` preset of tools/config/eslint.mjs (no type information).
 
     Args:
       name: the test's name.
+      sources: js_library targets with the scripts of a subdirectory that is a package of its own: the glob ends there.
       **kwargs: passed to eslint_test.
     """
-    sources = native.glob(["**/*.js", "**/*.cjs", "**/*.mjs", "**/*.ts", "**/*.mts"], allow_empty = True)
-    if not sources:
+    scripts = native.glob(["**/*.js", "**/*.cjs", "**/*.mjs", "**/*.ts", "**/*.mts"], allow_empty = True)
+    if not scripts:
         fail("scripts_lint: no scripts in " + native.package_name())
     eslint_test(
         name = name,
-        sources = sources,
+        sources = scripts + sources,
         **kwargs
     )
