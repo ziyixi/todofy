@@ -56,6 +56,9 @@ REPOSITORY_WIDE = {"PLATFORM_PENDING_WITHOUT_HANDOFF", "PLATFORM_COVER_INVALID"}
 # of the same app, or a VPS volume.
 UNSAID = {"PLATFORM_DATA_MISSING", "PLATFORM_STATE_NOTE_MISSING", "PLATFORM_UNDECLARED"}
 
+# The plugin whose needs each app writes for itself (tools/ai/defs.bzl), so that its package has none to hand over.
+OWN_NEEDS = {"ai-kit": "ai"}
+
 # The packages of a plugin whose code an app uses without the plugin, and why. The entry goes when the reason does.
 WITHOUT_PLUGIN = {
     "dashboard": {"ops-kit": "it is Home, which reads the status of the others"},
@@ -231,7 +234,7 @@ def check(
     used, listed = {str(need.get("plugin")) for need in needs}, set(app.sections["plugins"])
     if used != listed:
         problems.append(f"app.toml 写了插件 {sorted(listed)}，构建文件引入的是 {sorted(used)}：两边要一样")
-    return problems + package_problems(name, listed, packages or [], worker_plugins or {})
+    return problems + package_problems(name, listed, packages or [], OWN_NEEDS | (worker_plugins or {}))
 
 
 def main() -> int:

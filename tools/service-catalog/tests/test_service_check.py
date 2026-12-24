@@ -161,6 +161,10 @@ class Needs(unittest.TestCase):
             self.assertEqual(package_problems("notes", {"ai"}, both, plugins), [])
             (unused,) = package_problems("notes", {"ai"}, used, plugins)
             self.assertIn("已经用不着", unused)
+        # The package of `ai` hands over no needs (OWN_NEEDS) and is held to the same.
+        without = tomllib.loads(MANIFEST.replace("[plugins.ai]", ""))
+        (alone,) = check(without, [tomllib.loads(CONFIG)], [BUNDLE], [], packages=used)
+        self.assertIn("没有插件 ai", alone)
 
     def test_a_capability_the_profile_needs_is_not_forgotten(self):
         found = problems(AI, manifest=MANIFEST.replace('state = "stateless"', 'state = "stateful"'))
