@@ -231,7 +231,7 @@ loss = "now"
 loss_text = "新邮件没有在分级和归档"
 repair = "claude"
 caused_by = [{ code = "gmail_auth_failed" }, { code = "gmail_not_configured" }, { code = "maintenance_mode" }]
-note = "30 分钟没有完整同步过一次。看最近一次同步的错误码和定时器。"
+note = "30 分钟没有完整同步过一次。指标里 cause_ 开头的是最近几次同步的错误码；一个都没有，就看定时器。"
 test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]

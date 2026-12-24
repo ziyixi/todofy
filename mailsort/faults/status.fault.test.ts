@@ -4,9 +4,18 @@ import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { Code } from '@ziyixi/proto/rpc-status';
-import { expect, expectCall, onCall, replyHttp, serviceTest, waitFor, type RunningService } from '@ziyixi/service-test';
+import {
+  expect,
+  expectCall,
+  onCall,
+  reply,
+  replyHttp,
+  serviceTest,
+  waitFor,
+  type RunningService,
+} from '@ziyixi/service-test';
 import { answer, failed, quotaUsedUp } from '@ziyixi/service-test/ai';
-import { reported } from '@ziyixi/service-test/status';
+import { causes, reported } from '@ziyixi/service-test/status';
 import { classify } from '../worker/ai/classify.ts';
 import { mailArrives, mailbox, P2, pass, readyMailbox, sorted } from './gmail.ts';
 
@@ -56,6 +65,8 @@ serviceTest('says that it reads no mail while Gmail is down, or once its login i
   onCall(context.mockHost('https://gmail.googleapis.com', 'GET', '/*')).willByDefault(replyHttp(503, '{}'));
   await pass(service, set, 4 * HOUR);
   await tells(service, 'sync_stale');
+  // The clock alone makes it stale; the reason is there once a pass has asked Gmail.
+  await waitFor(async () => expect(await causes(service, 'sync_stale')).toEqual(['history_503']), { timeout: 10_000 });
   await service.restart({ env: { GMAIL_REFRESH_TOKEN: '' } });
   expect(await reported(service)).toContain('gmail_not_configured');
 });

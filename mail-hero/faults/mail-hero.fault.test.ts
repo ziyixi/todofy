@@ -3,7 +3,6 @@
  * its coordinator, from a mail that comes in to the webhook it ends as. Every address and mail is invented.
  */
 import { Health } from '@ziyixi/proto/ops/v1/ops_pb';
-
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { ReceiveMode } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import {

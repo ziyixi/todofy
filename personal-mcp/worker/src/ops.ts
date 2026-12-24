@@ -6,7 +6,7 @@
  */
 import { drillOps, verifyOps } from '@ziyixi/backup-kit';
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
-import { joinParts, type SignalFacts, writeStatus } from '@ziyixi/ops-kit';
+import { causeMetrics, joinParts, type SignalFacts, writeStatus } from '@ziyixi/ops-kit';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { STORE_OBJECT, type Env } from './env.ts';
@@ -53,8 +53,12 @@ function connectionSignals(status: ConnectionStatus, failed: number) {
       code: 'subscription_rejected',
       metrics: { rpc_code: status.last_subscription_request.rpc_code ?? 0 },
     });
-  const sourceErrors = status.sources.filter((source) => source.error_code !== null).length;
-  if (sourceErrors) signals.push({ code: 'source_unavailable', metrics: { count: sourceErrors } });
+  const silent = status.sources.filter((source) => source.error_code !== null);
+  if (silent.length > 0)
+    signals.push({
+      code: 'source_unavailable',
+      metrics: { count: silent.length, ...causeMetrics(silent.map(({ error_code: code }) => [code, 1])) },
+    });
   return signals;
 }
 

@@ -19,6 +19,7 @@
 import { GuardLevel, type GuardState } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import {
+  causeMetrics,
   guardAnswer,
   guardInForce,
   setGuardRows,
@@ -93,15 +94,6 @@ interface WatchCounts {
   causes: Map<string, number>;
 }
 
-/** How many of a signal's numbers say why: the contract allows 12, and the count is one. */
-const CAUSES_SHOWN = 11;
-
-/** `watches_broken`'s numbers: how many watches, and how many for each reason, never which ones. */
-function brokenMetrics({ broken, causes }: WatchCounts): Record<string, number> {
-  const shown = [...causes].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, CAUSES_SHOWN);
-  return { count: broken, ...Object.fromEntries(shown.map(([code, count]) => [`cause_${code.toLowerCase()}`, count])) };
-}
-
 function watchCounts(store: Store): WatchCounts {
   const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null, causes: new Map() };
   for (const row of store.all<{
@@ -134,7 +126,13 @@ function stateSignals(
   const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
   const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (watches.broken > 0)
-    signals.push(signal('watches_broken', brokenMetrics(watches), watches.brokenSince ?? undefined));
+    signals.push(
+      signal(
+        'watches_broken',
+        { count: watches.broken, ...causeMetrics(watches.causes) },
+        watches.brokenSince ?? undefined,
+      ),
+    );
   // The scheduler: no pass for twice the idle interval while there is something to check. status() arms a missing
   // alarm itself (state.ts), so this stays up only while passes fail or never run.
   const ranAt = Number.isFinite(lastAlarm) && lastAlarm > 0 ? lastAlarm : null;

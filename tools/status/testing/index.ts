@@ -32,6 +32,12 @@ export async function reported(service: RunningService): Promise<string[]> {
   return (await status(service)).signals.map(({ code }) => code).sort();
 }
 
+/** Why the app says it reports `code`: its codes, the most frequent first (ops-kit `causeMetrics`). */
+export async function causes(service: RunningService, code: string): Promise<string[]> {
+  const metrics = (await status(service)).signals.find((signal) => signal.code === code)?.metrics ?? {};
+  return Object.keys(metrics).flatMap((name) => (name.startsWith('cause_') ? [name.slice('cause_'.length)] : []));
+}
+
 /**
  * The tests every app with a status passes. `reads` names the bindings the status reads: while one of them fails or is
  * silent, the status says so instead of failing or being late itself. `others` answers what else the app asks once it

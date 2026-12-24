@@ -348,6 +348,11 @@ uses the plugin has them, so a shared error is written once. A plugin's card mar
 An app takes such a card, or another app's, with `from = "<plugin or app>"` and `code`, and writes only the fields that
 differ. Where a shared card's operation is not one the app has, its repair is `claude`.
 
+The app's own log is out of reach of whoever repairs it, so a signal carries the reason in its numbers: `cause_<code>`,
+the error code the app itself recorded, with how often it met it (`causeMetrics` in
+[ops-kit](../packages/ops-kit/README.md)). A code is a word of the code, never an address, a name or a message. An
+error whose code says it all needs none.
+
 Home's own cards are in `dashboard/app.toml`: about itself (`source` left out), about the account (`source =
 "cloudflare"`) and about any app (`source = "*"`, such as an app that cannot be reached). An app that can report nothing
 says why in `signals_none` instead of cards; so does a plugin.

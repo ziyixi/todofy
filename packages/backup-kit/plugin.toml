@@ -20,7 +20,7 @@ repair = "op"
 op = "backup_now"
 caused_by = [{ code = "backup_failed" }, { code = "maintenance_mode" }]
 test = "packages/backup-kit/test/write.test.ts"
-note = "三天没有完整的备份了。看备份作业记下的错误码和停在哪一步，再看存储桶的绑定。"
+note = "三天没有完整的备份了。指标里 cause_ 开头的是备份作业记下的错误码；再看存储桶的绑定。"
 
 [[signals]]
 code = "backup_failed"
@@ -32,7 +32,7 @@ repair = "op"
 op = "backup_now"
 caused_by = [{ code = "maintenance_mode" }]
 test = "packages/backup-kit/test/write.test.ts"
-note = "作业自己会再试。看它记下的错误码和停在哪一步；storage_error 是读数据、写存储桶或代码自己出错。"
+note = "作业自己会再试。指标里 cause_ 开头的是它记下的错误码；storage_error 是读数据、写存储桶或代码自己出错。"
 
 [[signals]]
 code = "backup_verify_failed"

@@ -8,6 +8,7 @@
  */
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import {
+  causeMetrics,
   setGuardRows,
   statusSignal as signal,
   statusTime,
@@ -127,7 +128,10 @@ function gmailSignals(
     return [
       signal(
         'sync_stale',
-        synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) },
+        {
+          ...(synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) }),
+          ...causeMetrics(store.errors().map((code) => [code, 1])),
+        },
         synced ?? undefined,
       ),
     ];

@@ -10,7 +10,7 @@ import {
   serviceTest,
   type RunningService,
 } from '@ziyixi/service-test';
-import { reported } from '@ziyixi/service-test/status';
+import { causes, reported } from '@ziyixi/service-test/status';
 import { DAY, delivered, env, forwarding, mail, MINUTES, opened, storage, target } from './mail.ts';
 
 const HOUR = 60 * MINUTES;
@@ -81,6 +81,7 @@ for (const [answer, code] of [
     expect(await reported(service)).not.toContain(code);
     await service.receiveMail(mail('first'));
     await tells(service, code);
+    expect(await causes(service, code)).toEqual([`http_${answer.toString()}`]);
   });
 
 serviceTest('says that mail waits for more than an hour, until it is delivered', async (test) => {
@@ -95,6 +96,7 @@ serviceTest('says that mail waits for more than an hour, until it is delivered',
   expect(await reported(service)).not.toContain('pending_stale');
   await service.advanceClock(HOUR);
   expect(await reported(service)).toContain('pending_stale');
+  expect(await causes(service, 'pending_stale')).toEqual(['http_503']);
   expectCall(hook).willRepeatedly(replyHttp(204));
   await service.advanceClock(HOUR);
   await delivered(service);
@@ -110,6 +112,7 @@ serviceTest('says that a mail could not be read', async (test) => {
     raw: unread.raw.replace('text/plain; charset=utf-8', 'multipart/mixed; boundary=""'),
   });
   await tells(service, 'parse_failed');
+  expect(await causes(service, 'parse_failed')).toEqual(['mime_boundary_invalid']);
 });
 
 serviceTest('says that a mail came in while its settings could not be read, and is only kept', async (test) => {

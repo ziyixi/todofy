@@ -187,7 +187,7 @@ name = "近 24 小时有上传条目被拒收"
 loss = "now"
 loss_text = "有几条浏览记录没有记下来"
 repair = "claude"
-note = "指标是被拒的条数。看拒收的错误码：多半是新扩展发来的格式服务端不认得。"
+note = "指标是被拒的条数，cause_ 开头的是拒收的错误码：多半是新扩展发来的格式服务端不认得。"
 
 [[signals]]
 code = "storage_high"

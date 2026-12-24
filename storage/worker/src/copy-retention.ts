@@ -39,7 +39,7 @@ import { providerPath, providerRoot } from './keys.ts';
 import { objectMetadata } from './objects.ts';
 import type { ListedCopy } from './write-days.ts';
 import { SIGNALS } from './signals.ts';
-import type { SignalFacts } from '@ziyixi/ops-kit';
+import { causeMetrics, type SignalFacts } from '@ziyixi/ops-kit';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -548,7 +548,7 @@ export async function retentionStep(deps: RetentionDeps, now: number): Promise<v
 
 /**
  * ops-v1: copy_retention_failed while a planned namespace's plan failed FAILED_ERRORS times in a row (metric
- * `namespaces`); a hold is no failure (restore_drill_stale reports a missing drill). Counter
+ * `namespaces`, and why); a hold is no failure (restore_drill_stale reports a missing drill). Counter
  * `copy_retention_retired`: the copies the newest plans retired, all namespaces together.
  */
 export function retentionOps(state: RetentionState | null) {
@@ -557,7 +557,11 @@ export function retentionOps(state: RetentionState | null) {
   if (state === null) return { counters, signals };
   const all = Object.values(state.namespaces);
   counters.copy_retention_retired = all.reduce((sum, namespace) => sum + namespace.retired, 0);
-  const failing = all.filter((namespace) => namespace.errors >= FAILED_ERRORS).length;
-  if (failing > 0) signals.push({ code: 'copy_retention_failed', metrics: { namespaces: failing } });
+  const failing = all.filter((namespace) => namespace.errors >= FAILED_ERRORS);
+  if (failing.length > 0)
+    signals.push({
+      code: 'copy_retention_failed',
+      metrics: { namespaces: failing.length, ...causeMetrics(failing.map(({ code }) => [code, 1])) },
+    });
   return { counters, signals };
 }
