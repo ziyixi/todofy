@@ -176,11 +176,13 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
   let state = row.state;
   let pauseReason = row.pause_reason;
   const events: ('watch_broken' | 'watch_paused')[] = [];
-  if (state !== 'paused' && at.now - start >= AUTO_PAUSE_AFTER_MS) {
+  // A host that puts requests off can make two failures last two weeks: the owner is told of the third at the latest.
+  const broken = failures >= BROKEN_AFTER_FAILURES;
+  if (broken && state !== 'paused' && at.now - start >= AUTO_PAUSE_AFTER_MS) {
     state = 'paused';
     pauseReason = 'broken_too_long';
     events.push('watch_paused');
-  } else if (state === 'active' && failures >= BROKEN_AFTER_FAILURES) {
+  } else if (broken && state === 'active') {
     state = 'broken';
     events.push('watch_broken');
   }

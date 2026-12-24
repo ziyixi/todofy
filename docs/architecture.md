@@ -18,13 +18,16 @@ flowchart LR
   Hero -->|tiers, briefs: read only| Mailsort & Todofy
   Mailsort -->|today's counts: read only| Hero & Todofy
   Todofy -->|machine reports| Newsletter
-  Watch -->|create-only notification| Tasks
+  Watch -->|changes and failures: read only| Flows[自动化]
+  Flows -->|create-only task| Tasks
+  Flows --> Books
   Gmail <-->|own labels and Inbox only| Mailsort
   Browser[Chrome / Orion extension] --> Recall
   Recall -->|confirmed archive| Dropbox
   Todofy --> Router[Model Router]
   Mailsort --> Router
   Books --> Router
+  Flows --> Router
   Convert[Books converter on VPS] -->|asks for work| Books
   Newsletter --> Router
   Router --> OpenAI[OpenAI API]
@@ -99,7 +102,7 @@ Its PWA and Mac app read generated APIs and bounded pages, with details loaded o
 Todoist.
 
 Todofy keeps mail/summary data. Tasks reads its private Mail entry and creates a task only on explicit conversion.
-An app sends the owner a reminder through create-only TaskInbox under its own name (`packages/notify-kit`; Watch).
+An app sends the owner a reminder through create-only TaskInbox under its own name. For watched pages 自动化 does it.
 Personal MCP uses its declared generic Tasks API access. A drag into a day changes the execution queue, not the real
 due date or Deadline.
 
@@ -141,7 +144,8 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Todofy | Thin TS gateway and private TS DO, the ledger's only writer. Model Router calls, retained summaries and machine reports; no task creation. Daily D1 backups, the newest also in Dropbox through `BackupObjects` over JS RPC. |
 | Tasks | Native task/planning store and PWA, bounded private APIs, TaskJobs scheduling and its own backup. |
 | Links | Public/private short links and owner launcher. Anonymous resolve is one primary-key read, zero writes/logs, 302/no-store; no enumeration. Independent backup Alarm. |
-| Watch | SQLite DO and private evidence R2, no model judgment. Stored rendered/text/screenshot evidence goes to the assistant. Notifications contain only permitted metadata, never watched text/URL. |
+| Watch | SQLite DO and private evidence R2, no model judgment. Stored rendered/text/screenshot evidence goes to the assistant. 自动化 lists its changes and tells the owner. |
+| 自动化 (flows) | Small links between apps, each a checked-in YAML file: it lists or is given a subject, calls the listed methods of other apps step by step and keeps each run for 400 days. Tasks it makes hold the owner's name of a page and a link, never page text. |
 | Mailsort | Existing Gmail grant, own labels/Inbox only, one maintained prompt through Router. No mark-read/send/delete. Bounded recent intake, modes/write ledger and independent backups. |
 | Recall | Multi-device extension intake, visit/index state and retained text/screenshots. Files leave Cloudflare only after confirmed Dropbox archive. Machine tokens are route-scoped digests. |
 | Books | The owner's PDFs as books that turn pages: shelf, places, marks and reading time in one SQLite DO, the files and their converted text in two private buckets. A converter on the VPS asks for work with its own token; nothing calls it. Deleted books come back for 30 days. Titles and words stay out of logs and of Home. |

@@ -477,7 +477,7 @@ describe('the Tasks sink', () => {
     expect(await pending()).toBe(0);
   });
 
-  it('tells only what happened before 自动化 took over, and keeps every event for the feed', async () => {
+  it('tells only what happened before 自动化 took over, and keeps a row of every event', async () => {
     const cut = TOLD_BY_FLOWS_FROM;
     const url = (id: string) => `https://${id}.example.com/p`;
     const down = { status: 500, body: 'down' };

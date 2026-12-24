@@ -614,6 +614,25 @@ describe('stage 0: the health gate', () => {
     expect(resumed.health?.consecutiveFailureCount).toBe(0);
   });
 
+  it('two failures two weeks apart pause nothing: only the third does, and the owner is told', async () => {
+    const url = 'https://rarely.example.com/p';
+    h.sites.html(url, page('P', '<p>Its host puts most requests off for a day.</p>'));
+    await watchOf('rarely', { uri: url, checkIntervalMinutes: 1440 });
+    h.sites.set(url, { status: 404, body: 'gone' });
+    await later(27);
+    await later(15 * 24);
+    expect(await health('rarely')).toMatchObject({
+      state: Watch_State.ACTIVE,
+      health: { consecutiveFailureCount: 2 },
+    });
+    await later(27);
+    expect(await health('rarely')).toMatchObject({
+      state: Watch_State.PAUSED,
+      pause: Watch_PauseReason.BROKEN_TOO_LONG,
+      health: { consecutiveFailureCount: 3 },
+    });
+  });
+
   it('a challenge page, a page too short, a missing selector and mojibake each fail with their code', async () => {
     const cases: [string, Parameters<Harness['sites']['set']>[1], WatchInit, FailureReason][] = [
       [
