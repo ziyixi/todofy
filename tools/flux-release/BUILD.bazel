@@ -135,6 +135,7 @@ py_library(
     srcs = ["compare.py"],
     imports = ["."],
     deps = [
+        ":observe",
         ":release_identity",
         ":status",
         ":transport",
