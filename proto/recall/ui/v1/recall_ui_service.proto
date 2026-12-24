@@ -89,6 +89,18 @@ service RecallUiService {
     option (google.api.method_signature) = "name";
   }
 
+  // Deletes every page one of the owner's site-only patterns covers (AIP-136), each the way DeletePage deletes one:
+  // what recall kept before the pattern was added, and the site's bare records since. The first pages go before the
+  // answer; the others are marked in the same step, and the alarm goes on with them until none is left. A page first
+  // recorded after the call is never among them. NOT_FOUND when the settings no longer hold the pattern.
+  rpc ForgetPages(ForgetPagesRequest) returns (ForgetPagesResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/pages:forget"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
+  }
+
   // Searches the pages (AIP-136): the query over titles, URLs and captured texts, narrowed by a time range, a site,
   // a type and a minimum of focus, sorted by relevance or by the latest visit. A GET: a search is a URL the owner can
   // reload and go back to.
@@ -282,6 +294,28 @@ message DeletePageRequest {
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
+}
+
+// Input of ForgetPages.
+message ForgetPagesRequest {
+  // One of Settings.site_only_patterns, as it stands there. It covers what it covers for a new visit: its host and the
+  // subdomains, and with a path only what is under that path.
+  string site_only_pattern = 1 [(google.api.field_behavior) = REQUIRED];
+  // AIP-163: only answers how many pages would be deleted.
+  bool validate_only = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The idempotency key (AIP-155), in the body; see RecallUiService.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of ForgetPages.
+message ForgetPagesResponse {
+  // The pages the pattern covers.
+  int32 page_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Those of them the alarm has still to delete; 0 when they are all gone, and with `validate_only`.
+  int32 remaining_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of SearchPages. Every field narrows the result; none at all lists every page by its latest visit. The UI's

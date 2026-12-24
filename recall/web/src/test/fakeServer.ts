@@ -36,6 +36,7 @@ import {
 } from '@ziyixi/proto/recall/ui/v1/page_pb';
 import {
   ConnectDropboxBackupResponseSchema,
+  ForgetPagesResponseSchema,
   ListDocumentsResponseSchema,
   ListSitesResponseSchema,
   ListVisitsResponseSchema,
@@ -228,6 +229,8 @@ export class FakeServer {
   capped = false;
   /** SearchPages answers SEARCH_OVER_BUDGET (today's read budget is spent). */
   overBudget = false;
+  /** Pages one ForgetPages deletes before it answers. */
+  forgetBatch = 200;
   /** GetActivity answers UNAVAILABLE. */
   activityFails = false;
   /** Fields of GetServiceStatus that a test sets (the rest as below). */
@@ -280,6 +283,20 @@ export class FakeServer {
         this.pages = this.pages.filter((item) => item.name !== request.name);
         this.visits = this.visits.filter((item) => !item.name.startsWith(`${request.name}/`));
         return Promise.resolve(create(EmptySchema, {}));
+      },
+      // As the Worker for a host pattern: its pages and its subdomains', at most `forgetBatch` before the answer.
+      forgetPages: ({ siteOnlyPattern, validateOnly }) => {
+        const pattern = this.settings.siteOnlyPatterns.find((item) => item === siteOnlyPattern) ?? notFound();
+        const covered = this.pages.filter(({ site }) => site === pattern || site.endsWith(`.${pattern}`));
+        if (validateOnly) return Promise.resolve(create(ForgetPagesResponseSchema, { pageCount: covered.length }));
+        const gone = new Set(covered.slice(0, this.forgetBatch));
+        this.pages = this.pages.filter((item) => !gone.has(item));
+        return Promise.resolve(
+          create(ForgetPagesResponseSchema, {
+            pageCount: covered.length,
+            remainingCount: covered.length - gone.size,
+          }),
+        );
       },
       // As the Worker: every term must occur (ignoring case) in the title, URL or text; a range keeps the pages with an
       // overlapping visit and counts only those visits; ten a page, at most 200.

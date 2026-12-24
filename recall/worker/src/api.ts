@@ -18,6 +18,7 @@ import { readCapped } from '@ziyixi/proto/read-capped';
 import { SearchResultSchema, TextSegmentSchema } from '@ziyixi/proto/recall/ui/v1/page_pb';
 import {
   ConnectDropboxBackupResponseSchema,
+  ForgetPagesResponseSchema,
   ListDocumentsResponseSchema,
   ListSitesResponseSchema,
   ListVisitsResponseSchema,
@@ -47,6 +48,7 @@ import { base64Of } from './screenshot.ts';
 import { APP_KEY, backupMessage, startConnect } from './backup.ts';
 import { readBlob, readText, sha256Hex } from './blobs.ts';
 import { DropboxError, pkceChallenge, randomText, type DropboxEndpoints } from './dropbox.ts';
+import { coveredPages, forgetPages } from './forget.ts';
 import {
   ACTIVITY_DEFAULT_MS,
   ACTIVITY_MAX_MS,
@@ -335,7 +337,30 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     );
     ctx.searches.clear();
     // The texts leave R2 at once (the blob route reads R2 without asking the object); the alarm removes the rows.
-    if (deleted.rowid !== null) await deletePageBlobs(ctx.store, ctx.bucket, deleted.rowid);
+    if (deleted.rowid !== null) await deletePageBlobs(ctx.store, ctx.bucket, [deleted.rowid]);
+    await ctx.wake();
+    return answer;
+  },
+
+  async forgetPages(request, ctx) {
+    const pattern = parsePattern(request.siteOnlyPattern);
+    if (pattern === null || !readDenylist(ctx.store).siteOnly.includes(patternText(pattern))) fail('NOT_FOUND');
+    if (request.validateOnly)
+      return create(ForgetPagesResponseSchema, { pageCount: coveredPages(ctx.store, pattern).length });
+    let deleted: readonly number[] = [];
+    const answer = once(
+      ctx,
+      { requestId: request.requestId, method: 'ForgetPages', resource: request.siteOnlyPattern },
+      ForgetPagesResponseSchema,
+      () => {
+        const press = forgetPages(ctx.store, pattern, ctx.now);
+        deleted = press.deleted;
+        return create(ForgetPagesResponseSchema, { pageCount: press.count, remainingCount: press.remaining });
+      },
+    );
+    ctx.searches.clear();
+    // As DeletePage: the texts leave R2 at once, the alarm removes the rows, and here also the pages still marked.
+    await deletePageBlobs(ctx.store, ctx.bucket, deleted);
     await ctx.wake();
     return answer;
   },

@@ -39,18 +39,18 @@ export async function loadInto(
 }
 
 /**
- * Runs one user action with a fresh request ID (repeated once on a transient failure), then toasts `done` and runs
- * `after`; a failure only toasts its message, and answers null.
+ * Runs one user action with a fresh request ID (repeated once on a transient failure), then toasts `done` (or
+ * what it says of the answer) and runs `after`; a failure only toasts its message, and answers null.
  */
 export async function act<T>(
   run: (requestId: string) => Promise<T>,
-  done: string,
+  done: string | ((answer: T) => string),
   after: (answer: T) => Promise<void> | void,
 ): Promise<T | null> {
   const requestId = newRequestId();
   try {
     const answer = await withRetry(() => run(requestId));
-    toast(done);
+    toast(typeof done === 'string' ? done : done(answer));
     await after(answer);
     return answer;
   } catch (error) {

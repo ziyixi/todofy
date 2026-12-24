@@ -84,6 +84,12 @@ All reads join live pages, so its visits/documents disappear immediately; R2 del
 Late visits/captures from before deletion cannot revive the page. Dropbox gains the tombstone and keeps old files;
 the UI explains that those copies must be removed there separately if desired.
 
+A site put on 只记网站 keeps what was recorded before. ForgetPages (删除这个网站的记录 in 设置) deletes every page the
+pattern covers, judged by its URL with the rule new visits meet: the host, its subdomains, and only what is under a
+path. The owner page alone may call it; it first counts for the question, then a press marks exactly the live pages it
+covers and deletes the first 200 as DeletePage does. The alarm goes on with the marked ones, 200 a run within the day's
+maintenance allowance, so a closed tab or a restart leaves nothing half done and a page recorded later stays.
+
 Request-id answers last one day; usage lasts 400 days. Feed consumers expire after 30 days without a pull; recent
 errors and consumers are bounded. These bookkeeping limits do not authorize deleting browsing records.
 

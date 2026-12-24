@@ -68,6 +68,8 @@ export interface ViewContext {
   readonly replace: (path: string) => void;
   /** Leaves a page's detail for the page it was opened from; `changed`: what the views kept no longer holds. */
   readonly back: (changed?: boolean) => void;
+  /** What the views kept no longer holds (a deletion on this page): Back draws them anew. */
+  readonly changed: () => void;
   /** The service status of this page view (the header's), loaded once per navigation, and again after a failure. */
   readonly status: () => Promise<ServiceStatus>;
   /** Runs `cleanup` when the page is left (a view's document listeners). */
@@ -93,6 +95,18 @@ interface Kept {
 
 /** History entries kept at most (the oldest go first). */
 const KEPT_ENTRIES = 30;
+
+function trim(kept: Map<string, Kept>): void {
+  for (const key of kept.keys()) {
+    if (kept.size <= KEPT_ENTRIES) break;
+    kept.delete(key);
+  }
+}
+
+/** Leaves of what each entry kept only where its page was scrolled. */
+function dropViews(kept: Map<string, Kept>): void {
+  for (const [key, { scrollY }] of kept) kept.set(key, { scrollY, view: undefined });
+}
 
 /** Scrolls the page to `y` (the page's own scroller: the view restores where it was). */
 function scrollPage(y: number): void {
@@ -259,10 +273,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
       view: snapshot?.(),
       ...(detail ? { detail: { ...detail, scrollTop } } : {}),
     });
-    for (const key of kept.keys()) {
-      if (kept.size <= KEPT_ENTRIES) break;
-      kept.delete(key);
-    }
+    trim(kept);
   };
   const push = (path: string) => {
     remember();
@@ -281,9 +292,12 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
       window.history.replaceState(window.history.state, '', path);
     },
     back: (changed = false) => {
-      if (changed) for (const [key, { scrollY }] of kept) kept.set(key, { scrollY, view: undefined });
+      if (changed) dropViews(kept);
       if ((window.history.state as { from?: unknown } | null)?.from != null) window.history.back();
       else void go('/');
+    },
+    changed: () => {
+      dropViews(kept);
     },
     // A view's 重试 after a failed status asks again.
     status: () => {

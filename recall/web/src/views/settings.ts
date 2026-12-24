@@ -13,9 +13,9 @@
  *   window, chosen from a short list; shortening it asks first), how many texts are in the cloud and how many only in
  *   Dropbox, and a line while Dropbox keeps retention paused; today's records written and read against the daily
  *   budgets, the counts and how far back the text index reaches.
- * - 网站名单: the owner's patterns in two lists, 只记网站 (no title or path: their own banks) and 不存正文, each with
- *   ✕, an add field with its list chosen, the built-in lists folded. Every change sends only the two lists with the
- *   settings' etag.
+ * - 网站名单: the owner's patterns in two lists, 只记网站 (no title or path: their own banks), each with the way to its
+ *   earlier pages and 删除这个网站的记录 (forget.ts), and 不存正文; every one with ✕, an add field with its list chosen,
+ *   the built-in lists folded. Every change sends only the two lists with the settings' etag.
  *
  * The retention window and the lists share the settings' etag: each saves on top of the other's last change.
  */
@@ -28,6 +28,7 @@ import { ago, compact, count, monthText, ms } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 import { archiveProgress, backupLate, behindText, consumerName, late, STORAGE_HIGH_MIB } from '../health.ts';
 import { act, frame } from './common.ts';
+import { forgetButton } from './forget.ts';
 import { paintTokens } from './tokens.ts';
 import { devicesCard } from './devices.ts';
 import { captureDiagnosticCard } from './diagnostic.ts';
@@ -117,11 +118,11 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
     const [status, settings] = await Promise.all([ctx.status(), api.getSettings({ name: 'settings' })]);
     const shared: SettingsBox = { current: settings, adding: 'siteOnly', repaint: [] };
     const denylist = el('div', { class: 'denylist' });
-    paintDenylist(denylist, shared);
+    paintDenylist(ctx, denylist, shared);
     shared.repaint.push(() => {
       // What is typed and not added yet stays, the focus in it too.
       const typed = denylist.querySelector('input')?.value ?? '';
-      paintDenylist(denylist, shared, denylist.contains(document.activeElement));
+      paintDenylist(ctx, denylist, shared, denylist.contains(document.activeElement));
       const field = denylist.querySelector('input');
       if (field !== null) field.value = typed;
     });
@@ -465,6 +466,7 @@ const LIST_NAMES: Readonly<Record<List, string>> = { siteOnly: '只记网站', n
 
 /** The 网站名单 card while painted: where it draws, and the shared settings. */
 interface DenylistView {
+  readonly ctx: ViewContext;
   readonly box: HTMLElement;
   readonly shared: SettingsBox;
 }
@@ -473,13 +475,13 @@ interface DenylistView {
  * The 网站名单 card's body: the owner's patterns of both lists with ✕, the add field and its list, the built-in lists
  * folded. After an addition the add field keeps the focus.
  */
-function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false): void {
+function paintDenylist(ctx: ViewContext, box: HTMLElement, shared: SettingsBox, focusField = false): void {
   const settings = shared.current;
   const lists: Record<List, readonly string[]> = {
     siteOnly: settings.siteOnlyPatterns,
     noText: settings.denylistPatterns,
   };
-  const view: DenylistView = { box, shared };
+  const view: DenylistView = { ctx, box, shared };
   const field = el('input', {
     type: 'text',
     placeholder: 'example.com 或 example.com/path',
@@ -510,7 +512,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       list === 'siteOnly'
         ? { siteOnly: [...lists.siteOnly, value], noText: without('noText') }
         : { siteOnly: without('siteOnly'), noText: [...lists.noText, value] };
-    const note = list === 'siteOnly' ? '。之前的页面仍保留，可在查找里逐页删除。' : '';
+    const note = list === 'siteOnly' ? '。之前的页面仍保留，要删就点「删除这个网站的记录」。' : '';
     void saveLists(view, next, '已添加 ' + value + '（' + LIST_NAMES[list] + '）' + note, true);
   };
   field.addEventListener('keydown', (event) => {
@@ -527,7 +529,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       '只记网站：只记录访问时间和网站，不记标题和路径（自己的银行、私人网站）。不存正文：记录访问时间、网址和标题，不保存正文和截图。',
     ),
     lists.siteOnly.length
-      ? el('p', { class: 'hint' }, '名单只影响以后访问的内容。之前的页面仍保留，可在查找里逐页删除。')
+      ? el('p', { class: 'hint' }, '名单只影响以后访问的内容。之前的页面仍保留，要删就点「删除这个网站的记录」。')
       : null,
     rows.length === 0 ? null : el('ul', { class: 'patterns' }, ...rows),
     el('div', { class: 'actions' }, textField(field), choice, kitButton('添加', add)),
@@ -547,7 +549,7 @@ async function saveLists(
   done: string,
   keepFocus: boolean,
 ): Promise<void> {
-  const { box, shared } = view;
+  const { ctx, box, shared } = view;
   const saved = await act(
     (requestId) =>
       api.updateSettings({
@@ -568,7 +570,7 @@ async function saveLists(
     return;
   }
   shared.current = saved;
-  paintDenylist(box, shared, keepFocus);
+  paintDenylist(ctx, box, shared, keepFocus);
 }
 
 /** The 加到 switch, which picks the list an addition goes to. */
@@ -600,16 +602,6 @@ function patternRows(view: DenylistView, lists: Record<List, readonly string[]>)
         'li',
         {},
         el('span', { class: 'mono' }, pattern),
-        name === 'siteOnly'
-          ? el(
-              'a',
-              {
-                href: toUrl({ ...EMPTY_SEARCH, site: pattern.split('/')[0] ?? '' }),
-                'aria-label': '查找 ' + pattern + ' 的过往页面',
-              },
-              '查找',
-            )
-          : null,
         el('span', { class: 'chip muted' }, LIST_NAMES[name]),
         kitIconButton(
           kitIcon('close'),
@@ -623,9 +615,19 @@ function patternRows(view: DenylistView, lists: Record<List, readonly string[]>)
             ),
           { size: 's' },
         ),
+        name === 'siteOnly' ? earlierPages(view.ctx, pattern) : null,
       ),
     ),
   );
+}
+
+/** What was recorded before a site was put on 只记网站: the way to it, and out of it. */
+function earlierPages(ctx: ViewContext, pattern: string): HTMLElement {
+  const search = {
+    href: toUrl({ ...EMPTY_SEARCH, site: pattern.split('/')[0] ?? '' }),
+    'aria-label': `查找 ${pattern} 的过往页面`,
+  };
+  return el('div', { class: 'earlier' }, el('a', search, '查找'), forgetButton(ctx, pattern));
 }
 
 /** The built-in lists, folded. */

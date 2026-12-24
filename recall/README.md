@@ -56,7 +56,8 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
   default, or 永久; how many texts are in Cloudflare and how many only in Dropbox, and why nothing leaves while Dropbox
   is not connected or failing); and the owner's 网站名单: sites recorded by their name alone (their own banks) or without their text (the
   owner's own lists live here, never in this repository). New rules leave earlier history unchanged. The 查找 link on
-  a 只记网站 rule finds earlier pages on that host and its subdomains. Remove an individual page from its detail menu.
+  a 只记网站 rule finds earlier pages on that host and its subdomains. Remove an individual page from its detail menu,
+  or all of them with 删除这个网站的记录 under the rule.
 
 What is never recorded, and what is kept for how long, is in the design's §2 and §2.3: incognito windows, recall's own
 pages, visits under one second of focus; sensitive sites (mail, chats, banks, consoles, where API keys are made) and the
@@ -159,6 +160,6 @@ a device or restore a revoked token. See [the recovery checks](docs/design.md#73
 Fastest first: switch the extension off in `chrome://extensions`; 设置 → 插件口令 → ⋯ → 停用 (that token's uploads are refused
 within a minute; also for a leaked token, then add a new one). The shared token has 旧口令泄露：立即作废并重新生成 for a leak instead
 (a plain 重新生成 keeps the old one for 24 hours); 设置 → 备份到 Dropbox → 断开 (revokes the token at Dropbox; the files stay);
-DeletePage for something that should not have been kept (the Dropbox copy keeps its files: delete them there by hand). A
-code-only revert is the normal rollback. A Worker deletion is not a rollback or a verified restore procedure. Preserve
+DeletePage, or ForgetPages for a whole 只记网站 site, for something that should not have been kept (the Dropbox copy keeps
+its files: delete them there by hand). A code-only revert is the normal rollback. A Worker deletion is not a rollback or a verified restore procedure. Preserve
 RecallState, R2 and the archive when recovering code; see the [rebuild boundary](../docs/rebuild-verification.md).

@@ -637,7 +637,7 @@ describe('正文在云端保留', () => {
   });
 });
 
-it('links a site-only path rule to earlier pages without deleting anything', async () => {
+it('links a site-only path rule to earlier pages, and adding one deletes nothing', async () => {
   const fake = new FakeServer();
   const root = await open(fake, '/settings');
   const list = card(root, '网站名单');
@@ -646,9 +646,9 @@ it('links a site-only path rule to earlier pages without deleting anything', asy
   type(field, 'https://docs.example.org/notes/');
   buttonNamed(list, '添加').click();
   await settled();
-  expect(list.textContent).toContain('在查找里逐页删除');
+  expect(list.textContent).toContain('之前的页面仍保留，要删就点「删除这个网站的记录」');
   expect(list.querySelector('a[href="/search?site=docs.example.org"]')?.textContent).toContain('查找');
-  expect(fake.calls.some((call) => call.method === 'DELETE')).toBe(false);
+  expect(fake.calls.some((call) => call.method === 'DELETE' || call.path.includes(':forget'))).toBe(false);
 });
 
 describe('网站名单', () => {

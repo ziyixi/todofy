@@ -330,7 +330,7 @@ describe('deleting a page with screenshots', () => {
     deletePage(store, store.one<{ id: string }>(`SELECT id FROM pages WHERE rowid = ?`, rowid)?.id ?? '', NOW);
     // Right after the deletion: every file R2 still holds, an image beside its text, never one only Dropbox keeps.
     const atOnce = bucket();
-    await deletePageBlobs(store, atOnce.bucket, rowid);
+    await deletePageBlobs(store, atOnce.bucket, [rowid]);
     expect(atOnce.calls.map((keys) => [...keys].sort())).toEqual([
       [`blobs/2026/10/${recent}.txt.gz`, `blobs/2026/10/${recent}.webp`, `blobs/2026/10/${textOnly}.txt.gz`].sort(),
     ]);

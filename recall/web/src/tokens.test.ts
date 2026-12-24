@@ -27,6 +27,7 @@ describe('口令列表与改名', () => {
       go: () => Promise.resolve(),
       replace: () => undefined,
       back: () => undefined,
+      changed: () => undefined,
       status: () => Promise.resolve(create(ServiceStatusSchema)),
       onLeave: () => undefined,
       keep: () => undefined,
