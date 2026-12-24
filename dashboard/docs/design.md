@@ -740,9 +740,9 @@ that is neither of the security class nor the self-test nor one its rule leaves 
 whose plan is `owner_only`, such as raising a spending stop; a fix run may still explain such an item) nor one a
 scheduled loop takes (below), while the agent mode is `allow_t1`, at most
 `attempts.max_per_item_rule` times per item within `attempts.window_days` (the round takes the scope from the item's
-`fix_scope`, §4.3, so an app directory holding a guarded file does not send the whole fix to the owner). It approves on escalation, and again at a fix
-run's `readFixes` for the items a run gave back; past the bound the item stays with the owner. The
-approval names the plan like the owner's (`by: 'policy'`). A fix run (a scheduled Claude session in the owner's project,
+`fix_scope`, §4.3, so an app directory holding a guarded file does not send the whole fix to the owner). It approves on escalation, again
+when a run gives the item back, and at a fix run's `readFixes` for whatever was written before the policy said so; past
+the bound the item stays with the owner. The approval names the plan like the owner's (`by: 'policy'`). A fix run (a scheduled Claude session in the owner's project,
 `private/ops/prompts/fix-run.md`) first checks whether development caused the signal (a release, an open pull request,
 another thread's work): then it reports `explained` with a reason (`dev_change`, `handed_off`, `transient`,
 `expected`), a pull request where one applies, and days up to `shelve_max_days`, which makes the item `harmless` until
@@ -958,9 +958,9 @@ repair task itself, with one POST to the
 [routine fire endpoint](https://platform.claude.com/docs/en/api/claude-code/routines-fire). Whatever left a repair
 waiting (an escalation, the owner's approval, a run that gave one back) only arms the Alarm; the POST leaves from the
 Alarm, in an invocation of its own. A wake is due while `ops_fix_list` would hand something out (`repairsWaiting`: mode
-`allow_t1`, merges left today, an approved change whose problem is still there) and no run holds an approval, so one run
-works at a time and takes everything that waits. A run answers by calling `ops_fix_list`, which a wake opens for four
-hours outside the window; the next wake keeps ten minutes from a run's last call. A wake nobody answers within fifteen
+`allow_t1`, merges left today, an approved change whose problem is still there and that no lock holds) and no run holds
+an approval, so one run works at a time and takes everything that waits. A run answers by calling `ops_fix_list`, which
+a wake opens for four hours outside the window; the next wake keeps ten minutes from a run's last call. A wake nobody answers within fifteen
 minutes is sent once more and then rests for two hours, at most six in the policy's cap day. The endpoint has no
 idempotency key, so the `state` document `repair_wake` is written before the POST and a lost answer counts as sent; a
 4xx answer (429 while the plan's quota is out) started nothing and does not count. A new task or token is tried once

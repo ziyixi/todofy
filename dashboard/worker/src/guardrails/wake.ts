@@ -4,8 +4,8 @@
  * REPAIR_WAKE_TOKEN. The token can start that one task and nothing else.
  *
  * - When: a repair waits that ops_fix_list would hand out now (gate-round.ts repairsWaiting: the agent may act, so
- *   Home's agent switch stops the wakes too, the day's merges are not used up, and no other run holds an approval). A new task or token is also tried once with nothing
- *   waiting, so a broken one shows before it is needed.
+ *   Home's agent switch stops the wakes too, the day's merges are not used up, and no other run holds an approval). A
+ *   new task or token is also tried once with nothing waiting, so a broken one shows before it is needed.
  * - How often: one run at a time. A wake nobody answered within WAKE_ANSWER_MS is sent once more, then rests for
  *   WAKE_REST_MS; at most WAKES_PER_DAY in the policy's cap day. A run answers by calling ops_fix_list, which a wake
  *   allows outside the policy's window for WAKE_OPEN_MS. The run takes everything that waits, so the next wake keeps
@@ -49,6 +49,8 @@ interface WakeDoc {
   readonly sent_at: number | null;
   readonly sends: number;
   readonly answered: boolean;
+  /** The last send was refused: no run came of it, so none can answer it. */
+  readonly refused: boolean;
   /** Until when ops_fix_list answers outside its window; null after a send that surely started nothing. */
   readonly open_until: number | null;
   /** A run's last call. */
@@ -63,6 +65,7 @@ const NO_WAKE: WakeDoc = {
   sent_at: null,
   sends: 0,
   answered: false,
+  refused: false,
   open_until: null,
   seen_at: null,
   tried: null,
@@ -76,7 +79,7 @@ export interface WakeDeps {
   readonly policy: () => PolicyState;
   /** REPAIR_WAKE_TOKEN; unset (or not a token): Home wakes nobody and the policy's windows stand alone. */
   readonly token: string | undefined;
-  /** The repairs a run could take now; null while the agent may not act (gate-round.ts repairsWaiting). */
+  /** The repairs a run could take now; null while none may start (gate-round.ts repairsWaiting). */
   readonly waiting: (now: number) => number | null;
   readonly fetcher?: WakeFetch;
 }
@@ -137,6 +140,7 @@ export class RepairWake implements FixWake {
       sent_at: now,
       sends,
       answered: false,
+      refused: false,
       open_until: now + WAKE_OPEN_MS,
       seen_at: before.seen_at,
       // Tried after the second send without an answer: a wrong key is not tried again by itself.
@@ -146,7 +150,11 @@ export class RepairWake implements FixWake {
     const code = await this.send(task);
     this.deps.storage.transactionSync(() => {
       if (code !== 'ok' && code !== 'uncertain')
-        this.deps.docs.putDoc(WAKE_KEY, { ...sent, count: sent.count - 1, open_until: before.open_until }, now);
+        this.deps.docs.putDoc(
+          WAKE_KEY,
+          { ...sent, count: sent.count - 1, refused: true, open_until: before.open_until },
+          now,
+        );
       this.audit('wake', { sends }, code, now);
     });
     return { code };
@@ -162,7 +170,7 @@ export class RepairWake implements FixWake {
   seen(now: number): void {
     if (this.task() === null) return;
     const doc = this.stored();
-    const answers = !doc.answered && this.open(now);
+    const answers = !doc.answered && !doc.refused && this.open(now);
     const answer = answers ? { answered: true, tried: this.key?.hash ?? doc.tried } : {};
     this.deps.docs.putDoc(WAKE_KEY, { ...doc, seen_at: now, ...answer }, now);
     if (answers) this.audit('wake_answered', {}, 'ok', now);
@@ -208,8 +216,9 @@ export class RepairWake implements FixWake {
     }
     // Never read: the session's link and an error's text stay out of Home.
     await response.body?.cancel();
-    if (response.status === 200) return 'ok';
-    return response.status >= 500 ? 'uncertain' : `wake_http_${String(response.status)}`;
+    if (response.ok) return 'ok';
+    // Only a 4xx says for sure that nothing started.
+    return response.status >= 400 && response.status < 500 ? `wake_http_${String(response.status)}` : 'uncertain';
   }
 
   private audit(op: string, params: Readonly<Record<string, number>>, result: string, now: number): void {

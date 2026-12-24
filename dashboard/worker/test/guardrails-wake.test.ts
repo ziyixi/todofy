@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  RepairWake,
   WAKE_ANSWER_MS,
   WAKE_KEY,
   WAKE_OPEN_MS,
@@ -15,9 +16,9 @@ import {
 } from '../src/guardrails/wake.ts';
 import type { Item } from '../src/items/schema.ts';
 import { closeStores } from './backup-fixture.ts';
-import { audit, DAY, harness, HOUR, MINUTE, ROUND, setSwitches, type Harness } from './guardrails-fixture.ts';
+import { audit, DAY, draft, harness, HOUR, MINUTE, ROUND, setSwitches, type Harness } from './guardrails-fixture.ts';
 import { at, type JsonObject } from './ops-policy-fixture.ts';
-import { code, fresh, lockOf, policyOf, raised, report } from './guardrails-steps.ts';
+import { approve, code, fresh, handed, lockOf, policyOf, raised, report } from './guardrails-steps.ts';
 
 const TASK = 'trig_0Synthetic0Repair0Task';
 const TOKEN = 'synthetic-wake-token_000000000000';
@@ -33,10 +34,10 @@ interface Sent {
 
 /** The policy approves code changes itself, twice an item, `merges` a day, and names the task to start. */
 const policy =
-  (merges = 3, task: string | null = TASK) =>
+  (merges = 3, task: string | null = TASK, auto = true) =>
   (value: JsonObject) => {
     const fixRun = at(policyOf(value), 'fix_run');
-    fixRun.auto_approve = true;
+    fixRun.auto_approve = auto;
     fixRun.merges_per_day = merges;
     if (task !== null) fixRun.wake_task = task;
     at(policyOf(value), 'attempts').max_per_item_rule = 2;
@@ -60,6 +61,12 @@ async function woken(
   const h = await harness(edit, undefined, {
     wakeToken: token,
     wakeFetch: (url, init) => {
+      // Written before the call: a Home that restarts here must not send it again at once.
+      expect(h.docs.doc(WAKE_KEY)).toMatchObject({
+        sent_at: expect.any(Number) as number,
+        answered: false,
+        refused: false,
+      });
       sent.push({ url, init });
       return next();
     },
@@ -177,6 +184,10 @@ describe('a wake nobody answers', () => {
     const failing = await woken(() => Promise.resolve(new Response('busy', { status: 503 })));
     await waiting(failing.h);
     expect(await failing.h.wake.step(T)).toEqual({ code: 'uncertain' });
+    const accepted = await woken(() => Promise.resolve(new Response('{}', { status: 202 })));
+    await waiting(accepted.h);
+    expect(await accepted.h.wake.step(T)).toEqual({ code: 'ok' });
+    expect(accepted.h.docs.doc(WAKE_KEY)).toMatchObject({ count: 1 });
     const refused = await woken(() => Promise.resolve(new Response('no', { status: 429 })));
     await waiting(refused.h);
     expect(await refused.h.wake.step(T)).toEqual({ code: 'wake_http_429' });
@@ -209,6 +220,65 @@ describe('the run it woke', () => {
     expect(h.wake.due(done + MINUTE)).toBe(done + WAKE_QUIET_MS);
     expect(await h.wake.step(done + WAKE_QUIET_MS)).toEqual({ code: 'ok' });
     expect(sent).toHaveLength(2);
+  });
+
+  it('is not called for an item another run still looks at to explain, only once that lock ends', async () => {
+    const { h, sent } = await woken(undefined, { edit: policy(3, TASK, false) });
+    const item = await raised(h, 'synthetic_capacity');
+    // A run (a wake for something else) takes it to explain, finds a real fault and reports nothing.
+    h.docs.putDoc(WAKE_KEY, { ...(h.docs.doc(WAKE_KEY) as object), open_until: T + WAKE_OPEN_MS }, T);
+    const explained = await lockOf(h, T, 'explain');
+    await approve(h, item, 1, { now: T + 20 * MINUTE });
+    expect(fresh(h, item.number).state).toBe('approved_pending_fix');
+    const ends = explained.expires_at;
+    expect(ends).toBeGreaterThan(T + HOUR);
+    for (let now = T + 20 * MINUTE; now < ends; now += MINUTE) expect(h.wake.due(now)).toBe(Infinity);
+    expect(await h.wake.step(ends)).toEqual({ code: 'ok' });
+    expect(sent).toHaveLength(1);
+    expect(await handed(h, ends + MINUTE)).toEqual([[item.id], []]);
+  });
+
+  it('is followed by another when it gives the repair back with a new plan', async () => {
+    const { h, sent } = await woken();
+    const item = await waiting(h);
+    await h.wake.step(T);
+    const lock = await lockOf(h, T + MINUTE);
+    expect(await report(h, lock, item, { result: 'failed', plan: draft() }, T + HOUR)).toMatchObject({
+      ok: true,
+      item: { state: 'approved_pending_fix' },
+    });
+    expect(h.wake.due(T + HOUR)).toBe(T + HOUR + WAKE_QUIET_MS);
+    await h.wake.step(T + HOUR + WAKE_QUIET_MS);
+    // The policy approves an item twice: what fails again stays with the owner and wakes nobody.
+    const again = await lockOf(h, T + 2 * HOUR);
+    expect(await report(h, again, item, { result: 'failed', plan: draft() }, T + 3 * HOUR)).toMatchObject({
+      item: { state: 'needs_owner' },
+    });
+    expect(h.wake.due(T + 4 * HOUR)).toBe(Infinity);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('never answers for a new key: none is tried while it works, and a refused send has no answer', async () => {
+    const { h } = await woken();
+    const item = await waiting(h);
+    await h.wake.step(T);
+    const lock = await lockOf(h, T + MINUTE);
+    const key = new RepairWake({
+      storage: h.store.storage,
+      docs: h.docs,
+      policy: () => h.state,
+      token: 'synthetic-new-token_0000000000000',
+      waiting: (now) => h.guard.repairsWaiting(now),
+      fetcher: () => Promise.resolve(new Response('no', { status: 401 })),
+    });
+    await key.prepare();
+    expect(key.due(T + 30 * MINUTE)).toBe(Infinity);
+    await report(h, lock, item, { result: 'merged', commit: 'a'.repeat(40), pull_request: 7 }, T + HOUR);
+    const next = T + HOUR + WAKE_QUIET_MS;
+    expect(await key.step(next)).toEqual({ code: 'wake_http_401' });
+    key.seen(next + MINUTE);
+    expect(wakes(h).at(-1)).toEqual(['wake', 'wake_http_401']);
+    expect(key.due(next + 2 * MINUTE)).toBeGreaterThan(next);
   });
 
   it('may ask only for a while, and never for more than the day’s merges', async () => {

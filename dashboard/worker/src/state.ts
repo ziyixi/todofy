@@ -894,6 +894,8 @@ export class HomeState extends HomeTick {
    * no two of them make their calls in one invocation.
    */
   private async alarmStep(now: number): Promise<void> {
+    // A new instance knows no key yet, and the wake of an untried one would not be due.
+    await this.wake.prepare();
     if (this.waitsForBackup()) {
       if (this.backup.due(now) <= now) await this.backup.step(now);
     } else {

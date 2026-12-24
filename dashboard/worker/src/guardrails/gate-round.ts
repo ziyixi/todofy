@@ -549,20 +549,13 @@ export abstract class GuardRound extends GuardBase {
   async fixList(via: Via, now: number): Promise<Outcome<FixHandout>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const policy = this.validPolicy();
-    // The code changes Home approves itself join the queue first: those written before the policy said so, and those a
-    // fix run gave back with a new plan (within autoApprove's count per item).
+    // The code changes Home approves itself join the queue first: those written before the policy said so, or while the
+    // agent might not act (within autoApprove's count per item).
     if (policy !== null && this.fixRunsNow(policy, now))
       this.storage.transactionSync(() => {
         this.autoApproveWaiting(policy, now);
       });
-    const waiting =
-      policy === null
-        ? []
-        : this.readRows<{ number: number }>(
-            "SELECT number FROM ops_items WHERE state = 'approved_pending_fix' AND NOT (app = ? AND code = ?) ORDER BY state_at, number",
-            HOME_SOURCE,
-            SELFTEST_CODE,
-          ).map((row) => row.number);
+    const waiting = policy === null ? [] : this.approvedFixes();
     const owners = policy === null ? [] : this.explainable(now);
     const secrets = await Promise.all(
       [...waiting, ...owners].map(async () => {
@@ -670,17 +663,21 @@ export abstract class GuardRound extends GuardBase {
 
   /**
    * The approved code changes ops_fix_list would hand to a run that called at `now`, whatever the window: what Home
-   * wakes one for (wake.ts). None while the day's merges are used up, or another run holds an approval: that run takes
-   * the rest before it ends. Null while the agent may not act at all.
+   * wakes one for (wake.ts). None while the day's merges are used up; a run that holds an approval takes
+   * the rest before it ends. Nor an item whose lock still holds, an explanation's too: the list would skip it. Null
+   * while no run may start at all: the agent may not act, or another run works.
    */
   repairsWaiting(now: number): number | null {
     const policy = this.validPolicy();
     if (policy === null || this.switches.effective('agent_mode', this.state()) !== 'allow_t1') return null;
-    if (this.leases.fixing(now)) return 0;
+    if (this.leases.fixing(now)) return null;
+    const locked = this.leases.locked(now);
     const left = policy.policy.fix_run.merges_per_day - this.handoutsUsed(capDayStart(policy.policy, now), now);
     const waiting = this.approvedFixes().filter((number) => {
       const item = this.inbox.get(number);
-      return item !== null && item.plan !== null && !fixOutlived(item, securityClass(policy, item));
+      return (
+        !locked.has(number) && item !== null && item.plan !== null && !fixOutlived(item, securityClass(policy, item))
+      );
     });
     return Math.max(0, Math.min(left, waiting.length));
   }
@@ -939,7 +936,8 @@ export abstract class GuardRound extends GuardBase {
     if (capped) this.audit({ ...call, op: 'ci_failed' }, { count: failures }, 'ok');
     return {
       ok: true,
-      item: itemRef(failed.item),
+      // A new plan is taken up at once, within autoApprove's count per item: its approval wakes the next run (wake.ts).
+      item: itemRef(this.autoApprove(policy, failed.item, now)),
       ci_failures: failures,
       ...(kept ? { plan_kept: true as const } : {}),
     };
