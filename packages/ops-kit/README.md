@@ -66,7 +66,8 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   give backup_now's refusals over them (`backup_unconfigured` without the bucket, then `store_empty`), and
   `backupVerifyFactsRefusal(perUtcDay)` backup_verify's (`backup_missing` before the first complete backup).
 - **Stateless** (`src/stateless.ts`, `@ziyixi/ops-kit/stateless`): `statelessStatus(app, signals)`, the whole status of an
-  app that holds no data: each signal is a check of its own configuration.
+  app that holds no data: each signal is a check of its own configuration, which answers yes or no, or the names of what
+  is wrong; they become the signal's metrics.
 - **Answers** (`src/answers.ts`): runOp's and getOpRun's result on the `Ops` entrypoint, input read strictly in the
   Worker before the object is reached. `answerRunOp` and `answerGetOpRun` serve an object that throws its rejection
   (`not_found` for a run getOpRun does not know); `runOutcome` and `readOutcome` build an `OpRunOutcome` in an object
@@ -75,7 +76,8 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   `writeStatus(frame, read)` writes the store's modes, signals (in the contract's order, `bySeverity`, at most as many
   as it allows), counters and last backup, its health from the worst signal, and a down status with the frame's known
   modes and `status_unavailable` when the read throws or breaks the contract; `joinParts`, `statusTime`,
-  `statusSignal` and `uiUrl` are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input,
+  `statusSignal`, `accessSignals` (`access_not_configured` with the settings that are wrong, from
+  `ownerService(...).accessProblems(env)`) and `uiUrl` are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input,
   now, shed, write)` reads the input strictly, and `ShedRules` (the jobs a shed defers and how far ahead its until may
   lie, contracts/ops-v1 `OPS_LIMITS.guardMaxAheadSeconds`, passed in by the app) is shed support; without it (`null`)
   a shed is `invalid_input` and the guard always reads normal. `activeShed`, `guardInForce`, `guardAnswer` and

@@ -3,17 +3,21 @@
  * signal for each check that fails. No counters, no guard, no backup.
  *
  *   export const Ops = opsEntrypoint<Env>({
- *     status: statelessStatus('demo', { access_not_configured: service.configured }),
+ *     status: statelessStatus('demo', { access_not_configured: service.accessProblems }),
  *   });
  *
  * Every code is in the app's app.toml (`app_only_signals`).
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { statusSignal, writeStatus } from './status.ts';
+import { flagMetrics, statusSignal, writeStatus } from './status.ts';
 
-/** Whether something the app needs is there. A check that throws has failed. */
-export type StatusCheck<E> = (env: E) => boolean | Promise<boolean>;
+type Checked = boolean | readonly string[];
+/**
+ * Whether something the app needs is there: yes or no, or the names of what is wrong, none when nothing is; they are the
+ * signal's metrics. A check that throws has failed.
+ */
+export type StatusCheck<E> = (env: E) => Checked | Promise<Checked>;
 
 const MODES = { maintenance: false };
 
@@ -25,10 +29,12 @@ export function statelessStatus<E extends { readonly PUBLIC_HOST?: string }>(
   return async (env) => {
     const results = await Promise.all(
       Object.entries(checks).map(async ([code, check]) => {
-        const passed = await Promise.resolve(env)
+        const found = await Promise.resolve(env)
           .then(check)
           .catch(() => false);
-        return passed ? [] : [statusSignal(code, Severity.CRITICAL, {})];
+        const names = typeof found === 'boolean' ? [] : found;
+        const passed = typeof found === 'boolean' ? found : names.length === 0;
+        return passed ? [] : [statusSignal(code, Severity.CRITICAL, flagMetrics(names))];
       }),
     );
     return writeStatus(

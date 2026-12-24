@@ -185,6 +185,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '把随代码变长的清单从登记信息里拿出来，单独作为一项配置存放，再发布控制台；低于四分之三后自动恢复。',
   ),
   backup_failed: BACKUP_MISSING,
+  access_not_configured: guide(
+    '这个应用核对登录要用的设置不全，所以谁也打不开它的网页，包括你；它在后台做的事不受影响。',
+    '指标里写了是哪一项。ACCESS_ISSUER、ACCESS_AUDIENCE 在这个应用的 wrangler.toml 里，ACCESS_OWNER、ACCESS_OWNER_ALIASES 是发布时写入的密钥，DEV_AUTH_BYPASS 只许在本机打开；补好后重新发布它，下一次巡检自动恢复。新应用要先由 Infra apply 建好登录入口。',
+  ),
   maintenance_mode: guide(
     '应用停着一部分工作：部署开关让它停着，或者它正在取回、恢复自己的备份。指标写着「已有数据，备份没有恢复」时它照常在用，只是新数据先进来了，更早的备份没有进去。',
     '恢复会自己做完，不用操作。「已有数据，备份没有恢复」要决定一次：换回旧备份就按该应用的备份手册调用一次恢复（会先备份现有数据）；不换就留着新数据，这份备份过期后提醒消失。',

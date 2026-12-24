@@ -21,7 +21,7 @@ no data and calls no API.
 `infra/access.tf` declares its Access application (`[[access]]` in `app.toml`); its id and AUD are recorded in
 `config/resources.toml` (generated into `infra/ids.tf` and the committed `ACCESS_AUDIENCE`). `deploy/deploy-vars.mjs`
 refuses a deploy without a well-formed AUD, and the release checks that Access answers on `/`. Without a verifiable
-owner the Worker refuses every request and Home shows `access_not_configured`. Once it holds data, declare its backup,
+owner the Worker refuses every request and Home shows `access_not_configured` with the settings that are wrong. Once it holds data, declare its backup,
 second copy and restore drill in `[platform]`.
 
 ## Checks

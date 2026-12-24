@@ -6,11 +6,13 @@
  * policy. The settings are the app's own Worker variables, passed in: this module reads nothing else.
  */
 import {
+  accessPolicyProblems,
   asciiLowerCase,
   createAccessVerifier,
   type AccessFailure,
   type AccessFailureDetail,
   type AccessPolicy,
+  type AccessPolicyProblem,
 } from './access.ts';
 import { verifyCsrf } from './csrf.ts';
 
@@ -67,19 +69,34 @@ export interface OwnerAppAuth<E extends OwnerAppSettings> {
   /** The owner of a request, or why not (the app maps the failure to its answer). */
   readonly authenticate: (request: Request, env: E) => Promise<OwnerAuthentication>;
   /**
-   * Whether an owner request can be verified at all (an app's Ops status reports it): only complete settings answer a
-   * request without a login `missing_token`. Incomplete ones are `not_configured`, and a dev bypass outside loopback
-   * `dev_bypass_refused`; either refuses every owner request. No network, and it never throws.
+   * The settings that keep every owner request from being verified, for an app's Ops status: the Worker variables that are
+   * missing or malformed (`not_configured`) and `dev_auth_bypass`, a dev bypass outside loopback (`dev_bypass_refused`),
+   * each in lower case; none when an owner request can be verified. No network, no value of a setting, and it never
+   * throws.
    */
-  readonly configured: (env: E) => Promise<boolean>;
+  readonly problems: (env: E) => readonly string[];
   /** The origins a mutation may come from. */
   readonly allowedOrigins: (env: E, url: URL, bypassed: boolean) => string[];
   /** An allowed Origin, the custom header and JSON media type, checked before the body is read. */
   readonly checkCsrf: (request: Request, env: E, bypassed: boolean) => Promise<'ok' | 'failed'>;
 }
 
-/** A request from nowhere, without a login: the verifier answers it from the settings alone. */
-const NO_LOGIN = 'https://owner-app.invalid/';
+/** The Worker variable behind each problem of the policy, in lower case as an ops-v1 metric is written. */
+const SETTINGS: Readonly<Record<AccessPolicyProblem, string>> = {
+  issuer: 'access_issuer',
+  audience: 'access_audience',
+  owner: 'access_owner',
+  aliases: 'access_owner_aliases',
+  service_tokens: 'access_service_tokens',
+  policy: 'access_policy',
+};
+
+/** `problems` of an app that takes the preset. */
+function ownerAppProblems(settings: OwnerAppSettings): readonly string[] {
+  const policy = ownerAppPolicy(settings);
+  const bypass = policy.devBypass?.enabled === true ? ['dev_auth_bypass'] : [];
+  return [...accessPolicyProblems(policy).map((field) => SETTINGS[field]), ...bypass];
+}
 
 /** The owner checks of an app whose public host `publicHost` reads from its settings (null when it has none). */
 export function createOwnerAppAuth<E extends OwnerAppSettings>(publicHost: (env: E) => string | null): OwnerAppAuth<E> {
@@ -88,10 +105,7 @@ export function createOwnerAppAuth<E extends OwnerAppSettings>(publicHost: (env:
     ownerAppOrigins(publicHost(env), url, bypassed);
   return {
     policy: ownerAppPolicy,
-    configured: async (env) => {
-      const result = await verifier.verify(new Request(NO_LOGIN), ownerAppPolicy(env));
-      return !result.ok && result.failure === 'missing_token';
-    },
+    problems: ownerAppProblems,
     authenticate: async (request, env) => {
       const result = await verifier.verify(request, ownerAppPolicy(env));
       return result.ok

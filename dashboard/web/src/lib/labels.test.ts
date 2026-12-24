@@ -153,6 +153,17 @@ describe('labels', () => {
     expect(signalLabel('actions_ci_failed')).toBe('main 上的 CI 与发布失败');
     expect(counterInfo('tasks_mac_waiting_hours').label).toBe('Tasks Mac 应用发布等机器（小时）');
     expect(alertGuidance('actions_no_runner', 'dashboard')?.next).toContain('自动重跑');
+    // The settings packages/edge-auth's owner-app names, for whichever app reports them.
+    for (const name of [
+      'access_issuer',
+      'access_audience',
+      'access_owner',
+      'access_owner_aliases',
+      'dev_auth_bypass',
+    ] as const) {
+      expect(counterInfo(name).label).toContain(name.toUpperCase());
+      expect(alertGuidance('access_not_configured', 'money')?.next).toContain(name.toUpperCase());
+    }
     expect(alertGuidance('actions_schedule_missed', 'dashboard')?.explanation).toContain('手动运行不算');
     expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' });
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入');

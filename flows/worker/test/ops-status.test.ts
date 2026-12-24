@@ -8,7 +8,7 @@ const NOW = Date.parse('2026-12-23T12:00:00Z');
 const HOUR = DAY / 24;
 
 const healthy: AppFacts = {
-  access: true,
+  accessProblems: [],
   host: 'flows.ziyixi.science',
   flows: 3,
   activeRuns: 0,
@@ -29,7 +29,10 @@ it('reports clean health with counters when everything is healthy', () => {
 });
 
 it('reports access_not_configured, run_failed, start_stuck and maintenance_mode', () => {
-  const status = appStatus({ ...healthy, access: false, failedRuns: 2, stuckFlows: 1, restoring: true }, NOW);
+  const status = appStatus(
+    { ...healthy, accessProblems: ['access_audience'], failedRuns: 2, stuckFlows: 1, restoring: true },
+    NOW,
+  );
   const codes = status.signals.map(({ code }) => code);
   expect(codes).toContain('access_not_configured');
   expect(status.signals).toContainEqual(expect.objectContaining({ code: 'run_failed', metrics: { count: 2 } }));

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import {
+  accessSignals,
   activeShed,
   bySeverity,
   GUARD_KEYS,
@@ -50,6 +51,13 @@ const FRAME: StatusFrame = {
 };
 
 describe('the status pieces', () => {
+  it('says which settings of the login are wrong, and nothing when none is', () => {
+    expect(accessSignals([])).toEqual([]);
+    expect(accessSignals(['access_issuer', 'dev_auth_bypass'])).toEqual([
+      statusSignal('access_not_configured', Severity.CRITICAL, { access_issuer: 1, dev_auth_bypass: 1 }),
+    ]);
+  });
+
   it('write timestamps to the second, signals with an optional since, and only a plain https URL', () => {
     expect(statusTime(NOW + 999)).toBe('2026-11-28T12:00:00Z');
     expect(statusSignal('synthetic_late', Severity.WARNING, { hours: 3 }, NOW - HOUR_MS + 5).since).toBe(

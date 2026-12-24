@@ -158,16 +158,25 @@ describe('the owner-app preset with real Access tokens', () => {
     expect(certs).not.toHaveBeenCalled();
   });
 
-  it('says whether an owner request can be verified at all from the settings alone, with no network', async () => {
-    expect(await auth.configured(deployed)).toBe(true);
-    for (const change of [
-      { ACCESS_ISSUER: 'https://team.example.test' },
-      { ACCESS_AUDIENCE: '' },
-      { ACCESS_OWNER: ' ' },
-      { ACCESS_OWNER_ALIASES: 'not an address' },
-      { DEV_AUTH_BYPASS: 'true' },
-    ])
-      expect(await auth.configured({ ...deployed, ...change }), JSON.stringify(change)).toBe(false);
+  it('names the settings that keep every owner request from being verified, with no network', async () => {
+    expect(auth.problems(deployed)).toEqual([]);
+    expect(await check(get(url))).toBe('missing_token/no_token');
+    const changes: [Partial<typeof deployed>, string[]][] = [
+      [{ ACCESS_ISSUER: 'https://team.example.test' }, ['access_issuer']],
+      [{ ACCESS_AUDIENCE: '' }, ['access_audience']],
+      [{ ACCESS_OWNER: ' ' }, ['access_owner']],
+      [{ ACCESS_OWNER_ALIASES: 'not an address' }, ['access_owner_aliases']],
+      [{ DEV_AUTH_BYPASS: 'true' }, ['dev_auth_bypass']],
+      [{ ACCESS_ISSUER: '', ACCESS_AUDIENCE: '' }, ['access_issuer', 'access_audience']],
+    ];
+    for (const [change, problems] of changes) {
+      const settings = { ...deployed, ...change };
+      expect(auth.problems(settings)).toEqual(problems);
+      // Exactly the settings that refuse a request before its token is read.
+      expect(await check(get(url), settings)).toBe(
+        problems.includes('dev_auth_bypass') ? 'dev_bypass_refused/-' : 'not_configured/-',
+      );
+    }
     expect(certs).not.toHaveBeenCalled();
   });
 

@@ -23,7 +23,10 @@ export const FlowsApi = apiEntrypoint<Env>({ ...API, object: flowsState });
 export const Ops = opsEntrypoint<Env>({
   status: async (env) => {
     const report = await flowsState(env).report();
-    return appStatus({ ...report, access: await service.configured(env), host: env.PUBLIC_HOST ?? null }, Date.now());
+    return appStatus(
+      { ...report, accessProblems: service.accessProblems(env), host: env.PUBLIC_HOST ?? null },
+      Date.now(),
+    );
   },
 });
 

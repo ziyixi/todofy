@@ -1,5 +1,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAccessVerifier, type AccessPolicy, type AccessResult, type AccessVerifier } from '../src/index.ts';
+import {
+  accessPolicyProblems,
+  createAccessVerifier,
+  type AccessPolicy,
+  type AccessResult,
+  type AccessVerifier,
+} from '../src/index.ts';
 import {
   AUDIENCE,
   CERTS_URL,
@@ -101,8 +107,31 @@ describe('configuration (fail closed)', () => {
         failure('not_configured'),
       );
       expect(certs).not.toHaveBeenCalled();
+      const [field] = Object.keys(change);
+      const setting = ['issuer', 'audience', 'owner', 'aliases'].find((name) => name === field);
+      expect(accessPolicyProblems(mailHeroPolicy(change))).toEqual([setting ?? 'policy']);
     });
   }
+
+  it('names every setting that is wrong, and none of a complete policy', () => {
+    expect(accessPolicyProblems(mailHeroPolicy())).toEqual([]);
+    const machine = { owner: '', aliases: '', serviceTokens: 'synthetic.access' };
+    expect(accessPolicyProblems(mailHeroPolicy(machine))).toEqual([]);
+    expect(accessPolicyProblems(mailHeroPolicy({ ...machine, serviceTokens: 'not a token' }))).toEqual([
+      'owner',
+      'service_tokens',
+    ]);
+    const nothing = { issuer: '', audience: '', owner: '', aliases: 'x', serviceTokens: '?', emailMatch: 'x' as never };
+    expect(accessPolicyProblems(mailHeroPolicy(nothing))).toEqual([
+      'issuer',
+      'audience',
+      'owner',
+      'aliases',
+      'service_tokens',
+      'policy',
+    ]);
+    for (const policy of [null, undefined, 'policy']) expect(accessPolicyProblems(policy as never)).toContain('policy');
+  });
 
   it('trims values, strips every trailing slash from the issuer and measures aliases after trimming', async () => {
     const policy = mailHeroPolicy({

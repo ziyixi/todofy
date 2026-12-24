@@ -645,11 +645,11 @@ function applyRead(
 }
 
 /**
- * The tick's reads (at most ACTIONS_READS_PER_TICK, and ACTIONS_JOB_READS_MAX for jobs): nothing without the token (the document is reset, so
- * nothing stale is reported), nothing before `next_read_at`, else what tickReads picks, in order: the read in turn (the
- * workflows' states or a workflow's runs), the other failing workflows' runs, then more in turn. A failed run a read finds
- * has its jobs read at once. A failed read ends the tick's reads: what the reads before it found is kept, and the backoff
- * applies to the next tick; a failed read of jobs only leaves them unknown. Never throws.
+ * The tick's reads (at most ACTIONS_READS_PER_TICK, and ACTIONS_JOB_READS_MAX for jobs): nothing without the token (the
+ * document is reset, so nothing stale is reported), nothing before `next_read_at`, else what tickReads picks, in order:
+ * the read in turn (the workflows' states or a workflow's runs), the other failing workflows' runs, then more in turn. A
+ * failed run a read finds has its jobs read at once. A failed read ends the tick's reads: what the reads before it found
+ * is kept, and the backoff applies to the next tick; a failed read of jobs only leaves them unknown. Never throws.
  */
 export async function pollActions(
   env: ActionsEnv,
@@ -748,102 +748,124 @@ function privateOverdueWorkflows(
   return out;
 }
 
-/**
- * The digest's conditions: a workflow whose latest decisive run failed (metrics: the conclusion as 1, the run and the
- * workflow ids, how many jobs failed), the warning while runs that GitHub found no machine for wait (metrics: how many,
- * the longest wait in hours, and each one's as <name>_waiting_hours), the warning while scheduled workflows are overdue (metrics: how many, and each one's hours since its
- * last start as <name>_hours), and the warning while reads keep failing (metrics: how many, the last HTTP status,
- * whether rate limited).
- */
-export function actionsConditions(
-  doc: ActionsDoc,
-  now: number,
-  privateChecks: readonly PrivateWorkflowCheck[] = [],
-): ActionsCondition[] {
-  if (!doc.configured) return [];
+/** A warning of ours. */
+const warning = (code: string, metrics: Readonly<Record<string, number>>, since: number): ActionsCondition => ({
+  source: 'dashboard',
+  code,
+  severity: 'warning',
+  metrics,
+  since: iso(since),
+});
+
+/** The first `max` workflows' hours as metrics, each `<name><suffix>`. */
+const namedHours = (
+  workflows: readonly { readonly name: string; readonly hours: number }[],
+  max: number,
+  suffix: string,
+): Record<string, number> =>
+  Object.fromEntries(workflows.slice(0, max).map(({ name, hours }) => [`${name}${suffix}`, hours]));
+
+/** A workflow whose latest decisive run failed: the conclusion as 1, the run and workflow ids, how many jobs failed. */
+function failedRunConditions(doc: ActionsDoc): ActionsCondition[] {
   const out: ActionsCondition[] = [];
   for (const { file, code } of ACTIONS_WORKFLOWS) {
     const workflow = doc.workflows[file];
     const run = workflow?.run ?? null;
     if (workflow === undefined || run === null || !failed(run.conclusion) || withoutMachine(workflow)) continue;
     const count = run.jobs?.count ?? 0;
-    out.push({
-      source: 'dashboard',
-      code,
-      severity: 'warning',
-      metrics: {
-        [run.conclusion]: 1,
-        run_id: run.run_id,
-        ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }),
-        ...(count === 0 ? {} : { jobs_failed: count }),
-      },
-      since: iso(workflow.failing_since ?? run.completed_at),
-    });
-  }
-  const waiting = waitingWorkflows(doc, now);
-  if (waiting.length > 0) {
-    const named = waiting
-      .slice(0, ACTIONS_WAITING_NAMED_MAX)
-      .map(({ name, hours }): [string, number] => [`${name}_waiting_hours`, hours]);
-    out.push({
-      source: 'dashboard',
-      code: ACTIONS_NO_RUNNER_CODE,
-      severity: 'warning',
-      metrics: {
-        workflows_waiting: waiting.length,
-        waiting_hours: Math.max(...waiting.map(({ hours }) => hours)),
-        ...Object.fromEntries(named),
-      },
-      since: iso(Math.min(...waiting.map(({ since }) => since))),
-    });
-  }
-  const overdue = [...overdueWorkflows(doc, now), ...privateOverdueWorkflows(privateChecks, now)];
-  if (overdue.length > 0) {
-    const named = overdue
-      .slice(0, ACTIONS_OVERDUE_NAMED_MAX)
-      .map(({ name, hours }): [string, number] => [`${name}_hours`, hours]);
-    out.push({
-      source: 'dashboard',
-      code: ACTIONS_OVERDUE_CODE,
-      severity: 'warning',
-      metrics: { workflows_overdue: overdue.length, ...Object.fromEntries(named) },
-      since: iso(Math.min(...overdue.map((workflow) => workflow.since))),
-    });
-  }
-  const { disabled, disabled_since: disabledSince } = doc.states;
-  const privateDisabled = privateChecks.filter((check) => check.disabled).length;
-  const totalDisabled = disabled.length + privateDisabled;
-  if (totalDisabled > 0 && (disabledSince !== null || privateDisabled > 0)) {
-    out.push({
-      source: 'dashboard',
-      code: ACTIONS_DISABLED_CODE,
-      severity: 'warning',
-      metrics: { workflows_disabled: totalDisabled },
-      since: iso(disabledSince ?? now),
-    });
-  }
-  if (doc.consecutive_failures >= ACTIONS_UNAVAILABLE_AFTER_FAILURES && doc.unavailable_since !== null) {
-    out.push({
-      source: 'dashboard',
-      code: ACTIONS_UNAVAILABLE_CODE,
-      severity: 'warning',
-      metrics: {
-        consecutive_failures: doc.consecutive_failures,
-        http_status: doc.last_http_status,
-        rate_limited: doc.rate_limited ? 1 : 0,
-      },
-      since: iso(doc.unavailable_since),
-    });
+    const metrics = {
+      [run.conclusion]: 1,
+      run_id: run.run_id,
+      ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }),
+      ...(count === 0 ? {} : { jobs_failed: count }),
+    };
+    out.push(warning(code, metrics, workflow.failing_since ?? run.completed_at));
   }
   return out;
 }
 
+/** The runs GitHub found no machine for: how many, the longest wait in hours, and each as <name>_waiting_hours. */
+function waitingConditions(doc: ActionsDoc, now: number): ActionsCondition[] {
+  const waiting = waitingWorkflows(doc, now);
+  if (waiting.length === 0) return [];
+  const metrics = {
+    workflows_waiting: waiting.length,
+    waiting_hours: Math.max(...waiting.map(({ hours }) => hours)),
+    ...namedHours(waiting, ACTIONS_WAITING_NAMED_MAX, '_waiting_hours'),
+  };
+  return [warning(ACTIONS_NO_RUNNER_CODE, metrics, Math.min(...waiting.map(({ since }) => since)))];
+}
+
+/** The overdue scheduled workflows: how many, and each one's hours since its last start as <name>_hours. */
+function overdueConditions(
+  doc: ActionsDoc,
+  now: number,
+  privateChecks: readonly PrivateWorkflowCheck[],
+): ActionsCondition[] {
+  const overdue = [...overdueWorkflows(doc, now), ...privateOverdueWorkflows(privateChecks, now)];
+  if (overdue.length === 0) return [];
+  const metrics = {
+    workflows_overdue: overdue.length,
+    ...namedHours(overdue, ACTIONS_OVERDUE_NAMED_MAX, '_hours'),
+  };
+  return [warning(ACTIONS_OVERDUE_CODE, metrics, Math.min(...overdue.map(({ since }) => since)))];
+}
+
+/** The workflows that must stay enabled and are not: how many. */
+function disabledConditions(
+  { states }: ActionsDoc,
+  now: number,
+  privateChecks: readonly PrivateWorkflowCheck[],
+): ActionsCondition[] {
+  const privateDisabled = privateChecks.filter((check) => check.disabled).length;
+  const count = states.disabled.length + privateDisabled;
+  if (count === 0 || (states.disabled_since === null && privateDisabled === 0)) return [];
+  return [warning(ACTIONS_DISABLED_CODE, { workflows_disabled: count }, states.disabled_since ?? now)];
+}
+
+/** Reads that keep failing: how many, the last HTTP status, whether rate limited. */
+function unavailableConditions(doc: ActionsDoc): ActionsCondition[] {
+  if (doc.consecutive_failures < ACTIONS_UNAVAILABLE_AFTER_FAILURES || doc.unavailable_since === null) return [];
+  const metrics = {
+    consecutive_failures: doc.consecutive_failures,
+    http_status: doc.last_http_status,
+    rate_limited: doc.rate_limited ? 1 : 0,
+  };
+  return [warning(ACTIONS_UNAVAILABLE_CODE, metrics, doc.unavailable_since)];
+}
+
+/** The digest's conditions, none without the token. */
+export function actionsConditions(
+  doc: ActionsDoc,
+  now: number,
+  privateChecks: readonly PrivateWorkflowCheck[] = [],
+): ActionsCondition[] {
+  if (!doc.configured) return [];
+  return [
+    ...failedRunConditions(doc),
+    ...waitingConditions(doc, now),
+    ...overdueConditions(doc, now, privateChecks),
+    ...disabledConditions(doc, now, privateChecks),
+    ...unavailableConditions(doc),
+  ];
+}
+
 /**
- * Whether a condition of ours that is no longer reported recovered: a workflow's, when a read found a later successful
- * run (without the token there is no such evidence), or when every failed run since its last success turned out to have
- * had no machine; the warning of those, when no workflow's latest run is one any more; the overdue warning, when reads found every scheduled workflow
- * started recently enough; the disabled warning, when a later listing found every watched workflow enabled; the
- * unavailable warning, when reads no longer fail (or are no longer made).
+ * Whether a workflow's failure recovered: a read found a later successful run, or every failed run since its last success
+ * turned out to have had no machine.
+ */
+function workflowRecovered(workflow: ActionsWorkflowDoc): boolean {
+  const { run, failing_since: failing, unassigned_since: unassigned } = workflow;
+  const neverRan = withoutMachine(workflow) && failing !== null && unassigned != null && failing >= unassigned;
+  return run?.conclusion === 'success' || neverRan;
+}
+
+/**
+ * Whether a condition of ours that is no longer reported recovered: a workflow's, by workflowRecovered (without the token
+ * there is no such evidence); the warning of runs without a machine, when no workflow's latest run is one any more; the
+ * overdue warning, when reads found every scheduled workflow started recently enough; the disabled warning, when a later
+ * listing found every watched workflow enabled; the unavailable warning, when reads no longer fail (or are no longer
+ * made).
  */
 export function actionsResolved(
   doc: ActionsDoc,
@@ -868,10 +890,7 @@ export function actionsResolved(
     );
   const file = ACTIONS_WORKFLOWS.find((entry) => entry.code === code)?.file;
   const workflow = file === undefined ? undefined : doc.workflows[file];
-  if (!doc.configured || workflow === undefined) return false;
-  const { run, failing_since: failing, unassigned_since: unassigned } = workflow;
-  const neverRan = withoutMachine(workflow) && failing !== null && unassigned != null && failing >= unassigned;
-  return run?.conclusion === 'success' || neverRan;
+  return doc.configured && workflow !== undefined && workflowRecovered(workflow);
 }
 
 /** The conditions, a failed workflow's with the jobs and steps its latest run failed at (an item's ids). */

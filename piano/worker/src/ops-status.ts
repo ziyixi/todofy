@@ -8,23 +8,24 @@
  * is how many pieces there are; no title, composer or practice time leaves the app.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
-import { joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { accessSignals, joinParts, writeStatus } from '@ziyixi/ops-kit';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type { StateReport } from './state.ts';
 
 export interface AppFacts extends StateReport {
-  /** Owner requests can be verified: the Access issuer, audience and owner are complete and no dev bypass refuses. */
-  readonly access: boolean;
+  /** The settings that keep every owner request from being verified; none when it can be. */
+  readonly accessProblems: readonly string[];
   /** The page's host, or null. */
   readonly host: string | null;
 }
 
 export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   const maintenance = facts.restoring;
-  const signals = facts.access ? [] : [statusSignal('access_not_configured', Severity.CRITICAL, {})];
   return writeStatus({ app: 'piano', now, host: facts.host, capabilities: [], knownModes: { maintenance } }, () => ({
     modes: { maintenance },
-    ...joinParts({ counters: { pieces: facts.pieces }, signals }, storeReport(facts, now)),
+    ...joinParts(
+      { counters: { pieces: facts.pieces }, signals: accessSignals(facts.accessProblems) },
+      storeReport(facts, now),
+    ),
   }));
 }

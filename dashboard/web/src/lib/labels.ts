@@ -285,8 +285,9 @@ const SIGNALS: Readonly<Record<string, string>> = {
   quota_warning: '存储用量已达配额的 80%',
   quota_exceeded: '存储用量已达配额',
   scan_stale: '空间占用超过一周未重算',
+  // every page that takes the owner's login (packages/edge-auth owner-app)
+  access_not_configured: '网页登录的设置不全',
   // newsletter console
-  access_not_configured: '控制台访问控制未配置',
   ui_unavailable: '控制台页面不可用',
   upstream_not_configured: '控制台未配置 Newsletter 地址',
   // dashboard digest items
@@ -729,6 +730,12 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   auto_recheck: counter('自动复查（1 是）'),
   percent: counter('比例', 'percent'),
   capacity_accounting_available: counter('容量统计可用（1 是）'),
+  // access_not_configured's: the Worker settings that let no owner in (packages/edge-auth owner-app)
+  access_issuer: counter('ACCESS_ISSUER 缺少或不合格（1 是）'),
+  access_audience: counter('ACCESS_AUDIENCE 缺少或不合格（1 是）'),
+  access_owner: counter('ACCESS_OWNER 缺少或不合格（1 是）'),
+  access_owner_aliases: counter('ACCESS_OWNER_ALIASES 不合格（1 是）'),
+  dev_auth_bypass: counter('DEV_AUTH_BYPASS 在线上开着（1 是）'),
   // Mail Hero's pending_stale and Todofy's due_backlog; Personal MCP's subscription_rejected; the website sync's run
   oldest_age_seconds: counter('最久待处理', 'seconds'),
   rpc_code: counter('RPC 错误码', 'id'),

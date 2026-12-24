@@ -42,7 +42,7 @@ const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null); // modu
 const login = await owner.authenticate(request, env); // {ok, owner, bypassed} or {ok: false, failure, detail?}
 if (!login.ok) return accessRelogin(request, login, requestId) ?? appRefusal(login);
 await owner.checkCsrf(request, env, login.bypassed); // before a mutation body: 'ok' or 'failed'
-await owner.configured(env); // for the Ops status: can the settings verify an owner at all?
+owner.problems(env); // for the Ops status: the settings that let no owner in, e.g. ['access_audience']; [] when all is well
 ```
 
 The package never reads `env`, never logs and never builds an error body. It returns a typed failure

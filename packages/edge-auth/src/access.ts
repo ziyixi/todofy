@@ -278,9 +278,24 @@ function checkedServiceTokens(policy: UncheckedPolicy): string[] | null {
   return tokens;
 }
 
-function normaliseConfig(policy: UncheckedPolicy): Config | null {
+/** Whether the matching parameters, which an app writes in its code, hold values this module knows. */
+function validParameters(policy: UncheckedPolicy): boolean {
+  const emailMatch = policy.emailMatch === 'case-insensitive' || policy.emailMatch === 'exact';
+  const audienceMatch = policy.audienceMatch ?? 'member';
+  return (
+    emailMatch && validTokenSource(policy.tokenSource) && (audienceMatch === 'member' || audienceMatch === 'exact')
+  );
+}
+
+/**
+ * What can be wrong with a policy, `not_configured` to a request: a setting that is missing or malformed, by its field,
+ * or `policy`, the parameters an app writes in its code.
+ */
+export type AccessPolicyProblem = 'issuer' | 'audience' | 'owner' | 'aliases' | 'service_tokens' | 'policy';
+
+/** The policy's settings, normalised, or everything that is wrong with them. */
+function normaliseConfig(policy: UncheckedPolicy): Config | readonly AccessPolicyProblem[] {
   const caseInsensitive = policy.emailMatch === 'case-insensitive';
-  if (!caseInsensitive && policy.emailMatch !== 'exact') return null;
   const fold = (email: string): string => (caseInsensitive ? asciiLowerCase(email) : email);
 
   const issuer = checkedIssuer(policy);
@@ -288,13 +303,20 @@ function normaliseConfig(policy: UncheckedPolicy): Config | null {
   const owner = fold(trimmed(policy.owner));
   const aliases = checkedAliases(policy, fold);
   const timings = checkedTimings(policy);
-  const audienceMatch = policy.audienceMatch ?? 'member';
   const serviceTokens = checkedServiceTokens(policy);
-  if (issuer === null || audience === '' || aliases === null || timings === null || serviceTokens === null) return null;
-  if (!validTokenSource(policy.tokenSource) || (audienceMatch !== 'member' && audienceMatch !== 'exact')) return null;
   // A machine-only policy (no owner, no aliases, at least one service token) accepts only those tokens.
-  const machineOnly = owner === '' && aliases.length === 0 && serviceTokens.length > 0;
-  if (!machineOnly && !validEmail(owner)) return null;
+  const machineOnly = owner === '' && aliases?.length === 0 && serviceTokens !== null && serviceTokens.length > 0;
+  const checks: readonly (readonly [AccessPolicyProblem, boolean])[] = [
+    ['issuer', issuer !== null],
+    ['audience', audience !== ''],
+    ['owner', machineOnly || validEmail(owner)],
+    ['aliases', aliases !== null],
+    ['service_tokens', serviceTokens !== null],
+    ['policy', timings !== null && validParameters(policy)],
+  ];
+  const problems = checks.filter(([, valid]) => !valid).map(([field]) => field);
+  if (issuer === null || aliases === null || timings === null || serviceTokens === null || problems.length > 0)
+    return problems;
 
   return {
     issuer,
@@ -302,10 +324,25 @@ function normaliseConfig(policy: UncheckedPolicy): Config | null {
     owner,
     emails: new Set(machineOnly ? [] : [owner, ...aliases]),
     caseInsensitive,
-    exactAudience: audienceMatch === 'exact',
+    exactAudience: policy.audienceMatch === 'exact',
     serviceTokens: new Set(serviceTokens),
     ...timings,
   };
+}
+
+/** normaliseConfig for a policy that may be anything: one it cannot read is not a policy. */
+function configOf(policy: AccessPolicy): Config | readonly AccessPolicyProblem[] {
+  try {
+    return normaliseConfig(policy);
+  } catch {
+    return ['policy'];
+  }
+}
+
+/** What of a policy keeps every request from being verified (`not_configured`), by field; none when it is complete. */
+export function accessPolicyProblems(policy: AccessPolicy): readonly AccessPolicyProblem[] {
+  const config = configOf(policy);
+  return 'issuer' in config ? [] : config;
 }
 
 /** The request's token, or why there is none to verify. */
@@ -499,13 +536,8 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
       return fail('dev_bypass_refused');
     }
 
-    let config: Config | null;
-    try {
-      config = normaliseConfig(policy);
-    } catch {
-      config = null;
-    }
-    if (config === null) return fail('not_configured');
+    const config = configOf(policy);
+    if (!('issuer' in config)) return fail('not_configured');
 
     const read = readToken(request, policy.tokenSource);
     if ('missing' in read) return fail('missing_token', read.missing);
