@@ -32,7 +32,8 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
   by device and the latest pages, then today's timeline. Hovering names a number; a tap opens one window with that
   hour's, day's or site's own chart and the pages in it. ‹ › in an hour's window go to the hours beside it. Back
   retraces those choices (the hours turned with ‹ › count as one) and returns from page detail to the same window. An
-  hour of more than 12 pages lists the 12 read longest and links the day for the others. The line above the box says how
+  hour of more than 12 pages lists the 12 read longest and links the day for the others; its chart says when it leaves
+  sites out. The line above the box says how
   many records still wait for Dropbox. The box on top searches.
 - **时间线** (`/day/<date>`): a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus
   (a tap jumps to the hour), and the day's sessions by site with what was read there (on a phone the first title), each

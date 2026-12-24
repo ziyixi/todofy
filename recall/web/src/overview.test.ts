@@ -169,10 +169,13 @@ it('says how much still waits for Dropbox, not when its last file went there', a
   expect(text((await open(fake, '/')).querySelector('.overview'))).toContain('归档 还没有');
 });
 
-it('says that an hour of many pages lists the longest ones, and how many the day has besides', async () => {
+it('says that an hour of many sites and pages shows the longest ones, and how many pages more it has', async () => {
   const fake = server();
   const minute = (n: number) => `10:${String(n).padStart(2, '0')}`;
-  for (let n = 0; n < 25; n += 1) fake.visits.push(visit(`many${String(n)}`, [[minute(n), minute(n + 1)]]));
+  for (let n = 0; n < 25; n += 1) {
+    const site = `s${String(n % 11)}.example`;
+    fake.visits.push(visit(`many${String(n)}`, [[minute(n), minute(n + 1)]], { site }));
+  }
   const root = await open(fake, '/');
   press(mark(root, '10/9 周五 10 点'));
   await settle();
@@ -180,6 +183,7 @@ it('says that an hour of many pages lists the longest ones, and how many the day
   expect(pages).toBeGreaterThanOrEqual(25);
   expect(opened().querySelectorAll('a.pc-chart-row')).toHaveLength(12);
   expect(text(opened())).toContain('看得最久的 12 页');
+  expect(text(opened())).toContain('图里是看得最久的 10 个网站');
   buttonNamed(opened(), `还有 ${String(pages - 12)} 页，打开这一天`).click();
   await settle();
   expect(window.location.pathname).toBe('/day/2026-10-09');

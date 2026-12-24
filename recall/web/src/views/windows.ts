@@ -233,6 +233,7 @@ export function openHour(
     fill(
       box,
       chartBox(timeline({ label: '这一小时在看什么', from: start, to: end, lanes, laneHeight: 28 })),
+      sites > LANES ? el('p', { class: 'hint' }, `图里是看得最久的 ${String(LANES)} 个网站`) : null,
       heading(more > 0 ? `看得最久的 ${String(ROWS)} 页` : '看过的页面'),
       rows(
         ...pages.slice(0, ROWS).map(({ last, seconds }) =>

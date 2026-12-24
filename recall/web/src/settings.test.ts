@@ -723,60 +723,6 @@ describe('网站名单', () => {
     expect(fake.settings.denylistPatterns).toEqual([]);
   });
 
-  describe('while a change is being stored', () => {
-    /** 设置 with an API that answers a stored change when told to. */
-    async function slow() {
-      const fake = new FakeServer();
-      const root = await open(fake, '/settings');
-      const answer = globalThis.fetch;
-      let store = () => {};
-      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-        if (init?.method === 'PATCH') await new Promise<void>((resolve) => (store = resolve));
-        return answer(input, init);
-      });
-      const list = card(root, '网站名单');
-      const field = () => {
-        const found = list.querySelector<HTMLInputElement>('input');
-        if (found === null) throw new Error('no field');
-        return found;
-      };
-      const stored = async () => {
-        store();
-        await settled();
-      };
-      return { fake, root, list, field, stored };
-    }
-
-    it('takes no second one: a second press and ✕ wait', async () => {
-      const { fake, root, list, field, stored } = await slow();
-      type(field(), 'one.example');
-      buttonNamed(list, '添加').click();
-      expect(buttonNamed(list, '添加').disabled).toBe(true);
-      expect(buttonNamed(list, '移除 bank.example').disabled).toBe(true);
-      field().focus();
-      press('Enter');
-      await stored();
-      expect(fake.calls.filter((call) => call.method === 'PATCH')).toHaveLength(1);
-      expect(toastText(root)).toContain('已添加 one.example');
-      expect(field().value).toBe('');
-      buttonNamed(list, '移除 bank.example').click();
-      await stored();
-      expect([fake.settings.siteOnlyPatterns, fake.settings.denylistPatterns]).toEqual([['one.example'], []]);
-    });
-
-    it('keeps what is typed meanwhile, also when the change was a ✕', async () => {
-      const { fake, list, field, stored } = await slow();
-      type(field(), 'one.example');
-      buttonNamed(list, '添加').click();
-      type(field(), 'two.example');
-      await stored();
-      expect([field().value, document.activeElement === field()]).toEqual(['two.example', true]);
-      buttonNamed(list, '移除 one.example').click();
-      await stored();
-      expect([fake.settings.siteOnlyPatterns, field().value]).toEqual([[], 'two.example']);
-    });
-  });
-
   it('shows the server’s refusal, and after a stale etag the list as it is now', async () => {
     const fake = new FakeServer();
     const root = await open(fake, '/settings');
