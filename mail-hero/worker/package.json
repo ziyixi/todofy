@@ -6,7 +6,7 @@
   "scripts": {
     "postinstall": "node ../../proto/tools/ensure.mjs",
     "test": "bazel test //mail-hero/worker:unit_tests",
-    "test:cpu": "bazel test //mail-hero/worker:cpu_tests --nocache_test_results",
+    "test:cpu": "bazel test //mail-hero/worker/test:cpu_tests --nocache_test_results",
     "contract:update": "node test/contract-fixtures.mjs --write",
     "typecheck": "bazel test //mail-hero/worker:typecheck_tests",
     "predev": "node ../../proto/tools/ensure.mjs",

@@ -8,7 +8,7 @@ import { coordinatorRequest, releaseObjectCapacity, reserveObjectCapacity } from
 import { enqueue, first, error, now, one, utf8 } from './pipeline-common.ts';
 import { buildPayload, isCanaryRunID, syntheticCanaryMail, syntheticTestMail } from './pipeline-payload.ts';
 
-export interface CreateOptions {
+interface CreateOptions {
   messageID: string;
   revisionID: string;
   eventID?: string | undefined;
@@ -265,14 +265,14 @@ async function publishEvent(
   return eventID;
 }
 
-export async function createSyntheticTestDelivery(env: Env, revisionID: string, actionID: string): Promise<string> {
+async function createSyntheticTestDelivery(env: Env, revisionID: string, actionID: string): Promise<string> {
   return createSyntheticDelivery(env, { revisionID, actionID, parsed: syntheticTestMail(), retryMode: 'once' });
 }
 /** The action ID of a canary run; owner action IDs are UUIDs, so they never collide. */
 export const canaryActionID = (runID: string) => `canary:${runID}`;
 /** contracts/ops-v1 startCanary: the connection-test path with the canary text and marker, and the
  * normal automatic retries (the owner's connection test stays a single attempt). */
-export async function createSyntheticCanaryDelivery(env: Env, revisionID: string, runID: string): Promise<string> {
+async function createSyntheticCanaryDelivery(env: Env, revisionID: string, runID: string): Promise<string> {
   // Before the synthetic message is stored: its run ID is also its action ID and its messages.canary_run_id.
   if (!isCanaryRunID(runID)) error(422, 'invalid_payload');
   return createSyntheticDelivery(env, {
@@ -326,7 +326,7 @@ async function createSyntheticDelivery(env: Env, synthetic: SyntheticDelivery): 
 }
 /** A delivery a Worker request asks the coordinator to create: an owner's send or resend (`message`), an endpoint's
  * connection test, or a dashboard canary (contracts/ops-v1 startCanary). */
-export type DeliveryRequest =
+type DeliveryRequest =
   | { kind: 'message'; options: CreateOptions }
   | { kind: 'connection_test'; revisionID: string; actionID: string }
   | { kind: 'canary'; revisionID: string; runID: string };
