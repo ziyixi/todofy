@@ -182,7 +182,10 @@ serviceTest('resumes the same part after the copy bucket stops reading', async (
     content_hash: hash,
   };
   const bucket = test.binding('STORAGE_BACKUPS');
-  expectCall(bucket, { method: 'put' }).willOnce(blackhole()).willRepeatedly(callReal());
+  // By its key: Storage's own first backup writes into this bucket at about the same time.
+  expectCall(bucket, { method: 'put', key: `vps-copies/${part}` })
+    .willOnce(blackhole())
+    .willRepeatedly(callReal());
   const committed = await service.fetch('/api/storage/v1/content', {
     method: 'POST',
     body,
