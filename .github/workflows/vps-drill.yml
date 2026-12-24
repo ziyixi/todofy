@@ -33,7 +33,7 @@ on:
         value: ${{ jobs.drill.outputs.verdict == 'refused' || jobs.k3s-upgrade.outputs.verdict == 'refused' }}
   push:
     branches: [main]
-    # .github/scripts/vps_drill_needed.py reads this list too, for the branch runs ci.yml calls the drill from.
+    # .github/scripts/drills_needed.py reads this list too, for the branch runs ci.yml calls the drill from.
     paths:
       - .github/workflows/vps-drill.yml
       - config/cloud.toml

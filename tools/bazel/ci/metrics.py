@@ -78,6 +78,8 @@ JOB_RULES = [
         (r"^Private order( / .*)?$", "private-check"),
         # The clean VPS drill of a branch that changes a VPS service, and its second try on fresh machines.
         (r"^Clean VPS drill(, second try)?( / .*)?$", "vps-drill"),
+        # The new account drill's quick form, for a branch that changes what a rebuild on another account reads.
+        (r"^New account drill( / .*)?$", "account-drill"),
         (r"^Private deploy( / .*)?$", "private-release"),
         # The private lane's echo-only markers: the run left its private release (until the lane became the only
         # path), or Home's deploy, to the Private lane, or Deploy started the lane. They release nothing themselves.
@@ -105,7 +107,18 @@ JOB_RULES = [
 PRIVATE_CATEGORIES = frozenset({"private-check", "private-release", "private-lane"})
 # Failed step names are reported only for these public categories.
 PUBLIC_STEP_CATEGORIES = frozenset(
-    {"plan", "public-check", "artifact", "vps-drill", "recipe-check", "worker-release", "extension", "website", "gate"}
+    {
+        "plan",
+        "public-check",
+        "artifact",
+        "vps-drill",
+        "account-drill",
+        "recipe-check",
+        "worker-release",
+        "extension",
+        "website",
+        "gate",
+    }
 )
 GATE = "CI gate"
 CHANGES = "Changes"

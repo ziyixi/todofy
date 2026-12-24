@@ -1,0 +1,106 @@
+"""Whether the Tasks Mac app differs from the one already built, so that an unchanged one takes no macOS runner.
+
+    python3 .github/scripts/mac_app_changed.py --github-output FILE
+
+GitHub starts tasks-mac.yml on paths, also for a comment in a proto file or a README. This compares what a build reads:
+each side generates its own sources (tasks/mac/scripts/generate.sh runs on Linux too), and then the files of INPUTS are
+compared byte for byte. The side already built is main's newest release `tasks-mac-v*`, or a branch's merge base with
+main, so a branch that only merged main differs in nothing.
+
+In doubt the app is built: when a person started the run, when there is no side to compare with or a generation fails,
+when a branch changes the workflow itself, and on main while the update feed does not name the newest release, which
+the next release repairs. It appends `unchanged=<true|false>` and prints one line, `MAC_APP unchanged base=<ref>` or
+`MAC_APP build reason=<by_hand|no_base|feed|workflow|generation|files>` with the first files that differ.
+
+Runs with the runner's own Python: standard library only.
+"""
+
+import argparse
+import os
+import re
+import subprocess
+import tempfile
+from collections.abc import Mapping
+from fnmatch import fnmatch
+from pathlib import Path
+
+WORKFLOW = ".github/workflows/tasks-mac.yml"
+GENERATED = "tasks/mac/Sources/TasksKit/Generated"
+INPUTS = ("proto/swift", "tasks/mac", "tasks/parity/check_surfaces.py", "tasks/parity/fixtures")
+# Files among them that only the generation reads, whose result is compared, or other checks and people.
+UNREAD = (
+    "*/.gitignore",
+    "*/BUILD.bazel",
+    "*/README.md",
+    "tasks/mac/native_controls_baseline.json",
+    "tasks/mac/scripts/check_*.py",
+    "tasks/mac/scripts/gen_tokens.py",
+    "tasks/mac/scripts/generate.sh",
+    "tasks/mac/scripts/install.sh",
+)
+FEED = ["gh", "release", "download", "tasks-mac-appcast", "--pattern", "appcast.xml", "--output", "-"]
+FEED_VERSION = re.compile(r"<sparkle:shortVersionString>([^<]+)<")
+
+
+def output(command: list[str], root: Path) -> str:
+    """What a command prints, or nothing when it fails."""
+    return subprocess.run(command, cwd=root, text=True, capture_output=True, check=False).stdout.strip()
+
+
+def app(root: Path) -> dict[str, tuple[bool, bytes]]:
+    """The files a build of this checkout reads, by name, with whether each is executable."""
+    subprocess.run([root / "tasks/mac/scripts/generate.sh"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+    names = subprocess.check_output(["git", "ls-files", "-z", "--", *INPUTS], cwd=root, text=True).split("\0")
+    paths = [root / name for name in names if name and not any(fnmatch(name, pattern) for pattern in UNREAD)]
+    paths += (root / GENERATED).iterdir()
+    return {str(path.relative_to(root)): (os.access(path, os.X_OK), path.read_bytes()) for path in paths}
+
+
+def difference(root: Path, base: str) -> list[str]:
+    """The files that differ from a build of `base`."""
+    with tempfile.TemporaryDirectory() as temporary:
+        built = Path(temporary) / "base"
+        subprocess.run(["git", "worktree", "add", "--quiet", "--detach", built, base], cwd=root, check=True)
+        try:
+            before, after = app(built), app(root)
+        finally:
+            subprocess.run(["git", "worktree", "remove", "--force", built], cwd=root, check=True)
+    return sorted(name for name in before | after if before.get(name) != after.get(name))
+
+
+def decide(root: Path, environment: Mapping[str, str]) -> tuple[bool, str]:
+    """Whether the app is unchanged, and the rest of the line that says why."""
+    if environment.get("GITHUB_EVENT_NAME") != "push":
+        return False, "build reason=by_hand"
+    if environment.get("GITHUB_REF") == "refs/heads/main":
+        base = output(["git", "describe", "--tags", "--abbrev=0", "--match", "tasks-mac-v*", "HEAD"], root)
+        feed = FEED_VERSION.search(output(FEED, root)) if base else None
+        if base and (feed is None or f"tasks-mac-v{feed[1]}" != base):
+            return False, "build reason=feed"
+    else:
+        base = output(["git", "merge-base", "HEAD", "origin/main"], root)
+        if base and output(["git", "diff", "--name-only", base, "HEAD", "--", WORKFLOW], root):
+            return False, "build reason=workflow"
+    if not base:
+        return False, "build reason=no_base"
+    try:
+        files = difference(root, base)
+    except subprocess.CalledProcessError:
+        return False, "build reason=generation"
+    if files:
+        return False, f"build reason=files count={len(files)} {' '.join(files[:5])}"
+    return True, f"unchanged base={base}"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--github-output", type=Path, required=True)
+    arguments = parser.parse_args()
+    unchanged, line = decide(Path.cwd(), os.environ)
+    print(f"MAC_APP {line}")
+    with arguments.github_output.open("a", encoding="utf-8") as file:
+        file.write(f"unchanged={str(unchanged).lower()}\n")
+
+
+if __name__ == "__main__":
+    main()

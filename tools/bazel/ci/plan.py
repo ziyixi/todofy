@@ -60,8 +60,8 @@ VERIFIED_SCOPES = ("full", "partial")
 FULL_SCOPE_SELECTOR = "verified branch plan of this tree and base (full scope)"
 PARTIAL_SCOPE_NOTE = "leaves the verified branch run checked are not rerun (partial scope)"
 # A branch push with an earlier run (`releases.py baseline`): a leaf that run checked whose inputs are the same at its
-# commit as here needs no new run. The run may be red or cancelled: only the groups that passed count. The clean VPS
-# drill needs a green one.
+# commit as here needs no new run. The run may be red or cancelled: only the groups that passed count. The drills
+# need a green one.
 INCREMENTAL_NOTE = "leaves the branch's run at {ancestor} checked at the same inputs are not rerun (incremental)"
 INCREMENTAL_PREFIX = "INCREMENTAL_REUSE "
 # Merged scope on a main push (`releases.py baseline`): no green branch run has this tree, but pull requests merged
@@ -914,7 +914,7 @@ def main() -> None:
             "release_catalog": [catalog[label] for label in sorted(catalog)],
             "releases": [releases[label] for label in sorted(releases) if label in selected],
             # Those also affected since the branch's nearest green run, which passed the drill for the others
-            # (.github/scripts/vps_drill_needed.py).
+            # (.github/scripts/drills_needed.py).
             "unproven_releases": [releases[label] for label in sorted(unproven)],
             # Affected shared recipes: releases.py really releases each one's canary and checks its other users.
             "recipes": [recipes[label] for label in sorted(recipes) if label in selected],

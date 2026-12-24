@@ -7,16 +7,11 @@ refusal working. Standard library and the locked PyYAML only.
 """
 
 import json
-import os
-import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import github_workflows as gw
-from workflow_sources import workflow_data
 
 REPO = Path(__file__).absolute().parents[2]
 PRIVATE = REPO / "private"
@@ -71,60 +66,6 @@ class ListTest(unittest.TestCase):
             with self.subTest(file=listed["file"]):
                 self.assertIn(listed["file"], copy["enabled"])
                 self.assertIn(listed["watch"] if listed["watch"] != "home" else listed["file"], read)
-
-    def test_mac_build_filters_only_unrelated_catalog_updates(self):
-        workflow = workflow_data(REPO / ".github/workflows/tasks-mac.yml")
-        self.assertIn("pnpm-workspace.yaml", workflow["on"]["push"]["paths"])
-        jobs = workflow["jobs"]
-        self.assertEqual(
-            jobs["build"]["if"],
-            "needs.inputs.outputs.catalog_only != 'true' && needs.inputs.outputs.own_changes != 'false'",
-        )
-        script = next(step["run"] for step in jobs["inputs"]["steps"] if step.get("id") == "filter")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            output = root / ".git/result"
-            catalog = root / "pnpm-workspace.yaml"
-            for name in (".github/scripts/own_changes.py", ".github/workflows/tasks-mac.yml"):
-                (root / name).parent.mkdir(parents=True)
-                shutil.copy(REPO / name, root / name)
-            tools = root / ".git/bin"
-            tools.mkdir(parents=True)
-            (tools / "python3").symlink_to(sys.executable)
-            path = f"{tools}{os.pathsep}{os.environ['PATH']}"
-
-            def git(*args: str) -> str:
-                return subprocess.check_output(
-                    ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=root, text=True
-                ).strip()
-
-            def commit(buf: str, other: str) -> str:
-                catalog.write_text(f'  "@bufbuild/buf": "{buf}"\n  other: "{other}"\n')
-                (root / "pnpm-lock.yaml").write_text(other)
-                git("add", ".")
-                git("commit", "-qm", "fixture")
-                return git("rev-parse", "HEAD")
-
-            def build(before: str) -> bool:
-                output.write_text("")
-                env = {**os.environ, "PATH": path, "GITHUB_OUTPUT": str(output), "BEFORE": before}
-                env["GITHUB_REF"] = "refs/heads/topic"
-                subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=root, env=env, check=True)
-                return "catalog_only=true" not in output.read_text()
-
-            git("init", "-q")
-            base = commit("1", "1")
-            git("update-ref", "refs/remotes/origin/main", base)
-            other = commit("1", "2")
-            self.assertFalse(build(base))
-            self.assertFalse(build("0" * 40))
-            self.assertTrue(build(""))
-            buf = commit("2", "2")
-            self.assertTrue(build(other))
-            (root / "tasks/mac").mkdir(parents=True)
-            (root / "tasks/mac/fixture.swift").touch()
-            commit("2", "3")
-            self.assertTrue(build(buf))
 
 
 class RefusalTest(unittest.TestCase):

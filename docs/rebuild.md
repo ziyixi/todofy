@@ -363,6 +363,6 @@ Storage 每月把每个第二副本的最新一份（含 VPS 备份）逐表恢�
 Ops 状态；其余应用的恢复只有本地测试的证据。
 新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)持续核对，main 上失败时 Home 报 `actions_vps_drill_failed`；
 换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）为一个合成账户
-离线核对，main 上失败时 Home 报 `actions_account_drill_failed`，要核对分支就在该分支手动触发。两个演练何时运行、证明了什么见
-[实施记录](rebuild-verification.md)。
+离线核对：改到重建输入的分支合并前必须通过它的快速版，完整版每周在 main 上跑，失败时 Home 报 `actions_account_drill_failed`，
+也可以在分支上手动触发。两个演练何时运行、证明了什么见[实施记录](rebuild-verification.md)。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。

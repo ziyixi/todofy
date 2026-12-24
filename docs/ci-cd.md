@@ -22,14 +22,14 @@ credentials, production locks, deployment ordering and live verification.
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
-| [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
+| [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)). Its other jobs keep the browsers' Ubuntu packages in the Actions cache for CI |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
 | [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
 | [Deploy resume](../.github/workflows/deploy-resume.yml) | Dispatched by Deploy when a release waits out a [busy time](#busy-times) | Sleeps until that time ends, then starts Deploy again; it runs beside Deploy, so no other release waits for it |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
-| [New account drill](../.github/workflows/account-drill.yml) | On `main` when the rebuild path changes; weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([CI tools](../tools/bazel/ci/README.md)) |
+| [New account drill](../.github/workflows/account-drill.yml) | Called by CI for a branch that changes what the rebuild reads (only the Python tests); weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([the drill](#the-new-account-drill)) |
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
-| [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
+| [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app when it differs from the one already built; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
@@ -219,7 +219,7 @@ Ubuntu/Docker integration setup remains an explicit CI environment requirement.
 A container that runs on a runner is no proof that it starts on the VPS: only a cluster sets its variables, volumes and
 Secrets. So a branch push that changes a VPS service must pass the [clean VPS drill](../tools/vps-bootstrap/drill/README.md),
 which starts every VPS service in a new cluster, before it merges. Changes decides it
-(`.github/scripts/vps_drill_needed.py`, one line `VPS_DRILL needed …` or `VPS_DRILL none reason=<code>`): it is needed
+(`.github/scripts/drills_needed.py`, one line `VPS_DRILL needed …` or `VPS_DRILL none reason=<code>`): it is needed
 when the plan holds a VPS image, which a shared package or a dependency changes too, or when the branch changes one of
 the paths of [vps-drill.yml](../.github/workflows/vps-drill.yml), documents excepted. After a green commit of the branch
 only what changed since then counts. Every other branch skips it, and its gate waits for nothing more.
@@ -229,6 +229,20 @@ not repeated, so a program that starts only sometimes does not pass on a second 
 judging the commit (the runner, a download, the install) leaves a warning, and `Clean VPS drill, second try` runs it
 once more on fresh machines; that run has to pass. On `main` the drill is a workflow of its own (when those paths
 change, weekly, manual) and holds up neither CI nor Deploy; Home reports it when it fails.
+
+### The new account drill
+
+A rebuild on another Cloudflare account regenerates the repository from that account's values ([rebuild](rebuild.md)
+steps 2 to 4). A change that forgets one of its steps can still pass every other check, since those read today's
+values. So a branch push that changes what the rebuild reads must pass the quick form of the
+[new account drill](../.github/workflows/account-drill.yml) before it merges: one job beside the other checks, about
+four minutes, regenerates the checkout for a synthetic account and runs the Python tests that read a changed file.
+The same script decides it from the paths in its `ACCOUNT_PATHS` (one line `ACCOUNT_DRILL needed` or `ACCOUNT_DRILL none
+reason=<code>`), and again only what changed since a green commit of the branch counts.
+
+The full form also runs the Node, workerd, browser and other tests, about an hour of runner time, weekly on `main` and
+by hand on any branch; Home reports a failed run on `main`. No push to `main` starts it, so a gap that only one of those
+tests shows, or that two branches make together, waits for the weekly run ([CI tools](../tools/bazel/ci/README.md)).
 
 ### Settings
 
@@ -776,8 +790,9 @@ each. A Release-All run then takes one runner and one repository cache download 
 per Worker against the account's 20 concurrent jobs.
 Git identities enter terminal outputs; libraries and ordinary tests remain unstamped.
 
-The `CI gate` requires Changes, every selected check/artifact group and, for a branch that changes a VPS service, the
-[clean VPS drill](#the-clean-vps-drill) to succeed. Failure, cancellation or a skipped required producer does not pass.
+The `CI gate` requires Changes, every selected check/artifact group and each drill that the branch needs (the
+[clean VPS drill](#the-clean-vps-drill), the [new account drill](#the-new-account-drill)) to succeed. Failure,
+cancellation or a skipped required producer does not pass.
 
 `main` runs queue in one concurrency group. A branch run's group is its own commit, and the next push's `Cancel
 superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
@@ -793,8 +808,8 @@ newer push, whose plan starts from the same cumulative base.
 GitHub starts queued jobs in the order they were queued and has no priorities. On 2026-12-21, with 15 branches pushed
 within the hour, about 100 jobs waited, and every stage of a `main` run waited behind them: one took 67 minutes, and the
 releases behind it waited too. So while at least 10 runs are unfinished (branch runs that only wait for one of these
-runners included), a branch run's heavy jobs (Bazel groups, artifacts, the private plan and shards, the clean VPS
-drill) share 16 runners (`tools/bazel/ci/branch_slots.py`): each takes one of 16 concurrency groups,
+runners included), a branch run's heavy jobs (Bazel groups, artifacts, the private plan and shards, the two
+drills) share 16 runners (`tools/bazel/ci/branch_slots.py`): each takes one of 16 concurrency groups,
 `branch-runner-<n>`, which run one job at a time and keep the others in order (`queue: max`). A job that waits for its group is not in the account's queue, so the next `main` job finds a short
 queue and a free runner. With few runs unfinished, and always on `main`, every job has a group of its own and starts at
 once. The log line is `BRANCH_SLOTS crowded=<true|false> runs=<n>`; a failed count shares nothing. A replay of that
