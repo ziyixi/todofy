@@ -25,7 +25,6 @@ import os
 import re
 import sys
 import tomllib
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -73,7 +72,8 @@ INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 OPAQUE_ID = re.compile(r"[0-9a-f]{16}")
 PRIVATE_CODE = re.compile(r"[a-z][a-z0-9_]{0,31}")
 PRIVATE_RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
-PRIVATE_ACTIONS = frozenset({"released", "skipped", "deferred", "held"})
+# What the private lane's receipt says it did with an application (release-ledger.ts in dashboard/worker has the same).
+PRIVATE_ACTIONS = frozenset({"released", "unchanged", "held"})
 PRIVATE_WORKFLOW_CONCLUSIONS = frozenset(
     {"success", "failure", "timed_out", "cancelled", "startup_failure", "skipped", "other"}
 )
@@ -269,13 +269,10 @@ def release(api: Reader, repository: str, unit: str) -> dict:
                 "created_at": record.get("created_at"),
             }
             continue
-        # The receipts of this commit up to the verified one: a release that failed wrote one of its own.
-        attempt = sum(other["sha"] == record["sha"] and other["id"] <= record["id"] for other in receipts)
         found = {
             "source": record["sha"],
             "verified_at": verified.get("created_at"),
             "run": verified.get("log_url"),
-            **({"attempt": attempt} if attempt > 1 else {}),
             **_evidence(record["payload"]),
         }
         return found | ({"unverified": pending} if pending else {})
@@ -415,9 +412,9 @@ def private_release(api: Reader, repository: str) -> dict:
     """The private application's running source: the parent commit the newest settled lane run worked on (it released
     every private change up to that commit, or found none to release), when it settled and its run; `unverified` for a
     newer lane run still in progress (`in_progress`), deferred behind the private release lock (`deferred`) or failed
-    (`failure`, with `run_id` for desired.py's backoff). Without a settled run among the newest it reads, the newest
-    successful private release record stands in (an older commit, never a newer one). Validated opaque per-unit and
-    private-workflow summaries from the newest verified private receipt are attached when present."""
+    (`failure`, with `run_id` and `ended_at` for desired.py's backoff). Without a settled run among the newest it reads,
+    the newest successful private release record stands in (an older commit, never a newer one). Validated opaque
+    per-unit and private-workflow summaries from the newest verified private receipt are attached when present."""
     path = f"/repos/{repository}/actions/workflows/{LANE_WORKFLOW}/runs?branch=main&per_page={LANE_PAGE}"
     runs = [
         run
@@ -438,6 +435,8 @@ def private_release(api: Reader, repository: str) -> dict:
             return found | ({"unverified": pending} if pending else {})
         if decision is not None and pending is None:
             pending = {"source": source, "state": decision, "created_at": run.get("created_at"), "run_id": run["id"]}
+            if decision == "failure":
+                pending["ended_at"] = run.get("updated_at")
     return _released(api, repository) | ({"unverified": pending} if pending else {})
 
 
@@ -602,25 +601,23 @@ def _commit(
 def publish(
     api: Writer,
     repository: str,
-    files: dict[str, str] | Callable[[dict[str, str]], dict[str, str]],
+    files: dict[str, str],
     message: str,
     attempts: int = 3,
     *,
     keep: frozenset[str] = frozenset(),
 ) -> str | None:
     """Commit `files` and, of the branch's other files, those `keep` names (another writer's: DESIRED_FILES for this
-    job) as the branch's whole tree; None when it already holds exactly that. `files` may be a function of the
-    branch's files (path to blob identity) at the commit it builds on, for a change to a file another job also writes.
+    job) as the branch's whole tree; None when it already holds exactly that.
 
     A concurrent writer's commit (a 422 on the fast-forward-only ref update) is read again and retried."""
     for attempt in range(attempts):
         parent, held = branch_head(api, repository)
-        current = files(held) if callable(files) else files
-        kept = {path: sha for path, sha in held.items() if path in keep and path not in current}
-        if held == {path: blob_sha(content) for path, content in current.items()} | kept:
+        kept = {path: sha for path, sha in held.items() if path in keep and path not in files}
+        if held == {path: blob_sha(content) for path, content in files.items()} | kept:
             return None
         try:
-            return _commit(api, repository, current, message, parent, kept=kept)
+            return _commit(api, repository, files, message, parent, kept=kept)
         except ReleaseError as error:
             if http_status(error) != 422 or attempt == attempts - 1:
                 raise
@@ -705,7 +702,8 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
         if arguments.publish:
             _, held = branch_head(api, repository)
             kept = history.read(api, repository, held)
-            kept = history.extend(api, repository, kept, found["units"], datetime.now(UTC))
+            attempts = history.attempts(api, repository, held)
+            kept = history.extend(api, repository, kept, found["units"], datetime.now(UTC), retries=attempts)
             files[history.FILE] = history.render(kept)
             source = environ.get("GITHUB_SHA", "")
             message = "Record what production runs (main " + source[:12] + ")\n\nDeploy-State-Source: " + source + "\n"

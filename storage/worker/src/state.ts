@@ -538,6 +538,9 @@ export class StorageState extends DurableObject<Env> {
           this.quota.add(namespace, written.addedBytes);
         },
         start: (namespace, id, at) => {
+          // The owner may have moved a batch back while the plan was being written: its namespace rests now.
+          if (this.cleanup.paused(namespace)) throw new Error('CLEANUP_PAUSED');
+          if (this.cleanup.active() !== null) throw new Error('BUSY');
           this.quota.setCleanup(namespace, true);
           this.cleanup.start(namespace, id, 'retention', at);
           console.log(JSON.stringify({ cleanup: { retention: namespace } }));

@@ -301,13 +301,13 @@ message UnitRelease {
   RunConclusion deploy_job = 8 [(google.api.field_behavior) = REQUIRED];
   // A newer release not verified: in progress, or failed.
   PendingRelease unverified = 9 [(google.api.field_behavior) = REQUIRED];
-  // The commit Deploy releases it toward (the desired state's, or an owner's hold); null when the desired state does
-  // not name it (the private lane, or a ledger without one).
+  // The commit Deploy releases it toward (the desired state's, or an owner's hold); absent when the desired state does
+  // not name it (the private lane, or a ledger without one), or when the private lane left it unchanged.
   optional string desired = 10 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "CommitSha"
   ];
-  // Why a release was deferred or held (e.g. `hold`); absent when not deferred.
+  // Why its releases are held back: `hold`, the owner's hold; absent when they are not.
   optional string defer_reason = 11 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "ReleaseCode"
@@ -322,7 +322,7 @@ message UnitRelease {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).minimum = 0
   ];
-  // The unit's latest recorded converge action (`released`, `skipped`, `deferred`, `held`); absent when not recorded.
+  // The unit's latest recorded converge action (`released`, `unchanged`, `held`); absent when not recorded.
   optional string last_action = 14 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "ReleaseCode"

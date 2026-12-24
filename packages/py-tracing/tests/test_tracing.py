@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -16,12 +17,18 @@ import ziyixi_tracing
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import Link, SpanContext, SpanKind, Status, StatusCode, TraceFlags
-from ziyixi_tracing import Traced, call, exporter_token, start, step
+from ziyixi_tracing import Traced, call, exporter_token, inside, start, step
 from ziyixi_tracing.export import JsonExporter, encode
 
 CALLER_TRACE = "0af7651916cd43dd8448eb211c80319c"
 CALLER_SPAN = "b7ad6b7169203331"
 URL = "https://traces.example.test/v1/traces"
+
+
+def found(body: bytes) -> list[dict[str, Any]]:
+    """The spans of one export."""
+    spans: list[dict[str, Any]] = json.loads(body)["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    return spans
 
 
 class Store:
@@ -38,8 +45,7 @@ class Store:
         return "".join(body.decode() for _, _, body in self.sent)
 
     def spans(self) -> dict[str, dict[str, Any]]:
-        found = [json.loads(body)["resourceSpans"][0]["scopeSpans"][0]["spans"] for _, _, body in self.sent]
-        return {span["name"]: span for batch in found for span in batch}
+        return {span["name"]: span for _, _, body in self.sent for span in found(body)}
 
 
 class Route:
@@ -107,6 +113,24 @@ class TracingTests(unittest.TestCase):
         self.assertEqual(store.text().count('"spanId"'), 3)
         for private in ("private", "secret", "who@example.test"):
             self.assertNotIn(private, store.text())
+
+    def test_the_calls_of_a_pool_belong_to_the_step_that_started_them(self) -> None:
+        store = Store()
+        stop = self.record(store.send)
+
+        def upload(status: int) -> str:
+            with call("storage", alone=False) as attempt:
+                attempt.answered(status)
+                return attempt.headers["traceparent"].split("-")[1]
+
+        with step("backup.upload"), ThreadPoolExecutor(2) as pool:
+            traces = list(pool.map(inside(upload), [200, 200, 503]))
+        stop()
+        spans = [span for _, _, body in store.sent for span in found(body)]
+        (upload_step,) = (span for span in spans if span["name"] == "backup.upload")
+        calls = [span for span in spans if span["name"] == "call.storage"]
+        self.assertEqual([span["parentSpanId"] for span in calls], [upload_step["spanId"]] * 3)
+        self.assertEqual(traces, [upload_step["traceId"]] * 3)
 
     def test_a_failure_is_marked_without_its_message(self) -> None:
         store = Store()

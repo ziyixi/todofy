@@ -59,7 +59,8 @@ const PRIVATE_HOLD_UNIT = /^private:([0-9a-f]{16})$/;
 const RELEASE_CODE = /^[a-z][a-z0-9_]{0,31}$/;
 const RUN_ID = /^[1-9][0-9]{0,19}$/;
 const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const PRIVATE_ACTIONS = new Set(['released', 'skipped', 'deferred', 'held']);
+/** What the private lane's receipt says it did with an application (tools/deploy-state/state.py PRIVATE_ACTIONS). */
+const PRIVATE_ACTIONS = new Set(['released', 'unchanged', 'held']);
 const PRIVATE_ITEMS_MAX = 16;
 const PRIVATE_DURATION_MAX = 86_400;
 /** A declared switch value kept as it is: a word, a number or an instant. */
@@ -100,7 +101,7 @@ export interface LedgerChecks {
 
 export type ReceiptState = 'in_progress' | 'failed' | 'other';
 
-export type PrivateUnitAction = 'released' | 'skipped' | 'deferred' | 'held';
+export type PrivateUnitAction = 'released' | 'unchanged' | 'held';
 
 export interface LedgerPrivateUnit {
   readonly source: string | null;
@@ -145,7 +146,7 @@ export interface LedgerDesiredUnit {
   /** The commit Deploy releases it toward (an owner's hold's, if one is active); null when the record names none. */
   readonly source: string | null;
   readonly verdict: Verdict;
-  /** When the failed release's Deploy run started (a `failed` verdict); absent otherwise and in older records. */
+  /** When the failed release's run ended (a `failed` verdict); absent otherwise and in older records. */
   readonly failed_at?: number;
   /** A dispatch asked for a release verified at or after this (desired.py `after`); absent without one. */
   readonly after?: number;

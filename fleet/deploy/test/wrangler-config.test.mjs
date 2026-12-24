@@ -52,7 +52,7 @@ test('Fleet owns only its SQLite observation object, with no scheduled or busine
 });
 
 test('public vars match the profile, and an activated AUD must be the recorded real identity', () => {
-  const keys = ['ACCESS_ISSUER', 'HOME_URL', 'HOST_EPOCH', 'HOST_KEY', 'NEWSLETTER_URL', 'PUBLIC_HOST'];
+  const keys = ['ACCESS_ISSUER', 'HOST_EPOCH', 'HOST_KEY', 'NEWSLETTER_URL', 'PUBLIC_HOST'];
   if (config.vars.ACCESS_AUDIENCE !== undefined) keys.push('ACCESS_AUDIENCE');
   assert.deepEqual(Object.keys(config.vars).sort(), keys.sort());
   assert.equal(config.vars.PUBLIC_HOST, profile.platform_hostname);
@@ -66,8 +66,7 @@ test('public vars match the profile, and an activated AUD must be the recorded r
   }
 });
 
-test('the navigation links are declared in the config, not in the UI source or observed host data', () => {
-  assert.equal(config.vars.HOME_URL, `https://home.${profile.zone}/`);
+test('the navigation link is declared in the config, not in the UI source or observed host data', () => {
   // The Newsletter console, where Newsletter's runs, issues and their copies in the notes are read (generated from the profile).
   assert.equal(config.vars.NEWSLETTER_URL, `https://news.${profile.zone}/`);
 });

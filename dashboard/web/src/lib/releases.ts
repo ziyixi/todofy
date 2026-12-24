@@ -42,18 +42,14 @@ export const PRIVATE_WORKFLOW_STATE: Readonly<
   unknown: { label: '尚无记录', tone: 'neutral' },
 };
 
-/** A release waits for one thing only: the owner's hold in config/deploy.toml. */
-const DEFER_REASON: Readonly<Record<string, string>> = { hold: '手动冻结' };
-
 const ACTION_REASON: Readonly<Record<string, string>> = {
   changed: '闭包变更',
   drifted: '漂移修复',
   first: '首次收敛',
   unchanged: '无变化',
-  hold: '手动冻结',
 };
 
-/** Whether a unit is held where it runs on purpose (not stuck and not actively converging). */
+/** Whether the owner's hold in config/deploy.toml keeps a unit where it runs: the one thing a release waits for. */
 export function isDeferred(unit: UnitRelease): boolean {
   return unit.defer_reason !== undefined && unit.defer_reason !== '';
 }
@@ -70,10 +66,8 @@ export function attributionText(unit: UnitRelease): string | null {
   const parts: string[] = [];
   if (unit.last_action === 'released' && unit.last_duration_seconds !== undefined) {
     parts.push(`耗时 ${durationText(unit.last_duration_seconds)}`);
-  } else if (unit.last_action === 'skipped') {
-    parts.push('上次跳过');
   }
-  if (unit.last_reason !== undefined && unit.last_action !== 'deferred' && unit.last_action !== 'held') {
+  if (unit.last_reason !== undefined && unit.last_action !== 'held') {
     const label = ACTION_REASON[unit.last_reason] ?? unit.last_reason;
     parts.push(label);
   }
@@ -126,8 +120,7 @@ export const runUrl = (repository: string, id: string): string | null => httpsUr
 const FAILED: ReadonlySet<RunConclusion> = new Set<RunConclusion>(['failure', 'timed_out', 'cancelled']);
 
 function deferredCompareText(unit: UnitRelease, desired: string | null): string {
-  const base = DEFER_REASON[unit.defer_reason ?? ''] ?? '暂缓';
-  return desired !== null && desired !== unit.source ? `${base}（期望 ${shortSha(desired)}）` : base;
+  return desired !== null && desired !== unit.source ? `手动冻结（期望 ${shortSha(desired)}）` : '手动冻结';
 }
 
 function pendingCompareText(unit: UnitRelease, ci: CiRun | null, desired: string | null): string | null {

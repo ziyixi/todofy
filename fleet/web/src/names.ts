@@ -81,6 +81,10 @@ const FAILURES: Readonly<Record<string, string>> = {
   deadline_exceeded: '超过运行时限',
   evicted: '被节点驱逐',
   error: '出错退出',
+  // From a job's own record (docs/jobs.md).
+  job_timeout: '超过一次能用的时间',
+  job_too_late: '过了时限还没做成',
+  job_superseded: '没赶上，下一次接着做',
 };
 /** Why a run failed, in words, with its exit code when there is one; null when the report did not say. */
 export function failureWords(failure: string | null | undefined, exitCode: number | null | undefined): string | null {
@@ -106,7 +110,6 @@ const DAEMON_STATES: Readonly<Record<string, string>> = {
 };
 export const daemonWords = (state: string): string => DAEMON_STATES[state] ?? state;
 
-/** `host_arm`, `host_converge`, `release` and `runtime` codes are only in rows recorded before Flux released the services. */
 const CHANGES: Readonly<Record<string, string>> = {
   cluster_degraded: '集群有问题',
   cluster_unavailable: '集群连不上',
@@ -114,29 +117,18 @@ const CHANGES: Readonly<Record<string, string>> = {
   deployment_pending: '发布还没完成',
   disk_high: '磁盘用了九成以上',
   first_receipt: '第一次收到报告',
-  host_arm_refused: '主机更新没有被接受',
   host_component_outdated: '主机组件需要更新',
-  host_converge_blocked: '主机更新重试多次',
-  host_converge_failed: '主机更新失败',
-  host_converge_in_progress: '主机正在更新',
-  host_converge_locked: '主机更新已锁定',
   memory_high: '内存用了九成以上',
   newsletter_paused: '每日简报暂停接收',
   newsletter_unavailable: '每日简报引擎不可用',
   newsletter_unknown: '每日简报有结果待确认',
-  release_failed: '发布失败',
-  release_held: '发布暂停',
-  release_in_progress: '正在发布',
-  runtime_comparison_unavailable: '无法核对运行配置',
-  runtime_drift: '运行配置和代码不一致',
-  runtime_repair_manual: '运行配置需要人工修复',
   workload_image_pull_failed: '有服务拿不到镜像',
   workload_inventory_incomplete: '服务清单不完整',
   workload_job_failed: '有定时任务失败',
   workload_unready: '有服务没有就绪',
 };
 /** What every release does on its way: no trouble by itself. */
-const ROUTINE = new Set(['deployment_pending', 'first_receipt', 'host_converge_in_progress', 'release_in_progress']);
+const ROUTINE = new Set(['deployment_pending', 'first_receipt']);
 export const isRoutine = (code: string): boolean => ROUTINE.has(code);
 
 /** A change's code in words; `resolved_<code>` is the end of one. */

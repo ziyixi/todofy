@@ -1,6 +1,5 @@
 /** The piece of this device and the messages of `piano.ui.v1`, each made from the other. */
 import {
-  NotesSchema,
   PassageSchema,
   PracticeCountSchema,
   PracticeDaySchema,
@@ -322,6 +321,3 @@ export function apart({ sent, ...change }: NotesChange): NotesChange[] {
 
 /** Whether a request has anything in it. */
 export const carries = ({ sent }: NotesChange): boolean => Object.values(sent).some((names) => names.length > 0);
-
-/** For tests and an empty answer. */
-export const noNotes = (id: string): Notes => create(NotesSchema, { name: notesOf(id) });

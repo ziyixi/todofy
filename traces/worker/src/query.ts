@@ -236,8 +236,9 @@ export async function getWork(
   if (request === null) return { refused: 'invalid_input' };
   if (request.startTime !== undefined) {
     const start = timestampMs(request.startTime);
-    // Its export may have arrived on the next day.
-    for (const day of new Set([dayOf(start), lastDay(start)])) await archive.open(day, now);
+    const then = { from: start, to: start + 1, service: '', name: '', failedOnly: false, band: null };
+    // What it called stands under the day it started; it may itself stand under the next one, whose hours then say so.
+    for (const day of new Set([dayOf(start), ...store.daysWith(then, lastDay(start), 2)])) await archive.open(day, now);
   }
   const { kept, cut } = bounded(steps(store.spansOf(store.related(request.traceId))));
   const start = kept[0]?.root.start;

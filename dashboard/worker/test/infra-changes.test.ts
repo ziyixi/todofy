@@ -82,6 +82,15 @@ async function readAll(
   return doc;
 }
 
+describe('the watched paths', () => {
+  it('hold every directory a VPS release is made of', () => {
+    const watched = (directory: string) =>
+      CHANGES_PATHS.some(({ path }) => directory === path || directory.startsWith(`${path}/`));
+    for (const directory of ['platform/flux', 'platform/k3s', 'platform/go', 'tools/flux-release'])
+      expect(watched(directory), directory).toBe(true);
+  });
+});
+
 describe('the reads', () => {
   it('make none without the token, and drop what an earlier token read', async () => {
     const { fetch, calls } = fake(ok([]));
@@ -255,7 +264,7 @@ describe('the reads', () => {
     expect(statuses).toEqual([...paths.map(() => 'ok'), 'unavailable', 'unavailable']);
     expect(doc.paths['.github/workflows']).toMatchObject({ checked_at: NOW, failures: 2 });
     // Newest first: the actions read again last, then every other path's one merge in reverse reading order.
-    expect(changesView(doc, NOW - DAY, at).entries.map((entry) => [...entry.areas, ...entry.more_areas][0])).toEqual([
+    expect(doc.commits.map((entry) => entry.areas[0])).toEqual([
       'actions',
       ...CHANGES_PATHS.slice(2)
         .map((entry) => entry.area)
@@ -312,7 +321,7 @@ describe('the reads', () => {
 describe("the brief's view", () => {
   it('lists the window newest first, at most the bound, and says whether a path may be missing merges', async () => {
     const rows = Array.from({ length: CHANGES_ENTRIES_MAX + 2 }, (_unused, n) => commit(n + 1, NOW - (n + 1) * MIN));
-    const doc = await readAll({ '.github/actions': rows, 'platform/k3s': [commit(500, NOW - 2 * DAY)] });
+    const doc = await readAll({ '.github/actions': rows, platform: [commit(500, NOW - 2 * DAY)] });
     const view = changesView(doc, NOW - DAY, NOW);
     expect(view).toMatchObject({ status: 'ok', omitted: 2, truncated: false });
     expect(view.entries).toHaveLength(CHANGES_ENTRIES_MAX);
@@ -328,6 +337,15 @@ describe("the brief's view", () => {
       infra: Array.from({ length: CHANGES_PER_PAGE }, (_unused, n) => commit(n + 1, NOW - (n + 1) * MIN)),
     });
     expect(changesView(full, NOW - DAY, NOW).truncated).toBe(true);
+  });
+
+  it('says release once for a merge that changed either release tool or both', async () => {
+    const [both, vps] = [commit(1, NOW - MIN), commit(2, NOW - 2 * MIN)];
+    const doc = await readAll({ 'tools/cloud-release': [both], 'tools/flux-release': [both, vps] });
+    expect(changesView(doc, NOW - DAY, NOW).entries.map((entry) => entry.more_areas)).toEqual([
+      ['release'],
+      ['release'],
+    ]);
   });
 
   it('says unavailable while a path is unread or stale', async () => {

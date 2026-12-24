@@ -1,6 +1,6 @@
 /**
  * CPU of a Worker's requests inside workerd, calibrated to the machine running the test: the shared part of the
- * apps' CPU tests (each Worker's test/runtime/cpu.test.ts, Mail Hero's test/cpu/native-ops-cpu.test.mjs) against Workers Free's 10 ms per request.
+ * apps' CPU tests (each Worker's test/runtime/cpu.test.ts, Mail Hero's test/cpu/native-ops-cpu.test.mjs).
  *
  * Test tooling only. BUILD.bazel declares its consumers and test_app_isolation.py enforces the source boundary.
  * It imports only Node's own modules. Its own checks run with `bazel test //tools/workerd-cpu:check`.
@@ -39,8 +39,6 @@ import { AssertionError } from 'node:assert';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Workers Free's CPU limit per request (the apps' docs/design.md). */
-export const FREE_CPU_MS = 10;
 /** The profiler's sampling interval. */
 export const SAMPLE_US = 100;
 /**

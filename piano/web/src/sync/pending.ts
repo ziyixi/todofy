@@ -124,7 +124,10 @@ export const owed = (pending: Pending, piece: Piece, lost: Lost): Pending => ({
   ...pending,
   create: pending.create || lost === 'piece',
   bin: lost === 'fields' ? (pending.bin ?? (piece.gone === null ? 'out' : 'in')) : pending.bin,
-  fields: lost === 'notes' ? pending.fields : [...FIELDS],
+  // The place always goes: there the later open_time counts, whoever sends it.
+  fields: FIELDS.filter(
+    (field) => lost !== 'notes' || (field === 'place' && piece.place !== null) || pending.fields.includes(field),
+  ),
   passages: piece.passages.map(({ id }) => id),
   strokes: piece.strokes.map(({ id }) => id),
   days: Object.keys(piece.mine.days),

@@ -23,6 +23,7 @@ import { measure, revisionPrefix } from './files.ts';
 import {
   CONVERT_TRIES,
   CONVERTED_FILES_MAX,
+  FREE_STOPS,
   LEASE_MS,
   OLD_FILES_MS,
   PART_BYTES,
@@ -39,8 +40,9 @@ const FAILURES: Readonly<Record<Cause, Failure>> = {
   [Cause.PICTURES_ONLY]: Failure.PICTURES_ONLY,
   [Cause.TOO_LARGE]: Failure.TOO_LARGE,
   [Cause.CONVERTER]: Failure.CONVERTER,
-  // No failure of the book: it only waits (failBook).
+  // No failures of the book: it only waits (failBook).
   [Cause.READER_AWAY]: Failure.CONVERTER,
+  [Cause.STOPPED]: Failure.CONVERTER,
   [Cause.READING_LIMIT]: Failure.READING_LIMIT,
 };
 /** The files no converted book is whole without. */
@@ -203,6 +205,10 @@ export const convertHandlers: ServiceHandlers<ShapeOf<typeof BooksConvertService
         // Nothing is wrong with the book: it loses no try, and it says how long this has gone on.
         const away_since = job.away_since > 0 ? job.away_since : now;
         env.store.putJob({ ...waiting, tries: job.tries - 1, lease_until: now + READER_WAIT_MS, away_since });
+      } else if (request.cause === Cause.STOPPED && env.store.countStop(job) <= FREE_STOPS) {
+        // It loses neither a try nor its place, and the converter that comes next is only just starting.
+        env.store.seeConverter(now);
+        env.store.putJob({ ...waiting, tries: job.tries - 1, lease_until: 0 });
       } else if (failure !== Failure.CONVERTER || job.tries >= CONVERT_TRIES) {
         fail(env.store, book, failure, now);
         return;

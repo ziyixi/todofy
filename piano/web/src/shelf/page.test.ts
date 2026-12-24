@@ -1,6 +1,6 @@
 import { toastRegion } from '@ziyixi/ui-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { dayOf, type Piece } from '../piece.ts';
+import { blankPiece, dayOf, type Piece } from '../piece.ts';
 import { Store } from '../store.ts';
 import { Sync, type SyncTools } from '../sync/sync.ts';
 import { fileOf, pieceOf } from '../test/pieces.ts';
@@ -93,6 +93,14 @@ it('makes no card anew for what the sync notes on a piece, and touches no other 
   expect(touched).not.toContain(hero);
   expect(touched).not.toContain(last);
   expect(texts('.tile b')).toEqual(['Another', 'Piece sonata-01']);
+});
+
+it('opens the piece that stands first now, also when the one before it looked the same', async () => {
+  const unread = { title: 'Scanned Document', pages: blankPiece.pages, cover: '' };
+  await put('scan-0001', { ...unread, opened: Date.now() + 1000 });
+  await put('scan-0002', { ...unread, opened: Date.now() + 2000 });
+  press(one('.hero .opener'));
+  expect(opened).toHaveBeenCalledExactlyOnceWith('scan-0002');
 });
 
 it('looks for a piece once its Chinese name is typed, not for the letters it is typed with', async () => {

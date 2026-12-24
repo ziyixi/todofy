@@ -109,7 +109,8 @@ message Piece {
   int32 notes_revision = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When it was added.
   google.protobuf.Timestamp create_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When one of its fields last changed.
+  // When one of its fields last changed; `place` does not count, which has `open_time`. After a restore a device gives
+  // its own fields back when it had heard of a later time than this one.
   google.protobuf.Timestamp update_time = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When it was deleted; unset while it stands on the shelf.
   google.protobuf.Timestamp delete_time = 18 [(google.api.field_behavior) = OUTPUT_ONLY];

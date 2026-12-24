@@ -25,9 +25,8 @@ describe('the rows of an export', () => {
       [traceId(1), 'export', 3],
       [traceId(2), 'export', 1],
     ]);
-    expect(
-      chunks.flatMap(requestsOf).map(({ name, step, failed, errors, keys }) => [name, step, failed, errors, keys]),
-    ).toEqual([
+    const rows = chunks.flatMap((chunk) => requestsOf(chunk, []));
+    expect(rows.map(({ name, step, failed, errors, keys }) => [name, step, failed, errors, keys])).toEqual([
       ['mail.parse', true, false, 1, ['mail:0123456789']],
       ['fetch', false, false, 0, [`trace:${traceId(1)}`]],
     ]);

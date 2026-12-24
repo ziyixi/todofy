@@ -13,7 +13,10 @@
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { WriteRefused } from './errors.ts';
 
-/** The longest a write waits for its turn: with the 30 seconds Dropbox has for each request, inside a client's 120. */
+/**
+ * The longest a write waits for its turn. With the 30 seconds Dropbox has for each request one create stays inside a
+ * client's 120; a batch opens its uploads and sends its files before it waits, so it can take 135.
+ */
 export const WRITE_WAIT_MS = 45_000;
 /** The longest one Retry-After holds the line; Dropbox asks for up to 300 seconds. */
 export const MAX_PAUSE_MS = 5 * 60_000;

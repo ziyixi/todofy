@@ -1,11 +1,11 @@
 /**
  * CPU of an Alarm with a full operation queue (src/op-queue.ts) inside workerd, measured and calibrated by the shared
  * meter (tools/workerd-cpu/workerd-cpu.mts) like the tick in cpu.test.ts. HomeState's probe (test/stubs/home-queue-probe.js)
- * runs one Alarm at a pinned instant: a Durable Object invocation, which Workers Free limits to 30 s of CPU. The queue
+ * runs one Alarm at a pinned instant: a Durable Object invocation, which may take 30 s of CPU. The queue
  * holds far more due runs than an Alarm takes (Mail Hero's runs and Home's refreshes), so every measured Alarm reads
  * QUEUE_ROWS_PER_ALARM rows, makes its QUEUE_CALLS_PER_ALARM calls and starts one of Home's operations; the isolate's
- * first one also runs a refresh's status reads and the digest for the first time. The bounds are the tick's
- * (cpu.test.ts): an Alarm's step is bounded the same way, whatever the queue's length.
+ * first one also runs a refresh's status reads and the digest for the first time. An Alarm's step is bounded whatever
+ * the queue's length.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,17 +13,16 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   measureInIsolates,
   type Isolate,
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { agentPolicy, fixture, startHarness, storeAgentMode, type Harness, type QueueProbe } from './harness.ts';
 
-/** The isolate's first Alarm, in reference milliseconds: as the tick's first (cpu.test.ts). */
-const COLD_BOUND_MS = 2 * FREE_CPU_MS;
-/** A warm Alarm's median, in reference milliseconds: as a warm tick's. */
-const WARM_BOUND_MS = 0.6 * FREE_CPU_MS;
+/** The isolate's first Alarm, in reference milliseconds (GitHub's runners read 10.0-12.8 on 2026-12-23 and 24). */
+const COLD_BOUND_MS = 25;
+/** A warm Alarm's median, in reference milliseconds (3.0-3.7 on the same runs). */
+const WARM_BOUND_MS = 6;
 const RUNS = 11;
 const MIN = 60_000;
 /** After any wall clock the suite runs on; the canary's hour is 16 UTC, hours away. */

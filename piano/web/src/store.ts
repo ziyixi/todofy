@@ -75,7 +75,8 @@ export class Store {
       for (const pending of waits) this.waits.set(pending.id, pending);
       for (const id of held) if (typeof id === 'string') this.held.add(id);
       this.recall(facts);
-      for (const { id, gone } of this.every) if (gone !== null && gone < Date.now()) this.forget(id);
+      // One whose deletion still waits to be sent stays: the server would only bring it back (sync.ts hear).
+      for (const { id } of this.overdue) if (this.pending(id).bin !== 'in') this.forget(id);
       // Without this the browser may throw everything away when the device runs out of room.
       void navigator.storage.persist();
     } catch {
@@ -151,6 +152,11 @@ export class Store {
   /** The pieces in the bin, the one that goes first first. */
   get bin(): readonly Piece[] {
     return this.every.filter(({ gone }) => gone !== null).sort((a, b) => (a.gone ?? 0) - (b.gone ?? 0));
+  }
+
+  /** The pieces whose time in the bin is over. */
+  get overdue(): readonly Piece[] {
+    return this.every.filter(({ gone }) => gone !== null && gone < Date.now());
   }
 
   piece(id: string): Piece | undefined {

@@ -1,9 +1,10 @@
 /**
  * CI and infrastructure merges on `main` (docs/design.md §4.2): which commits of the last days changed this repository's
- * workflows, composite actions, OpenTofu, cluster manifests, private pin, release tools or mailbox app, read through GitHub's REST API with the same optional
- * read-only GITHUB_ACTIONS_TOKEN as github-actions.ts (the repository is public, so listing its commits needs no further
- * permission). Information only: the brief lists them (items/brief.ts `infra_changes`; a full read reports when its window
- * holds one, never with a reason or in a light read); the digest never reports them, so a merge is never a warning.
+ * workflows, composite actions, OpenTofu, VPS platform (its manifests, Flux and programs), private pin, release tools or
+ * mailbox app, read through GitHub's REST API with the same optional read-only GITHUB_ACTIONS_TOKEN as github-actions.ts
+ * (the repository is public, so listing its commits needs no further permission). Information only: the brief lists them
+ * (items/brief.ts `infra_changes`; a full read reports when its window holds one, never with a reason or in a light
+ * read); the digest never reports them, so a merge is never a warning.
  *
  * - Cost: at most CHANGES_CALLS_PER_TICK (one) request per tick, for a watched path not read for CHANGES_READ_INTERVAL_MS,
  *   the one tried least recently (so a path whose reads keep failing does not hold the others back). A failed read waits
@@ -30,16 +31,17 @@ import { DAY_MS, HOUR_MS, iso, parseTimestamp } from './time.ts';
 /**
  * The watched paths, each with the area code a commit that changed it carries, in the order areas are listed: one path
  * per area (readArea moves an area to exactly its path's listed commits). `private` is the private repository's pin,
- * `release` and `cloud_config` the shared release and Cloudflare configuration tools, `mailbox` the app that holds the
- * mailbox grant.
+ * `release`, `vps_release` and `cloud_config` the shared release tools, the VPS's and the Cloudflare configuration's,
+ * `mailbox` the app that holds the mailbox grant.
  */
 export const CHANGES_PATHS = [
   { path: '.github/workflows', area: 'workflows' },
   { path: '.github/actions', area: 'actions' },
   { path: 'infra', area: 'infra' },
-  { path: 'platform/k3s', area: 'cluster' },
+  { path: 'platform', area: 'cluster' },
   { path: 'private', area: 'private' },
   { path: 'tools/cloud-release', area: 'release' },
+  { path: 'tools/flux-release', area: 'vps_release' },
   { path: 'tools/cloud-config', area: 'cloud_config' },
   { path: 'mailsort', area: 'mailbox' },
 ] as const;
@@ -47,6 +49,8 @@ export type ChangesArea = (typeof CHANGES_PATHS)[number]['area'];
 export const CHANGES_AREAS: readonly ChangesArea[] = CHANGES_PATHS.map((entry) => entry.area);
 /** The areas the brief's `areas` carries; the others go in `more_areas` (a later field of the same entry). */
 const FIRST_AREAS: ReadonlySet<ChangesArea> = new Set<ChangesArea>(['workflows', 'actions', 'infra', 'cluster']);
+/** The brief says `release` for both release tools: its reader needs no second word (ops_agent.proto `more_areas`). */
+const told = (area: ChangesArea): ChangesArea => (area === 'vps_release' ? 'release' : area);
 
 export { CHANGES_CALLS_PER_TICK };
 /** A path is read again once its last read is this old. */
@@ -377,7 +381,7 @@ export function changesView(doc: ChangesDoc, since: number, now: number): InfraC
       commit: commit.sha,
       pull_request: commit.pr,
       areas: commit.areas.filter((area) => FIRST_AREAS.has(area)),
-      more_areas: commit.areas.filter((area) => !FIRST_AREAS.has(area)),
+      more_areas: [...new Set(commit.areas.filter((area) => !FIRST_AREAS.has(area)).map(told))],
     })),
     omitted: Math.max(listed.length - CHANGES_ENTRIES_MAX, 0),
     truncated: CHANGES_PATHS.some(({ path }) => doc.paths[path]?.truncated === true),

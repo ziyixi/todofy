@@ -51,7 +51,7 @@ MANUAL = {
 # it here, or that Worker's next release stops; retired.py checks it on a branch. Remove an entry in a later change,
 # after a verified release.
 # Secrets never go here: a deploy keeps the secrets it does not name; RETIRED_SECRETS removes those.
-RETIRED_BINDINGS: dict[str, set[str]] = {}
+RETIRED_BINDINGS: dict[str, set[str]] = {"fleet": {"HOME_URL"}}
 # Secrets no code reads any more that a Worker may still hold: allowed live, never required, in no secret manifest. The
 # Worker's next release deletes them (release.py), and a later preflight names the ones it no longer holds
 # (RETIRED_SECRETS_GONE); remove those here.

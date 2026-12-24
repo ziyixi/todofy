@@ -28,8 +28,12 @@ const BROKEN_MS = 5 * 60_000;
 const WORKING: readonly Book_State[] = [Book_State.WAITING, Book_State.CONVERTING];
 const working = ({ state, sourceUri }: Book): boolean =>
   WORKING.includes(state) || (state === Book_State.UPLOADING && sourceUri !== '');
-/** The days the shelf's chart shows. */
-export const DAYS = 30;
+/** The days the shelf's chart shows, oldest first. A day may have 23 or 25 hours, so the calendar's days are counted. */
+export function lastDays(now: number): string[] {
+  const today = new Date(now);
+  const back = (days: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - days, 12);
+  return Array.from({ length: 30 }, (_, k) => dayOf(back(29 - k).getTime()));
+}
 
 export const at = (time: Timestamp | undefined): number => (time === undefined ? 0 : timestampMs(time));
 export const idOf = (book: Book): string => bookId(book.name);
@@ -147,12 +151,8 @@ export class Library {
   }
 
   async loadDays(): Promise<void> {
-    const now = Date.now();
-    const answer = await api.queryReadingDays({
-      name: 'shelf',
-      startDay: dayOf(now - (DAYS - 1) * 86_400_000),
-      endDay: dayOf(now),
-    });
+    const days = lastDays(Date.now());
+    const answer = await api.queryReadingDays({ name: 'shelf', startDay: days[0], endDay: days.at(-1) });
     this.days = answer.readingDays;
     this.onChange();
   }

@@ -27,6 +27,8 @@ interface Row {
 
 const PART = 4;
 const DAY = 86_400_000;
+/** The device that had a piece open last says these, and they move no `update_time`. */
+const OPENED: readonly (keyof Piece)[] = ['place', 'openTime'];
 const refuse = (status: number, reason: string): never => {
   throw new ApiError(status, reason, reason);
 };
@@ -151,7 +153,11 @@ export class Server {
       const name = names[path];
       if (name !== undefined) change[name] = piece[name];
     }
-    row.piece = { ...row.piece, ...(change as Partial<Piece>), updateTime: this.now() };
+    const at = ({ openTime }: Piece): number => (openTime === undefined ? 0 : timestampMs(openTime));
+    if (change.openTime !== undefined && at(piece) < at(row.piece)) for (const name of OPENED) delete change[name];
+    const fields = Object.keys(change).some((name) => !OPENED.includes(name as keyof Piece));
+    const updateTime = fields ? this.now() : row.piece.updateTime;
+    row.piece = { ...row.piece, ...(change as Partial<Piece>), updateTime };
     return row.piece;
   }
 

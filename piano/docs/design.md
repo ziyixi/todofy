@@ -76,10 +76,13 @@ from the backup's, and once another device wrote enough it is one they know, for
 (`Shelf.uid`), and every restore gives it another one. A device keeps the name it saw last. When it sees another, it sends
 the passages, lines and minutes it has of every piece before it reads any, and a whole piece where the shelf lost it. The
 fields, and whether the piece is in the bin, it sends only where it had heard of a later change (`Piece.update_time`) than
-the shelf knows of: a device that was away for a month must not bring last month's title back.
+the shelf knows of: a device that was away for a month must not bring last month's title back. Every such change that
+arrives moves that time, so a device looks at the name before it sends anything of its own. A turned page does not move it:
+the place has a time of its own (`open_time`), and opening a score on one device costs no title of another one.
 
 A piece that is gone from a shelf of the same name was deleted elsewhere more than 30 days ago. A device that still shows
-it puts it into its own bin; taken out of there it goes up again.
+it puts it into its own bin; taken out of there it goes up again. A deletion that waits to be sent, however long, keeps the
+piece in the device's bin until the server has heard of it.
 
 ## Chores
 

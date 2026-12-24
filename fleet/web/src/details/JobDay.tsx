@@ -2,13 +2,12 @@ import { useMemo } from 'react';
 import { clock, monthDay } from '@ziyixi/ui-charts';
 import { useRuns } from '../data.ts';
 import { span } from '../format.ts';
-import { dayCells } from '../lanes.ts';
+import { dayCells, outcome } from '../lanes.ts';
 import { dayAfter, dayStart } from '../links.ts';
+import { RUNS_READ_MAX } from '../../../worker/src/limits.ts';
 import { Durations, reasonOf } from './JobDetail.tsx';
 import { Rows, type Row, type ServerData } from './shared.tsx';
 
-/** One read returns a job's newest runs, this many at most (proto `ListJobRunsRequest.page_size`). */
-const READ_MAX = 400;
 /** Failures written out: a job that failed all day says why in the first of them. */
 const FAILURES = 12;
 
@@ -22,14 +21,15 @@ export function JobDay({ data, job, day }: { data: ServerData; job: string; day:
     if (unread) return '读不到运行记录。';
     if (read === null) return '正在读取运行记录…';
     if (runs.length > 0) return `${monthDay(start)} 跑了 ${dayCells(runs, [start])[0]?.text ?? ''}。`;
-    const lost = read.length >= READ_MAX;
+    // One read returns a job's newest runs, this many at most.
+    const lost = read.length >= RUNS_READ_MAX;
     return lost ? `${monthDay(start)} 以后跑了太多次，读不到这一天了。` : `${monthDay(start)} 没有运行记录。`;
   };
   const rest = failures.length - FAILURES;
   const rows: Row[] = [
     ...failures.slice(0, FAILURES).map((run) => ({
       key: String(run.from),
-      name: `${clock(run.from)} 失败`,
+      name: `${clock(run.from)} ${outcome(run)}`,
       state: 'danger' as const,
       values: [reasonOf(run), ...(run.to === null ? [] : [`用了 ${span(run.to - run.from)}`])],
     })),

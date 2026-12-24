@@ -47,31 +47,38 @@ function folders(files: ReadonlyMap<string, unknown>, pattern: RegExp): string[]
 const KEPT = /^\/namespaces\/home-copies\/(backups\/[^/]+\/)/;
 const TRASHED = /^\/namespaces\/home-copies\/\.storage-trash\/rolling-[^/]+\/(backups\/[^/]+\/)/;
 
-it('keeps the newest seven copies and the drilled one, and trashes the older ones only after a drill passed', async () => {
+/** The Worker with drills and retention on, and what puts one more copy of a backup of `rows` rows into its Dropbox. */
+async function withCopies(rows: number) {
   const source = stateStore();
-  seed(source, 3000);
+  seed(source, rows);
   const memory = new MemoryBucket();
   await backupJob(source, memory, SLOT);
-  current = await harness(false, { drills: true, retention: '["home-copies"]' });
-  current.provider.childrenOnly = true;
-  const now = Date.now();
-  const copies = Array.from({ length: 10 }, (_, day) => folder(now - day * DAY - 3_600_000));
+  const app = await harness(false, { drills: true, retention: '["home-copies"]' });
+  current = app;
+  app.provider.childrenOnly = true;
+  const { files } = app.provider;
   const text = new TextDecoder();
-  for (const copy of copies)
+  const add = (copy: string): void => {
     for (const [key, object] of memory.objects) {
       if (!key.startsWith(PREFIX)) continue;
       const bytes = key.endsWith('manifest.json')
         ? new TextEncoder().encode(text.decode(object.data).replaceAll(PREFIX, copy))
         : object.data.slice();
-      current.provider.files.set(COPY + copy + key.slice(PREFIX.length), {
-        bytes,
-        revision: 'synthetic' + String(current.provider.files.size + 1),
-      });
+      const revision = 'synthetic' + String(files.size + 1);
+      files.set(COPY + copy + key.slice(PREFIX.length), { bytes, revision });
     }
-  const files = current.provider.files;
+  };
+  return { app, files, add };
+}
+
+it('keeps the newest seven copies and the drilled one, and trashes the older ones only after a drill passed', async () => {
+  const { app, files, add } = await withCopies(3000);
+  const now = Date.now();
+  const copies = Array.from({ length: 10 }, (_, day) => folder(now - day * DAY - 3_600_000));
+  copies.forEach(add);
   const oldest = copies[9] ?? '';
   const before = [...files.keys()].filter((path) => path.startsWith(COPY + oldest)).length;
-  await current.connect();
+  await app.connect();
   const trashed = (): string[] => folders(files, TRASHED);
   // The batch moves a few files a step: wait until all three folders' files are in the trash.
   const inTrash = () => [...files.keys()].filter((path) => TRASHED.test(path)).length;
@@ -87,3 +94,51 @@ it('keeps the newest seven copies and the drilled one, and trashes the older one
   expect(manifests).toHaveLength(1);
   expect(manifests[0]).toMatch(/\/\.storage-cleanup\/rolling-\d{8}t\d{6}z\.json$/);
 }, 120_000);
+
+it('starts no plan where the owner moved a batch back while the plan was being written', async () => {
+  const { app, files, add } = await withCopies(300);
+  const now = Date.now();
+  for (let day = 0; day < 8; day += 1) add(folder(now - day * DAY - 3_600_000));
+  await app.connect();
+  const overview = async () =>
+    (await app.owner('overview')).json<{
+      cleanup_batches?: { manifest_id: string; state: string }[];
+      quota: { namespaces: { name: string; cleanup_enabled: boolean }[] };
+    }>();
+  const until = async (done: () => boolean | Promise<boolean>): Promise<void> => {
+    for (let attempt = 0; attempt < 600 && !(await done()); attempt += 1)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+  };
+  await until(async () => (await overview()).cleanup_batches?.[0]?.state === 'trashed');
+  const first = (await overview()).cleanup_batches?.[0];
+  expect(first?.state).toBe('trashed');
+  // One more old copy, and the next plan due at once; its manifest takes a while to be written.
+  add(folder(now - 9 * DAY - 3_600_000));
+  await app.restart((database) => {
+    database.prepare("DELETE FROM _cf_KV WHERE key = 'copy_retention'").run();
+  });
+  const plans = () => [...files.keys()].filter((path) => path.startsWith(COPY + '.storage-cleanup/')).length;
+  app.provider.commitMs = 5000;
+  const commits = app.provider.commits.length;
+  void app.owner('overview');
+  await until(() => app.provider.commits.length > commits);
+  expect(plans()).toBe(1);
+  const run = await app.ops('runOp', {
+    run_id: `op-${new Date().toISOString().slice(0, 10)}-00000022`,
+    op: 'restore_trash',
+    target: 'home-copies:' + (first?.manifest_id ?? ''),
+    until: null,
+    reason: 'owner_decision',
+    via: 'owner_home',
+  });
+  expect(run).toMatchObject({ ok: { state: 'running' } });
+  expect(plans()).toBe(1);
+  app.provider.commitMs = 0;
+  await until(() => plans() === 2);
+  await until(async () => (await overview()).cleanup_batches?.[0]?.state === 'restored');
+  const after = await overview();
+  expect(after.cleanup_batches).toMatchObject([{ manifest_id: first?.manifest_id, state: 'restored' }]);
+  expect(after.quota.namespaces.find(({ name }) => name === 'namespaces/home-copies')?.cleanup_enabled ?? false).toBe(
+    false,
+  );
+}, 180_000);

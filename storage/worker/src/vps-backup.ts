@@ -1,9 +1,9 @@
 /**
- * The VPS backup job's fixed machine client (docs/vps-backup.md). The VPS's daily `platform-backup` CronJob writes its
- * SQLite databases (Newsletter's and the release ledger) in the shared backup format into the namespace `vps-copies`,
- * through the ordinary machine route `POST /api/storage/v1/content`, with a key no owner console made: the deployment
- * derives it from the Fleet report key the VPS already holds (HKDF-SHA256, deploy-vars.mjs), and puts only the derived
- * key here as the Worker secret VPS_BACKUP_KEY. Storage never holds the Fleet key itself. While the Fleet key changes,
+ * The VPS backup job's fixed machine client (docs/vps-backup.md). The VPS's daily `platform-backup` CronJob writes
+ * Newsletter's SQLite database in the shared backup format into the namespace `vps-copies`, through the ordinary
+ * machine route `POST /api/storage/v1/content`, with a key no owner console made: the deployment derives it from the
+ * Fleet report key the VPS already holds (HKDF-SHA256, deploy-vars.mjs), and puts only the derived key here as the
+ * Worker secret VPS_BACKUP_KEY. Storage never holds the Fleet key itself. While the Fleet key changes,
  * VPS_BACKUP_KEY_PREVIOUS holds the key derived from the previous one and admits the same client.
  *
  * The client may only create objects (a batch), stat, list and read them: no replacing PUT, and nothing deletes. It reads

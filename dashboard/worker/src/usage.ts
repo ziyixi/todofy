@@ -194,7 +194,7 @@ export type UsageFetchResult =
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** GraphQL variables for a query at `now`: the UTC day (sizes: from the day before), calendar month (Free R2), and billing cycle (Paid). */
+/** GraphQL variables for a query at `now`: the UTC day, calendar month (Free R2), and billing cycle (Paid). */
 export function usageVariables(
   accountId: string,
   now: number,

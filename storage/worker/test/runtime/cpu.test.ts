@@ -7,7 +7,7 @@
  * for 64 keys and six operations hold. A restore of its backup, the restored store's own backup and a manifest cleanup
  * of 60 entries into the trash, each with every step, stay far below one Durable Object invocation's 30 s; an
  * application write into a tier-B namespace (the quota check and its total), a replacement (the replaced revision read
- * first) and the Ops status stay below Workers Free's 10 ms. The session runs in COLD_ISOLATES fresh isolates
+ * first) and the Ops status take a few milliseconds. The session runs in COLD_ISOLATES fresh isolates
  * (measureInIsolates), the cleanup in the last one only, and the bounds hold each number's median across them. Synthetic
  * data and a fake Dropbox only.
  */
@@ -17,7 +17,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   measureInIsolates,
   type CpuMeter,
   type Isolate,
@@ -34,9 +33,12 @@ const ALARM_CPU_MS = 30_000;
  * milliseconds.
  */
 const ALARM_JOB_BOUND_MS = 0.1 * ALARM_CPU_MS;
-/** Measured: a create's first run about 3 ms, its warm median 1.5-1.9; a replacement 1.5-1.8; status 0.7 warm. */
-const REQUEST_COLD_BOUND_MS = FREE_CPU_MS;
-const REQUEST_BOUND_MS = 0.5 * FREE_CPU_MS;
+/**
+ * A request: GitHub's runners read first runs up to 8.3 ms (status, the isolate's first call) and warm medians up to
+ * 2.2 ms in the CI runs of 2026-12-23 and 24; the first-run bound is twice that (tools/workerd-cpu/README.md).
+ */
+const REQUEST_COLD_BOUND_MS = 16;
+const REQUEST_BOUND_MS = 5;
 const RUNS = 9;
 const USAGE_ROWS = 90 * 64 * 6;
 const SLOT = Date.parse('2026-11-28T06:13:00Z');

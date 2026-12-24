@@ -76,6 +76,30 @@ describe('the strip', () => {
     expect(stepOf(none, 'k3s')?.state).toBe('unknown');
     expect(stepOf(none, '数据备份')?.state).toBe('unknown');
   });
+  it('takes the age of a backup from its job’s own record, not from a start that had nothing to do', () => {
+    const iso = (at: number) => new Date(at).toISOString();
+    const withRecord = (runs: readonly unknown[]) => {
+      const jobs = INVENTORY.jobs.map((job) => ({
+        ...job,
+        last_schedule_time: iso(NOW - HOUR),
+        last_success_time: iso(NOW - HOUR),
+        ...(job.workload_key === 'newsletter-backup'
+          ? { job: { name: 'jobs/newsletter-backup', recent_runs: runs } }
+          : {}),
+      }));
+      return { ...REPORT, workload_inventory: { ...INVENTORY, jobs } } as unknown as HostReport;
+    };
+    const done = (hours: number) => ({
+      state: 'succeeded',
+      create_time: iso(NOW - hours * HOUR),
+      start_time: iso(NOW - hours * HOUR),
+      end_time: iso(NOW - hours * HOUR + 60_000),
+    });
+    const missed = { state: 'failed', create_time: iso(NOW - 26 * HOUR), error: { reason: 'job_too_late' } };
+    expect(stepOf(withRecord([missed, done(50)]), '数据备份')).toMatchObject({ text: '1 份超过一天', state: 'warn' });
+    expect(stepOf(withRecord([done(2), missed]), '数据备份')).toMatchObject({ text: '1 份都在一天内', state: 'ok' });
+    expect(stepOf(withRecord([]), '数据备份')).toMatchObject({ text: '1 份超过一天', state: 'warn' });
+  });
   it('is green about the services and the tunnels only when each of them was seen running', () => {
     const [first, second, tunnel] = INVENTORY.workloads;
     const of = (name: string, workloads: readonly unknown[], over: { state?: string; cluster?: string } = {}) => {

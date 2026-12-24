@@ -6,8 +6,9 @@
  * starts the plan of a second copy and of the code backup itself (copy-retention.ts, code-retention.ts), Mail Hero
  * starts its own through BackupObjects `retire` and the KV store through its batch commit. An application's namespace
  * the owner switched cleanup on for in the console takes the plans its own key creates (committedPlan), each only for
- * objects in the folder its first root, the copy's pointer, lies in (outsideCopy): everything else the application
- * keeps there is out of a plan's reach. StorageState's Alarm then runs one bounded step at a time (schedule.ts):
+ * objects in the folder its first root, the copy's pointer, lies in, under one of the backup folders (outsideCopy):
+ * everything else the application keeps there is out of a plan's reach. StorageState's Alarm then runs one bounded step
+ * at a time (schedule.ts):
  *
  *   reading   the manifest, checked against its closed schema and bounds (MAX_ENTRIES, MAX_MANIFEST_BYTES, ...)
  *   checking  every considered root still has its stated revision; every entry still has its stated revision, size and
@@ -77,6 +78,10 @@ const CLEANUP_ON = 'SELECT namespace FROM namespaces WHERE cleanup = 1';
 const PURGEABLE = `phase = 'trashed' AND namespace IN (${CLEANUP_ON})`;
 /** A batch the owner moved back whose namespace's cleanup is still off, as SQL on cleanup_batches. */
 const RESTING = `restore_run <> '' AND namespace NOT IN (${CLEANUP_ON})`;
+/** A batch that runs, waits in the trash, holds files there or rests its namespace, as SQL on cleanup_batches. */
+const OPEN = `(phase NOT IN ('restored', 'purged', 'failed') OR (${RESTING}))`;
+/** The finished batches the console is told of beside the open ones. */
+const FINISHED_SHOWN = 32;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 export type Phase =
@@ -161,11 +166,17 @@ export function committedPlan(url: string): string | null {
 }
 /** The run id of a batch an application's own key started (state.ts). */
 export const APP_PLAN = 'app-plan';
-/** Whether an application's plan names an object outside the folder its first root lies in; a root in no folder has none. */
+/** The top folders for an application's own backups; its plans reach nothing beside them. */
+const BACKUP_FOLDER = /^(?:backups|copies|local-backups)\//;
+/**
+ * Whether an application's plan names an object outside the folder its first root lies in, or that root is no pointer of
+ * a backup in this namespace.
+ */
 export function outsideCopy(manifest: Manifest): boolean {
-  const pointer = manifest.roots[0]?.key ?? '';
-  const folder = pointer.slice(0, pointer.lastIndexOf('/') + 1);
-  return folder === '' || manifest.entries.some((entry) => !entry.key.startsWith(folder));
+  const pointer = manifest.roots[0];
+  if (pointer?.namespace !== manifest.namespace || !BACKUP_FOLDER.test(pointer.key)) return true;
+  const folder = pointer.key.slice(0, pointer.key.lastIndexOf('/') + 1);
+  return manifest.entries.some((entry) => !entry.key.startsWith(folder));
 }
 export function trashKey(manifestId: string, key: string): string {
   return TRASH_PREFIX + manifestId + '/' + key;
@@ -317,11 +328,19 @@ export class Cleanup {
     );
   }
 
-  /** The newest batches first. */
+  /** Every open batch, since the console tells from them what the trash holds and when it goes, and the newest finished
+   * ones; the newest first, at most `limit`. Beyond it the open ones that leave last are left out. */
   batches(limit: number): BatchRow[] {
-    return this.storage.sql
-      .exec<BatchRow>('SELECT * FROM cleanup_batches ORDER BY created_at DESC, namespace, manifest_id LIMIT ?', limit)
-      .toArray();
+    const read = (where: string, order: string, most: number) =>
+      this.storage.sql
+        .exec<BatchRow>(
+          `SELECT * FROM cleanup_batches WHERE ${where} ORDER BY created_at ${order}, namespace, manifest_id LIMIT ?`,
+          most,
+        )
+        .toArray();
+    return [...read(OPEN, 'ASC', limit - FINISHED_SHOWN), ...read(`NOT ${OPEN}`, 'DESC', FINISHED_SHOWN)].sort(
+      (a, b) => b.created_at - a.created_at,
+    );
   }
 
   entries(batch: Pick<BatchRow, 'namespace' | 'manifest_id'>): EntryRow[] {

@@ -52,6 +52,17 @@ describe('the way to production', () => {
     ]);
   });
 
+  it('leaves out what went live before the days shown, which the record still holds', () => {
+    const [today] = history.commits;
+    const live = (at: string) => ({ ...today!, units: [{ unit: 'tasks', live_at: at, attempt: 1 }] });
+    // The fourteen days begin on 9/17 in Shanghai, 9/16 16:00 UTC.
+    const commits = [
+      { ...live('2026-09-16T16:00:00.000Z'), merged_at: '2026-09-16T15:30:00.000Z' },
+      { ...live('2026-09-16T15:59:00.000Z'), merged_at: '2026-09-16T10:00:00.000Z' },
+    ];
+    expect(leads({ ...history, commits }).map(({ total }) => total)).toEqual([30]);
+  });
+
   it('does not give the checks a time when the run released before it ended', () => {
     const [today] = history.commits;
     const own = { ...today!, checked_at: '2026-09-29T16:50:00.000Z' };

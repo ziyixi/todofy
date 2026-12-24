@@ -260,6 +260,22 @@ describe('the windows of the steps', () => {
     expect(inside().querySelector('a[href$="/restore/tasks-copies:sample-2"]')?.textContent).toBe('移回');
   });
 
+  it('say in words why a cleanup stopped, also when it was a request to Dropbox that kept failing', async () => {
+    const failed = (manifestId: string, failureReason: string) => ({
+      namespace: 'tasks-copies',
+      manifestId,
+      state: CleanupBatch_State.FAILED,
+      entryCount: 3,
+      totalBytes: 1_500_000,
+      failureReason,
+    });
+    const batches = [failed('sample-2', 'connection_invalid'), failed('sample-3', 'root_changed')];
+    await open('step/trash', new FakeServer(overviewOf({ cleanupBatches: batches })));
+    expect(words()).toContain('Dropbox 授权失效');
+    expect(words()).toContain('要留下的备份变了，全部没动');
+    expect(words()).not.toContain('connection_invalid');
+  });
+
   it('send only recoverable batches to Home for confirmation, without changing anything here', async () => {
     const overview = overviewOf();
     const batch = overview.cleanupBatches[0]!;
@@ -271,6 +287,17 @@ describe('the windows of the steps', () => {
     expect(links[0]?.hash).toBe('#/apps/storage/restore/tasks-copies:sample-1');
     expect(words()).toContain('通行密钥');
     expect(server.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('show no day of deletion for what waits while the cleanup of its application is off', async () => {
+    const overview = overviewOf();
+    await open('step/trash', new FakeServer(overview));
+    expect(inside().querySelector('[aria-label="接下来每天永久删除多少"]')).not.toBeNull();
+    expect(words()).not.toContain('先不删');
+    for (const each of overview.quota!.namespaces) each.cleanupEnabled = false;
+    await open('step/trash', new FakeServer(overview));
+    expect(inside().querySelector('[aria-label="接下来每天永久删除多少"]')).toBeNull();
+    expect(words()).toContain('有 1 批先不删');
   });
 
   it('leaves cleanup off after a move until the owner explicitly switches it back on', async () => {

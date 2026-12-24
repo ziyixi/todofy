@@ -207,15 +207,15 @@ other to the project, never re-running a workflow itself.
 
 With the same token and repository, a tick makes at most one more GET (`CHANGES_CALLS_PER_TICK`, in `outboundPerTick()`):
 the commits on `main` of the last eight days under one watched path of [`infra-changes.ts`](../worker/src/infra-changes.ts)
-(`.github/workflows`, `.github/actions`, `infra`, `platform/k3s`, the `private` pin, `tools/cloud-release`,
-`tools/cloud-config`, `mailsort`), of those not read for two hours the one tried least
+(`.github/workflows`, `.github/actions`, `infra`, `platform`, the `private` pin, `tools/cloud-release`,
+`tools/flux-release`, `tools/cloud-config`, `mailsort`), of those not read for two hours the one tried least
 recently (a path whose reads keep failing waits behind the others instead of holding them back), at most 50 a read. The
 repository is public, so listing its commits needs no further permission. Of an answer, read up to 2 MiB without
 following redirects (each listed commit carries its whole message, and a squash merge's is its pull request's
 description: a full page of the workflows measured about 330 KiB), Home keeps per commit its SHA, its commit time, the pull
 request its first line names (` (#123)` at its end, a squash merge, or `Merge pull request #123` at its start) and the
-watched areas it changed (`areas`: `workflows`, `actions`, `infra`, `cluster`; `more_areas`: `private`, `release`,
-`cloud_config`, `mailbox`);
+watched areas it changed (`areas`: `workflows`, `actions`, `infra`, `cluster`; `more_areas`: `private`, `release` for
+either release tool, `cloud_config`, `mailbox`);
 never a message, an author or a URL. Commits are kept eight days (a day longer than the brief's longest window), at most 200. A full page marks its path truncated; a
 failed read waits as §4.1's do.
 
@@ -286,7 +286,9 @@ verified release; **in sync** otherwise (a unit the run did not select keeps its
 counts as in sync). Deploy judges `due` when it writes `desired.json`, before its own releases and the private lane
 settle, and again only at its next record (GitHub delays and skips the hourly schedule), so a `due` unit whose newest
 verified receipt is already the desired commit (verified at or after a dispatch that asked for it) has caught up and
-counts as in sync, and as converged in the header. Each unit carries the commit the desired state asks of it, and the view the controller, the green
+counts as in sync, and as converged in the header. A private application goes by its row of the lane's newest receipt:
+one it left `unchanged` is in sync and names no desired commit, since what the lane released asked nothing new of it.
+Each unit carries the commit the desired state asks of it, and the view the controller, the green
 run folded and how many units it names run what it asks. The infrastructure is in sync, drifted (the reconcile's comparison
 succeeded and found drift) or without a verdict (the comparison itself failed, as when `main` moved on during it). The
 read is `unavailable` after two failed reads in a row or six hours without a successful one, `reading` while a listed
@@ -297,7 +299,8 @@ in the last fifteen days: when it was merged, when its checks ended and, per uni
 which attempt. Home keeps it apart from the ledger's document, which it would outgrow: one document per UTC day of a
 commit's newest release (`release_history:<day>`), and a read writes only the days it changed
 ([`release-history.ts`](../worker/src/release-history.ts)). GetReleaseHistory answers up to 600 commits, the newest
-release first, a private unit named by its catalogue entry as in GetReleasesView.
+release first, a private unit named by its catalogue entry as in GetReleasesView. The attempt comes from the failures
+Deploy counted (`desired.json`): a failed release leaves no receipt.
 
 **发布** (`#/releases`) puts this on one screen ([`ReleasesView.tsx`](../web/src/views/ReleasesView.tsx)): the facts (how
 many units run what is asked for, today's releases, the usual time from merge to live), the steps the newest commit of
@@ -1459,9 +1462,10 @@ side by side and one day's course. The tick writes it last, from the same states
 rest count as `other`). When two ticks fall in one slot the worse state stays. An entry without a level of its own (a
 link, an unmonitored one) is left out, and an owner's refresh between ticks writes nothing. Beside them stand the
 status's daily counters, those named `…today…` or `…24h…` (at most sixteen), each at the highest value a tick read that
-day. Home also keeps a half-hour reading for each mapped daily and rolling counter. A rolling counter contributes
-its last reading to a completed day's chart. Its week uses the current reading and the same UTC slot on the previous
-six days, falling back to the saved daily high when a reading is missing. Gauges show only the current value.
+day. With each stored day Home also keeps a half-hour reading (`ticks`) of each mapped daily and rolling counter. A
+rolling counter contributes its last reading to a completed day's chart. Its week uses the current reading and the same
+UTC slot on the previous six days, falling back to the saved daily high when a reading is missing. Gauges show only the
+current value.
 A status read on an earlier day adds none. A tick reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.
 
 ## 22. The overview
@@ -1495,7 +1499,8 @@ calls nothing and writes nothing.
   hours, or a gauge. A link carries what the stop it reaches counts unless it names its own reading, or none.
 - **The amounts**: the last 24 hours, the last seven days, up to thirty days and the last 24 hours by the hour. Today's part
   is the counter's own; yesterday's is what it still grew after this time of day, from the half-hourly values the tick
-  keeps of the map's counters for two days (`status_days`, `ticks`), and before those exist its total spread over the day.
+  keeps of the map's counters with each stored day (`status_days`, `ticks`), and before those exist its total spread
+  over the day. By the hour, a tick's growth counts for the half hour before it, when it came in.
 - **The month's model cost**: Model Router's own estimate per provider, from its status.
 
 `test/system-overview.test.ts` checks the folding, `test/private-catalog.test.ts` the private part's bounds and

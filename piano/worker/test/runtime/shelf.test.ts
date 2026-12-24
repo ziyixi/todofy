@@ -134,11 +134,12 @@ describe('a piece', () => {
 
   it('stays where the device that had it open last left it', () =>
     withPiano(async (piano) => {
-      await addPiece(piano, A);
+      const { updateTime } = await addPiece(piano, A);
       const now = Date.now();
       const open = (at: number, page: number) =>
         update(piano, A, ['place', 'open_time'], { place: { page }, openTime: timestampFromMs(at) });
-      expect(await open(now - 5000, 3)).toMatchObject({ place: { page: 3 } });
+      // After a restore this time says whose title is the newer one: a turned page must not move it.
+      expect(await open(now - 5000, 3)).toMatchObject({ place: { page: 3 }, updateTime });
       const late = await open(now - 9000, 1);
       expect([late.place?.page, openedAt(late)]).toEqual([3, now - 5000]);
       const ahead = await open(now + 3_600_000, 1);

@@ -62,11 +62,11 @@ def _letters(line: Line, origin: float, step: float) -> dict[int, tuple[str, str
 
 
 def _numbered(lines: list[Line], origin: float) -> bool:
-    """A column of numbers alone is output, so the numbers must stay."""
+    """Whether the first column only counts a program's lines. Alone or beside other numbers it is output, and stays."""
     firsts = [li.spans[0] for li in lines]
     return (
         len(lines) > 1
-        and any(span.text.strip() for line in lines for span in line.spans[1:])
+        and any(c.isalpha() for line in lines for span in line.spans[1:] for c in span.text)
         and all(_NUMBER.fullmatch(s.text) and s.x0 < origin + 1 for s in firsts)
         and len({s.text.strip() for s in firsts}) == len(firsts)
     )

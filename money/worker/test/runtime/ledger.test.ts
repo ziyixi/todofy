@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type * as feed from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { reasonOf, rejection, startHarness, type Harness } from './harness.ts';
 
@@ -255,6 +256,23 @@ describe("the owner's ledger", () => {
     const ledger = await h.api.getLedger({ name: 'ledger' });
     expect(ledger).toMatchObject({ startDay: ago(30), endDay: ago(1), transactionCount: 1, stale: false });
     expect(Number(ledger.feedTime?.seconds)).toBeGreaterThan(TODAY / 1000 - 60);
+  });
+
+  it('says when its rows were last replaced, also for days long past and as many rows as before', async () => {
+    const read = async () => {
+      const { updateTime, transactionCount } = await h.api.getLedger({ name: 'ledger' });
+      return [updateTime === undefined ? 0 : timestampMs(updateTime), transactionCount] as const;
+    };
+    expect(await read()).toEqual([0, 0]);
+    const range = [ago(60), ago(50)] as const;
+    await h.replace(days(...range, [spend('a', ago(55), 1000)]));
+    const [first, count] = await read();
+    expect(first).toBeGreaterThan(TODAY - 60_000);
+    await h.replace(days(...range, [spend('a', ago(55), 2000)]));
+    const [second, same] = await read();
+    expect([second > first, same]).toEqual([true, count]);
+    await h.api.importLedger({ name: 'ledger', startDay: ago(60), endDay: ago(50), transactions: [] });
+    expect((await read())[0]).toBeGreaterThan(second);
   });
 
   it('pages through the days, oldest first', async () => {

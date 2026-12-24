@@ -27,6 +27,32 @@ export function listGap(report: HostReport): string | null {
   return state === 'truncated' ? '清单没有读全' : '没有读到清单';
 }
 
+/** The job's last run and its last success; ISO times, absent when there was none. */
+export interface LastRun {
+  readonly run: string | undefined;
+  readonly success: string | undefined;
+  /** Why the last one is not done, from its own record; the exit of a start says only that the job is late. */
+  readonly failure?: string | undefined;
+}
+
+/**
+ * From the record of a job that leaves one: it starts far more often than it works, and a start with nothing to do
+ * succeeds too, so the cluster's own times say nothing about its work.
+ */
+export function lastRun({ job, last_schedule_time: run, last_success_time: success }: WorkloadObservation): LastRun {
+  if (job === undefined) return { run, success };
+  const done = job.recent_runs?.find(({ state }) => state === 'succeeded');
+  return {
+    run: job.recent_runs?.find(({ start_time: started }) => started !== undefined)?.create_time,
+    success: done?.end_time ?? done?.create_time,
+    failure: job.recent_runs?.find(({ state }) => state !== 'queued')?.error?.reason,
+  };
+}
+
+/** The oldest time that a job's own record tells of; Infinity without a record. */
+export const toldSince = ({ job }: WorkloadObservation): number =>
+  Math.min(...(job?.recent_runs ?? []).map((run) => Date.parse(run.create_time ?? '')).filter(Number.isFinite));
+
 /** The jobs with recorded runs that an unread list leaves out: when they ran is known, how they stand now is not. */
 function leftOut(report: HostReport, runs: readonly Run[]): WorkloadObservation[] {
   if (listGap(report) === null) return [];
@@ -235,9 +261,10 @@ function tunnelStep(report: HostReport): Omit<Step, 'pick' | 'href'> {
 export interface Run {
   readonly job: string;
   readonly from: number;
-  /** Null while it runs, and when its end was not seen. */
+  /** Null while it runs, when its end was not seen, and of one that failed because its job gave up on it. */
   readonly to: number | null;
-  readonly state: 'running' | 'succeeded' | 'failed' | 'unseen';
+  /** `retrying`: a try failed and the job goes on trying, so the run neither ended nor failed yet. */
+  readonly state: 'running' | 'retrying' | 'succeeded' | 'failed' | 'unseen';
   readonly failure: string | null;
   readonly exitCode: number | null;
 }
@@ -268,7 +295,7 @@ function backupStep(report: HostReport, now: number): Omit<Step, 'pick' | 'href'
   );
   const gap = listGap(report);
   if (jobs.length === 0) return step('数据备份', gap ?? '没有观测', 'unknown');
-  const old = jobs.filter((item) => !(now - Date.parse(item.last_success_time ?? '') <= BACKUP_FRESH)).length;
+  const old = jobs.filter((item) => !(now - Date.parse(lastRun(item).success ?? '') <= BACKUP_FRESH)).length;
   if (old > 0) return step('数据备份', `${String(old)} 份超过一天`, 'warn');
   if (gap !== null) return step('数据备份', gap, 'unknown');
   return step('数据备份', `${String(jobs.length)} 份都在一天内`);

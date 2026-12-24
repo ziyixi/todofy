@@ -1,6 +1,7 @@
 """Page and file boundaries exercised with invented, in-memory PDFs."""
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -176,6 +177,25 @@ class Content(unittest.TestCase):
         _, rows = self.convert(doc)
         self.assertIn("290", rows)
         self.assertIn("390", rows)
+
+    def test_a_printed_table_of_numbers_keeps_its_first_column(self) -> None:
+        self.assertEqual(self.listing([(str(n), str(n * 150)) for n in range(1, 6)])[0], "1     150")
+
+    def test_the_numbers_beside_a_program_are_none_of_its_words(self) -> None:
+        rows = [("1", "boats = 0"), ("2", "for lamp in river:"), ("3", "    boats += 1"), ("4", "print(boats)")]
+        self.assertEqual(self.listing(rows)[0], "boats = 0")
+
+    def listing(self, rows: list[tuple[str, str]]) -> list[str]:
+        """The code lines of a page that shows `rows` in a code font, their first halves in a column of their own."""
+        doc = made()
+        page = doc.new_page(width=420, height=595)
+        page.insert_text((50, 80), "The loop prints what the keeper has counted so far:", fontsize=10)
+        for line, row in enumerate(rows):
+            for x, words in zip((50, 82.4), row, strict=True):
+                page.insert_text((x, 100 + 12 * line), words, fontsize=9, fontname="cour")
+        page.insert_text((50, 200), "So the keeper knows how many boats came by.", fontsize=10)
+        _, html = self.convert(doc)
+        return re.sub(r"</?i[^>]*>", "", html.split("<code>")[1].split("</code>")[0]).split("\n")
 
     def test_two_line_label_preserves_its_neighbour(self) -> None:
         entries = [

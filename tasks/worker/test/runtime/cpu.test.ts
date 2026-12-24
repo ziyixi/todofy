@@ -19,15 +19,13 @@ import { startHarness } from './harness.ts';
 
 /**
  * The request bounds, in reference milliseconds. What an isolate runs for the first time (the Access key import, the
- * codec, a handler) is one number per isolate, and GitHub runners read such cold runs up to about 1.3 times the
- * reference once scaled (tools/workerd-cpu/README.md). Against the old bound of Free's 10 ms, unchanged code read
- * 9.88-10.47 for the GTD month and 9.64-10.03 for the annual goal catalog on runners between 2026-12-03 and 2026-12-10,
- * and 10.37 for the reorder of 100 tasks on 2026-12-23 (8.6-10.0 in twelve runs on one machine). So every first run gets
- * 12 ms: room for the runners' cold readings, while 5 ms more work still fails the heaviest ones and every warm
- * median's 8 ms.
+ * codec, a handler) is one number per isolate, and GitHub's runners read unchanged code 8.9-11.4 ms for the annual goal
+ * catalog and 8.5-11.2 for the GTD month in the CI runs of 2026-12-23 and 24, against a bound of 12. So a first run gets
+ * nearly twice the slowest (tools/workerd-cpu/README.md). A warm median read up to 6.3 ms, and 5 ms more work fail the
+ * heaviest ones.
  */
-const FIRST_BOUND_MS = 12;
-const WARM_BOUND_MS = 8;
+const FIRST_BOUND_MS = 20;
+const WARM_BOUND_MS = 10;
 
 /** Holds a test's measurements to the request bounds; `firstRequest` labels the isolate's first request (one run). */
 function expectRequestBounds(measurements: Iterable<Measurement>, firstRequest: string): void {
@@ -532,7 +530,7 @@ test(
  * 11 reference ms of first Intl initialization and 9 of warming the task page's and the Focus week's code and codec
  * (2026-10-20). No request these tests measure reached 10 ms on the reference machine even as an isolate's first
  * request (above and below), so a CPU p99 near 20 ms in production matches isolates' starts, not a heavy request. Startup has its own
- * limit (1 s), not Free's 10 ms; the bound keeps the warm-up from growing unnoticed.
+ * limit (1 s); the bound keeps the warm-up from growing unnoticed.
  */
 const FIRST_WARM_UP = 'the startup warm-up, on its first run in an isolate';
 test(

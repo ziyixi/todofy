@@ -110,7 +110,7 @@ export class Store extends MeteredStore {
    * Makes the days of `range` hold exactly `rows`, and marks them as given. A row whose ID another day outside the
    * range held (the bank moved the transaction) replaces it. Inside the caller's transaction.
    */
-  replaceDays(range: DayRange, rows: readonly NewRow[]): void {
+  replaceDays(range: DayRange, rows: readonly NewRow[], now: number): void {
     this.run(`DELETE FROM transactions WHERE day BETWEEN ? AND ?`, range.start, range.end);
     for (const { id, entry } of rows) {
       const values: SqlValue[] = [
@@ -134,6 +134,14 @@ export class Store extends MeteredStore {
       );
     }
     this.setMeta('given', JSON.stringify(withRange(this.given(), range)));
+    // Two changes within one millisecond are two times as well.
+    this.setMeta('update_ms', String(Math.max(now, (this.updateTime() ?? 0) + 1)));
+  }
+
+  /** When days were last replaced, or null; a page reads the rows again when it is another time. */
+  updateTime(): number | null {
+    const value = this.getMeta('update_ms');
+    return value === null ? null : Number(value);
   }
 
   /** Up to `limit` transactions of the days of `range`, oldest first, after the cursor (day, id). */

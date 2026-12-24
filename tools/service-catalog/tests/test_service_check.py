@@ -7,9 +7,10 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
-from service_check import check
+from service_check import WITHOUT_PLUGIN, check, package_problems
 from service_sections import SectionError, check_dependencies, go_source, service_sections
 
 SCRIPTS = Path(__file__).absolute().parents[1]
@@ -147,6 +148,23 @@ class Needs(unittest.TestCase):
             found = problems(*needs, manifest=manifest)
             self.assertEqual(len(found), 1, found)
             self.assertIn("两边要一样", found[0])
+
+    def test_a_plugins_package_is_not_used_past_the_plugin(self):
+        plugins = {"ai-kit": "ai", "backup-kit": "backup"}
+        used = [{"dependencies": {"@ziyixi/ai-kit": "workspace:*", "@ziyixi/worker-kit": "workspace:*", "pdfjs": "1"}}]
+        both = [*used, {"dependencies": {"@ziyixi/backup-kit": "workspace:*"}}]
+        self.assertEqual(package_problems("notes", {"ai"}, used, plugins), [])
+        self.assertEqual(package_problems("notes", {"ai", "backup"}, both, plugins), [])
+        (found,) = package_problems("notes", {"ai"}, both, plugins)
+        self.assertIn("没有插件 backup", found)
+        with patch.dict(WITHOUT_PLUGIN, {"notes": {"backup-kit": "invented"}}):
+            self.assertEqual(package_problems("notes", {"ai"}, both, plugins), [])
+            (unused,) = package_problems("notes", {"ai"}, used, plugins)
+            self.assertIn("已经用不着", unused)
+        # The package of `ai` hands over no needs (OWN_NEEDS) and is held to the same.
+        without = tomllib.loads(MANIFEST.replace("[plugins.ai]", ""))
+        (alone,) = check(without, [tomllib.loads(CONFIG)], [BUNDLE], [], packages=used)
+        self.assertIn("没有插件 ai", alone)
 
     def test_a_capability_the_profile_needs_is_not_forgotten(self):
         found = problems(AI, manifest=MANIFEST.replace('state = "stateless"', 'state = "stateful"'))

@@ -24,13 +24,13 @@
 // ten cores busy (`yes`), 3 of 3 runs passed: most calibrations were disturbed and the profiles lost samples, so the
 // numbers read low (tools/workerd-cpu/README.md).
 //
-// These bounds are not the Free 10 ms (no Worker request builds an event) but a regression gate on the codec, one for
-// the three cases, which run the same codec paths. On fast GitHub x86_64 runners (speed 1.16-1.33, 2026-12-13), warm
+// The bounds are a regression gate on the codec, one for the three cases, which run the same codec paths. On fast GitHub x86_64 runners (speed 1.16-1.33, 2026-12-13), warm
 // medians matched the reference machine (2.87 ms on largest_parsed), while cold runs read higher relative to the warm
 // calibration (4.56 / 6.07 / 9.54 reference ms across the three cases when fetch also called structuredClone(mail) on
 // the 1 MiB fixture). Deep-freezing the fixtures at startup removes that synthetic clone from the measured handler
-// while still catching any mutation of parsed mail, and COLD_BOUND_MS = 11.0 keeps runner headroom while failing an
-// injected 5 ms cold regression; WARM_BOUND_MS stays 4.5 ms.
+// while still catching any mutation of parsed mail. In the CI runs of 2026-12-23 and 24 an isolate's first build read up
+// to 8.9 ms, so its bound is twice that (tools/workerd-cpu/README.md); a warm build read up to 3.3 ms, and 5 ms more
+// fail its bound of 6.
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -42,9 +42,9 @@ import {
 import { bundle, startIsolate } from './isolate.mjs';
 
 /** The bound of an isolate's first build of an event (median of COLD_ISOLATES isolates), in reference milliseconds. */
-const COLD_BOUND_MS = 11.0;
+const COLD_BOUND_MS = 18;
 /** The bound of a warm build (the median of COLD_ISOLATES isolates' warm medians), in reference milliseconds. */
-const WARM_BOUND_MS = 4.5;
+const WARM_BOUND_MS = 6;
 const RUNS = 11;
 const CASES = ['connection_test', 'attachments_105', 'largest_parsed'];
 

@@ -43,7 +43,11 @@ unittest_test(
         "..",
     ],
     modules = ["test_desired"],
-    deps = ["//tools/deploy-state:desired"],
+    deps = [
+        "//tools/deploy-state:desired",
+        "//tools/deploy-state:history",
+        "//tools/deploy-state:state",
+    ],
 )
 
 # On test_desired.py's fake API, with synthetic images in a fake registry.

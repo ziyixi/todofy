@@ -19,9 +19,9 @@ const MAIL = { entry: 'mail-hero', counter: 'ingest_today_messages', kind: 'day'
 const status = (counters: Record<string, number>, signals: unknown[] = []) =>
   ({ status: { counters, signals }, status_at: NOW - HOUR }) as unknown as StatusDoc;
 
-/** A day whose counter grew by one each hour from midnight: 1 at 00:00, 24 at 23:00. */
+/** A day whose counter grew by one in each hour's first half, as its half-past ticks read it: 1 at 00:30, 24 at 23:30. */
 const steady = (until = SLOTS_PER_DAY): EntryDay => {
-  const values = Array.from({ length: until }, (_, slot) => Math.floor(slot / 2) + 1);
+  const values = Array.from({ length: until }, (_, slot) => Math.floor((slot + 1) / 2));
   return {
     slots: 'o'.repeat(until).padEnd(SLOTS_PER_DAY, NO_SLOT),
     reasons: {},
@@ -54,15 +54,38 @@ describe('how much went through', () => {
   it("adds what yesterday counted after this time of day to today's count", () => {
     const days = [day('2026-12-14', steady()), day('2026-12-15', steady(13))];
     const read = amounts({ days, statuses: {}, now: NOW })(MAIL);
-    // Today 7 by 06:00, yesterday 24 less the 7 it had by then.
-    expect(read).toMatchObject({ unit: '封', last_day: 24, last_week: 31 });
+    // Today 6 by 06:00, yesterday 24 less the 6 it had by then.
+    expect(read).toMatchObject({ unit: '封', last_day: 24, last_week: 30 });
     expect(read?.days).toEqual([
       { day: '2026-12-14', value: 24 },
-      { day: '2026-12-15', value: 7 },
+      { day: '2026-12-15', value: 6 },
     ]);
     expect(read?.hours).toHaveLength(24);
     expect(read?.hours[0]?.starts_at).toBe('2026-12-14T07:00:00.000Z');
-    expect(read?.hours.every((hour) => hour.value === 1)).toBe(true);
+    // One in every hour but the running one, which no tick has read yet.
+    expect(read?.hours.map((hour) => hour.value)).toEqual([...Array.from({ length: 23 }, () => 1), 0]);
+  });
+
+  it('puts what a tick reads into the hour it came in, not the one the tick starts', () => {
+    // 20 letters came between 07:35 and 07:54: the tick at 08:00 (slot 16) is the first to read them.
+    const values = Array.from({ length: 21 }, (_, slot) => (slot < 16 ? 0 : 20));
+    const today = { ...steady(21), counts: { ingest_today_messages: 20 }, ticks: { ingest_today_messages: values } };
+    const now = Date.parse('2026-12-15T10:10:00Z');
+    const read = amounts({ days: [day('2026-12-15', today)], statuses: {}, now })(MAIL);
+    expect(read?.hours.filter((hour) => hour.value > 0)).toEqual([
+      { starts_at: '2026-12-15T07:00:00.000Z', value: 20 },
+    ]);
+  });
+
+  it('keeps what the tick at midnight reads in the new day, whose count has begun again', () => {
+    // 3 letters came right after midnight, before that tick read the counter, and 2 more by 00:30.
+    const today = { ...steady(2), counts: { ingest_today_messages: 5 }, ticks: { ingest_today_messages: [3, 5] } };
+    const days = [day('2026-12-14', steady()), day('2026-12-15', today)];
+    const read = amounts({ days, statuses: {}, now: Date.parse('2026-12-15T00:40:00Z') })(MAIL);
+    expect(read?.hours.slice(-2)).toEqual([
+      { starts_at: '2026-12-14T23:00:00.000Z', value: 1 },
+      { starts_at: '2026-12-15T00:00:00.000Z', value: 5 },
+    ]);
   });
 
   it("spreads yesterday's total before it was traced, and says nothing without a count", () => {

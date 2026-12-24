@@ -35,8 +35,12 @@ towards its bound before it fails a run. A new bound in an app's CPU test uses `
 ## Changing the workload or bounds
 
 Changing the calibration workload or workerd version requires measuring its reference again; the unit test pins the
-calibration output size. Keep each app's bounds above genuine runner variation and verify an injected 5 ms CPU
-regression still fails. Three isolates reduce cold-run outliers but do not remove every machine-specific cold/warm
+calibration output size.
+
+A bound is there to catch code that became slower, not to stand for a platform limit: on Workers Paid an invocation may
+take 30 s of CPU. Set it from the `TEST_BOUND` lines of the last CI runs. A first run gets about twice the slowest reading,
+because unchanged code reads up to one and a half times its usual first run on a slow runner. A warm median varies less, so
+its bound stays below the usual reading plus 5 ms, and an injected 5 ms still fails there. Three isolates reduce cold-run outliers but do not remove every machine-specific cold/warm
 difference, so those assertions keep their measured headroom.
 
 Historical per-run timings and rejected calibration experiments remain in Git history; current changes require fresh

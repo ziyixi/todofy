@@ -168,6 +168,8 @@ export class Sync {
     try {
       do {
         this.more = false;
+        // A shelf from a backup is told so before anything is sent: what a piece answers then is no longer its age there.
+        if (this.store.waiting.length > 0) await this.look();
         for (const { id } of this.store.waiting) await this.sendOne(id);
         await this.hear();
       } while (this.more);
@@ -283,18 +285,29 @@ export class Sync {
 
   // ---- And back ---------------------------------------------------------------------------------------------------
 
-  private async hear(): Promise<void> {
-    const { store } = this;
+  /** The pieces of the server's shelf, or null when it is another one and has to hear from this device first. */
+  private async look(): Promise<ReadonlyMap<string, WirePiece> | null> {
     const { uid, pieces } = await this.tools.api.getShelf({ name: 'shelf' });
     const there = new Map(pieces.map((wire) => [idOf(wire), wire]));
-    if (uid !== store.shelf && this.giveBack(there, uid)) return;
-    for (const wire of pieces) await this.hearOne(wire);
+    return uid !== this.store.shelf && this.giveBack(there, uid) ? null : there;
+  }
+
+  private async hear(): Promise<void> {
+    const { store } = this;
+    const there = await this.look();
+    if (there === null) {
+      this.more = true;
+      return;
+    }
+    for (const wire of there.values()) await this.hearOne(wire);
     for (const { id, gone } of store.every) {
       if (there.has(id) || store.pending(id).create) continue;
       // It was deleted for good, 30 days after somebody put it into the bin.
       if (gone !== null || !store.hasFiles(id)) store.forget(id);
       else store.setAside(id);
     }
+    // A piece that never went up is nowhere else.
+    for (const { id } of store.overdue) if (!there.has(id)) store.forget(id);
   }
 
   /**
@@ -312,7 +325,6 @@ export class Sync {
       some = true;
     }
     store.meet(uid);
-    this.more ||= some;
     return some;
   }
 

@@ -69,6 +69,12 @@ describe('columns', () => {
     expect(host.querySelector('.pc-chart-paper')?.getAttribute('aria-label')).toBe('每天多少封');
   });
 
+  it('says why a column has no value where the page knows it, and else that nothing was recorded', () => {
+    const note = (index: number) => ['都成功', '放弃了'][index];
+    const { host } = paint(columns({ label: '用时', at, series: [{ name: '用时', values: [4, null, null] }], note }));
+    expect(names(host)).toEqual(['12/9，4，都成功', '12/10，放弃了', '12/11，没有记录']);
+  });
+
   it('never names half of a whole thing on its axis', () => {
     const { host } = paint(columns({ label: '次数', at, series: [{ name: '次', values: [0, 1, 0] }] }));
     expect([...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent)).toEqual(['0', '1']);

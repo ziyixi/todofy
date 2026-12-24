@@ -12,6 +12,7 @@ flowchart LR
   Mcp -->|LedgerFeed binding| Money["money Worker → MoneyState"]
   Owner -->|export file, once| Money
   Home -->|Ops binding| Money
+  Programs["The owner's programs"] -->|MoneyUiApi binding of the app api| Money
 ```
 
 The assistant pushes; the app never asks. Personal MCP passes a call to the `LedgerFeed` entrypoint
@@ -38,6 +39,13 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
 A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the two calls
 until the next accepted one of the same kind, and the page shows the newest.
 
+## Who reads
+
+The ledger is read, and the export file imported, in two ways: by the owner's page behind Access, and by the programs the
+owner gave a key for this app ([api](../../api/README.md)), each with the methods of its key. The entrypoint `MoneyUiApi`
+([`programs/BUILD.bazel`](../programs/BUILD.bazel)) has no address; `personal = true` in `app.toml` says that what it
+answers is the owner's own data.
+
 ## History
 
 The daily hand-over covers recent days. Older ones come from the finance app's export file, which the page reads in the
@@ -54,7 +62,7 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 | `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account and its last digits, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
 | `net_worth` | Assets and debts in cents, by day |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
-| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the last refusal of each kind |
+| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the time days were last replaced (an open page reads the rows again after it), the last refusal of each kind |
 
 Account and merchant names are kept because the flow chart names where savings went. Of an account number the contract
 takes at most eight characters, meant for the last four, because several accounts can have one name. Digits at the end

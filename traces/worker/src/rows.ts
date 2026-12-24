@@ -23,7 +23,7 @@ export interface RequestRow {
   readonly name: string;
   readonly step: boolean;
   readonly failed: boolean;
-  /** The other failed spans of its trace: here those of the same export, to which the store adds the trace's others. */
+  /** The other failed spans of its trace, as far as they have come. */
   readonly errors: number;
   readonly keys: readonly string[];
 }
@@ -39,24 +39,33 @@ export function joinKeys({ spans }: Chunk): string[] {
   return [...new Set(spans.flatMap(keysOf))];
 }
 
-export function requestsOf({ trace, spans }: Chunk): RequestRow[] {
-  const failures = spans.filter((span) => span.failed).length;
-  const named = spans.filter((span) => span.step !== '');
-  // A run and the step inside it are one thing to a reader, unless only the run failed.
+/** What a span says of the run it belongs to. */
+export type Told = Pick<Span, 'service' | 'step' | 'failed'>;
+
+/**
+ * The spans that are a request of their own: every named step, and a run without one. A run and the step its service took
+ * inside it are one thing to a reader, unless only the run failed. A run ends last, so its step may have come in an
+ * `earlier` export.
+ */
+export function requestSpans(spans: readonly Span[], earlier: readonly Told[] = []): readonly Span[] {
+  const named = [...earlier, ...spans].filter((span) => span.step !== '');
   const told = (run: Span) => named.some((step) => step.service === run.service && (step.failed || !run.failed));
-  return spans
-    .filter((span) => span.step !== '' || (span.parent === '' && !told(span)))
-    .map((span) => ({
-      trace,
-      span: span.id,
-      start: span.start,
-      ms: span.ms,
-      service: span.service,
-      entry: span.entry,
-      name: span.step || span.name,
-      step: span.step !== '',
-      failed: span.failed,
-      errors: failures - (span.failed ? 1 : 0),
-      keys: keysOf(span),
-    }));
+  return spans.filter((span) => span.step !== '' || (span.parent === '' && !told(span)));
+}
+
+export function requestsOf({ trace, spans }: Chunk, earlier: readonly Told[]): RequestRow[] {
+  const failures = [...earlier, ...spans].filter((span) => span.failed).length;
+  return requestSpans(spans, earlier).map((span) => ({
+    trace,
+    span: span.id,
+    start: span.start,
+    ms: span.ms,
+    service: span.service,
+    entry: span.entry,
+    name: span.step || span.name,
+    step: span.step !== '',
+    failed: span.failed,
+    errors: failures - (span.failed ? 1 : 0),
+    keys: keysOf(span),
+  }));
 }

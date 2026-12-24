@@ -79,10 +79,11 @@ message Overview {
   // (-- api-linter: core::0122::embedded-resource=disabled
   //     aip.dev/not-precedent: read with the counters in one call, so the console opens with one API request. --)
   Quota quota = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The newest manifest cleanups, the newest first: at most 32.
+  // The manifest cleanups, the newest first: every one that runs, waits in the trash, holds files there or rests its
+  // namespace, and the newest 32 finished ones.
   repeated CleanupBatch cleanup_batches = 14 [
     (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).max_items = 32
+    (common.wire.v1.field).max_items = 320
   ];
   // The Durable Object's own backup, as BackupService's GetBackupStatus answers it (common.backup.v1).
   // (-- api-linter: core::0122::embedded-resource=disabled

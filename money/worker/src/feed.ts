@@ -66,6 +66,7 @@ export function replaceLedgerDays(store: Store, input: unknown, now: number): Fe
   store.replaceDays(
     range,
     request.transactions.map((entry) => ({ id: `feed:${entry.key}`, entry: withAccount(entry) })),
+    now,
   );
   store.accepted('ledger');
   // A filled gap says nothing about the daily run.

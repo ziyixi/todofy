@@ -105,7 +105,7 @@ jobs:
       dashboard_private_pending: ${{ steps.pending.outputs.pending }}
       # The units whose last release failed and that wait for their backoff (desired.py quarantine), space-separated.
       failed: ${{ steps.record.outputs.failed }}
-      # The Workers without a verified release so far, `|<unit>|<unit>|`: a failed first release holds no other unit.
+      # The Workers without a verified release so far, `|<unit>|<unit>|`: a failed first release holds no other Worker.
       unreleased: ${{ steps.record.outputs.unreleased }}
       # The VPS units (desired.py release_plan): whether each releases, from which commit and with which image, and the
       # private commit the platform unit's cluster operations run from.

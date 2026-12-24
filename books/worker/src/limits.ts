@@ -52,6 +52,11 @@ export const DAY_MS = 86_400_000;
 export const LEASE_MS = 10 * MINUTE_MS;
 /** A conversion that ended without a result is tried this often in all. */
 export const CONVERT_TRIES = 3;
+/**
+ * A book the converter was stopped over keeps its place and its tries this often for each try; the next stop counts as
+ * one. Releases do not use that up, and a book that brings the converter to its end each time keeps no other waiting.
+ */
+export const FREE_STOPS = 5;
 /** A book that has waited longer for the converter, or for a model to read its pages, is reported (ops-status.ts). */
 export const STUCK_MS = 120 * MINUTE_MS;
 /** The largest converted file, and the most of them a book has. */

@@ -9,7 +9,8 @@ import "google/protobuf/timestamp.proto";
 option java_multiple_files = true;
 option java_outer_classname = "HistoryProto";
 option java_package = "science.ziyixi.fleet.ui.v1";
-// One scheduled run of a job. A report names only each job's last run, so this is one row per run a report showed.
+// One scheduled run of a job. Of a job that leaves its own record (common.jobs.v1) these are the runs of that record; of
+// any other CronJob a report names only the last run, so this is one row per run a report showed.
 message JobRun {
   option (google.api.resource) = {
     type: "fleet.ziyixi.science/JobRun"
@@ -21,11 +22,12 @@ message JobRun {
   enum State {
     // Never written.
     STATE_UNSPECIFIED = 0;
-    // Its end was not seen yet.
+    // Its end was not seen yet, or it failed and is tried again.
     STATE_RUNNING = 1;
     // It ended well at `end_time`.
     STATE_SUCCEEDED = 2;
-    // It failed; `end_time` is the first report that said so, at most one report late.
+    // It failed; `end_time` is the first report that said so, at most one report late. A run of a job's own record that
+    // failed is one that the job gave up on, and has none.
     STATE_FAILED = 3;
     // A later run was reported before this one's end: how it ended is not known.
     STATE_UNSEEN = 4;
@@ -37,9 +39,10 @@ message JobRun {
   google.protobuf.Timestamp schedule_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // How it stands or ended.
   State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When it ended; absent while it runs and when its end was not seen.
+  // When it ended; absent while it runs, when its end was not seen and when its job gave up on it.
   google.protobuf.Timestamp end_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Why it failed, as the report names it: oom_killed, deadline_exceeded, evicted or error. Empty when not known.
+  // Why it failed: the code of the job's own record, on a running one its last try's; else as the report names it:
+  // oom_killed, deadline_exceeded, evicted or error. Empty when not known.
   string failure = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The failed container's exit code, when the report has one.
   optional int32 exit_code = 6 [(google.api.field_behavior) = OUTPUT_ONLY];

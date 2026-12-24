@@ -151,6 +151,9 @@ message FailBookRequest {
     CAUSE_READER_AWAY = 6;
     // The month's money for reading scanned pages is spent (READING_LIMIT).
     CAUSE_READING_LIMIT = 7;
+    // The converter is ending, for a new release above all. The book keeps its place and its tries, and waits for the
+    // next one. A stop that follows on several others counts like CONVERTER: it may be the book that ends the converter.
+    CAUSE_STOPPED = 8;
   }
 
   // The hold on the book (ClaimBookResponse.lease).

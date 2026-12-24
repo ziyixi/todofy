@@ -378,13 +378,14 @@ none while an object scan runs:
    (BackupObjects `retire` answers `CLEANUP_PAUSED` while paused).
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
    its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
-   purge: the batch waits in the trash (its line says so), and the purge goes on once the next plan switches it on
-   (after a restore, once the owner does).
+   purge: the batch waits in the trash (its line says so, and the step names no day for it), and the purge goes on once
+   the next plan switches it on (after a restore, once the owner does).
 
 Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown in the
 回收站 step and the application's window: running until the batch is in the trash, then trashed (entries, bytes) or
-failed with its reason. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
-anything outside Storage's App folder are never touched.
+failed with its reason. The console is told of every batch that runs, waits in the trash, holds files there or rests its
+namespace, and of the newest 32 finished ones: a namespace can start a batch a day, and each waits 14 days. Every path
+stays under `/namespaces/<namespace>/`: Recall's archive and anything outside Storage's App folder are never touched.
 
 ### Rolling retention
 
@@ -403,7 +404,9 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   Piano's scores, the trace store's days) leave only when no staying manifest names them and they are 2 days old.
   Without a proven backup, or while it is gone from the copy, nothing leaves. Storage writes the plan as
   `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan cut at
-  the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there (`RETENTION_NOT_ALLOWED`).
+  the manifest's bounds goes on an hour later. When the namespace came to rest or another batch started while the plan
+  was being written, nothing starts, and the plan is made again an hour later or once the owner switches cleanup on.
+  BackupObjects `retire` is refused there (`RETENTION_NOT_ALLOWED`).
   Dropbox keeps the folders whose files moved, and a listing counts them, so each plan also deletes up to 20 backup
   folders that its listing showed without any file and that it might retire.
 - **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: the same keep,
@@ -425,12 +428,13 @@ that batch when the owner switched the namespace's cleanup on in the console (of
 Storage). A plan created while the switch is off, while another batch runs or in a namespace under rolling retention
 is one more object and starts nothing; the app plans again later under a new id.
 
-Its first root is the copy's pointer, and every entry must lie in the folder that pointer lies in
-(`entry_outside_copy` otherwise, with nothing moved): originals, records and other copies elsewhere in the namespace
-are out of a plan's reach whatever the app writes in it. The checks, the trash, the grace period and `restore_trash`
-are the same, and switching cleanup off also pauses the purge. The app registers its rule with
-[backup-retention-v1](../contracts/backup-retention-v1/README.md): it keeps the newest 7 complete backups and the one a
-restore check proved.
+Its first root is the copy's pointer: an object of the same namespace under `backups/`, `copies/` or `local-backups/`,
+the top folders kept for an app's own backups. Every entry must lie in the folder that pointer lies in
+(`entry_outside_copy` otherwise, with nothing moved): originals and records elsewhere in the namespace are out of a
+plan's reach whatever the app writes in it, so an app keeps nothing but backups under those three. The checks, the
+trash, the grace period and `restore_trash` are the same, and switching cleanup off also pauses the purge. The app
+registers its rule with [backup-retention-v1](../contracts/backup-retention-v1/README.md): it keeps the newest 7
+complete backups and the one a restore check proved.
 
 ## BackupObjects
 

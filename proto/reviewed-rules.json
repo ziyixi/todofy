@@ -222,6 +222,16 @@
       ],
       "since": "2026-12-22",
       "reason": "The host's former connector is gone and no observer reports it since the platform release of 2026-12-22, so its name leaves the allowlist. Fleet is the only reader."
+    },
+    {
+      "message": "storage.ui.v1.Overview",
+      "field": "cleanup_batches",
+      "number": 14,
+      "rule": "max_items",
+      "before": 32,
+      "after": 320,
+      "since": "2026-12-24",
+      "reason": "Nineteen namespaces under rolling retention start a batch a day and each waits 14 days, so the newest 32 left out what the trash deletes first. Storage's own console is the only reader and is released with it."
     }
   ]
 }

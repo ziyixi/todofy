@@ -1,10 +1,10 @@
 /**
  * Puts the spans of related traces back into one piece of work: its steps in time order, each with the calls made
- * inside it. A step is a span that names its work (the attributes `todofy.step` and `todofy.work`) with everything under
- * it, in whichever service; a run that also did unrelated work (an Alarm that serves several mails) gives only its own
- * step.
+ * inside it. A step is a request of the list (rows.ts) with everything under it, in whichever service. Traces are joined
+ * as a whole: one run that serves two pieces of work (an Alarm with several mails) shows both as one.
  */
 import type { Span } from './otlp.ts';
+import { requestSpans } from './rows.ts';
 
 export interface Step {
   readonly root: Span;
@@ -32,24 +32,23 @@ function descend(root: Span, below: ReadonlyMap<string, readonly Span[]>): Step 
   return { root, spans };
 }
 
-/** Keep the failed root that the request list shows when no named step in its service failed. */
 export function steps(spans: readonly Span[]): Step[] {
   const found: Step[] = [];
   for (const trace of Map.groupBy(spans, (span) => span.trace).values()) {
     const ids = new Map(trace.map((span) => [span.id, span]));
-    const failedServices = new Set(trace.filter((s) => s.failed && s.step !== '').map((s) => s.service));
-    const visible = (s: Span) => s.step !== '' || (s.parent === '' && s.failed && !failedServices.has(s.service));
+    const listed = new Set(requestSpans(trace));
     // Bounded by the trace's own size: IDs come from outside, so a span could name itself as its ancestor.
     const inside = (span: Span): boolean => {
       let parent = ids.get(span.parent);
       for (let left = trace.length; parent !== undefined && left > 0; left -= 1) {
-        if (visible(parent)) return true;
+        if (listed.has(parent)) return true;
         parent = ids.get(parent.parent);
       }
       return false;
     };
-    const marked = trace.filter((span) => visible(span) && !inside(span));
-    const roots = marked.length > 0 ? marked : trace.filter((span) => !ids.has(span.parent));
+    // A trace that names no step is drawn with all there is of it, also what was called by a span that never came.
+    const named = trace.some((span) => span.step !== '');
+    const roots = trace.filter((span) => (named ? listed.has(span) && !inside(span) : !ids.has(span.parent)));
     const below = children(trace);
     found.push(...roots.map((root) => descend(root, below)));
   }

@@ -1,5 +1,6 @@
 import { queryOptions, useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Ledger } from '@ziyixi/proto/money/ui/v1/ledger_pb';
+import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Board, Facts } from '@ziyixi/ui-charts/react';
 import { Button, EmptyState, Loading, useKit } from '@ziyixi/ui-kit';
 import { AppSwitcher } from '@ziyixi/ui-shell/react';
@@ -34,8 +35,8 @@ const windowAt = (newest: number, back: number): MonthRange => {
 function rowsQuery(ledger: Ledger, window: MonthRange) {
   const days = { start: firstDay(window.from - YEAR), end: lastDay(window.to) };
   return queryOptions({
-    // The count and the last hand-over change when the rows do.
-    queryKey: ['rows', days.start, ledger.transactionCount, ledger.feedTime?.seconds.toString() ?? ''],
+    // The rows are read again when any of them were replaced.
+    queryKey: ['rows', days.start, ledger.updateTime === undefined ? 0 : timestampMs(ledger.updateTime)],
     queryFn: () => transactions(days),
     staleTime: Infinity,
   });

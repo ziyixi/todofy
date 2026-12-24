@@ -6,7 +6,7 @@ import { APPS, appUrl } from '@ziyixi/ui-shell';
 import { bytes, DAY, ms, num, when } from '../format.ts';
 import { cleanupReason } from '../names.ts';
 import { heading, marked, note, rows, type Detail, type Page } from '../page.ts';
-import { heldFiles, inTrash } from '../standing.ts';
+import { heldFiles, inTrash, leaving } from '../standing.ts';
 import { cleanupSwitch, quotaOf } from './namespace.ts';
 
 const STATES: Readonly<Partial<Record<Batch, readonly [State, string]>>> = {
@@ -69,6 +69,7 @@ export function batchLine(page: Page, batch: CleanupBatch): readonly [Child, ...
 export function trashDetail(page: Page): Detail {
   const { overview, now } = page.model;
   const waiting = inTrash(overview.cleanupBatches);
+  const due = leaving(overview);
   const held = heldFiles(overview.cleanupBatches);
   const paused = new Set(
     overview.cleanupBatches
@@ -79,8 +80,8 @@ export function trashDetail(page: Page): Detail {
   const restoring = overview.cleanupBatches.some((batch) => batch.state === Batch.RESTORING);
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const days = Array.from({ length: 15 }, (_, index) => new Date(midnight + index * DAY + DAY / 2));
-  const leaving = days.map((day) =>
-    waiting
+  const perDay = days.map((day) =>
+    due
       .filter((batch) => new Date(ms(batch.purgeTime)).toDateString() === day.toDateString())
       .reduce((sum, batch) => sum + batch.totalBytes, 0),
   );
@@ -90,14 +91,14 @@ export function trashDetail(page: Page): Detail {
       ...(waiting.length + held === 0 && !restoring
         ? [note('现在是空的。旧备份会先移到这里，14 天后才永久删除。')]
         : []),
-      ...(waiting.length === 0
+      ...(due.length === 0
         ? []
         : [
             chartBox(
               columns({
                 label: '接下来每天永久删除多少',
                 at: days.map((day) => monthDay(day.getTime())),
-                series: [{ name: '永久删除', values: leaving }],
+                series: [{ name: '永久删除', values: perDay }],
                 format: bytes,
                 height: 170,
                 every: 2,
@@ -105,6 +106,9 @@ export function trashDetail(page: Page): Detail {
             ),
             note('旧备份先在这里放 14 天，到期永久删除。'),
           ]),
+      ...(waiting.length === due.length
+        ? []
+        : [note(`有 ${num(waiting.length - due.length)} 批先不删：这些应用的清理关着，重新打开以后才会删除。`)]),
       ...(held === 0 ? [] : [note(`有 ${num(held)} 个文件没能移回原处，留在回收站里，一直留着，不会自动删除。`)]),
       ...(waiting.length + held > 0
         ? [note('点「移回」后，在个人控制台核对批次，用通行密钥确认。移回后会暂停这个应用的清理。')]

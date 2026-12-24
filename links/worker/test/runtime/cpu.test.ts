@@ -1,6 +1,5 @@
 /**
- * CPU per request inside workerd, against Workers Free's 10 ms (../../../docs/design.md §8), measured and calibrated by
- * the shared meter (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the Worker's isolate around each
+ * CPU per request inside workerd (../../../docs/design.md §8), measured and calibrated by the shared meter (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the Worker's isolate around each
  * request, and the machine's speed from a fixed workload run in the same isolate. The bounds are milliseconds of the
  * reference machine (an Apple M1 Max).
  *
@@ -23,7 +22,6 @@ import {
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
-  FREE_CPU_MS,
   measureInIsolates,
   type Isolate,
   type Measurement,
@@ -33,26 +31,25 @@ import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts'
 import { op, startHarness, SYNTHETIC_BINDINGS, type Harness } from './harness.ts';
 
 /**
- * A redirect, in reference milliseconds. Measured (2026-10-01, three runs): the isolate's very first request 1.25-1.56 ms,
- * every other first run 0.4-1.95 ms (1.95 with the owner's cookie: the first RS256 verification), warm medians 0-0.4 ms
- * (the sampler's resolution). So a redirect several times slower fails, long before Free's 10 ms.
+ * A redirect, in reference milliseconds. GitHub's runners read first runs up to 2.5 ms (with the owner's cookie: the
+ * first RS256 verification) and warm medians up to 0.9 ms in the CI runs of 2026-12-23 and 24. The bounds are twice that
+ * (tools/workerd-cpu/README.md, "Changing the workload or bounds"), so a redirect several times slower fails.
  */
-const REDIRECT_COLD_BOUND_MS = 0.3 * FREE_CPU_MS;
-const REDIRECT_BOUND_MS = 0.15 * FREE_CPU_MS;
+const REDIRECT_COLD_BOUND_MS = 5;
+const REDIRECT_BOUND_MS = 2;
 /**
  * The isolate's first owner API request (a one-link list page), in reference milliseconds: the first run of the
  * transcoder, the codec and the handlers' modules, measured on its own so that this one-off cost does not eat the
- * headroom of the heaviest request that happens to come first (a full list page measured 4.9-5.3 ms with it, and
- * 16.3 ms against a bound of 14.7 once on a loaded machine). Its bound keeps room for that one-off cost's noise
- * (3.8-4.8 ms per isolate on the reference machine, 3.2-4.3 on GitHub runners), still below Free's 10 ms.
+ * headroom of the heaviest request that happens to come first. It is paid once per isolate, never by a redirect, and
+ * the same code read 6.6-9.6 ms on GitHub's runners on 2026-12-23 and 24, so a bound of 9 failed on a slow one.
  */
-const API_INIT_BOUND_MS = 0.9 * FREE_CPU_MS;
+const API_INIT_BOUND_MS = 20;
 /**
  * The owner API's heaviest requests, in reference milliseconds, each path's first run after the isolate's first API
- * request. Measured: see ../../../docs/design.md section 8.
+ * request. The runners read first runs up to 5.6 ms and warm medians up to 2.4 ms.
  */
-const API_COLD_BOUND_MS = 0.7 * FREE_CPU_MS;
-const API_BOUND_MS = 0.5 * FREE_CPU_MS;
+const API_COLD_BOUND_MS = 12;
+const API_BOUND_MS = 5;
 const RUNS = 11;
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';
 const AUDIENCE = SYNTHETIC_BINDINGS['ACCESS_AUDIENCE'] ?? '';
@@ -234,9 +231,9 @@ const REDIRECTS = new Set([
   'GET /<key>+ (preview)',
 ]);
 
-describe('CPU per request (Workers Free: 10 ms)', () => {
+describe('CPU per request', () => {
   it(
-    'a redirect costs about a millisecond, and the heaviest owner requests stay well below the limit',
+    'a redirect costs about a millisecond, and the heaviest owner requests a few',
     { timeout: CPU_TEST_TIMEOUT_MS },
     async () => {
       const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);

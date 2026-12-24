@@ -273,20 +273,26 @@ describe('the manifest', () => {
   });
 
   it("reaches only the folder of its first root when an application's own key creates it", () => {
-    const at = (root: string, ...keys: string[]) =>
+    const within = (namespace: string, root: string, ...keys: string[]) =>
       outsideCopy({
         ...manifest,
         roots: [
-          { namespace: 'sample', key: root, revision: 'rev1' },
+          { namespace, key: root, revision: 'rev1' },
           { namespace: 'sample', key: 'elsewhere/head', revision: 'rev1' },
         ],
         entries: keys.map((key) => ({ key, revision: 'rev1', size_bytes: 1, content_hash: hash(key) })),
       });
+    const at = (root: string, ...keys: string[]) => within('sample', root, ...keys);
     expect(at('copies/a/latest', 'copies/a/old', 'copies/a/objects/old')).toBe(false);
+    for (const folder of ['backups/', 'local-backups/a/']) expect(at(folder + 'latest', folder + 'old')).toBe(false);
     for (const key of ['copies/b/old', 'copies/a', 'copies/ab/old', 'originals/one', 'elsewhere/old'])
       expect(at('copies/a/latest', 'copies/a/old', key)).toBe(true);
     // A pointer in no folder would reach the whole namespace.
     expect(at('latest', 'old')).toBe(true);
+    // Only the backup folders of its own namespace have pointers.
+    for (const folder of ['originals/', 'copies-of-mail/', 'x/copies/', 'Copies/'])
+      expect(at(folder + 'latest', folder + 'old')).toBe(true);
+    expect(within('home', 'copies/a/latest', 'copies/a/old')).toBe(true);
     const url = 'https://storage.example.test/api/storage/v1/content?key=';
     expect(committedPlan(url + encodeURIComponent(`.storage-cleanup/${ID}.json`))).toBe(ID);
     for (const key of ['copies/a/latest', `.storage-cleanup/${ID}.json.gz`, `x/.storage-cleanup/${ID}.json`])
@@ -721,6 +727,33 @@ describe('a cleanup run', () => {
     await run(flaky, NOW + 10 * RETRY_MS);
     expect(flaky.cleanup.batch('sample', ID)).toMatchObject({ phase: 'failed', code: 'unavailable', restored: 1 });
     for (const entry of flaky.entries) expect(flaky.dropbox.files.has(path('sample', entry.key))).toBe(true);
+  });
+});
+
+describe('the batches the console is told of', () => {
+  it('are every one that waits or needs the owner, however many are newer, and the newest finished ones', () => {
+    const { cleanup, store } = world(0);
+    const HOUR = 3_600_000;
+    const start = (id: string, at: number, phase: string, namespace = 'sample') => {
+      cleanup.start(namespace, id, 'retention', at);
+      store.storage.sql.exec('UPDATE cleanup_batches SET phase = ? WHERE manifest_id = ?', phase, id);
+    };
+    const number = (index: number) => String(index).padStart(2, '0');
+    for (let index = 0; index < 40; index += 1) {
+      start('waiting-' + number(index), NOW + index * HOUR, 'trashed');
+      start('purged-' + number(index), NOW + (100 + index) * HOUR, 'purged');
+    }
+    start('held-long-ago', NOW - 50 * HOUR, 'held');
+    // Moved back, and the owner has not switched the cleanup of its namespace on again.
+    start('restored-resting', NOW - 60 * HOUR, 'restored', 'home');
+    store.storage.sql.exec("UPDATE cleanup_batches SET restore_run = 'op-1' WHERE manifest_id = 'restored-resting'");
+    const told = cleanup.batches(320).map((batch) => batch.manifest_id);
+    expect(told).toHaveLength(32 + 40 + 2);
+    expect(told.slice(0, 1)).toEqual(['purged-39']);
+    expect(told.slice(31, 33)).toEqual(['purged-08', 'waiting-39']);
+    expect(told.slice(-3)).toEqual(['waiting-00', 'held-long-ago', 'restored-resting']);
+    // Too many to tell: what leaves the trash first stays in the list.
+    expect(cleanup.batches(42).map((batch) => batch.manifest_id)).toEqual([...told.slice(0, 32), ...told.slice(-10)]);
   });
 });
 

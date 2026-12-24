@@ -481,6 +481,15 @@ export class Store extends MeteredStore {
     this.setMeta('converter_seen', String(now));
   }
 
+  /** Counts a stop of the converter over a book, and answers how many there were since the book was put in the queue. */
+  countStop({ book, queued_at }: JobRow): number {
+    const place = `${book}/${String(queued_at)}`;
+    const [last, times] = (this.getMeta('converter_stops') ?? '').split(' ');
+    const stops = last === place ? Number(times) + 1 : 1;
+    this.setMeta('converter_stops', `${place} ${String(stops)}`);
+    return stops;
+  }
+
   /** The newest edition of its books that a converter said it makes; 0 before the first. */
   converterEdition(): number {
     return Number(this.getMeta('converter_edition') ?? 0);
