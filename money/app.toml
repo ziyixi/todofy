@@ -28,8 +28,6 @@ icon = "gauge"
 accent = "teal"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts).
-app_only_signals = ["access_not_configured", "maintenance_mode", "ledger_stale", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 37
 worker = "money"
 position = 38
@@ -122,3 +120,18 @@ namespace = "money-copies"
 
 [platform.restore_drill]
 by = "storage"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "login"
+code = "access_not_configured"
+
+[[signals]]
+code = "ledger_stale"
+name = "超过两天没有收到新账"
+loss = "now"
+loss_text = "钱的页面停在两天前，新花的钱看不到"
+repair = "claude"
+caused_by = [{ code = "maintenance_mode" }]
+note = "超过 50 小时没有收下当天的账。先看应用最近一次拒收的错误码；没有拒收，就是助理每天交账的任务没有跑到这里。"

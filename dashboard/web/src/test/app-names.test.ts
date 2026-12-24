@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { REGISTRY } from '../../../worker/src/registry.ts';
 
 // One app has one name on every page: the app switcher's (packages/ui-shell). Its directory's name stays in the code.
 const root = join(import.meta.dirname, '..');
@@ -21,5 +22,11 @@ describe('the names of the apps', () => {
         .filter(({ text }) => CHINESE.test(text) && OTHER.test(text)),
     );
     expect(said).toEqual([]);
+  });
+  it('uses none in an error card either', () => {
+    const said = REGISTRY.signals.filter((card) =>
+      [card.name, card.loss_text, card.owner_step, card.note].some((text) => OTHER.test(text ?? '')),
+    );
+    expect(said.map(({ source, code }) => `${source} ${code}`)).toEqual([]);
   });
 });

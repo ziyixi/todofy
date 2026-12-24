@@ -28,8 +28,6 @@ icon = "music"
 accent = "violet"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts).
-app_only_signals = ["access_not_configured", "maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 39
 worker = "piano"
 position = 42
@@ -125,3 +123,9 @@ namespace = "piano-copies"
 
 [platform.restore_drill]
 by = "storage"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "login"
+code = "access_not_configured"

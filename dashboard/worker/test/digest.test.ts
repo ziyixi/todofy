@@ -17,7 +17,8 @@ import {
   type Candidate,
   type DigestInput,
 } from '../src/digest.ts';
-import { HOME_ITEM_CODES } from '../src/item-codes.ts';
+import { REGISTRY } from '../src/registry.ts';
+import { cardOf } from '../src/signal-cards.ts';
 
 const NOW = Date.parse('2026-09-29T14:00:00Z');
 
@@ -688,16 +689,13 @@ describe('digest items', () => {
   });
 });
 
-describe("the codes the ops policy's inventory reads", () => {
-  it('lists every code the digest raised of its own in the cases above, by its source or as any entry', () => {
+describe('the signal cards', () => {
+  it('have one for every code the digest raised of its own in the cases above, by its source or for any app', () => {
     expect(RAISED.size).toBeGreaterThan(20);
-    const listed = (source: string, code: string): boolean =>
-      (HOME_ITEM_CODES[source] ?? []).includes(code) ||
-      (!['dashboard', 'cloudflare'].includes(source) && (HOME_ITEM_CODES['*'] ?? []).includes(code));
-    const unlisted = [...RAISED].filter((key) => {
+    const missing = [...RAISED].filter((key) => {
       const [source = '', code = ''] = key.split(':');
-      return !listed(source, code);
+      return cardOf(REGISTRY.signals, source, code) === undefined;
     });
-    expect(unlisted).toEqual([]);
+    expect(missing).toEqual([]);
   });
 });

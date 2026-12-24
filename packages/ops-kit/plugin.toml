@@ -1,0 +1,29 @@
+# The cards every app that answers Home's status shares (docs/service-catalog.md "Signals").
+id = "status"
+
+[[signals]]
+code = "status_unavailable"
+name = "状态读取失败"
+loss = "now"
+loss_text = "看不到这个应用好不好，它多半也用不了"
+repair = "op"
+op = "refresh"
+op_app = "dashboard"
+test = "packages/ops-kit/test/status.test.ts"
+note = "应用读不出自己的数据，所以答不出状态。先看它的状态函数读了哪张表、报了什么存储错误，再看最近一次发布。"
+
+[[signals]]
+code = "guard_shed"
+extra = true
+name = "降载中"
+loss = "nothing"
+repair = "self"
+note = "为了省额度，它把不急的后台工作推迟了；到时间自己恢复。"
+
+[[signals]]
+code = "op_paused"
+extra = true
+name = "运维暂停中"
+loss = "nothing"
+repair = "self"
+note = "有人让它停一会儿；到时间自己恢复。"

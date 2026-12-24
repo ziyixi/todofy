@@ -7,12 +7,13 @@ import type { AppBackup, AppOperation, OpsItemSummary } from '@ziyixi/proto/dash
 import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import type { MapStop, SystemOverview, Throughput } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import { formatDayTime } from './format';
-import { reasonLabel, SEVERITY } from './labels';
+import { SEVERITY } from './labels';
 import { itemIdOf, ITEM_STATE, RUN_STATE, VIA } from './ops-labels';
 import type { Day, Stretch } from './overview';
 import type { Reg } from './registry';
 import { releases, type Release } from './release-history';
 import { shortSha, unitEntry } from './releases';
+import { signalName } from './signals';
 
 const HOUR_MS = 3_600_000;
 
@@ -90,14 +91,14 @@ const ENDED: ReadonlySet<string> = new Set(['closed', 'harmless']);
 export const itemOver = (item: Pick<OpsItemSummary, 'state'>): boolean => ENDED.has(item.state);
 
 /** An item from when it opened to when it was closed, or to now. */
-export function itemRun(item: OpsItemSummary, now: Date, pick: () => void): TimelineRun {
+export function itemRun(reg: Reg, item: OpsItemSummary, now: Date, pick: () => void): TimelineRun {
   const over = itemOver(item);
   return {
     from: Date.parse(item.opened_at),
     to: over ? Date.parse(item.state_at) : now.getTime(),
     colour: over ? 'quiet' : item.severity === 'critical' ? 'danger' : item.severity === 'warning' ? 'warn' : 1,
     tip: {
-      title: `${itemIdOf(item.name)} ${reasonLabel(item.code)}`,
+      title: `${itemIdOf(item.name)} ${signalName(reg, item.app, item.code)}`,
       rows: [
         { name: '现在', value: ITEM_STATE[item.state].label },
         { name: '轻重', value: SEVERITY[item.severity].label },

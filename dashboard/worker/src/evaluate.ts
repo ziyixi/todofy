@@ -31,7 +31,8 @@ import { TICK_STALE_MS } from './digest.ts';
 import { errorLevel, errorPercent, todayOf, workerRows, type CfScriptsDoc } from './discovery.ts';
 import type { ProbeDoc, StatusDoc } from './docs.ts';
 import { usageFresh, type DesiredGuard } from './guard.ts';
-import { PLATFORM_SIGNALS, REGISTRY, entryProbe, stageScripts } from './registry.ts';
+import { REGISTRY, entryProbe, stageScripts } from './registry.ts';
+import { cardOf, heldOf } from './signal-cards.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
 import { unreadRelay } from './website-sync.ts';
 
@@ -92,22 +93,9 @@ export function orderedFlows(registry: RegistryDef = REGISTRY): FlowDef[] {
   return [...registry.flows].sort((a, b) => groupOrder(a) - groupOrder(b) || a.order - b.order);
 }
 
-/** The signals of `entry` that mean "held by a switch" in some stage (shown 已暂停, never as a fault). */
-export function holdCodes(entry: string, registry: RegistryDef = REGISTRY): Set<string> {
-  const codes = new Set<string>();
-  for (const flow of registry.flows) {
-    for (const stage of flow.stages)
-      if (stage.entry === entry) for (const code of stage.hold_signals ?? []) codes.add(code);
-  }
-  return codes;
-}
-
-/** Every code of `entry` some stage, the entry's detail or the platform places. */
-function placedCodes(entry: EntryDef, registry: RegistryDef): Set<string> {
-  const codes = new Set<string>([...entry.app_only_signals, ...PLATFORM_SIGNALS]);
-  for (const flow of registry.flows)
-    for (const stage of flow.stages) if (stage.entry === entry.id) for (const code of stage.signals) codes.add(code);
-  return codes;
+/** The signals of `entry` that mean "held by a switch" (shown 已暂停, never as a fault). */
+export function holdCodes(entry: string, registry: RegistryDef = REGISTRY): ReadonlySet<string> {
+  return heldOf(registry.signals, entry);
 }
 
 // ---- observations -----------------------------------------------------------------------------------
@@ -650,9 +638,8 @@ export function flowStates(input: EvalInput, registry: RegistryDef = REGISTRY): 
       if (flowId !== flow.id) continue;
       const entry = registry.entries.find((e) => e.id === entryId);
       if (entry?.status.type !== 'ops_v1') continue;
-      const placed = placedCodes(entry, registry);
       for (const signal of freshStatus(input.statuses[entryId], input.now)?.signals ?? []) {
-        if (!placed.has(signal.code))
+        if (cardOf(registry.signals, entryId, signal.code) === undefined)
           unclassified.push({ entry: entryId, code: signal.code, severity: signal.severity });
       }
     }

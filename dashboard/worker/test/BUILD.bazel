@@ -8,12 +8,12 @@ worker_tests(
         "contract.ts": ["//contracts:ops-v1/fixtures"],
         "home-read-golden.test.ts": ["golden/home-read.json"],
         "http.test.ts": ["//tools/worker-test:lib"],
-        "item-codes.test.ts": ["//contracts:ops-v1/readme"],
         "limits.test.ts": ["//dashboard:docs"],
         "ops-golden.test.ts": [
             "golden/ops-v1.json",
             "//contracts:ops-v1/ops-v1.schema.json_data",
         ],
+        "registry.test.ts": ["//contracts:ops-v1/readme"],
         "runtime/harness.ts": glob(["stubs/*.js"]),
     },
     vitest = vitest.vitest_test,

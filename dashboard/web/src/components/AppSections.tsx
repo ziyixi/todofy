@@ -35,12 +35,11 @@ import {
   counterValue,
   isKnownCounter,
   modeInfo,
-  reasonLabel,
-  signalLabel,
   type Tone,
 } from '../lib/labels';
 import { itemIdOf, RUN_STATE, runCodeLabel, TIER, undoLabel, VIA } from '../lib/ops-labels';
 import { appHash, domainOf, entryOf, flowsOfEntry, resourceOf, type Reg } from '../lib/registry';
+import { signalName } from '../lib/signals';
 import { unreadUsage } from '../lib/usage';
 import { routeHash } from '../router';
 import { AttentionActions, SignalActions } from './AttentionActions';
@@ -117,17 +116,17 @@ function entryReason(
 }
 
 /** The details only some apps report: Personal MCP's and the newsletter's. */
-function AppDetails({ status, now }: { status: NonNullable<AppDetail['status']>; now: Date }) {
+function AppDetails({ reg, status, now }: { reg: Reg; status: NonNullable<AppDetail['status']>; now: Date }) {
   if (status.app === 'personal-mcp') return <PersonalMcpDetails status={status} now={now} />;
-  if (status.app === 'newsletter') return <NewsletterConfigDetails status={status} now={now} />;
+  if (status.app === 'newsletter') return <NewsletterConfigDetails reg={reg} status={status} now={now} />;
   return null;
 }
 
 /** One of Home's own conditions on its page, with its start and its controls. */
-function OwnRow({ item, now }: { item: AttentionItem; now: Date }) {
+function OwnRow({ reg, item, now }: { reg: Reg; item: AttentionItem; now: Date }) {
   return (
     <Row
-      title={itemText(item)}
+      title={itemText(reg, item)}
       aside={<Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>}
     >
       {item.since ? (
@@ -135,16 +134,16 @@ function OwnRow({ item, now }: { item: AttentionItem; now: Date }) {
           开始于 <Time iso={item.since} now={now} />
         </span>
       ) : null}
-      <AttentionActions item={item} />
+      <AttentionActions reg={reg} item={item} />
     </Row>
   );
 }
 
 /** One active signal of an entry, with its start, its metrics and its reminder's controls. */
-function SignalRow({ signal, source, now }: { signal: Shown; source: string; now: Date }) {
+function SignalRow({ reg, signal, source, now }: { reg: Reg; signal: Shown; source: string; now: Date }) {
   return (
     <Row
-      title={signalLabel(signal.code)}
+      title={signalName(reg, source, signal.code)}
       aside={<Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>}
     >
       {signal.since ? (
@@ -153,7 +152,7 @@ function SignalRow({ signal, source, now }: { signal: Shown; source: string; now
         </span>
       ) : null}
       {signal.metrics ? <Metrics metrics={signal.metrics} /> : null}
-      <SignalActions source={source} code={signal.code} target={{ entry: source }} />
+      <SignalActions reg={reg} source={source} code={signal.code} target={{ entry: source }} />
     </Row>
   );
 }
@@ -165,12 +164,14 @@ function SignalRow({ signal, source, now }: { signal: Shown; source: string; now
  * do not show it.
  */
 export function SignalsSection({
+  reg,
   entry,
   card,
   state,
   own,
   now,
 }: {
+  reg: Reg;
   entry: RegistryEntry;
   card: AppDetail | undefined;
   state: EntryState | undefined;
@@ -197,7 +198,7 @@ export function SignalsSection({
   const empty = signals.length === 0 && ownItems.length === 0 && reason === null;
   return (
     <Section id="app-signals" title="信号">
-      {status !== null ? <AppDetails status={status} now={now} /> : null}
+      {status !== null ? <AppDetails reg={reg} status={status} now={now} /> : null}
       {empty ? (
         <Empty>
           {status === null && entry.status_type === 'ops_v1' ? '还没有读到这个应用的状态。' : '没有活动信号。'}
@@ -205,15 +206,19 @@ export function SignalsSection({
       ) : (
         <Rows label="当前信号">
           {reason !== null && state !== undefined ? (
-            <Row key={`reason:${reason}`} title={reasonLabel(reason)} aside={<LevelMark level={state.level} />}>
-              <SignalActions source={entry.id} code={reason} target={{ entry: entry.id }} />
+            <Row
+              key={`reason:${reason}`}
+              title={signalName(reg, entry.id, reason)}
+              aside={<LevelMark level={state.level} />}
+            >
+              <SignalActions reg={reg} source={entry.id} code={reason} target={{ entry: entry.id }} />
             </Row>
           ) : null}
           {ownItems.map((item) => (
-            <OwnRow key={item.name ?? `${item.source}:${item.code}`} item={item} now={now} />
+            <OwnRow reg={reg} key={item.name ?? `${item.source}:${item.code}`} item={item} now={now} />
           ))}
           {signals.map((signal) => (
-            <SignalRow key={signal.code} signal={signal} source={entry.id} now={now} />
+            <SignalRow reg={reg} key={signal.code} signal={signal} source={entry.id} now={now} />
           ))}
         </Rows>
       )}
@@ -714,8 +719,18 @@ export function WebsiteSyncSection({ status, now }: { status: WebsiteSyncStatus 
  * The entry's level as its card says it (statusLine), with its reason when it is not ok: Home's own judgement, the
  * same for every entry (an ops-v1 app's own word on its health sits beside it).
  */
-export function EntryLevel({ entry, state, now }: { entry: RegistryEntry; state: EntryState | undefined; now: Date }) {
-  const line = statusLine(entry, state, now);
+export function EntryLevel({
+  reg,
+  entry,
+  state,
+  now,
+}: {
+  reg: Reg;
+  entry: RegistryEntry;
+  state: EntryState | undefined;
+  now: Date;
+}) {
+  const line = statusLine(reg, entry, state, now);
   if (line === null) return null;
   return (
     <span className="cluster">

@@ -28,10 +28,6 @@ icon = "eye"
 # Avoid the danger color and the adjacent violet/slate tiles.
 accent = "blue"
 access = true
-# The daily backup's signals (docs/backup.md) are the app's own: maintenance_mode while an empty store waits for its
-# restore.
-app_only_signals = ["maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale", "second_copy_missing", "restore_drill_failed",
-  "restore_drill_stale"]
 order = 7
 worker = "watch"
 url_path = "/"
@@ -180,3 +176,35 @@ by = "self"                    # worker/src/restore.ts: its own restore, monthly
 
 [platform.switcher]
 order = 7
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "status"
+codes = ["guard_shed", "op_paused"]
+
+[[signals]]
+from = "backup"
+codes = ["restore_drill_failed", "restore_drill_stale"]
+
+[[signals]]
+code = "watches_broken"
+name = "有监视已失效"
+loss = "now"
+loss_text = "那几个网页变了也不会告诉你"
+wait_minutes = 720
+repair = "claude"
+stage = "web-watch/check"
+note = "指标是连续三次以上检查失败的监视数，多半是网站改版或拒绝访问。逐个看错误码：改选择器或检查方式；网站确实不再让看的，停掉那个监视并说明。"
+
+[[signals]]
+code = "scheduler_stale"
+name = "调度已停止"
+loss = "now"
+loss_text = "所有网页都没有在检查"
+repair = "op"
+op = "refresh"
+op_app = "dashboard"
+caused_by = [{ code = "maintenance_mode" }]
+stage = "web-watch/check"
+note = "超过 12 小时没有一轮检查。读一次状态会重新上好丢了的定时器，所以刷新后仍这样，就是那一轮自己失败：看最近一轮和它的错误。"

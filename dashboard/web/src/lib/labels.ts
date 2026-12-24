@@ -1,6 +1,7 @@
 /**
- * Chinese labels for every machine code the page shows (docs/design.md §8). Codes are open-ended in
- * ops-v1 (new signals, counters, reasons may appear), so every lookup falls back to the raw code.
+ * Chinese labels for the machine codes the page shows (docs/design.md §8), but the errors: their names are on their
+ * registered cards (./signals.ts). Codes are open-ended in ops-v1 (new counters and reasons may appear), so every
+ * lookup falls back to the raw code.
  */
 import type { ApiErrorCode } from '../api/client';
 import type {
@@ -49,29 +50,6 @@ export const LEVEL: Readonly<Record<Level, { word: string; tone: Tone }>> = {
   unmonitored: { word: '未接入', tone: 'neutral' },
 };
 
-const REASONS: Readonly<Record<string, string>> = {
-  unreachable: '无法连接',
-  http_status: 'HTTP 状态异常',
-  // The probe got the expected status with another media type: something else than the app's Worker answered.
-  content_type: '响应类型不符',
-  idle: '长时间没有请求',
-  never_checked: '尚未检查',
-  tick_stale: '定时检查已停止',
-  error_rate: '错误率偏高',
-  stale: '数据已过期',
-  app_down: '应用报告不可用',
-  app_degraded: '应用报告降级',
-  never_seen: '还没有观察到请求',
-  timeout: '请求超时',
-  network_error: '网络错误',
-  canary_failed: '金丝雀在这一阶段失败',
-};
-
-/** Why an entry is not ok (EntryState.reason): one of REASONS or a signal code. */
-export function reasonLabel(code: string): string {
-  return Object.hasOwn(REASONS, code) ? (REASONS[code] as string) : signalLabel(code);
-}
-
 /** How an entry's status is obtained (an app page's 这个应用). */
 export const STATUS_SOURCE: Readonly<Record<StatusSourceType, string>> = {
   ops_v1: 'ops-v1 状态接口',
@@ -101,7 +79,7 @@ export const SEVERITY: Readonly<Record<OpsSeverity, { label: string; tone: Tone 
   info: { label: '提示', tone: 'info' },
 };
 
-/** The workflows Home reads on main, by their name in config/github-workflows.toml; each one's codes and metrics follow. */
+/** The workflows Home reads on main, by their name in config/github-workflows.toml; each one's metrics follow. */
 const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   ci: ' CI 与发布',
   reconcile: '每日核对',
@@ -119,244 +97,6 @@ const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   branch_cleanup: '分支清理',
   tasks_mac: '「任务」的 Mac 应用发布',
 };
-
-const SIGNALS: Readonly<Record<string, string>> = {
-  website_sync_stale: '网站内容检查已过期',
-  website_sync_failed: '网站内容同步失败',
-  website_sync_blocked: '网站内容同步被阻止',
-  website_sync_unconfirmed: '网站内容同步结果未确认',
-  website_sync_provider_unavailable: '网站同步凭据不可用',
-  website_sync_unobserved: '网站同步状态暂时无法核对',
-  // both apps
-  host_never_seen: '主机尚未报告',
-  host_stale: '主机报告延迟',
-  host_missing: '主机报告中断',
-  newsletter_unavailable: '每日简报的进程或 Pod 不可用',
-  newsletter_paused: '每日简报的发布已排空或冻结',
-  newsletter_unknown: '每日简报有待核对记录',
-  newsletter_side_effect_unknown: '每日简报有可能已产生结果的待核对记录',
-  newsletter_delivery_overdue: '每日简报投递逾期',
-  newsletter_delivery_accepted: '最近邮件已由邮件服务接收',
-  newsletter_delivery_rejected: '最近邮件发送被拒绝',
-  newsletter_config_current: '与上次检查目标一致',
-  newsletter_config_pending: '每日简报的配置等待激活',
-  newsletter_config_failed: '每日简报的配置检查失败',
-  newsletter_config_stale: '每日简报的配置检查延迟',
-  newsletter_config_pinned: '每日简报的配置使用固定版本',
-  newsletter_config_unobserved: '每日简报的配置尚未观测',
-  deployment_pending: 'VPS 发布尚未就绪',
-  workload_unready: 'VPS 有服务未就绪',
-  workload_job_failed: 'VPS 定时任务或新版本送达失败',
-  workload_image_pull_failed: 'VPS 有服务拉不到镜像',
-  host_component_outdated: 'VPS 的 k3s 落后于钉住版本',
-  workload_inventory_incomplete: 'VPS 工作负载清单不完整',
-  disk_high: '服务器磁盘使用率偏高',
-  memory_high: '服务器内存使用率偏高',
-  // A probed app's own status (body ops_v1): its runtime behind the edge, and encrypted content left unlocked.
-  runtime_unreachable: '服务运行时无法连接',
-  encrypted_unlocked_long: '加密内容解锁过久',
-  maintenance_mode: '维护模式已开启',
-  guard_shed: '降载中',
-  op_paused: '运维暂停中',
-  setting_refused: '推上去的新配置没被采用',
-  private_catalog_near_limit: '私有应用的登记信息快放满了',
-  status_unavailable: '状态读取失败',
-  subscription_rejected: '订阅请求被拒绝',
-  source_unavailable: '来源状态读取失败',
-  backup_active: '备份进行中',
-  backup_stale: '备份过旧',
-  backup_verify_failed: '备份校验未通过',
-  backup_verify_due: '该做备份校验了',
-  second_copy_failed: '第二副本复制失败',
-  second_copy_stale: '第二副本过旧',
-  second_copy_retention_held: '第二副本暂停滚动保留',
-  second_copy_missing: '第二副本缺文件',
-  vault_copy_stale: '离线副本与在用凭据不一致',
-  vault_copy_unchecked: '离线副本无法核对',
-  restore_drill_failed: '恢复演练未通过',
-  restore_drill_stale: '恢复演练过期',
-  vps_backup_stale: 'VPS 备份过旧',
-  vps_copy_stale: 'VPS 备份副本过旧',
-  kv_backup_stale: 'KV 存储备份过旧',
-  kv_copy_stale: 'KV 存储备份副本过旧',
-  code_backup_stale: '代码仓库备份过旧',
-  code_drill_stale: '代码仓库恢复演练过期',
-  copy_retention_failed: '备份副本自动清理一直失败',
-  machine_auth_refused: '存储拒绝了大量未知密钥',
-  capability_unreported: '声明的能力没有上报',
-  cluster_degraded: 'k3s 集群降级',
-  cluster_unavailable: 'k3s 集群不可用',
-  cluster_unknown: 'k3s 集群状态未知',
-  // Mail Hero
-  capacity_70: '存储容量超过 70%',
-  capacity_85: '存储容量超过 85%',
-  capacity_95: '存储容量超过 95%',
-  endpoint_blocked: '投递目标已阻断',
-  pending_stale: '待处理任务积压',
-  parse_failed: '邮件解析失败',
-  endpoint_paused: '投递目标已暂停',
-  delivery_failed: '投递失败',
-  policy_error: '策略错误',
-  force_send_paused: '强制暂停投递（部署变量）',
-  send_paused: '投递已暂停（设置）',
-  ingest_quota_80: '今日收件额度超过 80%',
-  forwarding_off: '未转发（仅归档或无目标）',
-  inbound_silent: '新邮件没有进来',
-  ingest_rejecting: '今日有拒收',
-  // Todofy
-  attention: '有需要处理的事件',
-  due_backlog: '到期事件积压',
-  processing_paused: '处理已暂停',
-  gemini_budget_80: '模型预算超过 80%',
-  gemini_budget_95: '模型预算超过 95%',
-  backup_failed: '上次备份失败',
-  backup_disabled: '备份未启用',
-  // Tasks
-  gtd_stale: 'GTD 统计超过 48 小时未更新',
-  review_overdue: '每周回顾已超过 10 天',
-  mac_app_behind: '「任务」的 Mac 应用超过 6 小时没更新到最新版',
-  // the watch app
-  watches_broken: '有监视已失效',
-  scheduler_stale: '调度已停止',
-  // mailsort
-  gmail_auth_failed: 'Gmail 授权失效，已停止分拣',
-  gmail_not_configured: 'Gmail 尚未授权',
-  breaker_tripped: '写入超限，已退回影子模式（只记录）',
-  sync_stale: 'Gmail 同步已停止',
-  ai_quota_exhausted: 'Workers AI 今日额度已用完，邮件顺延到明天',
-  claude_not_configured: '邮件 › 分拣的 Claude API 尚未配置',
-  claude_auth: '邮件 › 分拣的 Claude API 授权失败',
-  claude_spend_limit: '邮件 › 分拣的 Claude 工作区已达到月度消费上限',
-  prompt_changed: '分级提示词近期改过',
-  claude_budget_exhausted: '邮件 › 分拣的本月模型预算已用完',
-  claude_unavailable: '邮件 › 分拣的 Claude API 暂不可用',
-  claude_bad_answer: '邮件 › 分拣的 Claude 返回格式无效',
-  codex_not_configured: '邮件 › 分拣的 Codex 推理尚未配置',
-  codex_auth: '邮件 › 分拣的 Codex 授权失败',
-  codex_quota: '邮件 › 分拣的 Codex 订阅额度暂不可用',
-  codex_unavailable: '邮件 › 分拣的 Codex 推理暂不可用',
-  codex_bad_answer: '邮件 › 分拣的 Codex 返回格式无效',
-  openai_not_configured: '邮件 › 分拣的 OpenAI API 尚未配置',
-  openai_auth: '邮件 › 分拣的 OpenAI API 授权失败',
-  openai_unavailable: '邮件 › 分拣的 OpenAI API 暂不可用',
-  google_not_configured: '邮件 › 分拣的 Gemini API 尚未配置',
-  google_auth: '邮件 › 分拣的 Gemini API 授权失败',
-  google_unavailable: '邮件 › 分拣的 Gemini API 暂不可用',
-  codex_gateway_unavailable: 'Codex 推理服务暂不可用',
-  model_execution_unknown: '推理结果待核对',
-  budget_premise_broken: '模型预算的前提被打破',
-  codex_login_invalid: 'Codex 登录失效，网关调用被拒',
-  provider_auth_failed: '模型路由的供应商 API 密钥被拒',
-  anthropic_spend_80: 'Anthropic 本月估算已过模型路由上限的 80%',
-  api_spend_limit: '供应商本月估算已到模型路由上限，调用已停',
-  caller_spend_limit: '有调用方已到自己的月度上限',
-  machine_credential_short: '每日简报的机器凭据过短',
-  // recall
-  device_stale: '有浏览器超过 24 小时未上传',
-  archive_not_connected: '浏览记录还没连上 Dropbox 备份',
-  archive_behind: 'Dropbox 备份落后超过 24 小时',
-  archive_late: '有一天的追踪还没归档',
-  ingest_not_configured: '没有配置接收令牌',
-  ingest_silent: '很久没有收到追踪数据',
-  no_captures: '昨天读过的页面没有收到正文',
-  items_rejected: '近 24 小时有上传条目被拒收',
-  storage_high: '存储接近预算',
-  d1_store_over_limit: '有数据库超过登记的上限',
-  r2_store_over_limit: '有存储桶超过登记的上限',
-  upload_over_budget: '今日写入额度已用完，上传顺延',
-  reads_over_budget: '今日读取额度已用完，变更 feed 已暂停',
-  no_device: '尚无浏览器上传',
-  // money
-  ledger_stale: '超过两天没有收到新账',
-  // memory
-  memory_unread: '助理很久没有来读记忆',
-  // flows
-  run_failed: '有自动化流程运行失败',
-  start_stuck: '有自动化流程的触发检查连续失败',
-  // books
-  conversion_stuck: '有书等了两小时还没开始转换',
-  // storage
-  provider_not_connected: 'Dropbox 尚未连接',
-  provider_connection_invalid: 'Dropbox 授权已失效',
-  provider_insufficient_space: 'Dropbox 空间不足',
-  provider_unavailable: 'Dropbox 暂时不可用',
-  provider_error: 'Dropbox 请求出错',
-  quota_warning: '存储用量已达配额的 80%',
-  quota_exceeded: '存储用量已达配额',
-  scan_stale: '空间占用超过一周未重算',
-  // every page that takes the owner's login (packages/edge-auth owner-app)
-  access_not_configured: '网页登录的设置不全',
-  // newsletter console
-  ui_unavailable: '控制台页面不可用',
-  upstream_not_configured: '没有配置 Newsletter 引擎的地址',
-  // dashboard digest items
-  usage_unavailable: '用量数据获取失败',
-  usage_not_configured: '未配置用量查询令牌',
-  config_drift: '线上配置与代码不一致',
-  drift_unavailable: '配置漂移检查连续失败',
-  guard_apply_failed: '降载设置下发失败',
-  canary_start_failed: '金丝雀启动失败',
-  canary_not_delivered: '金丝雀未投递',
-  canary_consumer_failed: '金丝雀在「邮件 › 摘要」失败',
-  canary_skipped: '金丝雀已跳过（未测试链路）',
-  // Page only (info): CANARY_ENABLED=false.
-  canary_disabled: '金丝雀已关闭',
-  tick_stale: '定时检查已停止',
-  agent_missing: 'Agent 已连续错过运维轮',
-  connection_renewal: '连接快到期',
-  ops_cap_exhausted: '运维调用用完了上限',
-  ops_out_of_window: '运维时间窗外有调用',
-  ops_policy_invalid: '运维策略缺失或无效',
-  ...Object.fromEntries(
-    Object.entries(ACTIONS_WORKFLOW).map(([name, label]) => [`actions_${name}_failed`, `main 上的${label}失败`]),
-  ),
-  actions_no_runner: 'GitHub 没给任务分到机器',
-  actions_schedule_missed: '定时工作流超时没有运行',
-  actions_workflow_disabled: 'main 上有必须保持开启的工作流被停用',
-  actions_unavailable: 'GitHub Actions 状态读取失败',
-  app_unreachable: '应用无法连接',
-  app_down: '应用不可用',
-  do_namespace_duration_high: '单个 Durable Object 命名空间时长偏高',
-};
-
-const DAEMON_STATES: Readonly<Record<string, string>> = {
-  inactive: '未运行',
-  failed: '失败',
-  missing: '缺失',
-  unknown: '状态未知',
-  activating: '启动中',
-  deactivating: '停止中',
-};
-
-/**
- * Signal, digest item or banner code → Chinese; `<quota id>_high` / `_projected_high` / `_anomaly` / `_exhaustion`
- * (Home's usage history) → Chinese.
- */
-export function signalLabel(code: string): string {
-  if (Object.hasOwn(SIGNALS, code)) return SIGNALS[code] as string;
-  // Fleet's daemon_<service>_<state>: a systemd service on the host, by name.
-  const daemon = /^daemon_([a-z0-9_]+)_(inactive|failed|missing|unknown|activating|deactivating)$/.exec(code);
-  if (daemon) return `系统服务 ${daemon[1]} ${DAEMON_STATES[daemon[2] as string]}`;
-  const offTrack = /^collector_off_track(?:_([a-z0-9_]+))?$/.exec(code);
-  if (offTrack) return offTrack[1] ? `collector off track (${offTrack[1]})` : 'collector off track';
-  const history = /^(.+)_(anomaly|exhaustion)$/.exec(code);
-  if (history && isQuotaId(history[1] as string)) {
-    const name = QUOTA[history[1] as QuotaResource];
-    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}${history[2] === 'anomaly' ? '昨天用量异常偏高' : '预计账期内用完'}`;
-  }
-  const projected = /^(.+)_projected_high$/.exec(code);
-  if (projected && isQuotaId(projected[1] as string)) {
-    const name = QUOTA[projected[1] as QuotaResource];
-    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}预计本账期将超出上限`;
-  }
-  const quota = /^(.+)_high$/.exec(code);
-  if (quota && isQuotaId(quota[1] as string)) {
-    const name = QUOTA[quota[1] as QuotaResource];
-    // A name ending in Latin letters ("Workers AI neurons") keeps a space before the Chinese.
-    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}用量高`;
-  }
-  return code;
-}
 
 export const QUOTA: Readonly<Record<QuotaResource, string>> = {
   workers_requests: 'Workers 请求',
@@ -820,7 +560,7 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   budget_mib: counter('预算（MiB）'),
   rows_read: counter('读取行'),
   budget: counter('预算'),
-  // Tasks' review_overdue
+  // Traces' archive_late
   days: counter('已过', 'days'),
   // Fleet's newsletter_side_effect_unknown: its records that may include a delivery.
   delivery: counter('投递相关'),
@@ -876,16 +616,13 @@ export function counterShort(name: string, value: number): string {
   return `${counterInfo(name).label} ${counterValue(name, value)}`;
 }
 
-const GUARD_REASONS: Readonly<Record<string, string>> = {
+/** Why the guard is as it is, when no signal says it. */
+export const GUARD_REASONS: Readonly<Record<string, string>> = {
   owner_shed: '手动降载',
   owner_clear: '手动解除',
   quota_normal: '配额正常',
   usage_unknown: '无最新用量，不会自动降载',
 };
-
-/** Why a part is held: the owner's own shed as the guard names it, else the signal that holds it. */
-export const heldLabel = (code: string): string =>
-  Object.hasOwn(GUARD_REASONS, code) ? (GUARD_REASONS[code] as string) : signalLabel(code);
 
 /** A second copy's state other than done (dashboard.ui.v1 SecondCopy's `status`, Home's own copy). */
 export const COPY_STATUS: Readonly<Record<string, string>> = {

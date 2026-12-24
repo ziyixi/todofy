@@ -26,6 +26,7 @@ DEMO = """version = 1
 id = "demo"
 domain = "work"
 target = "cloudflare"
+signals_none = "合成的应用，没有可报的错"
 [[workers]]
 config = "demo/wrangler.toml"
 hosts = ["demo"]
@@ -42,7 +43,6 @@ accent = "blue"
 worker = "demo"
 url_path = "/"
 access = false
-app_only_signals = []
 order = 1
 position = 1
 [entries.status]
@@ -784,7 +784,6 @@ group = "hidden"
 icon = "server"
 accent = "slate"
 access = false
-app_only_signals = []
 order = 2
 position = 2
 [entries.status]
@@ -812,7 +811,6 @@ group = "services"
 icon = "newspaper"
 accent = "amber"
 access = false
-app_only_signals = []
 order = 2
 position = 2
 [entries.status]

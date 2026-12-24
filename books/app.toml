@@ -28,8 +28,6 @@ icon = "notebook-pen"
 accent = "amber"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts).
-app_only_signals = ["access_not_configured", "maintenance_mode", "conversion_stuck", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 38
 worker = "books"
 position = 40
@@ -146,3 +144,22 @@ namespace = "books-copies"
 
 [platform.restore_drill]
 by = "storage"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "login"
+code = "access_not_configured"
+
+[[signals]]
+code = "conversion_stuck"
+name = "有书等了两小时还没开始转换"
+loss = "now"
+loss_text = "新上传的书还读不了；已在书架上的照常能读"
+repair = "claude"
+caused_by = [
+  { source = "fleet", code = "workload_unready" },
+  { source = "fleet", code = "workload_image_pull_failed" },
+  { source = "fleet", code = "host_missing" },
+]
+note = "指标 waiting_books 是等着的本数。看 books-convert 在服务器上的运行状态和它日志里的事件与原因；令牌不对时日志写着被拒。它恢复后自己接着转，书不用重新上传。"

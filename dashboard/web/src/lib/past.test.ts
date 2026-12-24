@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { healthy, NOW } from '../test/fixtures';
+import { healthy, NOW, registry } from '../test/fixtures';
 import { appRecord, itemSummary } from '../test/ops-fixtures';
 import { releaseHistory } from '../test/overview-fixtures';
 import {
@@ -17,13 +17,15 @@ import { lastDays } from './overview';
 // The tests' zone is Asia/Shanghai: NOW is 01:00 on 9-30 there.
 const at = (iso: string): number => Date.parse(iso);
 const HOUR = 3_600_000;
+const REG = registry();
 
 describe('an app’s two weeks', () => {
   it('draw an item from its start to its end, quiet once it is over, else by how bad it is', () => {
     const pick = vi.fn();
-    const open = itemRun(itemSummary({ severity: 'critical', opened_at: '2026-09-28T00:00:00Z' }), NOW, pick);
+    const open = itemRun(REG, itemSummary({ severity: 'critical', opened_at: '2026-09-28T00:00:00Z' }), NOW, pick);
     expect([open.from, open.to, open.colour]).toEqual([at('2026-09-28T00:00:00Z'), NOW.getTime(), 'danger']);
     const over = itemRun(
+      REG,
       itemSummary({ state: 'closed', opened_at: '2026-09-28T00:00:00Z', state_at: '2026-09-28T06:00:00Z' }),
       NOW,
       pick,

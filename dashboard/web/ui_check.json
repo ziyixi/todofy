@@ -475,7 +475,8 @@
           }
         ],
         "workers": [
-          { "script": "mail-hero", "entry": "mail-hero", "role": "收件、投递与 UI", "flows": ["mail-to-task"] },
+          { "script": "mail-hero", "entry": "mail-hero", "role": "收件、投递与 UI", "signals": [{"source": "todofy", "code": "gemini_budget_80", "name": "模型预算超过 80%", "loss": "later", "loss_text": "再用下去，今天后面的邮件会没有摘要", "repair": "self"}, {"source": "todofy", "code": "gemini_budget_95", "name": "模型预算超过 95%", "loss": "now", "loss_text": "新邮件马上没有摘要了，要等额度重算", "repair": "owner", "owner_step": "要不要把邮件摘要的模型额度调高；不调就等它重算"}, {"source": "mail-hero", "code": "endpoint_blocked", "name": "投递目标已阻断", "loss": "now", "loss_text": "所有新邮件都不再送到 Todofy", "repair": "claude"}, {"source": "mail-hero", "code": "backup_stale", "name": "备份过旧", "loss": "later", "loss_text": "这几天的新数据还没有备份，出事就找不回来", "repair": "op"}, {"source": "links", "code": "backup_stale", "name": "备份过旧", "loss": "later", "loss_text": "这几天的新数据还没有备份，出事就找不回来", "repair": "op"}, {"source": "*", "code": "unreachable", "name": "无法连接", "loss": "now", "loss_text": "从外面打不开这个网址", "repair": "op"}, {"source": "dashboard", "code": "usage_unavailable", "name": "用量数据获取失败", "loss": "later", "loss_text": "额度快用完也看不出来", "repair": "op"}],
+        "flows": ["mail-to-task"] },
           { "script": "todofy", "entry": "todofy", "role": "网关与 UI", "flows": ["mail-to-task", "daily-newsletter"] },
           {
             "script": "todofy-core",
@@ -682,7 +683,7 @@
                 "name": "回顾",
                 "entry": "tasks",
                 "workers": ["tasks"],
-                "signals": ["review_overdue", "gtd_stale"],
+                "signals": ["gtd_stale"],
                 "counters": ["review_age_days", "completed_7d"]
               },
               { "id": "engage", "name": "执行", "entry": null, "signals": [], "note": "在「任务」中完成，面板之外" }

@@ -2360,73 +2360,6 @@ exec "$SYNTHETIC_GIT" "$@"
                     f" --base {'a' * 40} --titles {temporary}/public-titles.txt",
                 )
 
-    def test_private_ops_inventory_check_runs_on_branch_pushes_only(self):
-        """The pinned private revision's ops inventory check reads this tree's app.toml files on branch pushes, never on
-        main or a dispatch, with no secret, token or input; a revision without it is skipped, and its verdict passes
-        through."""
-        name = "Check the ops inventory against the apps' declared signals"
-        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
-        matching = [index for index, step in enumerate(steps) if step.get("name") == name]
-        self.assertEqual(len(matching), 1)
-        index = matching[0]
-        step = steps[index]
-        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
-        for key in ("env", "with", "uses", "shell", "continue-on-error"):
-            self.assertNotIn(key, step)
-        self.assertNotIn("${{", step["run"])
-        self.assertIn("[ ! -f private/ops/check_inventory.py ]", step["run"])
-        self.assertEqual(step["run"].count("python3 private/ops/check_inventory.py --parent ."), 1)
-        checkout = next(
-            position for position, entry in enumerate(steps) if entry.get("with", {}).get("path") == "private"
-        )
-        setup = next(
-            position for position, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"
-        )
-        self.assertLess(checkout, index)
-        self.assertLess(index, setup)
-
-        # A python3 stub first on PATH stands in for the check: the step's job is only the guard and passing the
-        # verdict through.
-        for code in (None, 0, 1, 2):
-            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
-                temporary = Path(directory)
-                work = temporary / "work"
-                work.mkdir()
-                tools = temporary / "bin"
-                tools.mkdir()
-                calls = temporary / "calls.log"
-                stub = tools / "python3"
-                stub.write_text(
-                    "#!/bin/sh\n"
-                    f'echo "python3 $*" >> "{calls}"\n'
-                    "echo 'synthetic inventory verdict'\n"
-                    f"exit {code or 0}\n"
-                )
-                stub.chmod(0o755)
-                if code is not None:
-                    (work / "private/ops").mkdir(parents=True)
-                    (work / "private/ops/check_inventory.py").write_text("")
-                # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
-                result = subprocess.run(
-                    ["bash", "-e", "-c", step["run"]],
-                    cwd=work,
-                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                logged = calls.read_text().splitlines() if calls.exists() else []
-                if code is None:
-                    expected = (0, "The pinned private revision has no ops inventory check.\n", "", [])
-                else:
-                    expected = (
-                        code,
-                        "synthetic inventory verdict\n",
-                        "",
-                        ["python3 private/ops/check_inventory.py --parent ."],
-                    )
-                self.assertEqual((result.returncode, result.stdout, result.stderr, logged), expected)
-
     def test_private_fix_run_gate_runs_main_pins_gate_on_branch_pushes_and_fails_a_fix_branch_without_it(self):
         """The fix-run gate checks every branch push against the merge base, with no secret, token or input in its
         script. The gate that runs is the one of the private revision the base pins (the baseline checkout when the
@@ -2650,15 +2583,18 @@ exec "$SYNTHETIC_GIT" "$@"
                 logged = calls.read_text().splitlines() if calls.exists() else []
                 self.assertEqual(
                     [line.split()[0] for line in logged],
-                    ["python3", "python3", "python3", "bazel", "node"] if present else [],
+                    ["python3", "python3", "python3", "python3", "bazel", "node"] if present else [],
                 )
                 if present:
                     self.assertIn("private_catalog.py generate --source-root .", logged[0])
                     self.assertIn("private/ops/generate.py generate --output", logged[1])
                     self.assertIn("fix_splits.py --private private --output", logged[2])
-                    self.assertIn("//dashboard:ops_policy_cli", logged[3])
+                    self.assertIn("signals.py --private private --output", logged[3])
+                    self.assertIn("//dashboard:ops_policy_cli", logged[4])
                     self.assertRegex(
-                        logged[4], r"ops-policy\.mjs --check \S+/gate-ops-policy\S+ \S+private-catalog\S+ \S+fix-splits"
+                        logged[5],
+                        r"ops-policy\.mjs --check \S+/gate-ops-policy\S+ \S+private-catalog\S+ \S+fix-splits\S+ "
+                        r"\S+private-signals",
                     )
                 self.assertEqual(list(temporary.glob("gate-*.json")), [])
 

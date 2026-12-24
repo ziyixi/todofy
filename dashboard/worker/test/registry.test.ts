@@ -25,13 +25,14 @@ import { DECLARED_JOBS } from '../src/registry-jobs.ts';
 import { registryBody, registryView } from '../src/registry-view.ts';
 import { PUBLIC_MAP } from '../src/system-map.ts';
 import { validateRegistry } from '../src/registry-check.ts';
+import { cardOf, HOME_SOURCES } from '../src/signal-cards.ts';
 import { LINK_ONLY_ENTRY, withLinkOnly } from './v2-fixtures.ts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
 
 /**
  * The signal codes each app documents in contracts/ops-v1/README.md ("Signal codes"), read from the
- * table itself so a new code in the contract fails here until a stage (or app_only_signals) places it, and a code
- * an app.toml registers fails here until the table names it.
+ * table itself so a new code in the contract fails here until it has a card, and a card fails here until the table names
+ * its code.
  */
 function contractSignals(): Record<string, string[]> {
   const table = opsReadme.split('Signal codes (severity):')[1] ?? '';
@@ -41,25 +42,24 @@ function contractSignals(): Record<string, string[]> {
     // Parentheses hold severities and metric names (`seconds_left`), not signal codes.
     return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
   };
-  const every = row('every app');
   const copies = row(
     'Tasks, Personal MCP, links, mailsort, watch, Money, Books, Piano, Programs, Memory, Traces, Todofy, Flows',
   );
   const drills = row('mailsort, Personal MCP, watch');
   const workloads = row('Newsletter, Codex gateway');
   return {
-    'mail-hero': [...every, ...row('Mail Hero')],
-    todofy: [...every, ...row('Todofy'), ...copies],
-    watch: [...every, ...row('watch'), ...copies, ...drills],
+    // What a plugin reports for each app that uses it, but not every app does.
+    '*': row('every app'),
+    'mail-hero': [...row('Mail Hero')],
+    todofy: [...row('Todofy'), ...copies],
+    watch: [...row('watch'), ...copies, ...drills],
     fleet: row('Fleet'),
     newsletter: [...row('Newsletter'), ...workloads],
     'codex-gateway': [...row('Codex gateway'), ...workloads],
     'model-router': row('Model Router'),
-    storage: [...every, ...row('Storage')],
-    // The console has no maintenance switch: only its own row.
+    storage: [...row('Storage')],
     'newsletter-console': row('Newsletter console'),
     ui: row('ui'),
-    // The rest raise no maintenance_mode, or name it in their own row.
     tasks: [...row('Tasks'), ...copies],
     links: [...row('links'), ...copies],
     mailsort: [...row('mailsort'), ...copies, ...drills],
@@ -105,23 +105,43 @@ function flow(registry: Mutable<RegistryDef>, id: string): Mutable<FlowDef> {
   return found;
 }
 
+/** The apps the contract's table has no row of. A new one is added there or here. */
+const UNLISTED = ['notion-publish'];
+
 describe('the registry', () => {
-  it('is valid, and places every signal code the contract documents', () => {
+  it('is valid, and has a card for every signal code the contract documents', () => {
     const known = contractSignals();
     expect(known['mail-hero']).toContain('endpoint_blocked');
     expect(known.todofy).toContain('gemini_budget_80');
     expect(known.watch).toContain('watches_broken');
     expect(known.recall).toContain('archive_behind');
-    expect(validateRegistry(REGISTRY, { knownSignals: known })).toEqual([]);
+    expect(validateRegistry(REGISTRY)).toEqual([]);
+    const missing = Object.entries(known)
+      .filter(([id]) => id !== '*')
+      .flatMap(([id, codes]) =>
+        codes.filter((code) => !REGISTRY.signals.some((card) => card.source === id && card.code === code)),
+      );
+    expect(missing).toEqual([]);
   });
 
-  it('registers no signal code that the contract leaves out', () => {
+  it('has no card of an app that the contract leaves out', () => {
     const known = contractSignals();
-    const undocumented = REGISTRY.entries
-      .filter((e) => e.status.type === 'ops_v1')
-      .flatMap((e) => e.app_only_signals.map((code) => ({ id: e.id, code })))
-      .filter(({ id, code }) => !known[id]?.includes(code));
+    // backup_verify_due is Home's, about an app of its own.
+    const shared = [...(known['*'] ?? []), 'backup_verify_due'];
+    const apps = REGISTRY.signals.filter((card) => !HOME_SOURCES.includes(card.source));
+    // The contract's table has no row of these yet.
+    const unlisted = new Set(apps.map(({ source }) => source).filter((source) => !(source in known)));
+    expect([...unlisted].sort()).toEqual(UNLISTED);
+    const undocumented = apps
+      .filter(({ source, code }) => !unlisted.has(source) && ![...shared, ...(known[source] ?? [])].includes(code))
+      .map((card) => `${card.source}/${card.code}`);
     expect(undocumented).toEqual([]);
+  });
+
+  it('has a card for a status that could not be read, of every app that has one', () => {
+    const asked = REGISTRY.entries.filter(({ id, status }) => status.type === 'ops_v1' && !id.endsWith('-ops'));
+    expect(asked.map(({ id }) => id)).toContain('newsletter');
+    expect(asked.filter(({ id }) => cardOf(REGISTRY.signals, id, 'status_unavailable')?.source !== id)).toEqual([]);
   });
 
   it('registers the entries of the design, in their groups and order', () => {
@@ -418,11 +438,12 @@ describe('the registry', () => {
     expectWire(VIEW_SCHEMAS.registry, body);
     expectWire(VIEW_SCHEMAS.registry, registryView('abc123', withLinkOnly()));
     expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(viewBodyBudget('registry'));
-    expect(body).not.toContain('MAIL_HERO');
+    const config = JSON.stringify({ ...registryView('abc123'), signals: [] });
+    expect(config).not.toContain('MAIL_HERO');
     // Nor are the probes, the links app's outside Access beside its Ops status included.
     for (const probe of ['build-info', 'manifest.webmanifest', 'robots.txt', 'content_type', 'outside_access', 'probe'])
-      expect(body).not.toContain(probe);
-    expect(body).not.toContain('GitHub');
+      expect(config).not.toContain(probe);
+    expect(config).not.toContain('GitHub');
     const view = registryView('abc123');
     expect(view.entries.find((e) => e.id === 'links')).toMatchObject({
       status_type: 'ops_v1',
@@ -441,8 +462,7 @@ describe('the registry', () => {
 });
 
 describe('validateRegistry', () => {
-  const problems = (registry: Mutable<RegistryDef>, knownSignals?: Record<string, string[]>) =>
-    validateRegistry(registry, knownSignals === undefined ? {} : { knownSignals });
+  const problems = (registry: Mutable<RegistryDef>) => validateRegistry(registry);
 
   it('accepts a link-only entry (the synthetic link-demo of these tests)', () => {
     expect(problems(copy())).toEqual([]);
@@ -614,7 +634,7 @@ describe('validateRegistry', () => {
       expect(problems(besideOps), problem).toContain(problem);
       const alone = copy();
       entry(alone, 'links').status = { type: 'public_http', ...probe, enabled: true };
-      entry(alone, 'links').app_only_signals = [];
+      alone.signals = alone.signals.filter((card) => card.source !== 'links');
       expect(problems(alone), problem).toContain(problem);
     }
     // The probe's latency is the tile's metric only while there is a probe; it needs the app's own Worker.
@@ -683,38 +703,38 @@ describe('validateRegistry', () => {
     expect(found).toContain('entry probe-demo: tile_metric counter does not fit status public_http');
   });
 
-  it('checks stages: entries, workers, holds, notes and each code once per flow', () => {
+  it('checks stages: entries, workers, holds and notes', () => {
     const r = copy();
     const mail = flow(r, 'mail-to-task');
-    const parse = mail.stages.find((s) => s.id === 'parse');
     const tasks = mail.stages.find((s) => s.id === 'tasks');
     const forward = mail.stages.find((s) => s.id === 'forward');
-    if (parse === undefined || tasks === undefined || forward === undefined) throw new Error('stages');
-    parse.signals = [...parse.signals, 'endpoint_blocked'];
+    if (tasks === undefined || forward === undefined) throw new Error('stages');
     tasks.workers = ['mail-hero'];
     tasks.hold_signals = ['not_a_signal_here'];
     delete forward.note;
     flow(r, 'site-publish').stages[1] = { id: 'publish', name: '发布', entry: 'website', signals: ['parse_failed'] };
     const found = problems(r);
-    expect(found).toContain('flow mail-to-task: mail-hero:endpoint_blocked claimed twice');
     expect(found).toContain('flow mail-to-task stage tasks: worker mail-hero is not a worker of todofy');
     expect(found).toContain('flow mail-to-task stage tasks: hold signal not_a_signal_here is not one of its signals');
     expect(found).toContain('flow mail-to-task stage forward: an unmonitored stage says why (note)');
     expect(found).toContain('flow site-publish stage publish: signals and counters need an ops_v1 entry');
   });
 
-  it('fails when a documented signal is placed nowhere', () => {
-    const known = contractSignals();
+  it('checks cards: one per source and code, of an entry or of Home, on a stage of its own entry', () => {
     const r = copy();
-    const deliver = flow(r, 'mail-to-task').stages.find((s) => s.id === 'deliver');
-    if (deliver === undefined) throw new Error('deliver');
-    deliver.signals = deliver.signals.filter((code) => code !== 'policy_error');
-    expect(problems(r, known)).toContain(
-      'entry mail-hero: signal policy_error is claimed by no stage (add it to a stage or app_only_signals)',
-    );
-    expect(problems(copy(), { ...known, todofy: [...(known.todofy ?? []), 'brand_new_signal'] })).toContain(
-      'entry todofy: signal brand_new_signal is claimed by no stage (add it to a stage or app_only_signals)',
-    );
+    const card = (source: string, code: string) => {
+      const found = r.signals.find((one) => one.source === source && one.code === code);
+      if (found === undefined) throw new Error(`${source}/${code}`);
+      return found;
+    };
+    r.signals.push({ ...card('mail-hero', 'policy_error') }, { ...card('*', 'app_down'), source: 'nobody' });
+    card('mail-hero', 'parse_failed').stage = 'mail-to-task/consume';
+    card('todofy', 'due_backlog').stage = 'mail-to-task/nowhere';
+    const found = problems(r);
+    expect(found).toContain('card mail-hero/policy_error: twice');
+    expect(found).toContain('card nobody/app_down: unknown source');
+    expect(found).toContain('card mail-hero/parse_failed: mail-to-task/consume is no stage of mail-hero');
+    expect(found).toContain('card todofy/due_backlog: mail-to-task/nowhere is no stage of todofy');
   });
 
   it('checks resources: owners, DO scripts, identifier shapes and TODO notes', () => {
@@ -801,7 +821,7 @@ describe('validateRegistry', () => {
       ],
       [
         { expected_signals: [{ source: 'mail-hero', code: 'not_placed' }] },
-        'operation mail-hero:synthetic_run: expected signal not_placed is not one the registry places',
+        'operation mail-hero:synthetic_run: expected signal not_placed has no card',
       ],
       [
         {

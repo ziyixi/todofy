@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import type { OpsStatus } from '../../../worker/src/api-types.ts';
+import { registry } from '../test/fixtures';
 import { NewsletterConfigDetails } from './NewsletterConfigDetails';
 
+const REG = registry();
 const NOW = new Date('2026-10-03T00:00:00Z');
 const status = (code?: string): OpsStatus => ({
   version: 'ops-v1',
@@ -26,7 +28,7 @@ const status = (code?: string): OpsStatus => ({
 
 describe('Home Newsletter configuration details', () => {
   it('shows the source check clocks and Fleet link independently of Home polling time', () => {
-    render(<NewsletterConfigDetails status={status('newsletter_config_current')} now={NOW} />);
+    render(<NewsletterConfigDetails reg={REG} status={status('newsletter_config_current')} now={NOW} />);
     expect(screen.getByText('与上次检查目标一致')).toBeInTheDocument();
     expect(screen.getByText('最近配置检查').nextElementSibling?.querySelector('time')).toHaveAttribute(
       'datetime',
@@ -49,13 +51,13 @@ describe('Home Newsletter configuration details', () => {
     ['newsletter_config_pinned', '每日简报的配置使用固定版本'],
     ['newsletter_config_unobserved', '每日简报的配置尚未观测'],
   ])('shows %s without changing process or delivery wording', (code, label) => {
-    render(<NewsletterConfigDetails status={status(code)} now={NOW} />);
+    render(<NewsletterConfigDetails reg={REG} status={status(code)} now={NOW} />);
     expect(screen.getByText(label)).toBeInTheDocument();
     expect(screen.queryByText('与上次检查目标一致')).toBeNull();
     if (code === 'newsletter_config_failed') expect(screen.getByText(/不代表每日投递失败/)).toBeInTheDocument();
   });
   it('keeps legacy and unavailable source metadata visibly unobserved', () => {
-    render(<NewsletterConfigDetails status={status()} now={NOW} />);
+    render(<NewsletterConfigDetails reg={REG} status={status()} now={NOW} />);
     expect(screen.getByText('每日简报的配置尚未观测')).toBeInTheDocument();
     expect(screen.getAllByText('暂无观测')).toHaveLength(2);
   });

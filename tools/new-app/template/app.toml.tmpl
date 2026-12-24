@@ -28,8 +28,6 @@ icon = "{{icon}}"
 accent = "{{accent}}"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/index.ts).
-app_only_signals = ["access_not_configured"]
 order = {{entry_order}}
 worker = "{{app}}"
 position = {{entry_position}}
@@ -38,6 +36,13 @@ position = {{entry_position}}
 type = "ops_v1"
 binding = "{{binding}}"
 guard = false
+
+# Every error it can report, one card each: what the owner misses, who repairs it and the fault test that proves it
+# (docs/service-catalog.md "Signals"). The plugins below bring their own; this one is taken from `login`.
+[[signals]]
+from = "login"
+code = "access_not_configured"
+test = "{{app}}/faults/service.fault.test.ts"
 
 [[access]]
 key = "{{app}}"

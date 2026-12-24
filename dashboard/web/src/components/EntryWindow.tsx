@@ -4,7 +4,7 @@ import { Chart, Detail } from '@ziyixi/ui-charts/react';
 import { useMemo, useState } from 'react';
 import type { Episode, EntryHistory, MapStop, Throughput } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import { formatDayTime, formatUtcDay } from '../lib/format';
-import { reasonLabel } from '../lib/labels';
+import { signalName } from '../lib/signals';
 import { amount, dayCell, lastDays, stateRuns, stretches, within, type Day, type Stretch } from '../lib/overview';
 import { releaseRun } from '../lib/past';
 import { appHash, entryOf, readIn, type Reg } from '../lib/registry';
@@ -64,13 +64,23 @@ function Amounts({ title, throughput }: { title: string; throughput: Throughput 
   );
 }
 
-function EpisodeRows({ episodes, now }: { episodes: readonly Episode[]; now: Date }) {
+function EpisodeRows({
+  reg,
+  entry,
+  episodes,
+  now,
+}: {
+  reg: Reg;
+  entry: string;
+  episodes: readonly Episode[];
+  now: Date;
+}) {
   return (
     <Rows label="出过的问题">
       {episodes.map((episode) => (
         <Row
           key={`${episode.code}-${episode.opened_at}`}
-          title={reasonLabel(episode.code)}
+          title={signalName(reg, entry, episode.code)}
           aside={
             <span className="small muted">
               {formatDayTime(episode.opened_at, now)} 到{' '}
@@ -97,6 +107,8 @@ function Unexplained({ all, span, name }: { all: readonly Stretch[]; span: Pick<
 
 /** How the app stood: fourteen days to pick from, then the picked day by the half hour. */
 function States({
+  reg,
+  entry,
   title,
   history,
   startsAt,
@@ -105,6 +117,8 @@ function States({
   onDay,
   now,
 }: {
+  reg: Reg;
+  entry: string;
   title: string;
   history: EntryHistory;
   startsAt: string;
@@ -168,7 +182,7 @@ function States({
       <Chart drawing={strip} />
       {line === null ? null : <Chart drawing={line} />}
       {episodes.length > 0 ? (
-        <EpisodeRows episodes={episodes} now={now} />
+        <EpisodeRows reg={reg} entry={entry} episodes={episodes} now={now} />
       ) : (
         <Unexplained all={all} span={{ from, to }} name={picked === undefined ? '这 14 天' : `${picked.label} `} />
       )}
@@ -223,6 +237,8 @@ export function EntryWindow({
       )}
       {history === undefined ? null : (
         <States
+          reg={reg}
+          entry={entry ?? ''}
           title={title}
           history={history}
           startsAt={startsAt}

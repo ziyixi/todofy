@@ -28,8 +28,6 @@ icon = "newspaper"
 accent = "amber"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/index.ts): the console's own availability, in no flow stage.
-app_only_signals = ["access_not_configured", "ui_unavailable", "upstream_not_configured"]
 order = 11
 worker = "newsletter-console"
 position = 34
@@ -84,3 +82,25 @@ state = "stateless"
 
 [platform.switcher]
 order = 1
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "login"
+code = "access_not_configured"
+
+[[signals]]
+code = "ui_unavailable"
+name = "控制台页面不可用"
+loss = "now"
+loss_text = "每日简报的控制台打不开"
+repair = "claude"
+note = "PUBLIC_HOST 不是一个普通的主机名，或静态文件里没有页面。看 wrangler.toml 和最近一次发布。"
+
+[[signals]]
+code = "upstream_not_configured"
+name = "没有配置 Newsletter 引擎的地址"
+loss = "now"
+loss_text = "控制台读不到任何一期简报"
+repair = "claude"
+note = "NEWSLETTER_ORIGIN 不是一个准确的 https 地址。看 wrangler.toml 和最近一次发布。"

@@ -7,7 +7,9 @@ Python 3.11+. catalog.py reads each app.toml's `[platform]` (the one loader); th
 in docs/service-catalog.md "Platform capabilities" and against the files that wire each capability up: the app's
 wrangler.toml bindings, Storage's second-copy allowlist, the switcher's app list, the VPS manifests and the open
 handoffs. The reverse holds too: a backup bucket, a second-copy caller, a switcher row, a backup CronJob, a backed-up
-VPS database or a VPS volume that no app.toml declares is a finding. `--vault-checklist` prints what a rebuild must find
+VPS database or a VPS volume that no app.toml declares is a finding. Every app and plugin has a card for each error it
+can report, or says why it reports none (signals.py), every dependency's failure is on a card, and a new card names the
+fault test that proves it. `--vault-checklist` prints what a rebuild must find
 outside the account: every manually set Worker secret and every held credential marked for the vault.
 """
 
@@ -23,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scheduled_jobs
+import signals
 from catalog import (
     CAPABILITIES,
     STORAGE_JOB_COPIES,
@@ -339,8 +342,9 @@ def workload_findings(
     return findings
 
 
-def entry_signals(catalog: Catalog, app: str) -> set[str]:
-    return {code for entry in catalog.apps[app]["entries"] for code in entry["app_only_signals"]}
+def reported(catalog: Catalog, app: str) -> set[str]:
+    """The codes of the app's own signal cards, its plugins' included."""
+    return {card.code for card in catalog.signals.of(app)}
 
 
 def declared(platform: dict | None, name: str) -> dict | None:
@@ -552,13 +556,13 @@ def backup_evidence(catalog: Catalog, app: str, backup: dict, configs: list[dict
         and not (catalog.root / "contracts" / backup["name"] / f"{backup['name']}.schema.json").is_file()
     ):
         findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", f"contracts/{backup['name']} 没有存档格式"))
-    if backup["form"] == "process" and "backup_stale" not in entry_signals(catalog, app):
+    if backup["form"] == "process" and "backup_stale" not in reported(catalog, app):
         findings.append(
             Finding(
                 "PLATFORM_EVIDENCE_MISSING",
                 app,
                 "backup",
-                "进程自己写的备份要在条目的 app_only_signals 报 backup_stale",
+                "进程自己写的备份要有 backup_stale 的报错卡（app.toml 的 [[signals]]）",
             )
         )
     return findings
@@ -582,13 +586,13 @@ def copy_evidence(
                 )
             ]
         signal = f"{job['name']}_copy_stale"
-        if "storage" not in catalog.apps or signal not in entry_signals(catalog, "storage"):
+        if "storage" not in catalog.apps or signal not in reported(catalog, "storage"):
             return [
                 Finding(
                     "PLATFORM_EVIDENCE_MISSING",
                     app,
                     "second_copy",
-                    f"Storage 的条目要在 app_only_signals 报 {signal}（它把 {job['namespace']} 复制进自己的 R2 桶）",
+                    f"Storage 要有 {signal} 的报错卡（它把 {job['namespace']} 复制进自己的 R2 桶）",
                 )
             ]
         return []
@@ -642,13 +646,13 @@ def drill_evidence(
                 '先声明 second_copy，或改成 by = "self"',
             )
         ]
-    if drill["job"] is None and not set(DRILL_SIGNALS) <= entry_signals(catalog, app):
+    if drill["job"] is None and not set(DRILL_SIGNALS) <= reported(catalog, app):
         return [
             Finding(
                 "PLATFORM_EVIDENCE_MISSING",
                 app,
                 "restore_drill",
-                f'by = "self" 要求条目的 app_only_signals 有 {", ".join(DRILL_SIGNALS)}，或写 job = "<CronJob>"',
+                f'by = "self" 要求有 {", ".join(DRILL_SIGNALS)} 的报错卡，或写 job = "<CronJob>"',
             )
         ]
     return []
@@ -899,6 +903,53 @@ def unowned_findings(catalog: Catalog, callers: dict[str, str], rows: dict[str, 
     return findings
 
 
+def signal_findings(catalog: Catalog) -> list[Finding]:
+    """What the signal cards leave out: a dependency whose failure no card reports, a shared card whose operation no app
+    has, a new card without a fault test, and a baseline entry that is no longer true. The cards' own shape is refused
+    as they load (signals.load), and a test that is not there, or does not name the code, where the whole repository is
+    staged (.github/scripts/check_generated.py)."""
+    known, unproven = signals.read_baseline(catalog.root), signals.unproven(catalog.signals)
+    findings = []
+    for name in signals.uncovered_dependencies(catalog.signals, catalog.apps, signals.read_by_home(catalog.apps)):
+        app, _, dependency = name.partition("/")
+        hint = f'{app} 的 [[dependencies]] {dependency} 坏了没有报错卡：在会报它的那张卡写 dependencies = ["{name}"]'
+        findings.append(Finding("PLATFORM_SIGNAL_DEPENDENCY", app, "signals", hint))
+    for plugin, code in signals.idle_operations(catalog.root, catalog.apps):
+        hint = f"插件 {plugin} 的 {code} 写的 op，用它的应用没有一个有这个 T1 操作：改对名字，或加上操作"
+        findings.append(Finding("PLATFORM_SIGNAL_OPERATION", "", "signals", hint))
+    for key in sorted(unproven - known):
+        hint = f"{key} 的报错卡没有 test：写一个会触发它的故障测试（docs/service-catalog.md#signals）"
+        findings.append(Finding("PLATFORM_SIGNAL_UNPROVEN", key.partition("/")[0], "signals", hint))
+    for key in sorted(known - unproven):
+        hint = f"{key} 已经有测试或没有了：运行 python3 tools/service-catalog/completeness.py --write-baseline"
+        findings.append(Finding("PLATFORM_SIGNAL_BASELINE", key.partition("/")[0], "signals", hint))
+    return findings
+
+
+def private_signal_findings(catalog: Catalog, root: Path) -> list[Finding]:
+    """The same of the private apps' cards (signals.load_private), whose baseline is in the private checkout `root`;
+    nothing before the first of them has cards."""
+    private = signals.manifests(root)
+    found = signals.load_private(catalog.root, catalog.apps, private)
+    if not found.all():
+        return []
+    every = signals.Signals({**catalog.signals.emitted, **found.emitted}, catalog.signals.home)
+    uncovered = signals.uncovered_dependencies(every, private, signals.read_by_home(catalog.apps))
+    known, unproven = signals.read_baseline(root, signals.PRIVATE_BASELINE), signals.unproven(found)
+    # A plugin's card names the plugin's own test, which is public.
+    missing = set(signals.missing_tests(found, root)) & set(signals.missing_tests(found, catalog.root))
+    return [
+        Finding(code, key.partition("/")[0], "signals", f"{key}：docs/service-catalog.md#signals")
+        for code, keys in (
+            ("PLATFORM_SIGNAL_DEPENDENCY", uncovered),
+            ("PLATFORM_SIGNAL_UNPROVEN", unproven - known),
+            ("PLATFORM_SIGNAL_BASELINE", known - unproven),
+            ("PLATFORM_SIGNAL_TEST", missing),
+        )
+        for key in sorted(keys)
+    ]
+
+
 def check(catalog: Catalog) -> list[Finding]:
     root = catalog.root
     findings: list[Finding] = []
@@ -953,6 +1004,7 @@ def check(catalog: Catalog) -> list[Finding]:
     findings.extend(unowned_findings(catalog, callers, rows))
     findings.extend(ownership_findings(cronjobs, volumes, catalog.platform, K3S_ROOT))
     findings.extend(workload_findings(objects, catalog.platform, K3S_ROOT))
+    findings.extend(signal_findings(catalog))
     return sorted(set(findings))
 
 
@@ -1268,6 +1320,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--names", action="store_true", help="with --private: print each finding in full (a local run only)"
     )
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="drop the cards that have a test now from the signal baseline"
+    )
     args = parser.parse_args(argv)
     try:
         catalog = load_catalog(args.root) if args.root is not None else load_catalog()
@@ -1276,11 +1331,15 @@ def main(argv: list[str] | None = None) -> int:
                 print("::error::PRIVATE_PLATFORM_UNREADABLE")
                 return 1
             # A refused declaration's message and a traceback name private paths: CI prints a fixed code only.
+            root = args.private.resolve()
             try:
-                findings = private_check(
-                    args.private.resolve(), catalog.platform, workload_aliases(k3s_objects(catalog.root))
-                )
-            except CatalogError as error:
+                if args.write_baseline:
+                    cards = signals.load_private(catalog.root, catalog.apps, signals.manifests(root))
+                    known = signals.read_baseline(root, signals.PRIVATE_BASELINE) & signals.unproven(cards)
+                    (root / signals.PRIVATE_BASELINE).write_text(signals.baseline_text(known), encoding="utf-8")
+                findings = private_check(root, catalog.platform, workload_aliases(k3s_objects(catalog.root)))
+                findings += private_signal_findings(catalog, root)
+            except (CatalogError, signals.SignalError) as error:
                 print(error if args.names else "::error::PRIVATE_PLATFORM_INVALID")
                 return 1
             except Exception:
@@ -1298,8 +1357,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.vault_checklist:
             print(json.dumps(vault_checklist(catalog), ensure_ascii=False, indent=2))
             return 0
+        if args.write_baseline:
+            known = signals.read_baseline(catalog.root) & signals.unproven(catalog.signals)
+            (catalog.root / signals.BASELINE).write_text(signals.baseline_text(known), encoding="utf-8")
         findings = check(catalog)
-    except CatalogError as error:
+    except (CatalogError, signals.SignalError) as error:
         print(error, file=sys.stderr)
         return 2
     for finding in findings:

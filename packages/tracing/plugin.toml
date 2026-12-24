@@ -1,0 +1,3 @@
+# Why this plugin has no cards (docs/service-catalog.md "Signals").
+id = "tracing"
+signals_none = "追踪断了不影响应用，由请求追踪自己的卡说。"

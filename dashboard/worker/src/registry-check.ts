@@ -18,14 +18,8 @@ import { file_ops_catalog_v1_op_catalog, RunOpInputSchema } from '@ziyixi/proto/
 import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import {
-  OWNER_ZONE,
-  PLATFORM_SIGNALS,
-  outboundPerRefresh,
-  outboundPerTick,
-  stageScripts,
-  workerCallsPerTick,
-} from './registry.ts';
+import { OWNER_ZONE, outboundPerRefresh, outboundPerTick, stageScripts, workerCallsPerTick } from './registry.ts';
+import { cardOf, HOME_SOURCES } from './signal-cards.ts';
 
 const isOpsCode = (value: string): boolean => formatMatches(file_ops_v1_ops, 'Code', value);
 /** ops.catalog.v1's `Code`: an operation id, a target kind. */
@@ -198,8 +192,8 @@ function checkOperationFields(add: Add, where: string, operation: OperationDef):
   );
 }
 
-/** An operation's expected signals; `placed`: the signal codes the registry places for its entry. */
-function checkExpectedSignals(add: Add, where: string, operation: OperationDef, placed: ReadonlySet<string>): void {
+/** An operation's expected signals, each with a card. */
+function checkExpectedSignals(add: Add, where: string, operation: OperationDef, cards: RegistryDef['signals']): void {
   add(operation.expected_signals.length <= OPERATION_BOUNDS.expectedSignals, `${where}: expected_signals`);
   for (const signal of operation.expected_signals) {
     add(
@@ -207,8 +201,10 @@ function checkExpectedSignals(add: Add, where: string, operation: OperationDef, 
       `${where}: expected signal source ${signal.source}`,
     );
     add(isOpsCode(signal.code), `${where}: expected signal code ${signal.code}`);
-    if (signal.source === operation.entry)
-      add(placed.has(signal.code), `${where}: expected signal ${signal.code} is not one the registry places`);
+    add(
+      cardOf(cards, signal.source, signal.code) !== undefined,
+      `${where}: expected signal ${signal.code} has no card`,
+    );
   }
   const keys = operation.expected_signals.map((signal) => `${signal.source}:${signal.code}`);
   add(new Set(keys).size === keys.length, `${where}: expected signal twice`);
@@ -233,19 +229,19 @@ function checkGuard(add: Add, where: string, operation: OperationDef, status: En
 }
 
 /**
- * An operation's problems; `placed`: the signal codes the registry places for its entry. `home` is Home's own code
- * (op-queue.ts HOME_OPERATIONS), on Home's own entry only; `run_op` needs the entry's own Ops binding.
+ * An operation's problems. `home` is Home's own code (op-queue.ts HOME_OPERATIONS), on Home's own entry only; `run_op`
+ * needs the entry's own Ops binding.
  */
 function checkOperation(
   add: Add,
   operation: OperationDef,
   entry: EntryDef | undefined,
-  placed: ReadonlySet<string>,
+  cards: RegistryDef['signals'],
 ): void {
   const where = `operation ${operation.entry}:${operation.id}`;
   add(entry !== undefined, `${where}: unknown entry`);
   checkOperationFields(add, where, operation);
-  checkExpectedSignals(add, where, operation, placed);
+  checkExpectedSignals(add, where, operation, cards);
   const status = entry?.status;
   add(
     operation.effect_mode === null ||
@@ -270,19 +266,12 @@ function duplicates(values: readonly string[]): string[] {
   return [...dup];
 }
 
-export interface ValidationOptions {
-  /** Every signal code each ops_v1 entry is known to emit (contracts/ops-v1/README.md "Signal codes"). */
-  readonly knownSignals?: Readonly<Record<string, readonly string[]>>;
-}
-
 /** What the sections of a validation share: where problems go, the registry and its lookups. */
 interface Check {
   readonly add: Add;
   readonly registry: RegistryDef;
   readonly entries: ReadonlyMap<string, EntryDef>;
   readonly scriptEntry: ReadonlyMap<string, string | undefined>;
-  /** The signal codes the stages claim, by entry (the flows fill it; the placement and operations read it). */
-  readonly claimed: Map<string, Set<string>>;
 }
 
 /** Each group kind's ids once, and its names' length. */
@@ -347,6 +336,18 @@ function checkStatus(add: Add, where: string, entry: EntryDef, scripts: number, 
   }
 }
 
+/** The metric a tile shows is one its status can give; `reports`: it answers an OpsStatus. */
+function checkTileMetric(add: Add, where: string, entry: EntryDef, scripts: number, reports: boolean): void {
+  const { tile_metric: metric, status } = entry;
+  if (metric === null) return;
+  const fits =
+    (metric.kind === 'counter' && reports && isOpsCode(metric.name)) ||
+    (metric.kind === 'latency' &&
+      (status.type === 'public_http' || (status.type === 'ops_v1' && status.probe !== undefined))) ||
+    (metric.kind === 'last_active' && scripts > 0);
+  add(fits, `${where}: tile_metric ${metric.kind} does not fit status ${status.type}`);
+}
+
 /**
  * One entry; `entryGroups`: the declared ones; an ops_v1 status's binding goes to `bindings`. A launcher tile opens
  * something: only background services and the hidden group may lack a URL. An app status is an ops_v1 one, or the
@@ -368,20 +369,14 @@ function checkEntry(c: Check, entry: EntryDef, entryGroups: ReadonlySet<string>,
   add((ACCENTS as readonly string[]).includes(entry.accent), `${where}: unknown accent ${entry.accent}`);
   if (entry.url !== null) for (const problem of httpsProblems(`${where} url`, entry.url, 'dir')) add(false, problem);
   if (entry.group === 'apps' || entry.group === 'sites') add(entry.url !== null, `${where}: a tile needs a url`);
-  for (const code of entry.app_only_signals) add(isOpsCode(code), `${where}: app_only_signals code ${code}`);
   checkStatus(add, where, entry, scripts, bindings);
   const status = entry.status;
   const reports = status.type === 'ops_v1' || (status.type === 'public_http' && status.body === 'ops_v1');
-  if (!reports) add(entry.app_only_signals.length === 0, `${where}: signals need an ops_v1 status`);
-  const metric = entry.tile_metric;
-  if (metric !== null) {
-    const fits =
-      (metric.kind === 'counter' && reports && isOpsCode(metric.name)) ||
-      (metric.kind === 'latency' &&
-        (status.type === 'public_http' || (status.type === 'ops_v1' && status.probe !== undefined))) ||
-      (metric.kind === 'last_active' && scripts > 0);
-    add(fits, `${where}: tile_metric ${metric.kind} does not fit status ${status.type}`);
-  }
+  const own = entry.app_only_signals ?? [];
+  for (const code of own) add(isOpsCode(code), `${where}: app_only_signals code ${code}`);
+  const codes = [...own, ...c.registry.signals.filter((card) => card.source === entry.id)];
+  if (!reports) add(codes.length === 0, `${where}: signals need an ops_v1 status`);
+  checkTileMetric(add, where, entry, scripts, reports);
 }
 
 /** The entries: ids once, orders once per group, each entry, and each Ops binding once. */
@@ -472,29 +467,17 @@ function checkStage({ add, entries }: Check, at: string, stage: StageDef): void 
   for (const code of holds) add(signals.includes(code), `${at}: hold signal ${code} is not one of its signals`);
 }
 
-/** A stage's claims (each signal once in its flow, `inFlow`), its Workers (its entry's) and its analytics. */
-function checkStageClaims(c: Check, where: string, stage: StageDef, inFlow: Set<string>): void {
-  const { add } = c;
-  const at = `${where} stage ${stage.id}`;
-  for (const code of stage.signals) {
-    const key = `${stage.entry ?? ''}:${code}`;
-    add(!inFlow.has(key), `${where}: ${key} claimed twice`);
-    inFlow.add(key);
-    if (stage.entry !== null) {
-      const set = c.claimed.get(stage.entry) ?? new Set<string>();
-      set.add(code);
-      c.claimed.set(stage.entry, set);
-    }
-  }
+/** A stage's Workers (its entry's) and its analytics. */
+function checkStageWorkers({ add, registry, scriptEntry }: Check, at: string, stage: StageDef): void {
   if (stage.workers !== undefined) {
     add(stage.entry !== null && stage.workers.length > 0, `${at}: workers need an entry`);
     for (const script of stage.workers)
       add(
-        c.scriptEntry.get(script) === stage.entry,
+        scriptEntry.get(script) === stage.entry,
         `${at}: worker ${script} is not a worker of ${stage.entry ?? 'null'}`,
       );
   }
-  if (stage.analytics === true) add(stageScripts(stage, c.registry).length > 0, `${at}: analytics needs workers`);
+  if (stage.analytics === true) add(stageScripts(stage, registry).length > 0, `${at}: analytics needs workers`);
 }
 
 /** The flows: ids once, each flow's id, group, name, stages and canary, and each canary bound once. */
@@ -512,10 +495,9 @@ function checkFlows(c: Check): void {
       `${where}: 2 to ${String(FLOW_STAGES_MAX)} stages`,
     );
     for (const id of duplicates(flow.stages.map((s) => s.id))) add(false, `${where}: duplicate stage ${id}`);
-    const inFlow = new Set<string>();
     for (const stage of flow.stages) {
       checkStage(c, `${where} stage ${stage.id}`, stage);
-      checkStageClaims(c, where, stage, inFlow);
+      checkStageWorkers(c, `${where} stage ${stage.id}`, stage);
     }
     if (flow.canary !== null) {
       const ids = flow.stages.map((s) => s.id);
@@ -531,25 +513,19 @@ function checkFlows(c: Check): void {
     add(false, `canary ${id}: bound twice`);
 }
 
-/** Every known signal of an ops_v1 entry is placed (a stage, the entry's detail, or the platform), and only once. */
-function checkPlacement({ add, registry, entries, claimed }: Check, options: ValidationOptions): void {
-  for (const [entryId, codes] of Object.entries(options.knownSignals ?? {})) {
-    const entry = entries.get(entryId);
-    if (entry === undefined) {
-      add(false, `knownSignals: unknown entry ${entryId}`);
-      continue;
-    }
-    for (const code of codes) {
-      const placed =
-        claimed.get(entryId)?.has(code) === true ||
-        entry.app_only_signals.includes(code) ||
-        PLATFORM_SIGNALS.includes(code);
-      add(placed, `entry ${entryId}: signal ${code} is claimed by no stage (add it to a stage or app_only_signals)`);
-    }
-  }
-  for (const entry of registry.entries) {
-    for (const code of entry.app_only_signals)
-      add(claimed.get(entry.id)?.has(code) !== true, `entry ${entry.id}: ${code} is both app-only and claimed`);
+/** The cards: one per source and code, each of an entry or one of Home's own sources, on a stage of its own entry. */
+function checkCards({ add, registry, entries }: Check): void {
+  for (const key of duplicates(registry.signals.map((card) => `${card.source}/${card.code}`)))
+    add(false, `card ${key}: twice`);
+  const stages = new Map(
+    registry.flows.flatMap((flow) => flow.stages.map((stage) => [`${flow.id}/${stage.id}`, stage.entry])),
+  );
+  for (const card of registry.signals) {
+    const where = `card ${card.source}/${card.code}`;
+    add(entries.has(card.source) || HOME_SOURCES.includes(card.source), `${where}: unknown source`);
+    add(isOpsCode(card.code), `${where}: code`);
+    if (card.stage !== undefined)
+      add(stages.get(card.stage) === card.source, `${where}: ${card.stage} is no stage of ${card.source}`);
   }
 }
 
@@ -558,17 +534,11 @@ function checkPlacement({ add, registry, entries, claimed }: Check, options: Val
  * entry; then the budgets: subrequests per invocation, and calls into other Workers (Cloudflare: 32 Worker invocations
  * per request).
  */
-function checkOperations({ add, registry, entries, claimed }: Check): void {
+function checkOperations({ add, registry, entries }: Check): void {
   for (const key of duplicates(registry.operations.map((op) => `${op.entry}:${op.id}`)))
     add(false, `operation ${key}: duplicate`);
   for (const operation of registry.operations) {
-    const entry = entries.get(operation.entry);
-    const placed = new Set([
-      ...(claimed.get(operation.entry) ?? []),
-      ...(entry?.app_only_signals ?? []),
-      ...PLATFORM_SIGNALS,
-    ]);
-    checkOperation(add, operation, entry, placed);
+    checkOperation(add, operation, entries.get(operation.entry), registry.signals);
   }
   for (const entry of registry.entries) {
     const guarded = entry.status.type === 'ops_v1' && entry.status.guard;
@@ -593,8 +563,9 @@ function checkOperations({ add, registry, entries, claimed }: Check): void {
  * Every problem of `registry` as one line each; empty when it is valid. Last, privacy: nothing that looks like an
  * address, a credential or an account identifier. A D1 or DO resource's `match` is such an identifier by design
  * (checked by its format, never served: the public registry drops `match`), so only that field is left out of the scan.
+ * The cards may name 1Password and the workflow that syncs the secrets, so they are left out of the word scan alone.
  */
-export function validateRegistry(registry: RegistryDef, options: ValidationOptions = {}): string[] {
+export function validateRegistry(registry: RegistryDef): string[] {
   const problems: string[] = [];
   const c: Check = {
     add: (ok, problem) => {
@@ -603,20 +574,20 @@ export function validateRegistry(registry: RegistryDef, options: ValidationOptio
     registry,
     entries: new Map(registry.entries.map((entry) => [entry.id, entry])),
     scriptEntry: new Map(registry.workers.map((w) => [w.script, w.entry])),
-    claimed: new Map<string, Set<string>>(),
   };
   checkGroups(c);
   checkEntries(c);
   checkWorkers(c);
   checkResources(c);
   checkFlows(c);
-  checkPlacement(c, options);
+  checkCards(c);
   checkOperations(c);
   const scanned = {
     ...registry,
     resources: registry.resources.map((resource) => (resource.kind === 'r2' ? resource : { ...resource, match: null })),
   };
-  const text = JSON.stringify(scanned);
-  for (const [name, pattern] of FORBIDDEN) c.add(!pattern.test(text), `privacy: the registry contains a ${name}`);
+  const [all, withoutCards] = [JSON.stringify(scanned), JSON.stringify({ ...scanned, signals: [] })];
+  for (const [name, pattern] of FORBIDDEN)
+    c.add(!pattern.test(name === 'credential word' ? withoutCards : all), `privacy: the registry contains a ${name}`);
   return problems;
 }

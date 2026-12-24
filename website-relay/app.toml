@@ -24,7 +24,6 @@ group = "services"
 icon = "upload-cloud"
 accent = "slate"
 access = false
-app_only_signals = []
 order = 1
 worker = "ziyixi-notion-publish"
 position = 8
@@ -54,3 +53,70 @@ give_up_hours = 22
 [platform]
 profile = "service"
 state = "stateless"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+code = "website_sync_stale"
+name = "网站内容检查已过期"
+loss = "later"
+loss_text = "在 Notion 里改的内容还没有上到网站"
+repair = "op"
+op = "website_sync"
+op_app = "dashboard"
+caused_by = [{ code = "website_sync_provider_unavailable" }]
+stage = "site-publish/publish"
+note = "超过 26 小时没有一次完整的内容检查；网站打得开不代表内容是新的。看 Actions 里最近一次同步停在哪里。"
+
+[[signals]]
+code = "website_sync_failed"
+name = "网站内容同步失败"
+loss = "later"
+loss_text = "在 Notion 里改的内容还没有上到网站"
+repair = "op"
+op = "website_sync"
+op_app = "dashboard"
+caused_by = [{ code = "website_sync_provider_unavailable" }]
+stage = "site-publish/publish"
+note = "最近一次同步没有成功，网站还是上一版。看那次运行的状态和内容检查。"
+
+[[signals]]
+code = "website_sync_blocked"
+name = "网站内容同步被阻止"
+loss = "later"
+loss_text = "在 Notion 里改的内容还没有上到网站"
+repair = "claude"
+caused_by = [{ code = "website_sync_provider_unavailable" }]
+stage = "site-publish/publish"
+note = "检查拦住了这次发布，再点同步也没用。看是哪项检查，处理它说的内容问题。"
+
+[[signals]]
+code = "website_sync_unconfirmed"
+name = "网站内容同步结果未确认"
+loss = "later"
+loss_text = "不知道最新的内容有没有上到网站"
+repair = "claude"
+caused_by = [{ code = "website_sync_provider_unavailable" }]
+stage = "site-publish/publish"
+note = "发布跑过了，却没有确认网站上是哪一版。先核对线上版本；结果不明的运行绝不再触发一次。"
+
+[[signals]]
+code = "website_sync_provider_unavailable"
+name = "网站同步凭据不可用"
+loss = "later"
+loss_text = "网站的内容更新停了，网站还是上一版"
+repair = "owner"
+owner_step = "给网站同步换一把能读写 Actions、读取 Deployments 的 GitHub 钥匙"
+stage = "site-publish/publish"
+note = "GitHub 拒绝了同步用的钥匙，或没有配置；原因在指标 reason_ 里。"
+
+[[signals]]
+code = "website_sync_unobserved"
+name = "网站同步状态暂时无法核对"
+loss = "later"
+loss_text = "不知道网站上是不是最新的内容"
+wait_minutes = 120
+repair = "claude"
+caused_by = [{ code = "website_sync_provider_unavailable" }]
+stage = "site-publish/publish"
+note = "原因在指标 reason_ 里：github_ 开头是 GitHub 没有答复，等它；website_ 开头是网站显示的版本和最近一次发布对不上，看那次发布。"

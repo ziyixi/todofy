@@ -6,7 +6,7 @@
  *     status: statelessStatus('demo', { access_not_configured: service.accessProblems }),
  *   });
  *
- * Every code is in the app's app.toml (`app_only_signals`).
+ * Every code has its card in the app's app.toml (`[[signals]]`).
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';

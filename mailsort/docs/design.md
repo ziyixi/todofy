@@ -270,7 +270,7 @@ Home's private Ops binding exposes fresh mode/auth/pending counts and selected-p
 apply only while Claude is selected. For seven days after the owner saves the prompt it carries `prompt_changed` (info,
 `age_seconds`). It also reports the last backup's age and time, `backup_stale` (critical, 3 days) and `backup_failed`
 (warning), and the warnings of the [second copy](backup.md#second-copy) and the
-[restore drill](backup.md#restore-drill), all app-only signals. A failing provider's signal carries what the Router said:
+[restore drill](backup.md#restore-drill), each with its card in `app.toml`. A failing provider's signal carries what the Router said:
 `rpc_code`, `http_status`, its reason and `age_hours` since the first failure in a row (`model-error.ts`). With
 capability `op_catalog` it runs Home's `backup_now` (ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run,
 kept apart from the 30 scheduled copies, with the pipeline waiting while it copies

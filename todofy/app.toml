@@ -33,7 +33,6 @@ group = "apps"
 icon = "list-checks"
 accent = "green"
 access = true
-app_only_signals = ["backup_stale", "backup_failed", "backup_disabled", "backup_active", "second_copy_failed", "second_copy_stale", "second_copy_missing"]
 order = 2
 worker = "todofy"
 url_path = "/"
@@ -217,3 +216,94 @@ by = "storage"
 
 [platform.switcher]
 order = 3
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "status"
+codes = ["guard_shed", "op_paused"]
+
+[[signals]]
+from = "backup"
+code = "maintenance_mode"
+stage = "mail-to-task/consume"
+loss_text = "新邮件暂时不会变成任务，会排队等着"
+note = "部署开关 MAINTENANCE_MODE 让它停着。看是谁、为什么打开的，和最近一次发布。"
+
+[[signals]]
+from = "backup"
+codes = ["backup_stale", "backup_failed"]
+repair = "claude"
+
+[[signals]]
+code = "backup_active"
+name = "备份进行中"
+loss = "nothing"
+repair = "self"
+note = "备份跑完自己消失。"
+
+[[signals]]
+code = "backup_disabled"
+name = "备份未启用"
+loss = "nothing"
+repair = "self"
+note = "这份部署没有开备份，是设置成这样的。"
+
+[[signals]]
+code = "attention"
+name = "有需要处理的事件"
+loss = "now"
+loss_text = "有几封邮件没有变成任务"
+repair = "op"
+op = "retry_stuck_events"
+caused_by = [
+  { code = "maintenance_mode" },
+  { code = "processing_paused" },
+  { code = "op_paused" },
+  { code = "gemini_budget_80" },
+  { code = "gemini_budget_95" },
+  { source = "model-router", code = "provider_auth_failed" },
+  { source = "model-router", code = "api_spend_limit" },
+  { source = "model-router", code = "caller_spend_limit" },
+  { source = "model-router", code = "maintenance_mode" },
+]
+stage = "mail-to-task/tasks"
+note = "重试后还卡着的，看它们最后的错误码和模型路由答了什么。"
+
+[[signals]]
+code = "due_backlog"
+name = "到期事件积压"
+loss = "now"
+loss_text = "新邮件要晚一些才变成任务"
+repair = "claude"
+caused_by = [{ code = "maintenance_mode" }, { code = "processing_paused" }, { code = "op_paused" }]
+stage = "mail-to-task/consume"
+note = "看最早到期的那件事和协调器的定时器。"
+
+[[signals]]
+code = "processing_paused"
+name = "处理已暂停"
+loss = "nothing"
+repair = "self"
+held = true
+stage = "mail-to-task/consume"
+note = "有人让处理停着；恢复后积下的邮件会接着处理。"
+
+[[signals]]
+code = "gemini_budget_80"
+name = "模型预算超过 80%"
+loss = "now"
+loss_text = "今天后面的新邮件要到明天才有摘要"
+repair = "self"
+stage = "mail-to-task/consume"
+note = "自动摘要最多用当天额度的 80%，UTC 零点后接着做。"
+
+[[signals]]
+code = "gemini_budget_95"
+name = "模型预算超过 95%"
+loss = "now"
+loss_text = "今天的新邮件没有摘要，手动要的报告也快停了"
+repair = "owner"
+owner_step = "要不要把「邮件 › 摘要」的模型额度调高；不调就等它重算"
+stage = "mail-to-task/consume"
+note = "先看是不是一时涌进了很多邮件。"

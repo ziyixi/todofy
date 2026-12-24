@@ -12,10 +12,12 @@ import { formatBytesDecimal, formatRelative } from '../lib/format';
 import { itemIdOf } from '../lib/ops-labels';
 import { lastDays, stateRuns, stretches } from '../lib/overview';
 import { backupRuns, countedStop, handled, itemRun, operationRuns, releaseRun } from '../lib/past';
+import type { Reg } from '../lib/registry';
 import type { Release } from '../lib/release-history';
 import { routeHash } from '../router';
 
 export interface AppPastProps {
+  readonly reg: Reg;
   readonly entry: RegistryEntry;
   readonly overview: SystemOverview | undefined;
   readonly releases: readonly Release[];
@@ -34,10 +36,10 @@ export interface AppPastProps {
 const times = (many: number, unit: string): string => (many === 0 ? '没有' : `${String(many)} ${unit}`);
 
 function lanesOf(props: AppPastProps): TimelineLane[] {
-  const { entry, overview, releases, record, backupAt, extra, now, onDay } = props;
+  const { reg, entry, overview, releases, record, backupAt, extra, now, onDay } = props;
   const history = overview?.entries.find(({ id }) => id === entry.id);
   const from = lastDays(now)[0]?.from ?? 0;
-  const items = (record?.items ?? []).filter((item) => itemRun(item, now, () => undefined).to >= from);
+  const items = (record?.items ?? []).filter((item) => itemRun(reg, item, now, () => undefined).to >= from);
   const operations = operationRuns(record?.operations ?? [], now).filter((run) => run.from >= from);
   const backups = backupRuns(backupAt, extra, now).filter((run) => run.from >= from);
   return [
@@ -58,7 +60,7 @@ function lanesOf(props: AppPastProps): TimelineLane[] {
       name: '事项',
       note: props.recordUnread ?? times(items.length, '件'),
       runs: items.map((item) =>
-        itemRun(item, now, () => window.location.assign(routeHash({ view: 'items', item: itemIdOf(item.name) }))),
+        itemRun(reg, item, now, () => window.location.assign(routeHash({ view: 'items', item: itemIdOf(item.name) }))),
       ),
     },
     ...(operations.length === 0 ? [] : [{ name: '操作', note: times(operations.length, '次'), runs: operations }]),
@@ -69,13 +71,14 @@ function lanesOf(props: AppPastProps): TimelineLane[] {
 }
 
 export function AppPast(props: AppPastProps) {
-  const { entry, overview, releases, record, releasesUnread, recordUnread, backupAt, extra, now, onDay } = props;
+  const { reg, entry, overview, releases, record, releasesUnread, recordUnread, backupAt, extra, now, onDay } = props;
   const amounts = useMemo(
     () => handled(countedStop(overview, entry.id)?.throughput ?? null, lastDays(now)[0]?.from ?? 0, now),
     [overview, entry, now],
   );
   const drawing = useMemo(() => {
     const lanes = lanesOf({
+      reg,
       entry,
       overview,
       releases,
@@ -106,7 +109,7 @@ export function AppPast(props: AppPastProps) {
             },
           }),
     });
-  }, [entry, overview, releases, record, releasesUnread, recordUnread, backupAt, extra, now, onDay, amounts]);
+  }, [reg, entry, overview, releases, record, releasesUnread, recordUnread, backupAt, extra, now, onDay, amounts]);
   return (
     <Panel
       title="这两周"
