@@ -14,9 +14,10 @@ name: Deploy
 # commit releases at once. Home waits for its private source's release, which the private lane does first; while the
 # private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
 # run waits out the same backoff). A release that falls into a busy time of its unit (config/deploy.toml: Personal MCP,
-# around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that time ends,
-# and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also dispatches the listed workflows whose schedule GitHub skipped,
-# and starts the runs again that GitHub gave no machine (job `schedules`). Any other branch only reads and prints.
+# around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that time
+# ends, and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also
+# dispatches the listed workflows whose schedule GitHub skipped, and starts the runs again that GitHub gave no machine
+# (job `schedules`). Any other branch only reads and prints.
 on:
   push:
     branches: ['**']

@@ -13,7 +13,11 @@ const REMINDER = { at: '2026-12-24T23:00:00.000Z' };
 
 function records() {
   const stores = createTestRecords();
-  const set = (task: string, change: { channel?: string; cron?: string; at?: number; enabled?: boolean }, now = START) => {
+  const set = (
+    task: string,
+    change: { channel?: string; cron?: string; at?: number; enabled?: boolean },
+    now = START,
+  ) => {
     const zoned = change.cron === undefined ? {} : { cron: `CRON_TZ=${ZONE} ${change.cron}` };
     stores.schedules.set({ task, name: `Synthetic ${task}`, ...change, ...zoned }, 'claude', now);
   };
@@ -34,7 +38,9 @@ function bucket() {
   });
   const get = vi.fn((key: string) => {
     const text = key === BUSY_TIMES_KEY ? body : undefined;
-    return Promise.resolve(text === undefined ? null : { json: () => Promise.resolve().then((): unknown => JSON.parse(text)) });
+    return Promise.resolve(
+      text === undefined ? null : { json: () => Promise.resolve().then((): unknown => JSON.parse(text)) },
+    );
   });
   return {
     get,
