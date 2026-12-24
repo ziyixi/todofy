@@ -9,9 +9,8 @@
  * Every table is bounded (limits.ts): LABELS_MAX labels, historical examples and trusted domains that only shrink;
  * decisions and the ledger for DECISIONS_KEPT_MS, their content (subject, sender, summary, the sender's domain) and the
  * review queue for CONTENT_KEPT_MS; the replay for REPLAY_KEPT_MS; the daily usage and the retired flow counters for
- * USAGE_KEPT_DAYS; request IDs for a day; operation runs for op-runs.ts's retention, at most MAX_RUNS started and
- * MAX_REFUSED refused ones. `prune` runs once per UTC day in every mode, off included (pipeline.ts
- * retain). Examples (masked summaries) and trusted domains are what the retired learning path kept: they stay until
+ * USAGE_KEPT_DAYS; request IDs for a day; operation runs for @ziyixi/ops-kit's retention, at most its MAX_RUNS started
+ * and MAX_REFUSED refused ones. `prune` runs once per UTC day in every mode, off included (pipeline.ts retain). Examples (masked summaries) and trusted domains are what the retired learning path kept: they stay until
  * deleted, never pruned. The sender of a decision is kept only as a salted hash (mask.ts senderHash).
  *
  * Nothing here logs. Rows hold the owner's personal data (subjects, senders, domains); they leave the object only
@@ -554,7 +553,7 @@ export const SCHEMA_V8: readonly string[] = [
   )`,
 ];
 
-export type { RowMeter, SqlValue as Value } from '@ziyixi/worker-kit/store';
+export type { RowMeter } from '@ziyixi/worker-kit/store';
 
 export interface LabelRow extends Record<string, SqlStorageValue> {
   id: string;
