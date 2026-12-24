@@ -61,6 +61,19 @@ it('refreshes on focus when the account day changes, just once', () => {
   expect(refresh).toHaveBeenCalledOnce();
 });
 
+it('refreshes a window left open over midnight within a minute, just once', () => {
+  vi.setSystemTime(new Date('2026-12-01T07:58:30Z'));
+  const refresh = vi.fn();
+  const hook = renderHook(() => useReturnRefresh(refresh, { timeZone: 'America/Los_Angeles' }));
+  vi.advanceTimersByTime(RETURN_REFRESH_MS);
+  expect(refresh).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(RETURN_REFRESH_MS * 5);
+  expect(refresh).toHaveBeenCalledOnce();
+  hook.unmount();
+  vi.advanceTimersByTime(24 * 60 * RETURN_REFRESH_MS);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
 it('counts focus and visibility at midnight as one return', () => {
   vi.setSystemTime(new Date('2026-12-01T07:59:58Z'));
   const refresh = vi.fn();

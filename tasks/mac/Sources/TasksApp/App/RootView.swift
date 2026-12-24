@@ -134,14 +134,26 @@ struct RootView: View {
                 if NSApp.isActive, model.offlineStart { Task { await model.refreshAll() } }
             }
         }
+        // A window left open over midnight takes the new day within a minute (web useReturnRefresh).
+        .task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                guard dayChanged else { continue }
+                lastActiveRefresh = Date()
+                Task { await model.refreshAll() }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             let now = Date()
             guard now.timeIntervalSince(lastActiveRefresh) >= 60 || !model.catalogError.isEmpty || !model.listError.isEmpty
-                || TaskDates.today(model.timeZone, now: lastActiveRefresh) != model.today else { return }
+                || dayChanged else { return }
             lastActiveRefresh = now
             Task { await model.refreshAll() }
         }
     }
+
+    /// Another day in the account's zone than at the last read.
+    private var dayChanged: Bool { TaskDates.today(model.timeZone, now: lastActiveRefresh) != model.today }
 
     /// The rail's button: in a wide window it folds or unfolds the sidebar; in a narrow one it floats the full
     /// sidebar over the page.

@@ -97,7 +97,8 @@ memory, never on disk, and a write changes a task in all of them. A return to a 
 Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
 
 A return after a minute refreshes the visible page, including Mail, Goals and GTD. A failed list or catalog read
-or a change of account day also refreshes after a short absence. The web app refreshes on the browser's online
+or a change of account day also refreshes after a short absence, and a window left open over midnight refreshes within
+a minute. The web app refreshes on the browser's online
 event. A shell reopened offline can still report online and miss that event. While the initial catalog read
 cannot reach Tasks, the visible page checks again at the same minute interval if the browser reports online.
 It stops once the catalog arrives. One Retry covers both a list and its catalog when both failed.

@@ -29,10 +29,12 @@ export function useReturnRefresh(
       lastDay = today();
       read(true);
     };
-    const focus = () => {
+    const dayChange = () => {
       // A pending visibility change already handles the return, including a day boundary.
       if (hiddenAt === undefined && document.visibilityState !== 'hidden' && lastDay !== today()) online();
     };
+    // A window left open over midnight gets no event. A look each minute also holds after sleep and a clock change.
+    const minute = window.setInterval(dayChange, RETURN_REFRESH_MS);
     const change = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAt = Date.now();
@@ -45,11 +47,12 @@ export function useReturnRefresh(
       hiddenAt = undefined;
     };
     document.addEventListener('visibilitychange', change);
-    window.addEventListener('focus', focus);
+    window.addEventListener('focus', dayChange);
     window.addEventListener('online', online);
     return () => {
+      window.clearInterval(minute);
       document.removeEventListener('visibilitychange', change);
-      window.removeEventListener('focus', focus);
+      window.removeEventListener('focus', dayChange);
       window.removeEventListener('online', online);
     };
   }, [timeZone]);
