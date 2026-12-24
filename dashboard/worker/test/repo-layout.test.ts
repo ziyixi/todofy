@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACTIONS_DISABLED_CODE,
+  ACTIONS_NO_RUNNER_CODE,
   ACTIONS_OVERDUE_CODE,
   ACTIONS_UNAVAILABLE_CODE,
   ACTIONS_WORKFLOWS,
@@ -359,7 +360,7 @@ describe('the fix scope', () => {
     // Guarded (.github/**): nothing Home approves itself, so the fix run reads the run and explains or hands it on.
     for (const { file, code } of ACTIONS_WORKFLOWS)
       expect(actionsFixScope(code)).toEqual({ root: `.github/workflows/${file}`, paths: [], truncated: false });
-    for (const code of [ACTIONS_OVERDUE_CODE, ACTIONS_DISABLED_CODE])
+    for (const code of [ACTIONS_NO_RUNNER_CODE, ACTIONS_OVERDUE_CODE, ACTIONS_DISABLED_CODE])
       expect(actionsFixScope(code)).toEqual({ root: '.github/workflows', paths: [], truncated: false });
     // Reads that fail are Home's own: its directory's scope as before.
     expect(actionsFixScope(ACTIONS_UNAVAILABLE_CODE)).toBeNull();

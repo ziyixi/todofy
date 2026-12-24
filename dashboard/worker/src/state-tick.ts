@@ -66,7 +66,7 @@ import {
   type DriftRunDoc,
 } from './drift.ts';
 import { entryState, targetOf } from './evaluate.ts';
-import { pollActions, storedActions } from './github-actions.ts';
+import { pollActions, storedActions, withFailedJobs } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollRefused, withRefusedIds, type RefusedDoc } from './refused-settings.ts';
 import { pollLayout, storedLayout } from './repo-layout.ts';
@@ -466,8 +466,8 @@ export abstract class HomeTick extends HomeOverview {
   }
 
   /**
-   * The tick's GitHub Actions read (github-actions.ts): at most one request, its document rewritten only when it changed.
-   * Returns the outcome's code for the tick's log.
+   * The tick's GitHub Actions reads (github-actions.ts): at most ACTIONS_CALLS_PER_TICK requests, their document
+   * rewritten only when it changed. Returns the outcome's code for the tick's log.
    */
   protected async readActions(now: number): Promise<string> {
     const raw = this.doc<unknown>('actions');
@@ -772,7 +772,7 @@ export abstract class HomeTick extends HomeOverview {
           ];
     // A tick runs the digest with its own time as the last tick's (state.ts tick); only its sightings count (project.ts).
     const conditions = withRefusedIds(
-      [...rawItems, ...observedConditions(observed)],
+      withFailedJobs([...rawItems, ...observedConditions(observed)], storedActions(this.doc<unknown>('actions'))),
       this.doc('refused_settings') ?? {},
     );
     this.projectInbox(now, [...conditions, ...own], resolved, lastTickAt === now);

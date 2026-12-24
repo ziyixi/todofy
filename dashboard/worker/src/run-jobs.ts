@@ -1,0 +1,94 @@
+/**
+ * The jobs of a failed run on `main` (docs/design.md §4.1): which failed and at which step, and whether the run failed
+ * only because GitHub found no machine for one of its jobs. github-actions.ts asks for them once per failed run it
+ * keeps; the item of the workflow then names the jobs, and a run without a machine is an item of its own.
+ *
+ * GitHub cancels a job it finds no runner for within about 15 minutes: no runner, no step, and the run fails although
+ * nothing of that job ran. Deploy starts such a run again (.github/scripts/redispatch.py `unassigned`, the same rule;
+ * both sides read test/fixtures/run-jobs-cases.json).
+ *
+ * Of the answer only the names of at most RUN_JOBS_NAMED_MAX failed jobs and their failed step are kept, as ids of
+ * letters, digits, dots, dashes and underscores (the workflow files are public); never a log, a URL or an account.
+ */
+
+/** Jobs asked for: more than any workflow here has (CI's are about 35). */
+export const RUN_JOBS_PER_PAGE = 100;
+/** Failed jobs named; an item holds at most 12 ids. */
+export const RUN_JOBS_NAMED_MAX = 3;
+
+/** A failed job and the first step of it that failed; null: it never came to one. */
+export interface FailedJob {
+  readonly job: string;
+  readonly step: string | null;
+}
+
+export interface RunJobs {
+  /** The run failed only because GitHub found no machine for a job of it. */
+  readonly no_runner: boolean;
+  /** Its failed jobs, and the first of them. */
+  readonly count: number;
+  readonly named: readonly FailedJob[];
+}
+
+/** The read's URL: the jobs of the run's latest attempt. */
+export function jobsUrl(repository: string, run: number): string {
+  return `https://api.github.com/repos/${repository}/actions/runs/${String(run)}/jobs?filter=latest&per_page=${String(RUN_JOBS_PER_PAGE)}`;
+}
+
+type Row = Readonly<Record<string, unknown>>;
+const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
+const rowsOf = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
+
+const BROKEN: readonly unknown[] = ['failure', 'timed_out', 'startup_failure'];
+const broken = (row: Row): boolean => BROKEN.includes(row.conclusion);
+const cancelled = (row: Row): boolean => row.conclusion === 'cancelled';
+const hadRunner = (job: Row): boolean => typeof job.runner_id === 'number' && job.runner_id > 0;
+const time = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** A job's or step's name as an ops-v1 id (`RunId`); null when it holds no letter or digit of ASCII. */
+function idOf(name: unknown): string | null {
+  const id = (typeof name === 'string' ? name : '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .slice(0, 64)
+    .replace(/-+$/, '');
+  return id === '' ? null : id;
+}
+
+/**
+ * The failed jobs of an answer, in GitHub's order: those that failed, or without any the ones cancelled on their machine
+ * (a job at its time limit); null when the answer is not a listing of a run's jobs. A job that failed on its machine is
+ * the run's own failure, unless it only started once a job without a machine had ended: a gate, which fails because of
+ * that one. Jobs the page leaves out may have failed by themselves, so such a run never counts as without a machine.
+ */
+export function runJobs(answer: unknown): RunJobs | null {
+  if (!isRow(answer) || !Array.isArray(answer.jobs) || !answer.jobs.every(isRow)) return null;
+  const jobs: readonly Row[] = answer.jobs;
+  const failed = jobs.filter(broken);
+  const unassigned = jobs
+    .filter((job) => cancelled(job) && !hadRunner(job) && rowsOf(job.steps).length === 0)
+    .map((job) => time(job.completed_at))
+    .sort();
+  const [ended] = unassigned;
+  const shown = failed.length > 0 ? failed : jobs.filter((job) => cancelled(job) && hadRunner(job));
+  const named = shown.slice(0, RUN_JOBS_NAMED_MAX).map(({ name, steps }) => {
+    const rows = rowsOf(steps);
+    return { job: idOf(name) ?? 'job', step: idOf((rows.find(broken) ?? rows.find(cancelled))?.name) };
+  });
+  return {
+    no_runner:
+      answer.total_count === jobs.length && ended !== undefined && failed.every((job) => time(job.started_at) >= ended),
+    count: shown.length,
+    named,
+  };
+}
+
+/** What an item names of a failed run: `failed_job` and `failed_step`, the next ones as `failed_job_2` and so on. */
+export function failedJobIds(jobs: RunJobs): Record<string, string> {
+  return Object.fromEntries(
+    jobs.named.flatMap(({ job, step }, index): [string, string][] => {
+      const nth = index === 0 ? '' : `_${String(index + 1)}`;
+      return [[`failed_job${nth}`, job], ...(step === null ? [] : [[`failed_step${nth}`, step] as [string, string]])];
+    }),
+  );
+}

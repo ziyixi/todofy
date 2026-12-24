@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""Start the scheduled workflows whose schedule GitHub skipped (config/github-workflows.toml `redispatch_hours`).
+"""Start what GitHub left undone on main: the schedules it skipped and the runs it gave no machine.
 
-GitHub starts this repository's scheduled runs hours late and drops some. Deploy's job `schedules` runs this on main
-after every CI run there and hourly: for each listed workflow with `redispatch_hours`, it reads the workflow's latest
-runs on main that a schedule started or a workflow's job token dispatched, and when the newest of them started longer
-ago than that, or there is none, dispatches the workflow on main without inputs. Home counts a run the job token
-dispatched like a scheduled one (dashboard/worker/src/github-actions.ts selfStarted), so its failure still becomes
-actions_<name>_failed and its success ends actions_schedule_missed. A failed GitHub answer is printed and passed over:
-the job never fails for one, and Home's actions_schedule_missed stays the alarm.
+Deploy's job `schedules` runs this on main after every CI run there and hourly (config/github-workflows.toml lists the
+workflows). A failed GitHub answer is printed and passed over: the job never fails for one, and Home stays the alarm.
+
+- Skipped schedules (`redispatch_hours`): GitHub starts this repository's scheduled runs hours late and drops some. For
+  each such workflow this reads the latest runs on main that a schedule started or a workflow's job token dispatched,
+  and when the newest of them started longer ago than that, or there is none, dispatches the workflow on main without
+  inputs. Home counts a run the job token dispatched like a scheduled one (dashboard/worker/src/github-actions.ts
+  selfStarted), so its failure still becomes actions_<name>_failed and its success ends actions_schedule_missed.
+- Runs without a machine (every workflow Home reads, `watch = "home"`): when GitHub finds no runner for a job within
+  about 15 minutes, it cancels the job before its first step and the run fails (`unassigned`; December 2026: most macOS
+  jobs). Nothing of that job ran, so once the run is the workflow's newest one that no person started, its failed jobs
+  run again: an hour after the first attempt, two after the second and so on, for RERUN_DAYS days. Home says
+  actions_no_runner meanwhile (dashboard/worker/src/run-jobs.ts judges the same answer by the same rule; both read
+  dashboard/worker/test/fixtures/run-jobs-cases.json).
 
     GH_TOKEN=… GITHUB_REPOSITORY=<owner>/<name> python3 .github/scripts/redispatch.py
 
-One line per listed workflow: `REDISPATCH_FRESH`, `REDISPATCH_STARTED` (with `::warning::`) or `REDISPATCH_FAILED`
-with `step=read|dispatch` and a fixed code. Standard library only (the runner's own Python).
+One line per workflow with redispatch_hours: `REDISPATCH_FRESH`, `REDISPATCH_STARTED` (with `::warning::`) or
+`REDISPATCH_FAILED` with `step=read|dispatch` and a fixed code. One line per run without a machine: `RERUN_STARTED` or
+`RERUN_GIVEN_UP` (with `::warning::`), or `RERUN_WAITS`; `RERUN_FAILED` with `step=read|jobs|rerun` when GitHub did not
+answer. Standard library only (the runner's own Python).
 """
 
 from __future__ import annotations
@@ -39,6 +48,12 @@ JOB_TOKEN_ACTOR = "github-actions[bot]"
 # The events whose runs do what the schedule does; a push run may only test (code-backup's dry run).
 EVENTS = ("schedule", "workflow_dispatch")
 RUNS_PER_PAGE = 20
+# The events that start a workflow on main without a person (SELF_EVENTS in dashboard/worker/src/github-actions.ts).
+SELF_EVENTS = ("push", "schedule", "workflow_run")
+FAILED = ("failure", "timed_out", "startup_failure")
+# A run without a machine is started again for this long after it was created: about eleven attempts.
+RERUN_DAYS = 3
+JOBS_PER_PAGE = 100
 MAX_BYTES = 1_000_000
 
 # A GitHub API request: method, path and JSON body to the decoded answer (None for an empty one); raises GithubError.
@@ -61,33 +76,55 @@ def listed(path: Path = LIST) -> list[tuple[str, int]]:
     ]
 
 
-def counted_at(run: object) -> datetime | None:
-    """When a run on main that a schedule started, or a job token dispatched, was created; None for any other run."""
+def watched(path: Path = LIST) -> list[tuple[str, str]]:
+    """Each workflow of this repository whose runs Home reads, and the one event it counts ("": every one)."""
+    entries = tomllib.loads(path.read_text()).get("workflow", [])
+    return [
+        (entry["file"], str(entry.get("events", "")))
+        for entry in entries
+        if entry.get("repository") == "public" and entry.get("watch") == "home" and FILE.match(str(entry.get("file")))
+    ]
+
+
+def started_alone(run: object, events: tuple[str, ...]) -> bool:
+    """Whether a run on main was started by one of these events, or by a workflow's job token."""
     if not isinstance(run, dict) or run.get("head_branch") != "main":
-        return None
+        return False
     actor = run.get("triggering_actor")
     login = actor.get("login") if isinstance(actor, dict) else None
-    if run.get("event") != "schedule" and not (run.get("event") == "workflow_dispatch" and login == JOB_TOKEN_ACTOR):
-        return None
+    return run.get("event") in events or (run.get("event") == "workflow_dispatch" and login == JOB_TOKEN_ACTOR)
+
+
+def time_of(run: dict[str, Any], field: str) -> datetime | None:
+    """One of a run's times; None when it is missing or names no zone."""
     try:
-        created = datetime.fromisoformat(str(run.get("created_at")))
+        at = datetime.fromisoformat(str(run.get(field)))
     except ValueError:
         return None
-    return created if created.tzinfo is not None else None
+    return at if at.tzinfo is not None else None
+
+
+def counted_at(run: object) -> datetime | None:
+    """When a run on main that a schedule started, or a job token dispatched, was created; None for any other run."""
+    return time_of(run, "created_at") if isinstance(run, dict) and started_alone(run, ("schedule",)) else None
+
+
+def runs_of(request: Request, repository: str, file: str, event: str) -> list[Any]:
+    """The workflow's latest runs on main, newest first; only the event's when one is named."""
+    only = f"&event={event}" if event else ""
+    path = f"/repos/{repository}/actions/workflows/{file}/runs?branch=main{only}"
+    answer = request("GET", f"{path}&exclude_pull_requests=true&per_page={RUNS_PER_PAGE}", None)
+    runs = answer.get("workflow_runs") if isinstance(answer, dict) else None
+    if not isinstance(runs, list):
+        raise GithubError("GITHUB_ANSWER_INVALID")
+    return runs
 
 
 def newest(request: Request, repository: str, file: str) -> datetime | None:
     """The creation of the workflow's newest counted run on main, or None when its latest pages have none."""
     found: list[datetime] = []
     for event in EVENTS:
-        path = (
-            f"/repos/{repository}/actions/workflows/{file}/runs"
-            f"?branch=main&event={event}&exclude_pull_requests=true&per_page={RUNS_PER_PAGE}"
-        )
-        answer = request("GET", path, None)
-        runs = answer.get("workflow_runs") if isinstance(answer, dict) else None
-        if not isinstance(runs, list):
-            raise GithubError("GITHUB_ANSWER_INVALID")
+        runs = runs_of(request, repository, file, event)
         found += [at for run in runs if (at := counted_at(run)) is not None]
     return max(found, default=None)
 
@@ -112,6 +149,66 @@ def redispatch(request: Request, repository: str, workflows: list[tuple[str, int
             continue
         shown = "none" if age is None else str(age)
         lines.append(f"::warning::REDISPATCH_STARTED file={file} age_hours={shown} bound_hours={hours}")
+    return lines
+
+
+def newest_failed(runs: list[Any]) -> dict[str, Any] | None:
+    """The newest run no person started, when it failed: None while a newer one is unfinished, or after a success."""
+    alone = [run for run in runs if started_alone(run, SELF_EVENTS) and isinstance(run.get("id"), int)]
+    for run in sorted(alone, key=lambda run: run["id"], reverse=True):
+        if run.get("status") != "completed" or run.get("conclusion") == "success":
+            return None
+        if run.get("conclusion") in FAILED:
+            return run
+    return None
+
+
+def unassigned(answer: object) -> bool:
+    """Whether a failed run failed only because GitHub found no machine for one of its jobs.
+
+    Such a job is cancelled without a runner and without a step. A job that failed on a machine is the run's own
+    failure, unless it only started once that job had ended: a gate, which fails because of it.
+    """
+    rows, total = (answer.get("jobs"), answer.get("total_count")) if isinstance(answer, dict) else (None, None)
+    if not isinstance(rows, list) or not all(isinstance(job, dict) for job in rows):
+        raise GithubError("GITHUB_ANSWER_INVALID")
+    if total != len(rows):  # a job this page leaves out may have failed by itself
+        return False
+    ended = [
+        str(job.get("completed_at"))
+        for job in rows
+        if job.get("conclusion") == "cancelled" and not job.get("runner_id") and not job.get("steps")
+    ]
+    broken = [str(job.get("started_at")) for job in rows if job.get("conclusion") in FAILED]
+    return bool(ended) and all(started >= min(ended) for started in broken)
+
+
+def rerun(request: Request, repository: str, workflows: list[tuple[str, str]], now: datetime) -> list[str]:
+    """Start the failed jobs of each workflow's newest run again when GitHub gave it no machine; a line for each."""
+    lines = []
+    for file, event in workflows:
+        step = "read"
+        try:
+            run = newest_failed(runs_of(request, repository, file, event))
+            created, ended = (None, None) if run is None else (time_of(run, "created_at"), time_of(run, "updated_at"))
+            if run is None or created is None or ended is None:
+                continue
+            step, path = "jobs", f"/repos/{repository}/actions/runs/{run['id']}"
+            if not unassigned(request("GET", f"{path}/jobs?filter=latest&per_page={JOBS_PER_PAGE}", None)):
+                continue
+            attempt = run.get("run_attempt")
+            hours = attempt if isinstance(attempt, int) else 1
+            named = f"file={file} run_id={run['id']} attempt={hours}"
+            if now - created >= timedelta(days=RERUN_DAYS):
+                lines.append(f"::warning::RERUN_GIVEN_UP {named} after_days={RERUN_DAYS}")
+            elif now - ended < timedelta(hours=hours):
+                lines.append(f"RERUN_WAITS {named} hours={hours}")
+            else:
+                step = "rerun"
+                request("POST", f"{path}/rerun-failed-jobs", None)
+                lines.append(f"::warning::RERUN_STARTED {named}")
+        except GithubError as error:
+            lines.append(f"RERUN_FAILED file={file} step={step} code={error}")
     return lines
 
 
@@ -156,7 +253,8 @@ def main() -> int:
     if not token or not REPOSITORY.match(repository):
         print("REDISPATCH_ENV_MISSING: GH_TOKEN and GITHUB_REPOSITORY", file=sys.stderr)
         return 1
-    for line in redispatch(github(token), repository, listed(), datetime.now(UTC)):
+    request, now = github(token), datetime.now(UTC)
+    for line in redispatch(request, repository, listed(), now) + rerun(request, repository, watched(), now):
         print(line, flush=True)
     return 0
 

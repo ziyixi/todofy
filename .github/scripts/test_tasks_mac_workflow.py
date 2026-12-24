@@ -163,6 +163,11 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(self.publish("second"), (0, "::notice::tasks-mac-v1.2 exists: nothing to publish\n"))
         self.assertEqual((self.published(), self.feed.read_text()), ("first", FEED.format(901)))
 
+    def test_a_first_publish_that_comes_after_a_newer_build_leaves_the_feed_alone(self) -> None:
+        self.feed.write_text(FEED.format(901))
+        self.assertEqual(self.publish("late"), (0, ""))
+        self.assertEqual((self.published(), self.feed.read_text()), ("late", FEED.format(901)))
+
 
 if __name__ == "__main__":
     unittest.main()

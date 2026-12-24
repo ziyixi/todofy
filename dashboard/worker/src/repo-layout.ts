@@ -23,6 +23,7 @@ import {
   ACTIONS_TIMEOUT_MS,
   actionsConfig,
   ACTIONS_DISABLED_CODE,
+  ACTIONS_NO_RUNNER_CODE,
   ACTIONS_OVERDUE_CODE,
   ACTIONS_WORKFLOWS,
   askedWaitMs,
@@ -400,7 +401,7 @@ const WORKFLOWS_DIR = '.github/workflows';
 export function actionsFixScope(code: string): FixScope | null {
   const workflow = ACTIONS_WORKFLOWS.find((entry) => entry.code === code);
   if (workflow !== undefined) return { root: `${WORKFLOWS_DIR}/${workflow.file}`, paths: [], truncated: false };
-  if (code === ACTIONS_OVERDUE_CODE || code === ACTIONS_DISABLED_CODE)
+  if ([ACTIONS_NO_RUNNER_CODE, ACTIONS_OVERDUE_CODE, ACTIONS_DISABLED_CODE].includes(code))
     return { root: WORKFLOWS_DIR, paths: [], truncated: false };
   return null;
 }

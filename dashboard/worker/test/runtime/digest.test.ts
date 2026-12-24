@@ -25,6 +25,8 @@ import {
   runsUrl,
   type ActionsWorkflowFile,
 } from '../../src/github-actions.ts';
+import { jobsUrl } from '../../src/run-jobs.ts';
+import jobCases from '../fixtures/run-jobs-cases.json';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -268,15 +270,18 @@ describe('GitHub Actions on main', () => {
         workflows: ACTIONS_ENABLED_WORKFLOWS.map((file) => ({ path: `.github/workflows/${file}`, state: 'active' })),
       }),
     );
-    // Each tick makes its ACTIONS_READS_PER_TICK reads: the first takes the list's first workflows.
+    const jobs = jobsUrl(REPOSITORY, 101);
+    h.routes.set(jobs, () => Response.json(jobCases.cases[2]?.answer));
+    // Each tick makes its ACTIONS_READS_PER_TICK reads: the first takes the list's first workflows. The failed run's jobs
+    // are asked for right after it, once.
     await h.tick('2026-09-29T10:00:00Z');
-    expect(github(h)).toEqual(files.slice(0, ACTIONS_READS_PER_TICK).map(url));
+    expect(github(h)).toEqual([url(ci), jobs, ...files.slice(1, ACTIONS_READS_PER_TICK).map(url)]);
     expect((await h.snapshot()).digest.items.find((item) => item.code === 'actions_ci_failed')).toEqual({
       source: 'dashboard',
       code: 'actions_ci_failed',
       severity: 'warning',
       since: '2026-09-29T09:40:00.000Z',
-      metrics: { failure: 1, run_id: 101, workflow_id: 7001 },
+      metrics: { failure: 1, run_id: 101, workflow_id: 7001, jobs_failed: 2 },
     });
     // While it fails, ci.yml is read on every tick right after the workflow in turn, and the others go on in turn.
     let seen = github(h).length;
@@ -287,7 +292,7 @@ describe('GitHub Actions on main', () => {
       expect(sent).toHaveLength(ACTIONS_READS_PER_TICK);
       expect(sent[1]).toBe(url(ci));
     }
-    expect(new Set(github(h))).toEqual(new Set(files.map(url)));
+    expect(new Set(github(h))).toEqual(new Set([jobs, ...files.map(url)]));
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([
       'dashboard:actions_ci_failed:warning',
     ]);
@@ -305,6 +310,45 @@ describe('GitHub Actions on main', () => {
     expect(next).toHaveLength(ACTIONS_READS_PER_TICK);
     expect(next).not.toContain(url(ci));
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
+  });
+
+  it('names the failed job and step in the item, and a run that got no machine as a wait', async () => {
+    h = await startFlows({
+      queueProbe: true,
+      policy: await agentPolicy(),
+      bindings: {
+        CANARY_UTC_HOUR: '23',
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
+      },
+    });
+    const [ci, deploy] = files;
+    if (ci === undefined || deploy === undefined) throw new Error('no workflows');
+    for (const file of files) h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
+    h.routes.set(url(ci), listing('failure', 201, '2026-09-29T09:40:00Z'));
+    h.routes.set(url(deploy), listing('failure', 202, '2026-09-29T06:00:00Z'));
+    h.routes.set(jobsUrl(REPOSITORY, 201), () => Response.json(jobCases.cases[2]?.answer));
+    h.routes.set(jobsUrl(REPOSITORY, 202), () => Response.json(jobCases.cases[0]?.answer));
+    await h.tick('2026-09-29T10:00:00Z');
+    await h.tick('2026-09-29T10:30:00Z');
+    const stored = await (
+      await h.queue()
+    ).probeSelect<{ code: string; evidence: string }>(
+      "SELECT code, evidence FROM ops_items WHERE code LIKE 'actions_%' ORDER BY code",
+    );
+    expect(stored.map(({ code, evidence }) => ({ code, ...(JSON.parse(evidence) as object) }))).toMatchObject([
+      {
+        code: 'actions_ci_failed',
+        metrics: { failure: 1, run_id: 201, jobs_failed: 2 },
+        ids: {
+          failed_job: 'Build-and-test',
+          failed_step: 'Run-the-tests',
+          failed_job_2: 'Gate',
+          failed_step_2: 'Read-the-results',
+        },
+      },
+      { code: 'actions_no_runner', metrics: { workflows_waiting: 1, waiting_hours: 4, deploy_waiting_hours: 4 } },
+    ]);
   });
 
   it("reads main's top-level tree once the ops policy is loaded, and keeps only the directories' names", async () => {
