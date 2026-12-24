@@ -12,7 +12,7 @@
 //   `reset` lets a registration in that window go without a registered passkey's proof; `off`, unset or empty send
 //   `off`);
 // - with `--secrets-file` (Worker secrets, hidden in wrangler's output): the owner's addresses, the analytics token
-//   and, when set, the read-only GitHub token (GitHub environment secrets, masked in the public Actions log).
+//   and, when set, the read-only GitHub token, the grants' signing seed and the repair task's token (GitHub environment secrets, masked in the public Actions log).
 //
 // Home has no committed-resource guard. `secrets` warns (without refusing) when the analytics token is the deploy
 // token.
@@ -24,7 +24,7 @@
 // deploy-vars-inputs exec: GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN DASHBOARD_GITHUB_ACTIONS_TOKEN DASHBOARD_OPS_FIX_GRANT_KEY
-// deploy-vars-inputs secrets: CF_DEPLOY_TOKEN
+// deploy-vars-inputs secrets: DASHBOARD_REPAIR_WAKE_TOKEN CF_DEPLOY_TOKEN
 import { BUILD_SHA, SettingError, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 import { fitsWorkerSecret } from './worker-secret-size.mjs';
 
@@ -32,6 +32,8 @@ import { fitsWorkerSecret } from './worker-secret-size.mjs';
 const GITHUB_TOKEN = /^[A-Za-z0-9_]{20,255}$/;
 // The Ed25519 signing seed for Ops-Fix-Grant trailers (worker/src/guardrails/fix-grant.ts): 32 bytes as 64 lowercase hex.
 const OPS_FIX_GRANT_KEY = /^[0-9a-f]{64}$/;
+// The token of the owner's scheduled repair task as Home reads it (worker/src/guardrails/wake.ts TOKEN).
+const REPAIR_WAKE_TOKEN = /^[A-Za-z0-9_-]{20,512}$/;
 
 /** The longest registration window a deploy opens (passkeys.ts): the owner registers within it, and it closes by itself. */
 export const PASSKEY_WINDOW_MAX_HOURS = 2;
@@ -91,6 +93,8 @@ const deploy = workerDeploy(import.meta.url, {
     { name: 'GITHUB_ACTIONS_TOKEN', from: 'DASHBOARD_GITHUB_ACTIONS_TOKEN', pattern: GITHUB_TOKEN, optional: true },
     // Optional (docs/setup.md): 64-hex Ed25519 signing seed for Ops-Fix-Grant trailers (guardrails/fix-grant.ts).
     { name: 'OPS_FIX_GRANT_KEY', from: 'DASHBOARD_OPS_FIX_GRANT_KEY', pattern: OPS_FIX_GRANT_KEY, optional: true },
+    // Optional (docs/setup.md): starts the owner's scheduled repair task and nothing else (guardrails/wake.ts).
+    { name: 'REPAIR_WAKE_TOKEN', from: 'DASHBOARD_REPAIR_WAKE_TOKEN', pattern: REPAIR_WAKE_TOKEN, optional: true },
   ],
   // A value the map carries over Cloudflare's per-variable bound fails here, not at the upload (worker-secret-size.mjs).
   fits: fitsWorkerSecret,

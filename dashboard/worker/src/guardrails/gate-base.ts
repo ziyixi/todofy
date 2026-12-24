@@ -49,6 +49,7 @@ import {
 } from './switches.ts';
 import { DecisionTokens, newId } from './tokens.ts';
 import { CLEARED, observedAfter, runVerdict, type RunVerdict, type VerifySpec } from './verify.ts';
+import type { FixWake } from './wake.ts';
 import { capDayStart } from './windows.ts';
 
 export type GuardCode = GuardRefusal | Refusal | ProofRefusal | 'item_not_found' | 'item_changed';
@@ -321,11 +322,15 @@ export interface GuardDeps {
   readonly proofs?: PasskeyProofs;
   /** Optional 64-hex Ed25519 seed (OPS_FIX_GRANT_KEY) used to sign Ops-Fix-Grant trailers. */
   readonly fixGrantKey?: string | undefined;
+  /** The wakes of the fix runs (wake.ts); absent: only the policy's windows let one take work. */
+  readonly wake?: FixWake;
   /** Optional public GitHub config used for post-merge commit scope verification. */
   readonly mergedScopeEnv?: MergedScopeEnv | undefined;
   /** Optional fetch override for post-merge commit scope verification (tests). */
   readonly scopeFetch?: ScopeFetch | undefined;
 }
+
+const NO_WAKES: FixWake = { open: () => false, seen: () => undefined };
 
 const NO_PROOFS: PasskeyProofs = { consumeProof: () => 'proof_unknown' };
 
@@ -540,6 +545,8 @@ export abstract class GuardBase {
 
   protected readonly fixGrantKey?: string | undefined;
 
+  protected readonly wake: FixWake;
+
   protected readonly mergedScopeEnv?: MergedScopeEnv | undefined;
 
   protected readonly scopeFetch?: ScopeFetch | undefined;
@@ -567,6 +574,7 @@ export abstract class GuardBase {
     this.fixSplits = deps.fixSplits ?? (() => ({}));
     this.proofs = deps.proofs ?? NO_PROOFS;
     this.fixGrantKey = deps.fixGrantKey;
+    this.wake = deps.wake ?? NO_WAKES;
     this.mergedScopeEnv = deps.mergedScopeEnv;
     this.scopeFetch = deps.scopeFetch;
     this.leases = new Leases(deps.storage.sql, deps.readRows);

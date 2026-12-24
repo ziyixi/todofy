@@ -17,7 +17,8 @@
   },
   "worker_secrets": {
     "home": {
-      "CF_ANALYTICS_TOKEN": "<Cloudflare token with account analytics read>"
+      "CF_ANALYTICS_TOKEN": "<Cloudflare token with account analytics read>",
+      "REPAIR_WAKE_TOKEN": "<token of the scheduled repair task's API trigger at claude.ai/code/routines>"
     },
     "ziyixi-notion-publish": {
       "GITHUB_DISPATCH_TOKEN": "<GitHub token for this repository: Actions Read/Write and Deployments Read>"

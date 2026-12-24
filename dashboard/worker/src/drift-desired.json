@@ -670,6 +670,12 @@
           "source": "config"
         },
         {
+          "name": "REPAIR_WAKE_TOKEN",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
+        },
+        {
           "name": "STORAGE",
           "type": "service",
           "source": "config"

@@ -54,7 +54,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { recentOutOfWindow } from './conditions.ts';
 import { optionOf, sealPlan } from './fingerprint.ts';
 import { issueFixGrants, verifyMergedCommitScope } from './fix-grant.ts';
-import { ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT, type FixLock } from './lease.ts';
+import { EXPLAIN_LOCK, ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT, type FixLock } from './lease.ts';
 import {
   attemptsAllowed,
   citesRule,
@@ -90,8 +90,6 @@ export const EXPLAIN_MAX = 8;
 export const EXPLAIN_EVERY_MS = DAY_MS;
 /** The brief's outlook of the fix runs names at most this many items (the brief lists at most 20 waiting). */
 const OUTLOOK_MAX = 50;
-/** An explanation lock's `approval` (lease.ts takeLock): it approves nothing, so no fix's CI failures carry over to it. */
-const EXPLAIN_LOCK = 'explain';
 
 /** An accepted operation's expected signals hold this long when it has no timed end. */
 export const EXPECT_UNTIMED_MS = DAY_MS;
@@ -539,7 +537,8 @@ export abstract class GuardRound extends GuardBase {
 
   /**
    * ops_fix_list: inside a fix-run window, with the agent mode `allow_t1`, the approved code changes not locked, at
-   * most the day's merges left (handoutsUsed), each locked for the policy's lock maximum. An approval whose handouts
+   * most the day's merges left (handoutsUsed), each locked for the policy's lock maximum. A run Home woke itself
+   * (wake.ts) needs no window. An approval whose handouts
    * ended without a report FIX_UNREPORTED_MAX times is void instead: the item returns to the owner with its plan, so a
    * run that merges and never reports cannot take the same approval in every window. Never Home's self-test item: its
    * code change is synthetic (approved under its read-only exception), and it stays approved until its next reset. Nor
@@ -552,7 +551,7 @@ export abstract class GuardRound extends GuardBase {
     const policy = this.validPolicy();
     // The code changes Home approves itself join the queue first: those written before the policy said so, and those a
     // fix run gave back with a new plan (within autoApprove's count per item).
-    if (policy !== null && slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) !== null)
+    if (policy !== null && this.fixRunsNow(policy, now))
       this.storage.transactionSync(() => {
         this.autoApproveWaiting(policy, now);
       });
@@ -581,8 +580,8 @@ export abstract class GuardRound extends GuardBase {
       if (policy === null) return this.refuse(call, 'agent_off');
       const mode = this.switches.effective('agent_mode', this.state());
       if (mode !== 'allow_t1') return this.refuse(call, mode === 'off' ? 'agent_off' : 'agent_read_only');
-      if (slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) === null)
-        return this.refuse(call, 'out_of_window');
+      if (!this.fixRunsNow(policy, now)) return this.refuse(call, 'out_of_window');
+      this.wake.seen(now);
       const locked = this.leases.locked(now);
       let left = policy.policy.fix_run.merges_per_day - this.handoutsUsed(capDayStart(policy.policy, now), now);
       const fixes: FixAssignment[] = [];
@@ -652,6 +651,38 @@ export abstract class GuardRound extends GuardBase {
       })),
     );
     return { ...outcome, fixes: signed };
+  }
+
+  /** Whether a fix run may take work at `now`: in the policy's window, or because Home woke it (wake.ts). */
+  private fixRunsNow(policy: OpsPolicy, now: number): boolean {
+    const slot = slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now);
+    return slot !== null || this.wake.open(now);
+  }
+
+  /** The approved code changes, oldest first; never Home's self-test item. */
+  private approvedFixes(): number[] {
+    return this.readRows<{ number: number }>(
+      "SELECT number FROM ops_items WHERE state = 'approved_pending_fix' AND NOT (app = ? AND code = ?) ORDER BY state_at, number",
+      HOME_SOURCE,
+      SELFTEST_CODE,
+    ).map((row) => row.number);
+  }
+
+  /**
+   * The approved code changes ops_fix_list would hand to a run that called at `now`, whatever the window: what Home
+   * wakes one for (wake.ts). None while the day's merges are used up, or another run holds an approval: that run takes
+   * the rest before it ends. Null while the agent may not act at all.
+   */
+  repairsWaiting(now: number): number | null {
+    const policy = this.validPolicy();
+    if (policy === null || this.switches.effective('agent_mode', this.state()) !== 'allow_t1') return null;
+    if (this.leases.fixing(now)) return 0;
+    const left = policy.policy.fix_run.merges_per_day - this.handoutsUsed(capDayStart(policy.policy, now), now);
+    const waiting = this.approvedFixes().filter((number) => {
+      const item = this.inbox.get(number);
+      return item !== null && item.plan !== null && !fixOutlived(item, securityClass(policy, item));
+    });
+    return Math.max(0, Math.min(left, waiting.length));
   }
 
   /**
@@ -807,6 +838,7 @@ export abstract class GuardRound extends GuardBase {
       if (lockMisused(lock?.approval, policy, item, input)) return this.refuse(call, 'lock_invalid');
       if (movedSince(lock, item) || (sealed !== null && before?.etag !== item.etag))
         return this.refuse(call, 'item_changed');
+      this.wake.seen(now);
       if (input.result === 'merged' || input.result === 'explained') return this.fixEnded(call, input, item, lock);
       const failures = (lock?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
       if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
