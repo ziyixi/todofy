@@ -2,9 +2,9 @@
   "controller": "on",
   "convergence": {
     "api": {
-      "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
+      "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
       "observed": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
-      "state": "converged"
+      "state": "due"
     },
     "books": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -22,9 +22,9 @@
       "state": "converged"
     },
     "dashboard": {
-      "desired": "4a72e6278cdf157c92b33ae91a4c85839b2375d7",
+      "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
       "observed": "4a72e6278cdf157c92b33ae91a4c85839b2375d7",
-      "state": "converged"
+      "state": "due"
     },
     "fleet": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -32,8 +32,8 @@
       "state": "converged"
     },
     "flows": {
-      "desired": "526b78665c8615c17f61521c2b2b471ecab7920b",
-      "observed": "02a341f83d9e579131cfad3624aef8b34dc227ab",
+      "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
+      "observed": "526b78665c8615c17f61521c2b2b471ecab7920b",
       "state": "due"
     },
     "kv-store": {
@@ -97,8 +97,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "526b78665c8615c17f61521c2b2b471ecab7920b",
-      "observed": "49104dbfd17d2eefa663f2b33c442f93b9008ea8",
+      "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
+      "observed": "526b78665c8615c17f61521c2b2b471ecab7920b",
       "state": "due"
     },
     "recall": {
@@ -156,22 +156,18 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 51476087393,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51476087393",
-    "source": "526b78665c8615c17f61521c2b2b471ecab7920b",
-    "tree": "9e304f0964bfd1556fa9c6bd8d20df15408b1e7c"
+    "id": 51480608342,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51480608342",
+    "source": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
+    "tree": "2d0510db91ae2947eef27f24c6d0fcbf934cf971"
   },
   "holds": [],
-  "run": 51476788588,
+  "run": 51480781262,
   "units": {
     "api": {
-      "check": {
-        "run": "https://github.com/ziyixi/todofy/actions/runs/51445087552",
-        "source": "02a341f83d9e579131cfad3624aef8b34dc227ab"
-      },
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51426264482",
-      "source": "ac72047983c3a0e74b9591e88a909dfb6c5340ae"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51480608342",
+      "source": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e"
     },
     "books": {
       "check": {
@@ -203,13 +199,9 @@
       "source": "448756e1d44d5a22756a88552176459d8a97295c"
     },
     "dashboard": {
-      "check": {
-        "run": "https://github.com/ziyixi/todofy/actions/runs/51445087552",
-        "source": "02a341f83d9e579131cfad3624aef8b34dc227ab"
-      },
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51439811254",
-      "source": "4a72e6278cdf157c92b33ae91a4c85839b2375d7"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51480608342",
+      "source": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e"
     },
     "fleet": {
       "check": {
@@ -222,8 +214,8 @@
     },
     "flows": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51476087393",
-      "source": "526b78665c8615c17f61521c2b2b471ecab7920b"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51480608342",
+      "source": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e"
     },
     "kv-store": {
       "image": "ghcr.io/ziyixi/todofy-kv-store@sha256:2baa2a1c992da4b3a88bc9601069d3e4754991abd96b0fd302732585e53b7d88",
@@ -327,8 +319,8 @@
     "private": {
       "gitlink": "0877e6ba7f05cc4ca59e133f32373f9d90313707",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51476087393",
-      "source": "526b78665c8615c17f61521c2b2b471ecab7920b"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51480608342",
+      "source": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e"
     },
     "recall": {
       "check": {
