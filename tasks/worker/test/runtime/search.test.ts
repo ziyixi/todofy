@@ -105,3 +105,20 @@ test('says how many completed tasks match only when no open one does', async () 
   expect(all.completed_match_count ?? 0).toBe(0);
   expect((await list('nothing has these words')).completed_match_count ?? 0).toBe(0);
 });
+
+test('counts completed matches only for a plain search', async () => {
+  const done = await create('tasks', { title: 'Synthetic attic elsewhere' });
+  const { etag } = (await (await harness.fetch(`/api/tasks/v1/tasks/${done}`)).json()) as { etag: string };
+  const body = { etag, request_id: randomUUID() };
+  expect((await harness.mutate('POST', `/api/tasks/v1/tasks/${done}:complete`, body)).status).toBe(200);
+  expect(await list('attic')).toMatchObject({ completed_match_count: 1 });
+  const leaf = await create('tasks', { title: 'A task without children' });
+  // A listing by ID that also says `search`: what it does not ask for is not counted, and no words are needed.
+  const selectors: Record<string, string>[] = [{ parent_id: leaf }, { task_ids: leaf }, { key_result_id: 'none' }];
+  for (const selector of selectors) {
+    const found = await list('attic', selector);
+    expect(found.tasks ?? [], Object.keys(selector)[0]).toEqual([]);
+    expect(found.completed_match_count ?? 0, Object.keys(selector)[0]).toBe(0);
+  }
+  expect((await list('', { parent_id: leaf })).tasks ?? []).toEqual([]);
+});
