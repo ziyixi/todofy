@@ -85,6 +85,7 @@ const MAIN_TOOLS = [
   'schedule_list',
   'schedule_next',
   'schedule_set',
+  'schedule_slots_set',
   'schedule_start',
   'schedule_sync',
   'schedule_text_get',

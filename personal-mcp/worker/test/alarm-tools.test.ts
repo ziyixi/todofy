@@ -354,13 +354,14 @@ it('changes the registry as the only schedule there is, and says which alarms it
   expect(nextFor(records, 'chatgpt', START + HOUR)).toMatchObject({ task: 'new', trial: false, work: null });
 });
 
-it('marks both alarm tools as writes', async () => {
+it('marks the alarm tools as writes', async () => {
   const tools = await listTools('alarms', (server) => {
     registerAlarmTools(server, createTestRecords());
   });
   expect(tools.map((tool) => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
     ['schedule_next', false],
     ['schedule_set', false],
+    ['schedule_slots_set', false],
   ]);
 });
 

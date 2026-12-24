@@ -34,7 +34,31 @@ connectors to other services, and one message to each assistant. Three things be
 The registry holds the schedule and each task's text. `assistant_setup` lists each enabled task's `channel`. `alarms` is
 the complete list: for each entry, there is one alarm in that channel with the entry's time, zone, days and exact
 `prompt`. One that matches stays, a missing one is set, and any other alarm that calls `schedule_next` is stopped. Two
-channels need separate alarms even at the same time. In one channel and zone, tasks due within ten minutes of the first share
+channels need separate alarms even at the same time. The `tasks` of an entry only say what it is for.
+
+### Fixed times
+
+An alarm asks what is due, and the registry answers, so an alarm need not know its tasks. A channel can have fixed times
+(`slots`, table `channel_slots`, `worker/src/slots.ts`): then `alarms` has one entry for each of them, every day, and
+nothing else. No alarm of that channel rings on some weekdays only, once, or only for missed runs, and a new, changed or
+stopped task changes none of them. What is done on which day is in the tasks' own crons.
+
+- **Read and changed.** `schedule_list` and `assistant_setup` show `slots`. `schedule_slots_set(channel, times)` sets the
+  whole new list of one channel, as `HH:MM` in Los Angeles time and at most 24, for the assistant in charge and at the
+  owner's word. It changes no task. An empty list takes the fixed times away, and the channel's alarms follow its tasks
+  again ([below](#alarms-by-task-time)). The times are data in the store and its backup. The code holds none.
+- **A time between two alarms** is kept as it was given. The task is done at the next alarm, where it counts as on time.
+  `schedule_set` answers with `off_slot`: the time, the `nearest` fixed time and the one it is `done_at`. A reminder is only
+  offered times still to come.
+  `assistant_check` names such tasks under `tasks_on_slot`. A task due up to two minutes after an alarm is still done at it.
+- **Missed runs** need no alarm of their own: any later one of the channel hands them out, as long as they are
+  [worth making up](assistant-records.md#how-a-missed-run-is-made-up).
+- `alarms_one_chat` has the fixed times of all channels together, each once.
+
+### Alarms by task time
+
+In a channel without fixed times, the alarms are worked out from the tasks.
+In one channel and zone, tasks due within ten minutes of the first share
 the last time in that group. For example, 07:30 and 07:40 share the 07:40 alarm. A 07:41 task needs another one.
 
 A missed run waits for the next alarm of its channel. Where none rings between 90 minutes after the task's time (a run
@@ -42,14 +66,17 @@ that was cut off counts as unfinished only then) and the end of its `valid_minut
 after that time and marked `make_up`. A run that is not worth making up for two hours gets it halfway between those 90
 minutes and its end. An alarm in another time zone does not count. A make-up alarm has the same prompt and says nothing
 when nothing was missed. These come last in the list, so that an assistant with a limited number of alarms sets the
-others first. A change of a task's time or rule can add or remove one.
+others first. A change of a task's time or rule can add or remove one. Where nobody set `valid_minutes`, they are worked out
+with 720, and with 1440 for a reminder.
+
+A task that comes once has an alarm with a `date`, which rings once ([a reminder](assistant-records.md#a-reminder)).
+
+### What an alarm does
 
 Each alarm calls `schedule_next` with its channel, works through the returned tasks one at a time and finishes each
 with `schedule_finish`. After a `use` redirect, report the finish on the named connection and return to the original
 connection with the same channel. A null task still carries `instructions`. Follow them and end the run, usually in
 silence. Only an alarm may claim tasks. Use `schedule_list` to check progress from a conversation.
-
-A task that comes once has an alarm with a `date`, which rings once ([a reminder](assistant-records.md#a-reminder)).
 
 An assistant with a single conversation sets the times in `alarms_one_chat`, all with the top-level `alarm_prompt`,
 which names no channel. A call without a channel can take work from **any** channel.
@@ -58,11 +85,11 @@ Check the next natural runs and their message destinations. A successful
 setup call alone cannot show where a message went.
 
 A channel no task is in, for example after its last task moved elsewhere, is refused with `unknown_channel`: its alarm
-has to go. A channel whose tasks are all stopped stays silent. A task that was given no channel (`own`) gets no alarm by
+has to go. One that has fixed times, or whose tasks are all stopped, stays silent. A task that was given no channel (`own`) gets no alarm by
 channel and is handed to none, so `alarms` leaves it to `tasks_without_channel` and `assistant_check` names it under
 `tasks_channel`.
 
-`schedule_set` answers with the updated alarms, again the complete list.
+`schedule_set` and `schedule_slots_set` answer with the updated alarms, again the complete list.
 
 An assistant whose scheduler holds each task by itself, with a prompt of its own, still works: its run starts with
 `schedule_start` and its list is reported with `schedule_sync` ([records](assistant-records.md)).
@@ -112,6 +139,7 @@ own connector to that service.
 | Tasks, mail, notes, Watch, Recall, Work, plans | The apps, through the tools | Nothing to do |
 | The skill | [`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md) served by `assistant_setup` (part `skill`). Read details with `guide` from [shared topics](../plugin/guides.md) and each app's `assistant/guide.md` | Copied; `assistant_check` tells an old copy by its version line |
 | What the assistant knows about the owner, and what the owner decided and prefers | [Memory](../../memory/README.md), through `memory_look` and `memory_save`; a scheduled run is handed the list | Nothing to do: the next one reads the same |
+| When the alarms of a channel ring | `channel_slots` | The new one sets the same alarms from `alarms` |
 | Which tasks run, when, whose they are, and their history | `scheduled_tasks`, `scheduled_runs` | `assistant_take_over` moves them; the history goes on |
 | What each task does | `task_texts` (`schedule_list` with a task, `schedule_text_set`) | Handed to the run by `schedule_next` or `schedule_start` as `work` |
 | The operations round's and briefs' instructions | The private policy, served by Home | Nothing to do |
