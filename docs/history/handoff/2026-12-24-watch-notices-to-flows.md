@@ -7,7 +7,7 @@ Archived: 2026-12-24
 
 ## Changes
 
-- `page_changed` and `page_broken` start at 2026-12-24T03:00:00Z (`start.from`) and are no longer on trial. Watch records a
+- `page_changed` and `page_broken` start at 2026-12-24T07:00:00Z (`start.from`) and are no longer on trial. Watch records a
   change confirmed, or a failure that began, at or after the same moment (`TOLD_BY_FLOWS_FROM`) without a task of its own.
   The change stays in the change list, the failure in the assistant's feed.
 - Found by a review of the trial version, and fixed here:
@@ -23,6 +23,9 @@ Archived: 2026-12-24
 
 ## Evidence
 
+- On trial with the real apps on 2026-12-24, before this merged: a changed page and a page taken away each made one run
+  within five minutes. The first asked the model, which found the change worth a look; both ended at the task step, where
+  nothing was made.
 - `watch/worker/test/runtime/notify.test.ts`: changes and failures on both sides of the moment; one digest with the earlier
   ones, no task for the later ones, and every event kept.
 - `flows/worker/test/engine.test.ts` and `flows/faults`: one task for a change and for a failure from the moment on, none

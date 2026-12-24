@@ -144,13 +144,14 @@ export function nextWorkDue(store: Store, now: number): number {
   return due;
 }
 
+/** Flows whose source has given no answer for START_STUCK_MS, or never gave one. */
 export function stuckFlowCount(store: Store, now: number): number {
   let count = 0;
   for (const plan of PLANS) {
     if (!plan.parsed.start.list) continue;
     const row = store.flow(plan.id);
     if (!row || row.paused) continue;
-    if (row.error && row.last_answer !== null && now - row.last_answer > START_STUCK_MS) count += 1;
+    if (row.error && now - (row.last_answer ?? 0) > START_STUCK_MS) count += 1;
   }
   return count;
 }

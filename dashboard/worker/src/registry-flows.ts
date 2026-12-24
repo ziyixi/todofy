@@ -199,7 +199,7 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'web-watch',
     name: '网页监视',
     group: 'content',
-    description: '网页、订阅与接口按计划检查，确认的变化进收件箱，每日摘要与紧急变化在 Tasks 创建任务。',
+    description: '网页、订阅与接口按计划检查，确认的变化进收件箱，再由自动化在 Tasks 创建任务。',
     order: 3,
     stages: [
       { id: 'source', name: '网站', entry: null, signals: [], note: '被监视的网站在面板之外' },
@@ -217,6 +217,7 @@ export const FLOWS: readonly FlowDef[] = [
         entry: 'watch',
         signals: ['notify_unsettled'],
         counters: ['intents_sent_today'],
+        note: '这里只数切换到自动化以前的提醒',
       },
     ],
     canary: null,

@@ -24,7 +24,7 @@ import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 const HOUR = 80 * 60_000;
 const DAY = 24 * 60 * 60_000;
 /** Whole days back to when Watch told the owner itself, before TOLD_BY_FLOWS_FROM. */
-const BEFORE_FLOWS = -Math.max(1, Math.ceil((Date.now() - Date.parse('2026-12-24T03:00:00Z')) / DAY) + 1) * DAY;
+const BEFORE_FLOWS = -Math.max(1, Math.ceil((Date.now() - Date.parse('2026-12-24T07:00:00Z')) / DAY) + 1) * DAY;
 
 /** The service with Storage's second copy at hand, which every Watch makes of its first backup. */
 async function start(context: ServiceTestContext, timeScale = 1): Promise<RunningService> {

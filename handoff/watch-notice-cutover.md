@@ -6,7 +6,7 @@ Updated: 2026-12-24
 Area: flows, watch, dashboard
 Check: owner: none; an agent deletes Watch's old path once a flow has made a real task
 
-The plan is [flows/docs/design.md](../flows/docs/design.md), section 8. Both sides carry the same time T, 2026-12-24T03:00:00Z:
+The plan is [flows/docs/design.md](../flows/docs/design.md), section 8. Both sides carry the same time T, 2026-12-24T07:00:00Z:
 `start.from` in `page_changed.yaml` and `page_broken.yaml`, and `TOLD_BY_FLOWS_FROM` in `watch/worker/src/limits.ts`.
 
 ## Remaining

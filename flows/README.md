@@ -9,7 +9,7 @@ tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs
 
 ## Watch notification cutover
 
-`page_changed` and `page_broken` make the tasks about watched pages since 2026-12-24T03:00:00Z, the time both files name in
+`page_changed` and `page_broken` make the tasks about watched pages since 2026-12-24T07:00:00Z, the time both files name in
 `start.from`. Watch tells only what happened before it (`TOLD_BY_FLOWS_FROM` in `watch/worker/src/limits.ts`), so a change
 or a failure makes one task ([docs/design.md](docs/design.md), section 8). Watch's old path is deleted next.
 

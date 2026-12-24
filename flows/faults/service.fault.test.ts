@@ -29,6 +29,7 @@ import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const PAPER_URL = 'https://papers.example.test/synthetic-paper.pdf';
 
 const api = (service: RunningService) => service.client(FlowsUiService);
@@ -143,6 +144,85 @@ serviceTest('falls back with a substituted summary when the model router is unav
   const done = await api(service).getRun({ name: started.name });
   expect(done.steps.find((s) => s.step === 'summary')?.state).toBe(StepState.SUBSTITUTED);
   expect(tasks.calls).toBe(1);
+});
+
+serviceTest(
+  'takes a link sent again later for the same book, and one it could not fetch for a new one',
+  async (test) => {
+    fakeBackupCopies(test.binding('BACKUP_COPIES'));
+    fakeWatch(test);
+    // Like the shelf: a book sent without a name is named by its address, and one that has no file yet is fetched again.
+    const shelf = new Map<string, Book_State>();
+    let fetched: Book_State = Book_State.FAILED;
+    const createTime = { seconds: BigInt(Math.floor((Date.now() - HOUR) / 1000)), nanos: 0 };
+    const row = (name: string) => ({
+      name,
+      title: 'Synthetic Paper [v2]',
+      createTime,
+      state: shelf.get(name) ?? Book_State.FAILED,
+    });
+    const books = test.mock('books', BooksUiService);
+    expectCall(books.createBook).willRepeatedly(
+      reply(({ bookId, book }) => {
+        const name = `books/${bookId || (book?.sourceUri === PAPER_URL ? 'at-its-address' : 'elsewhere')}`;
+        if (row(name).state === Book_State.FAILED) shelf.set(name, Book_State.UPLOADING);
+        return row(name);
+      }),
+    );
+    expectCall(books.getBook).willRepeatedly(
+      reply(({ name }) => {
+        shelf.set(name, fetched);
+        return row(name);
+      }),
+    );
+    expectCall(books.listPassages).willRepeatedly(reply({ passages: [{ text: 'A synthetic paragraph.' }] }));
+    const tasks: string[] = [];
+    expectCall(test.binding('TASKS'), { method: 'createInboxTask' }).willRepeatedly(
+      reply(({ args }) => {
+        tasks.push((args?.[0] as { title: string }).title);
+        return { task_id: `task-${String(tasks.length)}`, subtask_ids: [], replayed: false };
+      }),
+    );
+    expectCall(test.mock('model_router', ModelService).generate).willRepeatedly(fail('unavailable'));
+    const service = await test.start();
+    await waitReady(service);
+    const send = async (requestId: string) => {
+      const { name } = await api(service).startRun({ parent: 'flows/paper', inputs: { link: PAPER_URL }, requestId });
+      await eventually(async () => {
+        await service.advanceClock(5 * MINUTE);
+        expect((await api(service).getRun({ name })).state).not.toBe(State.RUNNING);
+      });
+      await service.advanceClock(11 * MINUTE);
+      return api(service).getRun({ name });
+    };
+
+    expect(await send('00000000-0000-4000-8000-000000000021')).toMatchObject({ state: State.DONE });
+    fetched = Book_State.READY;
+    expect(await send('00000000-0000-4000-8000-000000000022')).toMatchObject({ state: State.DONE });
+    expect(tasks).toEqual([`读 ${PAPER_URL}（没能放上书架）`, '读 Synthetic Paper [v2]']);
+    expect(await send('00000000-0000-4000-8000-000000000023')).toMatchObject({
+      state: State.QUIET,
+      line: '已经在书架上',
+      uri: 'https://books.ziyixi.science/#book/at-its-address',
+    });
+    expect(tasks).toHaveLength(2);
+    expect([...shelf]).toEqual([['books/at-its-address', Book_State.READY]]);
+  },
+);
+
+serviceTest('takes nothing in for a week while Storage has no Dropbox', async (test) => {
+  expectCall(test.binding('BACKUP_COPIES')).willRepeatedly(fail('NOT_CONFIGURED'));
+  fakeWatch(test);
+  const service = await test.start();
+  const pause = () => api(service).pauseFlow({ name: 'flows/page_changed' });
+  // A pause, a run or the time of a poll would keep this app's own copy from coming back. A few hours at a time, so that
+  // it asks Storage again and again.
+  for (let hours = 0; hours < 48; hours += 4) {
+    await expect(pause()).rejects.toThrow();
+    await service.advanceClock(4 * HOUR);
+  }
+  await service.advanceClock(6 * DAY);
+  await pause();
 });
 
 /** Waits until every run of a flow has ended, and for two more polls: what was seen starts nothing again. */

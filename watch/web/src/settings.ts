@@ -567,8 +567,13 @@ function policyFields({ draft, box, onInput }: Controls): Child[] {
           '默认约 1 分钟后再打开一次，只报两次都在的变化；关掉后，自己在变的内容也会报',
         )
       : null,
-    check(box('urgent', '紧急提醒'), '每次确认的变化立即建一个 Tasks 任务'),
-    draft.urgent ? null : check(box('digest', '每日摘要进 Tasks'), '不勾时变化只在这里的变化列表和助理的晨报里出现'),
+    check(box('urgent', '紧急提醒'), '每次确认的变化由「自动化」建一个 Tasks 任务，写了关注点的先判断值不值得看'),
+    draft.urgent
+      ? null
+      : check(
+          box('digest', '每日摘要进 Tasks'),
+          '同样由「自动化」一个变化建一个任务；不勾时只在这里的变化列表和助理的晨报里出现',
+        ),
     check(box('shadow', '影子模式（7 天）'), '把会被过滤的变化也显示出来，方便调整规则'),
     check(box('maskNumbers', '数字也遮盖'), '计数器、浏览量等数字只是噪声时'),
     check(box('disableDefaultMasks', '关闭默认遮盖'), '相对时间、时间戳、随机串也算变化'),
