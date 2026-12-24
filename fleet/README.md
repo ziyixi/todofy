@@ -7,7 +7,7 @@ Newsletter 的未确认数量是几类记录的合计，可能包含历史运行
 只有投递和采编的未确认记录、最近一次投递被邮件服务拒绝，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
 才作为警告交给 Home；其余计数只作提示。时限依据 06:00（洛杉矶）开始、之后每小时接续的每日任务，按当地日历日期判断，夏令时不影响，见 `worker/src/health.ts`。
 Fleet 只显示计数；运行、期刊与思源存档的详情在 Newsletter 控制台，按 Newsletter 自己的 SQLite 记录读取。
-Fleet 保留只读；提醒的关闭与恢复在 Home 管理。导航地址由本应用 `wrangler.toml` 的公开 `HOME_URL` 与
+Fleet 保留只读；提醒的关闭与恢复在 Home 管理。Newsletter 控制台的地址由本应用 `wrangler.toml` 的公开
 `NEWSLETTER_URL` 声明（`tools/cloud-config/generate.py` 按公开配置生成），UI 构建时读取；不从观察报告或另一应用的配置推断地址。
 
 Newsletter 的“内容配置”显示生效版本、摘要、上次检查目标、固定摘要、尝试与成功时间及安全错误码。

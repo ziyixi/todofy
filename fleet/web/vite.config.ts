@@ -6,7 +6,7 @@ import { offlineShell } from '@ziyixi/offline-shell/vite';
 import { defineConfig } from 'vite';
 
 const { vars } = parse(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')) as {
-  vars: Record<'HOME_URL' | 'NEWSLETTER_URL', string>;
+  vars: Record<'NEWSLETTER_URL', string>;
 };
 
 export default defineConfig({
@@ -15,9 +15,8 @@ export default defineConfig({
   // @ziyixi/ui-kit and @ziyixi/query-kit are linked from the workspace with React and TanStack Query as peers: one
   // copy of each, the app's own (a second TanStack Query would hold a second QueryClient context).
   resolve: { dedupe: ['react', 'react-dom', '@tanstack/react-query'] },
-  // Public navigation (Home, the Newsletter console), declared in ../wrangler.toml, never written in UI source.
+  // Public navigation (the Newsletter console), declared in ../wrangler.toml, never written in UI source.
   define: {
-    'import.meta.env.VITE_HOME_URL': JSON.stringify(vars.HOME_URL),
     'import.meta.env.VITE_NEWSLETTER_URL': JSON.stringify(vars.NEWSLETTER_URL),
   },
   build: {
