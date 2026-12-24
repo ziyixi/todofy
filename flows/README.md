@@ -7,11 +7,10 @@ behind Access and an `Ops` entrypoint Home reads. Its catalog entry, Home tile a
 Deploy release job and registrations all follow [app.toml](app.toml) (`python3
 tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs/service-catalog.md)).
 
-## Watch notification cutover
+## The tasks about watched pages
 
-`page_changed` and `page_broken` make the tasks about watched pages since 2026-12-24T07:00:00Z, the time both files name in
-`start.from`. Watch tells only what happened before it (`TOLD_BY_FLOWS_FROM` in `watch/worker/src/limits.ts`), so a change
-or a failure makes one task ([docs/design.md](docs/design.md), section 8). Watch's old path is deleted next.
+`page_changed` and `page_broken` make them since 2026-12-24T07:00:00Z, the time both files name in `start.from`. Watch told
+the owner of what happened before it, so that line stays ([docs/design.md](docs/design.md), section 8).
 
 ## Checks
 

@@ -118,8 +118,6 @@ export class FakeServer {
   readonly images = new Map<string, SnapshotImage>();
   /** What GetActivity answers: nothing counted yet, until a test sets it; null fails. */
   activity: Activity | null = create(ActivitySchema, { name: 'activity', recordStartTime: timestampFromMs(NOW) });
-  /** What the health view says of today's tasks. */
-  tasks: MessageInitShape<typeof ServiceStatusSchema> = {};
   /** What PreviewWatch answers (a function of the request's watch). */
   preview: (watch: Watch) => PreviewWatchResponse = () => create(PreviewWatchResponseSchema, {});
   /** What CapturePage answers. */
@@ -329,7 +327,6 @@ export class FakeServer {
       pausedWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.PAUSED).length,
       suppressedChangeCount: this.changes.filter((item) => item.state === Change_State.SUPPRESSED).length,
       browserLimitMs: 480_000,
-      ...this.tasks,
       build: 'test',
       backup: this.backupStatus(),
     });

@@ -79,8 +79,6 @@ describe('what makes a condition a new occurrence', () => {
     ['its failure count', 'delivery_failed', { count: 1 }, { count: 1, age: 9 }, { count: 2 }],
     ['its failure count', 'policy_error', { count: 1 }, { count: 1, age: 9 }, { count: 2 }],
     ['its count of broken watches', 'watches_broken', { count: 1 }, { count: 1, age: 9 }, { count: 2 }],
-    ['its open notices', 'notify_unsettled', { open: 1, failed: 0 }, { open: 1, failed: 0 }, { open: 2, failed: 0 }],
-    ['its failed notices', 'notify_unsettled', { open: 1, failed: 0 }, { open: 1, failed: 0 }, { open: 1, failed: 1 }],
     [
       "a batch's revision, not its count",
       'newsletter_side_effect_unknown',

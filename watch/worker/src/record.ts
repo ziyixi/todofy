@@ -8,10 +8,9 @@ import { rereadsInBrowser } from './block-read.ts';
 import type { ReadConfig } from './config.ts';
 import { contentSha, viewOf, type Content } from './content.ts';
 import { confirmAt, nextCheckAt, nextUtcMidnight } from './etiquette.ts';
-import { isJudged } from './evaluate-reads.ts';
 import type { EvidencePair } from './evidence.ts';
 import type { FailureCode } from './health.ts';
-import { changeId, changeIdAt } from './ids.ts';
+import { changeId } from './ids.ts';
 import type { ChangeJudge } from './judge.ts';
 import {
   ALARM_ERROR_RETRY_MS,
@@ -21,8 +20,6 @@ import {
   CONFIRM_WINDOW_DELAYS,
   DAY,
   MINUTE,
-  TOLD_BY_FLOWS_FROM,
-  URGENT_PER_DAY,
   URL_MIN_SPACING_MS,
 } from './limits.ts';
 import type { ObtainDeps } from './obtain.ts';
@@ -209,27 +206,15 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
       ...(at.fetchedAt !== null ? { last_fetch_at: at.fetchedAt } : {}),
     });
     countFailure(deps.store, row.id, at.now, failures);
-    const policy = config.notify === 'none' || start >= TOLD_BY_FLOWS_FROM ? 'none' : 'digest';
-    for (const kind of events) deps.store.enqueue(kind, row.id, null, policy, at.now);
+    for (const kind of events) deps.store.recordHealth(kind, row.id, at.now);
     // Past its window the change is decided as it was seen: the page showed it, and nothing refuted it.
     if (pending !== undefined && !windowOpen && !lost) decideAsSeen(c, pending, NOTE_UNCONFIRMED);
   });
 }
 
-/**
- * How a confirmed change is told: as the owner chose, but a page of any change or new items that reports for a third
- * time within a day waits for the daily digest instead of interrupting again. `none` once 自动化 tells it.
- */
-function policyOf({ deps, row, config, at }: Omit<Checked, 'status'>): ReadConfig['notify'] {
-  if (at.now >= TOLD_BY_FLOWS_FROM) return 'none';
-  if (config.notify !== 'urgent' || !isJudged(config)) return config.notify;
-  return deps.store.toldSince(row.id, changeIdAt(at.now - DAY), URGENT_PER_DAY) < URGENT_PER_DAY ? 'urgent' : 'digest';
-}
-
 /** Confirms a pending change as it was seen (no confirmation fetch could compare it), with `note` in its summary. */
 export function decideAsSeen(c: Omit<Checked, 'status'>, pending: ChangeRow, note: string): void {
   const { deps, at } = c;
-  const policy = policyOf(c);
   deps.store.updateChange(pending.id, {
     state: 'confirmed',
     resolve_time: at.now,
@@ -241,7 +226,6 @@ export function decideAsSeen(c: Omit<Checked, 'status'>, pending: ChangeRow, not
     ...(pending.snapshot_id === null ? {} : { baseline_id: pending.snapshot_id }),
   });
   countDecision(deps.store, c.row.id, pending.detect_time, 'confirmed');
-  deps.store.enqueue('change_confirmed', c.row.id, pending.id, policy, at.now);
 }
 
 /**
@@ -332,7 +316,6 @@ export async function draftOf(content: Content, sha: string): Promise<Draft> {
 
 /** Records a change that is confirmed as soon as it is seen, and moves the notified state (inside a transaction). */
 function confirmAtOnce(c: Checked, change: ChangeRow, seen: Partial<WatchRow>): void {
-  const policy = policyOf(c);
   c.deps.store.insertChange(change);
   c.deps.store.updateWatch(c.row.id, {
     ...successFields(c, 'changed'),
@@ -340,12 +323,11 @@ function confirmAtOnce(c: Checked, change: ChangeRow, seen: Partial<WatchRow>): 
     ...(change.snapshot_id === null ? {} : { baseline_id: change.snapshot_id }),
   });
   countDecision(c.deps.store, c.row.id, change.detect_time, 'confirmed');
-  c.deps.store.enqueue('change_confirmed', c.row.id, change.id, policy, c.at.now);
 }
 
 /**
  * Confirms a pending change inside a transaction: the change becomes CONFIRMED, the notified state moves to
- * `baselineId` (null: a revert keeps it), and the outbox gets the event.
+ * `baselineId` (null: a revert keeps it).
  */
 export function confirmIn(
   c: Checked,
@@ -354,7 +336,6 @@ export function confirmIn(
   seen: Partial<WatchRow>,
   fields: Partial<ChangeRow>,
 ): void {
-  const policy = policyOf(c);
   c.deps.store.updateChange(pending.id, {
     ...fields,
     state: 'confirmed',
@@ -369,7 +350,6 @@ export function confirmIn(
     ...(baselineId === null ? {} : { baseline_id: baselineId }),
   });
   countDecision(c.deps.store, c.row.id, pending.detect_time, 'confirmed');
-  c.deps.store.enqueue('change_confirmed', c.row.id, pending.id, policy, c.at.now);
 }
 
 /**

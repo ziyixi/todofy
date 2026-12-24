@@ -75,7 +75,7 @@ class DeployOrderTest(unittest.TestCase):
         for failed, waiting, others in (
             ("ui", {"links", "tasks", "dashboard", "website"}, set()),
             ("storage", {"todofy", "tasks", "dashboard"}, {"ui"}),
-            ("tasks", {"watch", "dashboard"}, {"links"}),
+            ("tasks", {"flows", "dashboard"}, {"links", "watch"}),
         ):
             with self.subTest(failed=failed):
                 verdicts = {unit: dict(due) for unit in {failed} | waiting | others}

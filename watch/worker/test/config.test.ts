@@ -35,7 +35,6 @@ describe('readConfig', () => {
       confirmDelayMinutes: 1,
       intervalMinutes: 360,
       fetcher: 'http',
-      notify: 'digest',
       locale: 'zh-CN,zh;q=0.9,en;q=0.8',
     });
   });

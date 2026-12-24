@@ -11,7 +11,6 @@
  * its end. It writes nothing into the evidence bucket: it reads and checks every copy.
  */
 import { type SqlBackup, type SqlRestore, sqlRestore } from '@ziyixi/backup-kit';
-import { settleOutbox } from '@ziyixi/notify-kit';
 import { Store } from './store.ts';
 
 /**
@@ -21,15 +20,12 @@ import { Store } from './store.ts';
 export const RESTORE_SEQUENCE_GAP = 2 ** 32;
 
 /**
- * Keeps the old state from acting again, in the last step's transaction: every notification and task request not sent
- * yet is settled without sending (the changes stay in the inbox), and the event feed's sequence moves ahead with its
+ * Keeps the old state from acting again, in the last step's transaction: the event feed's sequence moves ahead with its
  * floor, so a reader's saved position expires (CURSOR_EXPIRED: one gap, then a new baseline) and no new event repeats a
  * sequence it saw.
  */
-function freshStart(sql: SqlStorage, now: number): void {
+function freshStart(sql: SqlStorage): void {
   const store = new Store(sql);
-  store.run(`UPDATE notifications SET delivered_at = ? WHERE delivered_at IS NULL`, now);
-  settleOutbox(store, now);
   const head = store.one<{ seq: number }>(`SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`)?.seq ?? 0;
   const moved = head + RESTORE_SEQUENCE_GAP;
   store.run(`DELETE FROM sqlite_sequence WHERE name = 'notifications'`);
@@ -39,8 +35,10 @@ function freshStart(sql: SqlStorage, now: number): void {
 
 export function watchRestore(backup: SqlBackup): SqlRestore {
   return sqlRestore(backup, {
-    finish: (sql, _state, now) => {
-      freshStart(sql, now);
+    finish: (sql) => {
+      freshStart(sql);
     },
+    // The task requests of Watch's own notices, until 2026-12-24.
+    retiredTables: ['intents'],
   });
 }

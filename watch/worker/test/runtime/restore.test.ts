@@ -1,10 +1,10 @@
 /**
- * docs/backup.md rehearsed with the real WatchState in workerd: a store with watches, changes, notifications, a task
- * request Tasks never created and page evidence (texts and a screenshot) backs itself up from its alarm at the daily
+ * docs/backup.md rehearsed with the real WatchState in workerd: a store with watches, changes, events, a table an older
+ * release left and page evidence (texts and a screenshot) backs itself up from its alarm at the daily
  * slot (owner writes refused meanwhile, Home's view after); tools/backup-restore.ts downloads the backup with wrangler,
  * checks it and uploads it into the bucket of a new namespace; the owner names it there through the API (the private
  * binding may not, other writes wait); the new store then equals the old one row for row, its empty evidence bucket
- * holds every object byte for byte, and nothing old acts again: no task, no Work report (the event feed's positions
+ * holds every object byte for byte, and nothing old acts again (the event feed's positions
  * expire). A new object whose bucket names a newest backup restores it by itself before it looks at a page. An object the
  * Worker no longer addresses stops its alarm. The monthly restore drill restores the newest backup
  * into the scratch object with this same restore and the store keeps its end. Synthetic pages only.
@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BackupRestore_State, BackupStatus_State } from '@ziyixi/proto/common/backup/v1/backup_pb';
-import { Watch_Fetcher, Watch_NotifyPolicy } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { Watch_Fetcher } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { EXCLUDED_TABLES } from '../../src/backup.ts';
 import { RESTORE_SEQUENCE_GAP } from '../../src/restore.ts';
 import { loadBucket, saveBucket, wranglerThroughFiles } from '../../../../tools/worker-test/wrangler-files.mts';
@@ -52,7 +52,7 @@ let b: Harness | undefined;
 let work: string;
 
 beforeAll(async () => {
-  a = await startHarness({ evidence: true, backups: true, browser: true, tasks: true });
+  a = await startHarness({ evidence: true, backups: true, browser: true });
   work = await mkdtemp(join(tmpdir(), 'watch-restore-'));
 });
 
@@ -95,9 +95,8 @@ const tool = (...args: string[]) =>
   );
 
 /**
- * A day of a store: three watches (one rendered with a screenshot), changes, a digest, an urgent task, one more of each
- * waiting, and a task request Tasks never created; then the daily slot backs it up. Answers the open task request, the
- * watch feed's position and the store's rows.
+ * A day of a store: three watches (one rendered with a screenshot) and changes; then the daily slot backs it up.
+ * Answers the watch feed's position and the store's rows.
  */
 async function backUpADayOfStore() {
   a.sites.html(SHOP, shop(0));
@@ -116,7 +115,6 @@ async function backUpADayOfStore() {
       displayName: '合成：门票',
       uri: ALERT,
       checkIntervalMinutes: 60,
-      notifyPolicy: Watch_NotifyPolicy.URGENT,
       stability: { skipConfirmation: true },
     },
   });
@@ -134,16 +132,13 @@ async function backUpADayOfStore() {
   await a.run(T0 + 3 * HOUR);
   await a.clock(T0 + 14 * HOUR);
   await a.run(T0 + 14 * HOUR);
-  const sent = (await a.tasksState()).tasks.length;
-  expect(sent).toBe(2);
   a.sites.html(SHOP, shop(2));
   a.sites.html(ALERT, alert(2));
-  await a.tasks({ create: 'throw' });
   await a.clock(T0 + 16 * HOUR);
   await a.run(T0 + 16 * HOUR);
-  const [open] = await a.sql<{ intent_id: string }>(`SELECT intent_id FROM intents WHERE state = 'open'`);
-  expect(open).toBeDefined();
-  expect(await a.sql(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)).toEqual([{ n: 1 }]);
+  // What a backup of an older release still holds: the task requests of Watch's own notices.
+  await a.sql(`CREATE TABLE intents (intent_id TEXT PRIMARY KEY, state TEXT NOT NULL)`);
+  await a.sql(`INSERT INTO intents VALUES ('old', 'open')`);
   const cursor = (await privateClient(a).pollWatchEvents({ baseline: true, cursor: '', pageSize: 100 })).cursor;
   expect(await a.sql(`SELECT count(*) AS n FROM evidence_snapshots WHERE image_key != ''`)).not.toEqual([{ n: 0 }]);
 
@@ -179,8 +174,9 @@ async function backUpADayOfStore() {
   expect(reasonOf(await rejection(a.backup.restoreBackup({ name: 'backupStatus', backup: '' })))).toBe(
     'STORE_NOT_EMPTY',
   );
+  await a.sql(`DROP TABLE intents`);
   const source = await dump(a);
-  return { open, cursor, source };
+  return { cursor, source };
 }
 
 /** The owner's machine restores the newest backup into a new namespace, whose next alarm backs it up again. */
@@ -201,7 +197,6 @@ async function restoreIntoNewNamespace() {
     evidence: true,
     backups: true,
     browser: true,
-    tasks: true,
     persistTo: target,
     unsettled: true,
   });
@@ -269,15 +264,18 @@ async function restoreIntoNewNamespace() {
   )
     .get('backups/2026-10-02T112300Z/manifest.json')
     .then((object) => object?.json())) as Manifest;
-  // Every table is in the backup but those left out on purpose and the kit's record of the copied files.
+  // Every table is in the backup but those left out on purpose and the kit's record of the copied files. The retired one
+  // stays in the backup and does not come back.
+  expect(manifest.tables.map((table) => table.name)).toContain('intents');
+  const tables = manifest.tables.filter((table) => table.name !== 'intents');
   const all = await a.sql<{ name: string }>(
     `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*' ORDER BY name`,
   );
-  expect(manifest.tables.map((table) => table.name)).toEqual(
+  expect(tables.map((table) => table.name)).toEqual(
     all.map((table) => table.name).filter((name) => ![...EXCLUDED_TABLES, 'backup_evidence'].includes(name)),
   );
   expect(done?.tables.map((table) => [table.table, table.restoredRowCount, table.expectedRowCount])).toEqual(
-    manifest.tables.map((table) => [table.name, table.rows, table.rows]),
+    tables.map((table) => [table.name, table.rows, table.rows]),
   );
   expect(
     manifest.evidence.objects.filter((object) => object.key.startsWith('captures/')).length,
@@ -299,21 +297,17 @@ const LONG = { timeout: 300_000 };
 describe('backup and restore of the real WatchState', () => {
   // The whole rehearsal starts a process for each of the owner's commands: past two minutes on a busy runner.
   it('backs up at the daily slot, restores into a new namespace, and nothing old acts again', LONG, async () => {
-    const { open, cursor, source } = await backUpADayOfStore();
+    const { cursor, source } = await backUpADayOfStore();
     const { copy, manifest, restoredAt } = await restoreIntoNewNamespace();
 
     // Row for row, but for what keeps the old state from acting again.
     const restored = await dump(copy);
     expect(Object.keys(restored)).toEqual(Object.keys(source));
     for (const name of Object.keys(source))
-      if (!['notifications', 'intents', 'sqlite_sequence', 'meta'].includes(name))
+      if (!['notifications', 'sqlite_sequence', 'meta'].includes(name))
         expect(restored[name], name).toEqual(source[name]);
     const events = `SELECT id, kind, watch_id, change_id, policy, created_at, evidence_only, before_evidence, after_evidence FROM notifications ORDER BY id`;
     expect(await copy.sql(events)).toEqual(await a.sql(events));
-    expect(await copy.sql(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)).toEqual([{ n: 0 }]);
-    expect(await copy.sql(`SELECT state, last_code FROM intents WHERE intent_id = ?`, open?.intent_id ?? '')).toEqual([
-      { state: 'superseded', last_code: 'restored' },
-    ]);
     const floor = (rows: string[] | undefined) =>
       (rows ?? []).filter((row) => !row.includes(`"key":"'watch_events_floor'"`));
     expect(floor(restored.meta)).toEqual(floor(source.meta));
@@ -338,7 +332,7 @@ describe('backup and restore of the real WatchState', () => {
     const image = await copy.api.getSnapshotImage({ name: `${shown.latestSnapshot}/image` });
     expect(image.available).toBe(true);
 
-    // Nothing old acts again: a day of checks and the digest send no task, and a saved feed position expires.
+    // Nothing old acts again: a saved feed position expires, and a day of checks tells of nothing.
     expect(
       reasonOf(await rejection(privateClient(copy).pollWatchEvents({ cursor, baseline: false, pageSize: 100 }))),
     ).toBe('CURSOR_EXPIRED');
@@ -350,7 +344,9 @@ describe('backup and restore of the real WatchState', () => {
       await copy.clock(day);
       await copy.run(day);
     }
-    expect(await copy.tasksState()).toMatchObject({ calls: [], tasks: [] });
+    expect(
+      (await privateClient(copy).pollWatchEvents({ cursor: fresh.cursor, baseline: false, pageSize: 100 })).events,
+    ).toEqual([]);
     expect((await copy.api.getWatch({ name: 'watches/shop' })).health?.lastFailure).toBe(0);
     // Writes are open again.
     await copy.api.pauseWatch({ name: 'watches/shop', requestId: op() });

@@ -288,27 +288,6 @@
         "occurrence_seq": 17,
         "item": {
           "source": "watch",
-          "code": "notify_unsettled",
-          "severity": "warning",
-          "since": "2026-09-29T14:00:00Z",
-          "metrics": {
-            "open": 1,
-            "failed": 1
-          },
-          "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "send",
-            "entry": "watch"
-          },
-          "name": "attentionItems/WyJ3YXRjaCIsIm5vdGlmeV91bnNldHRsZWQiLCJmbG93cyIsIndlYi13YXRjaCIsInNlbmQiLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
-        }
-      },
-      {
-        "occurrence_seq": 18,
-        "item": {
-          "source": "watch",
           "code": "scheduler_stale",
           "severity": "warning",
           "since": "2026-10-01T01:00:00Z",
@@ -326,7 +305,7 @@
         }
       },
       {
-        "occurrence_seq": 19,
+        "occurrence_seq": 18,
         "item": {
           "source": "watch",
           "code": "watches_broken",
@@ -346,7 +325,7 @@
         }
       }
     ],
-    "head_seq": 19,
+    "head_seq": 18,
     "control_unavailable_count": 0
   },
   "tick-2/read-0": {
@@ -421,9 +400,9 @@
             "since": null
           },
           {
-            "code": "notify_unsettled",
+            "code": "scheduler_stale",
             "severity": "warning",
-            "since": "2026-09-29T14:00:00Z"
+            "since": "2026-10-01T01:00:00Z"
           }
         ],
         "metric": {
@@ -536,6 +515,78 @@
       },
       {
         "id": "storage",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "ui",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "money",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "traces",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "books",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "piano",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "api",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "memory",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "flows",
         "level": "ok",
         "reason": null,
         "checked_at": "2026-10-01T14:30:00.000Z",
@@ -645,27 +696,6 @@
         "occurrence_seq": 17,
         "item": {
           "source": "watch",
-          "code": "notify_unsettled",
-          "severity": "warning",
-          "since": "2026-09-29T14:00:00Z",
-          "metrics": {
-            "open": 1,
-            "failed": 1
-          },
-          "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "send",
-            "entry": "watch"
-          },
-          "name": "attentionItems/WyJ3YXRjaCIsIm5vdGlmeV91bnNldHRsZWQiLCJmbG93cyIsIndlYi13YXRjaCIsInNlbmQiLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
-        }
-      },
-      {
-        "occurrence_seq": 18,
-        "item": {
-          "source": "watch",
           "code": "scheduler_stale",
           "severity": "warning",
           "since": "2026-10-01T01:00:00Z",
@@ -683,7 +713,7 @@
         }
       },
       {
-        "occurrence_seq": 19,
+        "occurrence_seq": 18,
         "item": {
           "source": "watch",
           "code": "watches_broken",
@@ -703,7 +733,7 @@
         }
       },
       {
-        "occurrence_seq": 20,
+        "occurrence_seq": 19,
         "item": {
           "source": "codex-gateway",
           "code": "app_unreachable",
@@ -721,7 +751,7 @@
         }
       },
       {
-        "occurrence_seq": 21,
+        "occurrence_seq": 20,
         "item": {
           "source": "fleet",
           "code": "app_unreachable",
@@ -739,7 +769,7 @@
         }
       },
       {
-        "occurrence_seq": 22,
+        "occurrence_seq": 21,
         "item": {
           "source": "links",
           "code": "app_unreachable",
@@ -757,7 +787,7 @@
         }
       },
       {
-        "occurrence_seq": 23,
+        "occurrence_seq": 22,
         "item": {
           "source": "mailsort",
           "code": "app_unreachable",
@@ -775,7 +805,7 @@
         }
       },
       {
-        "occurrence_seq": 24,
+        "occurrence_seq": 23,
         "item": {
           "source": "model-router",
           "code": "app_unreachable",
@@ -793,7 +823,7 @@
         }
       },
       {
-        "occurrence_seq": 25,
+        "occurrence_seq": 24,
         "item": {
           "source": "newsletter",
           "code": "app_unreachable",
@@ -811,7 +841,7 @@
         }
       },
       {
-        "occurrence_seq": 26,
+        "occurrence_seq": 25,
         "item": {
           "source": "notion-publish",
           "code": "app_unreachable",
@@ -829,7 +859,7 @@
         }
       },
       {
-        "occurrence_seq": 27,
+        "occurrence_seq": 26,
         "item": {
           "source": "personal-mcp",
           "code": "app_unreachable",
@@ -847,7 +877,7 @@
         }
       },
       {
-        "occurrence_seq": 28,
+        "occurrence_seq": 27,
         "item": {
           "source": "recall",
           "code": "app_unreachable",
@@ -865,7 +895,7 @@
         }
       },
       {
-        "occurrence_seq": 29,
+        "occurrence_seq": 28,
         "item": {
           "source": "tasks",
           "code": "app_unreachable",
@@ -883,7 +913,7 @@
         }
       },
       {
-        "occurrence_seq": 30,
+        "occurrence_seq": 29,
         "item": {
           "source": "todofy",
           "code": "app_unreachable",
@@ -901,12 +931,12 @@
         }
       }
     ],
-    "head_seq": 30,
+    "head_seq": 29,
     "control_unavailable_count": 0
   },
   "tick-2/read-head": {
     "attention": [],
-    "head_seq": 30,
+    "head_seq": 29,
     "control_unavailable_count": 0
   },
   "dismiss": {
@@ -1012,27 +1042,6 @@
         "occurrence_seq": 17,
         "item": {
           "source": "watch",
-          "code": "notify_unsettled",
-          "severity": "warning",
-          "since": "2026-09-29T14:00:00Z",
-          "metrics": {
-            "open": 1,
-            "failed": 1
-          },
-          "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "send",
-            "entry": "watch"
-          },
-          "name": "attentionItems/WyJ3YXRjaCIsIm5vdGlmeV91bnNldHRsZWQiLCJmbG93cyIsIndlYi13YXRjaCIsInNlbmQiLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
-        }
-      },
-      {
-        "occurrence_seq": 18,
-        "item": {
-          "source": "watch",
           "code": "scheduler_stale",
           "severity": "warning",
           "since": "2026-10-01T01:00:00Z",
@@ -1050,7 +1059,7 @@
         }
       },
       {
-        "occurrence_seq": 19,
+        "occurrence_seq": 18,
         "item": {
           "source": "watch",
           "code": "watches_broken",
@@ -1070,7 +1079,7 @@
         }
       },
       {
-        "occurrence_seq": 20,
+        "occurrence_seq": 19,
         "item": {
           "source": "codex-gateway",
           "code": "app_unreachable",
@@ -1088,7 +1097,7 @@
         }
       },
       {
-        "occurrence_seq": 21,
+        "occurrence_seq": 20,
         "item": {
           "source": "fleet",
           "code": "app_unreachable",
@@ -1106,7 +1115,7 @@
         }
       },
       {
-        "occurrence_seq": 22,
+        "occurrence_seq": 21,
         "item": {
           "source": "links",
           "code": "app_unreachable",
@@ -1124,7 +1133,7 @@
         }
       },
       {
-        "occurrence_seq": 23,
+        "occurrence_seq": 22,
         "item": {
           "source": "mailsort",
           "code": "app_unreachable",
@@ -1142,7 +1151,7 @@
         }
       },
       {
-        "occurrence_seq": 24,
+        "occurrence_seq": 23,
         "item": {
           "source": "model-router",
           "code": "app_unreachable",
@@ -1160,7 +1169,7 @@
         }
       },
       {
-        "occurrence_seq": 25,
+        "occurrence_seq": 24,
         "item": {
           "source": "newsletter",
           "code": "app_unreachable",
@@ -1178,7 +1187,7 @@
         }
       },
       {
-        "occurrence_seq": 26,
+        "occurrence_seq": 25,
         "item": {
           "source": "notion-publish",
           "code": "app_unreachable",
@@ -1196,7 +1205,7 @@
         }
       },
       {
-        "occurrence_seq": 27,
+        "occurrence_seq": 26,
         "item": {
           "source": "personal-mcp",
           "code": "app_unreachable",
@@ -1214,7 +1223,7 @@
         }
       },
       {
-        "occurrence_seq": 28,
+        "occurrence_seq": 27,
         "item": {
           "source": "recall",
           "code": "app_unreachable",
@@ -1232,7 +1241,7 @@
         }
       },
       {
-        "occurrence_seq": 29,
+        "occurrence_seq": 28,
         "item": {
           "source": "tasks",
           "code": "app_unreachable",
@@ -1250,7 +1259,7 @@
         }
       },
       {
-        "occurrence_seq": 30,
+        "occurrence_seq": 29,
         "item": {
           "source": "todofy",
           "code": "app_unreachable",
@@ -1268,34 +1277,33 @@
         }
       }
     ],
-    "head_seq": 30,
+    "head_seq": 29,
     "control_unavailable_count": 0
   },
   "tick-3/read-head": {
     "attention": [
       {
-        "occurrence_seq": 31,
+        "occurrence_seq": 30,
         "item": {
           "source": "watch",
-          "code": "notify_unsettled",
+          "code": "watches_broken",
           "severity": "warning",
-          "since": "2026-09-29T14:00:00Z",
+          "since": "2026-09-26T14:00:00Z",
           "metrics": {
-            "open": 2,
-            "failed": 1
+            "count": 3
           },
           "target": {
             "view": "flows",
             "flow": "web-watch",
-            "stage": "send",
+            "stage": "check",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsIm5vdGlmeV91bnNldHRsZWQiLCJmbG93cyIsIndlYi13YXRjaCIsInNlbmQiLCJ3YXRjaCIsIiJd",
+          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
           "etag": "a1-*"
         }
       }
     ],
-    "head_seq": 31,
+    "head_seq": 30,
     "control_unavailable_count": 0
   },
   "restart/read-0": {
@@ -1370,9 +1378,9 @@
             "since": null
           },
           {
-            "code": "notify_unsettled",
+            "code": "scheduler_stale",
             "severity": "warning",
-            "since": "2026-09-29T14:00:00Z"
+            "since": "2026-10-01T01:00:00Z"
           }
         ],
         "metric": {
@@ -1491,6 +1499,78 @@
         "consecutive_failures": 0,
         "top_signals": [],
         "metric": null
+      },
+      {
+        "id": "ui",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "money",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "traces",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "books",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "piano",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "api",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "memory",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
+      },
+      {
+        "id": "flows",
+        "level": "ok",
+        "reason": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
+        "consecutive_failures": 0,
+        "top_signals": [],
+        "metric": null
       }
     ],
     "attention": [
@@ -1569,7 +1649,7 @@
         }
       },
       {
-        "occurrence_seq": 18,
+        "occurrence_seq": 17,
         "item": {
           "source": "watch",
           "code": "scheduler_stale",
@@ -1591,26 +1671,6 @@
       {
         "occurrence_seq": 19,
         "item": {
-          "source": "watch",
-          "code": "watches_broken",
-          "severity": "warning",
-          "since": "2026-09-26T14:00:00Z",
-          "metrics": {
-            "count": 2
-          },
-          "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
-            "entry": "watch"
-          },
-          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
-        }
-      },
-      {
-        "occurrence_seq": 20,
-        "item": {
           "source": "codex-gateway",
           "code": "app_unreachable",
           "severity": "critical",
@@ -1627,7 +1687,7 @@
         }
       },
       {
-        "occurrence_seq": 21,
+        "occurrence_seq": 20,
         "item": {
           "source": "fleet",
           "code": "app_unreachable",
@@ -1645,7 +1705,7 @@
         }
       },
       {
-        "occurrence_seq": 22,
+        "occurrence_seq": 21,
         "item": {
           "source": "links",
           "code": "app_unreachable",
@@ -1663,7 +1723,7 @@
         }
       },
       {
-        "occurrence_seq": 23,
+        "occurrence_seq": 22,
         "item": {
           "source": "mailsort",
           "code": "app_unreachable",
@@ -1681,7 +1741,7 @@
         }
       },
       {
-        "occurrence_seq": 24,
+        "occurrence_seq": 23,
         "item": {
           "source": "model-router",
           "code": "app_unreachable",
@@ -1699,7 +1759,7 @@
         }
       },
       {
-        "occurrence_seq": 25,
+        "occurrence_seq": 24,
         "item": {
           "source": "newsletter",
           "code": "app_unreachable",
@@ -1717,7 +1777,7 @@
         }
       },
       {
-        "occurrence_seq": 26,
+        "occurrence_seq": 25,
         "item": {
           "source": "notion-publish",
           "code": "app_unreachable",
@@ -1735,7 +1795,7 @@
         }
       },
       {
-        "occurrence_seq": 27,
+        "occurrence_seq": 26,
         "item": {
           "source": "personal-mcp",
           "code": "app_unreachable",
@@ -1753,7 +1813,7 @@
         }
       },
       {
-        "occurrence_seq": 28,
+        "occurrence_seq": 27,
         "item": {
           "source": "recall",
           "code": "app_unreachable",
@@ -1771,7 +1831,7 @@
         }
       },
       {
-        "occurrence_seq": 29,
+        "occurrence_seq": 28,
         "item": {
           "source": "tasks",
           "code": "app_unreachable",
@@ -1789,7 +1849,7 @@
         }
       },
       {
-        "occurrence_seq": 30,
+        "occurrence_seq": 29,
         "item": {
           "source": "todofy",
           "code": "app_unreachable",
@@ -1807,28 +1867,27 @@
         }
       },
       {
-        "occurrence_seq": 31,
+        "occurrence_seq": 30,
         "item": {
           "source": "watch",
-          "code": "notify_unsettled",
+          "code": "watches_broken",
           "severity": "warning",
-          "since": "2026-09-29T14:00:00Z",
+          "since": "2026-09-26T14:00:00Z",
           "metrics": {
-            "open": 2,
-            "failed": 1
+            "count": 3
           },
           "target": {
             "view": "flows",
             "flow": "web-watch",
-            "stage": "send",
+            "stage": "check",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsIm5vdGlmeV91bnNldHRsZWQiLCJmbG93cyIsIndlYi13YXRjaCIsInNlbmQiLCJ3YXRjaCIsIiJd",
+          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
           "etag": "a1-*"
         }
       }
     ],
-    "head_seq": 31,
+    "head_seq": 30,
     "control_unavailable_count": 0
   },
   "occurrences": [
@@ -1983,16 +2042,7 @@
       "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
       "signature": "[\"warning\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 18
-    },
-    {
-      "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
-      "source": "watch",
-      "code": "watches_broken",
-      "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
-      "signature": "[\"warning\",null,[2],null]",
-      "dismissed_at": null,
-      "occurrence_seq": 19
+      "occurrence_seq": 17
     },
     {
       "name": "attentionItems/WyJjb2RleC1nYXRld2F5IiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImNvZGV4LWdhdGV3YXkiLCIiXQ",
@@ -2001,7 +2051,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"codex-gateway\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 20
+      "occurrence_seq": 19
     },
     {
       "name": "attentionItems/WyJmbGVldCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJmbGVldCIsIiJd",
@@ -2010,7 +2060,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"fleet\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 21
+      "occurrence_seq": 20
     },
     {
       "name": "attentionItems/WyJsaW5rcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJsaW5rcyIsIiJd",
@@ -2019,7 +2069,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"links\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 22
+      "occurrence_seq": 21
     },
     {
       "name": "attentionItems/WyJtYWlsc29ydCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJtYWlsc29ydCIsIiJd",
@@ -2028,7 +2078,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"mailsort\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 23
+      "occurrence_seq": 22
     },
     {
       "name": "attentionItems/WyJtb2RlbC1yb3V0ZXIiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwibW9kZWwtcm91dGVyIiwiIl0",
@@ -2037,7 +2087,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"model-router\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 24
+      "occurrence_seq": 23
     },
     {
       "name": "attentionItems/WyJuZXdzbGV0dGVyIiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm5ld3NsZXR0ZXIiLCIiXQ",
@@ -2046,7 +2096,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"newsletter\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 25
+      "occurrence_seq": 24
     },
     {
       "name": "attentionItems/WyJub3Rpb24tcHVibGlzaCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJub3Rpb24tcHVibGlzaCIsIiJd",
@@ -2055,7 +2105,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"notion-publish\"}",
       "signature": "[\"critical\",null,[],\"2026-10-01T14:30:00.000Z\"]",
       "dismissed_at": null,
-      "occurrence_seq": 26
+      "occurrence_seq": 25
     },
     {
       "name": "attentionItems/WyJwZXJzb25hbC1tY3AiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicGVyc29uYWwtbWNwIiwiIl0",
@@ -2064,7 +2114,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"personal-mcp\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 27
+      "occurrence_seq": 26
     },
     {
       "name": "attentionItems/WyJyZWNhbGwiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicmVjYWxsIiwiIl0",
@@ -2073,7 +2123,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"recall\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 28
+      "occurrence_seq": 27
     },
     {
       "name": "attentionItems/WyJ0YXNrcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJ0YXNrcyIsIiJd",
@@ -2082,7 +2132,7 @@
       "target": "{\"view\":\"home\",\"entry\":\"tasks\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 29
+      "occurrence_seq": 28
     },
     {
       "name": "attentionItems/WyJ0b2RvZnkiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwidG9kb2Z5IiwiIl0",
@@ -2091,19 +2141,19 @@
       "target": "{\"view\":\"home\",\"entry\":\"todofy\"}",
       "signature": "[\"critical\",null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 30
+      "occurrence_seq": 29
     },
     {
-      "name": "attentionItems/WyJ3YXRjaCIsIm5vdGlmeV91bnNldHRsZWQiLCJmbG93cyIsIndlYi13YXRjaCIsInNlbmQiLCJ3YXRjaCIsIiJd",
+      "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
       "source": "watch",
-      "code": "notify_unsettled",
-      "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"send\",\"entry\":\"watch\"}",
-      "signature": "[\"warning\",null,[2,1],null]",
+      "code": "watches_broken",
+      "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
+      "signature": "[\"warning\",null,[3],null]",
       "dismissed_at": null,
-      "occurrence_seq": 31
+      "occurrence_seq": 30
     }
   ],
   "sequence": {
-    "doc": "31"
+    "doc": "30"
   }
 }

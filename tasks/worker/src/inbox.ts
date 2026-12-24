@@ -1,6 +1,6 @@
 /**
  * TaskInbox, Tasks' create-only machine entry (proto/tasks/inbox/v1/task_inbox.proto): a Workers entrypoint with one
- * RPC method, for every app whose config binds it (the outbox of @ziyixi/notify-kit is its caller). The binding's
+ * RPC method, for every app whose config binds it (自动化 is one). The binding's
  * props.source names the caller, by its own Worker name (.github/scripts/ops_bindings.py holds every config to it;
  * "private-app" for the private ones): this Worker keeps no list of them. It creates one task with its subtasks and
  * nothing else: no read, update or delete, and no HTTP route.

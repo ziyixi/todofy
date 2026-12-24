@@ -264,7 +264,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
 1. 先发占位：`home`（入口 `HomeApi`、`HomeUiApi`、`OpsAgentApi`、`ShellApps`）、`mail-hero`（入口 `MailHeroUiApi`、`MailIntake`、`Ops`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
-2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `memory` → `money` → `piano` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `flows` → `api` → `personal-mcp` → `home`。
+2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `memory` → `money` → `piano` → `todofy-core` → `traces` → `watch` → `todofy` → `mailsort` → `tasks` → `flows` → `mail-hero` → `api` → `personal-mcp` → `home`。
    互相绑定的 `api`、`books`、`fleet`、`flows`、`home`、`links`、`mail-hero`、`mailsort`、`memory`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`piano`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
 
 各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
@@ -286,11 +286,11 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `piano` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `piano-copies` | Storage 每月 |
 | `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
 | `traces` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `traces-copies` | Storage 每月 |
+| `watch` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `watch-copies` | 自带 |
 | `mailsort` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `mailsort-copies` | 自带 |
 | `tasks` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `tasks-copies` | Storage 每月 |
-| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | Storage 每月 |
-| `watch` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `watch-copies` | 自带 |
 | `flows` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `flows-copies` | Storage 每月 |
+| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | Storage 每月 |
 | `api` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `api-copies` | Storage 每月 |
 | `personal-mcp` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `personal-mcp-copies` | 自带 |
 | `dashboard` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `home-copies` | Storage 每月 |
@@ -318,7 +318,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最近 42 份每日备份（六周），另有最新 1 份手动备份；空库先拉回第二副本并自动恢复（期间拒绝写入），核对任务 ID、完成次数和邮件引用 |
 | Mailsort | [每日完整 DO 备份](../mailsort/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空对象在完成恢复前挡住写入，拉回第二副本后自动恢复，在途写入转为历史，不重放 Gmail 副作用 |
 | Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空对象在完成恢复前挡住写入，拉回第二副本后自动恢复 Work、定时任务登记和游标；订阅与待投递的事件不恢复，客户端要重新订阅，业务来源从当前状态继续，不重放缺失历史 |
-| Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空对象在完成恢复前挡住写入，拉回第二副本后自动恢复，旧通知不重发 |
+| Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空对象在完成恢复前挡住写入，拉回第二副本后自动恢复 |
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空库在完成恢复前拒绝认证写入（`RESTORE_RUNNING`），拉回第二副本后自动恢复。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
 | Newsletter | [每日 VPS 备份](../storage/docs/vps-backup.md)：SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时等待 Storage 就绪后自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动） |

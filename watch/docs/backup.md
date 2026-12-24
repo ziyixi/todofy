@@ -1,6 +1,6 @@
 # Backup and restore
 
-`WatchState` (the object `watch-v1`) holds the only copy of every watch, snapshot, change, event and task request, and
+`WatchState` (the object `watch-v1`) holds the only copy of every watch, snapshot, change and event, and
 the private bucket `watch-evidence` holds the page texts and screenshots its snapshots name. The object backs both up
 every day into its own private bucket `watch-backups` (binding `BACKUPS`), and automatically restores the latest complete backup
 into an empty object. Nothing outside the object reads that bucket; a [second copy](#second-copy) goes to Dropbox.
@@ -13,10 +13,10 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 | --- | --- |
 | `watches`, `snapshots`, `changes` | the settings and scheduler state (the reads a page is compared with included), the normalized texts (BLOBs, at most 512 KiB each), every change kept |
 | `blocks` | where each watched block was last found and how it is read |
-| `notifications`, `intents` | the outbox and event feed, the task requests to Tasks with their state |
+| `notifications` | the event feed |
 | `evidence_snapshots`, `evidence_deletions` | the evidence index, and the keys queued for deletion in `watch-evidence` |
 | `hosts`, `robots`, `ledger`, `url_fetches`, `requests` | the etiquette per host (backoff included), robots.txt verdicts, the daily request and browser ledger, the URLs' 15 minutes, the AIP-155 request log |
-| `meta` | the store's settings: digest day, guard, `pause_checks`' pause, feed floor, last pass |
+| `meta` | the store's settings: guard, `pause_checks`' pause, feed floor, last pass |
 | `watch_hours`, `check_hours` | the overview's hourly counts of changes, failures, checks and read times |
 | `op_runs` | Home's operation runs (`backup_now`, `pause_checks`, ops.catalog.v1): codes, times and counts |
 
@@ -45,7 +45,7 @@ restore for example, backs itself up at once. An empty store (no watch and nothi
 object made after a disaster cannot push the good backups out.
 
 The job copies the tables in steps, then each file a ready snapshot names that no earlier backup copied (at most 40 a step),
-then writes the manifest. While it runs the scheduler waits (no check, delivery or cleanup) and so does every write, the
+then writes the manifest. While it runs the scheduler waits (no check or cleanup) and so does every write, the
 owner's and the private `WatchApi` binding's: the API answers `BACKUP_RUNNING` and the UI says so ("正在备份，请稍后再试"). The
 copy is therefore one moment: the rows, and the files they name. A daily job takes a few seconds, the first one in a new
 bucket a minute or two.
@@ -129,7 +129,7 @@ can replace those rows. The store backs up the new rows first. Interrupted loads
 and an exhausted attempt is retried after an hour.
 
 The restore runs inside `WatchState` (`worker/src/restore.ts`, the kit's `sqlRestore`): it reads from its own
-`BACKUPS` bucket. Automatic recovery requires an empty store (no watch, snapshot, change, event, task request or evidence index;
+`BACKUPS` bucket. Automatic recovery requires an empty store (no watch, snapshot, change, event or evidence index;
 otherwise `STORE_NOT_EMPTY`). It runs in bounded alarm steps a second apart:
 
 1. it copies every file of the manifest back into `watch-evidence`, its copy's size and SHA-256 checked first; one the bucket
@@ -137,9 +137,7 @@ otherwise `STORE_NOT_EMPTY`). It runs in bounded alarm steps a second apart:
    first, so no restored row names one that is not back yet;
 2. it clears the rows a new object's alarm wrote and loads the parts, each one's SHA-256 and row count checked, its rows read
    back and compared, one transaction with the cursor, so a repeated step never loads a part twice;
-3. it counts every table against the manifest (the verification), then keeps the old state from acting again:
-   notifications the backup had not delivered are marked delivered and open task requests end `superseded` (code
-   `restored`) without being sent, so no burst of old tasks reaches Tasks; the changes stay in the inbox. The event
+3. it counts every table against the manifest (the verification), then keeps the old state from acting again: the event
    feed's sequence moves 2^32 ahead and its floor with it: a reader's saved position (Personal MCP's) gets
    `CURSOR_EXPIRED` once, reports the gap and takes a new baseline, and no new event repeats a sequence it saw, so no
    old Work report is made again. The next alarm backs the restored store up.
@@ -161,7 +159,7 @@ path today: a recent mistake is restored from the daily backup like anything els
 - **The object's data is wrong or lost, the Worker works**: point the Worker at a new object. Change `WATCH_OBJECT` in
   `worker/src/env.ts` from `watch-v1` to `watch-v2` (then `-v3`, never a name used before); the Deploy workflow ships it
   from `main`. Every route, Ops and `WatchApi` then address the new, empty object. The old one keeps its data and stops:
-  its next alarm sees that the Worker no longer addresses it and never arms another (no check, task or backup). To go
+  its next alarm sees that the Worker no longer addresses it and never arms another (no check or backup). To go
   back, set the old name again: the first API call arms its alarm. Both objects use the same `watch-evidence`, so
   evidence the new object has pruned meanwhile is gone for the old one too (its snapshots say unavailable).
 - **The namespace or the account is gone**: deploy the Worker (`docs/rebuild.md`); its `watch-v1` is a new, empty
@@ -185,7 +183,7 @@ path today: a recent mistake is restored from the daily backup like anything els
 3. Refresh the page until it says 已从 … 恢复, then compare the verification: every table `n / n 行`, evidence
    缺失 0 and 校验不符 0. A failed restore names its code; start it again (the same name or another backup).
 4. Check a watch and its evidence (查看截图); the first checks then run as after any downtime. A pending change of the
-   backup is confirmed by its confirmation fetch as usual and may be notified once.
+   backup is confirmed by its confirmation fetch as usual and may be told once.
 5. The restored object backs itself up at its next alarm, a second after the restore: 运行 and Home show that
    backup's age, then a new one every day at 11:23 UTC.
 
@@ -243,8 +241,7 @@ nothing listening there, no page is fetched.
 
 - What happened after the backup (at most a day): its changes, events and evidence. The first checks after the
   restore compare the pages with the restored notified state and report what changed since, as after any downtime.
-- Tasks the backup had not handed to Tasks yet (settled, not sent: the changes are in the inbox), and Tasks' or
-  Personal MCP's own records, which their apps keep.
+- The runs of 自动化, the tasks it made and Personal MCP's own records, which their apps keep.
 - The Worker's secrets (`ACCESS_OWNER*`, from GitHub as at every deploy) and its code and configuration (git).
 - The 15-minute caches of PreviewWatch and CapturePage, and the backup state: the new object keeps its own and backs
   itself up right after the restore.
@@ -263,11 +260,11 @@ for 35 days), as `app.toml` declares (`[platform.restore_drill] by = "self"`).
 
 - `@ziyixi/backup-kit`, `backup-copy` and `ops-kit` test the job, its files, retention, manual runs, the restore, the drill
   and the second copy themselves.
-- `worker/test/runtime/restore.test.ts` (the real `WatchState` in workerd): a day of watches, changes, a screenshot, tasks and
-  an unsent task request backed up from the alarm with writes refused meanwhile, every table but the excluded ones in it;
+- `worker/test/runtime/restore.test.ts` (the real `WatchState` in workerd): a day of watches, changes and a screenshot
+  backed up from the alarm with writes refused meanwhile, every table but the excluded ones in it;
   `download`, `verify` and `upload` with wrangler into a new namespace's bucket; the owner's restore there (the private
   binding, writes, Home's guard and its runs refused meanwhile, its own backup right after), equal row for row with every
-  file byte for byte in an empty evidence bucket; then a day of checks and the digest send no task and a saved feed position
+  file byte for byte in an empty evidence bucket; then a day of checks, and a saved feed position
   expires. Also the monthly drill, and an object the Worker no longer addresses stopping its alarm.
 - `worker/test/runtime/second-copy.test.ts`: two days' copies, each file sent once.
 - `worker/test/runtime/ops.test.ts`: `backup_now` through the `Ops` entrypoint; `worker/test/op-runs.test.ts` holds
