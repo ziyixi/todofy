@@ -583,7 +583,7 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   programs: counter('程序'),
   calls_24h: counter('近一天的调用'),
   flows: counter('流程'),
-  active_runs: counter('在跑的次数'),
+  active_runs: counter('正在运行的流程'),
   failed_runs: counter('没做成的次数'),
   stuck_flows: counter('没能开始的流程'),
   ingest_today_messages: counter('今日收件'),
@@ -682,8 +682,6 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   watches_failing: counter('检查失败的监视'),
   changes_new: counter('新变化'),
   fetches_today: counter('今日抓取'),
-  // flows
-  active_runs: counter('正在运行的流程'),
   // mailsort
   decided_today: counter('今日判断'),
   applied_today: counter('今日打标签'),
