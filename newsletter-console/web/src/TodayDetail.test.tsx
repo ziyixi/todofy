@@ -65,6 +65,16 @@ describe("the first screen's window (TodayDetail)", () => {
     expect(detail.queryByText('这次运行没有逐步的记录。')).toBeNull();
   });
 
+  it('says that a run which still waits has not begun, not that it kept no steps', async () => {
+    const recent = fixture<{ runs: Run[] }>('recent-days');
+    const [{ start_time: _start, end_time: _end, nodes: _nodes, ...newest } = {}, ...before] = recent.runs;
+    serve(world({ [RECENT_DAYS]: { runs: [{ ...newest, state: 'queued' }, ...before] } }));
+    show('#/?open=day-2026-10-29');
+    const detail = await window_('10月29日 周四');
+    expect(await detail.findByText('这次运行还没有开始。')).toBeVisible();
+    expect(detail.queryByText('这次运行没有逐步的记录。')).toBeNull();
+  });
+
   it('says how long a step took only once it is over', async () => {
     serve(working());
     show('#/?open=node-selection');

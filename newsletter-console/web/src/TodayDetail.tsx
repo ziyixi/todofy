@@ -183,7 +183,8 @@ function RunLanes({ run, sent, now }: { run: Run | undefined; sent: string | und
     const lanes = run?.nodes ? lanesOf(run, sent, run.end_time ? 0 : now, openToday) : null;
     return lanes && timeline(lanes);
   }, [run, sent, now]);
-  return drawing ? <Chart drawing={drawing} /> : <p className="muted">这次运行没有逐步的记录。</p>;
+  if (drawing) return <Chart drawing={drawing} />;
+  return <p className="muted">{run?.state === 'queued' ? '这次运行还没有开始。' : '这次运行没有逐步的记录。'}</p>;
 }
 
 function DayWindow({ id, days, edition, now }: WindowProps) {
