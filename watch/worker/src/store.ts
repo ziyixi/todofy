@@ -308,6 +308,12 @@ export interface ChangeQuery {
   readonly limit: number;
 }
 
+/** What names a change. */
+export interface ChangeKey {
+  readonly watch_id: string;
+  readonly id: string;
+}
+
 export interface ChangeRow {
   id: string;
   watch_id: string;
@@ -378,6 +384,25 @@ export interface LedgerRow {
 }
 
 export type { RowMeter } from '@ziyixi/worker-kit/store';
+
+/** The page of changes `query` asks for, as SQL after the columns. */
+function newest({ watchId, states, from, before, limit }: ChangeQuery): { sql: string; values: Value[] } {
+  // Several states are read on the walk by ID (the `+` keeps the index by state out of it): newest first without
+  // sorting, and no further than the page's last row.
+  const place = states === undefined ? '' : states.map(() => '?').join(', ');
+  const bounds: readonly (readonly [sql: string, values: readonly Value[] | undefined])[] = [
+    ['watch_id = ?', watchId === undefined ? undefined : [watchId]],
+    [states?.length === 1 ? 'state = ?' : `+state IN (${place})`, states],
+    ['id >= ?', from === undefined ? undefined : [from]],
+    ['id < ?', before === undefined ? undefined : [before]],
+  ];
+  const used = bounds.filter(([, values]) => values !== undefined);
+  const clause = used.length === 0 ? '' : `WHERE ${used.map(([sql]) => sql).join(' AND ')}`;
+  return {
+    sql: `FROM changes ${clause} ORDER BY id DESC LIMIT ?`,
+    values: [...used.flatMap(([, values]) => values ?? []), limit],
+  };
+}
 
 /** WatchState's store on worker-kit's MeteredStore (the row meter, meta and the request log; no recent errors). */
 export class Store extends MeteredStore {
@@ -655,22 +680,29 @@ export class Store extends MeteredStore {
   }
 
   /** A page of changes, newest first. */
-  changes({ watchId, states, from, before, limit }: ChangeQuery): ChangeRow[] {
-    // Several states are read on the walk by ID (the `+` keeps the index by state out of it): newest first without
-    // sorting, and no further than the page's last row.
-    const place = states === undefined ? '' : states.map(() => '?').join(', ');
-    const bounds: readonly (readonly [sql: string, values: readonly Value[] | undefined])[] = [
-      ['watch_id = ?', watchId === undefined ? undefined : [watchId]],
-      [states?.length === 1 ? 'state = ?' : `+state IN (${place})`, states],
-      ['id >= ?', from === undefined ? undefined : [from]],
-      ['id < ?', before === undefined ? undefined : [before]],
-    ];
-    const used = bounds.filter(([, values]) => values !== undefined);
-    const clause = used.length === 0 ? '' : `WHERE ${used.map(([sql]) => sql).join(' AND ')}`;
-    return this.all<ChangeRow & Record<string, SqlStorageValue>>(
-      `SELECT * FROM changes ${clause} ORDER BY id DESC LIMIT ?`,
-      ...used.flatMap(([, values]) => values ?? []),
-      limit,
+  changes(query: ChangeQuery): ChangeRow[] {
+    const { sql, values } = newest(query);
+    return this.all<ChangeRow & Record<string, SqlStorageValue>>(`SELECT * ${sql}`, ...values);
+  }
+
+  /** Marks the changes nobody read yet of a page of them as read, and names those, newest first. */
+  acknowledge(query: Omit<ChangeQuery, 'states'>, now: number): ChangeKey[] {
+    const { sql, values } = newest({ ...query, states: ['confirmed'] });
+    return this.all<ChangeKey & Record<string, SqlStorageValue>>(
+      `UPDATE changes SET state = 'acknowledged', ack_time = ? WHERE id IN (SELECT id ${sql}) RETURNING watch_id, id`,
+      now,
+      ...values,
+    ).sort((a, b) => (a.id < b.id ? 1 : -1));
+  }
+
+  /** Makes a read change new again; false when it is gone or was not read. */
+  unacknowledge({ watch_id, id }: ChangeKey): boolean {
+    return (
+      this.run(
+        `UPDATE changes SET state = 'confirmed', ack_time = NULL WHERE watch_id = ? AND id = ? AND state = 'acknowledged'`,
+        watch_id,
+        id,
+      ) > 0
     );
   }
 

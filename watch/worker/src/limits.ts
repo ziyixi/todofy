@@ -206,6 +206,8 @@ export const MAX_BODY_BYTES = 64 * 1024;
 /** ListWatches and ListChanges: the default and largest page. */
 export const WATCH_PAGE = 50;
 export const CHANGE_PAGE = 50;
+/** AcknowledgeChanges and UnacknowledgeChanges: the most changes of one call; their names fit in MAX_BODY_BYTES. */
+export const ACKNOWLEDGE_MAX = 500;
 /** ListWatches filter: at most this many characters and literals. */
 export const FILTER_MAX = 200;
 export const FILTER_LITERALS_MAX = 8;

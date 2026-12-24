@@ -471,7 +471,8 @@ completeness marker is also treated as incomplete. These fields describe evidenc
   `/health` (liveness, the build, no data). Mutations require exact allowed Origin, a bounded nonempty `X-CSRF-Token` header
   (current clients send `1`) and JSON media type, checked before reading the body. No CSRF signing key or cookie is used.
 - `/api/v1/*`: WatchUiService through the shared transcoder (AIP-131/132/133/134/135, `:pause`, `:resume`,
-  `:check`, `watches:preview`, `watches:capture`, `watches/-/changes?filter=state = NEW`, `:acknowledge`, `serviceStatus`), AIP-154
+  `:check`, `watches:preview`, `watches:capture`, `watches/-/changes?filter=state = NEW`, `:acknowledge`,
+  `watches/-/changes:acknowledge` and `:unacknowledge`, `serviceStatus`), AIP-154
   etags (a mask names `etag` for the shared client to send it), AIP-155 request IDs (one transaction with the
   mutation; a repeat answers the first response, another rpc or resource is BAD_REQUEST), AIP-158 page tokens and
   the AIP-160 subsets. Errors are google.rpc.Status bodies with Chinese LocalizedMessages; storage is the object's
@@ -488,6 +489,8 @@ Per-path limits remain assertions rather than estimates of a typical day.
 
 With the synthetic full-history fixture, 15 checks read 5,025 rows and wrote 395. The 29 unchanged checks read
 905 and wrote 228. A lost block clears the previous value in the same watch update as its failure.
+One `AcknowledgeChanges` marks at most 500 changes: in the same fixture it read 3,500 rows and wrote 1,502, and
+`UnacknowledgeChanges` for those 500 read 1,000 and wrote 1,502.
 
 The first page reads one `Activity` (`GET /api/v1/activity`): 29 days of both hourly tables, each through its primary key
 (`hour` first), so at most 696 hours of three read methods and the hours a watch did something in. A check writes one
@@ -524,7 +527,9 @@ The page saves the scroll position with that entry before leaving and restores i
   (`2026-09-25_2026-09-28`). Under it the changes of that time stand one line each, 20 at a time: the real ones, those not
   read (`&show=new`) or what the rules dropped, with the reason (`&show=noise`). It reads `ListChanges` with `start_time` and
   `end_time`, which are bounds on the change IDs (they begin with their time), so a page reads no row outside the time.
-  When the charts cannot be read the list still is.
+  When the charts cannot be read the list still is. Beside those not read stands 都看过了: it marks the unread changes of
+  that time as read, up to the newest one listed (one found since stays unread) and at most 500 at a time, and 撤销 in the
+  toast makes just those unread again.
 - A change shown in a window is read: the page acknowledges it, and nothing has to be pressed. A suppressed change offers
   "忽略这一行" per line there, which adds the line to the watch's ignored lines (dropped from both sides of every comparison
   from the next check on; the notified state stays). The toast offers 撤销 at once; every ignored line can be taken back

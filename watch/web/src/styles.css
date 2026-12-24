@@ -79,6 +79,20 @@ body {
   gap: var(--pc-space-2) var(--pc-space-4);
 }
 
+/* Which changes, and 都看过了 beside those not read: on the side where the choice does not move when it comes. */
+.record-which {
+  display: flex;
+  align-items: center;
+  gap: var(--pc-space-3);
+}
+
+@media (max-width: 719px) {
+  .record-which {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+  }
+}
+
 /* The lines of the time before stay, paler, until the new ones are read. */
 .record [aria-busy='true'] .pc-records {
   opacity: 0.55;

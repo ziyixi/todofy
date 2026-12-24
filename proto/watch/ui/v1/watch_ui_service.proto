@@ -228,6 +228,33 @@ service WatchUiService {
     option (google.api.method_signature) = "name";
   }
 
+  // Marks the confirmed changes found in a time range as read, of one watch or, with the parent `watches/-`, of all of
+  // them: at most 500 a call, newest first, so a range with more needs another call. Its answer names them, for
+  // UnacknowledgeChanges.
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the collection, `changes:acknowledge`; the noun is the collection
+  //     itself. --)
+  rpc AcknowledgeChanges(AcknowledgeChangesRequest) returns (AcknowledgeChangesResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{parent=watches/*}/changes:acknowledge"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+  }
+
+  // Takes AcknowledgeChanges back: the named changes are not read again. One that is gone since, or is not
+  // acknowledged, is left out.
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the collection, `changes:unacknowledge`; the noun is the collection
+  //     itself. --)
+  rpc UnacknowledgeChanges(UnacknowledgeChangesRequest) returns (UnacknowledgeChangesResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{parent=watches/*}/changes:unacknowledge"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+  }
+
   // Private service-binding feed of reading-evidence changes and health transitions, independent of Tasks
   // delivery and of the ordinary rules' confirmations. Public owner HTTP refuses this method. A baseline
   // skips history. The cursor must be saved only after the whole page is durably consumed. Retention is 30
@@ -612,6 +639,61 @@ message AcknowledgeChangeRequest {
   string request_id = 2 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Input of AcknowledgeChanges.
+message AcknowledgeChangesRequest {
+  // watches/{watch}, or `watches/-` for every watch.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "watch.ziyixi.science/Change"
+  ];
+  // Only changes found in [start_time, end_time).
+  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = REQUIRED];
+  // The range's end, after start_time.
+  google.protobuf.Timestamp end_time = 3 [(google.api.field_behavior) = REQUIRED];
+  // The idempotency key (AIP-155); see WatchUiService.
+  string request_id = 4 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of AcknowledgeChanges.
+message AcknowledgeChangesResponse {
+  // The changes this call marked, newest first: watches/{watch}/changes/{change}. None: the range has no unread one left.
+  repeated string names = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "watch.ziyixi.science/Change"
+  ];
+}
+
+// Input of UnacknowledgeChanges.
+message UnacknowledgeChangesRequest {
+  // The parent of every named change: watches/{watch}, or `watches/-` for changes of several watches.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "watch.ziyixi.science/Change"
+  ];
+  // 1 to 500 changes, as AcknowledgeChanges answered them.
+  repeated string names = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "watch.ziyixi.science/Change"
+  ];
+  // The idempotency key (AIP-155); see WatchUiService.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of UnacknowledgeChanges.
+message UnacknowledgeChangesResponse {
+  // The changes that are not read again.
+  repeated string names = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "watch.ziyixi.science/Change"
   ];
 }
 

@@ -19,11 +19,13 @@ import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobu
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { Watch_Fetcher, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
+  AcknowledgeChangesResponseSchema,
   ListChangesResponseSchema,
   PollWatchEventsResponseSchema,
   WatchEvent_Kind,
   ListWatchesResponseSchema,
   ServiceStatusSchema,
+  UnacknowledgeChangesResponseSchema,
   type CapturePageResponse,
   type ListChangesRequest,
   type PreviewWatchResponse,
@@ -50,6 +52,7 @@ import {
 import { earliestFetch, nextCheckAt, nextUtcMidnight, utcDay } from './etiquette.ts';
 import { changeIdAt, newEtag, watchId as makeWatchId } from './ids.ts';
 import {
+  ACKNOWLEDGE_MAX,
   BROWSER_DAILY_MS,
   CHANGE_ID_PATTERN,
   CHANGE_PAGE,
@@ -283,8 +286,16 @@ function changeStates(filter: string): readonly ChangeStateName[] | undefined {
   return operator === '=' && state !== undefined ? [state] : bad('filter is not valid');
 }
 
-/** ListChanges' range [start_time, end_time) as bounds on the change IDs, which start with their time. */
-function changeBounds({ startTime, endTime }: ListChangesRequest): { from?: string; before?: string } {
+/** The watch of a changes' parent; null for `watches/-`, all of them. */
+function parentOf(ctx: ApiContext, parent: string): string | null {
+  return parent === 'watches/-' ? null : existing(ctx, watchIdOf(parent)).id;
+}
+
+/** A range [start_time, end_time) as bounds on the change IDs, which start with their time. */
+function changeBounds({ startTime, endTime }: Pick<ListChangesRequest, 'startTime' | 'endTime'>): {
+  from?: string;
+  before?: string;
+} {
   const from = startTime === undefined ? undefined : changeIdAt(timestampMs(startTime));
   const before = endTime === undefined ? undefined : changeIdAt(timestampMs(endTime));
   if (from !== undefined && before !== undefined && from >= before) bad('end_time must be after start_time');
@@ -609,8 +620,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   },
 
   listChanges(request, ctx) {
-    const watch = request.parent === 'watches/-' ? null : watchIdOf(request.parent);
-    if (watch !== null) existing(ctx, watch);
+    const watch = parentOf(ctx, request.parent);
     const filter = request.filter.trim();
     const states = changeStates(filter);
     const bounds = changeBounds(request);
@@ -653,6 +663,37 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
         const settings = JSON.parse(existing(ctx, watch).settings) as { display_name?: string };
         return changeMessage(ctx.store.change(watch, change) ?? notFound(), settings.display_name ?? '');
       }),
+    );
+  },
+
+  acknowledgeChanges(request, ctx) {
+    const watch = parentOf(ctx, request.parent);
+    if (request.startTime === undefined || request.endTime === undefined) bad('start_time and end_time are required');
+    const query = { watchId: watch ?? undefined, ...changeBounds(request), limit: ACKNOWLEDGE_MAX };
+    return Promise.resolve(
+      once(ctx, request.requestId, RPC.acknowledgeChanges, request.parent, () =>
+        create(AcknowledgeChangesResponseSchema, {
+          names: ctx.store.acknowledge(query, ctx.now).map(({ watch_id, id }) => `watches/${watch_id}/changes/${id}`),
+        }),
+      ),
+    );
+  },
+
+  unacknowledgeChanges(request, ctx) {
+    const parent = parentOf(ctx, request.parent);
+    const { names } = request;
+    if (names.length === 0 || names.length > ACKNOWLEDGE_MAX)
+      bad(`names must hold 1 to ${String(ACKNOWLEDGE_MAX)} changes`);
+    const keys = names.map((name) => ({ name, ...changeNameOf(name) }));
+    if (parent !== null && keys.some(({ watch }) => watch !== parent)) bad('a change is not of the parent');
+    return Promise.resolve(
+      once(ctx, request.requestId, RPC.unacknowledgeChanges, request.parent, () =>
+        create(UnacknowledgeChangesResponseSchema, {
+          names: keys
+            .filter(({ watch, change }) => ctx.store.unacknowledge({ watch_id: watch, id: change }))
+            .map(({ name }) => name),
+        }),
+      ),
     );
   },
 

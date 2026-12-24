@@ -15,6 +15,10 @@
       "path": "/?range=7d"
     },
     {
+      "name": "record-unread",
+      "path": "/?range=7d&show=new"
+    },
+    {
       "name": "record-noise",
       "path": "/?range=24h&show=noise"
     },
@@ -852,6 +856,91 @@
           }
         ],
         "next_page_token": "next"
+      }
+    },
+    "GET /api/v1/watches/-/changes?page_size=20&filter=state%20%3D%20NEW&start_time=2026-09-25T07%3A00%3A00Z&end_time=2026-10-02T07%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "changes": [
+          {
+            "name": "watches/kettle/changes/0mvg000000000042",
+            "state": "confirmed",
+            "summary": "数值变小了",
+            "added_line_count": 0,
+            "removed_line_count": 0,
+            "diff_lines": [],
+            "detect_time": "2026-10-01T23:12:00Z",
+            "watch_display_name": "水壶价格",
+            "trigger_kind": "number",
+            "previous_value": "100",
+            "current_value": "80"
+          },
+          {
+            "name": "watches/library/changes/0mvg000000000108",
+            "state": "confirmed",
+            "summary": "新增 2 项",
+            "added_line_count": 2,
+            "removed_line_count": 0,
+            "diff_lines": [
+              {
+                "kind": "added",
+                "text": "《虚构的群岛》到馆"
+              },
+              {
+                "kind": "added",
+                "text": "《示例算法导论》到馆"
+              }
+            ],
+            "detect_time": "2026-10-01T21:58:00Z",
+            "watch_display_name": "图书馆新书目录",
+            "trigger_kind": "new_item"
+          },
+          {
+            "name": "watches/library/changes/0mvg000000000109",
+            "state": "confirmed",
+            "summary": "新增 1 项",
+            "added_line_count": 1,
+            "removed_line_count": 0,
+            "diff_lines": [
+              {
+                "kind": "added",
+                "text": "《纸上博物馆》到馆"
+              }
+            ],
+            "detect_time": "2026-10-01T21:11:00Z",
+            "watch_display_name": "图书馆新书目录",
+            "trigger_kind": "new_item"
+          },
+          {
+            "name": "watches/bread/changes/0mvg000000000447",
+            "state": "confirmed",
+            "summary": "删除 4 行",
+            "added_line_count": 0,
+            "removed_line_count": 1,
+            "diff_lines": [
+              {
+                "kind": "removed",
+                "text": "第三章 清洁"
+              }
+            ],
+            "detect_time": "2026-10-01T16:23:00Z",
+            "watch_display_name": "面包机说明书",
+            "trigger_kind": "any_change"
+          },
+          {
+            "name": "watches/aquarium/changes/0mvg000000000573",
+            "state": "confirmed",
+            "summary": "数值变大了",
+            "added_line_count": 0,
+            "removed_line_count": 0,
+            "diff_lines": [],
+            "detect_time": "2026-10-01T11:48:00Z",
+            "watch_display_name": "海洋馆票价",
+            "trigger_kind": "number",
+            "previous_value": "40",
+            "current_value": "45"
+          }
+        ]
       }
     },
     "GET /api/v1/watches/-/changes?page_size=20&filter=state%20%3D%20SUPPRESSED&start_time=2026-10-01T00%3A00%3A00Z&end_time=2026-10-02T00%3A00%3A00Z": {

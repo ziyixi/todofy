@@ -37,11 +37,13 @@ import {
 } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import {
+  AcknowledgeChangesResponseSchema,
   CapturePageResponseSchema,
   ListChangesResponseSchema,
   ListWatchesResponseSchema,
   PreviewWatchResponseSchema,
   ServiceStatusSchema,
+  UnacknowledgeChangesResponseSchema,
   WatchUiService,
   type CapturePageRequest,
   type CapturePageResponse,
@@ -274,6 +276,23 @@ export class FakeServer {
           fail(Code.FAILED_PRECONDITION, 'BAD_REQUEST');
         found.state = Change_State.ACKNOWLEDGED;
         return Promise.resolve(clone(ChangeSchema, found));
+      },
+      acknowledgeChanges: ({ startTime, endTime }) => {
+        if (startTime === undefined || endTime === undefined) fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+        const [from, to] = [timestampMs(startTime), timestampMs(endTime)];
+        const marked = server.changes.filter(({ state, detectTime }) => {
+          const at = detectTime === undefined ? 0 : timestampMs(detectTime);
+          return state === Change_State.CONFIRMED && at >= from && at < to;
+        });
+        for (const item of marked) item.state = Change_State.ACKNOWLEDGED;
+        return Promise.resolve(create(AcknowledgeChangesResponseSchema, { names: marked.map(({ name }) => name) }));
+      },
+      unacknowledgeChanges: ({ names }) => {
+        const back = server.changes.filter(
+          ({ name, state }) => names.includes(name) && state === Change_State.ACKNOWLEDGED,
+        );
+        for (const item of back) item.state = Change_State.CONFIRMED;
+        return Promise.resolve(create(UnacknowledgeChangesResponseSchema, { names: back.map(({ name }) => name) }));
       },
       getServiceStatus: () => Promise.resolve(server.status()),
       getActivity: () =>
