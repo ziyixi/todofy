@@ -536,10 +536,6 @@
 {"checked_at": null, "merged_at": "2026-12-09T18:18:20Z", "source": "dc33f5f7bf37000dd6658db72dd6afb95ee52413", "units": {"personal-mcp": "2026-12-09T18:28:27Z", "todofy": "2026-12-09T18:27:36Z"}},
 {"checked_at": "2026-12-09T17:27:40Z", "merged_at": "2026-12-09T17:25:04Z", "source": "bb272424b4e59f00d3952d05d2f696d1bc6deb2b", "units": {"private": "2026-12-09T17:34:38Z"}},
 {"checked_at": null, "merged_at": "2026-12-09T16:46:06Z", "source": "27582ce9eab71921177e914e0c5b944ff9b0c9c4", "units": {"dashboard": "2026-12-09T17:20:21Z", "personal-mcp": "2026-12-09T16:52:10Z", "platform": "2026-12-09T17:09:08Z", "private": "2026-12-09T17:17:44Z", "todofy": "2026-12-09T16:51:14Z"}},
-{"checked_at": "2026-12-09T15:46:24Z", "merged_at": "2026-12-09T15:43:01Z", "source": "a1e497ba8879090d271084c22f793e9036f44d26", "units": {"private": "2026-12-09T15:54:42Z"}},
-{"checked_at": "2026-12-09T14:06:25Z", "merged_at": "2026-12-09T14:03:02Z", "source": "4da8df80f84d8774592f233272be5f262625ba54", "units": {"dashboard": "2026-12-09T14:17:54Z", "private": "2026-12-09T14:14:54Z"}},
-{"checked_at": null, "merged_at": "2026-12-09T13:08:57Z", "source": "f914d9ba598e7309aca5fc7e05bd6f4026252983", "units": {"codex-gateway": "2026-12-09T13:31:38Z", "fleet": "2026-12-09T13:30:39Z", "newsletter-console": "2026-12-09T13:33:47Z", "platform": "2026-12-09T13:33:05Z", "private": "2026-12-09T13:41:38Z", "storage": "2026-12-09T13:30:41Z", "todofy": "2026-12-09T13:32:51Z"}},
-{"checked_at": null, "merged_at": "2026-12-09T13:00:58Z", "source": "0798f8368970a0eadfd472a89e132fc4e00ca72b", "units": {"codex-gateway": "2026-12-09T13:17:37Z", "fleet": "2026-12-09T13:16:38Z", "newsletter-console": "2026-12-09T13:19:46Z", "platform": "2026-12-09T13:19:02Z"}},
-{"checked_at": null, "merged_at": "2026-12-09T12:47:59Z", "source": "636f9b34eb7058d2d7356937c0b78831630525a5", "units": {"codex-gateway": "2026-12-09T12:54:51Z", "fleet": "2026-12-09T12:53:45Z", "newsletter-console": "2026-12-09T12:57:27Z", "platform": "2026-12-09T12:56:42Z"}}
+{"checked_at": "2026-12-09T15:46:24Z", "merged_at": "2026-12-09T15:43:01Z", "source": "a1e497ba8879090d271084c22f793e9036f44d26", "units": {"private": "2026-12-09T15:54:42Z"}}
 ]
 }
