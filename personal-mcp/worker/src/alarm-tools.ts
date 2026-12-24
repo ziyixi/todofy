@@ -6,10 +6,11 @@
  */
 import { type McpServer, ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { ALARM_PROMPT, alarmPrompt, alarmsFor, type AlarmTask, nextCall } from './alarms.ts';
+import { ALARM_PROMPT, alarmPrompt, alarmsFor, type AlarmTask, DRIFT_MINUTES, nextCall } from './alarms.ts';
 import { assistantOf, UNNAMED } from './assistants.ts';
-import { parseSchedule } from './cron.ts';
-import { cronOf, NO_CHANNEL, type RegisteredTask, RUNNING_MS } from './schedules.ts';
+import { onceAt, parseSchedule } from './cron.ts';
+import { forget, reminderAlarms, replaces, wordsOf, workOf } from './reminders.ts';
+import { cronOf, earlyMs, NO_CHANNEL, type RegisteredTask, RUNNING_MS } from './schedules.ts';
 import { type AssistantRecordStores, identifier, line, RULE_FIELDS, slug, WRITE } from './schedule-tools.ts';
 import { RUN_MEMORY, withMemory } from './run-memory.ts';
 import { localAnswer } from './source-tools.ts';
@@ -51,21 +52,32 @@ type TrialTask = Pick<RegisteredTask, 'task' | 'channel' | 'name' | 'evidence'>;
 /**
  * The alarms the enabled tasks need, each with the prompt for its channel; a task without one gets none until the owner
  * names it. `alarms_one_chat` are the times for an assistant that has a single conversation: they have every task and
- * all take `alarm_prompt`, which names no channel.
+ * all take `alarm_prompt`, which names no channel. Those that only pick up what was missed come last.
  */
-export function alarms(stores: AssistantRecordStores) {
-  const tasks = stores.schedules.enabledTasks().flatMap((row): AlarmTask[] => {
-    const schedule = parseSchedule(cronOf(row));
+export function alarms(stores: AssistantRecordStores, now: number) {
+  const tasks = stores.schedules.enabledTasks(now).flatMap((row): AlarmTask[] => {
+    const schedule = row.once_at === null ? parseSchedule(cronOf(row)) : onceAt(row.once_at, row.zone);
     const valid_minutes = row.make_up === 'none' ? undefined : row.valid_minutes;
-    return schedule === null ? [] : [{ task: row.task, channel: row.channel, schedule, valid_minutes }];
+    const soon = earlyMs(row) < DRIFT_MINUTES * 60_000;
+    return schedule === null ? [] : [{ task: row.task, channel: row.channel, schedule, valid_minutes, soon }];
   });
   const placed = tasks.filter(({ channel }) => channel !== NO_CHANNEL);
   const homeless = tasks.filter(({ channel }) => channel === NO_CHANNEL).map(({ task }) => task);
+  const all = (wanted: readonly AlarmTask[]) => {
+    const again = alarmsFor(wanted.filter(({ schedule }) => schedule.once === undefined));
+    const once = reminderAlarms(
+      wanted.filter(({ schedule }) => schedule.once !== undefined),
+      again,
+      now,
+    );
+    const makeUp = again.filter((alarm) => alarm.make_up);
+    return [...again.filter((alarm) => !alarm.make_up), ...once.alarms, ...makeUp, ...once.make_up];
+  };
   return {
-    alarms: alarmsFor(placed).map((alarm) => ({ ...alarm, prompt: alarmPrompt(alarm.channel) })),
+    alarms: all(placed).map((alarm) => ({ ...alarm, prompt: alarmPrompt(alarm.channel) })),
     ...(homeless.length ? { tasks_without_channel: homeless } : {}),
     alarm_prompt: ALARM_PROMPT,
-    alarms_one_chat: alarmsFor(tasks.map((task) => ({ ...task, channel: undefined }))),
+    alarms_one_chat: all(tasks.map((task) => ({ ...task, channel: undefined }))),
   };
 }
 
@@ -118,16 +130,17 @@ export function nextFor(
       { reason: 'unknown_channel' },
     );
   const run = stores.schedules.next(who, now, channel);
-  const tasks = stores.schedules.enabledTasks();
+  const tasks = stores.schedules.enabledTasks(now);
   if (run !== null) {
     const name = tasks.find(({ task }) => task === run.task)?.name;
-    const work = stores.texts.get(run.task)?.text ?? null;
+    const work = workOf(stores, run, now);
     const { task, due_at } = run;
     return { task, name, channel, trial: false, due_at, work, instructions: nextInstructions(channel) };
   }
   if (channel !== undefined && !tasks.some((row) => row.channel === channel))
     return { task: null, channel, instructions: NOTHING };
-  const others = tasks.filter((row) => row.assistant !== who);
+  // A reminder is told once, so there is nothing to try: it goes along with the other tasks.
+  const others = tasks.filter((row) => row.assistant !== who && row.once_at === null);
   const trial = nextTrial(stores, who, now, others, channel);
   if (trial !== null) return trial;
   return { task: null, channel, instructions: triedAll(stores, who, now, others) ? TRIED_ALL : NOTHING };
@@ -161,27 +174,46 @@ export function registerAlarmTools(
     {
       title: 'Change a scheduled task',
       description:
-        "Only at the owner's request, add, change or stop a task. New tasks need name and cron, and the channel they speak in (own, the default, is none). Omit channel to keep it. The returned alarms are the complete list: set the missing ones, each with its prompt in its channel, and stop the others. With a single conversation, use alarms_one_chat with alarm_prompt.",
+        "Only at the owner's request, add, change or stop a task. New tasks need name and cron, or name and at for a reminder that comes once, and the channel they speak in (own, the default, is none). Omit channel to keep it. The returned alarms are the complete list: set the missing ones, each with its prompt in its channel, and stop the others. With a single conversation, use alarms_one_chat with alarm_prompt.",
       inputSchema: z.strictObject({
         task: slug,
         channel: identifier.optional().describe('Keep the existing channel if omitted. New tasks default to own.'),
         name: line(80).optional(),
         cron: line(120).optional(),
+        at: z.iso
+          .datetime()
+          .optional()
+          .describe('One time in UTC, in place of cron. A reminder needs no text or stop.'),
         enabled: z.boolean().optional(),
         ...RULE_FIELDS,
       }),
       annotations: WRITE,
     },
-    (change, ctx) =>
+    ({ at: once, ...change }, ctx) =>
       localAnswer(() => {
         const [at, who] = [now(), assistantOf(ctx)];
         const known = stores.schedules.registered(at).find(({ task }) => task === change.task);
         if (known !== undefined && stores.assistants.holdsBack(known.assistant, who))
           throw new ProtocolError(-32602, "This task is another assistant's. Nothing was changed.");
-        const set = stores.schedules.set(change, who ?? UNNAMED, at);
+        // The alarm it needs is in the answer, so only the one whose alarms tell it may set its time. A name that says
+        // nothing to go by is no reason to lose a reminder without a word.
+        const teller = known === undefined ? stores.assistants.inCharge()?.assistant : known.assistant;
+        if (once !== undefined && teller && teller !== (who ?? UNNAMED))
+          throw new ProtocolError(
+            -32602,
+            'Another assistant is in charge of the scheduled tasks. Nothing was set: use a reminder of your own, or tell the owner to ask that one.',
+          );
+        const wanted = once === undefined ? change : { ...change, at: Date.parse(once) };
+        if (replaces(known, wanted))
+          throw new ProtocolError(
+            -32602,
+            `This key is a reminder still to come: ${known.name}, ${known.once_at}. Nothing was changed. Another reminder needs a key of its own; to change this one, send its name and its at one after the other.`,
+          );
+        if (known === undefined) forget(stores, stores.schedules.dropReminders(at));
+        const set = stores.schedules.set(wanted, who ?? UNNAMED, at);
         if (known !== undefined && change.channel !== undefined && change.channel !== known.channel)
           stores.trials.forget([change.task]);
-        return { task: change.task, ...set, ...alarms(stores) };
+        return { task: change.task, ...set, ...wordsOf(stores, known, change), ...alarms(stores, at) };
       }),
   );
 }

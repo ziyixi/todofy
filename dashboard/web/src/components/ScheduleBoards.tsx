@@ -190,7 +190,8 @@ export function ReminderBoard({ tasks: all, now, open }: BoardProps) {
       }),
     });
   }, [waiting, over, now, open]);
-  if (waiting.length + over.length === 0) return <Empty>没有一次性的提醒。</Empty>;
+  if (waiting.length + over.length === 0)
+    return <Empty>没有一次性的提醒。对助理说「周五下午三点提醒我……」，就会记在这里。</Empty>;
   // One told a few minutes early counts, and so does one that was set again since.
   const past = slotsBetween(all, 0, Number.POSITIVE_INFINITY);
   const next = waiting[0];

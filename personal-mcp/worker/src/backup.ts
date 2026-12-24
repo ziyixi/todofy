@@ -37,8 +37,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  *     (task-texts.ts).
  * 13: which scheduled tasks an assistant has tried, `task_trials` (trials.ts).
  * 14: without the agreements, which moved into the owner's memory (the app memory; RETIRED_TABLES).
+ * 15: the one time of a reminder, `scheduled_tasks.once_at` (schedules.ts).
  */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 export const RESTORE_KEY = 'restore';
 /** The last backup verification and the one running (@ziyixi/backup-kit). */
 export const VERIFY_KEY = 'verify';

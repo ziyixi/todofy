@@ -14,15 +14,16 @@ needs is held here and served over standard MCP, so a new one is set up by readi
    real ones. When every one was finished, it asks 「要现在换过来吗」.
 4. On the owner's yes it calls `assistant_take_over`. The tasks it finished a trial of are its own from that moment, and
    the last assistant's runs of them are told to stop when they start. A task it could not do stays where it was; one
-   that is stopped goes along untried.
+   that is stopped goes along untried, and so do the reminders. The answer has the alarms once more: it sets the missing
+   ones at once, because the owner may have asked for a reminder since it set its own.
 5. The owner may pause the last one's scheduled tasks, which only saves their quota. Nothing is deleted.
 
 To go back, say 「你来接手，全部换回去」 to the other one: it calls `assistant_take_over` with `all`, and every task is its
 own again at once. No deploy, no file change and no button is part of it. What stays by hand is signing in, the vendor's
 connectors to other services, and one message to each assistant. Three things belong in them (seen on 2026-12-23):
 
-- The one that takes back turns its own paused tasks or alarms on again. A Claude project session can pause them, not
-  start them.
+- The one that takes back turns its own paused tasks or alarms on again, and compares them with the alarms in the answer,
+  as above. A Claude project session can pause them, not start them.
 - A task that moved is watched from then on. An assistant whose scheduler holds the task's own prompt lets that prompt
   begin with `schedule_start` and end with `schedule_finish`; else each run counts as missed and is started once more.
 - The one that hands over stops its alarms. One that still rings is handed a trial of every task that is no longer its
@@ -47,6 +48,8 @@ Each alarm calls `schedule_next` with its channel, works through the returned ta
 with `schedule_finish`. After a `use` redirect, report the finish on the named connection and return to the original
 connection with the same channel. A null task still carries `instructions`. Follow them and end the run, usually in
 silence. Only an alarm may claim tasks. Use `schedule_list` to check progress from a conversation.
+
+A task that comes once has an alarm with a `date`, which rings once ([a reminder](assistant-records.md#a-reminder)).
 
 An assistant with a single conversation sets the times in `alarms_one_chat`, all with the top-level `alarm_prompt`,
 which names no channel. A call without a channel can take work from **any** channel.

@@ -13,11 +13,10 @@ import { createHttpClient } from '@ziyixi/proto/http-client';
 import { Memory_Kind as Kind, Memory_State as State, type Memory } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { MemoryUiService } from '@ziyixi/proto/memory/ui/v1/memory_ui_service_pb';
 import type { Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
+import { OWNER_TIME_ZONE } from './cron.ts';
 import { bindingTransport } from './source-tools.ts';
 import { createTasksClient, type TaskToolEnv } from './tasks.ts';
 
-/** Where the owner lives: the days and times of the answer are read in this zone. */
-export const OWNER_TIME_ZONE = 'America/Los_Angeles';
 /** Today and the two weeks after it. */
 export const CONTEXT_DAYS = 15;
 /** Bounds of the answer; the newsletter shows far fewer. */
