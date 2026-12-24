@@ -16,3 +16,15 @@ controller = "on"
 # unit = "tasks"
 # until = "2026-12-20T00:00:00Z"
 # why = "Keep Tasks on its current release while the migration finishes"
+
+# Busy times: a unit is not released from `before_minutes` before until `after_minutes` after each time at which it is
+# in use (0 to 60 minutes each). A release that falls into one waits and goes on by itself; the other units go ahead.
+# `times` is the bucket and object the unit's own Worker publishes its times to (contracts/busy-times-v1), so they are
+# not written here a second time. An urgent release goes through: docs/ci-cd.md#busy-times. Only for a Worker unit, not
+# Home.
+[[busy]]
+unit = "personal-mcp"
+times = "personal-mcp-backups/busy-times.json"
+before_minutes = 10
+after_minutes = 10
+why = "The assistant works through its scheduled tasks on this server (owner, 2026-12-24)"

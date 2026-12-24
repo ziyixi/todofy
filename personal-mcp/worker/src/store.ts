@@ -43,6 +43,7 @@ import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
 import { AssistantStore, clientOf } from './assistants.ts';
+import { BUSY_TIMES_RETRY_MS, publishBusyTimes } from './busy-times.ts';
 import { TaskTextStore } from './task-texts.ts';
 import { TrialStore } from './trials.ts';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
@@ -105,6 +106,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
    * an empty store: until that is settled the store answers no request, and its Alarm does nothing else.
    */
   protected readonly backup: StoreHost;
+  /** When the Alarm is to look at the list of busy times (busy-times.ts), besides whenever it rings. */
+  private busyTimesAt = Infinity;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, withLimits(env));
@@ -244,6 +247,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       if (attempt) await this.recordSubscriptionResponse(attempt, response);
       if (request.headers.get('Mcp-Method') === 'tools/call' && response.ok) {
         await this.ctx.storage.put('last_tool_at', Date.now());
+        // Every tool that can move one of the assistant's alarms is named so (busy-times.ts).
+        if (request.headers.get('Mcp-Name')?.startsWith('schedule_')) this.busyTimesAt = Date.now();
         await this.schedulePending();
       }
       return withPrivateHeaders(response);
@@ -805,6 +810,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     await this.backup.step(Date.now());
     // The monthly restore drill's call to its scratch (restore.ts), when due.
     if (storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()) <= Date.now()) await this.drillStep(Date.now());
+    // At least once a day, with the backup. A tool may move an alarm while this waits for R2.
+    this.busyTimesAt = Infinity;
+    if (!(await publishBusyTimes(this.env.BACKUPS, this, Date.now())))
+      this.busyTimesAt = Math.min(this.busyTimesAt, Date.now() + BUSY_TIMES_RETRY_MS);
     await this.schedulePending();
   }
 
@@ -1037,8 +1046,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const spacing = checkSpacing(this.ctx.storage.kv, Date.now(), SOURCE_INTERVAL_MS);
     const sourceAt = checks.length ? Math.min(Math.min(...checks) + spacing, shedEnd) : null;
     const backupAt = this.backupDue();
-    const next = [row.next_at, sourceAt, Number.isFinite(backupAt) ? backupAt : null].filter(
-      (value): value is number => value !== null,
+    const next = [row.next_at, sourceAt, backupAt, this.busyTimesAt].filter(
+      (value): value is number => value !== null && Number.isFinite(value),
     );
     if (!next.length) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.max(Date.now() + WAKE_MS, Math.min(...next)));

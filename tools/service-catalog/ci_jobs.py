@@ -4,7 +4,8 @@ state); CI only checks and builds what the releases download.
 
 Python 3.11+. catalog.py writes the output into `.github/workflows/ci.yml` (region `worker-artifact-uploads`, the
 artifact job's upload of each Worker archive), into `.github/workflows/deploy.yml` (regions `controlled-outputs`, the
-record job's outputs, `controlled-deploys`, the units' jobs, and `home-deploy`, Home's job) and the list of Workers the
+record job's outputs, `controlled-deploys`, the units' jobs and the one that follows a release that waits, and
+`home-deploy`, Home's job) and the list of Workers the
 reconcile compares into `.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and
 `reconcile-record-options`), and Home's secrets into the Private lane's redeploy of it
 (`.github/workflows/private-deploy.yml`, region `home-deploy-secrets`). A release unit's job waits for the release of
@@ -162,11 +163,14 @@ def controlled_outputs_region(catalog: Catalog) -> str:
 
 def passes(other: str) -> str:
     """When a unit goes on past one it waits for: that one released in this run, does not release, or is a Worker
-    without a verified release so far (desired.py `unreleased`), whose placeholder stands in for it."""
+    without a verified release so far (desired.py `unreleased`), whose placeholder stands in for it. A Worker's release
+    that waits out a busy time (`busy_until`) ends well without having released: the unit follows it later."""
     key = f"needs.record.outputs.{plan_key(other)}_deploy"
-    on_vps = any(other in waited for waited in VPS_WAITS.values())
-    first = "" if on_vps else f" || contains(needs.record.outputs.unreleased, '|{other}|')"
-    return f"(needs.{other}-deploy.result == 'success' || {key} == 'false'{first})"
+    released = f"needs.{other}-deploy.result == 'success' || {key} == 'false'"
+    if any(other in waited for waited in VPS_WAITS.values()):
+        return f"({released})"
+    first = f"contains(needs.record.outputs.unreleased, '|{other}|')"
+    return f"({released} || {first}) && needs.{other}-deploy.outputs.busy_until == ''"
 
 
 def deploy_job(catalog: Catalog, unit: str, after: list[str], *, name: str, extra: tuple[str, ...] = ()) -> str:
@@ -198,16 +202,43 @@ def deploy_job(catalog: Catalog, unit: str, after: list[str], *, name: str, extr
       artifact_run_id: ${{{{ needs.record.outputs.{key}_run }}}}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{{{ inputs.through_busy_times == true }}}}
 {secrets_block(catalog, unit)}"""
 
 
 def controlled_jobs_region(catalog: Catalog) -> str:
     after = waits(catalog)
-    return "\n\n".join(
-        deploy_job(catalog, unit, after[unit], name=f"{unit} deploy")
-        for unit in controlled_units(catalog)
-        if unit not in HAND_KEPT
-    )
+    generated = [unit for unit in controlled_units(catalog) if unit not in HAND_KEPT]
+    releases = (deploy_job(catalog, unit, after[unit], name=f"{unit} deploy") for unit in generated)
+    return "\n\n".join([*releases, resume_job(generated)])
+
+
+def resume_job(units: list[str]) -> str:
+    """The job that has Deploy start again once the first release that waits may go on. A release waits where
+    config/deploy.toml gives its unit busy times (tools/cloud-release/busy_times.py), which any of `units` may get."""
+    return f"""  # A release that fell into a busy time of its unit (config/deploy.toml) changed nothing and waits. A
+  # run of deploy-resume.yml waits for it, outside this workflow's queue, so that nothing else does.
+  resume:
+    name: Go on once the waiting releases may
+    needs: [{", ".join(f"{unit}-deploy" for unit in units)}]
+    if: ${{{{ !cancelled() && github.ref == 'refs/heads/main' && join(needs.*.outputs.busy_until, '') != '' }}}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts deploy-resume.yml
+    steps:
+      - name: Have Deploy start again at the first of their times
+        env:
+          BUSY_UNTIL: ${{{{ join(needs.*.outputs.busy_until, ' ') }}}}
+          GH_TOKEN: ${{{{ github.token }}}}
+        run: |
+          at=$(for time in $BUSY_UNTIL; do echo "$time"; done | sort | head -n 1)
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/deploy-resume.yml"
+          for wait in 5 20 0; do
+            gh api -X POST "$workflow/dispatches" -f ref=main -f "inputs[at]=$at" && exit 0
+            sleep "$wait"
+          done
+          exit 1"""
 
 
 def home_region(catalog: Catalog) -> str:

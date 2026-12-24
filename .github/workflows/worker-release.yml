@@ -36,6 +36,14 @@ on:
       forward_only:
         type: boolean
         default: false
+      # An urgent release or repair: it does not wait for the end of a busy time (config/deploy.toml `[[busy]]`).
+      through_busy_times:
+        type: boolean
+        default: false
+    outputs:
+      # Set when the release fell into a busy time of the unit: it changed nothing, and may go on at this UTC instant.
+      busy_until:
+        value: ${{ jobs.release.outputs.busy_until }}
     # Every secret a unit's release reads, so CI's release jobs pass only their own (ci_jobs.release_secrets).
     # BEGIN service-catalog release-secrets
     secrets:
@@ -119,6 +127,8 @@ jobs:
     environment:
       name: production
       url: ${{ steps.plan.outputs.url }}
+    outputs:
+      busy_until: ${{ steps.preflight.outputs.busy_until }}
     concurrency:
       group: ${{ inputs.app }}-production
       cancel-in-progress: false
@@ -169,7 +179,8 @@ jobs:
           printf 'tree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
           printf 'BUILD_SOURCE_TREE=%s\n' "$tree" >> "$GITHUB_ENV"
       # A superseded selection compares nothing, so every step that needs `required` skips: a forward release a newer
-      # one already replaced, or reconcile's comparison that found a newer main once it held this app's lock.
+      # one already replaced, or reconcile's comparison that found a newer main once it held this app's lock. A release
+      # that falls into a busy time of its unit is not `required` now either (tools/cloud-release/busy_times.py).
       - name: Compare actual configuration and preserve owner pauses
         id: preflight
         if: steps.source.outputs.superseded != 'true'
@@ -181,10 +192,12 @@ jobs:
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
           RELEASE_REPAIR: ${{ inputs.repair }}
           RELEASE_CHECK_ONLY: ${{ inputs.check_only }}
+          RELEASE_THROUGH_BUSY_TIMES: ${{ inputs.through_busy_times }}
         run: |
           args=()
           if [ "$RELEASE_REPAIR" = true ]; then args+=(--repair); fi
           if [ "$RELEASE_CHECK_ONLY" = true ]; then args+=(--check-only); fi
+          if [ "$RELEASE_THROUGH_BUSY_TIMES" = true ]; then args+=(--through-busy-times); fi
           python3 tools/cloud-release/control.py preflight --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" --source-root .release-source "${args[@]}"
       # A release takes the newest released private source on the selected source's history. A repair restores the
       # private commit its receipt recorded, or the selected source's gitlink for a receipt from before that record.

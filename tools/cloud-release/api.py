@@ -65,9 +65,18 @@ class Api:
         self.opener = opener or urllib.request.build_opener(NoRedirect())
         self.sleep = sleep
 
-    def call(self, path: str, *, method: str = "GET", body: object = None, include_metadata: bool = False) -> object:
+    def call(
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        body: object = None,
+        include_metadata: bool = False,
+        object_body: bool = False,
+    ) -> object:
+        """`object_body`: the answer is a stored JSON object itself (R2's object read), not Cloudflare's envelope."""
         data = None if body is None else json.dumps(body).encode()
-        return self.send(path, method=method, data=data, include_metadata=include_metadata)
+        return self.send(path, method=method, data=data, include_metadata=include_metadata, enveloped=not object_body)
 
     def send(
         self,
@@ -77,6 +86,7 @@ class Api:
         data: bytes | None = None,
         content_type: str = "application/json",
         include_metadata: bool = False,
+        enveloped: bool = True,
     ) -> object:
         """The same bounded request with a raw body (a Worker script upload's multipart form)."""
         comparison = self.provider == "github" and re.fullmatch(
@@ -101,14 +111,14 @@ class Api:
         waits = READ_AGAIN_SECONDS if method == "GET" else ()
         for wait in waits:
             try:
-                return self._answer(request, include_metadata)
+                return self._answer(request, include_metadata, enveloped)
             except ReleaseError as error:
                 if str(error) not in UNAVAILABLE:
                     raise
             self.sleep(wait)
-        return self._answer(request, include_metadata)
+        return self._answer(request, include_metadata, enveloped)
 
-    def _answer(self, request: urllib.request.Request, include_metadata: bool) -> object:
+    def _answer(self, request: urllib.request.Request, include_metadata: bool, enveloped: bool) -> object:
         method = request.get_method()
         try:
             with self.opener.open(request, timeout=30) as response:
@@ -133,7 +143,7 @@ class Api:
             if isinstance(error, ReleaseError):
                 raise
             raise ReleaseError("PROVIDER_REQUEST_FAILED") from None
-        if self.provider == "cloudflare":
+        if self.provider == "cloudflare" and enveloped:
             if not isinstance(result, dict) or result.get("success") is not True:
                 raise ReleaseError("CLOUDFLARE_RESPONSE_INVALID")
             return result if include_metadata else result.get("result")

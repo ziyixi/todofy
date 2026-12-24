@@ -54,6 +54,14 @@ watch = "home"
 overdue_hours = 24
 
 [[workflow]]
+file = "deploy-resume.yml"
+repository = "public"
+name = "deploy_resume"
+purpose = "Starts Deploy again when a release that waited out a busy time may go on (only Deploy dispatches it; the next Deploy run does the same)."
+schedule = []
+watch = "dispatch"
+
+[[workflow]]
 file = "deploy-state.yml"
 repository = "public"
 name = "deploy_state"
