@@ -148,10 +148,18 @@ function chartPanel({ days, hours }: Found, asked: Asked, choose: (next: Partial
 
 const rangeTimes = (span: Span) => ({ startTime: timestampFromMs(span[0]), endTime: timestampFromMs(span[1]) });
 
-/** Marks what was not read of `span` as read, with 撤销 in the toast for just those; `done` shows the list anew. */
-async function readAll(span: Span, done: () => void): Promise<void> {
+/**
+ * Marks what was not read of `span` and was confirmed by `seen` as read, with 撤销 in the toast for just those; `done`
+ * shows the list anew.
+ */
+async function readAll(span: Span, seen: number, done: () => void): Promise<void> {
   const parent = ALL_CHANGES;
-  const mark = { parent, ...rangeTimes(span), requestId: newRequestId() };
+  const mark = {
+    parent,
+    ...rangeTimes(span),
+    latestResolveTime: timestampFromMs(seen),
+    requestId: newRequestId(),
+  };
   const { names } = await withRetry(() => api.acknowledgeChanges(mark));
   done();
   if (names.length === 0) return;
@@ -173,6 +181,8 @@ function changeList(open: (change: Change) => void, choose: (next: Partial<Asked
   const box = el('div');
   let asked: Asked | null = null;
   let changes: Change[] = [];
+  /** What `changes` answer: not `asked` while that is read, nor when it could not be. */
+  let listed: Asked | null = null;
   let tail: HTMLElement | null = null;
   const paint = () => {
     if (asked === null) return;
@@ -191,20 +201,22 @@ function changeList(open: (change: Change) => void, choose: (next: Partial<Asked
       ),
     );
   };
-  /** Marks up to the newest line: the time chosen lasts until midnight, and what came since nobody saw. */
+  /**
+   * Nobody saw what was confirmed after the lines shown: the time chosen lasts until midnight, and a change is told
+   * under the time it was found, however long its second look took.
+   */
   const allRead = ({ span }: Asked) => {
-    const newest = ms(changes[0]?.detectTime) ?? 0;
+    const seen = Math.max(...changes.map(({ resolveTime }) => ms(resolveTime) ?? 0));
     const link = kitLink(
       '都看过了',
       () => {
         link.disabled = true;
-        readAll([span[0], newest + 1], () => void (asked !== null && show({ ...asked }))).catch((error: unknown) => {
+        readAll(span, seen, () => void (asked !== null && show({ ...asked }))).catch((error: unknown) => {
           link.disabled = false;
           toast(errorMessage(error), { tone: 'danger' });
         });
       },
-      // The lines are still those of another time.
-      { disabled: box.hasAttribute('aria-busy') },
+      { disabled: listed !== asked },
     );
     return link;
   };
@@ -222,6 +234,7 @@ function changeList(open: (change: Change) => void, choose: (next: Partial<Asked
       });
       if (asked !== wanted) return;
       changes = pageToken === '' ? page.changes : [...changes, ...page.changes];
+      listed = wanted;
       const more = () => {
         tail = status('加载中…');
         paint();

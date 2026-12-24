@@ -342,11 +342,12 @@ describe('changes', () => {
     for (const watchId of ['unread', 'other'])
       await h.api.createWatch({ watchId, requestId: op(), watch: { displayName: '没读', uri: url } });
     const at = (minute: number) => T0 + 30 * DAY + minute * 60_000;
-    const insert = async (minutes: number[], state: string) => {
-      const rows = minutes.map((minute) => [`${changeIdAt(at(minute))}0000000`, at(minute)]);
+    /** Decided when they were found, or `later` by that many minutes. */
+    const insert = async (minutes: number[], state: string, later = 0) => {
+      const rows = minutes.map((minute) => [`${changeIdAt(at(minute))}0000000`, at(minute), at(minute + later)]);
       await h.sql(
-        `INSERT INTO changes (id, watch_id, state, trigger_kind, summary, added, removed, diff, detect_time)
-         SELECT value ->> 0, 'unread', ?, 'any_change', 's', 1, 0, '[]', value ->> 1 FROM json_each(?)`,
+        `INSERT INTO changes (id, watch_id, state, trigger_kind, summary, added, removed, diff, detect_time, resolve_time)
+         SELECT value ->> 0, 'unread', ?, 'any_change', 's', 1, 0, '[]', value ->> 1, value ->> 2 FROM json_each(?)`,
         state,
         JSON.stringify(rows),
       );
@@ -383,6 +384,17 @@ describe('changes', () => {
     expect(await states()).toEqual({ acknowledged: 2, confirmed: 500, pending: 1, suppressed: 1 });
     const again = await h.api.getChange({ name: nameAt(3) });
     expect([again.state, again.acknowledgeTime]).toEqual([Change_State.CONFIRMED, undefined]);
+
+    // One found among them, but confirmed after the newest the caller saw, stays new.
+    await insert([610], 'confirmed', 60);
+    const seen = { parent, startTime: timestampFromMs(at(499)), endTime: range.endTime };
+    const upTo = async (minute: number) => {
+      const answer = await h.api.acknowledgeChanges({ ...seen, latestResolveTime: timestampFromMs(at(minute)) });
+      return answer.names;
+    };
+    expect(await upTo(500)).toEqual([nameAt(500), nameAt(499)]);
+    expect(await upTo(669)).toEqual([nameAt(501)]);
+    expect(await upTo(670)).toEqual([nameAt(610)]);
 
     const names = [nameAt(3)];
     const refused = [

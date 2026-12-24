@@ -669,7 +669,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   acknowledgeChanges(request, ctx) {
     const watch = parentOf(ctx, request.parent);
     if (request.startTime === undefined || request.endTime === undefined) bad('start_time and end_time are required');
-    const query = { watchId: watch ?? undefined, ...changeBounds(request), limit: ACKNOWLEDGE_MAX };
+    const { latestResolveTime: latest } = request;
+    const resolvedBy = latest === undefined ? undefined : timestampMs(latest);
+    const query = { watchId: watch ?? undefined, ...changeBounds(request), resolvedBy, limit: ACKNOWLEDGE_MAX };
     return Promise.resolve(
       once(ctx, request.requestId, RPC.acknowledgeChanges, request.parent, () =>
         create(AcknowledgeChangesResponseSchema, {

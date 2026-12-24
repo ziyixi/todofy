@@ -528,8 +528,9 @@ The page saves the scroll position with that entry before leaving and restores i
   read (`&show=new`) or what the rules dropped, with the reason (`&show=noise`). It reads `ListChanges` with `start_time` and
   `end_time`, which are bounds on the change IDs (they begin with their time), so a page reads no row outside the time.
   When the charts cannot be read the list still is. Beside those not read stands 都看过了: it marks the unread changes of
-  that time as read, up to the newest one listed (one found since stays unread) and at most 500 at a time, and 撤销 in the
-  toast makes just those unread again.
+  that time as read, at most 500 at a time, and 撤销 in the toast makes just those unread again. It goes up to the newest
+  confirmation among the lines shown (`latest_resolve_time`): one found since, or found before and confirmed since, stays
+  unread. After a failed read it waits until the lines are those of the time chosen.
 - A change shown in a window is read: the page acknowledges it, and nothing has to be pressed. A suppressed change offers
   "忽略这一行" per line there, which adds the line to the watch's ignored lines (dropped from both sides of every comparison
   from the next check on; the notified state stays). The toast offers 撤销 at once; every ignored line can be taken back

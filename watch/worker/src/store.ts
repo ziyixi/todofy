@@ -305,6 +305,8 @@ export interface ChangeQuery {
   /** IDs in [from, before): an ID starts with its time (ids.ts changeIdAt). */
   readonly from?: string | undefined;
   readonly before?: string | undefined;
+  /** Decided no later than this. */
+  readonly resolvedBy?: number | undefined;
   readonly limit: number;
 }
 
@@ -386,7 +388,7 @@ export interface LedgerRow {
 export type { RowMeter } from '@ziyixi/worker-kit/store';
 
 /** The page of changes `query` asks for, as SQL after the columns. */
-function newest({ watchId, states, from, before, limit }: ChangeQuery): { sql: string; values: Value[] } {
+function newest({ watchId, states, from, before, resolvedBy, limit }: ChangeQuery): { sql: string; values: Value[] } {
   // Several states are read on the walk by ID (the `+` keeps the index by state out of it): newest first without
   // sorting, and no further than the page's last row.
   const place = states === undefined ? '' : states.map(() => '?').join(', ');
@@ -395,6 +397,7 @@ function newest({ watchId, states, from, before, limit }: ChangeQuery): { sql: s
     [states?.length === 1 ? 'state = ?' : `+state IN (${place})`, states],
     ['id >= ?', from === undefined ? undefined : [from]],
     ['id < ?', before === undefined ? undefined : [before]],
+    ['resolve_time <= ?', resolvedBy === undefined ? undefined : [resolvedBy]],
   ];
   const used = bounds.filter(([, values]) => values !== undefined);
   const clause = used.length === 0 ? '' : `WHERE ${used.map(([sql]) => sql).join(' AND ')}`;

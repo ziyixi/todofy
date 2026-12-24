@@ -653,8 +653,11 @@ message AcknowledgeChangesRequest {
   google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = REQUIRED];
   // The range's end, after start_time.
   google.protobuf.Timestamp end_time = 3 [(google.api.field_behavior) = REQUIRED];
+  // Only changes confirmed no later than this: the newest `resolve_time` among those the caller has seen, so that one
+  // found in the range but confirmed since stays new. Unset: whenever they were confirmed.
+  google.protobuf.Timestamp latest_resolve_time = 4 [(google.api.field_behavior) = OPTIONAL];
   // The idempotency key (AIP-155); see WatchUiService.
-  string request_id = 4 [
+  string request_id = 5 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];

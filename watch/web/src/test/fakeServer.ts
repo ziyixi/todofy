@@ -88,7 +88,7 @@ export function watch(id: string, init: MessageInitShape<typeof WatchSchema> = {
 
 /** A change fixture. */
 export function change(watchId: string, id: string, init: MessageInitShape<typeof ChangeSchema> = {}): Change {
-  return create(ChangeSchema, {
+  const made = create(ChangeSchema, {
     name: `watches/${watchId}/changes/${id}`,
     state: Change_State.CONFIRMED,
     summary: '新增 1 行，删除 1 行',
@@ -102,6 +102,10 @@ export function change(watchId: string, id: string, init: MessageInitShape<typeo
     watchDisplayName: `Watch ${watchId}`,
     ...init,
   });
+  // Decided as soon as it was found, unless a test says when.
+  if (made.state !== Change_State.PENDING_CONFIRMATION && made.detectTime !== undefined)
+    made.resolveTime ??= made.detectTime;
+  return made;
 }
 
 const CHANGE_FILTERS: Readonly<Record<string, Change_State>> = {
@@ -277,12 +281,14 @@ export class FakeServer {
         found.state = Change_State.ACKNOWLEDGED;
         return Promise.resolve(clone(ChangeSchema, found));
       },
-      acknowledgeChanges: ({ startTime, endTime }) => {
+      acknowledgeChanges: ({ startTime, endTime, latestResolveTime }) => {
         if (startTime === undefined || endTime === undefined) fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
         const [from, to] = [timestampMs(startTime), timestampMs(endTime)];
-        const marked = server.changes.filter(({ state, detectTime }) => {
+        const seen = latestResolveTime === undefined ? Infinity : timestampMs(latestResolveTime);
+        const marked = server.changes.filter(({ state, detectTime, resolveTime }) => {
           const at = detectTime === undefined ? 0 : timestampMs(detectTime);
-          return state === Change_State.CONFIRMED && at >= from && at < to;
+          const resolved = resolveTime === undefined ? 0 : timestampMs(resolveTime);
+          return state === Change_State.CONFIRMED && at >= from && at < to && resolved <= seen;
         });
         for (const item of marked) item.state = Change_State.ACKNOWLEDGED;
         return Promise.resolve(create(AcknowledgeChangesResponseSchema, { names: marked.map(({ name }) => name) }));

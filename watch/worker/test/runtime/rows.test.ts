@@ -175,7 +175,8 @@ describe('rows read and written (Workers Free: 5,000,000 read and 100,000 writte
 
   it('marking the most changes one call may as read, and taking them back, writes a few rows each', async () => {
     const parent = 'watches/-';
-    const range = { startTime: timestampFromMs(0), endTime: timestampFromMs(clock + DAY) };
+    const end = timestampFromMs(clock + DAY);
+    const range = { startTime: timestampFromMs(0), endTime: end, latestResolveTime: end };
     await h.rows();
     const { names } = await h.api.acknowledgeChanges({ parent, ...range, requestId: op() });
     const marked = await h.rows();
