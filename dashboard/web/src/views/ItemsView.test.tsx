@@ -140,6 +140,7 @@ describe('事项, its counts and its two weeks', () => {
       return json({ ops_items: closed, next_page_token: page.next });
     });
     renderApp('#/items');
+    await screen.findByRole('region', { name: '这两周出过什么事' });
     for (const id of ['M-9', 'M-8', 'M-7', 'M-6'])
       expect((await within(past()).findAllByRole('button', { name: new RegExp(`^${id} `) })).length).toBeGreaterThan(0);
     expect(past()).toHaveTextContent('已搁置的不画');

@@ -565,6 +565,7 @@ export function UsageSection({
 }) {
   const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script)) ?? [];
   const resources = cloudflare?.resources.filter((row) => row.entry === entry.id) ?? [];
+  const unread = cloudflare === undefined ? null : unreadUsage(cloudflare.usage, now);
   const first = entry.scripts[0];
   // Durable Objects have no size here, so only D1's and R2's can be an earlier reading.
   const sizeOf = (row: ResourceRow): string => {
@@ -584,8 +585,8 @@ export function UsageSection({
       }
     >
       {cloudflare === undefined ? <div className="skeleton-line" aria-hidden="true" /> : null}
-      {cloudflare !== undefined && workers.length === 0 && resources.length === 0 ? (
-        <Empty>{unreadUsage(cloudflare.usage, now) ?? '这个应用今天没有 Worker 或存储的用量记录'}。</Empty>
+      {cloudflare !== undefined && workers.length === 0 && (unread !== null || resources.length === 0) ? (
+        <Empty>{unread ?? '这个应用今天没有 Worker 或存储的用量记录'}。</Empty>
       ) : null}
       {workers.length > 0 ? (
         <Table

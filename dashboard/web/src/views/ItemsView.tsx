@@ -119,13 +119,14 @@ const loaded = (query: ReturnType<typeof useOpsItems>): OpsItemSummary[] =>
  * come by when they did, the last one first. Whether every such item is read.
  */
 function useReadBack(list: ReturnType<typeof useOpsItems>, from: number): boolean {
-  const { hasNextPage, isFetching, isError, fetchNextPage } = list;
+  const { data, hasNextPage, isFetching, isError, fetchNextPage } = list;
   const last = loaded(list).at(-1);
   const more = hasNextPage && last !== undefined && Date.parse(last.state_at) >= from;
+  // By `data` too: a page that came at once is never drawn as being fetched, and the next one still has to follow.
   useEffect(() => {
-    if (more && !isFetching && !isError) void fetchNextPage();
-  }, [more, isFetching, isError, fetchNextPage]);
-  return list.data !== undefined && !more;
+    if (data !== undefined && more && !isFetching && !isError) void fetchNextPage();
+  }, [data, more, isFetching, isError, fetchNextPage]);
+  return data !== undefined && !more;
 }
 
 /** The open items and the ones that ended since `from`, closed or harmless; undefined until every one of them is read. */
@@ -138,9 +139,7 @@ function usePastItems(domain: ItemsShown['domain'], from: number) {
   const items = useMemo(
     () =>
       whole
-        ? [open.data, closed.data, harmless.data]
-            .flatMap((list) => list?.pages ?? [])
-            .flatMap((page) => page.ops_items)
+        ? [open.data, closed.data, harmless.data].flatMap((list) => list?.pages ?? []).flatMap((page) => page.ops_items)
         : undefined,
     [whole, open.data, closed.data, harmless.data],
   );
