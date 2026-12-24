@@ -13,6 +13,7 @@ import {
   withFailedJobs,
   type ActionsDoc,
 } from '../src/github-actions.ts';
+import { signature } from '../src/attention-state.ts';
 import jobCases from './fixtures/run-jobs-cases.json';
 import { ENV, HOUR, MIN, NOW, byFile, fine, listing, noJobs, readAll, run } from './github-actions-fixture.ts';
 
@@ -101,10 +102,10 @@ describe('the jobs of a failed run', () => {
     ]);
     const second = await tick(unread.doc, NOW + 2 * HOUR, [again], noMachine);
     expect(actionsConditions(second.doc, NOW + 2 * HOUR)).toEqual(actionsConditions(unread.doc, NOW + 2 * HOUR));
-    // On a machine at last: it fails by itself, or it succeeds.
+    // On a machine at last: it fails by itself, which is where its failures begin, or it succeeds.
     const ran = { ...waiting, updated_at: new Date(NOW + 3 * HOUR).toISOString() };
     const failed = await tick(second.doc, NOW + 4 * HOUR, [ran], broken);
-    expect(actionsConditions(failed.doc, NOW + 4 * HOUR).map(({ code }) => code)).toEqual([MAC]);
+    expect(actionsConditions(failed.doc, NOW + 4 * HOUR)).toMatchObject([{ code: MAC, since: ran.updated_at }]);
     expect(actionsResolved(failed.doc, ACTIONS_NO_RUNNER_CODE, NOW)).toBe(true);
     const good = await tick(second.doc, NOW + 4 * HOUR, [{ ...ran, conclusion: 'success' }], broken);
     expect([actionsConditions(good.doc, NOW), good.asked]).toEqual([[], []]);
@@ -124,6 +125,56 @@ describe('the jobs of a failed run', () => {
     const after = await tick(failed.doc, NOW, [waiting], noMachine);
     expect(actionsConditions(after.doc, NOW).map(({ code }) => code)).toEqual([ACTIONS_NO_RUNNER_CODE]);
     expect(actionsResolved(after.doc, MAC, NOW)).toBe(false);
+  });
+
+  it('of a run started again are asked for until it is over, and change nothing before', async () => {
+    const waiting = run('failure', NOW - 5 * HOUR);
+    const unread = await tick(await start(), NOW, [waiting], noJobs);
+    // Attempt 2 waits: the listing leaves the run out, and its jobs are those of an attempt that is not over.
+    const queued = await tick(unread.doc, NOW, [run('success', NOW - 11 * HOUR)], answerOf(11));
+    expect(queued.asked).toEqual([waiting.id]);
+    expect(actionsConditions(queued.doc, NOW)).toEqual(actionsConditions(unread.doc, NOW));
+    const over = await tick(queued.doc, NOW, [waiting], noMachine);
+    expect(over.asked).toEqual([waiting.id]);
+    expect(actionsConditions(over.doc, NOW)).toMatchObject([
+      { code: ACTIONS_NO_RUNNER_CODE, metrics: { waiting_hours: 5 } },
+    ]);
+  });
+
+  it('count a wait from the last success on, also when one tick reads both', async () => {
+    const first = await tick(await start(), NOW - 4 * HOUR, [run('failure', NOW - 5 * HOUR)], noMachine);
+    const later = run('failure', NOW - HOUR);
+    const runs = [later, run('success', NOW - 2 * HOUR)];
+    const second = await tick(first.doc, NOW, runs, noMachine);
+    expect(actionsConditions(second.doc, NOW)).toMatchObject([
+      { code: ACTIONS_NO_RUNNER_CODE, metrics: { waiting_hours: 1 }, since: later.updated_at },
+    ]);
+    // Without its jobs, the later run is the workflow's failure: the wait before the success says nothing of it.
+    const unread = await tick(first.doc, NOW, runs, noJobs);
+    expect(actionsConditions(unread.doc, NOW).map(({ code }) => code)).toEqual([MAC]);
+    expect(actionsResolved(unread.doc, MAC, NOW)).toBe(false);
+  });
+
+  it('keep the start of the failures that came before a wait', async () => {
+    const own = run('failure', NOW - 8 * HOUR);
+    const first = await tick(await start(), NOW - 7 * HOUR, [own], broken);
+    const waits = await tick(first.doc, NOW - 5 * HOUR, [run('failure', NOW - 6 * HOUR)], noMachine);
+    const again = await tick(waits.doc, NOW, [run('failure', NOW - HOUR)], broken);
+    expect(actionsConditions(again.doc, NOW)).toMatchObject([{ code: MAC, since: own.updated_at }]);
+  });
+
+  it('that wait in one more workflow are a new occurrence of the same warning', async () => {
+    const { doc } = await tick(await start(), NOW, [run('failure', NOW - 5 * HOUR)], noMachine);
+    const mac = doc.workflows['tasks-mac.yml'];
+    if (mac === undefined) throw new Error('not read');
+    const both = { ...doc, workflows: { ...doc.workflows, 'deploy.yml': mac } };
+    const [one, two] = [doc, both].map((each) => {
+      const [condition] = actionsConditions(each, NOW);
+      if (condition === undefined) throw new Error('no condition');
+      return { code: condition.code, signature: signature(condition) };
+    });
+    expect([one?.code, two?.code]).toEqual([ACTIONS_NO_RUNNER_CODE, ACTIONS_NO_RUNNER_CODE]);
+    expect(one?.signature).not.toBe(two?.signature);
   });
 
   it('say nothing without the token: neither a wait nor its end', () => {

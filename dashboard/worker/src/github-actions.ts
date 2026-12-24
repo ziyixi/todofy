@@ -444,14 +444,20 @@ function decided(previous: ActionsWorkflowDoc, runs: readonly ListedRun[], now: 
   const failedRun = start === null ? undefined : previous.run?.run_id;
   const goesOn = start !== null && failedRun !== undefined && (success === undefined || success.id < failedRun);
   const since = goesOn ? Math.min(start, oldest) : oldest;
-  return { ...read, failing_since: since, unassigned_since: previous.unassigned_since ?? null };
+  return { ...read, failing_since: since, unassigned_since: goesOn ? (previous.unassigned_since ?? null) : null };
 }
 
-/** A workflow after its failed run's jobs were read; null: the read failed, so whether it had a machine is not known. */
+/**
+ * A workflow after its failed run's jobs were read; null: the read failed or the run was started again, so whether it had
+ * a machine is not known. A run that fails by itself after runs without a machine is where the failures begin.
+ */
 function withJobs(workflow: ActionsWorkflowDoc, run: ActionsRun, jobs: RunJobs | null): ActionsWorkflowDoc {
+  const read = { ...workflow, run: { ...run, jobs } };
   const before = workflow.unassigned_since ?? null;
-  const since = jobs === null ? before : jobs.no_runner ? (before ?? run.completed_at) : null;
-  return { ...workflow, run: { ...run, jobs }, unassigned_since: since };
+  if (jobs === null) return read;
+  if (jobs.no_runner) return { ...read, unassigned_since: before ?? run.completed_at };
+  const onlyWaited = before !== null && (workflow.failing_since ?? before) >= before;
+  return { ...read, unassigned_since: null, ...(onlyWaited ? { failing_since: run.completed_at } : {}) };
 }
 
 /** The kept run of a workflow whose jobs are still to be read: it failed, and no read of them succeeded. */

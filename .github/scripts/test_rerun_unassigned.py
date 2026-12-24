@@ -69,7 +69,8 @@ class UnassignedTest(unittest.TestCase):
     def test_it_judges_the_shared_cases_like_home(self) -> None:
         for case in CASES:
             with self.subTest(case["name"]):
-                self.assertEqual(redispatch.unassigned(case["answer"]), case["expected"]["no_runner"])
+                known = case["expected"] or {"no_runner": False}
+                self.assertEqual(redispatch.unassigned(case["answer"]), known["no_runner"])
 
     def test_an_answer_without_jobs_is_refused(self) -> None:
         answers: list[object] = [None, [], {}, {"jobs": {}}, {"total_count": 1, "jobs": ["x"]}]

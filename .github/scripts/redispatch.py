@@ -168,21 +168,20 @@ def newest_failed(runs: list[Any]) -> dict[str, Any] | None:
 def unassigned(answer: object) -> bool:
     """Whether a failed run failed only because GitHub found no machine for one of its jobs.
 
-    Such a job is cancelled without a runner and without a step. A job that failed on a machine is the run's own
-    failure, unless it only started once that job had ended: a gate, which fails because of it.
+    Such a job is cancelled without a runner and without a step. A job that failed or was cancelled on a machine is the
+    run's own failure, unless it only started once that job had ended: a gate, which fails because of it.
     """
     rows, total = (answer.get("jobs"), answer.get("total_count")) if isinstance(answer, dict) else (None, None)
     if not isinstance(rows, list) or not all(isinstance(job, dict) for job in rows):
         raise GithubError("GITHUB_ANSWER_INVALID")
-    if total != len(rows):  # a job this page leaves out may have failed by itself
+    # A job this page leaves out may have failed by itself, and one that is not over was started again.
+    if total != len(rows) or any(job.get("status") != "completed" for job in rows):
         return False
-    ended = [
-        str(job.get("completed_at"))
-        for job in rows
-        if job.get("conclusion") == "cancelled" and not job.get("runner_id") and not job.get("steps")
-    ]
-    broken = [str(job.get("started_at")) for job in rows if job.get("conclusion") in FAILED]
-    return bool(ended) and all(started >= min(ended) for started in broken)
+    cancelled = [job for job in rows if job.get("conclusion") == "cancelled"]
+    ended = [str(job.get("completed_at")) for job in cancelled if not job.get("runner_id") and not job.get("steps")]
+    stopped = [job for job in cancelled if job.get("runner_id")]
+    broken = [job for job in rows if job.get("conclusion") in FAILED]
+    return bool(ended) and all(str(job.get("started_at")) >= min(ended) for job in broken + stopped)
 
 
 def rerun(request: Request, repository: str, workflows: list[tuple[str, str]], now: datetime) -> list[str]:

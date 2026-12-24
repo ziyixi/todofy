@@ -11,7 +11,7 @@
  * letters, digits, dots, dashes and underscores (the workflow files are public); never a log, a URL or an account.
  */
 
-/** Jobs asked for: more than any workflow here has (CI's are about 35). */
+/** Jobs asked for: GitHub's largest page. CI's runs reach about 75; the jobs past the page would not be judged or named. */
 export const RUN_JOBS_PER_PAGE = 100;
 /** Failed jobs named; an item holds at most 12 ids. */
 export const RUN_JOBS_NAMED_MAX = 3;
@@ -57,27 +57,32 @@ function idOf(name: unknown): string | null {
 
 /**
  * The failed jobs of an answer, in GitHub's order: those that failed, or without any the ones cancelled on their machine
- * (a job at its time limit); null when the answer is not a listing of a run's jobs. A job that failed on its machine is
- * the run's own failure, unless it only started once a job without a machine had ended: a gate, which fails because of
- * that one. Jobs the page leaves out may have failed by themselves, so such a run never counts as without a machine.
+ * (a job at its time limit); null when the answer is not a listing of a run's jobs, or when a job is not over because the
+ * run was started again. A job that failed or was cancelled on its machine is the run's own failure, unless it only
+ * started once a job without a machine had ended: a gate, which fails because of that one. Jobs the page leaves out may
+ * have failed by themselves, so such a run never counts as without a machine.
  */
 export function runJobs(answer: unknown): RunJobs | null {
   if (!isRow(answer) || !Array.isArray(answer.jobs) || !answer.jobs.every(isRow)) return null;
   const jobs: readonly Row[] = answer.jobs;
+  if (jobs.some((job) => job.status !== 'completed')) return null;
   const failed = jobs.filter(broken);
+  const stopped = jobs.filter((job) => cancelled(job) && hadRunner(job));
   const unassigned = jobs
     .filter((job) => cancelled(job) && !hadRunner(job) && rowsOf(job.steps).length === 0)
     .map((job) => time(job.completed_at))
     .sort();
   const [ended] = unassigned;
-  const shown = failed.length > 0 ? failed : jobs.filter((job) => cancelled(job) && hadRunner(job));
+  const shown = failed.length > 0 ? failed : stopped;
   const named = shown.slice(0, RUN_JOBS_NAMED_MAX).map(({ name, steps }) => {
     const rows = rowsOf(steps);
     return { job: idOf(name) ?? 'job', step: idOf((rows.find(broken) ?? rows.find(cancelled))?.name) };
   });
   return {
     no_runner:
-      answer.total_count === jobs.length && ended !== undefined && failed.every((job) => time(job.started_at) >= ended),
+      answer.total_count === jobs.length &&
+      ended !== undefined &&
+      [...failed, ...stopped].every((job) => time(job.started_at) >= ended),
     count: shown.length,
     named,
   };
