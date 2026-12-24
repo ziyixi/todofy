@@ -53,25 +53,25 @@ locals {
   owner_apps = {
     # BEGIN service-catalog owner
     "api"                = { name = "api", domain = "api.ziyixi.science", more = [], session = "24h" }
-    "books"              = { name = "books", domain = "books.ziyixi.science", more = [], session = "24h" }
-    "home"               = { name = "Home", domain = "home.ziyixi.science", more = [], session = "24h" }
-    "fleet"              = { name = "Fleet", domain = "fleet.ziyixi.science", more = [], session = "24h" }
-    "flows"              = { name = "flows", domain = "flows.ziyixi.science", more = [], session = "24h" }
+    "books"              = { name = "books", domain = "books.ziyixi.science", more = [], session = "168h" }
+    "home"               = { name = "Home", domain = "home.ziyixi.science", more = [], session = "168h" }
+    "fleet"              = { name = "Fleet", domain = "fleet.ziyixi.science", more = [], session = "168h" }
+    "flows"              = { name = "flows", domain = "flows.ziyixi.science", more = [], session = "168h" }
     "links"              = { name = "links", domain = "s.ziyixi.science/_/*", more = ["s.ziyixi.science/_"], session = "168h" }
-    "mail-hero"          = { name = "Mail Hero", domain = "mail-hero.ziyixi.science", more = [], session = "24h" }
-    "mailsort"           = { name = "mailsort", domain = "sort.ziyixi.science", more = [], session = "24h" }
-    "memory"             = { name = "memory", domain = "memory.ziyixi.science", more = [], session = "24h" }
-    "model-router"       = { name = "Model Router", domain = "models.ziyixi.science", more = [], session = "24h" }
-    "money"              = { name = "money", domain = "money.ziyixi.science", more = [], session = "24h" }
-    "newsletter-console" = { name = "Newsletter", domain = "news.ziyixi.science", more = ["platform-services.ziyixi.science/api/newsletter/v1/*"], session = "24h" }
+    "mail-hero"          = { name = "Mail Hero", domain = "mail-hero.ziyixi.science", more = [], session = "168h" }
+    "mailsort"           = { name = "mailsort", domain = "sort.ziyixi.science", more = [], session = "168h" }
+    "memory"             = { name = "memory", domain = "memory.ziyixi.science", more = [], session = "168h" }
+    "model-router"       = { name = "Model Router", domain = "models.ziyixi.science", more = [], session = "168h" }
+    "money"              = { name = "money", domain = "money.ziyixi.science", more = [], session = "168h" }
+    "newsletter-console" = { name = "Newsletter", domain = "news.ziyixi.science", more = ["platform-services.ziyixi.science/api/newsletter/v1/*"], session = "168h" }
     "personal-mcp"       = { name = "Personal MCP", domain = "mcp.ziyixi.science", more = [], session = "24h" }
     "piano"              = { name = "piano", domain = "piano.ziyixi.science", more = [], session = "168h" }
-    "recall"             = { name = "recall", domain = "recall.ziyixi.science", more = [], session = "24h" }
-    "storage"            = { name = "Storage", domain = "storage.ziyixi.science", more = [], session = "24h" }
+    "recall"             = { name = "recall", domain = "recall.ziyixi.science", more = [], session = "168h" }
+    "storage"            = { name = "Storage", domain = "storage.ziyixi.science", more = [], session = "168h" }
     "tasks"              = { name = "tasks", domain = "tasks.ziyixi.science", more = [], session = "168h" }
-    "todofy"             = { name = "Todofy", domain = "todofy.ziyixi.science", more = [], session = "24h" }
-    "ui"                 = { name = "UI kit", domain = "ui.ziyixi.science", more = [], session = "24h" }
-    "watch"              = { name = "watch", domain = "watch.ziyixi.science", more = [], session = "24h" }
+    "todofy"             = { name = "Todofy", domain = "todofy.ziyixi.science", more = [], session = "168h" }
+    "ui"                 = { name = "UI kit", domain = "ui.ziyixi.science", more = [], session = "168h" }
+    "watch"              = { name = "watch", domain = "watch.ziyixi.science", more = [], session = "168h" }
     # END service-catalog owner
   }
 }
@@ -79,6 +79,7 @@ locals {
 resource "cloudflare_zero_trust_access_application" "owner" {
   for_each = local.owner_apps
 
+  # GitHub is the only provider, so its page with one button is skipped. Personal MCP's clients sign in through OAuth.
   account_id                 = var.account_id
   name                       = each.value.name
   type                       = "self_hosted"
@@ -86,7 +87,7 @@ resource "cloudflare_zero_trust_access_application" "owner" {
   destinations               = [for uri in concat([each.value.domain], each.value.more) : { type = "public", uri = uri }]
   allowed_idps               = [local.github_idp]
   app_launcher_visible       = true
-  auto_redirect_to_identity  = false
+  auto_redirect_to_identity  = each.key != "personal-mcp"
   enable_binding_cookie      = false
   http_only_cookie_attribute = true
   options_preflight_bypass   = false

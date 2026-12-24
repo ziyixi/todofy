@@ -45,7 +45,7 @@ kind = "owner"
 worker = "mail-hero"
 name = "Mail Hero"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]
