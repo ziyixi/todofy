@@ -52,6 +52,16 @@ session = "24h"
 [plugins.status]
 [plugins.tracing]
 
+# What it calls, and how long a call may take (docs/service-kit.md).
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it binds
 # storage, declare each store in [[platform.data]], and [platform.backup], [platform.second_copy] and
 # [platform.restore_drill] (or why not).

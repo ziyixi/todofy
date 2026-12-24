@@ -79,19 +79,19 @@ describe("the switcher's rows", () => {
 
   it('are one per suite, where its first app stood, and one per app outside them', () => {
     const rows = switcherRows(APPS, here);
-    expect(rows.map((row) => [row.group, row.name, row.href])).toEqual([
+    const drawn = rows.map((row) => [row.group, row.name, row.href]);
+    expect(drawn.slice(0, 4)).toEqual([
       ['work', '任务', 'https://tasks.example.org/'],
       ['work', '自动化', 'https://flows.example.org/'],
       ['mail', '邮件', 'https://sort.example.org/overview'],
       ['info', '阅读', 'https://news.example.org/#/'],
-      ['info', '书架', 'https://books.example.org/'],
-      ['info', '练琴', 'https://piano.example.org/'],
-      ['money', '钱的流向', 'https://money.example.org/'],
-      ['platform', '个人控制台', 'https://home.example.org/#/'],
-      ['platform', '短链接', 'https://s.example.org/_/'],
-      ['platform', '程序入口', 'https://api.example.org/'],
-      ['platform', '记忆', 'https://memory.example.org/'],
     ]);
+    expect(drawn).toContainEqual(['platform', '个人控制台', 'https://home.example.org/#/']);
+    // Every other app, a new one too, has the one row its line in APPS says; the component library has none.
+    const alone = APPS.filter((app) => suiteOf(app.id) === undefined && app.id !== 'ui');
+    for (const app of alone)
+      expect(drawn, app.id).toContainEqual([app.group, app.name, `https://${app.host}.example.org${app.path}`]);
+    expect(drawn).toHaveLength(alone.length + SUITES.length);
     for (const row of rows) expect(GROUPS.map((group) => group.id)).toContain(row.group);
   });
 
