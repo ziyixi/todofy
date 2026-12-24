@@ -51,6 +51,8 @@ on:
         required: false
       DASHBOARD_OPS_FIX_GRANT_KEY:
         required: false
+      DASHBOARD_REPAIR_WAKE_TOKEN:
+        required: false
       DASHBOARD_WORKER_SECRETS:
         required: false
       FLEET_ACCESS_OWNER:
@@ -269,6 +271,7 @@ jobs:
           DASHBOARD_CF_ANALYTICS_TOKEN: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
           DASHBOARD_GITHUB_ACTIONS_TOKEN: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
           DASHBOARD_OPS_FIX_GRANT_KEY: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}
+          DASHBOARD_REPAIR_WAKE_TOKEN: ${{ secrets.DASHBOARD_REPAIR_WAKE_TOKEN }}
           DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
           FLEET_ACCESS_OWNER: ${{ secrets.FLEET_ACCESS_OWNER }}
           FLEET_ACCESS_OWNER_ALIASES: ${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}

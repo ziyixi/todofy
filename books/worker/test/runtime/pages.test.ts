@@ -12,7 +12,7 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { readPage } from '../../ai/read-page.ts';
 import { APART } from '../../src/limits.ts';
-import { addBook, ready, reasonOf, sha256, startHarness, type Harness } from './harness.ts';
+import { addBook, convertNext, ready, reasonOf, sha256, startHarness, type Harness } from './harness.ts';
 
 const A = 'invented-book-a';
 /** A greyscale JPEG frame header. */
@@ -83,6 +83,29 @@ it('reads a picture once, whatever becomes of the conversion, and says what it c
   expect(await (await send(await claim())).json()).toEqual(reading);
   expect(asked).toHaveLength(1);
   expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 850 });
+});
+
+it('leaves a book a model read alone when better books are made', async () => {
+  const lease = await claim();
+  await send(lease);
+  await h.converter.failBook({ lease, cause: Cause.CONVERTER });
+  await convertNext(h);
+  expect((await h.converter.claimBook({ edition: 1 })).bookId).toBe('');
+  expect(await book()).toMatchObject({ state: State.READY, readPageCount: 1 });
+});
+
+it('knows a book a model read again by its kept pages, on a shelf that forgot them', async () => {
+  await send(await claim());
+  await h.state('loseEverything');
+  await ready(h);
+  await addBook(h, A);
+  const lease = await claim();
+  await send(lease);
+  await h.converter.failBook({ lease, cause: Cause.CONVERTER });
+  await convertNext(h);
+  expect((await h.converter.claimBook({ edition: 1 })).bookId).toBe('');
+  expect(await book()).toMatchObject({ state: State.READY, readPageCount: 0 });
+  expect(asked).toHaveLength(1);
 });
 
 it('turns a wide picture’s pixels into rounded thousandths of each side, stopping at the edges', async () => {

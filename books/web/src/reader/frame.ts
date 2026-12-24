@@ -1,9 +1,19 @@
-/** The reading view's own parts: the page in the middle, a bar above and one below that come and go together. */
-import { button, el, kitButton } from '@ziyixi/ui-dom';
+/**
+ * The reading view's own parts: the page in the middle with a quiet row over and under its text, which is always there,
+ * and a bar above and one below that come and go together.
+ */
+import { el, kitButton, kitIconButton } from '@ziyixi/ui-dom';
 import { draw } from '@ziyixi/ui-charts';
 import { sign, type Sign } from '../icons.ts';
 
 export type PanelName = 'contents' | 'search' | 'notes' | 'setting';
+
+/** The whole book as a line to press and drag, and what it says under the pointer. */
+export interface Seeker {
+  readonly root: HTMLElement;
+  readonly strip: SVGSVGElement;
+  readonly tip: HTMLElement;
+}
 
 export interface Frame {
   readonly root: HTMLElement;
@@ -15,12 +25,12 @@ export interface Frame {
   readonly chapter: HTMLElement;
   readonly runningTitle: HTMLElement;
   readonly progress: HTMLElement;
-  /** The printed page, which opens the original beside the text. */
-  readonly pageButton: HTMLButtonElement;
+  /** The buttons of the quiet rows: `jump` says the page and opens the way to another. */
+  readonly quick: Readonly<Record<'back' | 'contents' | 'menu' | 'jump' | 'original', HTMLButtonElement>>;
   /** The way back after a jump. */
   readonly way: HTMLButtonElement;
-  readonly strip: SVGSVGElement;
-  readonly stripTip: HTMLElement;
+  /** The line under the text, and the one with the marks in the bar. */
+  readonly seekers: Readonly<Record<'row' | 'bar', Seeker>>;
   readonly chapterCount: HTMLElement;
   readonly bookCount: HTMLElement;
   readonly side: HTMLElement;
@@ -33,6 +43,17 @@ function tool(name: Sign, label: string): HTMLButtonElement {
   return kitButton(inside, nothing, { kind: 'quiet', class: 'tool-button' });
 }
 
+function seeker(): Seeker {
+  const root = el('div', { class: 'seek' });
+  const strip = draw(root, 'svg', { class: 'strip', role: 'img', 'aria-label': '全书进度，按一处或者拖到那里' });
+  const tip = el('div', { class: 'strip-tip', hidden: true });
+  root.append(tip);
+  return { root, strip, tip };
+}
+
+const quiet = (label: string | Node): HTMLButtonElement =>
+  kitButton(label, nothing, { kind: 'quiet', class: 'row-button' });
+
 export function frame(): Frame {
   const title = el('b');
   const chapter = el('span');
@@ -44,23 +65,32 @@ export function frame(): Frame {
     setting: tool('setting', '排版'),
     original: tool('page', '原页'),
   };
-  const runningTitle = el('div', { class: 'run' });
-  const progress = el('span');
-  const pageButton = button('', nothing);
-  const way = kitButton('', nothing, { kind: 'primary', class: 'way', hidden: true });
+  const quick = {
+    back: kitIconButton(sign('back'), '回到书架', nothing, { class: 'row-button' }),
+    contents: quiet(el('span', { class: 'row-tool' }, sign('contents'), '目录')),
+    menu: kitIconButton(sign('more'), '搜索、笔记和排版', nothing, { class: 'row-button' }),
+    jump: quiet(''),
+    original: quiet('看原页'),
+  };
+  const seekers = { row: seeker(), bar: seeker() };
+  const runningTitle = el('span', { class: 'run-title' });
+  const progress = el('span', { class: 'run-part' });
+  const way = kitButton('', nothing, { kind: 'primary', size: 's', class: 'way', hidden: true });
   const leaves = el('div', { class: 'leaves' });
   const stage = el(
     'div',
     { class: 'stage', tabindex: '0', role: 'region', 'aria-label': '正文，点左右两边翻页，点中间出菜单' },
-    runningTitle,
     leaves,
-    el('div', { class: 'run', 'data-at': 'low' }, progress, pageButton),
-    way,
+    el(
+      'div',
+      { class: 'run', 'data-at': 'top' },
+      quick.back,
+      quick.contents,
+      el('div', { class: 'run-middle' }, way, runningTitle),
+      quick.menu,
+    ),
+    el('div', { class: 'run', 'data-at': 'low' }, quick.jump, seekers.row.root, progress, quick.original),
   );
-  const seek = el('div', { class: 'seek' });
-  const strip = draw(seek, 'svg', { class: 'strip', role: 'img', 'aria-label': '全书进度，点一处就跳到那里' });
-  const stripTip = el('div', { class: 'strip-tip', hidden: true });
-  seek.append(stripTip);
   const chapterCount = el('span');
   const bookCount = el('span');
   const side = el('div', { class: 'side' });
@@ -76,7 +106,12 @@ export function frame(): Frame {
     ),
     stage,
     side,
-    el('footer', { class: 'bar', 'data-at': 'low' }, seek, el('p', { class: 'where' }, chapterCount, bookCount)),
+    el(
+      'footer',
+      { class: 'bar', 'data-at': 'low' },
+      seekers.bar.root,
+      el('p', { class: 'where' }, chapterCount, bookCount),
+    ),
   );
   return {
     root,
@@ -88,10 +123,9 @@ export function frame(): Frame {
     chapter,
     runningTitle,
     progress,
-    pageButton,
+    quick,
     way,
-    strip,
-    stripTip,
+    seekers,
     chapterCount,
     bookCount,
     side,

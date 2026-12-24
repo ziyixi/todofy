@@ -39,6 +39,7 @@ import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
 import { backupJob, type BackupStorage } from './backup.ts';
 import { endRestoredRuns } from './guardrails/ledger.ts';
+import { WAKE_KEY } from './guardrails/wake.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, type RestoreState };
@@ -82,6 +83,8 @@ function freshStart(sql: SqlStorage, _state: RestoreState, now: number): void {
     .one().n;
   sql.exec('DELETE FROM sqlite_sequence WHERE name = ?', ITEMS_TABLE);
   sql.exec('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', ITEMS_TABLE, items + ITEM_NUMBER_GAP);
+  // A wake the backup holds was answered, or not, since: a restored Home judges anew what waits (guardrails/wake.ts).
+  sql.exec('DELETE FROM state WHERE key = ?', WAKE_KEY);
   // A run the backup holds unfinished is never continued (guardrails/ledger.ts): the source may have run it since.
   endRestoredRuns(sql, now);
 }

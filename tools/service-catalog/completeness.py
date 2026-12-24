@@ -40,9 +40,9 @@ from catalog import (
 from stores import configured_stores
 
 # The capabilities each kind of app needs (docs/service-catalog.md "Platform capabilities"). A stateless app needs none
-# of the three data capabilities; an owner app has a page the switcher lists; a service may have one.
+# of the three data capabilities; an owner app has a page the switcher lists; a service or a public site may have one.
 DATA_CAPABILITIES = ("backup", "second_copy", "restore_drill")
-SWITCHER_PROFILES = {"owner-app": "required", "service": "optional"}
+SWITCHER_PROFILES = {"owner-app": "required", "service": "optional", "site": "optional"}
 # Storage's monthly drill restores every second-copy caller's newest backup except the private apps' shared namespace
 # and the other callers its DRILL_EXCLUDED names (storage/worker/src/drill.ts), and the copies the VPS backup jobs write
 # (vps-backup.ts, kv-backup.ts).

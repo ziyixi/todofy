@@ -120,6 +120,7 @@
   box-shadow: var(--pc-shadow-overlay);
   color: var(--pc-fg);
   font-size: var(--pc-text-m);
+  font-weight: 400;
   line-height: var(--pc-leading);
 }
 
@@ -131,13 +132,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-/* A line parts two groups. */
-.pc-switcher-menu ul + ul {
-  margin-top: var(--pc-space-2);
-  padding-top: var(--pc-space-2);
-  border-top: 1px solid var(--pc-line);
 }
 
 .pc-switcher-link {
@@ -170,6 +164,28 @@
 .pc-switcher-link:focus-visible {
   outline: 2px solid var(--pc-focus);
   outline-offset: 2px;
+}
+
+/* 更多, what is opened now and then: words side by side under a line, lighter than the rows over it. */
+.pc-switcher-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.pc-switcher-menu .pc-switcher-more {
+  margin-top: var(--pc-space-2);
+  padding-top: var(--pc-space-2);
+  border-top: 1px solid var(--pc-line);
+}
+
+.pc-switcher-more .pc-switcher-link {
+  gap: 4px;
+  font-size: var(--pc-text-s);
+}
+
+.pc-switcher-more .pc-switcher-link:not([aria-current]) {
+  color: var(--pc-muted);
 }
 
 .pc-switcher-link .pc-chip {

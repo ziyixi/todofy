@@ -389,10 +389,11 @@ def convert_scan(
         progress(number, len(doc))
     if votes and votes.most_common(1)[0][1] >= max(3, 0.3 * len(doc)):
         seen.offset = votes.most_common(1)[0][0]
-    outlined = _ranked(blocks, outline_of(doc))
+    outline = outline_of(doc)
+    outlined = _ranked(blocks, outline)
     book = stitch(blocks, seen, joiner)
     head_levels(book, outlined)
-    out = Converted(seen, write(book, seen.body, outlined=outlined), pages.pictures, book)
+    out = Converted(seen, write(book, seen.body, outline, outlined=outlined), pages.pictures, book)
     meta = doc.metadata or {}
     out.title, out.author = plain(meta.get("title") or "").strip(), plain(meta.get("author") or "").strip()
     return out

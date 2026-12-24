@@ -95,7 +95,7 @@ def convert(
             progress(n + 1, len(chosen))
     book = stitch(blocks, seen, joiner)
     head_levels(book, outlined)
-    out = Converted(seen, write(book, seen.body, outlined=outlined), pictures, book, turned=turned)
+    out = Converted(seen, write(book, seen.body, outline, outlined=outlined), pictures, book, turned=turned)
     _count(out, have, joiner.halves)
     meta = doc.metadata or {}
     out.title = plain(meta.get("title") or "").strip()

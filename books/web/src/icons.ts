@@ -11,6 +11,7 @@ const PATHS = {
   setting: 'M3 18L8 6l5 12M5 14h6M14.5 18l3-7 3 7M15.5 16h4',
   page: 'M6 4h8l4 4v12H6zM14 4v4h4M9 12h6M9 16h6',
   sliders: 'M4 8h9M17 8h3M4 16h3M11 16h9M15 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  more: 'M5 11v2h1v-2zM11.5 11v2h1v-2zM18 11v2h1v-2z',
   add: 'M12 5v14M5 12h14',
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
 } as const;

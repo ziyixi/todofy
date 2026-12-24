@@ -48,6 +48,7 @@ markerCase(app, [
   'DASHBOARD_CF_ANALYTICS_TOKEN',
   'DASHBOARD_GITHUB_ACTIONS_TOKEN',
   'DASHBOARD_OPS_FIX_GRANT_KEY',
+  'DASHBOARD_REPAIR_WAKE_TOKEN',
   'CF_DEPLOY_TOKEN',
 ]);
 buildCase(app, {
@@ -144,6 +145,13 @@ for (const [what, secret, valid, other, malformed] of [
     'a1'.repeat(32),
     'b2'.repeat(32),
     ['short', 'A'.repeat(64), 'z'.repeat(64), '0'.repeat(63), '0'.repeat(65)],
+  ],
+  [
+    "the repair task's token",
+    'REPAIR_WAKE_TOKEN',
+    `synthetic-wake_${'A1-'.repeat(20)}`,
+    `synthetic-wake_${'m'.repeat(30)}`,
+    ['short-token', 'with spaces 0000000000000000', `${'A1_'.repeat(20)}\n`, 'x'.repeat(513)],
   ],
 ]) {
   test(`${what} is sent only when set, over the map, and refused when malformed`, () => {

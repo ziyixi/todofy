@@ -88,7 +88,7 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 
 HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs every table up daily into
 `home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete backup into Dropbox
-through Storage's `BackupObjects`, runs a restore and runs the operation queue (§15), in bounded steps
+through Storage's `BackupObjects`, runs a restore, wakes the repair run (§14) and runs the operation queue (§15), in bounded steps
 through the same serialized chain; it arms itself for whichever is due first, and a tick arms a lost one (and one
 armed later than that). The KV holds only the backup's, a verification's, the second copy's and a restore's own
 state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`)
@@ -741,9 +741,9 @@ that is neither of the security class nor the self-test nor one its rule leaves 
 whose plan is `owner_only`, such as raising a spending stop; a fix run may still explain such an item) nor one a
 scheduled loop takes (below), while the agent mode is `allow_t1`, at most
 `attempts.max_per_item_rule` times per item within `attempts.window_days` (the round takes the scope from the item's
-`fix_scope`, §4.3, so an app directory holding a guarded file does not send the whole fix to the owner). It approves on escalation, and again at a fix
-run's `readFixes` inside its window for the items a run gave back; past the bound the item stays with the owner. The
-approval names the plan like the owner's (`by: 'policy'`). A fix run (a scheduled Claude session in the owner's project,
+`fix_scope`, §4.3, so an app directory holding a guarded file does not send the whole fix to the owner). It approves on escalation, again
+when a run gives the item back, and at a fix run's `readFixes` for whatever was written before the policy said so; past
+the bound the item stays with the owner. The approval names the plan like the owner's (`by: 'policy'`). A fix run (a scheduled Claude session in the owner's project,
 `private/ops/prompts/fix-run.md`) first checks whether development caused the signal (a release, an open pull request,
 another thread's work): then it reports `explained` with a reason (`dev_change`, `handed_off`, `transient`,
 `expected`), a pull request where one applies, and days up to `shelve_max_days`, which makes the item `harmless` until
@@ -932,7 +932,7 @@ in (before any, from the first round's own slot on; never before the agent mode'
 and opens `agent_missing` at the policy's number, while the agent is not off. The newest round and the newest normally
 ended one outlive the audit retention, so an agent gone longer than it stays missing.
 
-**Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it hands
+**Fix runs.** They take no lease. `ops_fix_list` works only with the agent mode `allow_t1`, in a fix-run window or for a run Home woke (below): it hands
 out the approved code changes not locked whose problem is still there (a security item's either way), with their files and the item's signal as Home last looked (`signal`: whether
 it is still there, when Home last saw it, its evidence now, since the plan may describe a cause that is gone; the items
 under `explain` carry it too), at most the day's merges left, each locked for the policy's
@@ -952,6 +952,22 @@ the same way: Home may not approve their change itself (a guarded path, an owner
 run changes no code for them. Their lock takes none of the day's merges and only reports `explained` (work in progress
 causes it, a project thread takes it, it went away, or it is intended): the item is set aside as harmless for its days,
 and a condition still present then opens it again. An item the run cannot explain stays the owner's.
+
+**Waking a fix run** (`guardrails/wake.ts`). An approved repair does not wait for the window: with `fix_run.wake_task` in
+the private policy and the optional secret `REPAIR_WAKE_TOKEN` ([setup](setup.md)), Home starts the owner's scheduled
+repair task itself, with one POST to the
+[routine fire endpoint](https://platform.claude.com/docs/en/api/claude-code/routines-fire). Whatever left a repair
+waiting (an escalation, the owner's approval, a run that gave one back) only arms the Alarm; the POST leaves from the
+Alarm, in an invocation of its own. A wake is due while `ops_fix_list` would hand something out (`repairsWaiting`: mode
+`allow_t1`, merges left today, an approved change whose problem is still there and that no lock holds) and no run holds
+an approval, so one run works at a time and takes everything that waits. A run answers by calling `ops_fix_list`, which
+a wake opens for four hours outside the window; the next wake keeps ten minutes from a run's last call. A wake nobody answers within fifteen
+minutes is sent once more and then rests for two hours, at most six in the policy's cap day. The endpoint has no
+idempotency key, so the `state` document `repair_wake` is written before the POST and a lost answer counts as sent; a
+4xx answer (429 while the plan's quota is out) started nothing and does not count. A new task or token is tried once
+with nothing waiting. The POST carries a fixed text, no item or app, and Home reads nothing of the answer but its
+status. The audit records `wake` (with the refusal's code) and `wake_answered`. Lowering the agent mode, or a policy
+without the task, stops the wakes. A restore drops the document: a restored Home judges anew.
 
 **Suggestions.** A round may end with at most three suggestions (`ops_checkin` end, each at most 500 characters): what
 it saw but may not change itself, such as a rule, the policy, a signal's evidence or its own instructions. Home keeps
@@ -1114,7 +1130,7 @@ item as the agent reads it (evidence, times, attempts, the rule that applies, th
 security item too, which takes no token and each of whose options is `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,
 of one app); `readOverview` the open items by state, the agent mode in effect and the headline. A decision, a command
 and an agent's event take exactly their kind's fields; a fix plan's texts are marked `agent_authored` by Home. The fix
-runs' tools answer only inside a fix-run window (§11, approval by the policy).
+runs' tools answer only inside a fix-run window or for a run Home woke (§14).
 
 **Brief.** `readBrief` builds §11's brief and records only its own read times (the last read, and the last full one):
 its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last round

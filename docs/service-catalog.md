@@ -192,7 +192,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | `platform` | 平台 | `api`, `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `memory`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
 
-The owner's pages show the apps by these groups, in this order: the app switcher (a line between two groups), and in
+The owner's pages show the apps by these groups, in this order: the app switcher (the order of its rows), and in
 Home 应用, the fourteen days on 总览, 事项's filter and 用量's requests. Their names and order are written into both from
 `DOMAINS` in `catalog.py` (region `domains` of [`apps.ts`](../packages/ui-shell/src/apps.ts) and
 [`registry.ts`](../dashboard/worker/src/registry.ts)), so a page takes an app's group from its `app.toml` alone.
@@ -340,7 +340,8 @@ by = "storage"                 # Storage's monthly drill (needs that copy, or th
                                # (by = "self" may add job = "<k3s CronJob>", the CronJob that runs it)
 
 [platform.switcher]
-order = 7                      # its place inside its domain, which is the switcher's group
+order = 7                      # its place inside its domain, whose apps stand together in the switcher
+more = true                    # optional: under 更多, for an app opened now and then; without it, a row of the list
 ```
 
 A capability that is not there says why, with a Chinese note of at most 40 characters. The reasons are `pending` (with
@@ -358,7 +359,7 @@ note = "副本格式特殊，Storage 月度演练还读不了"
 | --- | --- | --- |
 | `owner-app` (a page in the switcher) | required when stateful | required |
 | `service` | required when stateful | optional |
-| `site` | required when stateful | not used |
+| `site` | required when stateful | optional (it opens in a new tab) |
 | `vps-service` | required when stateful | not used |
 
 An app whose data lives on the VPS, whatever its profile, names its k3s volume claims in `[[platform.data]]`; that also
@@ -371,33 +372,33 @@ profile or state does not need):
 <!-- BEGIN service-catalog platform-table -->
 | App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `api` | owner-app | stateful | binding `BACKUPS` | `api-copies` | by storage | 9 | — |
+| `api` | owner-app | stateful | binding `BACKUPS` | `api-copies` | by storage | 9 (更多) | — |
 | `books` | owner-app | stateful | binding `BACKUPS` | `books-copies` | by storage | 8 | — |
 | `books-convert` | vps-service | stateless | — | — | — | — | — |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
 | `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
-| `flows` | owner-app | stateful | binding `BACKUPS` | `flows-copies` | by storage | 2 | — |
+| `flows` | owner-app | stateful | binding `BACKUPS` | `flows-copies` | by storage | 2 (更多) | — |
 | `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
-| `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 | — |
+| `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 (更多) | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | 4 | — |
-| `memory` | owner-app | stateful | binding `BACKUPS` | `memory-copies` | by storage | 10 | — |
+| `memory` | owner-app | stateful | binding `BACKUPS` | `memory-copies` | by storage | 10 (更多) | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | 3 | — |
 | `money` | owner-app | stateful | binding `BACKUPS` | `money-copies` | by storage | 2 | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
-| `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 | — |
+| `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 (更多) | — |
 | `platform` | vps-service | stateless | — | — | — | — | `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | `storage-copies` | by self | 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
 | `todofy` | owner-app | stateful | binding `BACKUPS` | `todofy-copies` | by storage | 3 | — |
 | `traces` | service | stateful | binding `BACKUPS` | `traces-copies` | by storage | — | — |
-| `ui` | owner-app | stateless | — | — | — | 5 | — |
+| `ui` | owner-app | stateless | — | — | — | 6 (更多) | — |
 | `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by self | 7 | — |
-| `website` | site | stateless | — | — | — | — | — |
+| `website` | site | stateless | — | — | — | 5 (更多) | — |
 | `website-relay` | service | stateless | — | — | — | — | — |
 <!-- END service-catalog platform-table -->
 
@@ -583,8 +584,8 @@ token the vault still files under the website.
 Two lists other apps read follow the `[platform]` declarations: Storage's `BACKUP_OBJECT_CALLERS`
 ([`storage/wrangler.toml`](../storage/wrangler.toml), region `second-copy-callers`: each declared second copy's binding
 props, plus the private applications' pairs as the file holds them) and the switcher's rows
-([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: the group from `domain`, order from
-`[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
+([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: the group from `domain`, order and
+`more` from `[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
 ([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app on the server and its first
 entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label, and
 [`job-records.ts`](../fleet/worker/src/job-records.ts) (region `fleet-day-jobs`) names the server's `once_per` jobs,
@@ -596,7 +597,7 @@ never enter that file: `.github/scripts/private_catalog.py` adds each entry's `d
 order, and its one page entry: its `apps` or `hidden` entry with a `url`, or a service's one entry with a `url`) to
 the private catalogue's `switcher`, Home makes the rows from it (its `ShellApps` entrypoint), and every owner page's
 Worker binds that entrypoint as `SHELL` and writes the rows into its page ([ui-shell](../packages/ui-shell/README.md)),
-so every app's switcher lists the same apps. The same script adds the catalogue's `callers`: the app behind each private
+so every app's switcher lists the same apps. A private app is always a row: `more` is refused there. The same script adds the catalogue's `callers`: the app behind each private
 caller of the Model Router (`props.app` of its `model-router` binding), which `ShellApps` names to the Router's Worker
 for its own page. Home's binding to each `ops_v1` entry's Ops
 entrypoint, that binding's `[[dependencies]]` in `dashboard/app.toml` (region `ops-dependencies`) and its `OpsApp` type

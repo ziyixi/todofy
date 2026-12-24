@@ -15,6 +15,7 @@ import type { FixSplits } from '../src/fix-splits.ts';
 import { Guardrails, type LeaseRef } from '../src/guardrails/gate.ts';
 import type { MergedScopeEnv, ScopeFetch } from '../src/guardrails/fix-grant.ts';
 import { SWITCHES_KEY, type DocStore, type SwitchesDoc } from '../src/guardrails/switches.ts';
+import { RepairWake, type WakeFetch } from '../src/guardrails/wake.ts';
 import { inboxPolicy, parseOpsPolicy, type PolicyState } from '../src/ops-policy.ts';
 import { hashProof, purposeKey, type PasskeyProofs, type PasskeyPurpose, type ProofCheck } from '../src/passkeys.ts';
 import { toBase64Url } from '../src/webauthn.ts';
@@ -238,6 +239,7 @@ export interface Harness {
   readonly guard: Guardrails;
   readonly readRows: ReadRows;
   readonly docs: DocStore;
+  readonly wake: RepairWake;
   /** The policy state the inbox and the guardrails read; tests may replace it. */
   state: PolicyState;
 }
@@ -249,6 +251,9 @@ export interface HarnessOptions {
   readonly fixGrantKey?: string | undefined;
   readonly mergedScopeEnv?: MergedScopeEnv | undefined;
   readonly scopeFetch?: ScopeFetch | undefined;
+  /** REPAIR_WAKE_TOKEN (default: unset, no run is ever woken), and what answers the wake's POST. */
+  readonly wakeToken?: string;
+  readonly wakeFetch?: WakeFetch;
 }
 
 /** A new HomeState store with the inbox and the guardrails under the synthetic policy (`edit`ed). */
@@ -285,7 +290,16 @@ export async function harness(
     state: await policyState(edit, registry),
     items: undefined as unknown as ItemStore,
     guard: undefined as unknown as Guardrails,
+    wake: undefined as unknown as RepairWake,
   };
+  const wake = new RepairWake({
+    storage: store.storage,
+    docs,
+    policy: () => h.state,
+    token: options.wakeToken,
+    waiting: (now) => h.guard.repairsWaiting(now),
+    ...(options.wakeFetch === undefined ? {} : { fetcher: options.wakeFetch }),
+  });
   const items = new ItemStore(store.storage, readRows, () => inboxPolicy(h.state));
   const guard = observed(
     new Guardrails({
@@ -299,11 +313,12 @@ export async function harness(
       ...(options.fixSplits === undefined ? {} : { fixSplits: () => options.fixSplits ?? {} }),
       proofs,
       fixGrantKey: options.fixGrantKey,
+      wake,
       mergedScopeEnv: options.mergedScopeEnv,
       scopeFetch: options.scopeFetch,
     }),
   );
-  return Object.assign(h, { items, guard });
+  return Object.assign(h, { items, guard, wake });
 }
 
 /** Every refusal code a harness's guardrails answered in this file's tests (guardrails.test.ts checks they cover all). */

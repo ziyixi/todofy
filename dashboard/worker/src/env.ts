@@ -166,6 +166,12 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
    */
   readonly OPS_FIX_GRANT_KEY?: string;
   /**
+   * Optional: the token of the owner's scheduled repair task (GitHub environment secret DASHBOARD_REPAIR_WAKE_TOKEN),
+   * sent only to api.anthropic.com with the POST that starts it (guardrails/wake.ts); it can start that one task and
+   * read nothing. Never logged or served. Without it Home wakes no run.
+   */
+  readonly REPAIR_WAKE_TOKEN?: string;
+  /**
    * Optional: the owner's offline copy's fingerprints (vault-copy.ts), a JSON array of 16-hex-digit fingerprints that
    * only the owner's machine writes; no name, no value. Without it the apps' credentials are not compared.
    */

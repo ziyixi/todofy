@@ -1,46 +1,31 @@
 /** The contents: a list that opens where the reader is, or the book as a map; and a way to a printed page. */
-import { button, el, kitIconButton, segmented, textField } from '@ziyixi/ui-dom';
+import { button, el, kitIconButton, segmented } from '@ziyixi/ui-dom';
 import { bookMap, sections, type Section } from '../charts/map.ts';
 import { sign } from '../icons.ts';
-import { clamp, covered, printed } from '../text.ts';
+import { blockNumber, covered, printed } from '../text.ts';
+import { pageForm } from './jump.ts';
 import type { PanelContext } from './panels.ts';
+import { blockIn } from './position.ts';
+import type { Reader } from './reader.ts';
 
 /** A longer list opens one branch at a time. */
 const LONG = 70;
 
 let view: 'list' | 'map' = 'list';
 
-function pageForm({ reader, leave }: PanelContext): HTMLElement {
-  const { text } = reader;
-  const last = printed(text, text.pages);
-  if (last === null) return el('div');
-  const input = el('input', {
-    type: 'number',
-    inputmode: 'numeric',
-    min: '1',
-    max: String(last),
-    placeholder: `1 到 ${String(last)}`,
-  });
-  const form = el(
-    'form',
-    { class: 'page-form' },
-    textField(input, { label: '去原书的哪一页' }),
-    el('button', { type: 'submit', class: 'pc-btn' }, '去'),
-  );
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const page = Number(input.value);
-    if (page > 0) leave(() => reader.goPage(clamp(page, 1, last) + text.offset));
-  });
-  return form;
+/** The block of the text the reader is at: on the pages of a chapter's footnotes its last one, not where they are from. */
+function blockHere({ spot, leaf }: Reader): string {
+  const block = spot?.block ?? '';
+  const last = leaf && blockIn(leaf.text, block)?.closest('.notes')?.previousElementSibling;
+  return last?.id || ([...(last?.querySelectorAll('[id]') ?? [])].at(-1)?.id ?? block);
 }
 
-/** The section the reader is in, with those above it. */
-function pathTo(root: Section, letter: number): ReadonlySet<Section> {
+/** The section a block stands in, with those above it. */
+function pathTo(root: Section, block: string): ReadonlySet<Section> {
   const path = new Set<Section>();
   for (let at: Section | undefined = root; at !== undefined;) {
     path.add(at);
-    at = at.children.findLast((child) => child.from <= letter);
+    at = at.children.findLast((child) => blockNumber(child.block) <= blockNumber(block));
   }
   return path;
 }
@@ -49,7 +34,7 @@ function tree(context: PanelContext): HTMLElement {
   const { reader, leave } = context;
   const { text } = reader;
   const root = sections(text);
-  const path = pathTo(root, reader.spot?.letter ?? 0);
+  const path = pathTo(root, blockHere(reader));
   const here = [...path].at(-1);
   const folds = text.toc.length > LONG;
 
@@ -91,6 +76,12 @@ function tree(context: PanelContext): HTMLElement {
 
 export function contentsPanel(body: HTMLElement, context: PanelContext): void {
   const { reader, leave, again } = context;
+  const form = pageForm(reader.text, (page) => leave(() => reader.goPage(page)));
+  if (reader.text.toc.length === 0) {
+    const none = '这本书里没有认出标题。可以按页码去，或者拖页面下面的进度条。';
+    body.replaceChildren(form, el('p', { class: 'quiet' }, none));
+    return;
+  }
   const choice = segmented<'list' | 'map'>(
     '看法',
     [
@@ -116,6 +107,6 @@ export function contentsPanel(body: HTMLElement, context: PanelContext): void {
     return;
   }
   const list = tree(context);
-  body.replaceChildren(choice, pageForm(context), list);
+  body.replaceChildren(choice, form, list);
   list.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
 }

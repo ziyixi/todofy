@@ -75,7 +75,11 @@ service BooksConvertService {
 }
 
 // Input of ClaimBook.
-message ClaimBookRequest {}
+message ClaimBookRequest {
+  // Which edition of its books the caller makes, from 1 up. The first call with a higher one than any before puts every
+  // book that has a text back in the queue, except those whose pages a model read; 0 when the caller does not say.
+  int32 edition = 1 [(google.api.field_behavior) = OPTIONAL];
+}
 
 // Output of ClaimBook.
 message ClaimBookResponse {
