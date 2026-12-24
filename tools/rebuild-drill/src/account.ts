@@ -52,8 +52,8 @@ export interface AppRebuild {
   /** Exercises that change rows under comparison run after reading the restored account. */
   readonly afterSnapshot?: (account: Cloud) => Promise<void>;
   /**
-   * What does not come back and why that is right, by `<store> <table>` as state.ts names them. A table named here that
-   * comes back whole fails the drill, so the list stays true.
+   * What does not come back and why that is right, by `<store> <table>` as state.ts names them. The report lists a
+   * table named here that came back whole (`cameBack`): that may depend on the hour the drill started.
    */
   readonly lost?: Readonly<Record<string, string>> | ((before: Tables) => Readonly<Record<string, string>>);
   /** The newest complete copy among the namespace's keys, for a layout other than the backup kit's. */
