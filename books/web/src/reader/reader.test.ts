@@ -242,7 +242,9 @@ describe('a place on the line of the whole book', () => {
       ['b5', 6, 92],
       ['b5', 9, 98],
     ]);
-    expect(spotNear(lakeText, { ...leaf, text: el('div') }, 50)).toBeNull();
+    // A chapter of pictures has no letters to count.
+    const pictures = el('div', {}, cleanRows(['<figure id="b2" data-p="7"></figure>'], lakeText));
+    expect(spotNear(lakeText, { ...leaf, text: pictures }, 50)).toBeNull();
   });
 });
 

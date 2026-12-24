@@ -136,7 +136,7 @@ export function spotNear(book: Text, leaf: Leaf, letter: number): Spot | null {
   const chapter = book.chapters[leaf.chapter];
   const blocks = blocksOf(leaf.text);
   const all = blocks.reduce((sum, each) => sum + lengthOf(each), 0);
-  let left = Math.min(Math.floor(share(letter - (chapter?.s ?? 0), chapter?.n ?? 0) * all), all - 1);
+  let left = Math.max(0, Math.min(Math.floor(share(letter - (chapter?.s ?? 0), chapter?.n ?? 0) * all), all - 1));
   const at = blocks.findIndex((each) => {
     if (left < lengthOf(each)) return true;
     left -= lengthOf(each);
