@@ -11,13 +11,14 @@ set -euo pipefail
 issuer=${ACCESS_ISSUER:?}
 host=${PUBLIC_HOST:?}
 body="$RUNNER_TEMP/recall-probe-body"
+# shellcheck source=tools/deploy-probes/lookup.sh
+source "$(dirname "$0")/../../tools/deploy-probes/lookup.sh"
 for check in 'POST /api/machine/v1/batches' 'GET /api/machine/v1/changes' \
   'GET /api/machine/v1/blobs/2026/10/00000000-0000-4000-8000-000000000000.txt.gz'; do
   read -r method path <<<"$check"
   for attempt in $(seq 1 10); do
     rm -f "$body"
-    answer=$(curl -sS -o "$body" --max-time 15 --proto '=https' -X "$method" \
-      -w '%{http_code}|%{content_type}|%{redirect_url}' "https://$host$path" 2>/dev/null) || true
+    ask -o "$body" -X "$method" -w '%{http_code}|%{content_type}|%{redirect_url}' "https://$host$path"
     IFS='|' read -r code media location <<<"$answer"
     media=${media%%;*}
     reason=$(grep -oE '"reason": ?"(UNAUTHORIZED|NOT_CONFIGURED|NOT_FOUND)"' "$body" 2>/dev/null | grep -oE '[A-Z_]+' || true)

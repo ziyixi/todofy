@@ -324,6 +324,8 @@ class CompositeActions(unittest.TestCase):
             "tools/cloud-release/assets-session-retry.sh",
             "tools/cf-guard/cf-guard.mjs",
             "tools/deploy-probes/access.sh",
+            "tools/deploy-probes/lookup.sh",
+            "tools/deploy-probes/refuses.sh",
         }
         self.assertIn("tools/cloud-release/release.py", everyone)
         shared = [label_closure(RECIPES["worker"])]

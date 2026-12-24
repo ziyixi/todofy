@@ -9,13 +9,14 @@ set -euo pipefail
 issuer=${ACCESS_ISSUER:?}
 host=${PUBLIC_HOST:?}
 body="$RUNNER_TEMP/links-probe-body"
+# shellcheck source=tools/deploy-probes/lookup.sh
+source "$(dirname "$0")/../../tools/deploy-probes/lookup.sh"
 for check in '/robots.txt 200' '/some-unknown-key 302'; do
   read -r path want <<<"$check"
   for attempt in $(seq 1 10); do
     rm -f "$body"
-    answer=$(curl -sS -o "$body" --max-time 15 --proto '=https' \
-      -w '%{http_code}|%{content_type}|%{redirect_url}|%header{cache-control}|%header{x-robots-tag}' \
-      "https://$host$path" 2>/dev/null) || true
+    ask -o "$body" \
+      -w '%{http_code}|%{content_type}|%{redirect_url}|%header{cache-control}|%header{x-robots-tag}' "https://$host$path"
     IFS='|' read -r code media location cache robots <<<"$answer"
     media=${media%%;*}
     case "$code" in
