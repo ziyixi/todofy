@@ -32,6 +32,7 @@ import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
 import type { Guardrails, ItemDetail, ItemRef, OwnerDecision, Refused, RunView, Ticket } from './guardrails/gate.ts';
 import type { RepairWake } from './guardrails/wake.ts';
+import { given } from './given.ts';
 import { buildBrief, headlineView, WINDOW_MAX_MS, type HeadlineFacts, type OpRepair } from './items/brief.ts';
 import { cardOf, type Cards } from './items/cards.ts';
 import { itemId, ITEMS_MAX, parseItemId, type Item, type Via } from './items/schema.ts';
@@ -149,11 +150,13 @@ function agentItemOf(item: Item): W.AgentItem {
     owner_note: noteOf(item.owner_note),
     linked_to: item.linked_to === null ? null : itemId(item.linked_to),
     linked_until: isoOrNull(item.linked_until),
-    handler: item.handler,
-    cause: causeOf(item),
     openings: item.openings.map(iso),
-    retry_at: isoOrNull(item.retry_at),
-    report: reportOf(item),
+    ...given({
+      handler: item.handler,
+      cause: causeOf(item),
+      retry_at: isoOrNull(item.retry_at),
+      report: reportOf(item),
+    }),
   };
 }
 
@@ -170,10 +173,12 @@ function summaryOf(item: Item, cards: Cards): W.ItemSummary {
     opened_at: iso(item.opened_at),
     state_at: iso(item.state_at),
     has_owner_note: item.owner_note !== null,
-    title: card?.name ?? null,
-    loss: card?.loss ?? null,
-    handler: item.handler,
-    cause: causeOf(item),
+    ...given({
+      title: card?.name ?? null,
+      loss: card?.loss ?? null,
+      handler: item.handler,
+      cause: causeOf(item),
+    }),
   };
 }
 
@@ -208,10 +213,9 @@ function runOf(run: RunView): W.AgentRun {
 function viewOf(detail: ItemDetail, cards: Cards): W.AgentItemView {
   return {
     item: agentItemOf(detail.item),
-    card: cardView(detail.card),
     joined: detail.joined.slice(0, JOINED_MAX).map((item) => summaryOf(item, cards)),
     runs: detail.runs.map(runOf),
-    root: detail.root,
+    ...given({ card: cardView(detail.card), root: detail.root }),
   };
 }
 
@@ -353,7 +357,7 @@ export class OpsCalls {
       ReadItemResponseSchema,
       (detail.ok
         ? { ok: true, code: null, view: viewOf(detail, this.deps.cards()) }
-        : { ok: false, code: detail.code, view: null }) satisfies W.ReadItemResponse,
+        : { ok: false, code: detail.code }) satisfies W.ReadItemResponse,
     );
   }
 
@@ -374,7 +378,10 @@ export class OpsCalls {
   }
 
   private async reportFix(input: W.ReportFixRequest, now: number): Promise<W.ReportFixResponse> {
-    const outcome = await this.deps.guardrails.fixReport('ops', input, now);
+    const { summary } = input;
+    // What a report always says; the field came after the message, so the wire cannot require it.
+    if (summary === undefined) return answer(ReportFixResponseSchema, { ok: false, code: 'invalid_input', item: null });
+    const outcome = await this.deps.guardrails.fixReport('ops', { ...input, summary }, now);
     return answer(
       ReportFixResponseSchema,
       (outcome.ok

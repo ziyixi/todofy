@@ -56,10 +56,13 @@ const INPUTS = {
       'What was wrong and what was done, in a few plain Chinese sentences without technical words: the owner hears them.',
     ask: 'ask: money (it costs something), access (wider rights), delete (data goes for good), login (only they can sign in) or step (only they can do it).',
     step: 'ask: one plain Chinese sentence without technical words, what a yes means included. For login and step the smallest thing to do, otherwise a question they answer with yes or no. No answer means no.',
-  }).refine(
-    (input) => REPORTED[input.result as W.ReportFixRequest['result']].every((field) => input[field] !== undefined),
-    'merged needs commit and pull_request, explained needs reason and days, ask needs ask and step.',
-  ),
+  })
+    // The wire cannot require it: the field is newer than the message.
+    .required({ summary: true })
+    .refine(
+      (input) => REPORTED[input.result as W.ReportFixRequest['result']].every((field) => input[field] !== undefined),
+      'merged needs commit and pull_request, explained needs reason and days, ask needs ask and step.',
+    ),
 };
 
 export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): void {

@@ -8,7 +8,8 @@ const AT = '2030-01-02T03:04:05Z';
 const REF = { id: 'M-7', etag: 'etag-synthetic-1', state: 'in_progress' } as const;
 const TEXT = (text: string) => ({ text, agent_authored: true });
 
-const SUMMARY: W.ItemSummary = {
+/** An item that nobody has by itself. */
+const LISTED: W.ItemSummary = {
   ...REF,
   app: 'synthetic-app',
   code: 'synthetic_signal',
@@ -19,9 +20,9 @@ const SUMMARY: W.ItemSummary = {
   has_owner_note: false,
   title: 'Synthetic error',
   loss: 'now',
-  handler: 'claude',
-  cause: null,
 };
+
+const SUMMARY: W.ItemSummary = { ...LISTED, handler: 'claude' };
 
 const VIEW: W.AgentItemView = {
   item: {
@@ -42,9 +43,7 @@ const VIEW: W.AgentItemView = {
     linked_to: null,
     linked_until: null,
     handler: 'claude',
-    cause: null,
     openings: [AT],
-    retry_at: null,
     report: {
       at: AT,
       result: 'failed',
@@ -77,7 +76,7 @@ const VIEW: W.AgentItemView = {
     owner_step: null,
     note: null,
   },
-  joined: [{ ...SUMMARY, id: 'M-8', handler: null, cause: { source: 'synthetic-app', code: 'synthetic_signal' } }],
+  joined: [{ ...LISTED, id: 'M-8', cause: { source: 'synthetic-app', code: 'synthetic_signal' } }],
   root: 'synthetic-app',
 };
 
@@ -161,7 +160,6 @@ export const OPS_ANSWERS: { readonly [M in keyof W.OpsAgentService]: Awaited<Ret
       last_tick_at: AT,
       brief_read_at: null,
       renewal_due: [],
-      repair_seen_at: null,
       repair_unanswered: false,
     },
     headline: { usage: null, backups_overdue: null, private: [], not_connected: ['usage', 'backups', 'private'] },

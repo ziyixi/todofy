@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import { WAKE_KEY } from '../src/guardrails/wake.ts';
 import { CHANGES_PATHS, NO_CHANGES, type ChangesDoc } from '../src/infra-changes.ts';
-import { BRIEF_MAX_BYTES } from '../src/items/brief.ts';
+import { BRIEF_MAX_BYTES, type Brief } from '../src/items/brief.ts';
 import { REPORT_PREFIX } from '../src/ops-calls.ts';
 import { USAGE_FORECAST_KEY } from '../src/state.ts';
 import { closeStores } from './backup-fixture.ts';
@@ -38,8 +38,9 @@ const SAID = { text: '合成：看过了', agent_authored: true };
 const COMMIT = 'd'.repeat(40);
 const NOTHING = { items: [], omitted: 0 };
 
-const read = (ops: Ops, input: W.ReadBriefRequest = { mode: 'full' }): Promise<W.ReadBriefResponse> =>
-  ops.owner.readBrief(input);
+/** The brief as Home answers it: every list there, though the wire lets a reader do without. */
+const read = (ops: Ops, input: W.ReadBriefRequest = { mode: 'full' }) =>
+  ops.owner.readBrief(input) as Promise<Brief & W.ReadBriefResponse>;
 
 /** Home's list of merges, every path read just now. */
 const merges = (commits: ChangesDoc['commits']): ChangesDoc => ({
@@ -67,7 +68,6 @@ describe("the assistant's brief", () => {
         last_tick_at: null,
         brief_read_at: null,
         renewal_due: [],
-        repair_seen_at: null,
         repair_unanswered: false,
       },
       headline: { usage: null, backups_overdue: 0, private: [], not_connected: ['usage', 'private'] },

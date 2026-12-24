@@ -80,7 +80,7 @@ it('closes an error that costs something now only with a passkey proof for exact
   await home.tick(T - 30 * MIN);
   await home.tick(T);
   const inbox = async () => answer<OpsInbox>(await home.fetch('/api/v1/opsInbox'), OpsInboxSchema);
-  const [full, late] = (await inbox()).items;
+  const [full, late] = (await inbox()).items ?? [];
   if (full === undefined || late === undefined) throw new Error('no synthetic items');
   expect([full, late]).toMatchObject([
     { app: 'mail-hero', code: 'capacity_95', handler: 'owner', state: 'new' },
@@ -128,7 +128,8 @@ it('closes an error that costs something now only with a passkey proof for exact
   // A repeat on the version the page read is refused before any proof's turn.
   expect(await refusal(await close(proof))).toEqual({ status: 400, reason: 'OPS_REFUSED', code: 'item_changed' });
   const after = await read(full.name);
-  expect(after).toMatchObject({ state: 'closed', reason: 'fixed_elsewhere', handler: null, decisions: [] });
+  expect(after).toMatchObject({ state: 'closed', reason: 'fixed_elsewhere', decisions: [] });
+  expect(after.handler).toBeUndefined();
   // The passkey's proofs for this item are on its record too.
   expect(after.history.map((row) => [row.via, row.op, row.result]).slice(0, 7)).toEqual([
     ['home', 'close', 'item_changed'],

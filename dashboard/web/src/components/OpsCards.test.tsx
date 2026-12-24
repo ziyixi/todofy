@@ -38,7 +38,7 @@ describe('事项 records', () => {
       inbox: opsInbox({
         policy: 'draft',
         switches: [opsSwitch('agent_mode', { value: 'read_only', stored: 'read_only' }), opsSwitch('mcp_command')],
-        health: { ...health, agent_stopped: true, repair_seen_at: null, repair_unanswered: true },
+        health: { ...health, agent_stopped: true, repair_seen_at: undefined, repair_unanswered: true },
       }),
     });
     renderApp('#/items');

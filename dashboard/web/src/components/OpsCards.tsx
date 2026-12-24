@@ -55,7 +55,7 @@ export function standingOf(inbox: OpsInbox, now: Date): Fact[] {
   const ago = (at: string | null) => (at === null ? '还没有' : formatRelative(at, now));
   return [
     { name: '助理上次读取', value: ago(health.brief_read_at) },
-    { name: 'Claude 上次来修', value: ago(health.repair_seen_at) },
+    { name: 'Claude 上次来修', value: ago(health.repair_seen_at ?? null) },
     ...(health.agent_stopped && agent !== undefined
       ? [{ name: '自动修复', value: `停着（${switchValueLabel('agent_mode', agent.value)}）` }]
       : []),

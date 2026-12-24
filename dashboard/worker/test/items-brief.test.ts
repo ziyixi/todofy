@@ -233,10 +233,9 @@ describe('its facts', () => {
       repair_unanswered: false,
     });
     const none = { last_tick_at: null, last_read_at: null, repair_seen_at: null };
-    expect(
-      briefOf({ health: { ...health, ...none, repairs_stopped: true, repair_unanswered: true } }).health,
-    ).toMatchObject({
-      ...{ agent: 'stopped', last_tick_at: null, brief_read_at: null, repair_seen_at: null, repair_unanswered: true },
+    expect(briefOf({ health: { ...health, ...none, repairs_stopped: true, repair_unanswered: true } }).health).toEqual({
+      ...{ agent: 'stopped', last_tick_at: null, brief_read_at: null, repair_unanswered: true },
+      renewal_due: health.renewal_due,
     });
   });
 

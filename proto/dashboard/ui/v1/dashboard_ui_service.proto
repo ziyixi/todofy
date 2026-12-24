@@ -1494,20 +1494,17 @@ message OpsInbox {
   ];
   // The open items (not shelved): what costs the owner something now first, then what waits for them, then the longest
   // open.
-  repeated OpsItemSummary items = 13 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 50
-  ];
+  repeated OpsItemSummary items = 13 [(common.wire.v1.field) = {
+    max_items: 50
+    write_empty: true
+  }];
   // How many more open items there are.
-  int32 items_omitted = 14 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 0
-  ];
+  optional int32 items_omitted = 14 [(common.wire.v1.field).minimum = 0];
   // The errors of an app or a check that has not worked once yet: it is being set up, not broken, so nothing opens.
-  repeated OpsSignalRef not_yet = 15 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 50
-  ];
+  repeated OpsSignalRef not_yet = 15 [(common.wire.v1.field) = {
+    max_items: 50
+    write_empty: true
+  }];
 }
 
 // A registration, removal or proof of the owner's passkeys (dashboard/docs/design.md "Passkeys"), as Home's audit
@@ -1682,21 +1679,18 @@ message OpsItemSummary {
     (common.wire.v1.field).format = "Timestamp"
   ];
   // Who has it: home (its own operation), claude (the repair run) or owner (a step only they can take, or a question);
-  // null for one that ended, is set aside or belongs to its cause.
-  optional string handler = 14 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "home",
-        "claude",
-        "owner"
-      ]
-    }
-  ];
-  // The present error it follows from: that one is repaired, not this; null without one.
-  optional OpsSignalRef cause = 15 [(google.api.field_behavior) = REQUIRED];
-  // The last report on it since it opened; null without one.
-  optional OpsReport report = 16 [(google.api.field_behavior) = REQUIRED];
+  // left out for one that ended, is set aside or belongs to its cause.
+  optional string handler = 14 [(common.wire.v1.field) = {
+    allowed: [
+      "home",
+      "claude",
+      "owner"
+    ]
+  }];
+  // The present error it follows from: that one is repaired, not this; left out without one.
+  optional OpsSignalRef cause = 15;
+  // The last report on it since it opened; left out without one.
+  optional OpsReport report = 16;
 }
 
 // One audit row of the inbox: an operation or event, through which connection, and how it ended.
@@ -1880,13 +1874,10 @@ message OpsHealth {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // When a repair run last took or reported work; null before the first.
-  optional string repair_seen_at = 8 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
+  // When a repair run last took or reported work; left out before the first.
+  optional string repair_seen_at = 8 [(common.wire.v1.field).format = "Timestamp"];
   // Whether work waits and no repair run came, though Home called twice.
-  bool repair_unanswered = 9 [(google.api.field_behavior) = REQUIRED];
+  optional bool repair_unanswered = 9;
 }
 
 // An item of the inbox in full.
@@ -2015,52 +2006,42 @@ message OpsItem {
     (common.wire.v1.field).format = "Timestamp"
   ];
   // Who has it: home (its own operation), claude (the repair run) or owner (a step only they can take, or a question);
-  // null for one that ended, is set aside or belongs to its cause.
-  optional string handler = 28 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "home",
-        "claude",
-        "owner"
-      ]
-    }
-  ];
-  // The present error it follows from: that one is repaired, not this; null without one.
-  optional OpsSignalRef cause = 29 [(google.api.field_behavior) = REQUIRED];
-  // The last report on it since it opened; null without one.
-  optional OpsReport report = 30 [(google.api.field_behavior) = REQUIRED];
+  // left out for one that ended, is set aside or belongs to its cause.
+  optional string handler = 28 [(common.wire.v1.field) = {
+    allowed: [
+      "home",
+      "claude",
+      "owner"
+    ]
+  }];
+  // The present error it follows from: that one is repaired, not this; left out without one.
+  optional OpsSignalRef cause = 29;
+  // The last report on it since it opened; left out without one.
+  optional OpsReport report = 30;
   // The open items that follow from it: they go when it does.
-  repeated OpsItemSummary joined = 31 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 32
-  ];
+  repeated OpsItemSummary joined = 31 [(common.wire.v1.field) = {
+    max_items: 32
+    write_empty: true
+  }];
   // When it opened within the last 30 days, oldest first.
-  repeated string openings = 32 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      format: "Timestamp"
-      max_items: 16
-    }
-  ];
-  // The repair run does not get it before then: its last try failed or never came back; null otherwise.
-  optional string retry_at = 33 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
+  repeated string openings = 32 [(common.wire.v1.field) = {
+    format: "Timestamp"
+    max_items: 16
+    write_empty: true
+  }];
+  // The repair run does not get it before then: its last try failed or never came back; left out otherwise.
+  optional string retry_at = 33 [(common.wire.v1.field).format = "Timestamp"];
   // Which of `decisions` take a passkey proof (`yes`: the answer yes).
-  repeated string passkey_decisions = 34 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "yes",
-        "close",
-        "shelve"
-      ]
-      max_items: 3
-      unique: true
-    }
-  ];
+  repeated string passkey_decisions = 34 [(common.wire.v1.field) = {
+    allowed: [
+      "yes",
+      "close",
+      "shelve"
+    ]
+    max_items: 3
+    unique: true
+    write_empty: true
+  }];
 }
 
 // What Home observed of an item's condition.

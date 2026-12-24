@@ -60,7 +60,8 @@ function value(answer: HomeAnswer<unknown>): unknown {
   return answer.value;
 }
 
-const inbox = async ({ state }: Ops): Promise<W.OpsInbox> => (await state.opsInbox(NOW)) as W.OpsInbox;
+const inbox = async ({ state }: Ops) =>
+  (await state.opsInbox(NOW)) as W.OpsInbox & Required<Pick<W.OpsInbox, 'items' | 'not_yet'>>;
 const list = async (
   { state }: Ops,
   only: { readonly state?: string; readonly domain?: string },
@@ -97,9 +98,7 @@ describe('the inbox', () => {
       opened_at: iso(NOW - 8 * HOUR),
       state_at: iso(NOW - 8 * HOUR),
       shelved_until: null,
-      handler: null,
       cause: { app: APP, code: 'demo_down', object: '' },
-      report: null,
     });
   });
 
@@ -125,7 +124,6 @@ describe('the inbox', () => {
         agent_stopped: true,
         brief_read_at: iso(NOW - HOUR),
         last_tick_at: iso(NOW - 10 * MINUTE),
-        repair_seen_at: null,
         repair_unanswered: false,
       },
       states: {},
@@ -158,7 +156,7 @@ describe('the inbox', () => {
   it("shows what Home and the repair run did lately, not the owner's own writes nor a refusal", async () => {
     const ops = await setUp();
     const item = open(ops, 'demo_down');
-    const [ticket] = (await ops.agent.readFixes({})).tickets;
+    const [ticket] = (await ops.agent.readFixes({})).tickets ?? [];
     const { lock_id = '', token = '' } = ticket?.lock ?? {};
     const merged = { result: 'merged', commit: 'c'.repeat(40), pull_request: 41, summary: '合成：改好了' } as const;
     await ops.agent.reportFix({ lock_id, token: 'b'.repeat(64), item_id: item.id, ...merged });
@@ -320,7 +318,7 @@ describe('one item', () => {
     const item = open(ops, 'demo_down', { evidence, openings: [NOW - 9 * DAY, NOW - HOUR], at: NOW - HOUR });
     const echo = open(ops, 'demo_echo', { handler: null, cause: `${APP}/demo_down` });
     ops.ledger.record(run(item));
-    const [ticket] = (await ops.agent.readFixes({})).tickets;
+    const [ticket] = (await ops.agent.readFixes({})).tickets ?? [];
     const { lock_id = '', token = '' } = ticket?.lock ?? {};
     const told = { lock_id, token, item_id: item.id, summary: '合成：改好了' };
     await ops.agent.reportFix({ ...told, result: 'merged', commit: 'c'.repeat(40), pull_request: 41 });
@@ -339,7 +337,6 @@ describe('one item', () => {
       state_at: iso(NOW),
       shelved_until: null,
       handler: 'claude',
-      cause: null,
       report: {
         at: iso(NOW),
         result: 'merged',
@@ -375,7 +372,6 @@ describe('one item', () => {
       shelve_until_max: iso(NOW + 6 * DAY),
       joined: [expect.objectContaining({ name: nameOf(echo) })],
       openings: [iso(NOW - 9 * DAY), iso(NOW - HOUR)],
-      retry_at: null,
     });
     // The lock is the repair run's alone.
     for (const secret of [lock_id, token]) expect(JSON.stringify(shown)).not.toContain(secret);

@@ -35,8 +35,6 @@ export function itemSummary(patch: Partial<OpsItemSummary> = {}): OpsItemSummary
     state_at: '2026-09-29T15:00:00.000Z',
     shelved_until: null,
     handler: 'claude',
-    cause: null,
-    report: null,
     ...patch,
   };
 }
@@ -140,7 +138,6 @@ export function opsItem(patch: Partial<OpsItem> = {}): OpsItem {
     shelve_until_max: '2026-10-13T17:00:00.000Z',
     joined: [],
     openings: ['2026-09-29T14:00:00.000Z'],
-    retry_at: null,
     ...patch,
   };
 }

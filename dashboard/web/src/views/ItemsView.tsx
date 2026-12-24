@@ -42,7 +42,7 @@ interface PageProps {
   readonly now: Date;
 }
 
-const NO_ITEMS: OpsInbox['items'] = [];
+const NO_ITEMS: readonly OpsItemSummary[] = [];
 const NO_ACTIVITY: OpsInbox['activity'] = [];
 
 export function ItemsView({ item, ...page }: PageProps & { readonly item: string | undefined }) {
@@ -122,7 +122,7 @@ function ItemsPage({ registry: reg, state = 'closed', domain, inbox, reminders, 
               reg={reg}
               open={openItems(reg, items)}
               group={group?.name ?? null}
-              omitted={data.items_omitted}
+              omitted={data.items_omitted ?? 0}
               now={now}
             />
           </>
@@ -131,7 +131,7 @@ function ItemsPage({ registry: reg, state = 'closed', domain, inbox, reminders, 
         <ItemsPast reg={reg} items={past} failed={ended.failed} activity={activity} now={at} />
         <Parts parts={partsOf(reg, data, reminders, now)} first={reminders.count > 0 ? 'reminders' : 'activity'} />
       </Board>
-      {data === undefined ? null : <NotYet reg={reg} signals={data.not_yet} />}
+      {data === undefined ? null : <NotYet reg={reg} signals={data.not_yet ?? []} />}
     </div>
   );
 }

@@ -16,6 +16,7 @@
  */
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import { CHANGES_AREAS, CHANGES_ENTRIES_MAX, type InfraChangesView } from '../infra-changes.ts';
+import { given } from '../given.ts';
 import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import { cardOf, type Cards } from './cards.ts';
 import {
@@ -96,7 +97,8 @@ export interface BriefInput {
   readonly infra_changes: InfraChangesView;
 }
 
-export type Brief = Omit<W.ReadBriefResponse, 'instructions'>;
+export type Brief = Omit<W.ReadBriefResponse, 'instructions'> &
+  Required<Pick<W.ReadBriefResponse, 'broken' | 'asks' | 'repaired' | 'others'>>;
 
 /** Where on Home the owner answers for `item`. */
 const itemPath = (item: Pick<Item, 'id'>): string => `/#/items/${item.id}`;
@@ -296,7 +298,7 @@ export function buildBrief(input: BriefInput): Brief {
       last_tick_at: isoOrNull(health.last_tick_at),
       brief_read_at: isoOrNull(health.last_read_at),
       renewal_due: health.renewal_due.filter(isCode).slice(0, LIST_MAX),
-      repair_seen_at: isoOrNull(health.repair_seen_at),
+      ...given({ repair_seen_at: isoOrNull(health.repair_seen_at) }),
       repair_unanswered: health.repair_unanswered,
     },
     headline: headlineView(input.headline),

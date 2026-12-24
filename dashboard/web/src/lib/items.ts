@@ -23,7 +23,8 @@ export const waitsForOwner = (item: Pick<OpsItemSummary, 'handler' | 'state' | '
   item.handler === 'owner' && item.state === 'new' && !itemRecovered(item);
 
 /** How many of the open items wait for the owner: the count beside 事项 and in the reminders. */
-export const ownerWaiting = (inbox: Pick<OpsInbox, 'items'>): number => inbox.items.filter(waitsForOwner).length;
+export const ownerWaiting = (inbox: Pick<OpsInbox, 'items'>): number =>
+  (inbox.items ?? []).filter(waitsForOwner).length;
 
 const QUESTIONS: ReadonlySet<OpsReport['ask']> = new Set(['money', 'access', 'delete']);
 
@@ -77,9 +78,9 @@ export function handlerLine(reg: Reg, item: Standing): string {
   if (itemOver(item)) return endOf(item);
   if (item.state === 'shelved') return '先放着';
   if (itemRecovered(item)) return '已经恢复，Home 再看几个小时就关掉';
-  if (item.cause !== null) return `跟着${causeName(reg, item.cause)}一起好`;
+  if (item.cause !== undefined) return `跟着${causeName(reg, item.cause)}一起好`;
   if (item.state === 'fixed_pending_verify') return repairedLine(item);
-  if (item.handler === 'owner') return item.report !== null && isQuestion(item.report) ? '等你回答' : '要你做一步';
+  if (item.handler === 'owner') return item.report !== undefined && isQuestion(item.report) ? '等你回答' : '要你做一步';
   if (item.handler === 'claude') return claudeLine(item);
   return item.state === 'in_progress' ? 'Home 正在重试' : 'Home 正在等它自己恢复';
 }
@@ -96,7 +97,7 @@ function claudeLine({ state, report }: Standing): string {
 
 /** The mark beside that line: the owner's turn stands out, what is over is quiet. */
 export function handlerTone(item: Standing): Tone {
-  if (itemOver(item) || item.state === 'shelved' || item.cause !== null) return 'neutral';
+  if (itemOver(item) || item.state === 'shelved' || item.cause !== undefined) return 'neutral';
   if (itemRecovered(item)) return 'ok';
   return item.handler === 'owner' && item.state === 'new' ? 'warn' : 'info';
 }

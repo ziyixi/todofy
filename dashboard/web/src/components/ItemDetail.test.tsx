@@ -82,7 +82,7 @@ describe('one item of 事项', () => {
 
   it('lists the errors that follow from it, and names the one it follows from itself', async () => {
     const page = show({
-      joined: [itemSummary({ name: 'opsItems/M-18', app: 'todofy', code: 'gemini_budget_80', handler: null })],
+      joined: [itemSummary({ name: 'opsItems/M-18', app: 'todofy', code: 'gemini_budget_80', handler: undefined })],
     });
     await head();
     const joined = within(screen.getByRole('region', { name: '等它一起好的' }));
@@ -93,7 +93,7 @@ describe('one item of 事项', () => {
         app: 'links',
         code: 'backup_stale',
         state: 'new',
-        handler: null,
+        handler: undefined,
         cause: { app: 'mail-hero', code: 'inbound_silent', object: '' },
       },
       [itemSummary({ name: 'opsItems/M-16' })],

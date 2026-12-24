@@ -124,7 +124,7 @@ describe('事项', () => {
             app: 'links',
             code: 'backup_stale',
             state: 'new',
-            handler: null,
+            handler: undefined,
             cause: { app: 'mail-hero', code: 'inbound_silent', object: '' },
           }),
           itemSummary({ name: 'opsItems/M-19', code: 'synthetic_new_error', state: 'new' }),

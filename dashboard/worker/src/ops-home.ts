@@ -41,6 +41,7 @@ import {
 } from './items/schema.ts';
 import { BRIEF_READS_KEY, ENDED_STATES, type ItemStore } from './items/store.ts';
 import { cardOf } from './items/cards.ts';
+import { given } from './given.ts';
 import type {
   Guardrails,
   GuardCode,
@@ -180,9 +181,7 @@ function summaryOf(item: Item): W.OpsItemSummary {
     opened_at: iso(item.opened_at),
     state_at: iso(item.state_at),
     shelved_until: isoOrNull(item.shelved_until),
-    handler: item.handler,
-    cause: causeOf(item),
-    report: reportOf(item),
+    ...given({ handler: item.handler, cause: causeOf(item), report: reportOf(item) }),
   };
 }
 
@@ -368,7 +367,7 @@ export class OpsHome {
         agent_stopped: stopped,
         brief_read_at: isoOrNull(lastRead),
         last_tick_at: isoOrNull(this.deps.lastTickAt()),
-        repair_seen_at: isoOrNull(this.deps.wake.lastSeen()),
+        ...given({ repair_seen_at: isoOrNull(this.deps.wake.lastSeen()) }),
         repair_unanswered: !stopped && this.deps.wake.unanswered(now),
       },
       states: this.deps.inbox.stateCounts(),
@@ -458,7 +457,7 @@ export class OpsHome {
       shelve_until_max: decisions.includes('shelve') && bounds !== null ? iso(now + bounds.shelve_max_ms) : null,
       joined: joined.slice(0, JOINED_MAX).map(summaryOf),
       openings: item.openings.map(iso),
-      retry_at: isoOrNull(item.retry_at),
+      ...given({ retry_at: isoOrNull(item.retry_at) }),
     } satisfies W.OpsItem);
   }
 

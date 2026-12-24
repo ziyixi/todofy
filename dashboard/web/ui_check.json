@@ -3534,9 +3534,7 @@
             "opened_at": "2026-09-29T06:10:00.000Z",
             "state_at": "2026-09-29T06:10:00.000Z",
             "shelved_until": null,
-            "handler": "owner",
-            "cause": null,
-            "report": null
+            "handler": "owner"
           },
           {
             "name": "opsItems/M-49",
@@ -3548,9 +3546,7 @@
             "opened_at": "2026-09-29T12:00:00.000Z",
             "state_at": "2026-09-29T13:35:00.000Z",
             "shelved_until": null,
-            "handler": "claude",
-            "cause": null,
-            "report": null
+            "handler": "claude"
           },
           {
             "name": "opsItems/M-47",
@@ -3562,9 +3558,7 @@
             "opened_at": "2026-09-29T16:10:00.000Z",
             "state_at": "2026-09-29T16:10:00.000Z",
             "shelved_until": null,
-            "handler": "home",
-            "cause": null,
-            "report": null
+            "handler": "home"
           },
           {
             "name": "opsItems/M-52",
@@ -3577,7 +3571,6 @@
             "state_at": "2026-09-29T13:20:00.000Z",
             "shelved_until": null,
             "handler": "owner",
-            "cause": null,
             "report": {
               "at": "2026-09-29T13:20:00.000Z",
               "result": "ask",
@@ -3599,7 +3592,6 @@
             "state_at": "2026-09-28T20:30:00.000Z",
             "shelved_until": null,
             "handler": "claude",
-            "cause": null,
             "report": {
               "at": "2026-09-28T20:30:00.000Z",
               "result": "merged",
@@ -3620,9 +3612,7 @@
             "opened_at": "2026-09-29T06:40:00.000Z",
             "state_at": "2026-09-29T06:40:00.000Z",
             "shelved_until": null,
-            "handler": null,
-            "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" },
-            "report": null
+            "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" }
           },
           {
             "name": "opsItems/M-44",
@@ -3635,7 +3625,6 @@
             "state_at": "2026-09-29T12:00:00.000Z",
             "shelved_until": null,
             "handler": "claude",
-            "cause": null,
             "report": {
               "at": "2026-09-29T13:50:00.000Z",
               "result": "failed",
@@ -3656,9 +3645,7 @@
             "opened_at": "2026-09-29T15:30:00.000Z",
             "state_at": "2026-09-29T16:30:00.000Z",
             "shelved_until": null,
-            "handler": "home",
-            "cause": null,
-            "report": null
+            "handler": "home"
           },
           {
             "name": "opsItems/M-53",
@@ -3670,9 +3657,7 @@
             "opened_at": "2026-09-29T16:30:00.000Z",
             "state_at": "2026-09-29T16:30:00.000Z",
             "shelved_until": null,
-            "handler": "claude",
-            "cause": null,
-            "report": null
+            "handler": "claude"
           },
           {
             "name": "opsItems/M-54",
@@ -3684,9 +3669,7 @@
             "opened_at": "2026-09-29T14:30:00.000Z",
             "state_at": "2026-09-29T15:00:00.000Z",
             "shelved_until": null,
-            "handler": "home",
-            "cause": null,
-            "report": null
+            "handler": "home"
           }
         ],
         "items_omitted": 0,
@@ -4765,9 +4748,7 @@
             "opened_at": "2026-09-29T12:00:00.000Z",
             "state_at": "2026-09-29T13:35:00.000Z",
             "shelved_until": null,
-            "handler": "claude",
-            "cause": null,
-            "report": null
+            "handler": "claude"
           },
           {
             "name": "opsItems/M-46",
@@ -4779,8 +4760,6 @@
             "opened_at": "2026-09-26T18:00:00.000Z",
             "state_at": "2026-09-26T20:40:00.000Z",
             "shelved_until": null,
-            "handler": null,
-            "cause": null,
             "report": {
               "at": "2026-09-26T20:10:00.000Z",
               "result": "merged",
@@ -4800,10 +4779,7 @@
             "active": false,
             "opened_at": "2026-09-15T09:00:00.000Z",
             "state_at": "2026-09-17T21:00:00.000Z",
-            "shelved_until": null,
-            "handler": null,
-            "cause": null,
-            "report": null
+            "shelved_until": null
           }
         ],
         "items_omitted": 0
@@ -7595,8 +7571,6 @@
             "opened_at": "2026-09-26T18:00:00.000Z",
             "state_at": "2026-09-26T20:40:00.000Z",
             "shelved_until": null,
-            "handler": null,
-            "cause": null,
             "report": {
               "at": "2026-09-26T20:10:00.000Z",
               "result": "merged",
@@ -7616,10 +7590,7 @@
             "active": false,
             "opened_at": "2026-09-23T05:10:00.000Z",
             "state_at": "2026-09-23T05:50:00.000Z",
-            "shelved_until": null,
-            "handler": null,
-            "cause": null,
-            "report": null
+            "shelved_until": null
           },
           {
             "name": "opsItems/M-42",
@@ -7630,10 +7601,7 @@
             "active": false,
             "opened_at": "2026-09-21T03:00:00.000Z",
             "state_at": "2026-09-22T08:00:00.000Z",
-            "shelved_until": null,
-            "handler": null,
-            "cause": null,
-            "report": null
+            "shelved_until": null
           },
           {
             "name": "opsItems/M-41",
@@ -7644,10 +7612,7 @@
             "active": false,
             "opened_at": "2026-09-19T16:00:00.000Z",
             "state_at": "2026-09-20T02:00:00.000Z",
-            "shelved_until": null,
-            "handler": null,
-            "cause": null,
-            "report": null
+            "shelved_until": null
           },
           {
             "name": "opsItems/M-39",
@@ -7659,8 +7624,6 @@
             "opened_at": "2026-09-18T10:00:00.000Z",
             "state_at": "2026-09-18T22:00:00.000Z",
             "shelved_until": null,
-            "handler": null,
-            "cause": null,
             "report": {
               "at": "2026-09-18T20:00:00.000Z",
               "result": "merged",
@@ -7680,10 +7643,7 @@
             "active": true,
             "opened_at": "2026-09-16T14:00:00.000Z",
             "state_at": "2026-09-17T01:00:00.000Z",
-            "shelved_until": null,
-            "handler": null,
-            "cause": null,
-            "report": null
+            "shelved_until": null
           },
           {
             "name": "opsItems/M-37",
@@ -7694,10 +7654,7 @@
             "active": false,
             "opened_at": "2026-09-15T09:00:00.000Z",
             "state_at": "2026-09-17T21:00:00.000Z",
-            "shelved_until": null,
-            "handler": null,
-            "cause": null,
-            "report": null
+            "shelved_until": null
           }
         ],
         "next_page_token": ""
@@ -7717,8 +7674,6 @@
             "opened_at": "2026-09-24T02:00:00.000Z",
             "state_at": "2026-09-24T09:00:00.000Z",
             "shelved_until": null,
-            "handler": null,
-            "cause": null,
             "report": {
               "at": "2026-09-24T09:00:00.000Z",
               "result": "explained",
@@ -7746,10 +7701,7 @@
             "active": true,
             "opened_at": "2026-09-24T06:00:00.000Z",
             "state_at": "2026-09-25T09:00:00.000Z",
-            "shelved_until": "2026-10-05T07:00:00.000Z",
-            "handler": null,
-            "cause": null,
-            "report": null
+            "shelved_until": "2026-10-05T07:00:00.000Z"
           }
         ],
         "next_page_token": ""
@@ -7776,7 +7728,6 @@
         "state_at": "2026-09-29T13:20:00.000Z",
         "shelved_until": null,
         "handler": "owner",
-        "cause": null,
         "report": {
           "at": "2026-09-29T13:20:00.000Z",
           "result": "ask",
@@ -7827,8 +7778,7 @@
         "passkey_decisions": ["yes"],
         "shelve_until_max": "2026-10-13T17:00:00.000Z",
         "joined": [],
-        "openings": ["2026-09-28T09:20:00.000Z"],
-        "retry_at": null
+        "openings": ["2026-09-28T09:20:00.000Z"]
       }
     },
     "GET /api/v1/opsItems/M-51": {
@@ -7844,8 +7794,6 @@
         "state_at": "2026-09-29T06:10:00.000Z",
         "shelved_until": null,
         "handler": "owner",
-        "cause": null,
-        "report": null,
         "object": "",
         "first_seen": "2026-09-29T06:10:00.000Z",
         "last_seen": "2026-09-29T16:30:04.000Z",
@@ -7869,13 +7817,10 @@
             "opened_at": "2026-09-29T06:40:00.000Z",
             "state_at": "2026-09-29T06:40:00.000Z",
             "shelved_until": null,
-            "handler": null,
-            "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" },
-            "report": null
+            "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" }
           }
         ],
-        "openings": ["2026-09-29T06:10:00.000Z", "2026-09-03T06:10:00.000Z"],
-        "retry_at": null
+        "openings": ["2026-09-29T06:10:00.000Z", "2026-09-03T06:10:00.000Z"]
       }
     },
     "GET /api/v1/opsItems/M-50": {
@@ -7890,9 +7835,7 @@
         "opened_at": "2026-09-29T06:40:00.000Z",
         "state_at": "2026-09-29T06:40:00.000Z",
         "shelved_until": null,
-        "handler": null,
         "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" },
-        "report": null,
         "object": "",
         "first_seen": "2026-09-29T06:40:00.000Z",
         "last_seen": "2026-09-29T16:30:04.000Z",
@@ -7911,8 +7854,7 @@
         "passkey_decisions": [],
         "shelve_until_max": "2026-10-13T17:00:00.000Z",
         "joined": [],
-        "openings": ["2026-09-29T06:40:00.000Z"],
-        "retry_at": null
+        "openings": ["2026-09-29T06:40:00.000Z"]
       }
     },
     "GET /api/v1/opsItems/M-49": {
@@ -7928,8 +7870,6 @@
         "state_at": "2026-09-29T13:35:00.000Z",
         "shelved_until": null,
         "handler": "claude",
-        "cause": null,
-        "report": null,
         "object": "",
         "first_seen": "2026-09-29T12:00:00.000Z",
         "last_seen": "2026-09-29T16:30:04.000Z",
@@ -8016,8 +7956,7 @@
         "passkey_decisions": ["close", "shelve"],
         "shelve_until_max": "2026-10-13T17:00:00.000Z",
         "joined": [],
-        "openings": ["2026-09-29T12:00:00.000Z"],
-        "retry_at": null
+        "openings": ["2026-09-29T12:00:00.000Z"]
       }
     },
     "GET /api/v1/opsItems/M-46": {
@@ -8032,8 +7971,6 @@
         "opened_at": "2026-09-26T18:00:00.000Z",
         "state_at": "2026-09-26T20:40:00.000Z",
         "shelved_until": null,
-        "handler": null,
-        "cause": null,
         "report": {
           "at": "2026-09-26T20:10:00.000Z",
           "result": "merged",
@@ -8095,8 +8032,7 @@
         "passkey_decisions": [],
         "shelve_until_max": null,
         "joined": [],
-        "openings": ["2026-09-26T18:00:00.000Z"],
-        "retry_at": null
+        "openings": ["2026-09-26T18:00:00.000Z"]
       }
     }
   },

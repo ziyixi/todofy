@@ -128,7 +128,7 @@ export function BrokenItems({
 }
 
 /** 还没开通: what never worked yet is not broken, so it is one quiet line and no item. */
-export function NotYet({ reg, signals }: { reg: Reg; signals: OpsInbox['not_yet'] }) {
+export function NotYet({ reg, signals }: { reg: Reg; signals: NonNullable<OpsInbox['not_yet']> }) {
   if (signals.length === 0) return null;
   const apps = new Map<string, string[]>();
   for (const { app, code } of signals) apps.set(app, [...(apps.get(app) ?? []), signalName(reg, app, code)]);

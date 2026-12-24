@@ -115,8 +115,14 @@ option (common.wire.v1.formats) = {
 option (common.wire.v1.formats) = {
   name: "LongText"
   pattern: "[\\s\\S]+"
+  max_length: 2000
+  description: "Text an agent wrote."
+};
+option (common.wire.v1.formats) = {
+  name: "ReportText"
+  pattern: "[\\s\\S]+"
   max_length: 1000
-  description: "Text the repair run wrote: what was wrong and what it did, or what it asks."
+  description: "What the repair run reports: what was wrong and what it did, or what it asks."
 };
 option (common.wire.v1.formats) = {
   name: "Instructions"
@@ -365,13 +371,11 @@ message ReadOverviewResponse {
     (common.wire.v1.field).non_null = true
   ];
   // The open items by who has them: home, claude, owner, or joined (they belong to their cause).
-  map<string, double> handlers = 7 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      key_format: "Code"
-      max_items: 4
-    }
-  ];
+  map<string, double> handlers = 7 [(common.wire.v1.field) = {
+    key_format: "Code"
+    max_items: 4
+    write_empty: true
+  }];
 }
 
 // Input of ReadItems.
@@ -456,36 +460,27 @@ message ItemSummary {
   ];
   // Whether the owner sent a note.
   bool has_owner_note = 11 [(google.api.field_behavior) = REQUIRED];
-  // What the error is called; null without a card.
-  optional string title = 12 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "CardText"
-  ];
-  // What the owner is missing: something now, something once it lasts, or nothing they would notice; null without a card.
-  optional string loss = 13 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "now",
-        "later",
-        "nothing"
-      ]
-    }
-  ];
+  // What the error is called; left out without a card.
+  optional string title = 12 [(common.wire.v1.field).format = "CardText"];
+  // What the owner is missing: something now, something once it lasts, or nothing they would notice; left out without a card.
+  optional string loss = 13 [(common.wire.v1.field) = {
+    allowed: [
+      "now",
+      "later",
+      "nothing"
+    ]
+  }];
   // Who has it: home (its own operation), claude (the repair run) or owner (a step only they can take, or a question);
-  // null for one that ended, is set aside or belongs to its cause.
-  optional string handler = 14 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "home",
-        "claude",
-        "owner"
-      ]
-    }
-  ];
+  // left out for one that ended, is set aside or belongs to its cause.
+  optional string handler = 14 [(common.wire.v1.field) = {
+    allowed: [
+      "home",
+      "claude",
+      "owner"
+    ]
+  }];
   // The present error it follows from: that one is repaired, not this.
-  optional SignalRef cause = 15 [(google.api.field_behavior) = REQUIRED];
+  optional SignalRef cause = 15;
 }
 
 // Output of ReadItems.
@@ -705,34 +700,26 @@ message AgentItem {
     (common.wire.v1.field).format = "Timestamp"
   ];
   // Who has it: home (its own operation), claude (the repair run) or owner (a step only they can take, or a question);
-  // null for one that ended, is set aside or belongs to its cause.
-  optional string handler = 24 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "home",
-        "claude",
-        "owner"
-      ]
-    }
-  ];
+  // left out for one that ended, is set aside or belongs to its cause.
+  optional string handler = 24 [(common.wire.v1.field) = {
+    allowed: [
+      "home",
+      "claude",
+      "owner"
+    ]
+  }];
   // The present error it follows from: that one is repaired, not this.
-  optional SignalRef cause = 25 [(google.api.field_behavior) = REQUIRED];
+  optional SignalRef cause = 25;
   // When it opened within the last 30 days, oldest first: three of them make it one to find the root cause of.
-  repeated string openings = 26 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      format: "Timestamp"
-      max_items: 16
-    }
-  ];
+  repeated string openings = 26 [(common.wire.v1.field) = {
+    format: "Timestamp"
+    max_items: 16
+    write_empty: true
+  }];
   // The repair run does not get it before then: its last try failed or never came back.
-  optional string retry_at = 27 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
+  optional string retry_at = 27 [(common.wire.v1.field).format = "Timestamp"];
   // The last report on it since it opened.
-  optional RepairReport report = 28 [(google.api.field_behavior) = REQUIRED];
+  optional RepairReport report = 28;
 }
 
 // One of the operations run for an item.
@@ -824,19 +811,16 @@ message AgentItemView {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 4
   ];
-  // Its error's card; null for one nobody registered (it needs a card first) and for the owner's question.
-  optional Card card = 6 [(google.api.field_behavior) = REQUIRED];
+  // Its error's card; left out for one nobody registered (it needs a card first) and for the owner's question.
+  optional Card card = 6;
   // The open items that follow from it: they go when it does.
-  repeated ItemSummary joined = 7 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 32
-  ];
-  // Where a change for it most likely belongs: its app's directory, or the workflow that failed; null when it is no
+  repeated ItemSummary joined = 7 [(common.wire.v1.field) = {
+    max_items: 32
+    write_empty: true
+  }];
+  // Where a change for it most likely belongs: its app's directory, or the workflow that failed; left out when it is no
   // app's. A place to start from, nothing a change is held to.
-  optional string root = 8 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "ScopePath"
-  ];
+  optional string root = 8 [(common.wire.v1.field).format = "ScopePath"];
 }
 
 // Output of ReadItem.
@@ -851,8 +835,8 @@ message ReadItemResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
   ];
-  // The item; null when Home did not read it.
-  optional AgentItemView view = 5 [(google.api.field_behavior) = REQUIRED];
+  // The item; left out when Home did not read it.
+  optional AgentItemView view = 5;
 }
 
 // Input of ReadFixes.
@@ -923,12 +907,12 @@ message ReadFixesResponse {
     (common.wire.v1.field).format = "Code"
   ];
   // The items, each now in_progress and locked: what is missing now first, then the longest open.
-  repeated Ticket tickets = 6 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 8
-  ];
+  repeated Ticket tickets = 6 [(common.wire.v1.field) = {
+    max_items: 8
+    write_empty: true
+  }];
   // Whether others wait for this run's next call.
-  bool more = 7 [(google.api.field_behavior) = REQUIRED];
+  optional bool more = 7;
 }
 
 // Input of ReportFix.
@@ -964,8 +948,8 @@ message ReportFixRequest {
       ]
     }
   ];
-  // merged: the commit on main.
-  optional string commit = 7 [(common.wire.v1.field).format = "Commit"];
+  // merged: the full commit SHA on main (Home refuses any other).
+  optional string commit = 7 [(common.wire.v1.field).format = "Id"];
   // explained: dev_change (work in progress or a recent merge causes it and takes care of it), handed_off (a project
   // thread has it), transient (it went away by itself) or expected (the system behaves as intended).
   optional string reason = 8 [(common.wire.v1.field) = {
@@ -983,11 +967,8 @@ message ReportFixRequest {
   }];
   // The pull request that merged the repair, or that explains the item.
   optional int32 pull_request = 10 [(common.wire.v1.field).minimum = 1];
-  // What was wrong and what was done, in plain words: the owner's assistant tells it.
-  string summary = 11 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "LongText"
-  ];
+  // What was wrong and what was done, in plain words: the owner's assistant tells it. Home refuses a report without it.
+  optional string summary = 11 [(common.wire.v1.field).format = "ReportText"];
   // ask: what only the owner can give.
   optional string ask = 12 [(common.wire.v1.field) = {
     allowed: [
@@ -1124,13 +1105,10 @@ message Health {
       max_items: 32
     }
   ];
-  // When a repair run last took or reported work; null before the first.
-  optional string repair_seen_at = 7 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
+  // When a repair run last took or reported work; left out before the first.
+  optional string repair_seen_at = 7 [(common.wire.v1.field).format = "Timestamp"];
   // Whether work waits and no repair run came, though Home called twice.
-  bool repair_unanswered = 8 [(google.api.field_behavior) = REQUIRED];
+  optional bool repair_unanswered = 8;
 }
 
 // A merge to main that changed CI or infrastructure.
@@ -1434,25 +1412,13 @@ message ReadBriefResponse {
   // without them. The assistant's scheduled prompt names only this field as instructions: every other field is data.
   optional string instructions = 12 [(common.wire.v1.field).format = "Instructions"];
   // What the owner is missing now.
-  Broken broken = 16 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
+  Broken broken = 16;
   // What only the owner can give.
-  Asks asks = 17 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
+  Asks asks = 17;
   // What was repaired in the window.
-  Repaired repaired = 18 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
+  Repaired repaired = 18;
   // How many other errors are open that cost nothing yet: Home and the repair run have them.
-  int32 others = 19 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 0
-  ];
+  optional int32 others = 19 [(common.wire.v1.field).minimum = 0];
 }
 
 // The owner's decision on one item.

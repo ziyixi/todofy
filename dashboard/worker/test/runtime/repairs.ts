@@ -10,6 +10,7 @@ import type { OpsItem } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service
 import { OpsItemSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { expect } from 'vitest';
+import type { Brief } from '../../src/items/brief.ts';
 import { expectWire } from '../wire-conformance.ts';
 import { answerProbes, startFlows, status, type FlowHarness } from './flows.ts';
 import { opsAgentPolicy, type OpsBinding, type QueueProbe, type StubApp } from './harness.ts';
@@ -204,7 +205,7 @@ export class Repairs {
   async tickets(at: number): Promise<readonly W.Ticket[]> {
     const answer = await this.call<W.ReadFixesResponse>('AGENT', 'readFixes', {}, at);
     expect(answer).toMatchObject({ ok: true, code: null });
-    return answer.tickets;
+    return answer.tickets ?? [];
   }
 
   /** The one ticket a repair run is handed at `at`. */
@@ -221,7 +222,7 @@ export class Repairs {
     return this.call<W.ReportFixResponse>('AGENT', 'reportFix', { ...held, ...fields }, at);
   }
 
-  brief(at: number): Promise<W.ReadBriefResponse> {
+  brief(at: number): Promise<Brief> {
     return this.call('OWNER', 'readBrief', { mode: 'full', since: new Date(T).toISOString() }, at);
   }
 

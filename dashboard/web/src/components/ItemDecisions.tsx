@@ -31,7 +31,7 @@ const decide =
 
 /** The passkey's purpose for `decision`, when Home takes it only with one. */
 const proving = ({ id, item }: Deciding, decision: 'yes' | 'close' | 'shelve') =>
-  item.passkey_decisions.includes(decision) ? { purpose: { kind: 'decide' as const, item: id, decision } } : {};
+  (item.passkey_decisions ?? []).includes(decision) ? { purpose: { kind: 'decide' as const, item: id, decision } } : {};
 
 /** What only the owner can say or do, in full, with its two answers or its one word; nothing while nothing waits. */
 export function AskCard({ reg, ...on }: Deciding & { readonly reg: Reg }) {

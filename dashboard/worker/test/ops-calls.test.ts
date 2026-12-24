@@ -59,8 +59,15 @@ const summary = (item: Item, title: string, loss: string): W.ItemSummary =>
     title,
     loss,
     handler: 'claude',
-    cause: null,
   }) as W.ItemSummary;
+
+/** `fields` without `keys`: a field without a value is left out. */
+function without<T extends object, K extends keyof T>(fields: T, ...keys: readonly K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(fields).filter(([key]) => !keys.includes(key as K))) as Omit<T, K>;
+}
+
+/** What a repair run is handed. */
+const ticketsOf = async (ops: Ops): Promise<readonly W.Ticket[]> => (await ops.agent.readFixes({})).tickets ?? [];
 
 describe('the overview', () => {
   it('counts the open items by state and by who has them', async () => {
@@ -102,12 +109,11 @@ describe('the items', () => {
     expect(items).toEqual([
       summary(down, CARDS.demo_down.name, 'now'),
       {
-        ...summary(echo, CARDS.demo_echo.name, 'later'),
-        handler: null,
+        ...without(summary(echo, CARDS.demo_echo.name, 'later'), 'handler'),
         cause: { source: APP, code: 'demo_down' },
       },
       // An error no card names has no words of its own.
-      { ...summary(other, '', ''), title: null, loss: null },
+      without(summary(other, '', ''), 'title', 'loss'),
     ]);
     const ids = async (input: W.ReadItemsRequest): Promise<string[]> =>
       (await ops.agent.readItems(input)).items.map((item) => item.id);
@@ -165,9 +171,7 @@ describe('one item', () => {
           linked_to: null,
           linked_until: null,
           handler: 'claude',
-          cause: null,
           openings: [iso(NOW - 9 * DAY), iso(NOW - HOUR)],
-          retry_at: null,
           report: {
             at: iso(NOW - 20 * MINUTE),
             result: 'merged',
@@ -188,8 +192,7 @@ describe('one item', () => {
         },
         joined: [
           {
-            ...summary(echo, CARDS.demo_echo.name, 'later'),
-            handler: null,
+            ...without(summary(echo, CARDS.demo_echo.name, 'later'), 'handler'),
             cause: { source: APP, code: 'demo_down' },
           },
         ],
@@ -221,7 +224,7 @@ describe('one item', () => {
       open(ops, 'demo_echo', { object: `part-${String(n)}`, handler: null, cause: `${APP}/demo_down` });
     for (let n = 0; n < 5; n++) ops.ledger.record(run(item, { run_id: `op-${String(n)}`, at: NOW - (9 - n) * MINUTE }));
     const { view } = await ops.agent.readItem({ item_id: item.id });
-    expect([view?.joined.length, view?.joined[0]?.object]).toEqual([32, 'part-0']);
+    expect([view?.joined?.length, view?.joined?.[0]?.object]).toEqual([32, 'part-0']);
     expect(view?.runs.map((entry) => entry.run_id)).toEqual(['op-4', 'op-3', 'op-2', 'op-1']);
   });
 
@@ -244,8 +247,8 @@ describe('one item', () => {
   it('says why there is none, and is closed to the assistant while its switch is off', async () => {
     const ops = await setUp({ switches: { mcp_command: 'off' } });
     const item = open(ops, 'demo_slow');
-    expect(await ops.agent.readItem({ item_id: 'M-99' })).toEqual({ ok: false, code: 'item_not_found', view: null });
-    expect(await ops.owner.readItem({ item_id: item.id })).toEqual({ ok: false, code: 'switch_off', view: null });
+    expect(await ops.agent.readItem({ item_id: 'M-99' })).toEqual({ ok: false, code: 'item_not_found' });
+    expect(await ops.owner.readItem({ item_id: item.id })).toEqual({ ok: false, code: 'switch_off' });
     expect((await ops.agent.readItem({ item_id: item.id })).ok).toBe(true);
   });
 
@@ -272,12 +275,13 @@ describe('the tickets', () => {
     open(ops, 'synthetic_other');
     const answer = await ops.agent.readFixes({});
     expect(answer).toMatchObject({ ok: true, code: null, more: true });
-    expect(answer.tickets.map(({ why, view }) => [why, view.item.code])).toEqual([
+    const tickets = answer.tickets ?? [];
+    expect(tickets.map(({ why, view }) => [why, view.item.code])).toEqual([
       ['claude', 'demo_down'],
       ['claude', 'demo_slow'],
       ['no_card', 'synthetic_unknown'],
     ]);
-    const [ticket] = answer.tickets;
+    const [ticket] = tickets;
     expect(Object.keys(ticket ?? {}).sort()).toEqual(['lock', 'private_grant', 'public_grant', 'view', 'why']);
     expect(ticket?.view).toEqual((await ops.agent.readItem({ item_id: down.id })).view);
     expect(ticket?.view).toMatchObject({ item: { state: 'in_progress' }, joined: [{ code: 'demo_echo' }], root: ROOT });
@@ -286,7 +290,7 @@ describe('the tickets', () => {
       token: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
       expires_at: iso(NOW + 95 * MINUTE),
     });
-    expect(new Set(answer.tickets.map(({ lock }) => lock.token)).size).toBe(3);
+    expect(new Set(tickets.map(({ lock }) => lock.token)).size).toBe(3);
     // The day's merges are given out.
     expect(await ops.agent.readFixes({})).toEqual({ ok: true, code: null, tickets: [], more: true });
   });
@@ -297,7 +301,7 @@ describe('the tickets', () => {
     ops.ledger.record(run(tried));
     open(ops, 'demo_slow', { openings: [NOW - 9 * DAY, NOW - 4 * DAY, NOW - HOUR] });
     open(ops, 'demo_login', { owner_note: { text: '合成：登录过了', at: NOW - MINUTE, relayed: true } });
-    const { tickets, more } = await ops.agent.readFixes({});
+    const { tickets = [], more } = await ops.agent.readFixes({});
     expect(more).toBe(false);
     expect(tickets.map((ticket) => [ticket.view.item.code, ticket.why])).toEqual([
       ['demo_down', 'op_failed'],
@@ -311,7 +315,7 @@ describe('the tickets', () => {
     const ops = await setUp({ policy: (value) => void (at(value, 'policy', 'fix_run').merges_per_day = 12) });
     for (let n = 0; n < 10; n++) open(ops, `synthetic_${String(n)}`);
     const first = await ops.agent.readFixes({});
-    expect([first.tickets.length, first.more]).toEqual([TICKETS_MAX, true]);
+    expect([first.tickets?.length, first.more]).toEqual([TICKETS_MAX, true]);
   });
 
   it('are none while the repair run may not act', async () => {
@@ -336,7 +340,7 @@ describe('the tickets', () => {
 describe("a repair's report", () => {
   /** The next ticket's item, and a report on it with these fields. */
   async function taken(ops: Ops): Promise<(fields: Partial<W.ReportFixRequest>) => Promise<W.ReportFixResponse>> {
-    const [ticket] = (await ops.agent.readFixes({})).tickets;
+    const [ticket] = await ticketsOf(ops);
     if (ticket === undefined) throw new Error('no synthetic ticket');
     const { lock_id, token } = ticket.lock;
     const told = { lock_id, token, item_id: ticket.view.item.id, result: 'failed', summary: '合成：做了什么' } as const;
@@ -364,6 +368,16 @@ describe("a repair's report", () => {
     expect(await tell(fields)).toEqual({ ok: false, code: 'lock_invalid', item: null });
   });
 
+  it('is refused without its words, which the wire cannot ask for', async () => {
+    const ops = await setUp();
+    open(ops, 'demo_slow');
+    const [ticket] = await ticketsOf(ops);
+    if (ticket === undefined) throw new Error('no synthetic ticket');
+    const { lock_id, token } = ticket.lock;
+    const report = { lock_id, token, item_id: ticket.view.item.id, result: 'failed' } as const;
+    expect(await ops.agent.reportFix(report)).toEqual({ ok: false, code: 'invalid_input', item: null });
+  });
+
   it('is refused without what its result needs, or with another lock, and changes nothing', async () => {
     const ops = await setUp();
     const item = open(ops, 'demo_slow');
@@ -375,6 +389,7 @@ describe("a repair's report", () => {
       [{ item_id: 'M-99' }, 'lock_invalid'],
       [{ result: 'merged' }, 'invalid_input'],
       [{ result: 'merged', commit: COMMIT }, 'invalid_input'],
+      [{ result: 'merged', commit: COMMIT.slice(0, 9), pull_request: 41 }, 'invalid_input'],
       [{ result: 'explained', reason: 'expected' }, 'invalid_input'],
       [{ result: 'explained', days: 1 }, 'invalid_input'],
       // Longer than anything may be set aside.
@@ -563,7 +578,7 @@ describe('what never leaves', () => {
       bindings: { OPS_FIX_GRANT_KEY: GRANT_KEY, REPAIR_WAKE_TOKEN: WAKE_TOKEN },
     });
     const item = open(ops, 'demo_down', { signature: 'synthetic-signature', evidence: EVIDENCE });
-    const [ticket] = (await ops.agent.readFixes({})).tickets;
+    const [ticket] = await ticketsOf(ops);
     if (ticket === undefined) throw new Error('no synthetic ticket');
     const { token, lock_id } = ticket.lock;
     const hidden = [

@@ -222,6 +222,43 @@
       "after": 320,
       "since": "2026-12-24",
       "reason": "Nineteen namespaces under rolling retention start a batch a day and each waits 14 days, so the newest 32 left out what the trash deletes first. Storage's own console is the only reader and is released with it."
+    },
+    {
+      "message": "dashboard.ui.v1.PasskeyPurpose",
+      "field": "decision",
+      "number": 12,
+      "rule": "allowed",
+      "before": [
+        "close",
+        "shelve"
+      ],
+      "after": [
+        "close",
+        "shelve",
+        "yes"
+      ],
+      "since": "2026-12-24",
+      "reason": "A yes that widens access or deletes data is given with a passkey, so a purpose can name it. Only Home's own page writes and reads a purpose, and a challenge lives for minutes."
+    },
+    {
+      "message": "dashboard.ui.v1.OpsItem",
+      "field": "decisions",
+      "number": 25,
+      "rule": "allowed",
+      "before": [
+        "shelve",
+        "close",
+        "owner_done"
+      ],
+      "after": [
+        "shelve",
+        "close",
+        "owner_done",
+        "answer",
+        "note"
+      ],
+      "since": "2026-12-24",
+      "reason": "The owner answers a question or leaves a note on an item. (approve and reject are retired: proto/retired.json.) Only Home's own page reads the list, and it is released with Home."
     }
   ]
 }

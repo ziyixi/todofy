@@ -132,7 +132,6 @@ describe('every method under a draft policy', () => {
     expect(await value(harness, 'AGENT', 'readItem', { item_id: 'M-99' })).toEqual({
       ok: false,
       code: 'item_not_found',
-      view: null,
     });
     // A draft policy hands nothing out, and a lock Home never gave reports nothing.
     expect(await value(harness, 'AGENT', 'readFixes', {})).toEqual({

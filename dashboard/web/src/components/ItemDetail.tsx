@@ -121,8 +121,8 @@ function Head({ reg, id, item, open, now }: Shown & { readonly id: string; reado
   // One item holds every failed job of an app: the title says which fail now.
   const jobs = failedJobs(item.code, item.evidence.metrics).map((job) => job.name);
   const loss = lossSentence(reg, item);
-  const often = item.openings.length;
-  const waits = item.handler === 'claude' && item.state === 'new' && item.retry_at !== null;
+  const often = item.openings?.length ?? 0;
+  const retry = item.handler === 'claude' && item.state === 'new' ? item.retry_at : undefined;
   return (
     <header className="stack">
       <h1 id="item-title" className="wrap">
@@ -147,12 +147,12 @@ function Head({ reg, id, item, open, now }: Shown & { readonly id: string; reado
         ) : null}
         {item.reason === null || itemRecovered(item) ? null : ` · ${reasonLabel(item.reason)}`}
         {often > 1 ? ` · 30 天里第 ${String(often)} 次` : null}
-        {waits && item.retry_at !== null ? (
+        {retry === undefined ? null : (
           <>
             {' '}
-            · 最早 <Time iso={item.retry_at} now={now} relative={false} /> 再来修
+            · 最早 <Time iso={retry} now={now} relative={false} /> 再来修
           </>
-        ) : null}
+        )}
       </p>
     </header>
   );
@@ -203,10 +203,10 @@ function RunRow({ reg, run, now }: { reg: Reg; run: OpsItem['runs'][number]; now
 
 /** 试过什么: Home's own operations, the last repair in its own words, and what the owner said. */
 function Tried({ reg, item, now }: Shown) {
-  const { report, runs, owner_note: note } = item;
+  const { runs, owner_note: note } = item;
   // An open question stands above in full.
-  const told = report !== null && askOf(reg, item)?.summary !== report.summary;
-  if (!told && runs.length === 0 && note === null)
+  const report = askOf(reg, item)?.summary === item.report?.summary ? undefined : item.report;
+  if (report === undefined && runs.length === 0 && note === null)
     return (
       <Card id="tried" title="试过什么" level={2}>
         <Empty>还没有动过手。</Empty>
@@ -215,7 +215,7 @@ function Tried({ reg, item, now }: Shown) {
   return (
     <Card id="tried" title="试过什么" level={2}>
       <Rows label="试过什么">
-        {told ? <Report report={report} now={now} /> : null}
+        {report === undefined ? null : <Report report={report} now={now} />}
         {note === null ? null : (
           <Row title="你说过">
             <p className="plain">{note.text}</p>
@@ -234,11 +234,12 @@ function Tried({ reg, item, now }: Shown) {
 
 /** 等它一起好的: the errors that follow from this one; nobody repairs those by themselves. */
 function Joined({ reg, item, now }: Shown) {
-  if (item.joined.length === 0) return null;
+  const joined = item.joined ?? [];
+  if (joined.length === 0) return null;
   return (
     <Card id="joined" title="等它一起好的" level={2}>
       <Rows label="等它一起好的">
-        {item.joined.map((each) => (
+        {joined.map((each) => (
           <Row
             key={each.name}
             title={

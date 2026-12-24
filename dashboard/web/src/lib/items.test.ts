@@ -25,7 +25,7 @@ describe('who has an item', () => {
       [{ state: 'new', handler: 'owner', report: asking({ ask: 'login', step: '合成的一步' }) }, '要你做一步'],
       [{ state: 'new', handler: 'owner', report: asking() }, '等你回答'],
       [{ state: 'fixed_pending_verify', handler: 'owner' }, '你做完了，Home 在看它好没好'],
-      [{ app: 'todofy', state: 'new', handler: null, cause }, '跟着邮件 › 收件的「新邮件没有进来」一起好'],
+      [{ app: 'todofy', state: 'new', handler: undefined, cause }, '跟着邮件 › 收件的「新邮件没有进来」一起好'],
       [{ state: 'shelved' }, '先放着'],
       [{ active: false }, '已经恢复，Home 再看几个小时就关掉'],
       [{ state: 'closed', active: false }, '已经恢复'],
@@ -65,7 +65,7 @@ describe('what is asked of the owner', () => {
     expect(askOf(REG, step)).toMatchObject({ question: false, text: '在合成的服务重新登录' });
     // A card of the real registry whose step only the owner can take.
     const card = (REG.signals ?? []).find(({ repair, source }) => repair === 'owner' && source !== '*')!;
-    expect(askOf(REG, askedItem({ app: card.source, code: card.code, report: null }))).toMatchObject({
+    expect(askOf(REG, askedItem({ app: card.source, code: card.code, report: undefined }))).toMatchObject({
       question: false,
       text: card.owner_step,
       summary: null,
