@@ -828,14 +828,6 @@ repair = "claude"
 note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。仓库的 Actions 变量和登记的不一样，也会在这里失败。"
 
 [[signals]]
-code = "actions_infra_auto_apply_failed"
-name = "main 上的基础设施自动应用失败"
-loss = "later"
-loss_text = "云资源的改动没有生效"
-repair = "claude"
-note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。被拦下的删除或替换要主人确认。"
-
-[[signals]]
 code = "actions_reconcile_failed"
 name = "main 上的每日核对失败"
 loss = "later"

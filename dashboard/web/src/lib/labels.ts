@@ -89,7 +89,6 @@ const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   vps_drill: '干净 VPS 安装演练',
   account_drill: '新账户重建演练',
   code_backup: '代码仓库备份',
-  infra_auto_apply: '基础设施自动应用',
   deploy_state: '线上状态记账',
   secrets_sync: '密钥同步',
   settings: '设置发布',

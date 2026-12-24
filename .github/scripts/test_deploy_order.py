@@ -2,9 +2,13 @@
 job conditions of deploy.yml. A unit whose failed release waits for its retry holds the units that wait for it, as its
 failure does in the run it happens in; every other unit goes on. A new application's failed first release holds none."""
 
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import UTC, datetime
+from pathlib import Path
 
 from workflow_sources import ROOT, job_condition, workflow_data
 
@@ -12,6 +16,7 @@ for directory in ("tools/deploy-state", "tools/cloud-release", "tools/bazel/ci")
     sys.path.insert(0, str(ROOT / directory))
 
 import desired  # noqa: E402 - found through the paths above
+import infra_unit  # noqa: E402 - as above
 
 REPO = "owner/cloud"
 OLD, NEW, TREE, PINNED = ("0" * 39 + digit for digit in "1234")
@@ -38,7 +43,7 @@ class DeployOrderTest(unittest.TestCase):
         job it needs did not run."""
         settled = {unit: {"state": "converged", "desired": OLD, "observed": OLD} for unit in self.units}
         convergence, _, _ = desired.quarantine(settled | verdicts, failures, SOON_AFTER)
-        record = {"controller": "on", "units": {}, "convergence": convergence}
+        record = {"controller": "on", "green": {"source": NEW}, "units": {}, "convergence": convergence}
         outputs, _ = desired.release_plan(Answers(), REPO, record, self.units)
         context = {f"needs.record.outputs.{key}": value for key, value in outputs.items()} | {
             "needs.record.result": "success",
@@ -87,6 +92,45 @@ class DeployOrderTest(unittest.TestCase):
                 held = {failed: {"state": "held", "desired": OLD, "observed": OLD}}
                 for unit in waiting:
                     self.assertEqual(self.released(held | {unit: dict(due)}, {failed: failure}), {unit})
+
+    def test_the_infrastructure_comes_first_and_its_failure_holds_nothing(self) -> None:
+        """Each Worker waits for the `ui` canary and that for `infra deploy`, so a new application finds its resources;
+        an apply that failed or was held leaves the other releases alone."""
+        self.assertIn("infra-deploy", self.jobs["ui-deploy"]["needs"])
+        due = {"state": "due", "desired": NEW, "observed": OLD}
+        failure = {"infra": {"source": NEW, "count": 1, "at": FAILED_AT, "run": 500}}
+        for other in ("ui", "links"):
+            for verdict in (due, {"state": "unknown", "desired": NEW, "observed": None}):
+                self.assertEqual(self.released({"infra": dict(verdict), other: dict(due)}, {}), {"infra", other})
+            self.assertEqual(self.released({"infra": dict(due), other: dict(due)}, failure), {other})
+        self.assertNotIn("infra-deploy.result", str(self.jobs["ui-deploy"]["if"]))
+
+    def test_under_the_lock_it_applies_only_the_newest_commit(self) -> None:
+        """A commit without the check is older than one that has it; the tools and the plan are for the newest only."""
+        steps = self.jobs["infra-deploy"]["steps"]
+        checkout, newest, tofu, apply, held = steps
+        self.assertIn("actions/checkout@", checkout["uses"])
+        self.assertNotIn("if", newest)
+        for step in (tofu, apply):
+            self.assertEqual(step["if"], "steps.newest.outputs.newest == 'true'")
+        self.assertEqual(held["if"], "steps.apply.outputs.state == 'held'")
+        # What the next record reads (tools/deploy-state/infra_unit.py).
+        self.assertEqual((apply["name"], held["name"]), (infra_unit.APPLY_STEP, infra_unit.HELD_STEP))
+        for present, printed in ((False, "INFRA_NEWEST newest=false reason=TOO_OLD\n"), (True, "--source abc\n")):
+            with self.subTest(present=present), tempfile.TemporaryDirectory() as directory:
+                tool = Path(directory, "tools/deploy-state/infra_newest.py")
+                tool.parent.mkdir(parents=True)
+                if present:
+                    tool.write_text("import sys\nprint(*sys.argv[1:3])\n", encoding="utf-8")
+                done = subprocess.run(
+                    ["bash", "-e", "-c", newest["run"]],
+                    cwd=directory,
+                    env={"PATH": os.environ["PATH"], "SOURCE": "abc", "GITHUB_OUTPUT": "/dev/null"},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual((done.returncode, done.stdout), (0, printed))
 
 
 if __name__ == "__main__":

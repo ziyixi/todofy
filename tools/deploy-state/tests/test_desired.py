@@ -26,6 +26,7 @@ KNOWN = {"tasks", "todofy", "ui", "platform", "codex-gateway", "website", "newsl
 S0, S1, S2, S3 = ("0" * 39 + str(n) for n in range(4))
 T1, T2, T3 = ("e" * 39 + str(n) for n in range(1, 4))
 PIN = "f" * 40  # the private commit each test tree pins
+INFRA = "9" * 40  # the `infra/` tree each of them holds
 CATALOG = [
     {"app": "codex-gateway", "kind": "image", "target": "//codex-gateway:codex-gateway"},
     {"app": "newsletter", "kind": "image", "target": "//newsletter:newsletter"},
@@ -320,13 +321,37 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(followed["units"]["platform"]["kind"], "vps")
 
 
+def infra_apply(source: str, at: str = "2026-12-15T08:00:00Z") -> dict:
+    """A successful "Infra apply" dispatch."""
+    return {
+        "head_sha": source,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "updated_at": at,
+        "html_url": "https://run/apply",
+    }
+
+
+def infra_runs(applies: list[dict], reconciles: list[dict] | None = None) -> dict[str, object]:
+    base = f"{BASE}/actions/workflows"
+    return {
+        f"{base}/infra-apply.yml/runs?branch=main&per_page={state.RUN_PAGE}": {"workflow_runs": applies},
+        f"{base}/personal-cloud-reconcile.yml/runs?branch=main&per_page={state.RECONCILE_PAGE}": {
+            "workflow_runs": reconciles or []
+        },
+    }
+
+
 class FakeApi:
     def __init__(self, answers: dict[str, object]) -> None:
-        pins = {
-            f"{BASE}/git/trees/{tree}": {"tree": [{"path": "private", "type": "commit", "sha": PIN}]}
-            for tree in (T1, T2, T3)
-        }
-        self.answers = pins | answers
+        entries = [
+            {"path": "private", "type": "commit", "sha": PIN},
+            {"path": "infra", "type": "tree", "sha": INFRA},
+        ]
+        trees = {f"{BASE}/git/trees/{tree}": {"tree": entries} for tree in (T1, T2, T3)}
+        # The infrastructure runs the newest commit by a reviewed apply, and no reconcile found drift.
+        self.answers = trees | infra_runs([infra_apply(S3)]) | answers
         self.writes: list[tuple[str, str, object]] = []
 
     def call(self, path: str, *, method: str = "GET", body: object = None) -> object:
@@ -416,13 +441,13 @@ class Record(unittest.TestCase):
         self.assertEqual(events, ["DEPLOY_DESIRED_INITIALIZED run=11"])
         self.assertEqual((folded, found["dispatch"]), (0, 0))
         self.assertEqual(found["green"], run(11, S1, T1))
-        self.assertEqual(set(found["units"]), {"tasks", "todofy", "private"})
+        self.assertEqual(set(found["units"]), {"tasks", "todofy", "private", "infra"})
         self.assertEqual(
             found["units"]["private"], {"kind": "private", "source": S1, "gitlink": PIN, "run": "https://run/11"}
         )
         self.assertEqual(
             {unit: verdict["state"] for unit, verdict in found["convergence"].items()},
-            {"private": "converged", "tasks": "converged", "todofy": "converged"},
+            {"infra": "converged", "private": "converged", "tasks": "converged", "todofy": "converged"},
         )
 
     def test_a_later_record_folds_the_newer_green_plans(self):
@@ -444,7 +469,7 @@ class Record(unittest.TestCase):
         )
         self.assertEqual(
             desired.summary(found, folded),
-            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=3 due=2 held=0 unknown=0 failed=0",
+            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=4 due=2 held=0 unknown=0 failed=0",
         )
 
     def test_a_green_run_the_filtered_list_does_not_show_yet_is_read_from_the_newest_runs(self):
@@ -803,10 +828,26 @@ class ReleasePlan(unittest.TestCase):
         outputs, _ = desired.release_plan(FakeApi({}), REPO, found, {"private"})
         self.assertEqual(outputs["private_deploy"], "false")
 
+    def test_infra_is_applied_from_the_newest_green_commit_not_from_the_one_that_changed_it(self):
+        """The plan compares every Worker's configuration of the same checkout, so an older one would not fit."""
+        found = {
+            "controller": "on",
+            "green": {"source": S3},
+            "units": {"infra": {"kind": "infra", "source": S2, "tree": INFRA}},
+            "convergence": {"infra": {"state": "due", "desired": S2, "observed": S1}},
+        }
+        outputs, events = desired.release_plan(FakeApi({}), REPO, found, {"infra"})
+        self.assertEqual((outputs["infra_deploy"], outputs["infra_source"]), ("true", S3))
+        self.assertEqual(events, [f"DEPLOY_RELEASE infra source={S3[:12]}"])
+        self.assertEqual(desired.releasing_run(outputs, "500"), 500)
+        found["convergence"]["infra"]["state"] = "converged"
+        outputs, _ = desired.release_plan(FakeApi({}), REPO, found, {"infra"})
+        self.assertEqual((outputs["infra_deploy"], outputs["infra_source"]), ("false", ""))
+
     def test_every_unit_but_the_browser_extension_is_released_from_here(self):
         self.assertEqual(
-            {desired.kind_of(unit) for unit in set(state.units()) | {"website", "private"}},
-            {"worker", "vps", "website", "private"},
+            {desired.kind_of(unit) for unit in set(state.units()) | {"website", "private", "infra"}},
+            {"worker", "vps", "website", "private", "infra"},
         )
         self.assertEqual(desired.kind_of("kv-store"), "vps")
 

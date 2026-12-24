@@ -1260,8 +1260,8 @@ APPLY_CONTEXT = {
     "GITHUB_EVENT_NAME": "workflow_dispatch",
     "GITHUB_WORKFLOW": "Infra apply",
 }
-# What "Infra auto apply" runs in: the same runner, that workflow, started on main by a reconcile run.
-AUTO_CONTEXT = dict(APPLY_CONTEXT, GITHUB_EVENT_NAME="workflow_run", GITHUB_WORKFLOW="Infra auto apply")
+# What "Deploy" runs in: the same runner, that workflow on main, here after a CI run.
+AUTO_CONTEXT = dict(APPLY_CONTEXT, GITHUB_EVENT_NAME="workflow_run", GITHUB_WORKFLOW="Deploy")
 ENCRYPTED_STATE = json.dumps(
     {
         "serial": 7,
@@ -1282,7 +1282,7 @@ class ApplyCommand(InfraTestCase):
         bucket = {"production/terraform.tfstate": ENCRYPTED_STATE} if bucket is None else bucket
         requests = []
         with self.fake_tofu_workspace(APPLY_CONTEXT if context is None else context) as (_, fake, parent, env):
-            if expect is not False:  # False: no expect at all, as "Infra auto apply" runs it
+            if expect is not False:  # False: no expect at all, as "Deploy" runs it
                 env["INFRA_APPLY_EXPECT"] = expect_for(first) if expect is None else expect
             env.update(
                 FAKE_PLAN_APPLY=fake.fixture("apply", first),
@@ -1296,7 +1296,7 @@ class ApplyCommand(InfraTestCase):
             return (*result, fake.calls(), bucket, requests)
 
     def run_auto(self, first, **options):
-        """`apply --auto` as "Infra auto apply" runs it; also returns what it wrote to the GitHub output."""
+        """`apply --auto` as "Deploy" runs it; also returns what it wrote to the GitHub output."""
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
             options.setdefault("context", AUTO_CONTEXT)
@@ -1601,10 +1601,10 @@ class ApplyCommand(InfraTestCase):
 
     def test_auto_runs_only_in_its_workflow_without_the_dispatchs_inputs(self):
         cases = {
-            "the reviewed workflow": ({"context": APPLY_CONTEXT}, 'runs only in the "Infra auto apply" workflow'),
-            "a dispatch": (
-                {"context": dict(AUTO_CONTEXT, GITHUB_EVENT_NAME="workflow_dispatch")},
-                'runs only in the "Infra auto apply" workflow',
+            "the reviewed workflow": ({"context": APPLY_CONTEXT}, 'runs only in the "Deploy" workflow'),
+            "another event": (
+                {"context": dict(AUTO_CONTEXT, GITHUB_EVENT_NAME="pull_request")},
+                'runs only in the "Deploy" workflow',
             ),
             "a branch": ({"context": dict(AUTO_CONTEXT, GITHUB_REF="refs/heads/x")}, "runs only in"),
             "an expect": ({"extra_env": {"INFRA_APPLY_EXPECT": "none"}}, "takes no expect"),

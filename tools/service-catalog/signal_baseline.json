@@ -99,7 +99,6 @@
     "dashboard/actions_dependency_audit_failed",
     "dashboard/actions_deploy_failed",
     "dashboard/actions_deploy_state_failed",
-    "dashboard/actions_infra_auto_apply_failed",
     "dashboard/actions_no_runner",
     "dashboard/actions_private_ops_failed",
     "dashboard/actions_reconcile_failed",

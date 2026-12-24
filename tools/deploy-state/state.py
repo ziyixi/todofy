@@ -3,8 +3,8 @@
 Desired state is `main`. Observed state is what GitHub's own records say runs now: each release unit's newest verified
 receipt (task `deploy:<unit>` in the production environment, the receipts tools/cloud-release/deployments.py writes),
 the private application's newest settled source (the private lane's; a release record of environment `private` when
-none is in reach), main's newest finished CI, reconcile, Infra apply and Infra auto apply runs, and the live Actions
-variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and this job compares with
+none is in reach), main's newest finished CI, reconcile and Infra apply runs, Deploy's newest apply of infra/, and the
+live Actions variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and this job compares with
 config/github-variables.toml.
 
 `--publish` commits the record to the orphan branch `deploy-state` through the Git Data API, only when a file changed,
@@ -51,6 +51,8 @@ INFRA_JOB, INFRA_RESULT = "Infrastructure comparison and routine repair", "Requi
 # The comparison job's step that compares: skipped when the job found a newer main under its lock (superseded), and
 # then the result job passes without a verdict.
 INFRA_COMPARE = "Classify drift without silently approving sensitive changes"
+DECIDED = frozenset({"success", "failure"})
+JOB_TOKEN = "github-actions[bot]"  # the account a workflow's own token acts as
 PENDING_PAGE = 5  # main's newest CI runs read for one still running
 # The private lane (.github/workflows/private-deploy.yml, the only path that releases the private application): its
 # newest runs on main, of which the newest LANE_JOB_READS that did not skip have their jobs read for the newest that
@@ -104,7 +106,7 @@ change of either side; nothing else writes here and nothing is built from here.
 - `history.json`: the releases of the last two weeks by the `main` commit they were built from: when it was merged and
   checked, and when each unit went live.
 - `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
-  and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
+  the newest reconcile (infrastructure drift), the newest Infra apply run and Deploy's newest apply of infra/.
 - `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
   `config/github-variables.toml`.
 """
@@ -456,7 +458,7 @@ def _run(run: dict) -> dict:
     }
 
 
-def _runs(api: Reader, repository: str, workflow: str, status: str, page: int = RUN_PAGE) -> list[dict]:
+def runs(api: Reader, repository: str, workflow: str, status: str, page: int = RUN_PAGE) -> list[dict]:
     """The completed (`status` completed) or successful (success) runs among a workflow's `page` newest on main. The
     listing is not filtered by status: GitHub's status-filtered listing can lag the runs by half an hour and more."""
     path = f"/repos/{repository}/actions/workflows/{workflow}/runs?branch=main&per_page={page}"
@@ -500,40 +502,59 @@ def _superseded(job: dict) -> bool:
     return steps.get(INFRA_COMPARE) == "skipped"
 
 
-def checks(api: Reader, repository: str, known: set[str] | None = None) -> dict:
-    """main's newest decided CI run (and each release unit's deploy job in it), a newer one still running, the newest
-    reconcile that judged infrastructure drift, the newest Infra apply and the newest decided Infra auto apply run."""
-    decided = {"success", "failure"}
-    ci = next((run for run in _runs(api, repository, "ci.yml", "completed") if run.get("conclusion") in decided), None)
-    reconcile = None
+def _own_check(run: dict) -> bool:
+    """Whether a job's own token dispatched the run, as Deploy does after an apply."""
+    actor = run.get("triggering_actor")
+    return run.get("event") == "workflow_dispatch" and isinstance(actor, dict) and actor.get("login") == JOB_TOKEN
+
+
+def reconcile_verdict(api: Reader, repository: str, *, own_checks: bool = True) -> dict | None:
+    """The newest reconcile that judged infrastructure drift; without `own_checks`, of those that no job's token
+    dispatched."""
     judged = [
         run
-        for run in _runs(api, repository, "personal-cloud-reconcile.yml", "completed", RECONCILE_PAGE)
-        if run.get("conclusion") in decided
+        for run in runs(api, repository, "personal-cloud-reconcile.yml", "completed", RECONCILE_PAGE)
+        if run.get("conclusion") in DECIDED and (own_checks or not _own_check(run))
     ]
     for run in judged[:JOB_READS]:
         jobs = read_list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
         named = {job.get("name"): job.get("conclusion") for job in jobs}
-        if named.get(INFRA_RESULT) in decided and not any(_superseded(job) for job in jobs):
+        if named.get(INFRA_RESULT) in DECIDED and not any(_superseded(job) for job in jobs):
             # comparison: the comparison job's own conclusion; a failure there (main moved on, an API error) means the
             # run reached no verdict, not that it found drift.
-            reconcile = _run(run) | {"infrastructure": named[INFRA_RESULT], "comparison": named.get(INFRA_JOB)}
-            break
-    applied = next(iter(_runs(api, repository, "infra-apply.yml", "success")), None)
+            return _run(run) | {"infrastructure": named[INFRA_RESULT], "comparison": named.get(INFRA_JOB)}
+    return None
+
+
+def automatic_apply(api: Reader, repository: str) -> dict | None:
+    """The newest apply that Deploy made itself, which desired.json keeps (infra_unit.py); `skipped` when it held the
+    plan and wrote nothing."""
+    _, held = branch_head(api, repository)
+    if history.DESIRED not in held:
+        return None
+    blob = api.call(f"/repos/{repository}/git/blobs/{held[history.DESIRED]}")
     try:
-        auto = _runs(api, repository, "infra-auto-apply.yml", "completed")
-    except ReleaseError as error:
-        if http_status(error) != 404:  # GitHub knows a workflow only once it is on main
-            raise
-        auto = []
-    automatic = next((run for run in auto if run.get("conclusion") in decided), None)
+        found = json.loads(base64.b64decode(blob["content"])) if isinstance(blob, dict) else {}
+        applied = found["units"]["infra"]["applied"]
+        source, finished, run = (applied[key] for key in ("source", "verified_at", "run"))
+        conclusion = "skipped" if applied.get("held") is True else "success"
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {"source": source, "event": None, "conclusion": conclusion, "finished_at": finished, "run": run}
+
+
+def checks(api: Reader, repository: str, known: set[str] | None = None) -> dict:
+    """main's newest decided CI run (and each release unit's deploy job in it), a newer one still running, the newest
+    reconcile that judged infrastructure drift, the newest Infra apply and Deploy's newest own apply."""
+    ci = next((run for run in runs(api, repository, "ci.yml", "completed") if run.get("conclusion") in DECIDED), None)
+    applied = next(iter(runs(api, repository, "infra-apply.yml", "success")), None)
     return {
         "format": FORMAT,
         "ci": _run(ci) | {"deploy_jobs": deploy_jobs(api, repository, ci, known or set())} if ci else None,
         "ci_pending": pending_ci(api, repository, ci),
-        "reconcile": reconcile,
+        "reconcile": reconcile_verdict(api, repository),
         "infra_apply": _run(applied) if applied else None,
-        "infra_auto_apply": _run(automatic) if automatic else None,
+        "infra_auto_apply": automatic_apply(api, repository),
     }
 
 

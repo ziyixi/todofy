@@ -9,7 +9,8 @@ that changed it. A green dispatch run on main (`gh workflow run ci.yml -f app=â€
 for a rebuild) names the Workers it built archives for: each should be released again, from a release verified after
 the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
 (state.py) is that commit or a newer one; the private application should run the newest green commit, and runs the
-one the private lane last settled. Each VPS unit also records the image it should run: the one CI published for that
+one the private lane last settled. `infra/` is applied before any of them when it changed or a reconcile found drift
+(infra_unit.py). Each VPS unit also records the image it should run: the one CI published for that
 commit (`ghcr.io/<repository>-<unit>:service-<commit>`, or `<unit>-<commit>` in the platform's package), pinned by
 digest and kept only when its build provenance says main's CI built it from that commit, so a release
 (tools/flux-release) never runs an image another run pushed under that tag. A public service with an unchanged
@@ -47,6 +48,7 @@ from pathlib import Path
 from typing import Any
 
 import busy_times
+import infra_unit
 import releases
 import same_content
 import state
@@ -137,9 +139,9 @@ class Config:
 
 
 def kind_of(unit: str) -> str:
-    """A release unit's kind: a VPS workload, the static website, the private application or a Worker."""
-    if unit == PRIVATE:
-        return "private"
+    """A release unit's kind: a VPS workload, the static website, the private application, `infra/` or a Worker."""
+    if unit in {PRIVATE, infra_unit.UNIT}:
+        return unit
     return "vps" if unit in VPS_UNITS else "website" if unit == state.WEBSITE else "worker"
 
 
@@ -798,9 +800,23 @@ def record(
     events.extend(attach_images(desired, images or registry_images(repository)))
     events.extend(keep_running(api, repository, desired, previous, observed))
     desired["units"][PRIVATE] = private_unit(desired, lambda tree: private_gitlink(api, repository, tree))
+    known = {*desired["units"], *observed, infra_unit.UNIT}
+    identifier, ended, jobs = last_attempts(api, repository, previous, known)
+    desired["units"][infra_unit.UNIT], observed[infra_unit.UNIT] = infra_unit.unit(
+        api,
+        repository,
+        green=desired["green"],
+        tree=tree_entry(api, repository, desired["green"]["tree"], infra_unit.PATH, "tree"),
+        before=(previous or {}).get("units", {}).get(infra_unit.UNIT),
+        own=infra_unit.own_apply(api, repository, previous, identifier, jobs.get(infra_unit.UNIT)),
+        ancestor=ancestor,
+    )
     verdicts = judge(desired, observed, config.holds, ancestor, now)
-    identifier, ended, jobs = last_attempts(api, repository, previous, set(verdicts))
     found = lane_failure(failures(previous, identifier, ended, jobs, verdicts), observed.get(PRIVATE, {}))
+    if previous is not None and previous["green"].get("source") != desired["green"]["source"]:
+        # infra/ is applied from the newest green commit, and its gates read files outside it too: a new one may hold
+        # the fix, so it does not wait for the backoff of the last.
+        found.pop(infra_unit.UNIT, None)
     done = retried(previous, found, verdicts)
     verdicts, failed, waits = quarantine(verdicts, found, now)
     desired = {
@@ -855,18 +871,23 @@ def artifact_run(api: Reader, repository: str, unit: str, tree: str) -> int | No
     return newest["workflow_run"]["id"]
 
 
-def private_gitlink(api: Reader, repository: str, tree: str) -> str:
-    """The private repository's commit a code tree pins (its `private` gitlink)."""
+def tree_entry(api: Reader, repository: str, tree: str, path: str, kind: str) -> str:
+    """The object a code tree holds at one top-level path."""
     answer = api.call(f"/repos/{repository}/git/trees/{tree}")
     entries = answer.get("tree") if isinstance(answer, dict) else None
     pins = [
         entry.get("sha")
         for entry in entries or []
-        if isinstance(entry, dict) and entry.get("path") == "private" and entry.get("type") == "commit"
+        if isinstance(entry, dict) and entry.get("path") == path and entry.get("type") == kind
     ]
     if len(pins) != 1 or not isinstance(pins[0], str) or not SHA.fullmatch(pins[0]):
         raise DesiredError("DEPLOY_SOURCE_UNREADABLE")
     return pins[0]
+
+
+def private_gitlink(api: Reader, repository: str, tree: str) -> str:
+    """The private repository's commit a code tree pins (its `private` gitlink)."""
+    return tree_entry(api, repository, tree, "private", "commit")
 
 
 def release_plan(
@@ -885,7 +906,8 @@ def release_plan(
     while that commit is not released). A VPS unit releases its recorded image (`<unit>_image`, attach_images) only
     while VPS_SWITCH is `true` (`vps_enabled`), and the platform unit also gets `platform_gitlink` (the private commit
     its cluster operations run from). The website has nothing to download, and the private application's `_deploy`
-    starts the private lane, which releases from main's newest green commit."""
+    starts the private lane, which releases from main's newest green commit. `infra/` is applied from that commit too,
+    not from the older one that changed it last: the plan also compares every Worker's configuration of its checkout."""
     outputs: dict[str, str] = {f"{output_key(unit)}_image": "" for unit in VPS_UNITS}
     events: list[str] = []
     for unit in sorted(units):
@@ -910,8 +932,9 @@ def release_plan(
                 outputs[key + "_image"] = entry["image"]
                 if unit == "platform":
                     outputs["platform_gitlink"] = private_gitlink(api, repository, commit_tree(api, repository, source))
-        elif wanted and kind in {"website", "private"}:
+        elif wanted and kind in {"website", "private", "infra"}:
             go = True
+            source = desired["green"]["source"] if kind == "infra" else source
         elif wanted:
             tree = commit_tree(api, repository, source)
             run = artifact_run(api, repository, unit, tree)
@@ -971,7 +994,7 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None, d
         download = download or releases.bounded_reads(120)[1]
         desired, events, folded = record(api, repository, config, download, now)
         enabled = environ.get(VPS_SWITCH) == "true"
-        outputs, planned = release_plan(api, repository, desired, known | {PRIVATE}, enabled)
+        outputs, planned = release_plan(api, repository, desired, known | {PRIVATE, infra_unit.UNIT}, enabled)
         releasing = releasing_run(outputs, environ.get("GITHUB_RUN_ID", ""))
         if releasing is not None:
             desired["run"] = releasing

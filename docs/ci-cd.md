@@ -16,15 +16,14 @@ credentials, production locks, deployment ordering and live verification.
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS (a new service without a release on record is named, not waited for) and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; when Deploy state records another Newsletter image; manual | Validates the configuration in a released image and publishes the bundle when it changed. The image the server runs has to read it too ([Settings](#settings)). It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
 | [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the cards of the private apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It first moves the private `main` forward to the pinned commit when that is not there yet. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
-| [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)). Its other jobs keep the browsers' Ubuntu packages in the Actions cache for CI |
-| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
-| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile and Infra apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, Deploy's newest apply, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, applies a new `infra/` tree that removes nothing ([infra](../infra/README.md#apply-p4)), then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
 | [Deploy resume](../.github/workflows/deploy-resume.yml) | Dispatched by Deploy when a release waits out a [busy time](#busy-times) | Sleeps until that time ends, then starts Deploy again; it runs beside Deploy, so no other release waits for it |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
 | [New account drill](../.github/workflows/account-drill.yml) | Called by CI for a branch that changes what the rebuild reads (only the Python tests); weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([the drill](#the-new-account-drill)) |
@@ -79,7 +78,7 @@ GitHub's own.
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
 | Upgrade the VPS's K3s | Move the version in `platform/versions.json` and the upgrade Job's image together ([K3s](../platform/flux/README.md#k3s)) |
 | See the infrastructure plan | Personal cloud reconcile, `check`: its Infrastructure summary has the address table, the reason for each address it does not repair, and the Infra apply `expect` |
-| Apply an infrastructure change | Push it to `main`: once its CI passes and the reconcile finds the drift, Infra auto apply applies it |
+| Apply an infrastructure change | Push it to `main`: once its CI passes, Deploy applies it before it releases any Worker |
 | Apply a held infrastructure change (delete, replace, forget, a vanished object) | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile (it also prints the `gh workflow run` command with `expect` alone, to run only while `main` is still the summary's `Source`); `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
@@ -94,7 +93,7 @@ GitHub's own.
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob starts it at 06:00 America/Los_Angeles and, hourly until 20:00, reruns a date that ended without an edition |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), the Deploy run after it released every unit it named (`DEPLOY_RELEASE`; `desired.json` shows no `due`), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
-Beyond the reconcile's routine repair, Infra auto apply and Infra apply are the only writes of `infra/` resources; see
+Beyond the reconcile's routine repair, Deploy's automatic apply and Infra apply are the only writes of `infra/` resources; see
 the [infra README](../infra/README.md#apply-p4).
 
 ## Application entrypoints
@@ -707,8 +706,9 @@ Deploy therefore sets the lane's `start_reconcile` input, and that run's last jo
 `lane_run` and `lane_sha`, whatever the run concluded (`PRIVATE_LANE_RECONCILE_STARTED run=<id>`). The reconcile waits
 up to two minutes for the lane run to complete and then treats it like any other lane run: the same answers, the same
 comparisons, and Home counts it. A start that fails three times only warns (`PRIVATE_LANE_RECONCILE_NOT_STARTED`); the
-next lane run or the daily reconcile follows. Infra auto apply does not follow a reconcile started this way, for the
-same reason; the next failed reconcile that GitHub started itself brings it.
+next lane run or the daily reconcile follows. Drift that a reconcile started this way finds does not have Deploy apply
+`infra/` again ([Desired state](../tools/deploy-state/README.md#desired-state)); the next one that GitHub started itself
+does.
 
 What a lane run on `main` decided, from its own jobs: it **failed** (it failed, timed out or never started, or it was
 cancelled after `admit` answered), it **settled** or **deferred** (`Private lane settled` or `Private lane deferred`
@@ -966,16 +966,16 @@ A run never weakens a check to pass it, approves a deployment or changes a repos
 
 ## Desired and observed state
 
-Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, the k3s
-manifests for the VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every
-deploy reads. Observed state is the orphan branch `deploy-state`, which only
-[Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
-each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the commit
-the private lane last settled for the private application, `main`'s newest CI and any newer CI still running,
-reconcile, Infra apply and Infra auto apply results, and each variable's live value (a SHA-256 for keys). Home's 发布
-tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the branch's history is the history of what
-ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
-written by a bot, since its protection needs a green `CI gate` for every commit.
+Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, the k3s manifests for the
+VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every deploy reads. Observed state
+is the orphan branch `deploy-state`, which only [Deploy state](../.github/workflows/deploy-state.yml) writes
+([tools/deploy-state](../tools/deploy-state/README.md)): each release unit's newest verified receipt (its source commit,
+Worker versions or VPS release and images), the commit the private lane last settled for the private application,
+`main`'s newest CI and any newer CI still running, reconcile and Infra apply results, Deploy's newest apply of `infra/`,
+and each variable's live value (a SHA-256 for keys). Home's 发布 tab shows the two sides together, read-only ([Home design
+§4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the
+branch's history is the history of what ran. The record goes through the Git Data API with the run's own token, which
+starts no workflow; `main` is never written by a bot, since its protection needs a green `CI gate` for every commit.
 
 Desired state per release unit is a fold, recorded on the same branch as `desired.json` by
 [Deploy](../.github/workflows/deploy.yml) ([desired state](../tools/deploy-state/README.md#desired-state)). Every green
@@ -1104,13 +1104,13 @@ an optional `[workers.release]` in `app.toml` (what Access must guard, hostnames
 names an app only for a step no other app has: Home's private registration, Model Router's owner connections and the
 trace store's destination. The five VPS images share `publish-image`.
 
-Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
-inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the
-zone's Worker routes, zone and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, the reconcile's infrastructure
-comparison and the private release. Mail Hero deploys with `CF_DEPLOY_TOKEN` too, and Home's analytics keep their own
-read token. A release job never names `CF_API_TOKEN`, even as a fallback, because every secret a job references
-reaches its runner. The deploy token's exact permissions are in
-[Cloudflare initialization](../tools/cloud-bootstrap/README.md#cloudflare-token-权限).
+Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account inventory
+comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the zone's Worker
+routes, zone and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, Deploy's apply of
+`infra/`, the reconcile's infrastructure comparison and the private release. Mail Hero deploys with `CF_DEPLOY_TOKEN`
+too, and Home's analytics keep their own read token. A release job never names `CF_API_TOKEN`, even as a fallback,
+because every secret a job references reaches its runner. The deploy token's exact permissions are in [Cloudflare
+initialization](../tools/cloud-bootstrap/README.md#cloudflare-token-权限).
 
 After merging a green branch ([Merging a green branch](#merging-a-green-branch)), wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
