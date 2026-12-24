@@ -3,6 +3,8 @@ import Foundation
 /// Calendar dates as the web app handles them (tasks/web/src/dates.ts): `YYYY-MM-DD` strings in the account's zone.
 public enum TaskDates {
     static let posix = Locale(identifier: "en_US_POSIX")
+    /// Tasks is in English, whatever the Mac's language and region are (web LOCALE).
+    public static let english = Locale(identifier: "en_US")
 
     public static func calendar(_ timeZone: String = "") -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -45,7 +47,7 @@ public enum TaskDates {
         guard let date = noon(value) else { return value }
         let formatter = DateFormatter()
         formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.locale = Locale.current
+        formatter.locale = english
         formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter.string(from: date)
     }

@@ -24,7 +24,7 @@ import {
 import { MenuButton, type MenuItem } from '@ziyixi/ui-kit';
 import type { Catalog, CatalogItem, CatalogKind, TaskDraft } from '../api';
 import { archivedBy } from '../archived';
-import { shiftDate, todayDate } from '../dates';
+import { LOCALE, shiftDate, todayDate } from '../dates';
 import { onBoardDay } from '../task-draft';
 import { SORT_ORDERS } from '../list-order';
 import type { Route } from '../routes';
@@ -312,7 +312,7 @@ function WeekSwitcher({
     <div className="week-switcher">
       <span>
         <CalendarDays size={16} />
-        {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+        {new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE, {
           month: 'long',
           year: 'numeric',
         })}
@@ -430,12 +430,16 @@ function ViewTasks({
   );
 }
 
-/** What an empty view says and offers: a search with only completed matches, or none; other views invite a new task. */
+/** What an empty view says and offers: a search with only completed matches, or none; most views invite a new task. */
 function EmptyState({ props, archived }: { props: Props; archived: boolean }) {
   const { route, search, list, showCompletedMatches } = props;
   const matches = list.completedMatches;
   let heading = route.page === 'today' ? 'Nothing scheduled for today' : 'No tasks here';
   let hint = archived ? 'Unarchive the project to add tasks.' : 'Add a task when you have something to capture.';
+  if (route.page === 'completed') {
+    heading = 'No completed tasks';
+    hint = 'What you completed of repeating tasks is in the completion history below.';
+  }
   if (route.page === 'search') {
     const query = Boolean(search.trim());
     heading = query ? 'No matching tasks' : 'Find a task';

@@ -310,22 +310,35 @@ struct TaskListPage: View {
             : "\(TaskDates.label(key, today: today)) · \(TaskDates.weekdayName(key))"
     }
 
+    /// What an empty view says (web EmptyState): Search about its query, Completed about its history, and most views
+    /// invite a new task.
+    private var emptyWords: (heading: String, hint: String) {
+        switch model.route.page {
+        case .search:
+            if model.search.trimmingCharacters(in: .whitespaces).isEmpty {
+                return ("Find a task", "Search the title, description, project and labels.")
+            }
+            return (model.completedMatches > 0 ? "No open task matches" : "No matching tasks",
+                    "Try other words from the task, its project or its labels.")
+        case .completed:
+            return ("No completed tasks", "What you completed of repeating tasks is in the completion history below.")
+        default:
+            return (model.route.page == .today ? "Nothing scheduled for today" : "No tasks here",
+                    archived == nil ? "Add a task when you have something to capture." : "Unarchive the project to add tasks.")
+        }
+    }
+
     private var empty: some View {
-        let search = model.route.page == .search
-        let query = !model.search.trimmingCharacters(in: .whitespaces).isEmpty
+        let words = emptyWords
         let matches = model.completedMatches
         return VStack(spacing: 6) {
             Image(systemName: "checkmark.circle").font(.system(size: 26)).foregroundStyle(Palette.muted)
-            Text(search ? (matches > 0 ? "No open task matches" : (query ? "No matching tasks" : "Find a task"))
-                : (model.route.page == .today ? "Nothing scheduled for today" : "No tasks here")).font(.headline)
+            Text(words.heading).font(.headline)
             if matches > 0 {
                 // ui: lists/empty.completed
                 Button(ListRows.completedMatches(matches)) { model.showCompletedMatches() }.buttonStyle(.kitLink)
             } else {
-                Text(search ? (query ? "Try other words from the task, its project or its labels."
-                        : "Search the title, description, project and labels.")
-                    : (archived == nil ? "Add a task when you have something to capture." : "Unarchive the project to add tasks."))
-                    .foregroundStyle(Palette.muted)
+                Text(words.hint).foregroundStyle(Palette.muted)
             }
         }
         .frame(maxWidth: .infinity)
@@ -647,7 +660,8 @@ struct CompletedHistory: View {
                     Button(item.title) { Task { await model.openTask(item.taskId) } }.buttonStyle(.kitBare)
                     Spacer()
                     if let time = item.completeTime {
-                        Text(time.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Palette.muted)
+                        Text(time.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: TaskDates.english)))
+                            .font(.caption).foregroundStyle(Palette.muted)
                     }
                 }
                 .padding(.vertical, 3)

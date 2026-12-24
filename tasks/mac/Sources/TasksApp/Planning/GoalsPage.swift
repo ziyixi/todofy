@@ -666,14 +666,15 @@ enum GoalMonths {
         let parts = month.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 2, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: 1))
         else { return month }
-        return date.formatted(year ? .dateTime.month(.abbreviated).year() : .dateTime.month(.abbreviated))
+        let style = Date.FormatStyle(locale: TaskDates.english).month(.abbreviated)
+        return date.formatted(year ? style.year() : style)
     }
 
     /// A focus period's month choices (the web's monthOptions): Not set, then the year's months from `from` on, by
     /// their full names.
     static func options(year: Int, from: String) -> [KitOption<String>] {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "en_US")
+        calendar.locale = TaskDates.english
         let names = calendar.standaloneMonthSymbols
         let months = names.enumerated().map { index, name in KitOption(value: String(format: "%04d-%02d", year, index + 1), title: name) }
         return [KitOption(value: "", title: "Not set")] + months.filter { from.isEmpty || $0.value >= from }

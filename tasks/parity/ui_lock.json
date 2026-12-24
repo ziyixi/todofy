@@ -5,21 +5,21 @@
 
   "focus": {"web": "1f9a8bf46e23307b", "mac": "527acb2009ae3e7b"},
 
-  "goals": {"web": "b0a2cb8c46c9225e", "mac": "c70fddd432fdbd52"},
+  "goals": {"web": "d9b50cd5bdf8e789", "mac": "b373d04865062b97"},
 
-  "gtd": {"web": "6799b568d078ab02", "mac": "4554774719096239", "one_sided": "mac: Mac now observes returns in GtdPage. On the web App.tsx updates the refresh revision that GtdPage already reads."},
+  "gtd": {"web": "a5695ea55cdb62e9", "mac": "a1231cd640419352"},
 
   "kit": {"web": "1f1b5dfde9aa3c54", "mac": "d18b5dfd8d368ff8", "one_sided": "web: Only how the browser answers: Back closes an open window, a message stands above it and keeps its action in one piece, a set time is typed over, Tab goes on from the trigger, a wide row of choices wraps on a phone, a name longer than a window wraps in its title as the Mac's text does, a finger has more room to press, and buttonsOnly is for a window that shows a new key once. Nothing at rest looks different, and the Mac has no Back, no touch screen, no phone width, no such window and its own focus order."},
 
-  "lists": {"web": "359131df5d298d6b", "mac": "c7e2e1e3b764d36a", "one_sided": "web: web, phone layout: the row's project stands in its metadata line, since a phone has no room beside the row; the Mac names it beside the row"},
+  "lists": {"web": "3cd903c377b368ec", "mac": "fe78cb86023644b8"},
 
   "mail": {"web": "716cf4ae1b3025dc", "mac": "19b3c6f085467c36"},
 
-  "plan": {"web": "fc3072bc45aed01c", "mac": "d2c4859bb7230687"},
+  "plan": {"web": "0768ea637239598c", "mac": "d2c4859bb7230687", "one_sided": "web: The web's bet field stops at 160 letters, so its count of what is left comes first on the cut line; the Mac's field takes any length and keeps the text when Tasks refuses it"},
 
   "settings": {"web": "486f80d09e2ef91b", "mac": "04688ce762f99700", "one_sided": "web: Web retains confirmed settings on a failed write as NativeSurfaces.saveReminders already does. The device list is web only."},
 
-  "shell": {"web": "fbca4885814a14cd", "mac": "628cab3c70427f16"},
+  "shell": {"web": "fbca4885814a14cd", "mac": "fac0f8193db0e9c8", "one_sided": "mac: The Mac catches up with the web: a window left open over midnight reads the new day (useReturnRefresh, which draws nothing there)"},
 
   "task.details": {"web": "a1aff558ddb9fe75", "mac": "aed23b38effd152d", "one_sided": "web: The project list kept an empty strip for its No matching words above the results; the Mac's list has none."},
 
