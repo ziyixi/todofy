@@ -45,6 +45,8 @@ describe("the first screen's window (TodayDetail)", () => {
     const feeds = await window_('搜集');
     expect(await feeds.findByText('Synthetic World Wire')).toBeVisible();
     expect(feeds.getByText('无法访问')).toBeVisible();
+    // 线索 is the number the flow counts, not what the feeds sent.
+    expect(feeds.getByText(/个正常，送来 7 条。/)).toBeVisible();
   });
 
   it('holds a step to its budget', async () => {

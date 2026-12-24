@@ -54,13 +54,19 @@ describe('the steps', () => {
 
   it('follows the newest run from its leads to the copy', () => {
     expect(steps(newest)).toEqual({
-      搜集: ['7 条线索，1 个源失败', 'warn'],
+      搜集: ['送来 7 条，1 个源失败', 'warn'],
       选题: ['4 条候选', 'ok'],
       写作: ['入选 2 条', 'ok'],
       核对: ['没有逐条记录', 'ok'],
       发出: [time('2026-10-29T14:31:07.500Z'), 'ok'],
       备份: ['已存', 'ok'],
     });
+  });
+
+  it('leaves 线索 to the number the flow counts, and names the feeds where the step has room', () => {
+    const well: Run = { ...newest, feeds: { ...newest.feeds, ok_count: 3, failed_count: 0, failures: [] } };
+    expect(steps(well)['搜集']).toEqual(['订阅源送来 7 条', 'ok']);
+    expect(flowTotal(well)).toBe(11);
   });
 
   it('shows where a run stopped and leaves what it never reached open', () => {

@@ -222,7 +222,7 @@ function FeedsWindow({ days, run }: WindowProps) {
         {run?.feeds
           ? words(
               `最近一次 ${run.feeds.source_count ?? 0} 个订阅源里 ${run.feeds.ok_count ?? 0} 个正常`,
-              run.feeds.seed_count !== undefined && `送来 ${count(run.feeds.seed_count)} 条线索`,
+              run.feeds.seed_count !== undefined && `送来 ${count(run.feeds.seed_count)} 条`,
             )
           : '最近一次运行没有订阅源的记录'}
         。

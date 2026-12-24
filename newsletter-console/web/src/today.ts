@@ -173,12 +173,16 @@ function troubles(run: Run, types: readonly string[], unit: string): string {
   return failed === 0 ? '' : `，${failed} ${unit}失败`;
 }
 
-/** 203 条线索, with the feeds that failed when they were many and the directions that did. */
+/**
+ * 订阅源送来 203 条, or 送来 203 条，5 个源失败: a step has no room for more, and what failed must not be cut off. 线索 is
+ * the flow's word: its total also has what the directions found by searching.
+ */
 function collectedWords(run: Run): string {
-  const leads = run.feeds?.seed_count;
-  const found = leads === undefined ? `${run.feeds?.ok_count ?? 0} 个来源` : `${count(leads)} 条线索`;
+  const sent = run.feeds?.seed_count;
   const feeds = feedsAreThin(run) ? `，${run.feeds?.failed_count ?? 0} 个源失败` : '';
-  return `${found}${feeds}${troubles(run, ['discovery'], '个方向')}`;
+  const failed = `${feeds}${troubles(run, ['discovery'], '个方向')}`;
+  if (sent === undefined) return `${run.feeds?.ok_count ?? 0} 个来源${failed}`;
+  return `${failed === '' ? '订阅源' : ''}送来 ${count(sent)} 条${failed}`;
 }
 
 /** 刊出 6 条, or how many were chosen where the run kept no story outcomes. */
