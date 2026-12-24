@@ -305,6 +305,9 @@ class CatalogTests(unittest.TestCase):
             catalog.private_switcher_places(place, [services, {"id": "demo-jobs", "group": "services", "url": None}]),
             [{"entry": "demo-ops", "order": 2}],
         )
+        # Home's rows cannot say that one stands under 更多.
+        with self.assertRaisesRegex(catalog.CatalogError, "private switcher more"):
+            catalog.private_switcher_places(block({"order": 2, "more": True}), [services, page])
         # No declaration or an opt-out: no place. No entry with a URL, or two pages: refused, unnamed.
         self.assertEqual(catalog.private_switcher_places(None, [page]), [])
         self.assertEqual(

@@ -111,10 +111,10 @@ it('is told by the next alarm when its own did not come, and once more when that
   expect(seen('call-garage')).toMatchObject({ enabled: false, runs: [{ state: 'unfinished', starts: 2 }] });
 });
 
-it('is missed, not told, once a day has passed', async () => {
+it('is missed, not told, once a day and an hour have passed', async () => {
   const { assistant, at, seen } = setup();
   await assistant('schedule_set', CALL);
-  at(Date.parse(NINE) + DAY);
+  at(Date.parse(NINE) + DAY + HOUR);
   expect(await assistant('schedule_next', { channel: 'day' })).toMatchObject({ task: null });
   expect(seen('call-garage')).toMatchObject({ enabled: false, runs: [{ state: 'missed', starts: 0 }] });
 });

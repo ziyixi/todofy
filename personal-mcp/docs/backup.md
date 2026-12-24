@@ -18,7 +18,7 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private action
   and newsletter tables, the scheduled runs' reports `run_reports`, the coordination inbox `agent_inbox`, the
-  assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`) and which assistant is
+  assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`, `channel_slots`) and which assistant is
   in charge (`assistant_terms`), with each row's rowid (also `agreements`, `agreement_versions` and `agreement_reviews`
   in the store that held them until December 2026: nothing reads them, and a restore leaves them out); and every KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`,
   `newsletter_reminders`). A table added later is backed up without a change to the backup. A refused operation run is a

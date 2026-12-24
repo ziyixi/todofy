@@ -72,7 +72,7 @@ function asBackupRows(rows: unknown[]): unknown[] {
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await startStore();
-  expect(SCHEMA_VERSION).toBe(15);
+  expect(SCHEMA_VERSION).toBe(16);
   // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals or assistant_clients.
   expect(await rt.call('fresh', 'tables')).toEqual([
     [
@@ -94,6 +94,7 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
       ],
     ],
     ['assistant_terms', ['rowid', 'assistant', 'since', 'until']],
+    ['channel_slots', ['rowid', 'channel', 'times', 'changed_at']],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
     ['newsletter_editions', ['rowid', 'issue_date', 'title', 'items_json', 'sent_at', 'received_at']],
     ['newsletter_feedback', ['rowid', 'id', 'kind', 'text', 'issue_date', 'heading', 'created_at', 'removed_at']],
@@ -176,6 +177,7 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
         'seen_at',
         'assistant',
         'once_at',
+        'valid_default',
       ],
     ],
     ['step_batches', ['rowid', 'request_id', 'input_hash', 'identities']],

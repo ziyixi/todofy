@@ -91,3 +91,37 @@ export function dueBetween(schedule: Schedule, after: number, until: number): nu
   }
   return times.reverse();
 }
+
+/** Its due times after `after`, one for each clock time it comes at. */
+export function nextRound(schedule: Schedule, after: number): number[] {
+  // The same times come on each of its days, so one that is there already ends the round.
+  const clock = new Set<string>();
+  const round: number[] = [];
+  for (let at = nextDue(schedule, after); at !== null; at = nextDue(schedule, at)) {
+    const { hour, minute } = localTime(at, schedule.zone);
+    if (clock.has(`${hour}:${minute}`)) break;
+    clock.add(`${hour}:${minute}`);
+    round.push(at);
+  }
+  return round;
+}
+
+/** Midnight in `zone`, `days` days after the one that begins the day of `at`. */
+export function midnightAfter(at: number, zone: string, days = 1): number {
+  let midnight = at;
+  for (let day = 0; day < days; day += 1) midnight = nextDue({ cron: '0 0 * * *', zone }, midnight) ?? midnight;
+  return midnight;
+}
+
+/**
+ * `minutes` after `at`, and longer by the hour that is lived twice where the clocks of `zone` are set back meanwhile, so
+ * that a day and an hour always reaches the same time of the next day.
+ */
+export function clockLater(at: number, minutes: number, zone: string): number {
+  const offset = (time: number): number => {
+    const { year, month, day, hour, minute } = localTime(time, zone);
+    return Date.UTC(year, month - 1, day, hour, minute) - Math.floor(time / MINUTE_MS) * MINUTE_MS;
+  };
+  const later = at + minutes * MINUTE_MS;
+  return later + Math.max(0, offset(at) - offset(later));
+}

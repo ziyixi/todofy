@@ -244,7 +244,8 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("| `mail-hero-copies` | by storage | 2 |", rows["mail-hero"])
         self.assertIn("| `storage-copies` | by self | 4 |", rows["storage"])
         self.assertIn("| one copy by design | by self | 6 |", rows["recall"])
-        self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | — | — |"))
+        self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | 5 (更多) | — |"))
+        self.assertTrue(rows["website-relay"].endswith("| service | stateless | — | — | — | — | — |"))
         self.assertIn("`newsletter-config`, `newsletter-data`", rows["newsletter"])
 
     def test_the_document_tables_name_every_app_and_release_unit(self):
@@ -416,11 +417,23 @@ class FindingTests(unittest.TestCase):
         fixture = Fixture(self)
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         fixture.demo(
-            platform='[platform]\nprofile = "site"\nstate = "stateless"\n[platform.switcher]\norder = 1\n',
+            platform='[platform]\nprofile = "site"\nstate = "stateless"\n[platform.switcher]\norder = 1\n'
+            '[platform.restore_drill]\nby = "self"\n',
             bindings="",
         )
-        fixture.write("packages/ui-shell/src/apps.ts", APPS_TS)
-        self.assertIn(("PLATFORM_CAPABILITY_NOT_APPLICABLE", "demo", "switcher"), fixture.findings())
+        self.assertEqual(
+            fixture.findings(),
+            [("PLATFORM_CAPABILITY_NOT_APPLICABLE", "demo", "restore_drill")],
+        )
+
+    def test_a_public_site_may_have_a_switcher_row_and_need_not(self):
+        fixture = Fixture(self)
+        fixture.storage(callers={"private-backup": "private-backup-copies"})
+        site = '[platform]\nprofile = "site"\nstate = "stateless"\n'
+        fixture.demo(platform=site + "[platform.switcher]\norder = 1\nmore = true\n", bindings="")
+        self.assertEqual(fixture.findings(), [])
+        fixture.demo(platform=site, bindings="")
+        self.assertEqual(fixture.findings(), [("PLATFORM_UNOWNED", "demo", "switcher")])
 
     def test_vps_backup_job_volumes_and_unowned_units(self):
         fixture = Fixture(self)
@@ -1100,6 +1113,7 @@ class ShapeTests(unittest.TestCase):
         self.refused(base + '[platform.restore_drill]\nby = "nobody"\n', "demo.platform.restore_drill by")
         self.refused(base + "[platform.switcher]\nplace = 1\norder = 1\n", "demo.platform.switcher")
         self.refused(base + "[platform.switcher]\norder = 0\n", "demo.platform.switcher order")
+        self.refused(base + '[platform.switcher]\norder = 1\nmore = "yes"\n', "demo.platform.switcher more")
         self.refused(base + '[platform.vps]\nnamespace = "Bad"\n', "demo.platform.vps namespace")
         self.refused(base + store("volume:a") + '[platform.vps]\nvolumes = ["a"]\n', "demo.platform.vps")
         self.refused(base + "[platform.data]\nx = 1\n", "demo.platform.data")
@@ -1184,7 +1198,7 @@ class ShapeTests(unittest.TestCase):
                     "backup": {"opt_out": None, "form": "binding", "name": "BACKUPS", "every_hours": None},
                     "second_copy": {"opt_out": None, "namespace": "demo-copies", "by": None},
                     "restore_drill": {"opt_out": None, "by": "storage", "job": None},
-                    "switcher": {"opt_out": None, "order": 1},
+                    "switcher": {"opt_out": None, "order": 1, "more": False},
                 },
             },
         )

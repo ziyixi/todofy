@@ -18,7 +18,7 @@ over HTTP like any other client.
 
 `python3 tools/new_app.py <id> --name 名称 --description "一句话" --domain <domain>` writes a Worker that is complete on the
 first day: it answers one page behind the owner's login, Home reads its state, and its release, its address, its place
-in the app switcher and its tests with faults are there. Everything it writes passes `//<id>:check` as it is. What the
+in the app switcher (under 更多) and its tests with faults are there. Everything it writes passes `//<id>:check` as it is. What the
 service does is then these files:
 
 | File | What it says |

@@ -43,9 +43,10 @@ import {
  * and `watch_hours` (activity.ts). 9: the reads a judged page is compared with (`watches.reads`, reads.ts), its one early
  * reread (`watches.reread`), and a small change's reason and repeats (`changes.small_reason`, `changes.repeats`).
  * 10: where a watched block is now and how it is read (`blocks`, block-read.ts), CapturePage's recent pictures
- * (`captures`), and the URL's request before the last one (`url_fetches.prev_at`).
+ * (`captures`), and the URL's request before the last one (`url_fetches.prev_at`). 11: without the outbox of version 3,
+ * Watch's own notices to Tasks until 2026-12-24.
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 const SCHEMA_V1 = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -202,6 +203,8 @@ const SCHEMA_V10 = [
   // CapturePage's recent pictures (capture.ts): a few rows of minutes; the blocks gzipped.
   `CREATE TABLE IF NOT EXISTS captures (key TEXT PRIMARY KEY, at INTEGER NOT NULL, meta TEXT NOT NULL, blocks BLOB, jpeg BLOB)`,
 ];
+
+const SCHEMA_V11 = [`DROP INDEX IF EXISTS notifications_pending`, `DROP TABLE IF EXISTS intents`];
 
 export interface WatchEventRow extends Record<string, SqlStorageValue> {
   id: number;
@@ -389,8 +392,7 @@ export class Store extends MeteredStore {
       for (const statement of SCHEMA_V10) this.sql.exec(statement);
       this.addColumns('url_fetches', { prev_at: 'INTEGER' });
     }
-    // Version 3 was the outbox of Watch's own notices to Tasks, until 2026-12-24. A store from before keeps its table
-    // `intents` and the index `notifications_pending` for one more release, so that this one can be rolled back.
+    if (version < 11) for (const statement of SCHEMA_V11) this.sql.exec(statement);
     if (version < SCHEMA_VERSION)
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
   }
