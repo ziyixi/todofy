@@ -643,6 +643,28 @@ func TestAskedRunThatWasStoppedSaysSo(t *testing.T) {
 	w.want("12-22 a")
 }
 
+func TestAskedRunThatWasStoppedBeforeItsOwnSlotSaysSo(t *testing.T) {
+	job := daily
+	job.CatchUp, job.GiveUpHours = CatchUpEach, 24*7
+	w := newWorld(t, "2026-12-20T11:35:00Z")
+	w.look(job, w.steps("a"))
+	w.now = at("2026-12-21T15:02:00Z")
+	var out bytes.Buffer
+	asked := w.options(&out)
+	asked.Extra = true
+	code, err := Execute(job, func(run *Run) (map[string]any, error) { // the slot before it is done as the stop comes
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			return nil, err
+		}
+		<-run.Context().Done()
+		return nil, nil
+	}, asked)
+	if code == 0 || err != nil || !strings.Contains(out.String(), `"code":"deadline"`) {
+		t.Fatalf("exit code %d, %v: %s", code, err, out.String())
+	}
+	expect(t, "states", w.states(job), "12-20 done, 12-21 done, 12-21 owed")
+}
+
 func TestAReleaseStartsNoOtherSlot(t *testing.T) {
 	job := daily
 	job.CatchUp, job.GiveUpHours = CatchUpEach, 24*7

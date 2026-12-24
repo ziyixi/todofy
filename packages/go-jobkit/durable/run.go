@@ -216,7 +216,7 @@ func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 		return nil, err
 	}
 	fields := map[string]any{"state": "nothing_owed"}
-	for _, row := range due {
+	for i, row := range due {
 		result, over, err := slots.run(ctx, row)
 		if err != nil {
 			return nil, err
@@ -225,6 +225,9 @@ func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 			fields = result
 		}
 		if over {
+			if i < len(due)-1 && fields["state"] == StateDone { // stopped as this slot was done: the others are still owed
+				fields = map[string]any{"state": stateStopped}
+			}
 			break
 		}
 	}
