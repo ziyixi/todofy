@@ -1,10 +1,10 @@
 """The coding sessions' project settings deny the account connectors' tools that a repository session never needs.
 
-A Claude Code session rooted at this repository (a coding session or an unattended fix run) reads untrusted repository
-content, so `.claude/settings.json` denies the owner's operations connection whole, the personal connector whole, the
-operations round's tools (a fix run keeps only `ops_fix_list` and `ops_fix_report`) and the mail and drive tools that
-send or share. Each is denied under both names a connector's tool can carry: the cloud session's and the local CLI's
-`claude_ai_` form.
+A Claude Code session rooted at this repository reads untrusted repository content, so `.claude/settings.json` denies
+the owner's operations connection whole, the personal connector whole, the operations round's tools (all but a fix run's
+`ops_fix_list` and `ops_fix_report`) and the mail and drive tools that send or share. Each is denied under both names a
+connector's tool can carry: the cloud session's and the local CLI's `claude_ai_` form. The Claude project's scheduled
+runs get their limits from tools/scheduled-runs/limits.py instead.
 """
 
 import json
