@@ -2,14 +2,15 @@
  * 删除这个网站的记录 (../../docs/design.md §2.3): every page one of the owner's 只记网站 patterns covers goes the way
  * DeletePage takes one (retention.ts). One press marks the pages it covers by their rowids, which no later page ever
  * gets (AUTOINCREMENT), and deletes the first FORGET_BATCH; the alarm takes the others, a batch a run. So neither a
- * closed tab nor a restarted object leaves the work half done, and what is recorded later stays.
+ * closed tab nor a restarted object leaves the work half done, and a page first recorded later stays. A marked page read
+ * again before its turn, which only happens once its rule is gone, goes with that visit.
  */
 import { matches, type Pattern } from '../../shared/denylist.ts';
 import { rootUrl, siteOf } from '../../shared/url.ts';
 import { parseUrl } from './ingest.ts';
 import { FORGET_BATCH } from './limits.ts';
 import { deletePage, deletePageBlobs } from './retention.ts';
-import { hostKeyRange, type Store } from './store.ts';
+import { hostKeyRange, utcDay, type Store } from './store.ts';
 
 /** The meta row with the rowids of the marked pages still to delete (a JSON array). */
 const FORGET_KEY = 'forget_pages';
@@ -79,9 +80,12 @@ export async function forgetStep(
   transact: <T>(fn: () => T) => T,
   now: number,
 ): Promise<void> {
-  await deletePageBlobs(
-    store,
-    bucket,
-    transact(() => takeBatch(store, marked(store), now)),
-  );
+  const deleted = transact(() => {
+    const batch = takeBatch(store, marked(store), now);
+    // Charged at once: a pass that fails after this charges nothing, and the next one, a minute later, asks the day's
+    // allowance again.
+    store.chargeRows(utcDay(now));
+    return batch;
+  });
+  await deletePageBlobs(store, bucket, deleted);
 }

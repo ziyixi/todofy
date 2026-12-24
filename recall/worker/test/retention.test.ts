@@ -5,6 +5,7 @@
 // and URL and the page's digest forgotten for its latest text; the totals; no tombstone and no seq; a deleted page's
 // archived texts leaving the totals; schema 3 migrated again after a rollback wrote version 2 back.
 import { describe, expect, it } from 'vitest';
+import { forgetStep, forgetting } from '../src/forget.ts';
 import { writeIndexRow } from '../src/fts.ts';
 import { DAY, PURGE_BATCH, RETENTION_BATCH, TEXT_RETENTION_DEFAULT_DAYS } from '../src/limits.ts';
 import { deletePage, deletePageBlobs, purgeStep, retentionStep } from '../src/retention.ts';
@@ -354,6 +355,19 @@ describe('deleting many pages at once', () => {
     const r2 = bucket();
     await deletePageBlobs(store, r2.bucket, rowids);
     expect(new Set(r2.calls.flat()).size).toBe(PURGE_BATCH + 100);
+  });
+});
+
+describe("the alarm's part of a deleted site", () => {
+  it("counts against the day's allowance also when the pass fails right after it", async () => {
+    const store = connectedStore();
+    store.setMeta('forget_pages', JSON.stringify([page(store), page(store), page(store)]));
+    store.chargeRows(utcDay(NOW));
+    const before = store.usage(utcDay(NOW)).rows_written;
+    await forgetStep(store, bucket().bucket, transact, NOW);
+    expect(forgetting(store)).toBe(false);
+    expect(store.count(`SELECT count(*) AS n FROM pages`)).toBe(0);
+    expect(store.usage(utcDay(NOW)).rows_written - before).toBeGreaterThan(3 * 5);
   });
 });
 

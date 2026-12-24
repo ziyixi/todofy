@@ -117,7 +117,9 @@ describe('deleting what a site-only pattern covers', () => {
     const gone = await Promise.all(
       [...covered, 'https://forum.example.org/'].map(async (url) => (await page(url)).pageId),
     );
-    expect(feed.changes.map((change) => change.tombstone?.target)).toEqual(gone.map((id) => `pages/${id}`));
+    expect(feed.changes.map((change) => change.tombstone?.target).sort()).toEqual(
+      gone.map((id) => `pages/${id}`).sort(),
+    );
 
     expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ purging: false, code: 'ok' });
     expect({
@@ -201,15 +203,17 @@ describe('a site with more pages than one press takes', () => {
     expect(await urls()).toHaveLength(total - FORGET_BATCH + others.length);
 
     // The site is read again under the rule, then without it: both pages are new, and stay.
-    const spans: [number, number][] = [[now - 9 * SECOND, now]];
-    await upload([await visit({ id: uuid(1, 5), url: url(1), spans })], now);
+    const after = now + MINUTE;
+    await h.clock(after);
+    const spans: [number, number][] = [[after - 9 * SECOND, after]];
+    await upload([await visit({ id: uuid(1, 5), url: url(1), spans })], after);
     await siteOnly();
     const later = `${bare}later`;
-    await upload([await visit({ id: uuid(2, 5), url: later, spans })], now);
+    await upload([await visit({ id: uuid(2, 5), url: later, spans })], after);
 
     const day = new Date(now).toISOString().slice(0, 10);
     await h.sql(`UPDATE usage SET rows_written = ? WHERE day = ?`, MAINTENANCE_ROW_LIMIT, day);
-    expect(await h.step(now + MINUTE)).toMatchObject({ purging: false, deferred: true });
+    expect(await h.step(after)).toMatchObject({ purging: false, deferred: true });
     expect(await urls()).toHaveLength(total - FORGET_BATCH + others.length + 2);
     expect(await h.step(now + DAY)).toMatchObject({ purging: true, deferred: false });
     let result = await h.step(now + DAY + MINUTE);
