@@ -13,7 +13,9 @@ name: Deploy
 # (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
 # commit releases at once. Home waits for its private source's release, which the private lane does first; while the
 # private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
-# run waits out the same backoff). Each run on main also dispatches the listed workflows whose schedule GitHub skipped,
+# run waits out the same backoff). A release that falls into a busy time of its unit (config/deploy.toml: Personal MCP,
+# around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that time ends,
+# and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also dispatches the listed workflows whose schedule GitHub skipped,
 # and starts the runs again that GitHub gave no machine (job `schedules`). Any other branch only reads and prints.
 on:
   push:
@@ -26,6 +28,7 @@ on:
       - tools/bazel/ci/plan.py
       - tools/bazel/ci/releases.py
       - tools/cloud-release/api.py
+      - tools/cloud-release/busy_times.py
       - tools/cloud-release/deployments.py
   schedule:
     - cron: '17 * * * *'
@@ -35,6 +38,11 @@ on:
     branches: [main]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      through_busy_times:
+        description: An urgent repair. Release now, also in the minutes around a unit's busy times
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -262,6 +270,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.mail_hero_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       MAIL_HERO_ACCESS_OWNER: ${{ secrets.MAIL_HERO_ACCESS_OWNER }}
@@ -291,6 +300,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.todofy_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       TODOFY_ACCESS_OWNER: ${{ secrets.TODOFY_ACCESS_OWNER }}
@@ -319,6 +329,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.links_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -346,6 +357,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.watch_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -372,6 +384,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.website_relay_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       WEBSITE_RELAY_WORKER_SECRETS: ${{ secrets.WEBSITE_RELAY_WORKER_SECRETS }}
@@ -396,6 +409,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.fleet_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       FLEET_ACCESS_OWNER: ${{ secrets.FLEET_ACCESS_OWNER }}
@@ -427,6 +441,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.mailsort_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -453,6 +468,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.recall_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -481,6 +497,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.tasks_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       TASKS_WORKER_SECRETS: ${{ secrets.TASKS_WORKER_SECRETS }}
@@ -514,6 +531,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.personal_mcp_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -541,6 +559,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.model_router_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       MODEL_ROUTER_WORKER_SECRETS: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
@@ -566,6 +585,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.newsletter_console_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -592,6 +612,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.storage_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -619,6 +640,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.ui_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -646,6 +668,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.money_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -673,6 +696,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.traces_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
@@ -700,6 +724,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.books_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -729,6 +754,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.piano_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -769,6 +795,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.api_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -796,6 +823,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.memory_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
@@ -827,11 +855,36 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.flows_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
       DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
       DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+
+  # A release that fell into a busy time of its unit (config/deploy.toml) changed nothing and waits. A
+  # run of deploy-resume.yml waits for it, outside this workflow's queue, so that nothing else does.
+  resume:
+    name: Go on once the waiting releases may
+    needs: [mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy, books-deploy, piano-deploy, api-deploy, memory-deploy, flows-deploy]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && join(needs.*.outputs.busy_until, '') != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts deploy-resume.yml
+    steps:
+      - name: Have Deploy start again at the first of their times
+        env:
+          BUSY_UNTIL: ${{ join(needs.*.outputs.busy_until, ' ') }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          at=$(for time in $BUSY_UNTIL; do echo "$time"; done | sort | head -n 1)
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/deploy-resume.yml"
+          for wait in 5 20 0; do
+            gh api -X POST "$workflow/dispatches" -f ref=main -f "inputs[at]=$at" && exit 0
+            sleep "$wait"
+          done
+          exit 1
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
@@ -876,6 +929,7 @@ jobs:
       artifact_run_id: ${{ needs.record.outputs.dashboard_run }}
       forward_only: true
       require_ci_success: true
+      through_busy_times: ${{ inputs.through_busy_times == true }}
     secrets:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}

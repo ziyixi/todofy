@@ -306,6 +306,9 @@ jobs:
       app: ${{ matrix.app }}
       repair: true
       check_only: ${{ needs.context.outputs.operation == 'check' }}
+      # The daily repair leaves a unit alone around its busy times (docs/ci-cd.md#busy-times) until the next day's; one
+      # that somebody asks for does not wait.
+      through_busy_times: ${{ github.event_name == 'workflow_dispatch' }}
       expected_main_sha: ${{ needs.context.outputs.source_sha }}
     secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 

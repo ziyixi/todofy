@@ -46,6 +46,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import busy_times
 import releases
 import same_content
 import state
@@ -164,12 +165,13 @@ def _hold(entry: object, known: set[str]) -> Hold:
 
 def load_config(text: str, known: set[str], now: datetime) -> Config:
     """config/deploy.toml, strictly: a hold of an unknown unit or of Home (the private lane releases it too), more than
-    HOLD_HORIZON ahead, or with a `source` while the controller is on, is an error."""
+    HOLD_HORIZON ahead, or with a `source` while the controller is on, is an error. So is a busy time that is not one:
+    only the release itself reads it (tools/cloud-release/busy_times.py), so the record says nothing of it."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         raise DesiredError("DEPLOY_CONFIG_INVALID") from None
-    if set(data) - {"controller", "hold"} or data.get("controller") not in CONTROLLERS:
+    if set(data) - {"controller", "hold", "busy"} or data.get("controller") not in CONTROLLERS:
         raise DesiredError("DEPLOY_CONFIG_INVALID")
     entries = data.get("hold", [])
     if not isinstance(entries, list):
@@ -182,6 +184,10 @@ def load_config(text: str, known: set[str], now: datetime) -> Config:
     # A release is forward only (worker-release.yml forward_only): it never moves a unit back to an older commit.
     if data["controller"] == "on" and any(hold.source for hold in holds):
         raise DesiredError("DEPLOY_HOLD_ROLLBACK_UNSUPPORTED")
+    try:
+        busy_times.parse(data.get("busy", []), {unit for unit in known if kind_of(unit) == "worker" and unit != HOME})
+    except ReleaseError as error:
+        raise DesiredError(str(error)) from None
     return Config(data["controller"], holds)
 
 

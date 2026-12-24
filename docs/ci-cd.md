@@ -25,6 +25,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
 | [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
+| [Deploy resume](../.github/workflows/deploy-resume.yml) | Dispatched by Deploy when a release waits out a [busy time](#busy-times) | Sleeps until that time ends, then starts Deploy again; it runs beside Deploy, so no other release waits for it |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
 | [New account drill](../.github/workflows/account-drill.yml) | On `main` when the rebuild path changes; weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([CI tools](../tools/bazel/ci/README.md)) |
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
@@ -64,6 +65,8 @@ GitHub's own.
 | See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`; `desired.json` for what Deploy releases toward); its history is the history of what ran |
 | See what production should run, and what lags | `desired.json` on `deploy-state`: each release unit's desired commit and `converged`, `due`, `held`, `unknown` or `untracked` |
 | Keep a release unit where it runs | A `[[hold]]` in `config/deploy.toml` (any unit but Home, `until` at most 30 days ahead, `why`); remove it once it expires. Rolling back (`source`) is refused while the controller is on |
+| Keep releases clear of the times a unit is in use | A `[[busy]]` in `config/deploy.toml` ([Busy times](#busy-times)); the times come from the unit itself |
+| Release at once in spite of a busy time | Deploy with `through_busy_times` (`gh workflow run deploy.yml -f through_busy_times=true`) |
 | Pause every Deploy release | `controller = "shadow"` in `config/deploy.toml`: Deploy only records |
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Add, remove or reschedule a workflow | Edit its entry in `config/github-workflows.toml` in the same change, then `python3 .github/scripts/github_workflows.py` to regenerate Home's copy |
@@ -951,8 +954,8 @@ commit is that one or newer. A public VPS service with [identical release conten
 can stay on its verified running commit. The entry records the newer equivalent source under `same`.
 A green CI dispatch on `main` asks again for the Workers and VPS images it built. Each should run from a release
 verified after the dispatch. `config/deploy.toml` on `main` is the hand-written half:
-`controller` (`on`) and the holds, each of which keeps one unit where it runs until a time at most 30 days ahead. The
-two writers own separate files and carry the other's over, so neither erases the other.
+`controller` (`on`), the holds, each of which keeps one unit where it runs until a time at most 30 days ahead, and the
+[busy times](#busy-times). The two writers own separate files and carry the other's over, so neither erases the other.
 
 With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
 until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
@@ -1087,6 +1090,31 @@ drift the daily run found instead of clearing that run's failure), or in a manua
 the reconcile passes over (stopped, superseded or `ci_not_green`), or one after which `main` moved on, compares
 nothing and its reconcile still concludes success, as does a comparison that finds a newer `main` once it holds its
 lock ([A newer main under the lock](#a-newer-main-under-the-lock)).
+
+### Busy times
+
+Releases have no set hours, with one exception (owner, 2026-12-24): Personal MCP is not released in the minutes around
+the times at which the assistant works through its scheduled tasks on it. A `[[busy]]` in
+[`config/deploy.toml`](../config/deploy.toml) names the unit, how many minutes before and after each time count
+(`before_minutes`, `after_minutes`: 10 each) and where the unit publishes its times. The times are not written there:
+Personal MCP writes them from the assistant's alarms to its own bucket
+([busy-times-v1](../contracts/busy-times-v1/README.md)) whenever a scheduled task or a channel's fixed times change.
+
+The shared recipe looks at them in its preflight, once it holds the unit's lock and right before the first step that
+changes anything ([`busy_times.py`](../tools/cloud-release/busy_times.py)):
+
+- **In a busy time**, or less than three minutes before one, the release job ends green without a change or a receipt
+  (`RELEASE_WAITS <unit> until=…`). The unit stays `due`, which Home shows as 收敛中 and not as a failure. Deploy's job
+  `resume` starts Deploy resume, which starts Deploy again when the time is over. Every other unit goes ahead,
+  Home too, as after a hold. Windows that overlap, or leave no three minutes between them, count as one.
+- **An urgent release** goes through with `through_busy_times` on a dispatch of Deploy. So does a repair that
+  someone dispatches; the daily repair leaves the unit for the next day. A rollback after a failed check never waits.
+- **When the times cannot be read**, the release goes on with a warning (`RELEASE_BUSY_TIMES_UNREADABLE`), or a broken
+  Personal MCP could not be fixed. The daily reconcile fails instead while the list is missing, wrong or more than three
+  days old. A day without a gap holds a release for three hours at most (`RELEASE_BUSY_WITHOUT_A_GAP`).
+
+Times follow their own time zone through both changes of clocks. Only the unit's own release waits, not those of the
+services it calls.
 
 ### Rollback
 

@@ -596,6 +596,18 @@ with tempfile.TemporaryDirectory() as directory:
                         step.splitlines()[0],
                     )
 
+    def test_preflight_says_until_when_a_release_waits_and_an_urgent_one_does_not(self):
+        """control.py admit answers `required=false` and `busy_until`; every later step already goes by `required`."""
+        release, call = self.release_data["jobs"]["release"], self.release_data["on"]["workflow_call"]
+        self.assertEqual(call["outputs"], {"busy_until": {"value": "${{ jobs.release.outputs.busy_until }}"}})
+        self.assertEqual(release["outputs"], {"busy_until": "${{ steps.preflight.outputs.busy_until }}"})
+        self.assertEqual(call["inputs"]["through_busy_times"], {"type": "boolean", "default": "false"})
+        preflight = next(step for step in release["steps"] if step.get("id") == "preflight")
+        self.assertEqual(preflight["env"]["RELEASE_THROUGH_BUSY_TIMES"], "${{ inputs.through_busy_times }}")
+        self.assertIn(
+            'if [ "$RELEASE_THROUGH_BUSY_TIMES" = true ]; then args+=(--through-busy-times); fi\n', preflight["run"]
+        )
+
     def test_success_record_requires_successful_probes_and_uses_the_selected_sha(self):
         for app in APPS:
             with self.subTest(app=app):

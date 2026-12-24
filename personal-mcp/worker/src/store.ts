@@ -43,6 +43,7 @@ import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
 import { AssistantStore, clientOf } from './assistants.ts';
+import { publishBusyTimes } from './busy-times.ts';
 import { TaskTextStore } from './task-texts.ts';
 import { TrialStore } from './trials.ts';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
@@ -245,6 +246,9 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       if (request.headers.get('Mcp-Method') === 'tools/call' && response.ok) {
         await this.ctx.storage.put('last_tool_at', Date.now());
         await this.schedulePending();
+        // Every tool that can move an alarm is named so (busy-times.ts).
+        if (request.headers.get('Mcp-Name')?.startsWith('schedule_'))
+          await publishBusyTimes(this.env.BACKUPS, this, Date.now());
       }
       return withPrivateHeaders(response);
     } catch (error) {
@@ -805,6 +809,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     await this.backup.step(Date.now());
     // The monthly restore drill's call to its scratch (restore.ts), when due.
     if (storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()) <= Date.now()) await this.drillStep(Date.now());
+    // At least once a day, with the backup.
+    await publishBusyTimes(this.env.BACKUPS, this, Date.now());
     await this.schedulePending();
   }
 

@@ -7,9 +7,11 @@ import re
 import subprocess
 import sys
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+import busy_times
 import placeholders
 import release_unit
 from api import COMPARE_PAGE, Api, ReleaseError
@@ -493,6 +495,17 @@ def preflight(  # noqa: PLR0917
     return not check_only and (not repair or bool(changes))
 
 
+def admit(app: str, required: bool, cloud: Api, *, repair: bool, through_busy_times: bool) -> dict[str, str]:
+    """preflight's outputs. A rollout that would fall into a busy time of the unit is not required now: it waits, and
+    `busy_until` says until when (busy_times.py). An urgent one goes through."""
+    account, now = read_toml(ROOT / "config/resources.toml")["account_id"], datetime.now(UTC)
+    if required and not through_busy_times and (until := busy_times.waits(cloud, account, app, now)):
+        return {"required": "false", "busy_until": until}
+    if repair and not required:
+        busy_times.check(cloud, account, app, now)
+    return {"required": str(required).lower()}
+
+
 def record(
     source: Path,
     app: str,
@@ -571,6 +584,8 @@ def main() -> int:
     # The Private lane's Home deploy: a source on main other than the caller's commit, never older than the app's
     # release.
     parser.add_argument("--forward", action="store_true")
+    # An urgent release or repair: it does not wait for the end of a busy time (busy_times.py).
+    parser.add_argument("--through-busy-times", action="store_true")
     args = parser.parse_args()
     try:
         if os.environ.get("GITHUB_REF") != "refs/heads/main":
@@ -623,7 +638,9 @@ def main() -> int:
                     github=github,
                     check_only=args.check_only,
                 )
-                output = {"required": str(required).lower()}
+                output = admit(
+                    args.app, required, cloud, repair=args.repair, through_busy_times=args.through_busy_times
+                )
             else:
                 # A new receipt names the private commit the release step registered (Home only); completing a
                 # saved receipt copies the commit it recorded.

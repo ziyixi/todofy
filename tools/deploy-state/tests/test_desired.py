@@ -117,6 +117,22 @@ class Config(unittest.TestCase):
             },
         )
 
+    def test_a_busy_time_is_checked_here_though_only_the_release_reads_it(self):
+        text = (
+            'controller = "on"\n[[busy]]\nunit = "tasks"\ntimes = "tasks-backups/busy-times.json"\n'
+            'before_minutes = 10\nafter_minutes = 10\nwhy = "w"\n'
+        )
+        self.assertEqual(desired.load_config(text, KNOWN, NOW), desired.Config("on", ()))
+        for body, code in (
+            (text.replace("after_minutes = 10", "after_minutes = 90"), "DEPLOY_BUSY_MINUTES_INVALID"),
+            (text.replace('"tasks"', '"nope"'), "DEPLOY_BUSY_UNIT_UNKNOWN"),
+            # The private lane releases Home too, and a VPS service has a release of its own.
+            (text.replace('"tasks"', '"dashboard"'), "DEPLOY_BUSY_UNIT_UNKNOWN"),
+            (text.replace('"tasks"', '"platform"'), "DEPLOY_BUSY_UNIT_UNKNOWN"),
+        ):
+            with self.subTest(code=code), self.assertRaisesRegex(desired.DesiredError, code):
+                desired.load_config(body, KNOWN | {"platform"}, NOW)
+
 
 class Plans(unittest.TestCase):
     def test_units_are_receipt_units(self):

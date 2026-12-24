@@ -4,10 +4,13 @@ load("//tools/service-kit:worker.bzl", "worker_tests")
 package(default_visibility = ["//personal-mcp:__subpackages__"])
 
 worker_tests(
-    data = {"runtime/restore.test.ts": [
-        "//personal-mcp/tools:backup-restore",
-        "//personal-mcp/worker:wrangler",
-    ]},
+    data = {
+        "busy-times.test.ts": ["//contracts:busy-times-v1/fixtures/busy-times.json_data"],
+        "runtime/restore.test.ts": [
+            "//personal-mcp/tools:backup-restore",
+            "//personal-mcp/worker:wrangler",
+        ],
+    },
     npm = ["smol-toml"],
     vitest = vitest.vitest_test,
 )
