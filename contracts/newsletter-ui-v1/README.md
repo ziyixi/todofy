@@ -121,14 +121,12 @@ that login expires.
   correction is 修订, an edition of any run but its issue date's scheduled run is 测试, and the rest are 日常. The archived
   document's type follows the same rules (it also files the editions from before the journal began as 测试), so the two
   agree for every edition created after it began.
-- **Model usage.** `Overview.week_usage` is `SummarizeModelUsage`'s `totals` for the 7 consecutive calendar dates ending
-  with the newest issue date that has a run. `days` does not change with the range, so one answer draws the whole time
-  axis and the part of it that is read. An edition's `usage` is the summary
-  frozen into its email, which has calls, tokens and completeness but no failure, partial or cost counts.
-- **Shared with Fleet and Home.** The unknown-record counts use the monitoring snapshot's predicates, the latest
-  delivery (`Overview.latest_delivery`) its query, the drain state the deployment gate's rows, and the queued and
-  in-flight counts (`ServiceState.queued_count`, `inflight_count`, Fleet's 排队 and 进行中) the gate's own predicates, so
-  the numbers agree with Fleet. `queued_run_count` and `running_run_count` count collection runs only and are not
+- **Model usage.** `SummarizeModelUsageResponse.days` does not change with the range, so one answer draws the whole time
+  axis and the part of it that is read. An edition's `usage` is the summary frozen into its email, which has calls,
+  tokens and completeness but no failure, partial or cost counts.
+- **Shared with Fleet and Home.** The unknown-record counts use the monitoring snapshot's predicates, the drain state
+  the deployment gate's rows, and the queued and in-flight counts (`ServiceState.queued_count`, `inflight_count`,
+  Fleet's 排队 and 进行中) the gate's own predicates, so the numbers agree with Fleet. `queued_run_count` and `running_run_count` count collection runs only and are not
   Fleet's numbers. `ConfigState` carries the fields of Fleet's configuration observation, read by the same Newsletter helper
   as the monitoring status, and its `state` is Fleet's rule (`configState`) evaluated when the view was read.
 - **The first page.** `Overview.latest_run` is the newest run of the daily schedule (a later manual or replayed run does

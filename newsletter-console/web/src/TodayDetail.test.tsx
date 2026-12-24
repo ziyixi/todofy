@@ -1,8 +1,31 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
+import type { Run, RunNode } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import { BLOCKED_RUN, fixture, RECENT_DAYS, serve, show, world } from './test/world.tsx';
 
 const window_ = async (name: string) => within(await screen.findByRole('dialog', { name }));
+
+/** The newest run while its selection step is at work, as the overview and the recent days answer it then. */
+function working() {
+  const overview = fixture<Overview>('overview');
+  const { runs = [] } = fixture<{ runs?: Run[] }>('recent-days');
+  const going = ({ end_time: _end, delivery_state: _delivery, edition: _edition, ...run }: Run): Run => ({
+    ...run,
+    state: 'running',
+    nodes: (run.nodes ?? []).map((node): RunNode => {
+      if (node.node_id !== 'selection') return node;
+      const { end_time: _done, ...open } = node;
+      return { ...open, state: 'running' };
+    }),
+  });
+  const [first, ...before] = overview.days ?? [];
+  const today = { issue_date: first?.issue_date, run: first?.run, run_state: 'running' };
+  return world({
+    '/api/v1/overview': { ...overview, latest_run: going(overview.latest_run!), days: [today, ...before] },
+    [RECENT_DAYS]: { runs: runs.map((run) => (run.issue_date === first?.issue_date ? going(run) : run)) },
+  });
+}
 
 describe("the first screen's window (TodayDetail)", () => {
   it("shows a direction's days and its sources, which it reads only then", async () => {
@@ -31,6 +54,32 @@ describe("the first screen's window (TodayDetail)", () => {
     serve(world({ [RECENT_DAYS]: { runs } }));
     show('#/?open=day-2026-10-28');
     expect(await (await window_('10月28日 周三')).findByText(/^手动，没有发出，选题/)).toBeVisible();
+  });
+
+  it('draws the steps so far of a day whose run is still going', async () => {
+    serve(working());
+    show('#/?open=day-2026-10-29');
+    const detail = await window_('10月29日 周四');
+    expect(await detail.findByText(/正在运行/)).toBeVisible();
+    expect(detail.getByRole('group', { name: '10月29日这次运行的每一步' })).toBeVisible();
+    expect(detail.queryByText('这次运行没有逐步的记录。')).toBeNull();
+  });
+
+  it('says that a run which still waits has not begun, not that it kept no steps', async () => {
+    const recent = fixture<{ runs: Run[] }>('recent-days');
+    const [{ start_time: _start, end_time: _end, nodes: _nodes, ...newest } = {}, ...before] = recent.runs;
+    serve(world({ [RECENT_DAYS]: { runs: [{ ...newest, state: 'queued' }, ...before] } }));
+    show('#/?open=day-2026-10-29');
+    const detail = await window_('10月29日 周四');
+    expect(await detail.findByText('这次运行还没有开始。')).toBeVisible();
+    expect(detail.queryByText('这次运行没有逐步的记录。')).toBeNull();
+  });
+
+  it('says how long a step took only once it is over', async () => {
+    serve(working());
+    show('#/?open=node-selection');
+    const lead = await (await window_('选题用了多久')).findByText(/^最近一次运行中，/);
+    expect(lead).toHaveTextContent(/^最近一次运行中，预算 \d+ 秒。$/);
   });
 
   it('says a day had no run', async () => {

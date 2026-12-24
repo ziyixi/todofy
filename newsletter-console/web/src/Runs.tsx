@@ -132,7 +132,18 @@ function RunsPanel({ runs, open }: { runs: readonly Run[]; open: (run: Run) => v
 }
 
 function EnginePanel({ overview }: { overview: Overview }) {
-  const groups = [serviceRows(overview), interfaceRows(overview.dependencies ?? [], '外部接口，最近一次运行', false)];
+  const called = overview.dependencies ?? [];
+  // The archive's row counts every copy it holds, not the newest run's (newsletter/src/newsletter/console_archive.py).
+  const isArchive = ({ kind }: { kind?: string }) => kind === 'notes_archive';
+  const groups = [
+    serviceRows(overview),
+    interfaceRows(
+      called.filter((each) => !isArchive(each)),
+      '外部接口，最近一次运行',
+      false,
+    ),
+    interfaceRows(called.filter(isArchive), '存档，全部', false),
+  ];
   return (
     <Panel title="引擎和它调用的接口" span={4}>
       <Records label="引擎和它调用的接口" groups={groups} />

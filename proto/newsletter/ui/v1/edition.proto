@@ -20,8 +20,8 @@ option java_package = "science.ziyixi.newsletter.ui.v1";
 // One edition. ListEditions answers the list view: `name` to `delivery`, `archive`, and `sections` in their list view.
 // GetEdition answers every field.
 message Edition {
-  reserved 13;
-  reserved "backup";
+  reserved 11, 13;
+  reserved "section_count", "backup";
 
   option (google.api.resource) = {
     type: "news.ziyixi.science/Edition"
@@ -68,8 +68,6 @@ message Edition {
   string introduction = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Every section's heading, in order.
   repeated string topics = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // How many sections the body has.
-  int32 section_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The delivery's outcome.
   Delivery delivery = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The sections, in the email's order.
