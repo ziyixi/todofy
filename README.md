@@ -176,7 +176,7 @@ flowchart TB
 | `config/` | 公开部署身份（`cloud.toml`）与生成的资源 ID 登记（`resources.toml`），不含秘密 | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel 规则宏、服务目录与配置生成器、新应用脚手架、机器检查规则与恢复演练工具 | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
 | `docs/` | 架构、CI/CD、依赖、文档整理、重建与历史归档文档 | [文档导航](docs/README.md) |
-| `handoff/` | 进行中分支的交接说明与已上线待跟进事项（`HANDOFF.md` 静态说明流程） | [HANDOFF.md](HANDOFF.md) |
+| `handoff/` | 合并后仍开着的事项（`HANDOFF.md` 静态说明流程） | [HANDOFF.md](HANDOFF.md) |
 | `private/` | 私有应用子模块（构建时作为 `@private` 挂载，复用父仓工具链与锁文件；公开构建无需初始化） | [private/AGENTS.md](private/AGENTS.md) |
 
 ---
@@ -233,9 +233,9 @@ bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句�
 
 1. **先读入口**：从 [AGENTS.md](AGENTS.md) 的总索引找到目标应用的 `AGENTS.md` / `README.md`，再看 [HANDOFF.md](HANDOFF.md) 及相关 `handoff/*.md`。
    - 多 Agent 协作约定：Codex 与 Antigravity 读取 `AGENTS.md`，Claude Code 读取同目录只含 `@AGENTS.md` 的 `CLAUDE.md`；规则只写在 `AGENTS.md`。
-2. **分支与交接**：切新分支并在首个提交加入 `handoff/<slug>.md`（泛称 slug，记录已完成/待完成/验证证据）；改代码时同步更新相关文档（每周的 [docs/doc-upkeep.md](docs/doc-upkeep.md) 只负责补漏）。
+2. **分支与 PR**：切新分支，首次推送就开 PR（没做完开 draft），说明里写已完成、待完成与验证证据；改代码时同步更新相关文档（每周的 [docs/doc-upkeep.md](docs/doc-upkeep.md) 只负责补漏）。
 3. **本地验证与查错**：按影响范围跑对应的 `bazel test`；任何机器规则报错都会给出规则编号（如 `rule SIZE`、`rule DOCS`、`rule UI-KIT`），直接在 [tools/rules/rules.toml](tools/rules/rules.toml) 查对应修法。
-4. **合并与自动发布**：尽早推送分支通过 `CI gate`（分支 CI 不部署）；合并前最后一个提交把 `handoff/<slug>.md` 归档至 `docs/history/handoff/`。合入 `main` 后，CI 按 Bazel 依赖图只构建受影响的 Worker 归档与 VPS 镜像，由 Deploy 工作流按期望状态发布，最终以同 SHA 的 `Personal cloud reconcile` 通过为准（详见 [docs/ci-cd.md](docs/ci-cd.md)）。
+4. **合并与自动发布**：尽早推送分支通过 `CI gate`（分支 CI 不部署）；合并后仍开着的事才在 `handoff/` 留一份笔记。合入 `main` 后，CI 按 Bazel 依赖图只构建受影响的 Worker 归档与 VPS 镜像，由 Deploy 工作流按期望状态发布，最终以同 SHA 的 `Personal cloud reconcile` 通过为准（详见 [docs/ci-cd.md](docs/ci-cd.md)）。
 
 ---
 

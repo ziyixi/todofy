@@ -14,9 +14,8 @@ an isolated account with its data complete, and works. Synthetic data only; prod
 ## Done
 
 All eight synthetic rebuild-drill groups and the private repository's matching rebuild drill are implemented and merged
-on `main` (see [docs/rebuild.md](../docs/rebuild.md), [docs/backup-second-copies.md](../docs/backup-second-copies.md),
-[tools/rebuild-drill/README.md](../tools/rebuild-drill/README.md), and the earlier archive
-[2026-12-22-rebuild-drill-first-apps.md](../docs/history/handoff/2026-12-22-rebuild-drill-first-apps.md)):
+on `main` (see [docs/rebuild.md](../docs/rebuild.md), [docs/backup-second-copies.md](../docs/backup-second-copies.md) and
+[tools/rebuild-drill/README.md](../tools/rebuild-drill/README.md)):
 
 - VPS services (`kv-store`, `newsletter`, `code-backup`) in `//tools/rebuild-drill:drill` and installer wait for Storage.
 - Mail Hero, Recall, Links (`d1StoreHost`), Tasks, Todofy, Home, Mailsort, Personal MCP, Watch, and Storage self-restore

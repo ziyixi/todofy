@@ -31,12 +31,11 @@ files only as the next section allows. It never changes:
 
 - code, tests, configuration, `app.toml` or workflow files, and never a generated region (between `BEGIN`/`END`
   markers, such as the README's application table): those follow their generator in a code change;
-- `docs/history/`, archived handoffs and dated records (verification pages, reports with a date in their name or
+- `docs/history/` and dated records (verification pages, reports with a date in their name or
   title): they say what was true then;
-- another branch's handoff file, or a `Branch: none` follow-up whose `Check:` is `owner:` or whose machine probe is
-  still pending (it may archive a `Branch: none` follow-up whose machine probe passes via
-  `python3 tools/handoff/handoff_reap.py --repo . --apply`, moving it to `docs/history/handoff/<YYYY-MM-DD>-<slug>.md`
-  with `Status: merged`, and list any `owner:` item that looks finished in its pull request);
+- a note in `handoff/` whose `Check:` is `owner:` or whose probe is still pending. It deletes the notes whose probe
+  passes (`python3 tools/handoff/handoff_reap.py --repo . --apply`) and lists any `owner:` note that looks finished in
+  its pull request;
 - text that programs read as instructions: served prompts, skills, the Newsletter's content configuration and
   instructions. A drift there goes into the pull request description for a code change to fix;
 - a document that an open pull request also edits: that branch owns it today (other agents' work is not overwritten).
@@ -85,11 +84,11 @@ checks with pull request activity, never a sleep loop.
    allows.
 5. **The index.** A new, renamed or removed application or AGENTS.md updates the root index and the private table,
    the CLAUDE.md beside it, and the application table of the [documentation guide](README.md).
-6. **Checks and follow-up reaping.** Run rule DOCS locally on both checkouts (above), and run
+6. **Checks and finished notes.** Run rule DOCS locally on both checkouts (above), and run
    `python3 tools/handoff/handoff_reap.py --repo . --apply` (and `--repo private --apply` when checking the private
-   checkout) to archive `Branch: none` follow-ups whose machine `Check:` probe is already satisfied (`Check: owner:`
-   items stay untouched). The public repository's names private work only generically (`docs_test` and `handoff_check`
-   check it).
+   checkout) to delete the notes whose `Check:` probe passes (`Check: owner:` ones stay). Delete a `handoff` folder under
+   `docs/history/` if there is one: a branch older than 2026-12-24 may still have archived a note. The public
+   repository's notes name private work only generically (`docs_test` and `handoff_check` check it).
 7. **The private repository.** If it changed, push the branch there and pin its head in the public pull request of
    step 8 ([a private change](ci-cd.md#a-private-change)).
 8. **Public pull request.** Push the branch, open a pull request whose description lists what changed per

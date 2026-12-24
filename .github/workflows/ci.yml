@@ -176,13 +176,14 @@ jobs:
         run: |
           python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan "$RUNNER_TEMP/verified-plan.json" \
             --repository-cache-hit "$REPOSITORY_CACHE_PROBE"
-      # Branch pushes only, so a deleted or merged branch elsewhere can never block a main deploy.
-      - name: Check that handoff files describe unmerged branches
+      # Branch pushes only: a note that a branch from before 2026-12-24 still lands must not stop a main deploy.
+      - name: Check that the branch archives no handoff note
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-        env:
-          BASE: ${{ steps.baseline.outputs.base }}
-          BRANCH: ${{ github.ref_name }}
-        run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
+        run: |
+          if [ -n "$(git diff --name-only --diff-filter=A origin/main...HEAD -- docs/history/handoff)" ]; then
+            echo "::error::Finished work needs no archived note: the pull request's description is its record. Delete the files that this branch adds under docs/history/handoff/ (HANDOFF.md)."
+            exit 1
+          fi
       # A renamed or removed binding or variable must be listed as retired in the same change, or that Worker's next
       # release stops after the merge. Branch pushes only, as above.
       - name: Check that names a Worker gave up are retired

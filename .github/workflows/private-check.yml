@@ -205,16 +205,27 @@ jobs:
           args=(--parent . --cases dashboard/worker/test/fixtures/guarded-path-cases.json)
           if [ -n "$BASE_SHA" ]; then args+=(--base "$BASE_SHA"); fi
           python3 private/ops/check_paths.py "${args[@]}"
-      # The pinned private revision's deny-list (names, hosts, identifiers) over HANDOFF.md, handoff/ and the handoff
-      # archives: the log gets only path:line and a rule id. Branch pushes only, so it never blocks a main deploy.
+      # The pinned private revision's deny-list (names, hosts, identifiers) over HANDOFF.md, handoff/ and the
+      # descriptions of the branch's open pull requests: the log gets only path:line and a rule id. Branch pushes only,
+      # so it never blocks a main deploy. The descriptions are public data, so the token needs no extra permission;
+      # when they cannot be read, the files are still judged.
       - name: Check the public handoff files against the private deny-list
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ ! -f private/ci/handoff_privacy.py ]; then
             echo "The pinned private revision has no handoff deny-list."
             exit 0
           fi
-          python3 private/ci/handoff_privacy.py --public-root .
+          descriptions="$RUNNER_TEMP/public-descriptions.txt"
+          if ! gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[].body // ""' > "$descriptions"; then
+            : > "$descriptions"
+            echo "::warning::HANDOFF_PRIVACY_DESCRIPTIONS_UNREAD"
+          fi
+          python3 private/ci/handoff_privacy.py --public-root . --descriptions "$descriptions"
       # Rule PUBLIC-NAMES (tools/bazel/ci/public_names.py): the branch's name and its open pull requests' titles, which
       # are public, against the private words of the pinned revision. The log gets fixed codes, never a word. Titles are
       # public data, so the token needs no extra permission; when they cannot be read, the name is still judged.

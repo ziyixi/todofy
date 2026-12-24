@@ -13,4 +13,4 @@ Check: actions: branch-cleanup.yml since=2026-12-28
 2. The first [weekly upkeep](../docs/scheduled-runs.md#the-weekly-upkeep) goes through its four runbooks in one run and
    leaves a finished record; a run that merged something leaves one `run_report` that the next morning brief relays.
 
-Archive this file once both are observed (the upkeep's documents part archives it through the probe).
+Delete this file once both are observed (the upkeep's documents part deletes it through the probe).

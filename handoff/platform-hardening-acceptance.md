@@ -8,7 +8,7 @@ Check: owner: set up the Kubernetes API transport token, then look at Fleet's ho
 
 ## Done
 
-Merged as `docs/history/handoff/2026-12-11-platform-hardening.md`. Its Infra apply ran on 2026-12-11 and made the
+The change is merged. Its Infra apply ran on 2026-12-11 and made the
 transport's service token, policy and application (`k3s_api`).
 
 ## Remaining
@@ -22,4 +22,4 @@ transport's service token, policy and application (`k3s_api`).
 
 ## After release
 
-Archive this file once items 1 to 3 are observed. If an item fails, fix it forward in a small pull request.
+Delete this file once items 1 to 3 are observed. If an item fails, fix it forward in a small pull request.

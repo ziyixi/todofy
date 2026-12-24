@@ -1,23 +1,21 @@
-"""Filter active handoff files by `Area:` and evaluate or archive probe-satisfied `Branch: none` follow-ups.
+"""List the notes on unfinished work by `Area:`, try their checks and delete the notes whose check is satisfied.
 
-Read-only by default (used by agents to read only relevant handoffs and by the weekly doc upkeep to close verified
-follow-ups with zero extra cron jobs or reminder noise):
+Agents use it to read only the notes that concern them, and the weekly doc upkeep to close what is done:
 
     python3 tools/handoff/handoff_reap.py --repo . --list [--area kv-store]
     python3 tools/handoff/handoff_reap.py --repo . --check [--area ci]
-    python3 tools/handoff/handoff_reap.py --repo . --apply [--today YYYY-MM-DD]
+    python3 tools/handoff/handoff_reap.py --repo . --apply
 
 Supported `Check:` specifications (validated by handoff_check.py R5):
 - `actions: <workflow.yml> since=<YYYY-MM-DD> [branch=<main>] [event=<name>] [min=<N>]`
 - `healthz: https://<host>/<path> [expect=<key>[=<value>]]`
 - `file-absent: <repo-relative-path>`
-- `owner: <minimal action>` (never auto-archived)
+- `owner: <minimal action>` (never deleted by a run)
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import json
 import subprocess
 import sys
@@ -29,9 +27,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from handoff_check import (
-    ARCHIVE_DIR,
     HANDOFF_DIR,
-    NONE,
     header_value,
     parse_areas,
     shown,
@@ -44,9 +40,6 @@ HTTP_TIMEOUT_SECONDS = 10
 @dataclass(frozen=True)
 class FollowUp:
     path: str
-    slug: str
-    branch: str
-    status: str
     updated: str
     areas: tuple[str, ...]
     check: str
@@ -80,7 +73,7 @@ def _default_fetch_url(url: str) -> tuple[int, str]:
 
 
 def load_handoffs(repo: Path, *, area: str | None = None) -> list[FollowUp]:
-    """Every active handoff/<slug>.md, optionally filtered to those matching `area`."""
+    """Every handoff/<slug>.md, optionally filtered to those matching `area`."""
     directory = repo / HANDOFF_DIR
     if not directory.is_dir():
         return []
@@ -96,9 +89,6 @@ def load_handoffs(repo: Path, *, area: str | None = None) -> list[FollowUp]:
         items.append(
             FollowUp(
                 path=f"{HANDOFF_DIR}/{file_path.name}",
-                slug=file_path.stem,
-                branch=header_value(lines, "Branch") or "",
-                status=header_value(lines, "Status") or "",
                 updated=header_value(lines, "Updated") or "",
                 areas=areas,
                 check=header_value(lines, "Check") or "",
@@ -195,7 +185,7 @@ def evaluate(
     run_gh: RunGh = _default_run_gh,
     fetch_url: FetchUrl = _default_fetch_url,
 ) -> ProbeResult:
-    """Evaluate one `Branch: none` (`Status: follow-up`) check without mutating any file."""
+    """Evaluate one note's check without changing a file."""
     kind, sep, rest = item.check.partition(":")
     body = rest.strip()
     if not sep or kind == "owner":
@@ -214,50 +204,14 @@ def evaluate(
     return ProbeResult(item, "error", f"unsupported check kind `{kind}`")
 
 
-def archive_follow_up(repo: Path, result: ProbeResult, *, today: dt.date) -> Path:
-    """Archive one probe-satisfied follow-up to docs/history/handoff/<YYYY-MM-DD>-<slug>.md."""
-    if result.state != "satisfied":
-        raise ValueError(f"refusing to archive non-satisfied follow-up: {result.item.path}")
-    src = repo / result.item.path
-    date_str = today.isoformat()
-    dest = repo / ARCHIVE_DIR / f"{date_str}-{result.item.slug}.md"
-    if dest.exists():
-        raise FileExistsError(f"archive destination already exists: {dest}")
-    lines = src.read_text(encoding="utf-8").splitlines()
-    out: list[str] = []
-    in_header = True
-    archived_written = False
-    for line in lines:
-        if line.startswith("## "):
-            if in_header and not archived_written:
-                out.append(f"Archived: {date_str}")
-                archived_written = True
-            in_header = False
-        if in_header and line.startswith("Status:"):
-            out.append("Status: merged")
-            continue
-        if in_header and line.startswith("Updated:"):
-            out.append(f"Archived: {date_str}")
-            archived_written = True
-            continue
-        out.append(line)
-    if in_header and not archived_written:
-        out.append(f"Archived: {date_str}")
-    out.extend(["", "## Auto-archived", "", f"- {date_str}: probe satisfied ({result.detail}).", ""])
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text("\n".join(out), encoding="utf-8")
-    src.unlink()
-    return dest
-
-
 def list_handoffs(items: list[FollowUp], out: TextIO) -> int:
     if not items:
         print("No matching handoff files.", file=out)
         return 0
-    print("file\tArea\tStatus\tUpdated\tCheck", file=out)
+    print("file\tArea\tUpdated\tCheck", file=out)
     for item in items:
         areas = ",".join(item.areas) or "-"
-        fields = [item.path, areas, item.status or "?", item.updated or "?", item.check or "-"]
+        fields = [item.path, areas, item.updated or "?", item.check or "-"]
         print("\t".join(shown(field) for field in fields), file=out)
     return 0
 
@@ -272,11 +226,10 @@ def main(
     out = out or sys.stdout
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", type=Path, default=Path("."), help="repository checkout (default: .)")
-    parser.add_argument("--area", default=None, help="filter active handoff files by Area slug")
-    parser.add_argument("--list", action="store_true", help="list active handoff files (filtered by --area)")
-    parser.add_argument("--check", action="store_true", help="evaluate machine probes on follow-up handoffs")
-    parser.add_argument("--apply", action="store_true", help="archive probe-satisfied follow-up handoffs")
-    parser.add_argument("--today", default="", help="YYYY-MM-DD archive date (default: UTC today)")
+    parser.add_argument("--area", default=None, help="only the notes with this Area slug")
+    parser.add_argument("--list", action="store_true", help="list the notes")
+    parser.add_argument("--check", action="store_true", help="try the checks")
+    parser.add_argument("--apply", action="store_true", help="try the checks and delete the notes that are satisfied")
     parser.add_argument("--github-repo", default=DEFAULT_GITHUB_REPO, help="owner/repo for `actions:` probes")
     parser.add_argument("--json", action="store_true", help="print probe results as JSON")
     args = parser.parse_args(argv)
@@ -289,18 +242,15 @@ def main(
     if args.list:
         return list_handoffs(items, out)
 
-    follow_ups = [item for item in items if item.branch == NONE and item.status == "follow-up"]
     results = [
-        evaluate(item, args.repo, github_repo=args.github_repo, run_gh=run_gh, fetch_url=fetch_url)
-        for item in follow_ups
+        evaluate(item, args.repo, github_repo=args.github_repo, run_gh=run_gh, fetch_url=fetch_url) for item in items
     ]
-    today = dt.date.fromisoformat(args.today) if args.today else dt.datetime.now(dt.UTC).date()
-    archived: list[str] = []
+    deleted: list[str] = []
     if args.apply:
         for result in results:
             if result.state == "satisfied":
-                dest = archive_follow_up(args.repo, result, today=today)
-                archived.append(dest.relative_to(args.repo).as_posix())
+                (args.repo / result.item.path).unlink()
+                deleted.append(result.item.path)
 
     if args.json:
         payload = [
@@ -312,7 +262,7 @@ def main(
             }
             for r in results
         ]
-        print(json.dumps({"results": payload, "archived": [shown(p) for p in archived]}, indent=2), file=out)
+        print(json.dumps({"results": payload, "deleted": [shown(p) for p in deleted]}, indent=2), file=out)
         return 0
 
     for result in results:
@@ -321,12 +271,12 @@ def main(
         state: sum(1 for r in results if r.state == state) for state in ("satisfied", "pending", "owner", "error")
     }
     summary = (
-        f"handoff reap: {len(results)} follow-ups "
+        f"handoff reap: {len(results)} notes "
         f"(satisfied={counts['satisfied']}, pending={counts['pending']}, "
         f"owner={counts['owner']}, error={counts['error']})"
     )
     if args.apply:
-        summary += f", archived={len(archived)}"
+        summary += f", deleted={len(deleted)}"
     print(summary, file=out)
     return 0
 

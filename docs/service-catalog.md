@@ -588,7 +588,7 @@ to bring the app back on a new account; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
 `DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the app's
 `restore_drill_failed` and `restore_drill_stale` cards or, with `job`, that CronJob; a switcher place, the app's row in its domain. A `pending`
-opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
+opt-out names an open `handoff/<slug>.md`: deleting that note while the capability is still pending fails the
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
 The reverse holds too, so nothing deployable is unowned: an R2 binding whose name contains `BACKUP` is its app's declared
@@ -608,7 +608,7 @@ Fleet adds to its status (`workload_unready`, `workload_job_failed`, `workload_i
 The private applications follow the same rules. A private application is a directory of the private repository with an
 `app.toml` holding a top-level `target` and the same `[platform]` block (Home's tiles stay in the private catalogue).
 The private-check job runs `completeness.py --private private` on the pinned checkout: it applies the same declaration
-rules (a `covered_by` may name a public app; `pending` names a handoff in the private repository's `handoff/`), reads
+rules (a `covered_by` may name a public app; `pending` names a note in the private repository's `handoff/`), reads
 the evidence from the files under each application's directory (its Worker configs, its k3s manifests and the volume
 claims its installer creates, `backup_stale` for a `process` backup, `restore_drill_stale` or `restore_check_stale` for
 its own drill, its page's `mountAppSwitcher` `extra` with its domain for a switcher place), and finds every Worker config, k3s

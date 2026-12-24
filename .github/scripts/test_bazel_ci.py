@@ -2205,8 +2205,9 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertFalse((temporary / "private-shard-targets.txt").exists())
 
     def test_private_handoff_deny_list_runs_on_branch_pushes_only(self):
-        """The pinned private revision's deny-list scans the public handoff files on branch pushes, never on main or
-        a dispatch, with no secret, token or input; a revision without it is skipped, and its verdict passes through."""
+        """The pinned private revision's deny-list scans the public notes and the descriptions of the branch's pull
+        requests on branch pushes, never on main or a dispatch; descriptions that cannot be read leave the files to
+        judge, a revision without the list is skipped, and its verdict passes through."""
         name = "Check the public handoff files against the private deny-list"
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         matching = [index for index, step in enumerate(steps) if step.get("name") == name]
@@ -2214,7 +2215,7 @@ exec "$SYNTHETIC_GIT" "$@"
         index = matching[0]
         step = steps[index]
         self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
-        self.assertNotIn("env", step)
+        self.assertEqual(step["env"], {"BRANCH": "${{ github.ref_name }}", "GH_TOKEN": "${{ github.token }}"})
         self.assertNotIn("with", step)
         self.assertNotIn("uses", step)
         self.assertNotIn("continue-on-error", step)
@@ -2233,8 +2234,9 @@ exec "$SYNTHETIC_GIT" "$@"
 
         # A python3 stub first on PATH stands in for the deny-list: under Bazel the test's own Python environment
         # would leak into a real system python3, and the step's job is only the guard and passing the verdict through.
-        for code in (None, 0, 1, 2):
-            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+        scan = "private/ci/handoff_privacy.py --public-root ."
+        for code, readable in ((None, True), (0, True), (1, True), (2, True), (0, False)):
+            with self.subTest(code=code, readable=readable), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
                 work = temporary / "work"
                 work.mkdir()
@@ -2245,11 +2247,14 @@ exec "$SYNTHETIC_GIT" "$@"
                 stub.write_text(
                     "#!/bin/sh\n"
                     f'echo "python3 $*" >> "{calls}"\n'
-                    'echo "synthetic deny-list arguments: $*"\n'
+                    'echo "descriptions: $(cat "$5")"\n'
                     "echo 'synthetic deny-list finding' >&2\n"
                     f"exit {code or 0}\n"
                 )
                 stub.chmod(0o755)
+                reader = tools / "gh"
+                reader.write_text(f"#!/bin/sh\necho 'Synthetic description'\nexit {0 if readable else 1}\n")
+                reader.chmod(0o755)
                 if code is not None:
                     (work / "private/ci").mkdir(parents=True)
                     (work / "private/ci/handoff_privacy.py").write_text("")
@@ -2257,12 +2262,22 @@ exec "$SYNTHETIC_GIT" "$@"
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
                     cwd=work,
-                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+                    env={
+                        **os.environ,
+                        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                        "RUNNER_TEMP": str(temporary),
+                        "GITHUB_REPOSITORY": "synthetic/parent",
+                        "GITHUB_REPOSITORY_OWNER": "synthetic",
+                        "BRANCH": "synthetic-branch",
+                    },
                     capture_output=True,
                     text=True,
                     check=False,
                 )
                 logged = calls.read_text().splitlines() if calls.exists() else []
+                shown = "descriptions: Synthetic description\n"
+                if not readable:
+                    shown = "::warning::HANDOFF_PRIVACY_DESCRIPTIONS_UNREAD\ndescriptions: \n"
                 if code is None:
                     self.assertEqual(
                         (result.returncode, result.stdout, result.stderr, logged),
@@ -2273,9 +2288,9 @@ exec "$SYNTHETIC_GIT" "$@"
                         (result.returncode, result.stdout, result.stderr, logged),
                         (
                             code,
-                            "synthetic deny-list arguments: private/ci/handoff_privacy.py --public-root .\n",
+                            shown,
                             "synthetic deny-list finding\n",
-                            ["python3 private/ci/handoff_privacy.py --public-root ."],
+                            [f"python3 {scan} --descriptions {temporary}/public-descriptions.txt"],
                         ),
                     )
 
@@ -2925,32 +2940,45 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(step["env"]["GIT_CONFIG_VALUE_0"], "none")
         self.assertIn("private", (ROOT / ".bazelignore").read_text().splitlines())
 
-    def test_handoff_branches_are_checked_on_branch_pushes_only(self):
-        """The git half of the handoff rule fails Changes (and so the gate) on a branch push, never on main or
-        a dispatch, so another branch's deletion can never block a production deploy."""
+    def test_a_branch_archives_no_handoff_note(self):
+        """A pull request is the record of finished work: a branch push that adds an archived note fails Changes, never
+        a run on main, where an older branch may still land one."""
         changes = self.jobs["changes"]
         names = [step.get("name") for step in changes["steps"]]
-        step = changes["steps"][names.index("Check that handoff files describe unmerged branches")]
+        step = changes["steps"][names.index("Check that the branch archives no handoff note")]
         self.assertEqual(names.index(step["name"]), names.index("Select the cumulative comparison base") + 1)
         self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
-        self.assertEqual(
-            step["env"],
-            {
-                "BASE": "${{ steps.baseline.outputs.base }}",
-                "BRANCH": "${{ github.ref_name }}",
-            },
-        )
-        # Branch names and the base reach the script through env, never as inline expressions.
-        self.assertEqual(
-            step["run"].strip(),
-            'python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"',
-        )
+        for key in ("env", "with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
         self.assertNotIn("${{", step["run"])
-        self.assertNotIn("secrets", str(step))
-        self.assertNotIn("GH_TOKEN", str(step))
-        self.assertNotIn("uses", step)
-        self.assertNotIn("continue-on-error", step)
-        self.assertTrue((ROOT / "tools/handoff/merged.py").is_file())
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+
+            def git(*arguments):
+                identity = ["-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"]
+                subprocess.run(["git", *identity, *arguments], cwd=work, check=True, capture_output=True)
+
+            def commit(path):
+                (work / path).parent.mkdir(parents=True, exist_ok=True)
+                (work / path).write_text("synthetic\n")
+                git("add", "-A")
+                git("commit", "-qm", "synthetic")
+
+            def run():
+                return subprocess.run(
+                    ["bash", "-e", "-c", step["run"]], cwd=work, capture_output=True, text=True, check=False
+                )
+
+            git("init", "-q", "-b", "work")
+            commit("docs/history/handoff/2026-12-01-older.md")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            commit("handoff/still-open.md")
+            result = run()
+            self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+            commit("docs/history/handoff/2026-12-24-finished.md")
+            result = run()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("::error::Finished work needs no archived note", result.stdout)
         # The names a Worker gave up are compared with the same base, on the same pushes.
         retired = changes["steps"][names.index("Check that names a Worker gave up are retired")]
         self.assertEqual(retired["if"], step["if"])

@@ -1,19 +1,17 @@
-"""handoff_check.py and merged.py against contracts/private-name-v1, on every case its Lean file exports.
+"""handoff_check.py against contracts/private-name-v1, on every case its Lean file exports.
 
 R8 must flag a handoff line, and a file name, exactly when the case's `word` answer says (the private deny-list scan's
-level); `shown` and merged.py's printed messages, which reach the public Actions log, must leave no occurrence at all
-and leave text without the name as it was. Each check finds its registry entry in implementations.json by id, so the
-registry's levels are the ones tested. The name is handoff_check's own constant, written into synthetic texts only.
+level); `shown`, whose text reaches the public Actions log, must leave no occurrence at all and leave text without the
+name as it was. Each check finds its registry entry in implementations.json by id, so the registry's levels are the
+ones tested. The name is handoff_check's own constant, written into synthetic texts only.
 """
 
 from __future__ import annotations
 
 import os
 import unittest
-from unittest import mock
 
 import handoff_check
-import merged
 import private_name_cases as cases
 
 CASES = cases.load(os.environ["PRIVATE_NAME_CASES"])
@@ -26,13 +24,13 @@ FILE_RULE = "file name names the private application"
 def flagged(text: str) -> bool:
     """Whether R8 flags a line of a public handoff file."""
     document = handoff_check.Document("handoff/notes.md", text.encode())
-    return any(NAME_RULE in finding.message and finding.line for finding in handoff_check.privacy(document, live=False))
+    return any(NAME_RULE in finding.message and finding.line for finding in handoff_check.privacy(document))
 
 
 def file_flagged(text: str) -> bool:
     """Whether R8 flags the text as a file name."""
     document = handoff_check.Document(text, b"")
-    return any(finding.message.startswith(FILE_RULE) for finding in handoff_check.privacy(document, live=False))
+    return any(finding.message.startswith(FILE_RULE) for finding in handoff_check.privacy(document))
 
 
 class PrivateNameContract(unittest.TestCase):
@@ -60,20 +58,6 @@ class PrivateNameContract(unittest.TestCase):
             if problem:
                 wrong.append((case.id, problem))
         self.assertEqual(wrong, [], "shown breaks the mask contract on these cases")
-
-    def test_merged_messages_leave_no_occurrence(self) -> None:
-        self.assertEqual(REGISTRY["merged-log"]["kind"], "mask")
-        wrong = []
-        for actions in ("", "true"):
-            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": actions}):
-                for case in CASES:
-                    text = cases.render(case, NAME)
-                    printed = merged.Message(text, 0, text).annotation("error")
-                    if cases.contains(printed, NAME):
-                        wrong.append((actions or "local", case.id))
-                    elif not actions and not case.substring and printed != f"error: {text}: {text}":
-                        wrong.append(("local, changed", case.id))
-        self.assertEqual(wrong, [], "merged.py prints the name, or changes text without it, on these cases")
 
 
 if __name__ == "__main__":

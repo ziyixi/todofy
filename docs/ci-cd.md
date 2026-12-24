@@ -137,8 +137,8 @@ Markdown is not an input of the whole-repository audit (`//:repository_audit_fil
 to its `doc_audit_files` instead, and `//:repository_doc_files` feeds only `//.github/scripts:docs_test`. That test
 keeps the documentation checks: migration names, documented `wrangler dev` commands, the docs/history.md rollback
 note, the account-ID and email scan of infra's docs, and the private-name scan (word and substring) of every
-document. Editing HANDOFF.md, `handoff/` or the handoff archives selects only `docs_test` and `//handoff:check`,
-never a release. The private submodule runs the same check on its own handoff files with `--profile private`. Other
+document. Editing HANDOFF.md or `handoff/` selects only `docs_test` and `//handoff:check`,
+never a release. The private submodule runs the same check on its own notes with `--profile private`. Other
 documentation selects `docs_test` plus the app tests that read that document (for example Home's design and limits
 docs, `mailsort/docs/backup.md` and the ops-v1 contract README). Some Markdown is still a release input, such as
 Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file label>)"` before treating a
@@ -181,10 +181,8 @@ workflow, `release.py`, `control.py` and `assets-session-retry.sh`, so it would 
 old source. Put the trailer in the trailer block of the commit that lands on `main`: for a squash merge that is the
 squash commit's message, and a trailer that only a branch commit carried is not certain to survive the squash.
 
-On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
-handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
-that names another branch (deleting or archiving one is allowed). It reads only the fetched `origin/*` refs, with no
-token or extra permission, so another branch's state can fail a branch run but never a deploy.
+On branch pushes, never on `main` or a dispatch, the Changes job also refuses a note that the branch archives in a
+`handoff` folder under `docs/history/`: finished work needs none ([HANDOFF](../HANDOFF.md)).
 
 The same pushes run `tools/cloud-release/retired.py`: a release stops at a live binding or variable nobody declares, so a
 change that renames or removes one lists the old name for that Worker in `RETIRED_BINDINGS`
@@ -259,8 +257,8 @@ pass, and the service keeps its last good values when a published one is refused
 
 A branch push that changes only files in these directories takes the settings lane
 ([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
-plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere, a
-handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. An
+plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere means
+the usual plan. An
 repair run's branch gets the usual plan as well, since the fix-run gate ([Private checks](#private-checks))
 guards settings too. The lane uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run
 after the merge checks everything the values reach. To add a group, add its directory and target to `LANES`, and both
@@ -292,7 +290,7 @@ saves nothing that production reads. The private release, the administration wor
 check out a private commit only when it is already on the private `main`, where Settings puts it right after the merge,
 and otherwise stop with `PRIVATE_CHECKOUT_NOT_ON_MAIN`: see why Settings failed, and run it again. Fork builds without
 private access skip this job; public checks use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
-revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
+revision's deny-list over HANDOFF.md and `handoff/`; it prints only path:line and a rule id, and
 a revision without it is skipped.
 
 The `private/` gitlink only moves forward. Right after it imports the base's private history, the plan job checks that

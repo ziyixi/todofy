@@ -312,5 +312,5 @@ Docker remains a host prerequisite. The [AppArmor compile check](../platform/app
 parser and policy includes. Provider credentials, deployment locks, infrastructure apply, production verification and repair remain
 Actions/operator operations. A successful build does not prove a live rollout.
 
-[HANDOFF](../HANDOFF.md) says where current work and separate business/recovery checks are: one `handoff/<slug>.md`
-per branch or follow-up, checked by `//handoff:check`.
+[HANDOFF](../HANDOFF.md) says where current work is: the open pull requests, and one `handoff/<slug>.md` for each thing
+that stays open after a merge, checked by `//handoff:check`.
