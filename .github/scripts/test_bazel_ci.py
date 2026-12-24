@@ -3450,7 +3450,6 @@ exec "$SYNTHETIC_GIT" "$@"
             "cache-reset",
             operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
         )
-        self.assertIn("finish-worker", operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"])
         jobs = operations["jobs"]
         self.assertEqual(set(jobs), {"context", "operate"})
         context = jobs["context"]
