@@ -115,6 +115,7 @@ max_gb = 20
 
 [platform.switcher]
 order = 9
+more = true
 
 [platform.backup]
 binding = "BACKUPS"

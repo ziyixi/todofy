@@ -43,3 +43,8 @@ kind = "latency"
 [platform]
 profile = "site"
 state = "stateless"
+
+# A public page: the switcher opens it in a new tab.
+[platform.switcher]
+order = 5
+more = true

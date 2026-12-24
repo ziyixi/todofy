@@ -1,13 +1,13 @@
 /**
  * The app switcher: the current app's chip and name as a button in the app's own bar, or its suite's (suite.ts); it
- * opens the list of the suites and the apps outside them by group: the public list and the private apps' rows the page
- * was given (rows.ts), by group and order. A line parts two groups; a group's name is only spoken, because under it stand
- * one or two rows.
+ * opens the list of the suites and the apps outside them: the public list and the private apps' rows the page was given
+ * (rows.ts), by group and order. What the owner opens every day stands as rows; under a line, as plain words side by
+ * side, 更多: the apps opened now and then and the public site, so the list stays short and nothing is a step further.
  * Framework-free so the React apps and the plain-TS apps share one implementation: an app gives it an empty element
  * and calls the returned function to remove it. Keyboard: Enter/Space/ArrowDown open and focus the current app,
  * arrows and Home/End move, Escape or Tab out closes and returns focus to the button.
  */
-import { GROUPS, type ShellApp } from './apps.ts';
+import type { ShellApp } from './apps.ts';
 import { icon } from './icons.ts';
 import { pageApps } from './page.ts';
 import { shellApps } from './rows.ts';
@@ -29,6 +29,34 @@ function chip(app: Pick<SwitcherRow, 'hue' | 'icon'>): HTMLSpanElement {
   const element = document.createElement('span');
   element.className = `pc-chip pc-hue-${app.hue}`;
   element.append(icon(app.icon));
+  return element;
+}
+
+/** One list of the menu: `rows`, the one of the page shown (`current`) marked. */
+function list(rows: readonly SwitcherRow[], current: string): HTMLUListElement {
+  const element = document.createElement('ul');
+  for (const row of rows) {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = row.href;
+    link.className = 'pc-switcher-link';
+    const label = document.createElement('span');
+    label.textContent = row.name;
+    if (!row.more) link.append(chip(row));
+    link.append(label);
+    if (row.site) {
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.setAttribute('aria-label', `${row.name}（新标签页）`);
+      link.append(icon('arrow-up-right'));
+    }
+    if (row.id === current) {
+      link.setAttribute('aria-current', 'page');
+      if (!row.more) link.append(icon('check', 'pc-icon pc-switcher-here'));
+    }
+    item.append(link);
+    element.append(item);
+  }
   return element;
 }
 
@@ -58,28 +86,19 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
   menu.className = 'pc-switcher-menu';
   menu.setAttribute('aria-label', '个人云应用');
   menu.hidden = true;
-  for (const group of GROUPS) {
-    const members = rows.filter((row) => row.group === group.id);
-    if (members.length === 0) continue;
-    const list = document.createElement('ul');
-    list.setAttribute('aria-label', group.name);
-    for (const app of members) {
-      const item = document.createElement('li');
-      const link = document.createElement('a');
-      link.href = app.href;
-      link.className = 'pc-switcher-link';
-      const label = document.createElement('span');
-      label.textContent = app.name;
-      link.append(chip(app), label);
-      if (app.id === current.id) {
-        link.setAttribute('aria-current', 'page');
-        link.append(icon('check', 'pc-icon pc-switcher-here'));
-      }
-      item.append(link);
-      list.append(item);
-    }
-    menu.append(list);
-  }
+  menu.append(
+    list(
+      rows.filter((row) => !row.more),
+      current.id,
+    ),
+  );
+  const more = list(
+    rows.filter((row) => row.more),
+    current.id,
+  );
+  more.className = 'pc-switcher-more';
+  more.setAttribute('aria-label', '更多');
+  menu.append(more);
   root.append(button, menu);
 
   const links = () => [...menu.querySelectorAll<HTMLAnchorElement>('a')];
@@ -127,6 +146,10 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
       event.preventDefault();
       close(true);
     }
+  });
+  // The page stays when the link opens a new tab or leads to a page of this very app.
+  menu.addEventListener('click', (event) => {
+    if ((event.target as Element).closest('a') !== null) close(false);
   });
   root.addEventListener('focusout', (event) => {
     const next = event.relatedTarget as Node | null;

@@ -391,7 +391,8 @@ OPT_OUTS = {
     "third_party_ui": {"switcher"},
 }
 OPT_OUT_NOTE_MAX = 40
-# The switcher lists the apps by domain (DOMAINS); `order` places an app inside its domain.
+# The switcher lists the apps by domain (DOMAINS); `order` places an app inside its domain, `more` puts it in the
+# switcher's second part, 更多, among what is opened now and then.
 SWITCHER_ORDER_MAX = 99
 DRILLS = {"storage", "self"}
 # Who copies a backup that already left the account's apps: Storage, for the VPS backup job's (into its R2 bucket).
@@ -467,8 +468,10 @@ def capability(raw: object, name: str, app: str) -> dict:
         job = raw.get("job")
         require(job is None or raw["by"] == "self", f"{field} job")
         return {"opt_out": None, "by": raw["by"], "job": None if job is None else identifier(job, f"{field} job")}
-    fields(raw, {"order"}, {"order"}, field)
-    return {"opt_out": None, "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order")}
+    fields(raw, {"order", "more"}, {"order"}, field)
+    more = raw.get("more", False)
+    require(type(more) is bool, f"{field} more")
+    return {"opt_out": None, "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order"), "more": more}
 
 
 DATA_NAME_MAX = 24
@@ -1441,7 +1444,7 @@ def capability_cell(item: dict | None, kind: str) -> str:
         return f"by {item['by']}" if item.get("by") else f"`{item['namespace']}`"
     if kind == "restore_drill":
         return f"by {item['by']}" + (f" (`{item['job']}`)" if item.get("job") else "")
-    return str(item["order"])
+    return f"{item['order']} (更多)" if item["more"] else str(item["order"])
 
 
 def platform_table_region(catalog: Catalog) -> str:
@@ -1610,7 +1613,8 @@ def second_copy_callers_region(catalog: Catalog) -> str:
 
 def switcher_region(catalog: Catalog) -> str:
     """The app switcher's rows (packages/ui-shell/src/apps.ts APPS): each app that declares `[platform.switcher]`, by
-    domain and order, with its page entry's name, icon and accent, and its host label and path in the owner zone."""
+    domain and order, with its page entry's name, icon and accent, its host label and path in the owner zone, and
+    whether it stands under 更多 (`more`) and is a public site (`site`: its entry's group is `sites`)."""
     zone = load_profile(catalog.root)["zone"]
     rows = []
     for app, block in catalog.platform.items():
@@ -1621,7 +1625,7 @@ def switcher_region(catalog: Catalog) -> str:
         pages = [
             e
             for e in catalog.entries
-            if e["id"] in own and e.get("worker") is not None and e["group"] in {"apps", "hidden"}
+            if e["id"] in own and e.get("worker") is not None and e["group"] in {"apps", "hidden", "sites"}
         ]
         require(len(pages) == 1, f"{app}.switcher entry")
         entry = pages[0]
@@ -1638,9 +1642,10 @@ def switcher_region(catalog: Catalog) -> str:
             "/" + path,
         ]
         require(all("'" not in v and "\\" not in v for v in values), f"{app}.switcher text")
-        line = "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}', order: {} }},"
+        line = "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}', order: {}{} }},"
         place = (list(DOMAINS).index(catalog.apps[app]["domain"]), item["order"])
-        rows.append((place, line.format(*values, item["order"])))
+        marks = (", more: true" if item["more"] else "") + (", site: true" if entry["group"] == "sites" else "")
+        rows.append((place, line.format(*values, item["order"], marks)))
     return "\n".join(row for _, row in sorted(rows))
 
 
@@ -1789,11 +1794,13 @@ def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dic
     `[platform.switcher]` order, naming the one page entry of its registration (its `apps` or `hidden` entry
     with a URL, or a service's one entry with a URL, which Home shows among the services), whose name, icon, accent and
     URL Home makes the row from (dashboard/worker/src/shell-rows.ts), as switcher_region makes a public app's row from
-    its app.toml entry. An app without a switcher, or one that opted out, has none. The message names no app: the
-    catalogue's errors reach a public log."""
+    its app.toml entry. An app without a switcher, or one that opted out, has none. A private row always stands among
+    the first ones: Home's rows have no field for `more`. The message names no app: the catalogue's errors reach a public
+    log."""
     item = (block or {}).get("capabilities", {}).get("switcher")
     if item is None or item["opt_out"] is not None:
         return []
+    require(not item["more"], "private switcher more")
     linked = [entry for entry in entries if entry.get("url")]
     pages = [entry for entry in linked if entry["group"] in {"apps", "hidden"}] or linked
     require(len(pages) == 1, "private switcher entry")

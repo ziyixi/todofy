@@ -72,4 +72,5 @@ profile = "owner-app"
 state = "stateless"
 
 [platform.switcher]
-order = 5
+order = 6
+more = true
