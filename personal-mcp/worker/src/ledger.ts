@@ -113,22 +113,24 @@ const transaction = z.strictObject({
   isExcluded: z.boolean().default(false).describe('Leave it out when false.'),
 });
 
-const NAMELESS = '（无名称）';
-
 /**
- * The contract's row; a name is cut to the length the ledger keeps, and one the source left empty is said to be so. An
- * account the owner no longer has linked can come without its name.
+ * A name as the ledger keeps it. The finance app has non-breaking spaces and characters it could not read in some
+ * account names, and an assistant may copy them or not: one account must not become two. One left empty is said to be
+ * so; an account the owner no longer has linked can come without its name.
  */
+const nameOf = (text: string): string => text.replace(/[\s\uFFFD]+/gu, ' ').trim() || '（无名称）';
+
+/** The contract's row; a merchant's name is cut to the length the ledger keeps. */
 function row(entry: z.infer<typeof transaction>) {
   return {
     key: entry.id,
     day: entry.date,
-    merchant: entry.name.trim().slice(0, 200) || NAMELESS,
+    merchant: nameOf(entry.name).slice(0, 200),
     amount_cents: cents(entry.amount),
     kind: KINDS[entry.type],
     category: entry.category,
     parent_category: entry.parent_category,
-    account: entry.account.trim() || NAMELESS,
+    account: nameOf(entry.account),
     account_ending: entry.account_mask,
     pending: entry.isPending,
     excluded: entry.isExcluded,

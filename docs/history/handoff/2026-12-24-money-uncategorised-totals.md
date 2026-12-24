@@ -14,5 +14,8 @@ Filling the ledger's history showed two kinds of days that a hand-over could nev
 - An account that is no longer linked comes without a name. Personal MCP asked for one; it now says that there is none, as
   it does for a merchant.
 
+Some account names hold non-breaking spaces or characters the finance app could not read. Personal MCP now writes one plain
+space for each run of them, so that an account keeps one name whoever copied it.
+
 The page goes on counting spending without a category, under a name of its own, so its spending can be larger than the
 finance app's own number ([design](../../../money/docs/design.md)).

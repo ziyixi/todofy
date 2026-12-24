@@ -110,6 +110,17 @@ it('says that an account has no name when the finance app gives none', async () 
   ]);
 });
 
+it('gives an account one name, whatever spaces and unreadable characters came with it', async () => {
+  const { seen, tool } = moneyApp();
+  const transactions = [
+    { ...RENT, account: 'Example\u00A0Card' },
+    { ...PAY, account: 'Example Card' },
+    { ...SAVED, account: 'Example  Card\uFFFD\uFFFD' },
+  ];
+  await tool('ledger_replace_days', { ...CALL, transactions });
+  expect(seen).toMatchObject([{ transactions: transactions.map(() => ({ account: 'Example Card' })) }]);
+});
+
 it('takes a total of income that keeps the rows’ sign', async () => {
   const { seen, tool } = moneyApp();
   await tool('ledger_replace_days', { ...CALL, totals: { ...CALL.totals, totalIncome: -3000.1 } });
