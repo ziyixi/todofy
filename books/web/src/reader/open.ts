@@ -1,7 +1,7 @@
 /** An open book on the page: its text, its reading, and everything around them, until it is closed. */
 import { drawStrip, seekOn } from '../charts/strip.ts';
 import { setting } from '../device.ts';
-import { hidePop } from '../pop.ts';
+import { hidePop, popBusy } from '../pop.ts';
 import type { Outbox } from '../outbox.ts';
 import { Reading } from '../reading.ts';
 import { clamp, type Text } from '../text.ts';
@@ -91,7 +91,10 @@ export async function openBook(
   const original = new Original(reader);
   for (const back of [parts.back, quick.back]) back.addEventListener('click', leave);
   quick.menu.addEventListener('click', bars);
-  quick.jump.addEventListener('click', () => jumpCard(reader));
+  quick.jump.addEventListener('click', () => {
+    // The press that closed the card is not one that opens it again.
+    if (!popBusy()) jumpCard(reader);
+  });
   reader.watch(() => {
     hidePop();
     redraw();

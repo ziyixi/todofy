@@ -78,6 +78,13 @@ class Contents(unittest.TestCase):
         for entries in ({1: [(1, "Cover")], 2: [(1, "Text")]}, {n: [(1, f"Scan {n}")] for n in range(1, 6)}):
             self.assertEqual([title for _, title, _ in _shown(entries)], found)
 
+    def test_titles_drawn_as_pictures_are_better_than_none(self) -> None:
+        text = _blocks(*(("p", page, "A lamp.", 0) for page in (1, 2, 3)))
+        outline = Outline({page: [(1, f"第{page}章")] for page in (1, 2, 3)})
+        shown = contents(text, outline, {block.ident: (0, 0) for block in text})
+        self.assertEqual([entry[1] for entry in shown], ["第1章", "第2章", "第3章"])
+        self.assertEqual([entry[3] for entry in shown], ["b0", "b1", "b2"])
+
     def test_a_page_that_is_not_in_the_book_has_no_entry(self) -> None:
         shown = _shown({2: [(1, "Boats")], 3: [(2, "Oars")], 5: [(1, "Lights")], 9: [(1, "Index")]})
         self.assertEqual([title for _, title, _ in shown], ["Chapter 1. Boats", "Oars", "2 Lights"])
