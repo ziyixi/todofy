@@ -661,6 +661,34 @@ test('a recurring step is done on its day and stays open for the next date', asy
   expect(await queue('2030-10-29')).toEqual({ open: [step.id], done: [] });
 });
 
+test("undoing a recurring step's completion opens its row at its old place, and no earlier one's", async () => {
+  const day = '2030-12-14';
+  const complete = async (step: WireTask) => {
+    const occurrence = randomUUID();
+    const body = { etag: step.etag, request_id: occurrence, focus_day: day };
+    const answer = await harness.mutate('POST', `/api/tasks/v1/${step.name}:complete`, body);
+    return { task: await ok<WireTask & { due_date: string }>(answer), occurrence };
+  };
+  // The one write that the clients' Undo makes.
+  const undo = async ({ task: after, occurrence }: Awaited<ReturnType<typeof complete>>, date: string) =>
+    ok<WireTask>(
+      await harness.mutate(
+        'PATCH',
+        `/api/tasks/v1/${after.name}?request_id=${randomUUID()}&undo_completion_id=${occurrence}&update_mask=due_date,due_datetime,due_timezone,deadline,lead_days&etag=${after.etag}`,
+        { due_date: date },
+      ),
+    );
+  const routine = await task('Synthetic undone routine', { due_date: day, recurrence: 'every day' });
+  const other = await task('Synthetic step after it');
+  for (const step of [routine, other]) await ok(await move({ task_id: step.id, destination_day: day }));
+  const back = await undo(await complete(routine), day);
+  expect(await queue(day)).toEqual({ open: [routine.id, other.id], done: [] });
+  // Completed twice on one day: the Undo of the second leaves the row that the first one settled.
+  const first = await complete(back);
+  await undo(await complete(first.task), first.task.due_date);
+  expect(await queue(day)).toEqual({ open: [other.id], done: [routine.id] });
+});
+
 test('reopening a step opens its row on the day its completion settled', async () => {
   const parent = await task('Synthetic reopened outcome');
   const step = await task('Synthetic reopened step', { parent_id: parent.id, kind: 'step' });

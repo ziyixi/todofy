@@ -428,9 +428,8 @@ final class AppModel {
     }
 
     /// Reverses a completion: reopening it, or for a recurring task, which advanced instead, moving its dates back.
-    /// `focusDay` is the day queue that a completion from Plan or Focus settled: reopening a task returns its steps
-    /// there, and a recurring one goes back too, to the end of that day.
-    func restoreCompletion(_ before: TaskItem, _ written: (task: TaskItem, requestId: String), focusDay: String = "") -> () async throws -> Void {
+    /// The Worker opens again, in the same write, the Focus steps the completion settled, where they were.
+    func restoreCompletion(_ before: TaskItem, _ written: (task: TaskItem, requestId: String)) -> () async throws -> Void {
         let (after, completionId) = written
         if after.completed {
             return { [api] in
@@ -442,19 +441,7 @@ final class AppModel {
                 })
             }
         }
-        let restoreDates = restoreWrite(before, after, paths: UndoPlan.completionUndoPaths, undoCompletionId: completionId)
-        return { [api] in
-            try await restoreDates()
-            guard !focusDay.isEmpty else { return }
-            let read = try await api.listFocusDays(.with { $0.startDay = focusDay; $0.endDay = focusDay })
-            guard read.days.contains(where: { $0.doneTaskIds.contains(after.id) }) else { return }
-            _ = try await api.moveFocusStep(.with {
-                $0.requestId = TasksConnection.requestId()
-                $0.taskId = after.id
-                $0.sourceDay = focusDay
-                $0.destinationDay = focusDay
-            })
-        }
+        return restoreWrite(before, after, paths: UndoPlan.completionUndoPaths, undoCompletionId: completionId)
     }
 
     /// The notice of a confirmed save, with the Undo that puts back what it changed or deletes what it added.
@@ -648,7 +635,7 @@ final class AppModel {
             if result.completed == (route.page == .completed) { replace(result) } else { remove(task.id) }
             let confirmed = reopen ? "Task reopened" : (result.recurrence.isEmpty ? "Task completed" : "Occurrence completed · next date scheduled")
             await refreshAfterWrite()
-            if reopen { notice = confirmed } else { offerUndo(confirmed, restoreCompletion(task, written, focusDay: planned?.1 ?? "")) }
+            if reopen { notice = confirmed } else { offerUndo(confirmed, restoreCompletion(task, written)) }
             if reopen {
                 NativeSurfaces.shared.taskReopened(result)
             } else if result.completed {
