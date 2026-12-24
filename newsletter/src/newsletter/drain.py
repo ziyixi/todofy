@@ -36,6 +36,28 @@ _OPEN_CONTEXTS = (
     "SELECT 1 FROM deployment_model_contexts c WHERE "
     "c.activity_id=deployment_activities.id AND c.state='open'"
 )
+# What the gate counts as queued and in flight: a table and its condition. The
+# console counts by the same (console_read.py), and Fleet shows the sums.
+QUEUED = {
+    "editions": ("editions", "state='queued'"),
+    "collection_runs": (
+        "collection_runs",
+        "state IN ('queued','collecting','projecting','editing')",
+    ),
+}
+INFLIGHT = {
+    "activities": (
+        "deployment_activities",
+        "state IN ('active','uncertain','closing') OR "
+        f"(state='interrupted' AND EXISTS ({_OPEN_CONTEXTS}))",
+    ),
+    "editions": ("editions", "state='running'"),
+    "workflow_attempts": ("workflow_attempts", "state='running'"),
+    "delivery": (
+        "editions",
+        "json_extract(body,'$.delivery_state')='submitting'",
+    ),
+}
 
 _CURRENT: contextvars.ContextVar[tuple[DeploymentDrain, str] | None] = (
     contextvars.ContextVar("newsletter_deployment_activity", default=None)
@@ -311,18 +333,7 @@ class DeploymentDrain:
                 ).fetchone()[0]
             )
         inflight = {
-            "activities": self._count(
-                "deployment_activities",
-                "state IN ('active','uncertain','closing') OR "
-                f"(state='interrupted' AND EXISTS ({_OPEN_CONTEXTS}))",
-            ),
-            "editions": self._count("editions", "state='running'"),
-            "workflow_attempts": self._count(
-                "workflow_attempts", "state='running'"
-            ),
-            "delivery": self._count(
-                "editions", "json_extract(body,'$.delivery_state')='submitting'"
-            ),
+            kind: self._count(*counted) for kind, counted in INFLIGHT.items()
         }
         unknown = {
             "interrupted_activities": self._count(
@@ -337,11 +348,7 @@ class DeploymentDrain:
             ),
         }
         queued = {
-            "editions": self._count("editions", "state='queued'"),
-            "collection_runs": self._count(
-                "collection_runs",
-                "state IN ('queued','collecting','projecting','editing')",
-            ),
+            kind: self._count(*counted) for kind, counted in QUEUED.items()
         }
         return {
             "version": 1,
