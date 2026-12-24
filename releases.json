@@ -3,11 +3,11 @@
   "units": {
     "api": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51527803877",
-      "source": "b04e640286e841fc4e4f541bd12212dc9daa3eec",
-      "verified_at": "2026-12-24T06:48:08Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51529780802",
+      "source": "81c6b519ba4cb6e140422accdf6707618f7cc629",
+      "verified_at": "2026-12-24T06:50:06Z",
       "versions": {
-        "api": "0e05ee5c-3c95-4ab5-9cb5-1f5ed4e82996"
+        "api": "d474c641-ded6-49bb-bd5e-9c2ade5701b6"
       }
     },
     "books": {
@@ -152,11 +152,11 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51527803877",
-      "source": "b04e640286e841fc4e4f541bd12212dc9daa3eec",
-      "verified_at": "2026-12-24T06:48:16Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51529780802",
+      "source": "81c6b519ba4cb6e140422accdf6707618f7cc629",
+      "verified_at": "2026-12-24T06:50:08Z",
       "versions": {
-        "personal-mcp": "a4e4f633-8a9d-47ec-a70a-231f3f0af9ce"
+        "personal-mcp": "841ffdc8-53b7-4f91-bad5-c21e18a4e54a"
       }
     },
     "piano": {
