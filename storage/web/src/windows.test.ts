@@ -260,6 +260,22 @@ describe('the windows of the steps', () => {
     expect(inside().querySelector('a[href$="/restore/tasks-copies:sample-2"]')?.textContent).toBe('移回');
   });
 
+  it('say in words why a cleanup stopped, also when it was a request to Dropbox that kept failing', async () => {
+    const failed = (manifestId: string, failureReason: string) => ({
+      namespace: 'tasks-copies',
+      manifestId,
+      state: CleanupBatch_State.FAILED,
+      entryCount: 3,
+      totalBytes: 1_500_000,
+      failureReason,
+    });
+    const batches = [failed('sample-2', 'connection_invalid'), failed('sample-3', 'root_changed')];
+    await open('step/trash', new FakeServer(overviewOf({ cleanupBatches: batches })));
+    expect(words()).toContain('Dropbox 授权失效');
+    expect(words()).toContain('要留下的备份变了，全部没动');
+    expect(words()).not.toContain('connection_invalid');
+  });
+
   it('send only recoverable batches to Home for confirmation, without changing anything here', async () => {
     const overview = overviewOf();
     const batch = overview.cleanupBatches[0]!;

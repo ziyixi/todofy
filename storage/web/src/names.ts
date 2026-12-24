@@ -163,5 +163,8 @@ const CLEANUP_REASONS: Readonly<Record<string, string>> = {
   run_lost: '中途断了',
 };
 
-export const cleanupReason = (code: string): string =>
-  CLEANUP_REASONS[code] ?? (code in REASONS ? reasonOf(code).title : code);
+/** A request that kept failing leaves its code, in lower case as every reason of a cleanup. */
+export function cleanupReason(code: string): string {
+  const request = code.toUpperCase();
+  return CLEANUP_REASONS[code] ?? (request in REASONS ? reasonOf(request).title : code);
+}
