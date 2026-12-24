@@ -61,6 +61,7 @@ it('draws two weeks from one read of the hours, over today’s diary', async () 
   // Today: 09:10 to 09:45 on two devices, and 20 minutes.
   expect(text(root.querySelector('.overview'))).toContain('今天 55 分');
   expect(text(root.querySelector('.overview'))).toContain('一共 1,234 页');
+  expect(text(root.querySelector('.overview'))).toContain('归档 已全部备份');
   expect(text(chartPanel(root, '这一周都在什么时候看'))).toContain('合计 2 小时 55 分');
   expect(mark(root, '10/9 周五 9 点').getAttribute('aria-label')).toContain('35 分');
   expect(text(chartPanel(root, '每天看多久'))).toContain('从 10/7 开始记录');
@@ -158,6 +159,30 @@ it('opens an hour minute by minute, and from it a site, in one window', async ()
   press(mark(window_, '10/8'));
   await settle();
   expect(text(opened())).toContain('这天没有看过');
+});
+
+it('says how much still waits for Dropbox, not when its last file went there', async () => {
+  const fake = server();
+  fake.backup = Object.assign(fake.backup, { pendingCount: 500, lastUploadTime: timestampFromMs(NOW) });
+  expect(text((await open(fake, '/')).querySelector('.overview'))).toContain('归档 待备份 500+ 条');
+  fake.backup = Object.assign(fake.backup, { connected: false });
+  expect(text((await open(fake, '/')).querySelector('.overview'))).toContain('归档 还没有');
+});
+
+it('says that an hour of many pages lists the longest ones, and how many the day has besides', async () => {
+  const fake = server();
+  const minute = (n: number) => `10:${String(n).padStart(2, '0')}`;
+  for (let n = 0; n < 25; n += 1) fake.visits.push(visit(`many${String(n)}`, [[minute(n), minute(n + 1)]]));
+  const root = await open(fake, '/');
+  press(mark(root, '10/9 周五 10 点'));
+  await settle();
+  const pages = Number(/(\d+) 个页面/.exec(text(opened()))?.[1]);
+  expect(pages).toBeGreaterThanOrEqual(25);
+  expect(opened().querySelectorAll('a.pc-chart-row')).toHaveLength(12);
+  expect(text(opened())).toContain('看得最久的 12 页');
+  buttonNamed(opened(), `还有 ${String(pages - 12)} 页，打开这一天`).click();
+  await settle();
+  expect(window.location.pathname).toBe('/day/2026-10-09');
 });
 
 it('turns an hour to the ones beside it with ‹ ›, in one step of Back', async () => {

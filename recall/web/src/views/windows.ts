@@ -226,13 +226,14 @@ export function openHour(
       return;
     }
     const pages = pagesIn(spans);
+    const more = pages.length - ROWS;
     const sites = new Set(spans.map((span) => span.site)).size;
     const lanes = hourLanes(spans, (site) => openSite(data, site, day, opened));
     read.textContent = `看了 ${duration(unionSeconds(spans))}，${String(sites)} 个网站，${String(pages.length)} 个页面`;
     fill(
       box,
       chartBox(timeline({ label: '这一小时在看什么', from: start, to: end, lanes, laneHeight: 28 })),
-      heading('看过的页面'),
+      heading(more > 0 ? `看得最久的 ${String(ROWS)} 页` : '看过的页面'),
       rows(
         ...pages.slice(0, ROWS).map(({ last, seconds }) =>
           pageRow(ctx, {
@@ -243,7 +244,10 @@ export function openHour(
           }),
         ),
       ),
-      kitLink('打开这一天', () => void ctx.go(`/day/${day}?hour=${String(hour)}`)),
+      kitLink(
+        more > 0 ? `还有 ${String(more)} 页，打开这一天` : '打开这一天',
+        () => void ctx.go(`/day/${day}?hour=${String(hour)}`),
+      ),
     );
   }).then(() => restoreList(body, from ? undefined : data.scrollTop));
 }

@@ -9,7 +9,11 @@ import type { ViewContext } from '../app.ts';
 import { count } from '../format.ts';
 import { act } from './common.ts';
 
-async function forget(ctx: ViewContext, siteOnlyPattern: string, button: HTMLButtonElement): Promise<void> {
+async function forget(
+  ctx: ViewContext,
+  siteOnlyPattern: string,
+  { button, gone }: { readonly button: HTMLButtonElement; readonly gone: () => void },
+): Promise<void> {
   let left = false;
   ctx.onLeave(() => {
     left = true;
@@ -38,17 +42,19 @@ async function forget(ctx: ViewContext, siteOnlyPattern: string, button: HTMLBut
         : `已删除 ${count(pageCount - remainingCount)} 个页面，其余 ${count(remainingCount)} 个会在后台陆续删完`,
     () => {
       ctx.changed();
+      gone();
     },
   );
 }
 
-export function forgetButton(ctx: ViewContext, siteOnlyPattern: string): HTMLButtonElement {
+/** The button; `gone` runs once pages were deleted. */
+export function forgetButton(ctx: ViewContext, siteOnlyPattern: string, gone: () => void): HTMLButtonElement {
   const name = '删除这个网站的记录';
   const button = kitButton(
     name,
     () => {
       button.disabled = true;
-      void forget(ctx, siteOnlyPattern, button)
+      void forget(ctx, siteOnlyPattern, { button, gone })
         .catch((error: unknown) => {
           toast(errorMessage(error), { tone: 'danger' });
         })
