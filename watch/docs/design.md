@@ -390,10 +390,10 @@ it): the scheduler then takes only the owner's own checks, changes no watch, and
 ### Private work monitoring
 
 The `WatchApi` entrypoint (the shared `apiEntrypoint` of `@ziyixi/worker-kit`) serves the same generated
-WatchUiService through a service binding whose `access` prop must be `read` or `read-write`; Personal MCP (the assistant's tools) and [`api`](../../api/README.md) (the owner's programs)
-bind it. It forwards into WatchState; it does not add a fetcher, store or scheduler. The public forwarding path strips
-the private marker, and the transcoder refuses `PollWatchEvents` without it. A picked block is answered here without its
-fingerprint, which only Watch can read.
+WatchUiService through a service binding whose `access` prop must be `read` or `read-write`; Personal MCP (the
+assistant's tools) and [`api`](../../api/README.md) (the owner's programs) bind it. It forwards into WatchState; it does
+not add a fetcher, store or scheduler. The public forwarding path strips the private marker, and the transcoder refuses
+`PollWatchEvents` without it. A picked block is answered here without its fingerprint, which only Watch can read.
 
 The optional `Watch.intent` is at most 200 characters. It is deliberately absent from `readHash` and `checkHash`:
 changing the work goal does not reset the deterministic comparison. The assistant can read and judge the candidate against
@@ -492,10 +492,11 @@ The page saves the scroll position with that entry before leaving and restores i
   and the changes by state. The form keeps the stored watch under its draft and saves with an update_mask of the
   fields it edits (and the etag: an edit made elsewhere is refused and the latest loaded), so what it does not show
   (the confirmation delay, a trigger's share, the AI intent) survives a save and the ignored lines are never written
-  back stale. A watch that is gone leaves one line and the way to the list; one that was shown stays, with
-  a toast, when it cannot be read again. 立即检查 shows what it found by itself (`src/check-now.ts`): the page reads the
-  watch every 3 seconds from the
-  time its check may start until it is done, for two minutes at most, and once more after the read that confirms a change;
+  back stale. A form whose settings did not change elsewhere is not drawn again while a check ends, so the box that is
+  typed in stays. A watch that is gone leaves one line and the way to the list; one that was shown stays, with a toast,
+  when it cannot be read again. 立即检查 shows what it found by itself (`src/check-now.ts`): the page reads the watch every 3
+  seconds from the time its check may start until it is done, for two minutes at most, and once more after the read that
+  confirms a change;
   a new watch's page shows its first check the same way. The form offers the masks (numbers too, or none of the
   defaults), whether landmarks count, and lists the ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
 - `/status` (运行): the health view, in one screen: a line on the scheduler, the request count and the backup; the checks a
@@ -506,8 +507,8 @@ The page saves the scroll position with that entry before leaving and restores i
   box with it, shows its host and removes the fragment from the address bar and history, and fetches nothing until the
   owner taps 打开网页 (the watch host is public in this repository: a link anyone sends must not make the Worker request
   a URL, a beacon, by being opened). Then CapturePage's picture stands there with a piece of glass on it.
-  An address typed without a scheme gets https:// here and in `/new/whole`. 重新拍 asks before it drops what was picked, and
-  leaves the picture when the page does not open again.
+  An address typed without a scheme gets https:// here, in `/new/whole` and in a watch's settings. 重新拍 asks before it
+  drops what was picked, and leaves the picture when the page does not open again.
   - The glass (`glass.ts`, `geometry.ts`) goes to the smallest block under the pointer and names it. It is the same
     picture drawn larger, no filter, so it works in every browser and costs one layout-free frame: 1,000 blocks on a
     10,000-pixel page stay at 60 frames a second. The real pointer is never hidden. It stays while the pointer crosses

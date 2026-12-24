@@ -57,21 +57,22 @@ export function readPrint(text: string): Fingerprint | null {
   return { v: 1, kind: kind as BlockKind, cls, labels, ...texts, ...numbers };
 }
 
-/**
- * A text longer than this is named by how it opens; a shorter one is a value, and is named by what stands beside it. A
- * heading is a name itself: what stands beside it is what it names.
- */
+/** A text longer than this is named by how it opens; a shorter one is a value, and is named by what stands beside it. */
 const VALUE_MAX = 14;
+/** What starts with a number is the value beside a name, not a name. */
+const VALUE = /^\P{L}{0,8}\d/u;
+const HEADING = /^H[1-6]$/;
 
 /**
  * A name for a watch of the block. A name reaches the owner's tasks, and this one is the page's text: it keeps only
  * letters, numbers and spaces, too few to say anything, and the owner sees it before it is saved.
  */
 export function blockTitle({ kind, tag, name, text, labels, head }: Fingerprint): string {
-  const says = kind === 'text' && (text.length > VALUE_MAX || /^H[1-6]$/.test(tag));
+  // A heading is a name itself, also one with a number in it: what stands beside it is what it names.
+  const heading = HEADING.test(tag) && (kind === 'text' || !VALUE.test(text));
+  const says = heading || (kind === 'text' && text.length > VALUE_MAX);
   const own = name !== text || says ? name : '';
-  // What starts with a number is the value beside a name, not a name.
-  const label = labels.find(({ raw }) => !/^\P{L}{0,8}\d/u.test(raw));
+  const label = labels.find(({ raw }) => !VALUE.test(raw));
   const words = [own, label?.raw, head, text].map((part) => plainWords(part ?? ''));
   return Array.from(words.find((part) => part !== '') ?? '')
     .slice(0, BLOCK_TITLE_MAX)

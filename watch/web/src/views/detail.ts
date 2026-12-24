@@ -11,7 +11,7 @@ import { Watch_State, WatchHealth_Outcome, type Watch } from '@ziyixi/proto/watc
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { CheckNow } from '../check-now.ts';
 import { el, emptyState, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
-import { failureText, relative, watchState, when } from '../format.ts';
+import { failureText, fullAddress, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
 import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf, type FormOptions } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
@@ -131,8 +131,9 @@ function watchActions(
 interface SettingsSection {
   readonly edited: boolean;
   /**
-   * Takes the watch as it is stored now under what the owner typed and has not saved; false when nothing was typed (the
-   * section is drawn again). Settings changed elsewhere meanwhile are not taken: saving is refused then, and loads them.
+   * Takes the watch as it is stored now under what the owner typed and has not saved, or under a box that has the focus.
+   * Settings changed elsewhere meanwhile are not taken: saving is refused then, and loads them. False when they were
+   * and nothing was typed: the section is drawn again.
    */
   readonly take: (watch: Watch) => boolean;
 }
@@ -158,6 +159,8 @@ function renderSettings(
   const store = async () => {
     // An ID per save (its own retry repeats it): another save is another request.
     const requestId = newRequestId();
+    draft.uri = fullAddress(draft.uri);
+    uri.value = draft.uri;
     // Only what the form edits (SAVE_MASK): a field it does not show, and the ignored lines, stay as stored.
     const update = { watch: watchOf(draft), updateMask: { paths: [...SAVE_MASK] }, requestId };
     try {
@@ -190,8 +193,7 @@ function renderSettings(
       return edited;
     },
     take: (stored) => {
-      if (!edited) return false;
-      if (!sameSettings(draft.base ?? stored, stored)) return true;
+      if (!sameSettings(draft.base ?? stored, stored)) return edited;
       Object.assign(draft, { base: stored, etag: stored.etag, ignoredLines: draftOf(stored).ignoredLines });
       form.syncIgnored();
       return true;

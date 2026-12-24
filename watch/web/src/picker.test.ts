@@ -404,12 +404,14 @@ describe('picking on a page (/new)', () => {
   });
 
   it('says that a file is no page, and offers no way that reads it either', async () => {
-    const server = new FakeServer();
-    const fetch = { httpStatus: 200, mimeType: 'application/pdf' };
-    server.capture = () => page({ failure: FailureReason.WRONG_CONTENT_TYPE, jpegBase64: '', blocks: [], fetch });
-    const root = await opened(server);
-    expect(text(root)).toContain('不是网页，是一个文件');
-    expect(root.querySelectorAll('.pick-refusal button')).toHaveLength(0);
+    for (const mimeType of ['application/pdf', 'text/calendar', 'text/csv']) {
+      const server = new FakeServer();
+      const fetch = { httpStatus: 200, mimeType };
+      server.capture = () => page({ failure: FailureReason.WRONG_CONTENT_TYPE, jpegBase64: '', blocks: [], fetch });
+      const root = await opened(server);
+      expect(text(root)).toContain('不是网页，是一个文件');
+      expect(root.querySelectorAll('.pick-refusal button')).toHaveLength(0);
+    }
   });
 
   it('opens an address typed without https:// as one with it', async () => {
@@ -431,13 +433,13 @@ describe('picking on a page (/new)', () => {
 
 describe('重新拍', () => {
   /** A page whose picture may be taken again, with the rent picked and named; `later` answers every picture after it. */
-  async function picked(later: () => CapturePageResponse, confirm = true) {
+  async function picked(later: (server: FakeServer) => CapturePageResponse, confirm = true) {
     const server = new FakeServer();
     const fetch = { httpStatus: 200, robotsAllowed: true, nextFetchTime: timestampFromMs(NOW - 60_000) };
     const shots: boolean[] = [];
     server.capture = ({ refresh }) => {
       shots.push(refresh);
-      return shots.length > 1 ? later() : page({ fetch });
+      return shots.length > 1 ? later(server) : page({ fetch });
     };
     const asked: string[] = [];
     const root = await mount(server, `/new#u=${encodeURIComponent(FLAT.uri)}`, undefined, undefined, (question) => {
@@ -466,8 +468,36 @@ describe('重新拍', () => {
     expect(named(root)?.value).toBe('Lowest');
   });
 
+  it('that ends after another address was opened, or the page was left, changes and says nothing', async () => {
+    document.getElementById('toast')?.replaceChildren();
+    const held: { answer?: () => void; drop?: () => void } = {};
+    const late = (server: FakeServer) => {
+      server.slow = () =>
+        new Promise((resolve, reject) => {
+          Object.assign(held, { answer: resolve, drop: () => reject(new TypeError('dropped')) });
+        });
+      return page({ failure: FailureReason.TIMEOUT, jpegBase64: '', blocks: [] });
+    };
+    const other = await picked(late);
+    await until(() => held.answer !== undefined);
+    Object.assign(other.server, { slow: () => Promise.resolve(), capture: () => page({ title: 'Another page' }) });
+    button(other.root, '打开网页').click();
+    await until(() => text(other.root).includes('Another page'));
+    held.answer?.();
+    await settle();
+    expect([text(other.root).includes('Another page'), named(other.root)]).toEqual([true, null]);
+    Object.assign(held, { drop: undefined });
+    const left = await picked(late);
+    await until(() => held.drop !== undefined);
+    button(left.root, '盯整页、订阅或数据接口').click();
+    await until(() => window.location.pathname === '/new/whole');
+    held.drop?.();
+    await settle();
+    expect([toasted('网页太慢'), toasted('网络异常')]).toEqual([false, false]);
+  });
+
   it('asks before it drops what was picked, and only then', async () => {
-    const kept = await picked(page, false);
+    const kept = await picked(() => page(), false);
     await until(() => kept.asked.length === 1);
     expect(kept.asked[0]).toContain('选好的 1 块');
     expect([kept.shots.length, named(kept.root)?.value]).toEqual([1, 'Lowest']);
@@ -538,6 +568,16 @@ describe('a watch of a picked block', () => {
     await until(() => text(root).includes('检查：无变化') && text(root).includes('立即检查'));
   });
 
+  it('keeps the box of its settings that has the focus when it is read again', async () => {
+    const root = await mount(new FakeServer([watch('flat', FLAT)]), '/watches/flat');
+    await until(() => root.querySelector('.block-settings input') !== null);
+    const box = root.querySelector<HTMLInputElement>('.block-settings input');
+    box?.focus();
+    button(root, '暂停').click();
+    await until(() => buttons(root, '恢复').length === 1);
+    expect(document.activeElement === box).toBe(true);
+  });
+
   it('whose page does not open now offers the way back to it, and no second watch', async () => {
     const server = new FakeServer([watch('flat', FLAT)]);
     server.capture = () => page({ failure: FailureReason.TIMEOUT, jpegBase64: '', blocks: [] });
@@ -546,6 +586,19 @@ describe('a watch of a picked block', () => {
     expect(buttons(root, '改成盯整页文字')).toHaveLength(0);
     button(root, '回到这个监视').click();
     await until(() => window.location.pathname === '/watches/flat');
+    await until(() => buttons(root, '重新选').length === 1);
+    server.loseNextResponse = 'watches:capture';
+    button(root, '重新选').click();
+    await until(() => text(root).includes('网络异常'));
+    button(root, '回到这个监视').click();
+    await until(() => window.location.pathname === '/watches/flat');
+  });
+
+  it('that is gone meanwhile leaves the way to the others', async () => {
+    const root = await mount(new FakeServer([watch('flat', FLAT)]), '/new?watch=gone');
+    await until(() => text(root).includes('NOT_FOUND'));
+    button(root, '看所有监视').click();
+    await until(() => window.location.pathname === '/watches');
   });
 
   it('offers the likely ones when the page has changed too much to be sure', async () => {

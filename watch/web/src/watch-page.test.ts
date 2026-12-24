@@ -89,6 +89,23 @@ describe('the settings', () => {
     expect(root.querySelectorAll('ul.ignored li')).toHaveLength(1);
   });
 
+  it('keep the box that has the focus, also before anything is typed, and take an address without https://', async () => {
+    const server = new FakeServer([watch('kettle')]);
+    const root = await openWatch(server);
+    const box = field(root, NAME);
+    box.focus();
+    button(root, '暂停').click();
+    await until(() => buttons(root, '恢复').length === 1);
+    expect(document.activeElement === box).toBe(true);
+    type(root, '.more-settings input[type="url"]', 'shop.example.com/other');
+    button(root, '保存设置').click();
+    await until(() => stored(server).uri === 'https://shop.example.com/other');
+    // Another browser's change is drawn where nothing is typed.
+    changedElsewhere(server, 'saved elsewhere');
+    button(root, '恢复').click();
+    await until(() => field(root, NAME).value === 'saved elsewhere');
+  });
+
   it('changed elsewhere meanwhile are never written over: the save is refused and the latest is shown', async () => {
     const server = new FakeServer([watch('kettle')]);
     const root = await openWatch(server);

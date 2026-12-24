@@ -123,6 +123,11 @@ describe('blockTitle', () => {
   it('names a heading by itself, not by the text after it', () => {
     const labels = [{ t: 'Route map', raw: 'Route map', d: 1 }];
     expect(title({ kind: 'text', tag: 'H2', text: 'Ferry times', labels })).toBe('Ferry times');
+    // Few letters and one number are read as a number, in a heading too.
+    expect(title({ kind: 'number', tag: 'H2', text: '半山公寓 3 期', name: '半山公寓 3 期', labels })).toBe(
+      '半山公寓 3 期',
+    );
+    expect(title({ kind: 'text', tag: 'H2', text: '99 days', labels })).toBe('99 days');
     expect(title({ kind: 'number', tag: 'H2', labels })).toBe('Route map');
   });
 

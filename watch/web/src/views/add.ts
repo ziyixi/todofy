@@ -44,22 +44,31 @@ interface Page {
   readonly watch: Watch | null;
 }
 
+/** Text that may hold a feed or JSON whatever it is called: the owner chooses the data source. */
+const PLAIN_TEXT = /^text\/(?:plain|javascript|markdown)$/;
+
 /** Why there is no picture, and what can be done instead. */
 function refusal(ctx: ViewContext, { uri, watch }: Page, { failure, fetch }: CapturePageResponse): HTMLElement {
   const type = failure === FailureReason.WRONG_CONTENT_TYPE ? (fetch?.mimeType ?? '') : null;
-  // A PDF, a picture: there is no data in it that a watch reads.
-  const file = type !== null && type !== '' && !type.startsWith('text/') && sourceFor(type) === null;
+  // A PDF, a picture, a calendar: no data source reads it.
+  const file = type !== null && type !== '' && sourceFor(type) === null && !PLAIN_TEXT.test(type);
   const data = type === null ? null : '这个网址不是网页，是一份数据';
   const why = file ? '这个网址不是网页，是一个文件，盯不了' : (data ?? openFailureText(failure, fetch));
   const on = () => {
     // Another watch of the same page would leave the one that lost its block failing.
-    if (watch !== null) return kitButton('回到这个监视', () => ctx.go(`/${watch.name}`), { size: 's' });
+    if (watch !== null) return backTo(ctx, watch);
     if (file) return null;
     const label = type === null ? '改成盯整页文字' : '当成数据来盯';
     return kitButton(label, () => ctx.go(wholePath(uri, type ?? '')), { size: 's' });
   };
-  return el('div', { class: 'pick-refusal' }, el('p', { class: 'warn' }, why), on());
+  return refused(why, on());
 }
+
+const refused = (why: string, on: HTMLElement | null): HTMLElement =>
+  el('div', { class: 'pick-refusal' }, el('p', { class: 'warn' }, why), on);
+
+const backTo = (ctx: ViewContext, watch: Watch): HTMLElement =>
+  kitButton('回到这个监视', () => ctx.go(`/${watch.name}`), { size: 's' });
 
 /** `/new/whole` with the address in it, and the media type it answered where that was no page. */
 function wholePath(uri: string, mimeType = ''): string {
@@ -198,6 +207,19 @@ async function takeAgain(ctx: ViewContext, body: HTMLElement, page: Page, picked
   if (picked === 0 || (await ctx.host.confirm(question))) await openPage(ctx, body, page, true);
 }
 
+/** What the page answers; in words, why no answer came. */
+function capture(page: Page, refresh: boolean): Promise<CapturePageResponse | string> {
+  const { allowHttp = false, ignoreRobots = false } = policyOf(page);
+  const asked = {
+    uri: page.uri,
+    fetchPolicy: { allowHttp, ignoreRobots },
+    requestLocale: page.watch?.requestLocale ?? '',
+    watch: page.watch?.name ?? '',
+    refresh,
+  };
+  return api.capturePage(asked).catch((error: unknown) => errorMessage(error));
+}
+
 /** Opens a page and shows it to pick from in `body`; with `refresh`, what stands there stays when it does not open. */
 async function openPage(ctx: ViewContext, body: HTMLElement, page: Page, refresh = false): Promise<void> {
   const said = el('p', { class: 'status', role: 'status' }, '正在云端打开网页，一般要十几秒…');
@@ -213,42 +235,30 @@ async function openPage(ctx: ViewContext, body: HTMLElement, page: Page, refresh
     toast(why, { tone: 'danger' });
   };
   fill(body, el('div', { class: 'pick-wait' }, said));
-  try {
-    const { allowHttp = false, ignoreRobots = false } = policyOf(page);
-    const answer = await api.capturePage({
-      uri: page.uri,
-      fetchPolicy: { allowHttp, ignoreRobots },
-      requestLocale: page.watch?.requestLocale ?? '',
-      watch: page.watch?.name ?? '',
-      refresh,
-    });
-    if (!body.isConnected) return;
-    if (answer.failure !== FailureReason.UNSPECIFIED) {
-      if (refresh) back(openFailureText(answer.failure, answer.fetch));
-      else fill(body, refusal(ctx, page, answer));
-      return;
-    }
-    const next = answer.fetch?.nextFetchTime;
-    const picker = new Picker(ctx, page);
-    const again = kitLink('重新拍', () => {
-      if ((ms(next) ?? 0) <= ctx.host.now()) void takeAgain(ctx, body, page, picker.picked);
-      else toast(`同一个网页 15 分钟内只开一次，${when(next)} 后可以重新拍`, { tone: 'info' });
-    });
-    const about = [answer.title, answer.truncated ? CUT : '', `拍于 ${when(answer.fetch?.fetchTime)}`];
-    const bar = el(
-      'p',
-      { class: 'pick-about' },
-      el('span', {}, about.filter((text) => text !== '').join(' · ')),
-      again,
-    );
-    fill(body, el('div', { class: 'pick' }, el('section', { class: 'pick-stage' }, bar, picker.stage), picker.side));
-    picker.show(shotOf(answer));
-  } catch (error) {
-    if (refresh) back(errorMessage(error));
-    else fill(body, el('p', { class: 'warn' }, errorMessage(error)));
-  } finally {
-    clearTimeout(slow);
+  const answer = await capture(page, refresh);
+  clearTimeout(slow);
+  // The owner left, or opened another address meanwhile: this answer is not waited for.
+  if (!said.isConnected) return;
+  if (typeof answer === 'string') {
+    if (refresh) back(answer);
+    else fill(body, refused(answer, page.watch === null ? null : backTo(ctx, page.watch)));
+    return;
   }
+  if (answer.failure !== FailureReason.UNSPECIFIED) {
+    if (refresh) back(openFailureText(answer.failure, answer.fetch));
+    else fill(body, refusal(ctx, page, answer));
+    return;
+  }
+  const next = answer.fetch?.nextFetchTime;
+  const picker = new Picker(ctx, page);
+  const again = kitLink('重新拍', () => {
+    if ((ms(next) ?? 0) <= ctx.host.now()) void takeAgain(ctx, body, page, picker.picked);
+    else toast(`同一个网页 15 分钟内只开一次，${when(next)} 后可以重新拍`, { tone: 'info' });
+  });
+  const about = [answer.title, answer.truncated ? CUT : '', `拍于 ${when(answer.fetch?.fetchTime)}`];
+  const bar = el('p', { class: 'pick-about' }, el('span', {}, about.filter((text) => text !== '').join(' · ')), again);
+  fill(body, el('div', { class: 'pick' }, el('section', { class: 'pick-stage' }, bar, picker.stage), picker.side));
+  picker.show(shotOf(answer));
 }
 
 /** The address box: opening the page is always a press of its button. */
@@ -312,7 +322,8 @@ export async function renderAdd(ctx: ViewContext): Promise<void> {
       const watch = await api.getWatch({ name: `watches/${again}` });
       await openPage(ctx, body, { uri: watch.uri, allowHttp: false, watch });
     } catch (error) {
-      fill(body, el('p', { class: 'warn' }, errorMessage(error)));
+      const others = kitButton('看所有监视', () => ctx.go('/watches'), { size: 's' });
+      fill(body, refused(errorMessage(error), others));
     }
     return;
   }
