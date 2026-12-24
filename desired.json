@@ -3,18 +3,18 @@
   "convergence": {
     "api": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "books": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "f35b2c6dfa8db963414c0bc34b0a255d6e48ac14",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "codex-gateway": {
       "desired": "448756e1d44d5a22756a88552176459d8a97295c",
@@ -33,8 +33,8 @@
     },
     "flows": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "17b1a6c04345b6374ee1af9f95f70391f657032a",
@@ -58,8 +58,8 @@
     },
     "memory": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "model-router": {
       "desired": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
@@ -68,18 +68,18 @@
     },
     "money": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "newsletter": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "39d3c67070caff33d954d9b300833a06cef3ebb7",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
@@ -88,8 +88,8 @@
     },
     "piano": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "platform": {
       "desired": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
@@ -98,7 +98,7 @@
     },
     "private": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "14e60915a21ea84d601d815f4551a0241ec4dea6",
+      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
       "state": "due"
     },
     "recall": {
@@ -113,8 +113,8 @@
     },
     "storage": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "tasks": {
       "desired": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
@@ -133,8 +133,8 @@
     },
     "ui": {
       "desired": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "observed": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
-      "state": "due"
+      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
+      "state": "converged"
     },
     "watch": {
       "desired": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8",
@@ -162,7 +162,7 @@
     "tree": "31bd2c7e8303d7a33bb080f7aac4ffd71883a044"
   },
   "holds": [],
-  "run": 51573876093,
+  "run": 51575463421,
   "units": {
     "api": {
       "kind": "worker",
