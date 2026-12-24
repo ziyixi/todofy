@@ -76,15 +76,20 @@ it('leaves out the alarms that only look for missed runs, and stopped tasks', ()
   expect(busyTimes(stores, START, [])).toEqual(published.times);
 });
 
-it('has the time of a task that no channel is named for, and no time that is none of a task', () => {
+it('has the time of a task that no channel is named for', () => {
   const { stores, set } = records();
   set('loose', { cron: '15 14 * * *' });
   expect(busyTimes(stores, START, [])).toContainEqual(at('14:15'));
-  // Two channels a few minutes apart: with a single conversation one alarm would do for both, but there are two.
-  set('late', { channel: 'finance', cron: '57 19 * * 3' });
-  expect(busyTimes(stores, START, [])).toEqual(
-    expect.arrayContaining([at('19:52', ['Sun']), at('19:57', ['Wed'])]) as unknown,
-  );
+});
+
+it("has a channel's fixed times, and its tasks' own while older alarms may still ring at them", () => {
+  const { stores } = records();
+  stores.schedules.setSlots('ops', ['10:33', '12:33', '21:33'], START);
+  stores.schedules.setSlots('main', ['07:30', '12:00', '22:00'], START);
+  const found = busyTimes(stores, START, []);
+  const again = ['07:30', '10:33', '12:00', '12:33', '21:33', '22:00'].map((time) => at(time));
+  // The weekly task is done at 22:00 now, and the reminder at 22:00 of its day.
+  expect(found).toEqual([REMINDER, ...again.slice(0, 4), at('19:52', ['Sun']), ...again.slice(4)]);
 });
 
 it('follows a change at once, and is written again only when it changed or half a day passed', async () => {
@@ -101,11 +106,13 @@ it('follows a change at once, and is written again only when it changed or half 
   expect(put).toHaveBeenCalledTimes(3);
 });
 
-it('keeps a reminder for an hour after it rang, while the assistant may still tell it', async () => {
-  const { stores } = records();
+it('keeps a reminder for an hour after its time, while the assistant may still be at it', async () => {
+  const { stores, set } = records();
   const { r2, times } = bucket();
   const rung = Date.parse(REMINDER.at);
   await publishBusyTimes(r2, stores, START);
+  // Told, and so no longer in the registry's list.
+  set('told', { enabled: false }, rung);
   for (const now of [rung, rung + 5 * MINUTE, rung + 59 * MINUTE]) {
     await publishBusyTimes(r2, stores, now);
     expect(times()).toContainEqual(REMINDER);
@@ -114,16 +121,16 @@ it('keeps a reminder for an hour after it rang, while the assistant may still te
   expect(times()).not.toContainEqual(REMINDER);
 });
 
-it('stops no call when the bucket is missing, fails or holds something else', async () => {
+it('goes on when the bucket is missing, fails or holds something else', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const { stores } = records();
-  await publishBusyTimes(undefined, stores, START);
+  expect(await publishBusyTimes(undefined, stores, START)).toBe(true);
   expect(warn).not.toHaveBeenCalled();
   const broken = bucket();
   broken.put.mockRejectedValueOnce(new Error('Synthetic R2 failure with private words'));
-  await publishBusyTimes(broken.r2, stores, START);
+  expect(await publishBusyTimes(broken.r2, stores, START)).toBe(false);
   expect(warn.mock.calls).toEqual([['busy_times_not_written']]);
-  await publishBusyTimes(broken.r2, stores, START);
+  expect(await publishBusyTimes(broken.r2, stores, START)).toBe(true);
   expect(broken.times()).toEqual(published.times);
   for (const other of ['{}', 'null', '{"times":1}', 'not JSON']) {
     broken.write(other);
@@ -143,7 +150,7 @@ it('waits only seconds for a bucket that never answers', async () => {
   write.put.mockImplementation(silent);
   const both = Promise.all([publishBusyTimes(read.r2, stores, START), publishBusyTimes(write.r2, stores, START)]);
   await vi.advanceTimersByTimeAsync(3_000);
-  await both;
+  expect(await both).toEqual([false, false]);
   expect(read.put).not.toHaveBeenCalled();
   expect(write.put).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenCalledTimes(2);

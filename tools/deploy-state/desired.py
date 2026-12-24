@@ -654,8 +654,8 @@ def failures(
     verdicts: Mapping[str, dict],
 ) -> dict[str, dict]:
     """Per unit, the failed releases of one desired commit: carried over while no release job ran it, counted once
-    for each failed job (a run read twice counts once), dropped after a successful one. A job that succeeded while the
-    unit is still due to run the commit (`verdicts`) waited out a busy time and released nothing: that ends no failure."""
+    for each failed job (a run read twice counts once), dropped after a successful one. A job that succeeded while
+    the unit is still due to run the commit (`verdicts`) only waited for a busy time to end, which ends no failure."""
     previous = previous or {}
     carried = previous.get("failures")
     found = {
@@ -669,7 +669,9 @@ def failures(
         before = found.get(unit)
         if conclusion == "success":
             verdict = verdicts.get(unit, {})
-            waited = verdict.get("state") in {"due", "unknown"} and verdict.get("desired") == (before or {}).get("source")
+            waited = verdict.get("state") in {"due", "unknown"} and verdict.get("desired") == (before or {}).get(
+                "source"
+            )
             if not waited:
                 found.pop(unit, None)
             continue

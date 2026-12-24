@@ -7,7 +7,7 @@ preflight). A release that has to wait ends without having changed anything and 
 Deploy then starts itself again at that time (.github/workflows/deploy-resume.yml).
 
 A list that cannot be read stops no release, or a broken unit could never be fixed: the release goes on with a warning,
-and the daily reconcile fails until the list is there and fresh. The same holds for a day without a gap: past MAX_WAIT
+and the daily reconcile fails until the list is right and fresh. The same holds for a day without a gap: past MAX_WAIT
 the release goes on. The public log says only that a release waits and until when, never a time of the list.
 """
 
@@ -198,7 +198,17 @@ def waits(
 
 
 def check(cloud: Api, account: str, unit: str, now: datetime, root: Path = ROOT) -> None:
-    """The daily reconcile's look at a unit's list, which a release only warns about."""
+    """The daily reconcile's look at a unit's list, which a release only warns about. There is none before the Worker
+    first wrote it, on a new or rebuilt account; one that is there is written again for ever."""
     busy = of(unit, root)
-    if busy is not None and now - fetch(cloud, account, busy).written > FRESH:
+    if busy is None:
+        return
+    try:
+        written = fetch(cloud, account, busy).written
+    except ReleaseError as error:
+        if str(error) != "PROVIDER_HTTP_404":
+            raise
+        print(f"::warning::RELEASE_BUSY_TIMES_NOT_WRITTEN_YET {unit}")
+        return
+    if now - written > FRESH:
         raise ReleaseError("BUSY_TIMES_STALE")

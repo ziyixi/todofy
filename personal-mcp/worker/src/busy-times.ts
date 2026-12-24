@@ -1,12 +1,16 @@
 /**
- * When the assistant works on this server (contracts/busy-times-v1): the times its alarms ring at, kept beside the
- * backups for the release, which stays clear of them (config/deploy.toml `[[busy]]`, docs/ci-cd.md "Busy times"). They
- * are the registry's own alarms (alarm-tools.ts), so a changed task or slot moves the release's quiet minutes too, and
- * nobody keeps a second list. The object says when, never what. An alarm that only looks for missed runs is left out: it
- * is none of the times the owner set, and nearly always finds nothing.
+ * When the assistant works on this server (contracts/busy-times-v1): kept beside the backups for the release, which
+ * stays clear of these times (config/deploy.toml `[[busy]]`, docs/ci-cd.md "Busy times"). They come from the registry, so
+ * a changed task or fixed time moves the release's quiet minutes too, and nobody keeps a second list: every alarm the
+ * assistant is to have (alarm-tools.ts), and each task's own time, at which it starts while the former alarms still
+ * ring, or with an assistant whose scheduler holds every task by itself. The object says when, never what. An alarm that
+ * only looks for missed runs is left out: it is none of the times the owner set, and nearly always finds nothing.
  */
 import { within } from '@ziyixi/worker-kit/dependency';
 import { alarms } from './alarm-tools.ts';
+import { type Alarm, alarmsFor } from './alarms.ts';
+import { parseSchedule } from './cron.ts';
+import { cronOf } from './schedules.ts';
 import type { AssistantRecordStores } from './schedule-tools.ts';
 
 export const BUSY_TIMES_FORMAT = 'busy-times-v1';
@@ -35,21 +39,24 @@ function justRung(busy: BusyTime, now: number): boolean {
   return at <= now && now - at < HOUR_MS;
 }
 
+/** When the enabled tasks themselves are due. */
+function ownTimes(stores: AssistantRecordStores, now: number): BusyTime[] {
+  return stores.schedules.enabledTasks(now).flatMap((row): BusyTime[] => {
+    if (row.once_at !== null) return [{ at: new Date(row.once_at).toISOString() }];
+    const schedule = parseSchedule(cronOf(row));
+    return schedule === null ? [] : alarmsFor([{ task: row.task, schedule }]).map(clockTime);
+  });
+}
+
+const clockTime = ({ time, time_zone, days }: Alarm): BusyTime => ({ time, time_zone, days });
+
 /** The times from `now` on, and those of the list `before` that have just been. */
 export function busyTimes(stores: AssistantRecordStores, now: number, before: readonly BusyTime[]): BusyTime[] {
-  const found = alarms(stores, now);
-  // A task without a channel has its alarm only in the list for a single conversation.
-  const homeless = new Set(found.tasks_without_channel);
-  const apart = found.alarms_one_chat.filter(({ tasks }) => tasks.some((task) => homeless.has(task)));
-  const set = [...found.alarms, ...apart]
-    .filter((alarm) => !alarm.make_up)
-    .map((alarm): BusyTime => {
-      if ('at' in alarm) return { at: alarm.at };
-      return { time: alarm.time, time_zone: alarm.time_zone, days: alarm.days };
-    });
-  const entries = new Map(
-    [...before.filter((busy) => justRung(busy, now)), ...set].map((busy) => [JSON.stringify(busy), busy]),
-  );
+  const rings = alarms(stores, now)
+    .alarms.filter((alarm) => !alarm.make_up)
+    .map((alarm) => ('at' in alarm ? { at: alarm.at } : clockTime(alarm)));
+  const all = [...before.filter((busy) => justRung(busy, now)), ...rings, ...ownTimes(stores, now)];
+  const entries = new Map(all.map((busy) => [JSON.stringify(busy), busy]));
   return [...entries].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, busy]) => busy);
 }
 

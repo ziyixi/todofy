@@ -164,7 +164,8 @@ every Deploy release reads what to run.
   how many runs failed it, when the last one ended and its id). While the unit is still due to run that commit it is
   `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that end, at most a day (less 10
   minutes, so the hourly run retries), releases nothing and fails the Deploy run (`Fail while a release waits after its
-  failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
+  failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it;
+  a job that only waited for a busy time to end does not.
   Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
   and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
   A Worker without a verified release so far holds nobody: it is named in the output `unreleased`, the units that bind

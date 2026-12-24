@@ -3,8 +3,11 @@ import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import {
   blackhole,
+  callReal,
+  eventually,
   expect,
   expectCall,
+  fail,
   onCall,
   reply,
   serviceTest,
@@ -158,6 +161,20 @@ for (const binding of ['BACKUPS', 'BACKUP_COPIES'])
     await tool(service, 'send_test_event', { request_id: crypto.randomUUID() });
     await deliveries.called(before + 1);
   });
+
+serviceTest('writes when the assistant is at work after a task changed, again when R2 fails', async (context) => {
+  const service = await start(context);
+  const bucket = context.binding('BACKUPS');
+  const lists = () => bucket.calls.filter(({ input }) => input.method === 'put' && input.key === 'busy-times.json');
+  expectCall(bucket, { method: 'put', key: 'busy-times.json' }).willOnce(fail()).willRepeatedly(callReal());
+  await tool(service, 'schedule_set', { task: 'synthetic', name: 'Synthetic task', cron: '30 7 * * *' });
+  await service.logged(/busy_times_not_written/u);
+  await service.advanceClock(60_000);
+  await eventually(() => {
+    expect(lists()).toHaveLength(2);
+  });
+  expect(JSON.stringify(lists().at(-1)?.input.args)).toContain('07:30');
+});
 
 statusFaults('personal-mcp', [], copies, emptyStore);
 backupFaults({ ready: emptyStore, fill: record });

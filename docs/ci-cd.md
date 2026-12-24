@@ -1097,21 +1097,26 @@ Releases have no set hours, with one exception (owner, 2026-12-24): Personal MCP
 the times at which the assistant works through its scheduled tasks on it. A `[[busy]]` in
 [`config/deploy.toml`](../config/deploy.toml) names the unit, how many minutes before and after each time count
 (`before_minutes`, `after_minutes`: 10 each) and where the unit publishes its times. The times are not written there:
-Personal MCP writes them from the assistant's alarms to its own bucket
-([busy-times-v1](../contracts/busy-times-v1/README.md)) whenever a scheduled task or a channel's fixed times change.
+Personal MCP writes them from the assistant's alarms and tasks to its own bucket
+([busy-times-v1](../contracts/busy-times-v1/README.md)) seconds after a scheduled task or a channel's fixed times change.
 
 The shared recipe looks at them in its preflight, once it holds the unit's lock and right before the first step that
 changes anything ([`busy_times.py`](../tools/cloud-release/busy_times.py)):
 
 - **In a busy time**, or less than three minutes before one, the release job ends green without a change or a receipt
-  (`RELEASE_WAITS <unit> until=…`). The unit stays `due`, which Home shows as 收敛中 and not as a failure. Deploy's job
-  `resume` starts Deploy resume, which starts Deploy again when the time is over. Every other unit goes ahead,
-  Home too, as after a hold. Windows that overlap, or leave no three minutes between them, count as one.
-- **An urgent release** goes through with `through_busy_times` on a dispatch of Deploy. So does a repair that
-  someone dispatches; the daily repair leaves the unit for the next day. A rollback after a failed check never waits.
+  (`RELEASE_WAITS <unit> until=…`). The unit stays `due`, which Home shows as 收敛中 and not as a failure; a failure it had
+  before keeps its count. Deploy's job `resume` starts Deploy resume, which starts Deploy again when the time is over.
+  Every other unit goes ahead, but for Home, which binds Personal MCP and follows its release as always
+  ([order](#production-ordering-and-recovery)). Two times with a gap of ten minutes or less count as one: a release that
+  comes back would miss it.
+- **An urgent release** goes through with `through_busy_times` on a dispatch of Deploy. A run that waits behind another
+  one can be replaced by a newer run without it, and then shows as cancelled: dispatch it again. A repair that someone
+  dispatches goes through too. The daily one, which needs fifteen minutes before the next busy time, passes the unit over
+  until the next day and still concludes `success`. A rollback after a failed check never waits.
 - **When the times cannot be read**, the release goes on with a warning (`RELEASE_BUSY_TIMES_UNREADABLE`), or a broken
-  Personal MCP could not be fixed. The daily reconcile fails instead while the list is missing, wrong or more than three
-  days old. A day without a gap holds a release for three hours at most (`RELEASE_BUSY_WITHOUT_A_GAP`).
+  Personal MCP could not be fixed. The daily reconcile fails instead while the list is wrong or more than three days
+  old, and only warns while there is none (`RELEASE_BUSY_TIMES_NOT_WRITTEN_YET`: a new or rebuilt account). A day without
+  a gap holds a release for three hours at most (`RELEASE_BUSY_WITHOUT_A_GAP`).
 
 Times follow their own time zone through both changes of clocks. Only the unit's own release waits, not those of the
 services it calls.

@@ -219,10 +219,10 @@ class GoesOn(Fixture):
         some = [time for time in every if "12:00" <= time <= "14:40"]
         self.assertEqual(self.until(daily(*some), "2026-12-24T20:00:00"), "2026-12-24T22:50:00Z")
 
-    def test_the_daily_look_fails_for_a_list_that_is_gone_or_no_longer_kept_up(self):
+    def test_the_daily_look_fails_for_a_list_that_is_wrong_or_no_longer_kept_up(self):
         now = utc("2026-12-24T20:00:00")
         for answer, code in (
-            (404, "PROVIDER_HTTP_404"),
+            (403, "PROVIDER_HTTP_403"),
             (listed(written="2026-12-21T19:59:00Z"), "BUSY_TIMES_STALE"),
             ({}, "BUSY_TIMES_INVALID"),
         ):
@@ -234,6 +234,10 @@ class GoesOn(Fixture):
                 busy_times.check(cloud(answer)[0], "account", "watch", now, self.root)
         busy_times.check(cloud(listed(written="2026-12-21T20:01:00Z"))[0], "account", "watch", now, self.root)
         busy_times.check(cloud(500)[0], "account", "tasks", now, self.root)
+        # A new or rebuilt account: the Worker has not written it yet.
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            busy_times.check(cloud(404)[0], "account", "watch", now, self.root)
+        self.assertIn("::warning::RELEASE_BUSY_TIMES_NOT_WRITTEN_YET watch\n", log.getvalue())
 
 
 class Config(unittest.TestCase):

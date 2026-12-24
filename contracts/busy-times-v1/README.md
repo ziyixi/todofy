@@ -7,7 +7,7 @@ the object's place and how many minutes around each time count are in [`config/d
 (`[[busy]]`); what a release does then is in [CI/CD](../../docs/ci-cd.md#busy-times).
 
 The only producer is Personal MCP ([`personal-mcp/worker/src/busy-times.ts`](../../personal-mcp/worker/src/busy-times.ts)):
-the times at which the assistant's alarms ring.
+the times at which the assistant's alarms ring, and those its scheduled tasks are due at.
 
 | Field | Meaning |
 | --- | --- |

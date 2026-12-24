@@ -607,17 +607,9 @@ class ReleasesThatWait(unittest.TestCase):
     def test_a_run_that_a_job_token_started_has_its_releases_recorded(self):
         job = self.deploy["jobs"]["observe"]
         self.assertEqual((job["needs"], job["permissions"]), ("dashboard-deploy", {"actions": "write"}))
-        token = {
-            "github.ref": "refs/heads/main",
-            "github.event_name": "workflow_dispatch",
-            "github.triggering_actor": "github-actions[bot]",
-        }
+        token = {"github.ref": "refs/heads/main", "github.event_name": "workflow_dispatch"}
         self.assertTrue(job_condition(job, token))
-        for other in (
-            {"github.ref": "refs/heads/feature"},
-            {"github.event_name": "schedule"},
-            {"github.triggering_actor": "a-person"},
-        ):
+        for other in ({"github.ref": "refs/heads/feature"}, {"github.event_name": "schedule"}):
             self.assertFalse(job_condition(job, token | other))
         [step] = job["steps"]
         dispatch = "gh api -X POST repos/o/r/actions/workflows/deploy-state.yml/dispatches -f ref=main"

@@ -54,6 +54,10 @@ stopped task changes none of them. What is done on which day is in the tasks' ow
 - **Missed runs** need no alarm of their own: any later one of the channel hands them out, as long as they are
   [worth making up](assistant-records.md#how-a-missed-run-is-made-up).
 - `alarms_one_chat` has the fixed times of all channels together, each once.
+- **Releases keep clear of them.** Seconds after a change, the store writes the times of all alarms and tasks, never what
+  they do, to `busy-times.json` in its bucket (`worker/src/busy-times.ts`). No release of this Worker starts from ten
+  minutes before to ten minutes after one: it waits and goes on by itself
+  ([CI/CD](../../docs/ci-cd.md#busy-times), which also has the way through for an urgent one).
 
 ### Alarms by task time
 

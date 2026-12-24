@@ -1233,7 +1233,8 @@ class CiJobsTests(unittest.TestCase):
         self.assertIn("needs: [record, storage-deploy]", job)
         self.assertIn(
             "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false'"
-            " || contains(needs.record.outputs.unreleased, '|storage|'))",
+            " || contains(needs.record.outputs.unreleased, '|storage|'))"
+            " && needs.storage-deploy.outputs.busy_until == ''",
             job,
         )
         self.assertIn("needs.record.outputs.tasks_deploy == 'true' }}", job)
@@ -1241,6 +1242,7 @@ class CiJobsTests(unittest.TestCase):
         # A VPS service has no placeholder: its first release holds the Worker that waits for it.
         router = ci_jobs.deploy_job(public(), "model-router", ["codex-gateway"], name="model-router deploy")
         self.assertNotIn("unreleased", router)
+        self.assertNotIn("busy_until", router)
 
     def test_a_release_job_passes_only_its_units_secrets_and_explains_its_permissions(self):
         """zizmor's secrets-inherit and undocumented-permissions: a job names each secret its unit's release reads (the
