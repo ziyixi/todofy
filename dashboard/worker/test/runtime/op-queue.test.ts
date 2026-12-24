@@ -3,16 +3,16 @@
  * test/stubs/home-queue-probe.js, whose wall-clock Alarm stays off and which runs one Alarm at a pinned instant), stub
  * apps over real `Ops` service bindings. The guardrails' ledger rows are recorded as the guardrails write them. Covered:
  * an app's run over ops.catalog.v1 (runOp once, getOpRun later, the result in the ledger and the audit), a lost answer
- * sent again with the same run id and input, an app's refusal, the agent's runs refused once the owner stopped it, a shed
- * through setGuard and its undo, a shed over another
- * override (never the agent's over the owner's, never over a stop set on Home, never a shorter one), an interrupted
- * shed never applied again once the owner's override replaced it, each of Home's
- * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
- * takes; a usage window run from a line's anomaly item, which clears the item and passes, and from an exhaustion item,
- * which does not; an interrupted usage window, the open windows' cap and a window ended on 用量; a backup
- * verification's steps in the Alarm), the Alarm shared with the backup (one Alarm, the earliest due), no
- * queue work while a restore is unfinished, a tick that never runs the queue, and the outbound bounds of a tick and of
- * an Alarm with a full queue. All values are synthetic.
+ * sent again with the same run id and input, an app's refusal, a card's runs refused once the owner stopped the agent, a
+ * shed through setGuard and its undo on Home, a shed over another override (never the agent's over the owner's, never
+ * over a stop set on Home, never a shorter one), an interrupted shed never applied again once the owner's override
+ * replaced it, each of Home's own operations through its existing code path (a refresh of an app that stays
+ * unreachable: the reads its verification takes; a usage window run from a line's anomaly item, which clears the item
+ * and passes, and from an exhaustion item, which does not; an interrupted usage window, the open windows' cap and a
+ * window ended on 用量; a backup verification's steps in the Alarm), the Alarm shared with the backup (one Alarm, the
+ * earliest due), no queue work while a restore is unfinished, a tick that never runs the queue, and the outbound
+ * bounds of a tick and of an Alarm with a full queue. A run from its error to its end is in
+ * runtime/repair-way.test.ts. All values are synthetic.
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -57,16 +57,15 @@ let ids = 0;
 const uuid = (): string => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`;
 const runId = (): string => `op-${uuid()}`;
 
-/** A queued run as the guardrails record it: Mail Hero's backup_now by the agent, by default. */
+/** A queued run as the guardrails record it: Mail Hero's backup_now, started by its error's card, by default. */
 function row(fields: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     run_id: runId(),
     at: T,
     via: 'ops',
-    lease_id: 'l-synthetic',
-    request_id: null,
+    lease_id: null,
+    request_id: 'h-synthetic',
     item: null,
-    rule_id: 'R-mail-hero-41',
     kind: 'run',
     app: 'mail-hero',
     op: 'backup_now',
@@ -166,7 +165,7 @@ describe("an app's run over ops.catalog.v1", () => {
     await home.probeRecord([run]);
     await home.probeAlarm(T);
     expect(await flows.callsOf('mail-hero', 'runOp')).toEqual([
-      [{ run_id: id, op: 'backup_now', target: null, until: null, reason: 'agent_rule', via: 'agent' }],
+      [{ run_id: id, op: 'backup_now', target: null, until: null, reason: 'error_card', via: 'agent' }],
     ]);
     expect(await runs(home)).toMatchObject([{ state: 'running', calls: 1, sends: 1, next_at: T + MIN }]);
     // The object armed its Alarm for that read.
@@ -177,9 +176,9 @@ describe("an app's run over ops.catalog.v1", () => {
     expect(await runs(home)).toMatchObject([
       { state: 'succeeded', code: null, next_at: null, counters: '{"files":7,"bytes":4096}' },
     ]);
-    expect(
-      await home.probeSelect("SELECT via, lease_id, rule_id, op, result FROM ops_audit WHERE op = 'run_result'"),
-    ).toEqual([{ via: 'ops', lease_id: 'l-synthetic', rule_id: 'R-mail-hero-41', op: 'run_result', result: 'ok' }]);
+    expect(await home.probeSelect("SELECT via, request_id, op, result FROM ops_audit WHERE op = 'run_result'")).toEqual(
+      [{ via: 'ops', request_id: 'h-synthetic', op: 'run_result', result: 'ok' }],
+    );
     // Nothing is due: the Alarm is disarmed (no bucket here, so no backup either).
     expect(await home.probeArmed()).toBeNull();
   });
@@ -222,11 +221,11 @@ describe("an app's run over ops.catalog.v1", () => {
   });
 });
 
-describe("the agent's runs", () => {
+describe("a card's runs", () => {
   it("are refused before they reach their app once the owner stopped the agent; the owner's go on", async () => {
     const { h: flows, home } = await start();
     const agent = row();
-    const owner = row({ via: 'ops_owner', lease_id: null, request_id: 'r-own', rule_id: null });
+    const owner = row({ via: 'ops_owner', request_id: 'r-own' });
     await home.probeRecord([agent, owner]);
     // The owner's command lowers the agent mode after the run was accepted, before the next Alarm sends it.
     await storeAgentMode(home, 'off', T);
@@ -246,16 +245,14 @@ describe("the agent's runs", () => {
 });
 
 describe("the guard's runs", () => {
-  it("sheds an app through setGuard until the run's end, and its undo clears it", async () => {
+  it("sheds an app through setGuard until the run's end, and the owner's undo on Home clears it", async () => {
     const { h: flows, home } = await start();
     const shed = row({
       op: 'shed',
       undo: 'expires',
       until: T + 5 * HOUR,
       via: 'ops_owner',
-      lease_id: null,
       request_id: 'r-shed',
-      rule_id: null,
     });
     await home.probeRecord([shed]);
     await home.probeAlarm(T);
@@ -269,18 +266,13 @@ describe("the guard's runs", () => {
       run_id: shed.run_id,
     });
     expect(await runs(home)).toMatchObject([{ state: 'succeeded', effect_until: T + 5 * HOUR }]);
-    const undo = row({
-      kind: 'undo',
-      op: 'shed',
-      undo: 'expires',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-undo',
-      rule_id: null,
-      undo_of: shed.run_id,
-      at: T + MIN,
-    });
-    await home.probeRecord([undo]);
+    expect(await home.probeArmed()).toBeNull();
+    // The owner takes it back on Home, with a passkey for exactly that change: the Alarm comes for it at once.
+    const change = shed.run_id as string;
+    const proof = await flows.prove({ kind: 'undo', change });
+    const undone = await flows.post(`/api/v1/opsChanges/${change}:undo`, { proof, request_id: uuid() });
+    expect(undone.status).toBe(200);
+    expect(await home.probeArmed()).toBe(T);
     await home.probeAlarm(T + MIN);
     expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([
       [{ level: 'normal', reason: 'quota_normal', until: null }],
@@ -295,7 +287,7 @@ describe("the guard's runs", () => {
     const answer = await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal', proof });
     expect(answer.status).toBe(200);
     await flows.callsOf('mail-hero', 'setGuard');
-    await home.probeRecord([row({ op: 'shed', undo: 'expires', until: T + HOUR, rule_id: 'R-mail-hero-44' })]);
+    await home.probeRecord([row({ op: 'shed', undo: 'expires', until: T + HOUR })]);
     await home.probeAlarm(T);
     expect(await runs(home)).toMatchObject([{ state: 'refused', code: 'override_active' }]);
     expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([]);
@@ -309,9 +301,7 @@ describe('a shed over another override', () => {
       undo: 'expires',
       until,
       via: 'ops_owner',
-      lease_id: null,
       request_id: `r-${uuid()}`,
-      rule_id: null,
       ...fields,
     });
   const undone = async (home: QueueProbe, id: unknown) =>
@@ -343,16 +333,12 @@ describe('a shed over another override', () => {
     await home.probeRecord([
       shed(T + 2 * HOUR, {
         via: 'ops',
-        lease_id: 'l-synthetic',
-        request_id: null,
-        rule_id: 'R-mail-hero-44',
+        request_id: 'h-synthetic',
         at: T + MIN,
       }),
       shed(T + 9 * HOUR, {
         via: 'ops',
-        lease_id: 'l-synthetic',
-        request_id: null,
-        rule_id: 'R-mail-hero-44',
+        request_id: 'h-synthetic',
         at: T + MIN,
       }),
     ]);
@@ -411,9 +397,7 @@ describe('an interrupted shed', () => {
       undo: 'expires',
       until: T + 5 * HOUR,
       via: 'ops_owner',
-      lease_id: null,
       request_id: 'r-cut',
-      rule_id: null,
     });
     await home.probeRecord([shed]);
     await home.probeSelect(
@@ -443,7 +427,7 @@ describe('an interrupted shed', () => {
 describe("Home's own operations", () => {
   it('refresh: the due statuses and probes, then the digest', async () => {
     const { h: flows, home } = await start();
-    await home.probeRecord([row({ app: 'home', op: 'refresh', rule_id: 'R-home-41', at: T + 11 * MIN })]);
+    await home.probeRecord([row({ app: 'home', op: 'refresh', at: T + 11 * MIN })]);
     await home.probeAlarm(T + 11 * MIN);
     expect(await runs(home)).toMatchObject([{ state: 'succeeded', counters: '{"fetched":1}' }]);
     for (const app of ['mail-hero', 'todofy', 'watch'] as const)
@@ -453,7 +437,7 @@ describe("Home's own operations", () => {
   it("refresh of an app that stays unreachable: Home's failed reads after it judge the app's reachability again, not its status's conditions", async () => {
     const { h: flows, home } = await start();
     await flows.answer('mail-hero', 'status', { throw: 'unavailable' });
-    await home.probeRecord([row({ app: 'home', op: 'refresh', rule_id: 'R-home-41', at: T + 11 * MIN })]);
+    await home.probeRecord([row({ app: 'home', op: 'refresh', at: T + 11 * MIN })]);
     await home.probeAlarm(T + 11 * MIN);
     expect(await runs(home)).toMatchObject([{ state: 'succeeded' }]);
     const end = T + 11 * MIN;
@@ -475,7 +459,7 @@ describe("Home's own operations", () => {
 
   it("canary_run: a manual run of the queue's own, apart from the owner's daily ones", async () => {
     const { h: flows, home } = await start();
-    const run = row({ app: 'home', op: 'canary_run', rule_id: 'R-home-41' });
+    const run = row({ app: 'home', op: 'canary_run' });
     await home.probeRecord([run]);
     await home.probeAlarm(T);
     expect(
@@ -504,7 +488,7 @@ describe("Home's own operations", () => {
         run_url: 'https://github.com/example/cloud/actions/runs/12001',
       },
     });
-    await home.probeRecord([row({ run_id: `op-${request}`, app: 'home', op: 'website_sync', rule_id: 'R-home-41' })]);
+    await home.probeRecord([row({ run_id: `op-${request}`, app: 'home', op: 'website_sync' })]);
     await home.probeAlarm(T);
     expect(await flows.callsOf('notion-publish', 'requestSync')).toEqual([[{ request_id: request }]]);
     expect(await runs(home)).toMatchObject([{ state: 'succeeded' }]);
@@ -528,7 +512,6 @@ describe("Home's own operations", () => {
     const byItem = row({
       app: 'home',
       op: 'usage_window',
-      rule_id: 'R-home-41',
       undo: 'expires',
       until: T + 6 * HOUR,
       params: { until: T + 6 * HOUR },
@@ -539,9 +522,7 @@ describe("Home's own operations", () => {
       op: 'usage_window',
       undo: 'expires',
       via: 'ops_owner',
-      lease_id: null,
       request_id: 'r-mcp',
-      rule_id: null,
       until: T + 2 * HOUR,
       params: { until: T + 2 * HOUR },
     });
@@ -589,7 +570,9 @@ describe("Home's own operations", () => {
     for (const offset of [-29, -22, -15, -8]) await store('do_requests', offset, 1000);
     await store('do_requests', -1, 5000);
     for (let offset = -7; offset <= -1; offset++) await store('r2_class_a', offset, 50_000);
+    // An anomaly's card waits for nothing, an exhaustion's half an hour.
     await flows.tick(T + 30 * MIN);
+    await flows.tick(T + HOUR);
     const items = async () =>
       home.probeSelect<{ number: number; code: string; active: number }>(
         "SELECT number, code, active FROM ops_items WHERE app = 'cloudflare' ORDER BY code",
@@ -599,28 +582,26 @@ describe("Home's own operations", () => {
       { code: 'do_requests_anomaly', active: 1 },
       { code: 'r2_class_a_exhaustion', active: 1 },
     ]);
-    // Each run as the guardrails record an agent's run of the item's rule.
     const run = (item: number) =>
       row({
         app: 'home',
         op: 'usage_window',
-        rule_id: 'R-home-41',
         undo: 'expires',
         item,
-        at: T + 31 * MIN,
-        until: T + 31 * MIN + 6 * HOUR,
-        params: { until: T + 31 * MIN + 6 * HOUR },
+        at: T + 61 * MIN,
+        until: T + 61 * MIN + 6 * HOUR,
+        params: { until: T + 61 * MIN + 6 * HOUR },
       });
     await home.probeRecord([run(anomaly?.number ?? 0), run(exhaustion?.number ?? 0)]);
-    await home.probeAlarm(T + 31 * MIN);
-    await home.probeAlarm(T + 32 * MIN);
+    await home.probeAlarm(T + 61 * MIN);
+    await home.probeAlarm(T + 62 * MIN);
     // The anomaly's window starts at yesterday's start; the other one now.
     expect(await home.probeSelect('SELECT quota, starts_at FROM usage_windows ORDER BY quota')).toEqual([
       { quota: 'do_requests', starts_at: Date.parse(`${day(-1)}T00:00:00Z`) },
-      { quota: 'r2_class_a', starts_at: T + 32 * MIN },
+      { quota: 'r2_class_a', starts_at: T + 62 * MIN },
     ]);
     // The next tick reads both conditions again: the verdicts on Home's item page.
-    await flows.tick(T + 60 * MIN);
+    await flows.tick(T + 90 * MIN);
     expect((await items()).map(({ code, active }) => [code, active])).toEqual([
       ['do_requests_anomaly', 0],
       ['r2_class_a_exhaustion', 1],
@@ -639,7 +620,6 @@ describe("Home's own operations", () => {
       row({
         app: 'home',
         op: 'usage_window',
-        rule_id: 'R-home-41',
         undo: 'expires',
         until: T + 6 * HOUR,
         params: { until: T + 6 * HOUR },
@@ -693,7 +673,6 @@ describe("Home's own operations", () => {
     const run = row({
       app: 'home',
       op: 'usage_window',
-      rule_id: 'R-home-41',
       undo: 'expires',
       at: T - 30 * MIN,
       until: T + 5 * HOUR,
@@ -738,9 +717,7 @@ describe("Home's own operations", () => {
       tier: 'T2',
       undo: 'manual',
       via: 'ops_owner',
-      lease_id: null,
       request_id: 'r-off',
-      rule_id: null,
       at: T + 10 * MIN,
     });
     expect(await sorting(false, T + 10 * MIN)).toEqual([]);
@@ -772,9 +749,7 @@ describe("Home's own operations", () => {
         tier: 'T2',
         undo: 'manual',
         via: 'ops_owner',
-        lease_id: null,
         request_id: 'r-mcp',
-        rule_id: null,
       }),
       row({
         app: 'home',
@@ -782,9 +757,7 @@ describe("Home's own operations", () => {
         tier: 'T2',
         undo: 'manual',
         via: 'home',
-        lease_id: null,
         request_id: 'r-home',
-        rule_id: null,
       }),
     ]);
     await home.probeAlarm(T);
@@ -812,7 +785,7 @@ describe("Home's own operations", () => {
     expect(await bucket.get('latest.json')).not.toBeNull();
     const keys = (await bucket.list()).objects.map((object) => object.key);
     await all(flows);
-    const owner = { app: 'home', op: 'backup_verify', via: 'home', lease_id: null, rule_id: null };
+    const owner = { app: 'home', op: 'backup_verify', via: 'home' };
     await home.probeRecord([row({ ...owner, request_id: 'r-verify-1', at })]);
     await home.probeAlarm(at);
     // No call: the run waits for the verification's first step, armed before the queue's next read.
@@ -881,9 +854,7 @@ describe('the outbound bounds', () => {
     const { h: flows, home } = await start();
     // Due before the tick: Home's refreshes first, then Mail Hero's runs (each answer lost: still a call).
     await home.probeRecord([
-      ...Array.from({ length: 5 }, (_, n) =>
-        row({ app: 'home', op: 'refresh', rule_id: 'R-home-41', at: T + 29 * MIN + n }),
-      ),
+      ...Array.from({ length: 5 }, (_, n) => row({ app: 'home', op: 'refresh', at: T + 29 * MIN + n })),
       ...Array.from({ length: 30 }, (_, n) => row({ at: T + 29 * MIN + 100 + n })),
     ]);
     await flows.tick(T + 30 * MIN);

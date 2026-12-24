@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { policySetting, signalsSetting, splitsSetting } from '../push-settings.ts';
+import { policySetting, signalsSetting } from '../push-settings.ts';
 
 const revision = 'a'.repeat(40);
 
 for (const [name, of, code] of [
   ['ops_policy', policySetting, /SETTINGS_POLICY_REFUSED/],
-  ['fix_splits', splitsSetting, /SETTINGS_FIX_SPLITS_REFUSED/],
   ['private_signals', signalsSetting, /SETTINGS_PRIVATE_SIGNALS_REFUSED/],
 ])
   test(`writes ${name} byte for byte, and nothing that is not one`, () => {

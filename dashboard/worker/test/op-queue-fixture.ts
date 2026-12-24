@@ -161,16 +161,15 @@ let runs = 0;
 /** A run id as the guardrails make them. */
 const runId = (): string => `op-00000000-0000-4000-8000-${String(++runs).padStart(12, '0')}`;
 
-/** A queued run as the guardrails record it (Mail Hero's backup_now by the agent, by default). */
+/** A queued run as the guardrails record it (Mail Hero's backup_now that Home starts by a card, by default). */
 export function queued(t: Setup, fields: Partial<NewLedgerRow> = {}): LedgerRow {
   return t.ledger.record({
     run_id: runId(),
     at: NOW,
     via: 'ops',
-    lease_id: 'l-1',
-    request_id: null,
+    lease_id: null,
+    request_id: 'h-1',
     item: null,
-    rule_id: 'R-mail-hero-41',
     kind: 'run',
     app: 'mail-hero',
     op: 'backup_now',
@@ -180,7 +179,6 @@ export function queued(t: Setup, fields: Partial<NewLedgerRow> = {}): LedgerRow 
     until: null,
     params: {},
     undo_of: null,
-    state: 'queued',
     ...fields,
   });
 }
@@ -205,13 +203,9 @@ export const row = (t: Setup, id: string): LedgerRow => {
 export const results = (t: Setup) =>
   t.readRows<{
     via: string;
-    lease_id: string | null;
     request_id: string | null;
     item: number | null;
-    rule_id: string | null;
     op: string;
     params: string;
     result: string;
-  }>(
-    "SELECT via, lease_id, request_id, item, rule_id, op, params, result FROM ops_audit WHERE op = 'run_result' ORDER BY rowid",
-  );
+  }>("SELECT via, request_id, item, op, params, result FROM ops_audit WHERE op = 'run_result' ORDER BY rowid");

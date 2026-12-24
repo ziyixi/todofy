@@ -11,7 +11,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_WORKER_CALLS } from '../src/api-types.ts';
 import { endRestoredRuns, type LedgerRow, type NewLedgerRow } from '../src/guardrails/ledger.ts';
 import { newId } from '../src/guardrails/tokens.ts';
-import { CLEARED, runVerdict } from '../src/guardrails/verify.ts';
+import { runVerdict } from '../src/guardrails/verify.ts';
 import {
   CALLS_MAX,
   DISPATCH_MAX_AGE_MS,
@@ -56,8 +56,7 @@ afterEach(() => {
 beforeAll(loadPolicy);
 
 /** A run of the owner's through `/ops-owner`, and their undo of the run `undo_of`. */
-const byOwner = (request_id: string) =>
-  ({ via: 'ops_owner', lease_id: null, rule_id: null, request_id }) as const satisfies Partial<NewLedgerRow>;
+const byOwner = (request_id: string) => ({ via: 'ops_owner', request_id }) as const satisfies Partial<NewLedgerRow>;
 const undoing = (request_id: string, undo_of: string, op = 'shed') =>
   ({ ...byOwner(request_id), kind: 'undo', op, undo: 'expires', undo_of }) as const;
 const SHED = { op: 'shed', undo: 'expires', until: NOW + 5 * HOUR } as const;
@@ -117,7 +116,7 @@ describe("an app's run over ops.catalog.v1", () => {
     expect(mailHero.calls).toEqual([
       {
         method: 'runOp',
-        args: [{ run_id: id, op: 'backup_now', target: null, until: null, reason: 'agent_rule', via: 'agent' }],
+        args: [{ run_id: id, op: 'backup_now', target: null, until: null, reason: 'error_card', via: 'agent' }],
       },
     ]);
     expect(contractErrors('RunOpInput', mailHero.calls[0]?.args[0])).toEqual([]);
@@ -149,10 +148,8 @@ describe("an app's run over ops.catalog.v1", () => {
     expect(results(t)).toEqual([
       {
         via: 'ops',
-        lease_id: 'l-1',
-        request_id: null,
+        request_id: 'h-1',
         item: item.number,
-        rule_id: 'R-mail-hero-41',
         op: 'run_result',
         params: JSON.stringify({ run_id: id, op: 'backup_now' }),
         result: 'ok',
@@ -456,9 +453,7 @@ describe('the bounds of one step', () => {
     const t = setup(app(), homeOps);
     answering(t);
     const apps = Array.from({ length: 6 }, (_, n) => queued(t, { at: NOW + n }));
-    const own = Array.from({ length: 3 }, (_, n) =>
-      queued(t, { app: 'home', op: 'refresh', at: NOW + 10 + n, rule_id: 'R-home-41' }),
-    );
+    const own = Array.from({ length: 3 }, (_, n) => queued(t, { app: 'home', op: 'refresh', at: NOW + 10 + n }));
     expect(await t.queue.step(NOW + 20)).toEqual({
       due: 9,
       ended: 1,
@@ -497,7 +492,7 @@ describe("Home's own operations and the guard's runs", () => {
       resume: { state: 'succeeded', finished_at: NOW + 9 * MINUTE },
     });
     const t = setup(app(), homeOps);
-    const canary = queued(t, { app: 'home', op: 'canary_run', rule_id: 'R-home-41' });
+    const canary = queued(t, { app: 'home', op: 'canary_run' });
     await t.queue.step(NOW);
     expect(row(t, canary.run_id)).toMatchObject({ state: 'running', sends: 1, next_at: NOW + MINUTE });
     await t.queue.step(NOW + MINUTE);
@@ -510,7 +505,6 @@ describe("Home's own operations and the guard's runs", () => {
       tier: 'T2',
       undo: 'manual',
       via: 'home',
-      lease_id: null,
       request_id: 'r-3',
     });
     t.ledger.dispatch(interrupted.run_id, {
@@ -603,7 +597,7 @@ describe("Home's own operations and the guard's runs", () => {
 
   it("keeps only a Code as a run's code", async () => {
     const t = setup(app(), home({ start: { state: 'failed', code: `e${'x'.repeat(60)}` } }));
-    const run = queued(t, { app: 'home', op: 'website_sync', rule_id: 'R-home-41' });
+    const run = queued(t, { app: 'home', op: 'website_sync' });
     await t.queue.step(NOW);
     expect(row(t, run.run_id)).toMatchObject({ state: 'failed', code: 'unknown_code' });
   });
@@ -684,36 +678,19 @@ describe("the ledger's runs", () => {
 });
 
 describe('the verdict of a run', () => {
-  const item = (active: boolean, metrics: Record<string, number> = {}) => ({
-    active,
-    evidence: { codes: [], metrics, times: {}, ids: {} },
-  });
-  const decreased = { expect: 'decreased' as const, metric: 'backlog' };
+  const verdict = (state: LedgerRow['state'], active: boolean, observed: boolean) =>
+    runVerdict({ state }, { active }, observed);
 
-  it('waits until the run ended and Home read the condition again', () => {
+  it('waits until the run ended and Home read the condition again, then asks whether it is gone', () => {
     for (const state of ['queued', 'sent', 'running'] as const)
-      expect(runVerdict({ state, baseline: {} }, item(false), CLEARED, true)).toBe('pending');
-    expect(runVerdict({ state: 'succeeded', baseline: {} }, item(false), CLEARED, false)).toBe('pending');
-    for (const state of ['failed', 'refused', 'lost'] as const)
-      expect(runVerdict({ state, baseline: {} }, item(false), CLEARED, false)).toBe('run_failed');
+      expect(verdict(state, false, true), state).toBe('pending');
+    expect(verdict('succeeded', false, false)).toBe('pending');
+    expect(verdict('succeeded', false, true)).toBe('passed');
+    expect(verdict('succeeded', true, true)).toBe('failed');
   });
 
-  it('passes `cleared` when the condition is gone, `decreased` when its metric fell below the baseline too', () => {
-    const done = { state: 'succeeded' as const, baseline: { backlog: 40 } };
-    expect(runVerdict(done, item(false), CLEARED, true)).toBe('passed');
-    expect(runVerdict(done, item(true), CLEARED, true)).toBe('failed');
-    expect(runVerdict(done, item(true, { backlog: 39 }), decreased, true)).toBe('passed');
-    expect(runVerdict(done, item(true, { backlog: 40 }), decreased, true)).toBe('failed');
-    expect(runVerdict(done, item(true, {}), decreased, true)).toBe('failed');
-    expect(runVerdict({ ...done, baseline: {} }, item(true, { backlog: 1 }), decreased, true)).toBe('failed');
-    // Own properties only.
-    expect(
-      runVerdict(
-        { ...done, baseline: {} },
-        item(true, { backlog: 1 }),
-        { expect: 'decreased', metric: 'constructor' },
-        true,
-      ),
-    ).toBe('failed');
+  it('needs no reading for a run that failed, was refused or lost', () => {
+    for (const state of ['failed', 'refused', 'lost'] as const)
+      expect(verdict(state, false, false), state).toBe('run_failed');
   });
 });

@@ -31,7 +31,7 @@ export function PasskeysPanel({ now }: { now: Date }) {
     <Section
       id="passkeys"
       title="通行密钥"
-      note="批准方案、调高开关、清除事件、解除降载这些只能在 Home 上做的放宽，都要用这里登记的通行密钥验证；Access 登录不算。"
+      note="答应花钱或删数据、调高开关、解除降载，这些只能在 Home 上做，都要用这里登记的通行密钥验证；登录过 Home 不算。"
     >
       {status.isError ? <Notice tone="danger">无法读取通行密钥：{toApiError(status.error).message}</Notice> : null}
       {data ? (

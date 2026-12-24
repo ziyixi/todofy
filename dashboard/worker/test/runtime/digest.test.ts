@@ -5,7 +5,7 @@
  * still handled.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -16,7 +16,7 @@ import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overvi
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { expectWire } from '../wire-conformance.ts';
 import { d1Reads, NOW, PATHS, startFlows, type FlowHarness } from './flows.ts';
-import { agentPolicy, fixture } from './harness.ts';
+import { agentPolicy, fixture, stateFile } from './harness.ts';
 import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
 import {
   ACTIONS_ENABLED_WORKFLOWS,
@@ -43,17 +43,6 @@ const NEUTRAL = {
   last_error: null,
   next_due_at: null,
 } as const;
-
-/** The SQLite file of HomeState's `state` table under a persisted harness directory. */
-async function stateFile(dir: string): Promise<string> {
-  for (const file of (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.sqlite'))) {
-    const db = new DatabaseSync(join(dir, file));
-    const found = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'state'").get() !== undefined;
-    db.close();
-    if (found) return join(dir, file);
-  }
-  throw new Error('no HomeState storage');
-}
 
 /** The stored items as `source:code:severity`. */
 async function items(harness: FlowHarness): Promise<string[]> {
@@ -347,39 +336,10 @@ describe('GitHub Actions on main', () => {
           failed_step_2: 'Read-the-results',
         },
       },
-      { code: 'actions_no_runner', metrics: { workflows_waiting: 1, waiting_hours: 4, deploy_waiting_hours: 4 } },
     ]);
-  });
-
-  it("reads main's top-level tree once the ops policy is loaded, and keeps only the directories' names", async () => {
-    h = await startFlows({
-      queueProbe: true,
-      policy: await agentPolicy(),
-      bindings: {
-        CANARY_UTC_HOUR: '23',
-        GITHUB_REPOSITORY: REPOSITORY,
-        GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
-      },
-    });
-    // src/repo-layout.ts treeUrl's top level (its module reaches Workers-only types, so the Node suite does not import it).
-    const top = `https://api.github.com/repos/${REPOSITORY}/git/trees/main`;
-    h.routes.set(top, () =>
-      Response.json({
-        sha: 'd'.repeat(40),
-        tree: [
-          { path: 'mail-hero', type: 'tree', sha: 'e'.repeat(40) },
-          { path: 'README.md', type: 'blob', sha: 'f'.repeat(40), size: 3 },
-        ],
-        truncated: false,
-      }),
-    );
-    await h.tick('2026-09-29T10:00:00Z');
-    // The release ledger's own tree read (src/release-ledger.ts) is not the layout's.
-    const ledger = `https://api.github.com/repos/${REPOSITORY}/git/trees/deploy-state`;
-    expect(h.outboundLog.filter((sent) => sent.includes('/git/trees/') && sent !== ledger)).toEqual([top]);
-    expect(await (await h.queue()).probeDoc('repo_layout')).toMatchObject({
-      configured: true,
-      entries: { '': { paths: ['mail-hero'], failures: 0 } },
+    // The run without a machine shows at once, and is an item only once its card's three days are over.
+    expect((await h.snapshot()).digest.items.find((item) => item.code === 'actions_no_runner')).toMatchObject({
+      metrics: { workflows_waiting: 1, waiting_hours: 4, deploy_waiting_hours: 4 },
     });
   });
 

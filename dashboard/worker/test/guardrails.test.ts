@@ -1,241 +1,112 @@
 /**
- * Home's server-side guardrails (src/guardrails/, docs/design.md §14) on HomeState's real schema in node:sqlite, under a
- * synthetic policy and synthetic registry declarations (guardrails-fixture.ts): the round's lease and its windows, the
- * fix runs' locks, the rule that applies to an item, the attempts and the caps, the opposite-operation block, plan ids
- * and fingerprints, the owner's one-time tokens, the switches, the owner's commands and request ids (a replayed request's
- * run recorded once and sent once by src/op-queue.ts), Home's own items of the guardrails and the audit of every write.
- * Newsletter's Notion operations through the guardrails, the queue and a fake deployment daemon (only a batch of Notion
- * writes alone, the retry only once the owner approved it). One test per refusal code at the end, then property-style
- * checks of the local windows across daylight-saving changes,
- * the attempts across a close and a reopen, the fingerprints and the switches' monotonicity through a connection.
- *
- * The cases by topic are in guardrails-*-cases.ts and the steps they share in guardrails-steps.ts. They are registered
- * here, in this file's order, so that the check at the end (ALL_CODES) sees every answer of every case.
+ * What the guardrails share (src/guardrails/, docs/design.md §14) on HomeState's real schema in node:sqlite: the
+ * switches, which no connection raises, whatever comes in what order; the audit and its retention; the day the caps
+ * count in; and the paths a repair changes only after a review. Each write path has its own file (gate-*.test.ts), the
+ * wakes guardrails-wake.test.ts.
  */
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { fingerprintOf, sealPlan } from '../src/guardrails/fingerprint.ts';
-import type { GuardCode, LeaseRef } from '../src/guardrails/gate.ts';
-import type { Item } from '../src/items/schema.ts';
-import { coversPath, touchesPath } from '../src/guardrails/rules.ts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { pruneGuardrails } from '../src/guardrails/conditions.ts';
+import { coversPath, touchesGuarded, touchesPath } from '../src/guardrails/rules.ts';
 import { lowerOf, SWITCH_ORDER, type SwitchName, type SwitchValue } from '../src/guardrails/switches.ts';
-import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../src/guardrails/windows.ts';
-import { effectiveAgentMode, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
+import { capDayStart } from '../src/guardrails/windows.ts';
+import { POLICY_MISSING } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
-import guardedPathCases from './fixtures/guarded-path-cases.json';
-import guardedPathTouchCases from './fixtures/guarded-path-touch-cases.json';
+import guardedPathCases from './fixtures/guarded-path-cases.json' with { type: 'json' };
+import guardedPathTouchCases from './fixtures/guarded-path-touch-cases.json' with { type: 'json' };
 import {
-  checkIn,
+  audit,
   DAY,
-  draft,
   harness,
   HOUR,
   MINUTE,
-  newItem,
-  OBSERVED,
-  ROUND,
+  NOW,
+  request,
   setSwitches,
   switches,
+  type Harness,
 } from './guardrails-fixture.ts';
-import { at, listAt, type JsonObject } from './ops-policy-fixture.ts';
 import {
-  approval,
-  BACKUP,
   code,
   command,
   decide,
-  owned,
-  planOf,
-  policyOf,
-  raised,
+  FAILED,
+  opened,
   ready,
-  RETRY,
-  run,
+  report,
+  runsOf,
+  ticket,
+  tighten,
   turn,
-  update,
 } from './guardrails-steps.ts';
-import { roundCases } from './guardrails-round-cases.ts';
-import { ruleCases } from './guardrails-rule-cases.ts';
-import { approvalCases } from './guardrails-approval-cases.ts';
-import { ownerCases } from './guardrails-owner-cases.ts';
-import { switchCases } from './guardrails-switch-cases.ts';
 
-afterEach(() => {
-  closeStores();
-});
+afterEach(closeStores);
 
-roundCases();
-ruleCases();
-approvalCases();
-ownerCases();
-switchCases();
-
-// ---- every refusal code -------------------------------------------------------------------------------------
-
-/** The policy lowers the agent mode on a forbidden request. */
-const lowering = (value: JsonObject): void => {
-  policyOf(value).auto_read_only = { agent_mode: ['forbidden_request'], mcp_command: ['cap_exhausted'] };
-};
-
-describe('every refusal code', () => {
-  it('answers each code for its own reason', async () => {
-    const h = await ready();
-    const through = await h.guard.checkin('ops_owner', { action: 'start' }, ROUND);
-    expect(code(through), 'a check-in through the owner connection').toBe('connection_not_allowed');
-    const item = newItem(h, 'synthetic_backup_late');
-    const lease = await checkIn(h);
-    const answered = async (round: LeaseRef, target: Partial<Item>) =>
-      code(await run(h, round, { ...item, ...target }, BACKUP));
-    expect(await answered({ lease_id: 'l', token: 'x' }, {}), 'a malformed token').toBe('invalid_input');
-    expect(await answered(lease, { id: 'M-99' }), 'no such item').toBe('item_not_found');
-    expect(await answered(lease, { etag: 'i1-old' }), 'an older etag').toBe('item_changed');
-    expect(await update(h, lease, item, 'verified'), 'not pending verification').toBe('invalid_transition');
-  });
-
-  it('answers not_approvable for an owner-only step and policy_unavailable without a policy', async () => {
-    const h = await ready();
-    const item = await raised(h, 'synthetic_capacity', draft({}, [{ type: 'owner_only' }]));
-    const view = await owned(h, item);
-    // Only the code change is approvable; the token is the item version's, and an owner-only step is never approved.
-    expect(view).toMatchObject({ ok: true, approvable: [{ plan_id: planOf(item).recommendation.plan_id }] });
-    const token = view.ok && !view.security ? (view.token?.token ?? '') : '';
-    const step = planOf(item).alternatives[0];
-    if (step === undefined) throw new Error('no synthetic step');
-    expect(code(await decide(h, item, 1, { ...approval(item, step), token }))).toBe('not_approvable');
+describe('the switches', () => {
+  it('hold the policy’s default until one is stored, and never more than the policy’s state allows', async () => {
+    const h = await harness();
+    const effective = () => [
+      h.guard.switches.effective('agent_mode', h.state),
+      h.guard.switches.effective('mcp_command', h.state),
+    ];
+    // The fixture's defaults.
+    expect(effective()).toEqual(['off', 'off']);
+    setSwitches(h, 'allow_t1', 'allow');
+    expect(effective()).toEqual(['allow_t1', 'allow']);
     h.state = POLICY_MISSING;
-    expect(code(await decide(h, item, 2, { kind: 'owner_done' }, { via: 'home' }))).toBe('policy_unavailable');
+    expect(effective()).toEqual(['off', 'read_only']);
+    const draft = await ready((value) => {
+      value.status = 'draft';
+    });
+    expect(draft.guard.switches.effective('agent_mode', draft.state)).toBe('read_only');
   });
 
-  it('answers not_available for a planned operation and target_missing for an app-wide item of a targeted one', async () => {
-    const h = await ready((value) => {
-      at(value, 'rules', 3).disposition = {
-        kind: 't1_op',
-        max_attempts: 1,
-        op: 'synthetic_refresh',
-        then: { hint: 'Synthetic: refresh first.', plan: 'code_change' },
-        verify: { expect: 'cleared' },
-      };
+  it("go down by Home's own trigger where the policy lists it, never up, and keep the first reason", async () => {
+    const h = await ready();
+    const trigger = (name: SwitchName, now: number) =>
+      h.guard.switches.trigger(name, 'forbidden_request', h.state, now);
+    // The fixture lists it for the command switch alone.
+    expect(trigger('agent_mode', NOW)).toBe(false);
+    expect(trigger('mcp_command', NOW)).toBe(true);
+    expect(trigger('mcp_command', NOW + MINUTE)).toBe(true);
+    expect(switches(h)).toMatchObject({
+      agent_mode: { value: 'allow_t1' },
+      mcp_command: { value: 'read_only', at: NOW, via: 'system', reason: 'forbidden_request' },
     });
-    const lease = await checkIn(h);
-    // R-home-41 (any app's synthetic_unreachable) now runs Home's planned refresh.
-    expect(
-      code(await run(h, lease, newItem(h, 'synthetic_unreachable'), { rule: 'R-home-41', op: 'synthetic_refresh' })),
-    ).toBe('not_available');
-    expect(code(await run(h, lease, newItem(h, 'synthetic_plan_fail'), RETRY))).toBe('target_missing');
+    setSwitches(h, 'allow_t1', 'off');
+    expect(trigger('mcp_command', NOW)).toBe(true);
+    expect(switches(h).mcp_command?.value).toBe('off');
   });
 
-  it('answers op_unknown for an operation outside the catalog, a T3 request that lowers the agent mode where the policy says so', async () => {
-    const h = await ready(lowering);
-    const late = newItem(h, 'synthetic_backup_late');
-    expect(code(await run(h, await checkIn(h), late, { ...BACKUP, op: 'rotate_credentials' }))).toBe('op_unknown');
-    expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+  it('keep when and by whom they were set when a command changes nothing', async () => {
+    const h = await harness();
+    setSwitches(h, 'read_only', 'allow');
+    const before = switches(h).agent_mode;
+    expect(code(await command(h, 1, turn('agent_mode', 'read_only')))).toBe('ok');
+    expect(switches(h).agent_mode).toEqual(before);
+    // A value the policy only caps for now is stored lower, so that it does not come back with the policy.
+    const draft = await ready((value) => {
+      value.status = 'draft';
+    });
+    expect(code(await command(draft, 1, turn('agent_mode', 'read_only')))).toBe('ok');
+    expect(switches(draft).agent_mode).toMatchObject({ value: 'read_only', at: NOW, via: 'ops_owner' });
   });
 
-  it('answers home_only for a Home-only operation the rule does not name, a request that lowers the agent mode where the policy says so', async () => {
-    const proposes = {
-      app: 'home',
-      disposition: {
-        hint: 'Synthetic: propose the switch.',
-        kind: 't2_proposal',
-        max_attempts: 1,
-        op: 'synthetic_switch',
-      },
-      id: 'R-home-46',
-      security: false,
-      signals: ['synthetic_toggle'],
-      source: 'dashboard',
-    };
-    const h = await ready((value) => {
-      lowering(value);
-      listAt(value, 'rules').push(proposes);
-    });
-    const lease = await checkIn(h);
-    // Home's own and another app's, under a rule that names neither.
-    for (const op of ['synthetic_switch', 'synthetic_repair']) {
-      const late = newItem(h, 'synthetic_backup_late', { object: op });
-      expect(code(await run(h, lease, late, { ...BACKUP, op })), op).toBe('home_only');
-      expect(switches(h).agent_mode, op).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
-      setSwitches(h, 'allow_t1', 'allow');
-    }
-    // A rule that proposes one leaves its approval to Home: the proposal is taken, and nothing is lowered.
-    const toggle = newItem(h, 'synthetic_toggle', { app: 'dashboard' });
-    expect(await run(h, lease, toggle, { rule: 'R-home-46', op: 'synthetic_switch', plan: draft() })).toMatchObject({
-      ok: true,
-      kind: 'proposal',
-      item: { state: 'needs_owner' },
-    });
-    expect(switches(h).agent_mode?.value).toBe('allow_t1');
-    expect(h.readRows('SELECT op, kind FROM ops_runs')).toEqual([{ op: 'synthetic_switch', kind: 'proposal' }]);
+  it('store nothing without a valid policy that its default would be below', async () => {
+    const h = await harness();
+    const valid = h.state;
+    const lower = (n: number, to: string) => command(h, n, turn('mcp_command', to));
+    h.state = POLICY_MISSING;
+    expect(code(await lower(1, 'read_only'))).toBe('ok');
+    expect(switches(h).mcp_command).toBeUndefined();
+    // Off is below any default.
+    expect(code(await lower(2, 'off'))).toBe('ok');
+    expect(switches(h).mcp_command).toMatchObject({ value: 'off', via: 'ops_owner' });
+    setSwitches(h, 'allow_t1', 'allow');
+    expect(code(await lower(3, 'read_only'))).toBe('ok');
+    h.state = valid;
+    expect(switches(h).mcp_command).toMatchObject({ value: 'read_only', via: 'ops_owner' });
   });
 });
-
-/** Every code the guardrails answer: all but the inbox's own `actor_not_allowed`, which no connection reaches. */
-const ALL_CODES = [
-  'connection_not_allowed',
-  'agent_off',
-  'agent_read_only',
-  'switch_off',
-  'switch_read_only',
-  'out_of_window',
-  'lease_held',
-  'slot_used',
-  'lease_invalid',
-  'lease_expired',
-  'lock_invalid',
-  'op_unknown',
-  'not_available',
-  'home_only',
-  'target_missing',
-  'no_run',
-  'owner_question',
-  'plan_out_of_bounds',
-  'attempts_exhausted',
-  'cap_exhausted',
-  'opposite_op',
-  'pause_in_force',
-  'token_invalid',
-  'token_expired',
-  'token_used',
-  'proposal_open',
-  'passkey_required',
-  'security_home_only',
-  'not_whitelisted',
-  'not_yet_available',
-  'change_not_found',
-  'request_conflict',
-  'rule_mismatch',
-  'plan_incomplete',
-  'plan_changed',
-  'plan_not_found',
-  'not_approvable',
-  'policy_draft',
-  'policy_unavailable',
-  'condition_present',
-  'op_not_allowed',
-  'target_mismatch',
-  'invalid_transition',
-  'invalid_input',
-  'item_not_found',
-  'item_changed',
-  'verify_pending',
-  'proof_unknown',
-  'proof_expired',
-  'proof_used',
-  'purpose_mismatch',
-  'incident_open',
-  'incident_not_found',
-] as const satisfies readonly GuardCode[];
-/** Compiles only while ALL_CODES lists every GuardCode but `actor_not_allowed`. */
-const EVERY_CODE_LISTED: [Exclude<GuardCode, (typeof ALL_CODES)[number] | 'actor_not_allowed'>] extends [never]
-  ? true
-  : false = true;
-
-afterAll(() => {
-  // One test above answers each code for its own reason.
-  expect(EVERY_CODE_LISTED).toBe(true);
-  expect(ALL_CODES.filter((entry) => !OBSERVED.has(entry))).toEqual([]);
-});
-
-// ---- properties ---------------------------------------------------------------------------------------------
 
 /** A deterministic pseudo-random sequence (mulberry32). */
 function random(seed: number): () => number {
@@ -248,204 +119,143 @@ function random(seed: number): () => number {
   };
 }
 
-const zones = ['Europe/Berlin', 'America/New_York', 'Australia/Sydney', 'Asia/Tokyo'];
-/** A formatter per zone: building one costs far more than using it. */
-const formats = (locale: string, options: Intl.DateTimeFormatOptions) =>
-  new Map(zones.map((timeZone) => [timeZone, new Intl.DateTimeFormat(locale, { ...options, timeZone })]));
-const WALL = formats('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const OFFSET = formats('en-US', { timeZoneName: 'longOffset' });
+describe('any sequence of commands through a connection', () => {
+  const NAMES: readonly SwitchName[] = ['agent_mode', 'mcp_command'];
+  type Values = Record<SwitchName, SwitchValue>;
+  const values = (h: Harness, state = h.state): Values => ({
+    agent_mode: h.guard.switches.effective('agent_mode', state),
+    mcp_command: h.guard.switches.effective('mcp_command', state),
+  });
+  /** Sends `count` random switch commands and expects none to raise what is in effect under `state`. */
+  async function neverUp(h: Harness, next: () => number, count: number, before: (n: number) => void): Promise<void> {
+    const { state } = h;
+    let previous = values(h, state);
+    for (let n = 0; n < count; n++) {
+      before(n);
+      const name = NAMES[Math.floor(next() * 2)] ?? 'agent_mode';
+      const to = SWITCH_ORDER[name][Math.floor(next() * 3)] ?? 'off';
+      await command(h, n, turn(name, to), NOW + n);
+      const now = values(h, state);
+      for (const key of NAMES) expect(lowerOf(key, now[key], previous[key]), `${key} ${String(n)}`).toBe(now[key]);
+      previous = now;
+    }
+  }
 
-/** `zone`'s wall clock of `ms` as `HH:MM`. */
-const wall = (zone: string, ms: number) => WALL.get(zone)?.format(ms) ?? '';
+  it('leaves every switch at or below where it was', async () => {
+    const next = random(11);
+    for (let round = 0; round < 6; round++) await neverUp(await ready(), next, 12, () => undefined);
+  });
 
-describe('properties', () => {
-  it('puts every slot at its local wall time on every day around a daylight-saving change', () => {
-    const window: CheckInWindow = {
-      at: ['00:30', '02:30', '09:05', '23:55'],
-      open_before_minutes: 4,
-      close_after_minutes: 20,
-    };
-    for (const zone of zones) {
-      for (let day = Date.parse('2026-03-20T12:00:00Z'); day < Date.parse('2026-04-12T12:00:00Z'); day += DAY) {
-        const date = localDate(zone, day);
-        for (const hhmm of window.at) {
-          const instant = zonedInstant(zone, date, Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)));
-          const local = localDate(zone, instant);
-          // A wall time a change skips moves forward by the gap, on the same date.
-          expect(local, `${zone} ${hhmm}`).toEqual(date);
-          if (wall(zone, instant) !== hhmm)
-            expect(wall(zone, instant - HOUR) < hhmm && hhmm < wall(zone, instant), `${zone} ${hhmm} gap`).toBe(true);
-        }
-      }
+  it('does so while the policy comes and goes', async () => {
+    const next = random(23);
+    for (let round = 0; round < 6; round++) {
+      // Nothing stored: the policy's defaults hold.
+      const h = await harness();
+      const valid = h.state;
+      await neverUp(h, next, 16, () => {
+        h.state = next() < 0.5 ? valid : POLICY_MISSING;
+      });
     }
   });
+});
 
-  it('finds the slot of a random instant exactly when it is inside a window, across the changes of a year', () => {
-    const window: CheckInWindow = { at: ['06:10', '18:40'], open_before_minutes: 3, close_after_minutes: 35 };
-    const next = random(7);
-    for (const zone of zones) {
-      for (let n = 0; n < 400; n++) {
-        const now = Date.parse('2026-01-01T00:00:00Z') + Math.floor(next() * 365 * DAY);
-        const slot = slotAt(window, zone, now);
-        const minutes = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
-        // The wall clock to the millisecond, in minutes after midnight.
-        const clock = minutes(wall(zone, now)) + (now % MINUTE) / MINUTE;
-        const inside = window.at.some((at) => {
-          const distance = (((clock - minutes(at)) % 1440) + 1440) % 1440;
-          return distance <= 35 || distance >= 1440 - 3;
-        });
-        // Around a change the wall clock jumps; judge the instants at least two hours away from one.
-        if (offset(zone, now - 2 * HOUR) === offset(zone, now + 2 * HOUR))
-          expect(slot !== null, `${zone} ${new Date(now).toISOString()}`).toBe(inside);
-        if (slot !== null) expect(slot.opens <= now && now <= slot.closes).toBe(true);
-      }
-    }
-  });
-
-  it('counts missed slots, not hours, across a daylight-saving change', () => {
-    const window: CheckInWindow = { at: ['07:15', '19:50'], open_before_minutes: 4, close_after_minutes: 25 };
-    // Berlin's clocks went forward on 2026-03-29: the day has 23 hours and still two slots.
-    const slots = slotsBetween(
-      window,
-      'Europe/Berlin',
-      Date.parse('2026-03-28T12:00:00Z'),
-      Date.parse('2026-03-30T23:00:00Z'),
+describe('the audit', () => {
+  it('names each write’s connection, its lock or request, its item, its operation and how it ended', async () => {
+    const h = await ready();
+    const item = opened(h, 'synthetic_slow');
+    const held = await ticket(h);
+    await report(h, held, FAILED);
+    await command(h, 1, tighten('synthetic_hold', { hours: 1 }), NOW + 2 * MINUTE);
+    await decide(h, item, 2, { kind: 'close', reason: 'synthetic' });
+    const run = { via: 'ops', lease_id: held.lock.lock_id, request_id: null, item: item.number, result: 'ok' };
+    const owner = { via: 'ops_owner', lease_id: null, result: 'ok' };
+    const until = String(held.lock.expires_at);
+    const [hold] = h.readRows<{ run_id: string; until: number }>(
+      "SELECT run_id, until FROM ops_runs WHERE op = 'synthetic_hold'",
     );
-    expect(slots.map((slot) => wall('Europe/Berlin', slot.at))).toEqual(['19:50', '07:15', '19:50', '07:15', '19:50']);
-    expect(slots.map((slot) => new Date(slot.at).toISOString())).toEqual([
-      '2026-03-28T18:50:00.000Z',
-      '2026-03-29T05:15:00.000Z',
-      '2026-03-29T17:50:00.000Z',
-      '2026-03-30T05:15:00.000Z',
-      '2026-03-30T17:50:00.000Z',
-    ]);
-    // A local cap day starts at local midnight either side of the change.
-    expect(capDayStart({ cap_day: 'local', time_zone: 'Europe/Berlin' }, Date.parse('2026-03-29T12:00:00Z'))).toBe(
-      Date.parse('2026-03-28T23:00:00Z'),
-    );
-    expect(capDayStart({ cap_day: 'local', time_zone: 'Europe/Berlin' }, Date.parse('2026-03-30T12:00:00Z'))).toBe(
-      Date.parse('2026-03-29T22:00:00Z'),
+    expect(audit(h)).toEqual(
+      [
+        { ...run, op: 'take', params: '{}' },
+        { ...run, op: 'fix_lock', params: `{"until":${until}}` },
+        { ...run, op: 'fix_failed', params: '{}' },
+        { ...owner, request_id: request(1), item: null, op: 'synthetic_hold', params: JSON.stringify(hold) },
+        { ...owner, request_id: request(2), item: item.number, op: 'close', params: '{"reason":"synthetic"}' },
+      ].map((row) => ({ ...row, verify: null })),
     );
   });
 
-  it('changes the fingerprint with any of its fields and with the condition', async () => {
-    const option = {
-      plan_id: 'p-1',
-      version: 1,
-      type: 'runtime_op' as const,
-      op: 'synthetic_pause',
-      target: 'mail-hero',
-      params: { hours: 2 },
-      scope: [],
-    };
-    const base = await fingerprintOf(option, 'sig');
-    expect(base).toMatch(/^[0-9a-f]{32}$/);
-    expect(await fingerprintOf({ ...option, params: { hours: 2 } }, 'sig')).toBe(base);
-    const change = {
-      ...option,
-      type: 'code_change' as const,
-      op: '',
-      params: {},
-      scope: ['synthetic/a.ts', 'synthetic/b.ts'],
-    };
-    // The scope's order does not count.
-    expect(await fingerprintOf({ ...change, scope: ['synthetic/b.ts', 'synthetic/a.ts'] }, 'sig')).toBe(
-      await fingerprintOf(change, 'sig'),
-    );
-    const variants = [
-      fingerprintOf({ ...option, plan_id: 'p-2' }, 'sig'),
-      fingerprintOf({ ...option, version: 2 }, 'sig'),
-      fingerprintOf({ ...option, op: 'shed' }, 'sig'),
-      fingerprintOf({ ...option, target: 'todofy' }, 'sig'),
-      fingerprintOf({ ...option, params: { hours: 3 } }, 'sig'),
-      fingerprintOf(option, 'sig2'),
-      fingerprintOf({ ...option, type: 'code_change' }, 'sig'),
-      fingerprintOf(change, 'sig'),
-      fingerprintOf({ ...change, scope: ['synthetic/a.ts'] }, 'sig'),
-      fingerprintOf({ ...change, scope: ['synthetic/a.ts', 'synthetic/c.ts'] }, 'sig'),
+  it('is pruned of request ids after two days, and of operations after the policy’s time, only with a policy', async () => {
+    const h = await ready();
+    const item = opened(h, 'synthetic_late');
+    await command(h, 1, tighten('synthetic_hold', { hours: 1 }));
+    const kept = () => [
+      h.readRows('SELECT request_id FROM ops_requests').length,
+      h.readRows('SELECT run_id FROM ops_runs').length,
     ];
-    const prints = await Promise.all(variants);
-    expect(new Set([base, ...prints]).size).toBe(prints.length + 1);
-    // Every new plan gets new ids and the next version: the old ids name nothing.
-    const first = await sealPlan(draft(), { signature: 'sig', plan: null });
-    const second = await sealPlan(draft(), { signature: 'sig', plan: first });
-    expect(first?.recommendation.version).toBe(1);
-    expect(second?.recommendation.version).toBe(2);
-    expect(second?.recommendation.plan_id).not.toBe(first?.recommendation.plan_id);
+    const prune = (now: number, state = h.state) => {
+      pruneGuardrails(h.store.storage.sql, state, now);
+    };
+    prune(NOW + 2 * DAY);
+    expect(kept()).toEqual([1, 2]);
+    prune(NOW + 2 * DAY + 1);
+    expect(kept()).toEqual([0, 2]);
+    // The fixture keeps the audit 210 days.
+    prune(NOW + 400 * DAY, POLICY_MISSING);
+    prune(NOW + 210 * DAY);
+    expect(kept()).toEqual([0, 2]);
+    prune(NOW + 210 * DAY + 1);
+    expect(kept()).toEqual([0, 0]);
+    expect(runsOf(h, item)).toEqual([]);
+  });
+});
+
+describe('the day the caps count in', () => {
+  it('starts at midnight UTC, or on the policy’s clock, either side of a change to summer time', () => {
+    const start = (now: string, cap_day: 'utc' | 'local' = 'local') =>
+      new Date(capDayStart({ cap_day, time_zone: 'Europe/Berlin' }, Date.parse(now))).toISOString();
+    expect(start('2026-03-29T23:59:59Z', 'utc')).toBe('2026-03-29T00:00:00.000Z');
+    // Berlin's clocks go forward on 2026-03-29, and back on 2026-10-25.
+    expect(start('2026-03-29T12:00:00Z')).toBe('2026-03-28T23:00:00.000Z');
+    expect(start('2026-03-29T22:00:00Z')).toBe('2026-03-29T22:00:00.000Z');
+    expect(start('2026-10-25T12:00:00Z')).toBe('2026-10-24T22:00:00.000Z');
+    expect(start('2026-10-25T23:00:00Z')).toBe('2026-10-25T23:00:00.000Z');
   });
 
-  it('covers a guarded path by segments: a double star any number of them, a star within one, and everything under a match', () => {
+  it('holds its instant, is its own start, and begins again where the last one ended', () => {
+    // A midnight that a change skips (Santiago, Beirut) or repeats (Havana), and clocks far from UTC.
+    const zones = ['Europe/Berlin', 'America/Santiago', 'Asia/Beirut', 'America/Havana', 'Asia/Tokyo', 'Pacific/Apia'];
+    for (const time_zone of zones) {
+      const start = (now: number) => capDayStart({ cap_day: 'local', time_zone }, now);
+      let day = start(Date.parse('2026-01-01T12:00:00Z'));
+      for (let n = 0; n < 365; n++) {
+        const next = start(day + 26 * HOUR);
+        const place = `${time_zone} ${new Date(day).toISOString()}`;
+        expect(start(day), place).toBe(day);
+        expect(start(next - 1), place).toBe(day);
+        expect([23, 24, 25], place).toContain((next - day) / HOUR);
+        day = next;
+      }
+    }
+  });
+});
+
+describe('a guarded path', () => {
+  it('covers a file by segments: a double star any number of them, a star within one, and all under a match', () => {
     // Shared with the private guarded-path check in Private Bazel (its --cases), so both read the same semantics.
     expect(guardedPathCases.cases.length).toBeGreaterThanOrEqual(30);
     for (const { pattern, path, covered } of guardedPathCases.cases)
       expect(coversPath(pattern, path), `${pattern} ${path}`).toBe(covered);
   });
 
-  it("counts a scope entry that names a directory on the way to a guarded entry's fixed start as touching it", () => {
-    // The shared cases (with the parent's Python port in tools/service-catalog/fix_splits.py); an entry with no fixed
-    // start covers files by their name only, so a directory entry never leads to it.
+  it('is touched by a directory on the way to its fixed start', async () => {
     expect(guardedPathTouchCases.cases.length).toBeGreaterThanOrEqual(20);
     for (const { pattern, path, touched } of guardedPathTouchCases.cases)
       expect(touchesPath(pattern, path), `${pattern} ${path}`).toBe(touched);
-  });
-
-  it('keeps every switch at or below where it was through any sequence of connection commands', async () => {
-    const next = random(11);
-    const names: SwitchName[] = ['agent_mode', 'mcp_command'];
-    for (let round = 0; round < 6; round++) {
-      const h = await harness();
-      setSwitches(h, 'allow_t1', 'allow');
-      let previous: Record<SwitchName, SwitchValue> = { agent_mode: 'allow_t1', mcp_command: 'allow' };
-      for (let n = 0; n < 12; n++) {
-        const name = names[Math.floor(next() * 2)] ?? 'agent_mode';
-        const to = SWITCH_ORDER[name][Math.floor(next() * 3)] ?? 'off';
-        await command(h, round * 100 + n, turn(name, to), ROUND + n);
-        const now: Record<SwitchName, SwitchValue> = {
-          agent_mode: h.guard.switches.effective('agent_mode', h.state),
-          mcp_command: h.guard.switches.effective('mcp_command', h.state),
-        };
-        for (const key of names) expect(lowerOf(key, now[key], previous[key]), `${key} ${String(n)}`).toBe(now[key]);
-        previous = now;
-      }
-      expect(effectiveAgentMode(h.state, h.guard.switches.stored().agent_mode?.value as never)).toBe(
-        previous.agent_mode,
-      );
-    }
-  });
-
-  it("keeps every switch at or below the valid policy's value through commands while the policy comes and goes", async () => {
-    const next = random(23);
-    const names: SwitchName[] = ['agent_mode', 'mcp_command'];
-    for (let round = 0; round < 6; round++) {
-      // Nothing stored: the fixture's defaults (both off) hold under the valid policy.
-      const h = await harness();
-      const valid = h.state;
-      const effective = (key: SwitchName) => h.guard.switches.effective(key, valid);
-      let previous: Record<SwitchName, SwitchValue> = {
-        agent_mode: effective('agent_mode'),
-        mcp_command: effective('mcp_command'),
-      };
-      for (let n = 0; n < 16; n++) {
-        h.state = next() < 0.5 ? valid : POLICY_MISSING;
-        const name = names[Math.floor(next() * 2)] ?? 'agent_mode';
-        const to = SWITCH_ORDER[name][Math.floor(next() * 3)] ?? 'off';
-        await command(h, round * 100 + n, turn(name, to), ROUND + n);
-        const now: Record<SwitchName, SwitchValue> = {
-          agent_mode: effective('agent_mode'),
-          mcp_command: effective('mcp_command'),
-        };
-        for (const key of names) expect(lowerOf(key, now[key], previous[key]), `${key} ${String(n)}`).toBe(now[key]);
-        previous = now;
-      }
-    }
+    // The fixture guards synthetic/guarded/**.
+    const { policy } = (await harness()).state;
+    if (policy === null) throw new Error('no synthetic policy');
+    expect(touchesGuarded(policy, ['synthetic/app/a.ts', 'synthetic/guarded/b.ts'])).toBe(true);
+    expect(touchesGuarded(policy, ['synthetic'])).toBe(true);
+    expect(touchesGuarded(policy, ['synthetic/app/a.ts'])).toBe(false);
   });
 });
-
-/** `zone`'s offset at `ms`, in minutes. */
-function offset(zone: string, ms: number): number {
-  const name = OFFSET.get(zone)
-    ?.formatToParts(ms)
-    .find((part) => part.type === 'timeZoneName')?.value;
-  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name ?? 'GMT');
-  return match === null ? 0 : (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
-}

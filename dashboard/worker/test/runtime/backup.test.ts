@@ -3,7 +3,8 @@
  * bound: a tick arms the Alarm, which backs every table up to the local bucket on the wall clock; GetBackupStatus reports
  * it; a restore into a store with rows is refused; an empty Home (another environment, as after a disaster) whose bucket
  * holds the backup's objects restores them by itself, refuses every other call until it is done, verifies every table,
- * moves its attention sequence and its item numbers past the backup's and backs itself up at once; its monthly drill
+ * moves its attention sequence and its item numbers past the backup's and backs itself up at once; a backup of a release
+ * before the errors' cards restores too, its open items started anew; its monthly drill
  * restores the newest backup into the scratch object, which empties itself; and an object the Worker does not route to
  * keeps its Alarm off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the wall
  * clock, so these tests wait for it. Synthetic data only.
@@ -12,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
@@ -30,7 +31,7 @@ const HOUR = 3_600_000;
 // The backup's layout and the restore's gap, pinned here (src/backup.ts, src/restore.ts run in workerd, not in this
 // Node suite): bump the schema version with any change of the tables below, or of the ones a backup leaves out.
 const FORMAT = 'home-backup-v1';
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 const LATEST = 'latest.json';
 const MANIFEST = 'manifest.json';
 const ATTENTION_SEQUENCE_GAP = 1_000_000;
@@ -69,18 +70,19 @@ async function start(persist?: string): Promise<{ home: FlowHarness; bucket: Buc
 }
 
 /**
- * A Home that is not new: the rows of a round at `at`, from before its bucket was bound. It has no backup yet, so its
- * next tick arms the Alarm for one.
+ * A Home that is not new: the rows of the ticks up to `at`, from before its bucket was bound. It has no backup yet, so
+ * its next tick arms the Alarm for one.
  */
 async function startUsed(at: number): Promise<{ home: FlowHarness; bucket: Bucket }> {
   const folder = await mkdtemp(join(tmpdir(), 'home-backup-'));
   folders.push(folder);
   const before = await startFlows({ persist: folder });
   answerProbes(before);
-  // A degraded app, so the tick records attention occurrences.
+  // A degraded app: the first tick records attention occurrences, and its error stood its card's half hour at the second.
   await before.answer('mail-hero', 'status', {
     value: (await fixture('OpsStatus/mail-hero-degraded.json')) as OpsStatus,
   });
+  await before.tick(at - HOUR / 2);
   await before.tick(at);
   await before.dispose();
   return start(folder);
@@ -152,6 +154,66 @@ async function copyObject(from: Bucket, to: Bucket, key: string): Promise<void> 
   await to.put(key, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
 }
 
+/** A backup's rows of `name` as objects by column. */
+function records({ manifest, rows }: Awaited<ReturnType<typeof backupRows>>, name: string): Record<string, unknown>[] {
+  const columns = manifest.tables.find((table) => table.name === name)?.columns ?? [];
+  return (rows[name] ?? []).map((row) => Object.fromEntries(columns.map((column, index) => [column, row[index]])));
+}
+
+/** What the errors' cards brought to the inbox's table: a release before them has none of these columns. */
+const CARD_COLUMNS = ['handler', 'cause', 'openings', 'retry_at', 'report'];
+/** The ops rounds' table of the releases before the cards, with one round. */
+const OLD_ROUNDS = {
+  columns: ['rowid', 'lease_id', 'token_hash', 'slot', 'started_at', 'expires_at', 'ended_at', 'outcome'],
+  rows: [[1, 'l-synthetic', 'a'.repeat(64), NOW - 2 * HOUR, NOW - 2 * HOUR, NOW - HOUR, NOW - 2 * HOUR, 'ok']],
+};
+
+/**
+ * Writes the backup `prefix` of `from` to `to` as a release before the cards made it (schema version 8): its first item
+ * waits for the owner's approval, a second one was approved, a third is the retired self-test's, and it holds an ops
+ * round and the rounds' incidents.
+ */
+async function copyAsOld(from: Bucket, to: Bucket, prefix: string): Promise<void> {
+  const { manifest, rows } = await backupRows(from, prefix);
+  const items = manifest.tables.find((table) => table.name === 'ops_items');
+  const [first] = records({ manifest, rows }, 'ops_items');
+  if (items === undefined || first === undefined) throw new Error('no synthetic item');
+  const plan = JSON.stringify({ conclusion: 'Synthetic: a plan nobody reads any more.' });
+  const old = [
+    { ...first, state: 'needs_owner', plan },
+    { ...first, rowid: 2, number: 2, app: 'todofy', state: 'approved_pending_fix', plan, approved: '{"at":1}' },
+    { ...first, rowid: 3, number: 3, app: 'dashboard', code: 'ops_selftest', state: 'in_progress' },
+  ];
+  const columns = items.columns.filter((column) => !CARD_COLUMNS.includes(column));
+  const [top] = rows.state?.slice(-1) ?? [];
+  const written = [
+    ...manifest.tables.map((table) =>
+      table.name === 'ops_items'
+        ? {
+            ...table,
+            columns,
+            sequence: 3,
+            rows: old.map((item: Record<string, unknown>) => columns.map((c) => item[c])),
+          }
+        : table.name === 'state'
+          ? { ...table, rows: [...(rows.state ?? []), [Number(top?.[0]) + 1, 'ops_incidents', '{}', NOW - HOUR]] }
+          : { ...table, rows: rows[table.name] ?? [] },
+    ),
+    { name: 'ops_rounds', sequence: null, ...OLD_ROUNDS },
+  ];
+  const tables: Manifest['tables'] = [];
+  for (const table of written) {
+    const data = gzipSync(table.rows.map((row) => `${JSON.stringify(row)}\n`).join(''));
+    const sha256 = createHash('sha256').update(data).digest('hex');
+    const key = `${prefix}tables/${table.name}/00001.ndjson.gz`;
+    await to.put(key, data, { customMetadata: { sha256 } });
+    tables.push({ ...table, rows: table.rows.length, parts: [{ key, rows: table.rows.length, sha256 }] });
+  }
+  const excluded = { tables: ['ops_tokens', 'passkey_challenges', 'passkeys'] };
+  await to.put(`${prefix}${MANIFEST}`, JSON.stringify({ ...manifest, schema_version: 8, tables, excluded }));
+  await to.put(LATEST, JSON.stringify({ key: prefix }));
+}
+
 /** The attention sequence's head in a backup's `state` rows ([rowid, key, doc, updated_at]), 0 without one. */
 function sequenceHead(state: unknown[][] | undefined): number {
   return Number(state?.find((row) => row[1] === 'attention_sequence')?.[2] ?? 0);
@@ -174,7 +236,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(manifest).toMatchObject({
     format: FORMAT,
     schema_version: SCHEMA_VERSION,
-    excluded: { tables: ['ops_tokens', 'passkey_challenges', 'passkeys'] },
+    excluded: { tables: ['ops_rounds', 'ops_tokens', 'passkey_challenges', 'passkeys'] },
   });
   // HomeState's tables, all of them.
   expect(manifest.tables.map((table) => [table.name, table.columns])).toEqual([
@@ -240,10 +302,14 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
         'expects',
         'linked_to',
         'linked_until',
+        'handler',
+        'cause',
+        'openings',
+        'retry_at',
+        'report',
       ],
     ],
     ['ops_requests', ['rowid', 'request_id', 'at', 'digest', 'class', 'ok', 'result']],
-    ['ops_rounds', ['rowid', 'lease_id', 'token_hash', 'slot', 'started_at', 'expires_at', 'ended_at', 'outcome']],
     [
       'ops_runs',
       [
@@ -285,7 +351,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   ]);
   const head = sequenceHead(rows.state);
   expect(head).toBeGreaterThan(0);
-  // The tick opened the degraded app's conditions as inbox items, M-1 first.
+  // The ticks opened the degraded app's error as the inbox's first item.
   const items = manifest.tables.find((table) => table.name === 'ops_items');
   expect(items?.rows).toBeGreaterThan(0);
   expect(items?.sequence).toBe(items?.rows);
@@ -351,6 +417,44 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(read.head_seq).toBeGreaterThanOrEqual(head + ATTENTION_SEQUENCE_GAP);
   for (const occurrence of read.attention) expect(occurrence.occurrence_seq).toBeGreaterThan(head + 5);
   expect((await target.home.view('home')).status).toBe(200);
+}, 120_000);
+
+it('restores a backup of a release before the cards: its open items start anew, without its rounds', async () => {
+  const source = await startUsed(NOW - HOUR);
+  await source.home.tick(NOW - HOUR);
+  const backed = await until(source.home, (status) => status.state === 'succeeded');
+  const target = await start();
+  await copyAsOld(source.bucket, target.bucket, backed.last_backup ?? '');
+  await target.home.tick(NOW - HOUR);
+  const done = await until(target.home, (status) => status.restore?.state === 'succeeded');
+  expect(done.restore?.tables?.map((table) => table.table)).not.toContain('ops_rounds');
+  // The restored Home's own first backup shows what it holds.
+  const again = await until(target.home, (status) => status.state === 'succeeded');
+  const restored = await backupRows(target.bucket, again.last_backup ?? '');
+  expect(restored.manifest.schema_version).toBe(SCHEMA_VERSION);
+  expect(restored.manifest.tables.map((table) => table.name)).not.toContain('ops_rounds');
+  const items = records(restored, 'ops_items');
+  expect(items.map((item) => [item.number, item.app, item.state])).toEqual([
+    [1, 'mail-hero', 'new'],
+    [2, 'todofy', 'new'],
+  ]);
+  for (const item of items)
+    expect(item).toMatchObject({
+      plan: null,
+      approved: null,
+      handler: null,
+      report: null,
+      openings: JSON.stringify([item.opened_at]),
+    });
+  expect(restored.manifest.tables.find((table) => table.name === 'ops_items')?.sequence).toBe(3 + ITEM_NUMBER_GAP);
+  expect(records(restored, 'state').map((doc) => doc.key)).not.toContain('ops_incidents');
+  // The next tick decides by the cards who has an open item.
+  await target.home.tick(NOW);
+  const inbox = (await (await target.home.fetch('/api/v1/opsInbox')).json()) as { items: { name: string }[] };
+  expect(inbox.items).toMatchObject([
+    { name: 'opsItems/M-1', state: 'new', handler: 'claude' },
+    { name: 'opsItems/M-2', state: 'new', handler: 'claude' },
+  ]);
 }, 120_000);
 
 it("drills its newest backup in the scratch object with Home's own restore, which empties itself", async () => {

@@ -4,10 +4,10 @@
  * answer to the first carries what the run needs to know (whether to go on, what the task does, which runs of other
  * tasks are owed, the owner's memory: run-memory.ts) and what to do with it (SCHEDULE_INSTRUCTIONS), so changing that
  * needs a deploy and no new prompt. A run of a task that belongs to another assistant (assistants.ts) is told to stop and
- * nothing is recorded for it. Three tasks are recorded without being asked, by a call only they make: the morning's full
- * `day_brief`, the ops round's `ops_checkin` and the full `ops_brief` (`runStarted`, `roundReported`). An assistant that
- * only sets alarms takes its tasks with `schedule_next` instead (alarm-tools.ts), and tries a task before it is its own
- * (trials.ts): a trial's calls are answered as such.
+ * nothing is recorded for it. Two tasks are recorded without being asked, by a call only they make: the morning's full
+ * `day_brief` and the full `ops_brief` (`runStarted`). An assistant that only sets alarms takes its tasks with
+ * `schedule_next` instead (alarm-tools.ts), and tries a task before it is its own (trials.ts): a trial's calls are
+ * answered as such.
  */
 import { type McpServer, ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -141,55 +141,14 @@ export function runStarted(
   }
 }
 
-/**
- * Whether the ops round of `assistant` stops before it reaches Home, because the round is another one's or is only being
- * tried: Home counts a second round in a day as a fault and lowers the agent's mode.
- */
-export function roundHeldBack(
-  stores: AssistantRecordStores | undefined,
-  input: { action?: unknown },
-  assistant: string | null,
-  now: number,
-): boolean {
-  if (stores === undefined || input.action !== 'start') return false;
-  try {
-    const holder = stores.schedules.holderOf('ops_round');
-    if (holder === null) return false;
-    return (
-      stores.trials.running(holder.task, assistant ?? UNNAMED, now) ||
-      stores.assistants.holdsBack(holder.assistant, assistant)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Home's answer to the ops round's check-in, recorded as the round's start or end; it never fails the check-in. */
-export function roundReported(
-  stores: AssistantRecordStores | undefined,
-  input: { action?: unknown; outcome?: unknown },
-  answer: { ok?: unknown },
-  now: number,
-): void {
-  if (stores === undefined || answer.ok !== true) return;
-  try {
-    if (input.action === 'start') stores.schedules.noteStart('ops_round', now);
-    else if (input.outcome === 'ok') stores.schedules.finishBy('ops_round', 'done', null, now);
-    else stores.schedules.finishBy('ops_round', 'failed', code.safeParse(input.outcome).data ?? 'round_failed', now);
-  } catch {
-    // The round itself is Home's; the registry shows a gap instead.
-  }
-}
-
 /** The connection a task's own work writes on: a trial is finished there, which shows that it may write there unasked. */
 const WRITES_ON: Readonly<Record<Evidence, ConnectionRole>> = {
   checkin: 'main',
   day_brief: 'main',
-  ops_round: 'ops_agent',
   ops_brief: 'ops_owner',
 };
 
-/** `schedule_finish` on the connection of `role`: each operations task uses its own one alone. */
+/** `schedule_finish` on the connection of `role`: a task that uses one operations connection alone ends there. */
 export function registerScheduleFinish(
   server: McpServer,
   { schedules, trials }: Pick<AssistantRecordStores, 'schedules' | 'trials'>,

@@ -1,6 +1,7 @@
 /**
  * What an error is called and what to say about it, from its registered card (the registry's `signals`:
- * docs/service-catalog.md "Signals"). The page keeps no names of its own: a code without a card shows as it is.
+ * docs/service-catalog.md "Signals"). The page keeps no names of its own: a code without a card is 未登记的错误 with its
+ * code.
  */
 import type { RegistrySignalCard } from '../../../worker/src/api-types.ts';
 import { GUARD_REASONS } from './labels';
@@ -28,9 +29,23 @@ function sharedName(reg: Reg, code: string): string | undefined {
   return names.size === 1 ? [...names][0] : undefined;
 }
 
+/** The code of an item the owner opened by asking something (worker guardrails/rules.ts): no error, so no card. */
+export const OWNER_QUESTION = 'owner_question';
+
 /** The name of a signal, of an entry's reason or of an item's code. */
 export const signalName = (reg: Reg, source: string, code: string): string =>
-  cardOf(reg, source, code)?.name ?? sharedName(reg, code) ?? code;
+  code === OWNER_QUESTION
+    ? '你问的一件事'
+    : (cardOf(reg, source, code)?.name ?? sharedName(reg, code) ?? `未登记的错误（${code}）`);
+
+/** What an error costs the owner: something now, something later or nothing; `unknown` when no card says. */
+export type Loss = RegistrySignalCard['loss'] | 'unknown';
+
+/** The losses, the one to look at first first. */
+export const LOSSES: readonly Loss[] = ['now', 'unknown', 'later', 'nothing'];
+
+export const lossOf = (reg: Reg, source: string, code: string): Loss =>
+  code === OWNER_QUESTION ? 'nothing' : (cardOf(reg, source, code)?.loss ?? 'unknown');
 
 /** Why a part is held: the owner's own shed as the guard names it, else the signal that holds it. */
 export const heldName = (reg: Reg, source: string, code: string): string =>

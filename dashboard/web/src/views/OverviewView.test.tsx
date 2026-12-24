@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { AttentionItem } from '../../../worker/src/api-types.ts';
 import { analyticsUnavailable, healthy, NOW, oneWarning, type Scenario } from '../test/fixtures';
 import { freezeClock, instead, onlyOnce, PATHS, renderApp, serve } from '../test/harness';
-import { itemSummary, opsInbox } from '../test/ops-fixtures';
+import { askedItem, opsInbox } from '../test/ops-fixtures';
 import { levels, systemOverview } from '../test/overview-fixtures';
 import { schedulesView } from '../test/records-fixtures';
 
@@ -196,13 +196,12 @@ describe('总览', () => {
   });
 
   it('shows trouble as the state of the app it is in, and lists nothing to do', async () => {
-    await showOverview({ ...oneWarning(), inbox: opsInbox({ needs_owner: [itemSummary()] }) });
+    await showOverview({ ...oneWarning(), inbox: opsInbox({ items: [askedItem()] }) });
     await waitFor(() => expect(facts()).toHaveTextContent('应用 3 个，1 个有小问题'));
     const digest = within(region('整个系统现在怎么转')).getByRole('button', { name: /^日报/ });
     expect(digest).toHaveAccessibleName(/^日报.*，需关注$/);
     expect(digest.querySelector('.pc-state')).toHaveAttribute('data-state', 'warn');
-    expect(screen.queryByRole('region', { name: '需要你处理' })).toBeNull();
-    expect(screen.queryByText(/件需要你处理/)).toBeNull();
+    expect(screen.queryByRole('region', { name: '需要你' })).toBeNull();
     expect(document.querySelector('.strip')).toBeNull();
   });
 

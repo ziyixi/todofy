@@ -29,7 +29,6 @@ import {
   AddUsageWindowResponseSchema,
   AppRecordSchema,
   BackupOverviewSchema,
-  ClearOpsIncidentResponseSchema,
   DashboardUiService,
   DecideOpsItemRequestSchema,
   DecideOpsItemResponseSchema,
@@ -62,7 +61,6 @@ import type {
   AddUsageWindowResponse,
   AppRecord,
   BackupOverview,
-  ClearOpsIncidentResponse,
   DecideOpsItemRequest,
   DecideOpsItemResponse,
   EndUsageWindowResponse,
@@ -353,7 +351,7 @@ export const api = {
       }),
     ),
   opsItem: (id: string): Promise<OpsItem> => wire(OpsItemSchema, () => client.getOpsItem({ name: `opsItems/${id}` })),
-  /** One owner decision; an approval carries its passkey proof. */
+  /** One owner decision; one of the item's `passkey_decisions` carries its passkey proof. */
   decideOpsItem: (id: string, decision: Decision, requestId: string = newRequestId()): Promise<DecideOpsItemResponse> =>
     wire(DecideOpsItemResponseSchema, () =>
       client.decideOpsItem(
@@ -387,12 +385,6 @@ export const api = {
     wire(UndoOpsChangeResponseSchema, () =>
       client.undoOpsChange({ name, requestId, ...(proof === undefined ? {} : { proof }) }),
     ),
-  clearOpsIncident: (
-    name: string,
-    proof: string,
-    requestId: string = newRequestId(),
-  ): Promise<ClearOpsIncidentResponse> =>
-    wire(ClearOpsIncidentResponseSchema, () => client.clearOpsIncident({ name, proof, requestId })),
 
   // An app's page (docs/design.md "Home's pages"): its operations with their latest runs, and its items.
   appRecord: (entry: string): Promise<AppRecord> =>

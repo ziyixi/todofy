@@ -4,9 +4,9 @@
  * - `switch`: a switch to a value; only down through a connection (up is Home's, with the passkey).
  * - `tighten`: one of the policy's whitelisted operations (`ops_command.ops`), all of which expire: its end, asked as
  *   hours or as a time, becomes an absolute time capped at the lower of the operation's own bound and the policy's
- *   pause cap. An operation outside the whitelist is not run (a T2 one becomes a proposal in a later release).
+ *   pause cap. An operation outside the whitelist is not run.
  * - `undo`: of a change still in effect that was made through `/ops` or `/ops-owner`; one made on Home only Home undoes.
- * - `owner_question`: an item for the next round to diagnose, with the owner's words as a note marked as relayed.
+ * - `owner_question`: an item for the repair run to look into, with the owner's words as a note marked as relayed.
  * - `usage_window`: Home's own window of expected usage (its operation `usage_window`, every line, no amount) for hours
  *   or until a time: the tightening of that operation, by its own name.
  *

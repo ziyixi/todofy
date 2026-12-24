@@ -111,17 +111,13 @@ const MAIN_TOOLS = [
   'work_list',
   'work_report',
 ].sort();
-/** The operations agent's tools, exactly: the ops round's and its end, the fix runs' and Home's self-test reset. */
+/** The repair run's tools, exactly: its reads, the work it takes and reports, and the end of a scheduled run. */
 const AGENT_TOOLS = [
-  'ops_checkin',
   'ops_fix_list',
   'ops_fix_report',
   'ops_item_get',
-  'ops_item_update',
   'ops_items_list',
   'ops_overview',
-  'ops_run',
-  'ops_selftest',
   'schedule_finish',
 ];
 /** The narrow maintenance tool surface for AUTOMATION_ACCESS_SERVICE_TOKENS callers on main. */
@@ -140,11 +136,8 @@ const AUTOMATION_TOOLS = [
   'inbox_resolve',
   'run_report',
 ];
-/**
- * The owner's operations tools, exactly: the brief, item, decision and command, Home's self-test reset, and the end of
- * the brief's scheduled run.
- */
-const OWNER_TOOLS = ['ops_brief', 'ops_command', 'ops_decide', 'ops_item_get', 'ops_selftest', 'schedule_finish'];
+/** The owner's operations tools, exactly: the brief, item, decision and command, and the end of the brief's scheduled run. */
+const OWNER_TOOLS = ['ops_brief', 'ops_command', 'ops_decide', 'ops_item_get', 'schedule_finish'];
 /** Each connection's tools, exactly. */
 const TOOLS: Record<Role, string[]> = { main: MAIN_TOOLS, ops_agent: AGENT_TOOLS, ops_owner: OWNER_TOOLS };
 /** The binding of Home's OpsAgentApi each operations connection calls, with the props Home takes its role from. */
@@ -464,11 +457,13 @@ it('a tool of one connection is called on no other, and a token of one connectio
   const foreign: [Role, string, Record<string, unknown>][] = [
     ['main', 'ops_overview', {}],
     ['main', 'ops_brief', { mode: 'full' }],
+    // The repair run never decides or commands for the owner, and the owner's assistant never takes or reports a repair.
     ['ops_agent', 'ops_decide', OPS_INPUTS.ops_owner.ops_decide],
+    ['ops_agent', 'ops_command', OPS_INPUTS.ops_owner.ops_command],
     ['ops_agent', 'ops_brief', { mode: 'full' }],
     ['ops_agent', 'tasks_list', {}],
-    ['ops_owner', 'ops_run', OPS_INPUTS.ops_agent.ops_run],
-    ['ops_owner', 'ops_checkin', { action: 'start' }],
+    ['ops_owner', 'ops_fix_list', {}],
+    ['ops_owner', 'ops_fix_report', OPS_INPUTS.ops_agent.ops_fix_report],
     ['ops_owner', 'cloud_status', {}],
   ];
   for (const [role, tool, input] of foreign) {
@@ -487,11 +482,11 @@ it('a tool of one connection is called on no other, and a token of one connectio
       );
     }
   }
-  // A write of the round without its lease never reaches Home.
-  const unleased = Object.fromEntries(
-    Object.entries(OPS_INPUTS.ops_agent.ops_run).filter(([key]) => key !== 'lease_id' && key !== 'token'),
+  // A report without the lock of its item never reaches Home.
+  const unlocked = Object.fromEntries(
+    Object.entries(OPS_INPUTS.ops_agent.ops_fix_report).filter(([key]) => key !== 'lock_id' && key !== 'token'),
   );
-  const reply = await callTool('ops_agent', tokens.ops_agent, 'ops_run', unleased);
+  const reply = await callTool('ops_agent', tokens.ops_agent, 'ops_fix_report', unlocked);
   expect(reply.error !== undefined || reply.result?.isError === true).toBe(true);
   expect(homeCalls).toEqual([]);
 });
@@ -538,20 +533,20 @@ it('automation service token on main sees only the narrow maintenance toolset an
   expect((approved.result?.structuredContent as { item: { status: string } }).item.status).toBe('approved');
 });
 
-it("serves Home the assistant's records, with a round recorded from its check-in on another connection", async () => {
+it("serves Home the assistant's records, with a run recorded from the brief read on another connection", async () => {
   const owner = await login(AUDIENCES.main);
   const task = {
-    trigger_id: 'trig_round',
-    name: 'Synthetic round',
+    trigger_id: 'trig_other',
+    name: 'Synthetic task',
     cron: `0 ${String(new Date().getUTCHours())} * * *`,
     enabled: true,
-    task: 'round',
-    evidence: 'ops_round',
+    task: 'other',
+    evidence: 'checkin',
     valid_minutes: 1440,
   };
   const brief = { ...task, trigger_id: 'trig_brief', name: 'Synthetic brief', task: 'brief', evidence: 'ops_brief' };
   await callTool('main', owner, 'schedule_sync', { channel: 'chan_synthetic', tasks: [task, brief] });
-  await callTool('ops_agent', await login(AUDIENCES.ops_agent), 'ops_checkin', { action: 'start' });
+  await callTool('main', owner, 'schedule_start', { task: 'other' });
   // The brief's task starts and ends its run on the one connection it uses.
   const ownerOps = await login(AUDIENCES.ops_owner);
   const read = await callTool('ops_owner', ownerOps, 'ops_brief', { mode: 'full' });
@@ -562,7 +557,7 @@ it("serves Home the assistant's records, with a round recorded from its check-in
   expect(await records('readSchedules')).toMatchObject({
     tasks: [
       { task: 'brief', channel: 'chan_synthetic', runs: [{ state: 'done' }] },
-      { task: 'round', channel: 'chan_synthetic', runs: [{ state: 'running' }] },
+      { task: 'other', channel: 'chan_synthetic', runs: [{ state: 'running' }] },
     ],
   });
   const text = 'Synthetic body.\nSecond line.';
@@ -570,20 +565,16 @@ it("serves Home the assistant's records, with a round recorded from its check-in
   await callTool('main', owner, 'schedule_text_set', { task: 'brief', text });
   await callTool('main', owner, 'schedule_text_set', { task: 'unlisted', text: 'Not a registered task.' });
   expect(await records('readScheduleText?task=brief')).toEqual({ task: 'brief', text });
-  expect(await records('readScheduleText?task=round')).toEqual({ task: 'round' });
+  expect(await records('readScheduleText?task=other')).toEqual({ task: 'other' });
   expect(await records('readScheduleText?task=unlisted')).toEqual({ task: 'unlisted' });
   expect(JSON.stringify(await records('readSchedules'))).not.toContain('Synthetic body.');
-  // The same calls showed the server that this assistant reaches all three connections.
+  // The same calls showed the server that this assistant reaches both of its connections.
   const check = (await callTool('main', owner, 'assistant_check', {})).result?.structuredContent as {
     you: string;
     checks: { id: string; state: string }[];
   };
   expect(check.you).toBe('synthetic-test');
-  expect(check.checks.filter(({ id }) => id.startsWith('connection_')).map(({ state }) => state)).toEqual([
-    'ok',
-    'ok',
-    'ok',
-  ]);
+  expect(check.checks.filter(({ id }) => id.startsWith('connection_')).map(({ state }) => state)).toEqual(['ok', 'ok']);
   const setup = await callTool('main', owner, 'assistant_setup', { part: 'skill' });
   expect((setup.result?.structuredContent as { text: string }).text).toContain('name: personal-cloud');
 });

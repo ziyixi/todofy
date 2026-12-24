@@ -39,7 +39,9 @@ import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
 import { backupJob, type BackupStorage } from './backup.ts';
 import { endRestoredRuns } from './guardrails/ledger.ts';
+import { RETIRED_TABLES } from './guardrails/schema.ts';
 import { WAKE_KEY } from './guardrails/wake.ts';
+import { restartItems } from './items/move.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, type RestoreState };
@@ -87,9 +89,11 @@ function freshStart(sql: SqlStorage, _state: RestoreState, now: number): void {
   sql.exec('DELETE FROM state WHERE key = ?', WAKE_KEY);
   // A run the backup holds unfinished is never continued (guardrails/ledger.ts): the source may have run it since.
   endRestoredRuns(sql, now);
+  // Nor a repair, and an item of a release before the cards waits for no approval any more (items/move.ts).
+  restartItems(sql, now);
 }
 
-const restore = sqlRestore(backupJob, { finish: freshStart });
+const restore = sqlRestore(backupJob, { finish: freshStart, retiredTables: RETIRED_TABLES });
 
 /** What the drill's scratch object runs by itself: a restore's steps, and the state the main object reads back. */
 export const { restoreState, restoreStep } = restore;

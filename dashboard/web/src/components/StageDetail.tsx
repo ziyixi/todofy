@@ -3,12 +3,13 @@ import { ExternalLink } from 'lucide-react';
 import { useId } from 'react';
 import type { Stage as StageDef, StageState } from '../../../worker/src/api-types.ts';
 import { formatDayHour, formatDayTime, formatNumber, formatPercent } from '../lib/format';
-import { CANARY_BADGE, SEVERITY, counterShort, isKnownCounter } from '../lib/labels';
+import { CANARY_BADGE, counterShort, isKnownCounter } from '../lib/labels';
 import { entryOf, readIn, stageScripts, type Reg } from '../lib/registry';
 import { signalName } from '../lib/signals';
 import { httpsUrl } from '../lib/url';
 import { routeHash } from '../router';
 import { SignalActions, dismissedFor, useAttention } from './AttentionActions';
+import { LossPill } from './LossPill';
 import { LevelMark } from './status';
 import { Metrics, Pill, RawCounts, Time } from './ui';
 
@@ -148,7 +149,7 @@ export function StageDetail({
             return (
               <li key={signal.code} className="signal">
                 <div className="signal-head">
-                  <Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>
+                  <LossPill reg={reg} source={stage.entry ?? ''} code={signal.code} />
                   <span className="signal-label">{label}</span>
                 </div>
                 {signal.since ? (

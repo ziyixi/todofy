@@ -36,9 +36,8 @@ export function appBackup(card: AppDetail | undefined): BackupState {
       note: card?.reachable === false ? '应用状态读取失败。' : '还没有读到应用状态。',
     };
   const signal = (code: string) => status.signals.find((entry) => entry.code === code);
-  const stale = signal('backup_stale');
   if (signal('backup_active')) return { label: '正在备份', tone: 'info', at, note: null };
-  if (stale) return { label: '备份过旧', tone: stale.severity === 'critical' ? 'danger' : 'warn', at, note: null };
+  if (signal('backup_stale')) return { label: '备份过旧', tone: 'warn', at, note: null };
   if (signal('backup_failed'))
     return { label: '上次失败', tone: 'warn', at, note: at === null ? null : '之前的完整备份仍在。' };
   if (signal('backup_disabled')) return { label: '未启用', tone: 'neutral', at, note: null };

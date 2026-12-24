@@ -138,7 +138,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 读正文前验证 Access JWT、Origin 与写入 CSRF。机器独立鉴权。更新用 update_mask、竞争用 etag，列表分页和有界索引。按 Google RPC Status 返回原因，仅依赖失败可重试 UNAVAILABLE，意外错误 INTERNAL。兼容回复提示刷新，不提前删兼容窗口。
 - [合同](contracts/README.md)不放应用实现。生成 Schema 不手改，legacy、冻结字节与历史证据保留。`tools/bazel/lean/defs.bzl` 的 `lean_contract` 只证规则并导出用例，实现手写并消费用例，改规则开新版 [规则 LEAN-CONTRACT]。删除备份先登记 [实现](contracts/backup-retention-v1/README.md)并通过 gate，`exceptions.toml` 只减，修复时同提交删例外。模型预算只在 Router 的 `settings/budget.json`，由[预算合同](contracts/model-budget-v1/README.md)证明上限。
 - Mail Hero 拥有 `mail.received.v1`。改 IDL 后在 `proto` 重新生成 Schema，改 payload 构建器后在 `mail-hero/worker` 更新合同，随同一提交验证消费者。所有 fixture 的 event_id 和 message.id 各自唯一，重试复用冻结的身份、目标与字节。
-- [运维与接口边界](docs/architecture.md#operations-and-api-boundaries)适用于每个入口。应用 Ops 仅同账户绑定。两条运维连接令牌不通用。运维轮限策略授权的 T1 与提议 T2，修复只处理已批准项。安全和守护路径仅 owner 在 Home 批。禁止扩大权限。
+- [运维与接口边界](docs/architecture.md#operations-and-api-boundaries)适用于每个入口。应用 Ops 仅同账户绑定。两条运维连接令牌不通用。Home 按每个错误的卡片处理，修复轮只领它派的工单。守护路径里的代码，要另一个 Claude 独立复查过、检查全绿才合并 [做法](docs/ci-cd.md#repairs-without-the-owner)。谁能登录、钥匙能做什么、修复系统自己的刹车、预算和删除数据，仍要 owner 点头。禁止扩大权限。
 
 ## 生产配置与发布
 

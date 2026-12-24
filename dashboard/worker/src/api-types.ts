@@ -378,11 +378,6 @@ export const ACTIONS_CALLS_PER_TICK = 8;
  * commits, and only once that path's last read is two hours old. Counted in outboundPerTick() like the Actions read.
  */
 export const CHANGES_CALLS_PER_TICK = 1;
-/**
- * The repository's layout around the guarded paths (repo-layout.ts): at most this many REST requests per tick, one tree
- * (main's top level or one app directory's), and only once its last read is six hours old. Counted in outboundPerTick().
- */
-export const LAYOUT_CALLS_PER_TICK = 1;
 /** The canary's calls in one tick at most: a delivery that completes and its result (state-tick.ts advance). */
 export const CANARY_CALLS_PER_TICK = 2;
 /** Services one tick asks which settings they refuse (refused-settings.ts); most ticks ask none. */

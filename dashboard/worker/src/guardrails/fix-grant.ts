@@ -1,11 +1,11 @@
 /**
- * Cryptographic fix-run scope grants (`Ops-Fix-Grant` trailers) and post-merge public commit scope verification.
+ * Signed grants of a repair run (`Ops-Fix-Grant` trailers) and post-merge public commit scope verification.
  *
  * When `OPS_FIX_GRANT_KEY` (a 32-byte RFC 8032 Ed25519 seed as 64 lowercase hex chars) is configured, Home signs
- * separate `public_grant` and `private_grant` tokens for each approved fix handed out by `ops_fix_list`:
+ * separate `public_grant` and `private_grant` tokens for each ticket `ops_fix_list` hands out:
  * - `public_grant` carries only non-`private/` scopes plus `pin: boolean` (whether the `private` gitlink may move),
  *   so private repository paths never enter a public commit message.
- * - `private_grant` (issued only when the approved scope includes `private/...` paths) carries only those private
+ * - `private_grant` (issued only when the scope includes `private/...` paths) carries only those private
  *   scopes, bound to the same `item` and plan `fp`.
  *
  * `private/ops/fix_gate.py` verifies both tokens offline in CI using `OPS_FIX_GRANT_PUBLIC_KEY`.
@@ -52,6 +52,11 @@ export type ScopeCheckResult =
   | { readonly status: 'skipped' | 'ok' | 'unavailable' }
   | { readonly status: 'violation'; readonly outOfScope: number; readonly guarded: number };
 
+/** A full commit SHA: what a merge is reported with, so that what it touched can be read. */
+export function isCommitSha(value: unknown): value is string {
+  return typeof value === 'string' && COMMIT_SHA_RE.test(value);
+}
+
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -77,7 +82,7 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Splits approved scope entries into public paths and `private/...` paths so private paths never enter public grants. */
+/** Splits scope entries into public paths and `private/...` paths so private paths never enter public grants. */
 export function splitFixScopes(scope: readonly string[]): {
   readonly publicScopes: readonly string[];
   readonly privateScopes: readonly string[];
@@ -178,7 +183,7 @@ function countScopeViolations(
 
 /**
  * Post-merge detector: reads a merged commit's public file list from GitHub (`Contents: read` on the public repository)
- * and counts any non-note file outside the approved public scope or inside `guardedPaths`. Never logs file names.
+ * and counts any non-note file outside the scope's public part or inside `guardedPaths`. Never logs file names.
  */
 export async function verifyMergedCommitScope(
   env: MergedScopeEnv,
@@ -189,7 +194,7 @@ export async function verifyMergedCommitScope(
 ): Promise<ScopeCheckResult> {
   const repo = env.GITHUB_REPOSITORY?.trim() ?? '';
   const token = env.GITHUB_ACTIONS_TOKEN?.trim() ?? '';
-  if (!REPO_RE.test(repo) || token === '' || !COMMIT_SHA_RE.test(commit)) return { status: 'skipped' };
+  if (!REPO_RE.test(repo) || token === '' || !isCommitSha(commit)) return { status: 'skipped' };
   let response: Response;
   try {
     response = await fetcher(`https://api.github.com/repos/${repo}/commits/${commit}`, {

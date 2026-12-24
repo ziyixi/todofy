@@ -92,7 +92,6 @@ jobs:
             /tools/*/plugin.toml
             /dashboard/deploy/push-settings.ts
             /dashboard/wrangler.toml
-            /tools/service-catalog/fix_splits.py
             /tools/service-catalog/signals.py
             /tools/settings/d1-settings.mts
       - name: Read the private commit main pins
@@ -117,15 +116,6 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/ops-policy.json"' EXIT
           env -u CLOUDFLARE_API_TOKEN python3 private/ops/generate.py generate --output "$RUNNER_TEMP/ops-policy.json"
           node dashboard/deploy/push-settings.ts --policy "$RUNNER_TEMP/ops-policy.json" --revision "$PRIVATE_REVISION"
-      # The paths of each private app's directory that no guarded path of the same policy touches.
-      - name: Write what a code change may name in the private apps
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
-          PRIVATE_REVISION: ${{ steps.pin.outputs.revision }}
-        run: |
-          trap 'rm -f "$RUNNER_TEMP/fix-splits.json"' EXIT
-          env -u CLOUDFLARE_API_TOKEN python3 tools/service-catalog/fix_splits.py --private private --output "$RUNNER_TEMP/fix-splits.json"
-          node dashboard/deploy/push-settings.ts --fix-splits "$RUNNER_TEMP/fix-splits.json" --revision "$PRIVATE_REVISION"
       # The private apps' error cards, which stand beside the public ones of Home's release.
       - name: Write the private apps' error cards
         env:

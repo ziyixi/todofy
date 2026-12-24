@@ -70,9 +70,9 @@ DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界�
 入口、另一个私有应用的关系图与审阅入口，以及 Storage 的备份副本入口，并使用声明的访问权限。MCP 不保存
 源应用正文、SDK context，也不运行服务端模型。协议复用官方 MCP SDK 与 Standard Webhooks。
 
-同一 Worker 另有两条运维连接（运维 agent 的和 owner 的），各在自己的主机上、由自己的 Access 应用把守，
-只认本应用的 audience。它们的工具只经各自连接的绑定调用 Home 的 `OpsAgentApi`（`props.role` 分别为 `agent`、
-`owner`），不直接调用任何应用；返回内容一律按数据对待。见[运维连接](docs/connection.md#operations-connections)。
+同一 Worker 另有两条运维连接：自动维修的 `/ops` 和主人经助理用的 `/ops-owner`。它们各在自己的主机上、由自己的
+Access 应用把守，只认本应用的 audience。它们的工具只经各自连接的绑定调用 Home 的 `OpsAgentApi`（`props.role` 分别为
+`agent`、`owner`），不直接调用任何应用；返回内容一律按数据对待。见[运维连接](docs/connection.md#operations-connections)。
 
 新账户先查找并恢复最新完整备份，客户端需重新订阅。定时任务保留频道和执行内容，旧的投递不重放。Home 可经 Ops 入口请求一次立即备份（`backup_now`，每个 UTC 日最多一次，
 单独保留最新一份，不暂停工具调用和投递），见[备份与恢复](docs/backup.md)；也可降载（`shed`，至多 36 小时、到期自动恢复）：

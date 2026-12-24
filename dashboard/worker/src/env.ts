@@ -46,7 +46,7 @@ export interface TracesEntrypoint extends Rpc.WorkerEntrypointBranded, TracesQue
 /**
  * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
  * PRIVATE_CATALOG_01 to PRIVATE_CATALOG_07 (private-catalog.ts PrivateCatalogSecrets), never exposed anonymously.
- * The ops agent's policy is no variable: the Settings workflow writes it to DB (settings.ts).
+ * The ops policy is no variable: the Settings workflow writes it to DB (settings.ts).
  */
 /**
  * Every ops_v1 entry's binding (api-types.ts OpsBinding, generated from the app.toml files) as a plain Ops entrypoint:

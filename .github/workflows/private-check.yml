@@ -381,8 +381,8 @@ jobs:
             "$(awk -F= '$1=="release_required"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$VERIFIED"
       # The pull request gate of OPS_POLICY: the pinned private revision's compiled policy, checked with Home's own parser
-      # and registry (its private registration included) as the release step checks it, the split of the private apps'
-      # directories around its guarded paths and the cards of their errors; nothing is printed or kept.
+      # and registry (its private registration included) as the release step checks it, and the cards of
+      # the private apps' errors; nothing is printed or kept.
       - name: Check the compiled ops policy with Home's parser and registry
         if: ${{ !inputs.verified }}
         run: |
@@ -390,15 +390,13 @@ jobs:
             echo "The pinned private revision has no ops policy."
             exit 0
           fi
-          trap 'rm -f "$RUNNER_TEMP"/gate-{private-catalog,ops-policy,fix-splits,private-signals}.json' EXIT
+          trap 'rm -f "$RUNNER_TEMP"/gate-{private-catalog,ops-policy,private-signals}.json' EXIT
           python3 .github/scripts/private_catalog.py generate --source-root . --output "$RUNNER_TEMP/gate-private-catalog.json"
           python3 private/ops/generate.py generate --output "$RUNNER_TEMP/gate-ops-policy.json"
-          python3 tools/service-catalog/fix_splits.py --private private --output "$RUNNER_TEMP/gate-fix-splits.json"
           python3 tools/service-catalog/signals.py --private private --output "$RUNNER_TEMP/gate-private-signals.json"
           bazel build //dashboard:ops_policy_cli "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
           node bazel-bin/dashboard/tools/ops-policy.mjs --check "$RUNNER_TEMP/gate-ops-policy.json" \
-            "$RUNNER_TEMP/gate-private-catalog.json" "$RUNNER_TEMP/gate-fix-splits.json" \
-            "$RUNNER_TEMP/gate-private-signals.json"
+            "$RUNNER_TEMP/gate-private-catalog.json" "$RUNNER_TEMP/gate-private-signals.json"
       # The shards receive positions in the private test list, not names: the planner's own query lists every private
       # test, and the index holds that list's digest and size and the positions of the selected tests in it, in the
       # planner's order (tools/bazel/ci/private_target_index.py). The list's order and digest are keyed (HMAC-SHA256)

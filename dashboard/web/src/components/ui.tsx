@@ -17,9 +17,6 @@ const NOTICE_ICON = {
   neutral: CircleDashed,
 } as const;
 
-/** A severity's hairline on a card's edge. */
-export type CardTone = 'critical' | 'warning' | 'info';
-
 /** A status label: shape + text, coloured by tone. The text carries the meaning, never the colour alone. */
 export function Pill({ tone, children, strong = false }: { tone: Tone; children: ReactNode; strong?: boolean }) {
   return (
@@ -38,7 +35,6 @@ export function Card({
   children,
   className = '',
   level = 3,
-  tone,
 }: {
   title?: ReactNode;
   id?: string;
@@ -47,13 +43,12 @@ export function Card({
   className?: string;
   /** Heading level of the title (views have an h2, their cards h3). */
   level?: 2 | 3;
-  tone?: CardTone;
 }) {
   const headingId = id ? `${id}-title` : undefined;
   const Heading = level === 2 ? 'h2' : 'h3';
   return (
     <section
-      className={`card${tone ? ` card-tone-${tone}` : ''} ${className}`.trim()}
+      className={`card ${className}`.trim()}
       id={id}
       aria-labelledby={title !== undefined ? headingId : undefined}
     >

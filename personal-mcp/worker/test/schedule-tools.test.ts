@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest';
-import { registerOpsAgentTools } from '../src/ops-agent-tools.ts';
 import { registerOpsOwnerTools } from '../src/ops-owner-tools.ts';
 import { registerAssistantRecordTools, runStarted, SCHEDULE_INSTRUCTIONS } from '../src/schedule-tools.ts';
 import type { Evidence, ScheduleStore } from '../src/schedules.ts';
@@ -125,24 +124,13 @@ it('tells an assistant that holds only alarms not to report a list, which would 
   expect(records.schedules.sync('chan', [], Date.now())['stopped']).toEqual(['check']);
 });
 
-it("records the ops round and the brief's task from the calls they make", async () => {
+it("records the brief's task from the read it makes", async () => {
   const { records, state } = setup();
-  records.schedules.sync('chan', [dueNow('round', 'ops_round'), dueNow('brief', 'ops_brief')], Date.now());
-  const home = Object.fromEntries(
-    Object.entries(OPS_ANSWERS).map(([method, answer]) => [method, () => Promise.resolve(answer)]),
-  ) as never;
-  const agent = createToolCaller('ops-agent', (server) => {
-    registerOpsAgentTools(server, { HOME_OPS_AGENT: home }, records);
-  });
+  records.schedules.sync('chan', [dueNow('brief', 'ops_brief')], Date.now());
+  const home = { readBrief: () => Promise.resolve(OPS_ANSWERS.readBrief) } as never;
   const owner = createToolCaller('ops-owner', (server) => {
     registerOpsOwnerTools(server, { HOME_OPS_OWNER: home }, records);
   });
-  await agent('ops_checkin', { action: 'start' });
-  expect(state('round')).toBe('running');
-  const end = { action: 'end', lease_id: 'lease-synthetic-1', token: 'a'.repeat(64) };
-  await agent('ops_checkin', { ...end, outcome: 'ok' });
-  expect(state('round')).toBe('done');
-
   // A light check is no run; the full brief is, and is told what a starting run is told.
   expect((await owner('ops_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty('schedule');
   expect(state('brief')).toBeUndefined();
@@ -151,22 +139,6 @@ it("records the ops round and the brief's task from the calls they make", async 
     schedule: { task: 'brief', go: true, instructions: SCHEDULE_INSTRUCTIONS },
   });
   expect(state('brief')).toBe('running');
-});
-
-it('records a round Home refused as nothing, and one that ended badly as failed', async () => {
-  const { records, state } = setup();
-  records.schedules.sync('chan', [dueNow('round', 'ops_round')], Date.now());
-  let checkin: unknown = { ...OPS_ANSWERS.checkin, ok: false, code: 'outside_window' };
-  const agent = createToolCaller('ops-agent', (server) => {
-    registerOpsAgentTools(server, { HOME_OPS_AGENT: { checkin: () => Promise.resolve(checkin) } as never }, records);
-  });
-  await agent('ops_checkin', { action: 'start' });
-  expect(state('round')).toBeUndefined();
-  checkin = OPS_ANSWERS.checkin;
-  await agent('ops_checkin', { action: 'start' });
-  const end = { action: 'end', lease_id: 'lease-synthetic-1', token: 'a'.repeat(64), outcome: 'tool_unavailable' };
-  await agent('ops_checkin', end);
-  expect(records.schedules.view(Date.now()).tasks[0]?.runs.at(-1)).toMatchObject({ code: 'tool_unavailable' });
 });
 
 it('never fails the call that proves a run', () => {

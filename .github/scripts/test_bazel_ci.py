@@ -2583,18 +2583,16 @@ exec "$SYNTHETIC_GIT" "$@"
                 logged = calls.read_text().splitlines() if calls.exists() else []
                 self.assertEqual(
                     [line.split()[0] for line in logged],
-                    ["python3", "python3", "python3", "python3", "bazel", "node"] if present else [],
+                    ["python3", "python3", "python3", "bazel", "node"] if present else [],
                 )
                 if present:
                     self.assertIn("private_catalog.py generate --source-root .", logged[0])
                     self.assertIn("private/ops/generate.py generate --output", logged[1])
-                    self.assertIn("fix_splits.py --private private --output", logged[2])
-                    self.assertIn("signals.py --private private --output", logged[3])
-                    self.assertIn("//dashboard:ops_policy_cli", logged[4])
+                    self.assertIn("signals.py --private private --output", logged[2])
+                    self.assertIn("//dashboard:ops_policy_cli", logged[3])
                     self.assertRegex(
-                        logged[5],
-                        r"ops-policy\.mjs --check \S+/gate-ops-policy\S+ \S+private-catalog\S+ \S+fix-splits\S+ "
-                        r"\S+private-signals",
+                        logged[4],
+                        r"ops-policy\.mjs --check \S+/gate-ops-policy\S+ \S+private-catalog\S+ \S+private-signals",
                     )
                 self.assertEqual(list(temporary.glob("gate-*.json")), [])
 

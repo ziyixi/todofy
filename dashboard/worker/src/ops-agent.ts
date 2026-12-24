@@ -1,5 +1,5 @@
 /**
- * OpsAgentApi (docs/design.md §16): the ops agent's and the owner's tools of dashboard.ops.v1
+ * OpsAgentApi (docs/design.md §16): the repair run's and the owner's tools of dashboard.ops.v1
  * (proto/dashboard/ops/v1/ops_agent.proto) over a service binding. Only Personal MCP binds it, once per connection,
  * with the props `{ role: "agent" }` (`/ops`) and `{ role: "owner" }` (`/ops-owner`): the role comes only from those
  * props, never from a call, and a binding without exactly one of them is refused (`connection_not_allowed`), as is a
@@ -9,7 +9,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import {
-  CheckinRequestSchema,
   CommandRequestSchema,
   DecideRequestSchema,
   ReadBriefRequestSchema,
@@ -18,9 +17,6 @@ import {
   ReadItemsRequestSchema,
   ReadOverviewRequestSchema,
   ReportFixRequestSchema,
-  ResetSelftestRequestSchema,
-  RunItemOpRequestSchema,
-  WriteItemRequestSchema,
 } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
@@ -34,18 +30,14 @@ export interface OpsAgentProps {
 }
 
 const REQUESTS: Readonly<Record<OpsMethod, DescMessage>> = {
-  checkin: CheckinRequestSchema,
   readOverview: ReadOverviewRequestSchema,
   readItems: ReadItemsRequestSchema,
   readItem: ReadItemRequestSchema,
-  runItemOp: RunItemOpRequestSchema,
-  writeItem: WriteItemRequestSchema,
   readFixes: ReadFixesRequestSchema,
   reportFix: ReportFixRequestSchema,
   readBrief: ReadBriefRequestSchema,
   decide: DecideRequestSchema,
   command: CommandRequestSchema,
-  resetSelftest: ResetSelftestRequestSchema,
 };
 
 /** `input` read strictly with its request schema and written back: only the fields and values the schema allows. */
@@ -73,9 +65,6 @@ export class OpsAgentApi extends WorkerEntrypoint<Env, OpsAgentProps> implements
     return JSON.parse(await stub.opsCall(role, method, request)) as T;
   }
 
-  checkin(input: W.CheckinRequest): Promise<W.CheckinResponse> {
-    return this.call('checkin', input);
-  }
   readOverview(input: W.ReadOverviewRequest): Promise<W.ReadOverviewResponse> {
     return this.call('readOverview', input);
   }
@@ -84,12 +73,6 @@ export class OpsAgentApi extends WorkerEntrypoint<Env, OpsAgentProps> implements
   }
   readItem(input: W.ReadItemRequest): Promise<W.ReadItemResponse> {
     return this.call('readItem', input);
-  }
-  runItemOp(input: W.RunItemOpRequest): Promise<W.RunItemOpResponse> {
-    return this.call('runItemOp', input);
-  }
-  writeItem(input: W.WriteItemRequest): Promise<W.WriteItemResponse> {
-    return this.call('writeItem', input);
   }
   readFixes(input: W.ReadFixesRequest): Promise<W.ReadFixesResponse> {
     return this.call('readFixes', input);
@@ -105,8 +88,5 @@ export class OpsAgentApi extends WorkerEntrypoint<Env, OpsAgentProps> implements
   }
   command(input: W.CommandRequest): Promise<W.CommandResponse> {
     return this.call('command', input);
-  }
-  resetSelftest(input: W.ResetSelftestRequest): Promise<W.ResetSelftestResponse> {
-    return this.call('resetSelftest', input);
   }
 }

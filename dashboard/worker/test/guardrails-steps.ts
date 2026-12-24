@@ -1,35 +1,37 @@
 /**
- * The steps the guardrails tests share (guardrails.test.ts and its cases): an agent-ready harness, a run, an escalation,
- * the end of a round, the owner's read and approval, and the queue's step.
+ * The steps the guardrails tests share: a harness whose switches are up, a tick of Home (the projection, then what the
+ * cards say), the repair run's tickets and reports, the owner's decisions and commands, and the queue's step.
  */
-import { expect } from 'vitest';
-import type { GuardCode, LeaseRef, Outcome } from '../src/guardrails/gate.ts';
+import type { GuardCode, Outcome, Ticket } from '../src/guardrails/gate.ts';
 import { guardConditions } from '../src/guardrails/conditions.ts';
+import type { LedgerRow } from '../src/guardrails/ledger.ts';
 import { HOME_PATH } from '../src/guardrails/schema.ts';
-import type { FixPlan, Item, PlanOption } from '../src/items/schema.ts';
+import { projectItems, type InboxCondition } from '../src/items/project.ts';
+import type { Item } from '../src/items/schema.ts';
 import { OpQueue } from '../src/op-queue.ts';
 import {
   audit,
-  checkIn,
-  draft,
-  FIX,
   harness,
   HOUR,
   MINUTE,
-  newItem,
+  NOW,
   request,
-  ROUND,
   setSwitches,
-  TEST_REGISTRY,
   type Harness,
+  type HarnessOptions,
 } from './guardrails-fixture.ts';
-import { at, type Json, type JsonObject } from './ops-policy-fixture.ts';
+import { at, type JsonObject } from './ops-policy-fixture.ts';
 
 export const policyOf = (value: JsonObject): JsonObject => at(value, 'policy');
 
-/** An agent-ready harness: both switches up (as the owner set them on Home). */
-export async function ready(edit?: (value: JsonObject) => void): Promise<Harness> {
-  const h = await harness(edit);
+/** The policy with `merges` a day, so a test may hand out more than one ticket. */
+export const merges = (count: number) => (value: JsonObject) => {
+  at(policyOf(value), 'fix_run').merges_per_day = count;
+};
+
+/** A harness whose switches are up, as the owner set them on Home. */
+export async function ready(edit?: (value: JsonObject) => void, options?: HarnessOptions): Promise<Harness> {
+  const h = await harness(edit, undefined, options);
   setSwitches(h, 'allow_t1', 'allow');
   return h;
 }
@@ -38,75 +40,13 @@ export function code(outcome: Outcome): GuardCode | 'ok' {
   return outcome.ok ? 'ok' : outcome.code;
 }
 
-/** A run's rule and operation, and its time and plan when not the defaults. */
-interface RunStep {
-  rule: string;
-  op: string;
-  now?: number;
-  plan?: unknown;
-}
+/** The answer to what only Home takes. */
+export const homeOnly = { ok: false, code: 'home_only', home_path: HOME_PATH };
 
-/** The fixture's rules that run an operation, or propose one (synthetic_pause), on Mail Hero. */
-export const BACKUP = { rule: 'R-mail-hero-41', op: 'backup_now' };
-export const SHED = { rule: 'R-mail-hero-44', op: 'shed' };
-export const PROPOSE = { rule: 'R-mail-hero-45', op: 'synthetic_pause' };
-export const RETRY = { rule: 'R-mail-hero-46', op: 'synthetic_retry' };
-
-/** Runs the rule's operation on `item` in round `lease`. */
-export async function run(h: Harness, lease: LeaseRef, item: Item, { rule, op, now = ROUND + MINUTE, plan }: RunStep) {
-  return h.guard.run(
-    'ops',
-    { ...lease, item_id: item.id, etag: item.etag, rule_id: rule, op_id: op, ...(plan === undefined ? {} : { plan }) },
-    now,
-  );
-}
-
-/** What the agent reads of `item` at `now`. */
-export function seen(h: Harness, item: Item, now = ROUND + HOUR) {
-  const view = h.guard.agentItem('ops', item.id, now);
-  if (!view.ok) throw new Error(view.code);
-  return view;
-}
-
-/** The item `number` now. */
-export function fresh(h: Harness, number: number): Item {
-  const item = h.items.get(number);
-  if (item === null) throw new Error('missing synthetic item');
-  return item;
-}
-
-/** The run ids, in the order they were recorded. */
-export const runIds = (h: Harness): string[] =>
-  h.readRows<{ run_id: string }>('SELECT run_id FROM ops_runs ORDER BY rowid').map((row) => row.run_id);
-
-/** The queue's write (src/op-queue.ts) that run `run_id` ended at `ended`, succeeded unless `fields` say otherwise. */
-export function finish(
-  h: Harness,
-  run_id: string,
-  ended: number,
-  fields: Partial<Parameters<Harness['guard']['ledger']['dispatch']>[1]> = {},
-): void {
-  h.guard.ledger.dispatch(run_id, {
-    state: 'succeeded',
-    next_at: null,
-    calls: 1,
-    sends: 1,
-    code: null,
-    started_at: ended,
-    finished_at: ended,
-    effect_until: null,
-    counters: {},
-    ...fields,
-  });
-}
-
-/** A tick of Home at `now`. */
-export function ticked(h: Harness, now: number): void {
-  h.docs.putDoc('meta', { last_tick_at: now, last_tick_scheduled: now, last_refresh_at: null }, now);
-}
+// ---- Home ----------------------------------------------------------------------------------------------------------
 
 /** Home's read of Mail Hero's status at `now`: a good one, or with `good` a failed one after the good one then. */
-export function statusRead(h: Harness, now: number, good = now): void {
+function statusRead(h: Harness, now: number, good = now): void {
   const failed = good !== now;
   h.docs.putDoc(
     'status:mail-hero',
@@ -122,39 +62,86 @@ export function statusRead(h: Harness, now: number, good = now): void {
   );
 }
 
-/** Every run under way ended `succeeded` at `at`, and Home read Mail Hero's condition again a minute later. */
-export function settle(h: Harness, at: number): void {
-  for (const { run_id } of h.readRows<{ run_id: string }>(
-    "SELECT run_id FROM ops_runs WHERE state IN ('queued','sent','running')",
-  ))
-    finish(h, run_id, at);
-  ticked(h, at + MINUTE);
-  statusRead(h, at + MINUTE);
+type Present = readonly (string | (Partial<InboxCondition> & Pick<InboxCondition, 'code'>))[];
+
+/**
+ * A tick of Home at `now` that sees `present` (Mail Hero's codes, or conditions) and nothing else: Mail Hero's status
+ * read (`good`: when it last could be), the inbox brought up to date, then what the cards say, in HomeState's order
+ * (state-tick.ts projectInbox).
+ */
+export function tick(h: Harness, now: number, present: Present = [], good = now): void {
+  statusRead(h, now, good);
+  h.docs.putDoc('meta', { last_tick_at: now, last_tick_scheduled: now, last_refresh_at: null }, now);
+  const conditions = present.map((entry): InboxCondition => ({
+    source: 'mail-hero',
+    severity: 'warning',
+    since: null,
+    metrics: {},
+    ...(typeof entry === 'string' ? { code: entry } : entry),
+  }));
+  projectItems(h.items, conditions, now, () => true, {
+    closable: (item) => h.guard.closable(item, now),
+    cards: h.registry.signals,
+  });
+  h.guard.repair(now);
 }
 
-/** The repository's top level as Home last read it. */
-export function repoLayout(h: Harness, paths: string[]): void {
-  const top = { checked_at: ROUND, tried_at: ROUND, failures: 0, truncated: false, policy: '', paths };
-  h.docs.putDoc(
-    'repo_layout',
-    { version: 1, configured: true, entries: { '': top }, next_read_at: 0, consecutive_failures: 0 },
-    ROUND,
-  );
+/** The item of `itemCode` now. */
+export function itemOf(h: Harness, itemCode: string, app = 'mail-hero'): Item {
+  const item = h.items.find(app, itemCode);
+  if (item === null) throw new Error(`no synthetic item ${app}/${itemCode}`);
+  return item;
 }
 
-/** The operation queue (src/op-queue.ts) on `h`'s ledger, with Mail Hero's `env`. */
-function queueOf(h: Harness, env: object): OpQueue {
-  const none = () => Promise.reject(new Error('not in this test'));
-  return new OpQueue({
-    storage: h.store.storage,
-    readRows: h.readRows,
-    registry: TEST_REGISTRY,
-    env: env as never,
-    inbox: h.items,
-    status: () => ({ capabilities: ['op_catalog'] }) as never,
-    home: { start: none, resume: none, shed: none, unshed: none },
-    policy: () => h.state,
-    switches: h.guard.switches,
+/** The item of Mail Hero's `itemCode` that a tick at `now` opened. */
+export function opened(h: Harness, itemCode: string, now = NOW): Item {
+  tick(h, now, [itemCode]);
+  return itemOf(h, itemCode);
+}
+
+/** `item` now. */
+export function fresh(h: Harness, { number }: Pick<Item, 'number'>): Item {
+  const item = h.items.get(number);
+  if (item === null) throw new Error('missing synthetic item');
+  return item;
+}
+
+/** Opens Mail Hero's `itemCode` `times` times until `now`, each gone at the next tick and closed six hours later. */
+export function cameBack(h: Harness, itemCode: string, times: number, now = NOW): Item {
+  for (let n = times - 1; n > 0; n--) {
+    const at = now - n * 10 * HOUR;
+    tick(h, at, [itemCode]);
+    tick(h, at + HOUR);
+    tick(h, at + 7 * HOUR);
+  }
+  return opened(h, itemCode, now);
+}
+
+// ---- operations ----------------------------------------------------------------------------------------------------
+
+/** The item's operations, the newest first. */
+export const runsOf = (h: Harness, item: Pick<Item, 'number'>): LedgerRow[] => h.guard.ledger.runsOf(item.number, 16);
+
+/** The queue's write (src/op-queue.ts) that the item's newest operation ended at `ended`: succeeded, unless `fields` say. */
+export function finish(
+  h: Harness,
+  item: Pick<Item, 'number'>,
+  ended: number,
+  fields: Partial<Parameters<Harness['guard']['ledger']['dispatch']>[1]> = {},
+): void {
+  const run = runsOf(h, item)[0];
+  if (run === undefined) throw new Error('no synthetic run');
+  h.guard.ledger.dispatch(run.run_id, {
+    state: 'succeeded',
+    next_at: null,
+    calls: 1,
+    sends: 1,
+    code: null,
+    started_at: ended,
+    finished_at: ended,
+    effect_until: null,
+    counters: {},
+    ...fields,
   });
 }
 
@@ -175,142 +162,103 @@ export async function queueStep(h: Harness, now: number): Promise<string[]> {
       counters: {},
     };
   };
-  const getOpRun = () => Promise.reject(new Error('not in this test'));
-  await queueOf(h, { MAIL_HERO: { runOp, getOpRun } }).step(now);
+  const none = () => Promise.reject(new Error('not in this test'));
+  const queue = new OpQueue({
+    storage: h.store.storage,
+    readRows: h.readRows,
+    registry: h.registry,
+    env: { MAIL_HERO: { runOp, getOpRun: none } } as never,
+    inbox: h.items,
+    status: () => ({ capabilities: ['op_catalog'] }) as never,
+    home: { start: none, resume: none, shed: none, unshed: none },
+    policy: () => h.state,
+    switches: h.guard.switches,
+  });
+  await queue.step(now);
   return sent;
 }
 
-/** An event of the agent on `item` in round `lease`, by default with the item's etag now: the answer's code. */
-export async function update(
-  h: Harness,
-  lease: LeaseRef,
-  item: Item,
-  event: string | JsonObject,
-  {
-    rule,
-    now = ROUND + MINUTE,
-    etag = fresh(h, item.number).etag,
-  }: { rule?: string; now?: number; etag?: string } = {},
-): Promise<GuardCode | 'ok'> {
-  return code(
-    await h.guard.update(
-      'ops',
-      {
-        ...lease,
-        item_id: item.id,
-        etag,
-        ...(rule === undefined ? {} : { rule_id: rule }),
-        event: (typeof event === 'string' ? { kind: event } : event) as never,
-      },
-      now,
-    ),
+/** A shed of Mail Hero that the owner started on Home at NOW, for `hours`. */
+export function homeShed(h: Harness, hours = 1): string {
+  const run_id = 'op-home-made';
+  h.guard.ledger.record({
+    run_id,
+    at: NOW,
+    via: 'home',
+    lease_id: null,
+    request_id: request(90),
+    item: null,
+    kind: 'run',
+    app: 'mail-hero',
+    op: 'shed',
+    tier: 'T1',
+    undo: 'expires',
+    target: null,
+    until: NOW + hours * HOUR,
+    params: {},
+    undo_of: null,
+  });
+  return run_id;
+}
+
+// ---- the repair run ------------------------------------------------------------------------------------------------
+
+/** What ops_fix_list hands out at `now`. */
+export async function tickets(h: Harness, now = NOW): Promise<Ticket[]> {
+  const listed = await h.guard.fixList('ops', now);
+  if (!listed.ok) throw new Error(`no synthetic tickets: ${listed.code}`);
+  return listed.tickets;
+}
+
+/** The one ticket ops_fix_list hands out at `now`. */
+export async function ticket(h: Harness, now = NOW): Promise<Ticket> {
+  const [first, ...rest] = await tickets(h, now);
+  if (first === undefined || rest.length > 0) throw new Error('not one synthetic ticket');
+  return first;
+}
+
+const SUMMARY = 'Synthetic: the step read the wrong table.';
+export const COMMIT = 'a'.repeat(40);
+/** The four results a run may report, each with the fields it needs. */
+export const MERGED = { result: 'merged', summary: SUMMARY, pull_request: 41, commit: COMMIT };
+export const EXPLAINED = { result: 'explained', summary: SUMMARY, reason: 'handed_off', days: 3 };
+export const FAILED = { result: 'failed', summary: SUMMARY };
+export const ASK = { result: 'ask', summary: SUMMARY, ask: 'step', step: '合成：打开开关' };
+
+/** The run's report under the lock of `held`, by default on the ticket's own item. */
+export const report = (h: Harness, held: Pick<Ticket, 'item' | 'lock'>, fields: JsonObject, now = NOW + MINUTE) =>
+  h.guard.fixReport(
+    'ops',
+    { item_id: held.item.id, lock_id: held.lock.lock_id, token: held.lock.token, ...fields } as never,
+    now,
   );
+
+/** An item of the repair run's that it handed to the owner with `ask` at NOW. */
+export async function asked(h: Harness, ask: string, itemCode = 'synthetic_slow'): Promise<Item> {
+  const item = opened(h, itemCode);
+  const outcome = await report(h, await ticket(h), { ...ASK, ask });
+  if (!outcome.ok) throw new Error(`no synthetic question: ${outcome.code}`);
+  return fresh(h, item);
 }
 
-/** Escalates `item` with `plan` in round `lease` (starting it first when new). */
-export async function escalate(
-  h: Harness,
-  lease: LeaseRef,
-  item: Item,
-  plan: unknown,
-  step: { rule?: string; now?: number } = {},
-): Promise<Item> {
-  if (item.state === 'new')
-    expect(await update(h, lease, item, 'start', step.now === undefined ? {} : { now: step.now })).toBe('ok');
-  expect(await update(h, lease, item, { kind: 'escalate', plan: plan as Json }, step)).toBe('ok');
-  return fresh(h, item.number);
+// ---- the owner -----------------------------------------------------------------------------------------------------
+
+interface DecideStep {
+  readonly via?: 'ops_owner' | 'home';
+  readonly now?: number;
+  readonly etag?: string;
+  readonly proof?: string;
 }
 
-/** The fixture's rule that takes each code to the owner. */
-const RULES: Readonly<Record<string, string>> = {
-  synthetic_capacity: 'R-mail-hero-43',
-  synthetic_drift: 'R-home-44',
-  synthetic_gap: 'R-home-42',
-  synthetic_slow: 'R-mail-hero-47',
-};
-
-/** A plan for the fixture's operation on Mail Hero that the owner approves (three hours, unless `params` say other). */
-export const pause = (params: JsonObject = { hours: 3 }): JsonObject => ({
-  type: 'runtime_op',
-  op: 'synthetic_pause',
-  target: 'mail-hero',
-  params,
-});
-
-/** A new item of `itemCode` that its rule took to the owner with `plan` in round `lease`. */
-export function raise(
-  h: Harness,
-  lease: LeaseRef,
-  itemCode: string,
-  plan: unknown = draft(),
-  fields: Parameters<typeof newItem>[2] = {},
-): Promise<Item> {
-  const preset =
-    itemCode === 'synthetic_capacity'
-      ? { metrics: { percent: 99 } }
-      : itemCode === 'synthetic_gap'
-        ? { app: 'dashboard' }
-        : {};
-  return escalate(h, lease, newItem(h, itemCode, { ...preset, ...fields }), plan, { rule: RULES[itemCode] ?? '' });
-}
-
-/** The same in a round of its own, which ended two minutes after its slot. */
-export async function raised(
-  h: Harness,
-  itemCode: string,
-  plan?: unknown,
-  fields?: Parameters<typeof newItem>[2],
-): Promise<Item> {
-  const lease = await checkIn(h);
-  const item = await raise(h, lease, itemCode, plan, fields);
-  await end(h, lease, ROUND + 2 * MINUTE);
-  return item;
-}
-
-/** The answer's code to a check-in at `now`. */
-export const start = async (h: Harness, now: number): Promise<GuardCode | 'ok'> =>
-  code(await h.guard.checkin('ops', { action: 'start' }, now));
-
-/** Ends round `lease` normally. */
-export async function end(h: Harness, lease: LeaseRef, now: number, outcome = 'ok'): Promise<void> {
-  expect(code(await h.guard.checkin('ops', { action: 'end', ...lease, outcome }, now))).toBe('ok');
-}
-
-/** The owner's read of `item` and its token. */
-export async function read(h: Harness, item: Item, now = ROUND + HOUR): Promise<string> {
-  const view = await h.guard.ownerItem('ops_owner', item.id, now);
-  if (!view.ok || view.security || view.token === null) throw new Error('no synthetic token');
-  return view.token.token;
-}
-
-/** The approval of an option of `item`'s plan: the recommendation, unless given. */
-export const approval = (
-  item: Item,
-  option: Pick<PlanOption, 'plan_id' | 'fingerprint'> = planOf(item).recommendation,
-) => ({
-  kind: 'approve' as const,
-  plan_id: option.plan_id,
-  fingerprint: option.fingerprint,
-});
-
-/** The owner's view of `item` an hour after the round's slot. */
-export const owned = (h: Harness, item: Item, via: 'ops_owner' | 'home' = 'ops_owner') =>
-  h.guard.ownerItem(via, item.id, ROUND + HOUR);
-
-/** The owner's decision on `item` as request `n`, by default through the connection and with the item's etag now. */
-export function decide(
+/** The owner's decision on `item` as request `n`, by default through the assistant and with the item's etag now. */
+export const decide = (
   h: Harness,
   item: Item,
   n: number,
   decision: JsonObject,
-  {
-    via = 'ops_owner',
-    now = ROUND + HOUR,
-    etag = fresh(h, item.number).etag,
-    proof,
-  }: { via?: 'ops_owner' | 'home'; now?: number; etag?: string; proof?: string } = {},
-) {
-  return h.guard.decide(
+  { via = 'ops_owner', now = NOW + HOUR, etag = fresh(h, item).etag, proof }: DecideStep = {},
+) =>
+  h.guard.decide(
     via,
     {
       request_id: request(n),
@@ -321,18 +269,6 @@ export function decide(
     },
     now,
   );
-}
-
-/** Approves an option of `item`'s plan (the recommendation, unless given) with a fresh token, as request `n`. */
-export async function approve(
-  h: Harness,
-  item: Item,
-  n: number,
-  { now = ROUND + HOUR, option }: { now?: number; option?: Pick<PlanOption, 'plan_id' | 'fingerprint'> } = {},
-) {
-  const token = await read(h, item, now);
-  return decide(h, item, n, { ...approval(fresh(h, item.number), option), token }, { now });
-}
 
 /** Home's owner request `n`, with the passkey proof if any. */
 export const signed = <T extends object>(n: number, fields: T, proof?: string) => ({
@@ -341,8 +277,8 @@ export const signed = <T extends object>(n: number, fields: T, proof?: string) =
   ...(proof === undefined ? {} : { proof }),
 });
 
-/** The owner's command as request `n` through the connection. */
-export const command = (h: Harness, n: number, value: JsonObject, now = ROUND) =>
+/** The owner's command as request `n` through the assistant. */
+export const command = (h: Harness, n: number, value: JsonObject, now = NOW) =>
   h.guard.command('ops_owner', { request_id: request(n), command: value }, now);
 
 /** The owner's tightening of an app's operation. */
@@ -356,57 +292,11 @@ export const tighten = (op: string, fields: JsonObject, app = 'mail-hero'): Json
 /** The owner's command to set the switch `name` to `to`. */
 export const turn = (name: string, to: string): JsonObject => ({ kind: 'switch', switch: name, to });
 
-export const planOf = (item: Item): FixPlan => {
-  if (item.plan === null) throw new Error('no synthetic plan');
-  return item.plan;
-};
-
-/** The answer to what only Home takes. */
-export const homeOnly = (answer = 'home_only') => ({ ok: false, code: answer, home_path: HOME_PATH });
-
-/** What a fix run's list at `now` handed out: the ids of the approved fixes and of the items to explain. */
-export async function handed(h: Harness, now: number): Promise<[string[], string[]]> {
-  const listed = await h.guard.fixList('ops', now);
-  if (!listed.ok) throw new Error(listed.code);
-  return [listed.fixes.map((entry) => entry.item.id), listed.explain.map((entry) => entry.item.id)];
-}
+// ---- what is left of it --------------------------------------------------------------------------------------------
 
 /** The codes of the guardrails' own conditions at `now`. */
 export const conditions = (h: Harness, now: number): string[] =>
-  guardConditions(h.guard.switches, h.readRows, h.state, now).map((entry) => entry.code);
-
-/** The lock a fix run's list at `now` gave with its first entry. */
-export async function lockOf(h: Harness, now = FIX, list: 'fixes' | 'explain' = 'fixes') {
-  const listed = await h.guard.fixList('ops', now);
-  const lock = listed.ok ? listed[list][0]?.lock : undefined;
-  if (lock === undefined) throw new Error('no lock');
-  return lock;
-}
-
-/** The fix run's report on `item` under `lock`, by default with the item's etag now. */
-export const report = (
-  h: Harness,
-  { lock_id, token }: { lock_id: string; token: string },
-  item: Item,
-  fields: JsonObject,
-  now = FIX + MINUTE,
-) =>
-  h.guard.fixReport(
-    'ops',
-    { lock_id, token, item_id: item.id, etag: fresh(h, item.number).etag, ...fields } as never,
-    now,
-  );
-
-/** A shed of Mail Hero, for an hour from the round's slot, that the owner started on Home. */
-export function homeShed(h: Harness): void {
-  h.store.storage.sql.exec(
-    `INSERT INTO ops_runs (run_id, at, via, request_id, kind, app, op, tier, undo, until, params, state)
-    VALUES ('op-home-made', ?, 'home', ?, 'run', 'mail-hero', 'shed', 'T1', 'expires', ?, '{}', 'queued')`,
-    ROUND,
-    request(90),
-    ROUND + HOUR,
-  );
-}
+  guardConditions(h.guard.switches, h.wake, h.state, now).map((entry) => entry.code);
 
 /** The audited rows, of `ops` alone when given, as [operation, result]. */
 export const audited = (h: Harness, ...ops: string[]) =>

@@ -1263,8 +1263,8 @@ def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
 
 
 def private_fix_roots(root: Path, entries: list[dict]) -> list[dict]:
-    """Where a code change for each of the private checkout `root`'s catalogue entries lives, for the fix scope Home
-    gives the ops round (dashboard/worker/src/repo-layout.ts): the directory of the one app that owns the entry (as
+    """Where a code change for each of the private checkout `root`'s catalogue entries starts, which Home names to the
+    repair run (dashboard/worker/src/repair-root.ts): the directory of the one app that owns the entry (as
     private_capabilities finds owners), as the parent sees it (`private/<dir>`). An entry no app owns has none."""
     homes = {path.parent.name: path.parent.relative_to(root).as_posix() for path in private_files(root, "app.toml")}
     rows = []

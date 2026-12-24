@@ -44,6 +44,7 @@ import {
   restoreStep,
   type DrillRecord,
 } from '../src/restore.ts';
+import { restartItems } from '../src/items/move.ts';
 import { JOBS } from '../src/jobs.ts';
 import { HOME_OBJECT, HomeState, migrateCanaryId, SCHEMA } from '../src/state.ts';
 import {
@@ -240,6 +241,8 @@ describe('a restore', () => {
     const steps = await backupJob(source, bucket, SLOT + 86_400_000);
     const prefix = steps.at(-1)?.state?.last_key ?? '';
     expect(json(bucket, LATEST)).toEqual({ key: prefix });
+    // No repair of the backup's is continued: its open items start anew (items-move.test.ts).
+    restartItems(source.storage.sql, SLOT);
     const expected = dump(source.database);
 
     const target = homeStore([AUDIT]);
@@ -300,7 +303,7 @@ describe('a restore', () => {
 
   it.each([
     [1, 'the inbox', ['ops_items', 'ops_audit'], ITEM_NUMBER_GAP],
-    [2, 'the guardrails', ['ops_rounds', 'ops_runs', 'ops_requests', 'ops_fix_locks'], 5 + ITEM_NUMBER_GAP],
+    [2, 'the guardrails', ['ops_runs', 'ops_requests', 'ops_fix_locks'], 5 + ITEM_NUMBER_GAP],
   ])(
     'restores a version-%i backup, made before %s, with those tables empty and the item numbers past the gap',
     async (version, _name, without, seq) => {
@@ -310,6 +313,7 @@ describe('a restore', () => {
       const state = restoreState(target.storage);
       expect(state?.schema_version).toBe(version);
       expect(state?.verification?.map((table) => table.name).filter((name) => without.includes(name))).toEqual([]);
+      restartItems(source.storage.sql, SLOT);
       const [rows, expected] = [dump(target.database), dump(source.database)];
       for (const table of without) expect(rows[table], table).toEqual([]);
       for (const table of ['canary_runs', 'ops_items'].filter((name) => !without.includes(name)))
@@ -557,7 +561,7 @@ describe('HomeState while a restore is unfinished', () => {
       () => home.finishPasskeyRegistration({} as never, SLOT),
       () => home.verifyPasskeyAssertion({} as never, SLOT),
       // OpsAgentApi, OpsReportApi and Home's pages of the inbox: a refused write would be audited into the tables.
-      () => home.opsCall('agent', 'checkin', { action: 'start' }, SLOT),
+      () => home.opsCall('agent', 'readFixes', {}, SLOT),
       () => home.opsCall('owner', 'command', { request_id: request, command: { kind: 'owner_question' } }, SLOT),
       () => home.opsReport('synthetic-reserved', { reported_at: new Date(SLOT).toISOString() }, SLOT),
       () => home.opsInbox(SLOT),
@@ -567,7 +571,6 @@ describe('HomeState while a restore is unfinished', () => {
       () => home.decideOpsItem({ name: 'items/M-1', request_id: request } as never, SLOT),
       () => home.setOpsSwitch('agent_mode', 'off', undefined, request, SLOT),
       () => home.undoOpsChange('changes/op-00000000-0000-4000-8000-000000000001', undefined, request, SLOT),
-      () => home.clearOpsIncident('incidents/agent_mode', undefined, request, SLOT),
       () => home.usageHistoryView('workers_requests', 7, SLOT),
       () => home.addUsageWindow({ hours: 2 } as never, request, SLOT),
       () => home.endUsageWindow('usageWindows/w1', request, SLOT),
@@ -890,7 +893,6 @@ describe('GetBackupStatus', () => {
       'ops_fix_locks',
       'ops_items',
       'ops_requests',
-      'ops_rounds',
       'ops_runs',
       'state',
       'status_days',

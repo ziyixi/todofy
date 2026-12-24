@@ -135,8 +135,7 @@ function withRecord(): Scenario {
           itemSummary({
             name: 'opsItems/M-4',
             state: 'closed',
-            conclusion: null,
-            recommendation: null,
+            active: false,
             code: 'backup_stale',
           }),
           itemSummary(),
@@ -223,7 +222,7 @@ describe('应用', () => {
     );
     // Its own number, today's requests of its Worker, its open items (the record's, once read), its signals.
     const facts = document.querySelector('.pc-facts') as HTMLElement;
-    await waitFor(() => expect(facts).toHaveTextContent('未关闭事项 1'));
+    await waitFor(() => expect(facts).toHaveTextContent('没好的事项 1'));
     expect(facts).toHaveTextContent('今日收件 37');
     expect(facts).toHaveTextContent('今天的请求 268');
     for (const name of ['这两周', '上次备份', '今天的错误', '上次上线', '明细'])
@@ -242,12 +241,12 @@ describe('应用', () => {
     const backup = operations
       .getAllByRole('listitem')
       .find((row) => row.textContent?.startsWith('立即备份')) as HTMLElement;
-    expect(backup).toHaveTextContent('T1 · 无需批准');
+    expect(backup).toHaveTextContent('Home 可以自己运行');
     expect(backup).toHaveTextContent('重复运行无害 · 每天最多 1 次');
     const runs = within(within(backup).getByRole('list', { name: '立即备份的最近运行' })).getAllByRole('listitem');
     expect(runs.map((run) => run.textContent)).toEqual([
-      '9月29日 23:00 · Agent · 成功 · M-4',
-      '9月28日 17:00 · 你在 Home 上 · 被拒绝（今天的次数已用完）',
+      '9月29日 23:00 · Home 自动 · 成功 · M-4',
+      '9月28日 17:00 · 你 · 被拒绝（今天的次数已用完）',
     ]);
     expect(within(runs[0] as HTMLElement).getByRole('link', { name: 'M-4' })).toHaveAttribute('href', '#/items/M-4');
     // The guard's shed is the one operation the owner runs here (OverrideGuard); the others run through an item's plan.
@@ -269,7 +268,7 @@ describe('应用', () => {
     expect(items.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(
       expect.arrayContaining(['#/items/M-4', '#/items/M-17']),
     );
-    expect(items.getByText('已关闭')).toBeInTheDocument();
+    expect(items.getByText('已经恢复')).toBeInTheDocument();
     await openPart('这个应用');
     const about = within(screen.getByRole('region', { name: '这个应用' }));
     expect(about.getByText('ops-v1 状态接口')).toBeInTheDocument();
@@ -397,7 +396,7 @@ describe('应用', () => {
       row.textContent?.startsWith('立即备份'),
     ) as HTMLElement;
     const head = backup.querySelector('.row-head') as HTMLElement;
-    expect(head).toHaveTextContent('立即备份T1 · 无需批准');
+    expect(head).toHaveTextContent('立即备份Home 可以自己运行');
     const fold = backup.querySelector('details') as HTMLElement;
     expect(fold).not.toHaveAttribute('open');
     expect(fold.querySelector('summary')).toHaveTextContent('说明与最近 2 次运行');
@@ -488,8 +487,8 @@ describe('应用', () => {
     const switchPlan = operations
       .getAllByRole('listitem')
       .find((row) => row.textContent?.startsWith('切换套餐口径')) as HTMLElement;
-    expect(switchPlan).toHaveTextContent('T2 · 需你批准');
-    expect(switchPlan).toHaveTextContent('要手动恢复 · 只能由你在 Home 上批准');
+    expect(switchPlan).toHaveTextContent('要你来运行');
+    expect(switchPlan).toHaveTextContent('要手动恢复 · 只能由你在 Home 上运行');
     await openPart('备份');
     expect(await within(screen.getByRole('region', { name: '备份' })).findByText('上次失败')).toBeInTheDocument();
     await openPart('通行密钥');

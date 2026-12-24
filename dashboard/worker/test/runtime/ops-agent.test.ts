@@ -3,9 +3,9 @@
  * with HomeState's probe (test/stubs/home-queue-probe.js), and a caller worker with props-bound service bindings as
  * Personal MCP and a reserved private app have them (harness.ts OPS_BINDINGS). Covered: the role only from a binding's
  * props (none, a forged or a listed one refused for every method), each role's methods only, a call's own role claim
- * refused, every method once under a draft policy with only Home's self-test item written, its synthetic operation run
- * by the Alarm with no call, the brief within its bound and naming the self-test item only apart, and a report only
- * from a reserved app's binding. All values are synthetic.
+ * refused, every method once under a draft policy, which repairs nothing, the wake of the repair run, and a report only
+ * from a reserved app's binding. A repair from its error to its end is in runtime/repair-way.test.ts. All values are
+ * synthetic.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -33,24 +33,12 @@ const APPS: readonly StubApp[] = [
   'model-router',
   'links',
 ];
-const AGENT_METHODS = [
-  'checkin',
-  'readOverview',
-  'readItems',
-  'readItem',
-  'runItemOp',
-  'writeItem',
-  'readFixes',
-  'reportFix',
-  'resetSelftest',
-];
-const OWNER_METHODS = ['readBrief', 'readItem', 'decide', 'command', 'resetSelftest'];
+const AGENT_METHODS = ['readOverview', 'readItems', 'readItem', 'readFixes', 'reportFix'];
+const OWNER_METHODS = ['readBrief', 'readItem', 'decide', 'command'];
 const METHODS = [...new Set([...AGENT_METHODS, ...OWNER_METHODS])];
-/**
- * An instant after any wall clock this suite runs on: the entrypoints take HomeState's own clock, so what the suite
- * writes itself (an item, a report's time) is pinned later than anything they write.
- */
+/** The suite's instant, after any wall clock it runs on; the calls are made at it where a test pins them (probeClock). */
 const T = Date.parse('2030-01-01T12:00:00Z');
+const MIN = 60_000;
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -79,9 +67,6 @@ async function value(harness: Harness, binding: OpsBinding, method: string, inpu
   if (answer.error !== undefined) throw new Error(`synthetic ${binding}.${method} rejected: ${answer.error}`);
   return answer.ok as Value;
 }
-
-const ref = (answer: Value): { id: string; etag: string; state: string } =>
-  answer.item as { id: string; etag: string; state: string };
 
 /** Every stub's calls since the last drain. */
 async function stubCalls(harness: Harness): Promise<string[]> {
@@ -115,149 +100,85 @@ describe('the role', () => {
 });
 
 describe('every method under a draft policy', () => {
-  it("writes only Home's self-test item, runs its operation with no call, and stops with the agent", async () => {
+  it('answers, but repairs nothing, and stops with the agent', async () => {
     const { h: harness, home } = await start();
-    const real = await home.probeItem(
+    const item = await home.probeItem(
       {
         app: 'mail-hero',
-        code: 'synthetic_real',
+        code: 'parse_failed',
         object: '',
         severity: 'critical',
-        signature: '["synthetic_real"]',
-        evidence: { codes: [], metrics: {}, times: {}, ids: {} },
+        signature: '["parse_failed"]',
+        evidence: { codes: [], metrics: { failed: 3 }, times: {}, ids: {} },
         linked_to: null,
         linked_until: null,
       },
       T,
     );
+    await home.probeClock(T + MIN);
     expect(await value(harness, 'AGENT', 'readOverview', {})).toMatchObject({
       agent_mode: 'read_only',
       states: { new: 1 },
     });
-    const round = await value(harness, 'AGENT', 'checkin', { action: 'start' });
-    expect(round).toMatchObject({ ok: true, code: null });
-    const lease = { lease_id: String(round.lease_id), token: String(round.token) };
-    // The agent's reset is a write of its round.
-    expect(await value(harness, 'AGENT', 'resetSelftest', { request_id: request(), scenario: 't1_op' })).toMatchObject({
-      ok: false,
-      code: 'invalid_input',
-    });
-    const self = ref(
-      await value(harness, 'AGENT', 'resetSelftest', { request_id: request(), scenario: 't1_op', ...lease }),
-    );
-    expect(self.state).toBe('new');
-    expect((await value(harness, 'AGENT', 'readItems', {})).items).toMatchObject([{ id: real.id }]);
-    const view = await value(harness, 'AGENT', 'readItem', { item_id: self.id });
-    expect(view).toMatchObject({
-      ok: true,
-      owner: null,
-      agent: { item: { id: self.id, app: 'dashboard' }, rule: { id: 'R-selftest-1' }, attempts_left: 1 },
-    });
-    // A real item stays read-only.
-    expect(
-      await value(harness, 'AGENT', 'writeItem', {
-        ...lease,
-        item_id: real.id,
-        etag: real.etag,
-        event: { kind: 'start' },
-      }),
-    ).toMatchObject({ ok: false, code: 'agent_read_only' });
-    const ran = await value(harness, 'AGENT', 'runItemOp', {
-      ...lease,
-      item_id: self.id,
-      etag: self.etag,
-      rule_id: 'R-selftest-1',
-      op_id: 'selftest_run',
-    });
-    expect(ran).toMatchObject({ ok: true, kind: 'run', item: { state: 'fixed_pending_verify' } });
-    await stubCalls(harness);
-    // The Alarm a second after the run's acceptance (by HomeState's clock), before any retention could drop it.
-    const [accepted] = await home.probeSelect<{ at: number }>('SELECT at FROM ops_runs WHERE run_id = ?', ran.run_id);
-    await home.probeAlarm((accepted?.at ?? 0) + 1000);
-    expect(await home.probeSelect('SELECT state, calls FROM ops_runs WHERE run_id = ?', ran.run_id)).toEqual([
-      { state: 'succeeded', calls: 0 },
+    expect((await value(harness, 'AGENT', 'readItems', { app: 'mail-hero' })).items).toMatchObject([
+      { id: item.id, code: 'parse_failed', loss: 'now' },
     ]);
-    expect(await stubCalls(harness)).toEqual([]);
-    // The fix runs are open, but a draft policy keeps the agent read-only, and the synthetic lock was never handed out.
+    // Both connections read the item, its card and Home's evidence.
+    for (const binding of ['AGENT', 'OWNER'] as const)
+      expect(await value(harness, binding, 'readItem', { item_id: item.id }), binding).toMatchObject({
+        ok: true,
+        view: { item: { id: item.id, evidence: { metrics: { failed: 3 } } }, card: { repair: 'claude' }, runs: [] },
+      });
+    expect(await value(harness, 'AGENT', 'readItem', { item_id: 'M-99' })).toEqual({
+      ok: false,
+      code: 'item_not_found',
+      view: null,
+    });
+    // A draft policy hands nothing out, and a lock Home never gave reports nothing.
     expect(await value(harness, 'AGENT', 'readFixes', {})).toEqual({
       ok: false,
       code: 'agent_read_only',
-      fixes: [],
-      explain: [],
-      suggestions: [],
+      tickets: [],
+      more: false,
     });
     expect(
       await value(harness, 'AGENT', 'reportFix', {
         lock_id: 'f-synthetic',
         token: 'a'.repeat(64),
-        item_id: self.id,
-        etag: ref(ran).etag,
-        result: 'merged',
+        item_id: item.id,
+        result: 'failed',
+        summary: 'Synthetic: nothing was tried.',
       }),
-    ).toMatchObject({ ok: false, code: 'lock_invalid' });
-    // The owner reads it (nothing to approve yet), and a decision on it at read-only reaches the inbox.
-    expect(await value(harness, 'OWNER', 'readItem', { item_id: self.id })).toMatchObject({
-      ok: true,
-      agent: null,
-      owner: { id: self.id, security: false, token: null },
-    });
+    ).toEqual({ ok: false, code: 'lock_invalid', item: null });
     expect(
       await value(harness, 'OWNER', 'decide', {
         request_id: request(),
-        item_id: self.id,
-        etag: ref(ran).etag,
-        decision: { kind: 'reject' },
-      }),
-    ).toMatchObject({ ok: false, code: 'invalid_transition' });
-    expect(
-      await value(harness, 'OWNER', 'decide', {
-        request_id: request(),
-        item_id: real.id,
-        etag: real.etag,
-        decision: { kind: 'reject' },
+        item_id: item.id,
+        etag: item.etag,
+        decision: { kind: 'note', note: 'Synthetic: look at the attachment first.' },
       }),
     ).toMatchObject({ ok: false, code: 'switch_read_only' });
-    // The brief names the self-test item apart, speaks for the real one, and stays within its bound.
-    const brief = await harness.ops('OWNER', 'readBrief', { mode: 'light' });
-    expect(new TextEncoder().encode(JSON.stringify(brief.ok)).byteLength).toBeLessThanOrEqual(16 * 1024);
-    expect(brief.ok).toMatchObject({
+    // The brief tells what is broken, within its bound.
+    const brief = await value(harness, 'OWNER', 'readBrief', { mode: 'light' });
+    expect(new TextEncoder().encode(JSON.stringify(brief)).byteLength).toBeLessThanOrEqual(16 * 1024);
+    expect(brief).toMatchObject({
       mode: 'light',
-      selftest: { id: self.id },
-      speak: { level: 'critical' },
-      needs_owner: { items: [] },
+      broken: { items: [{ id: item.id, app: 'mail-hero' }], omitted: 0 },
+      asks: { items: [] },
+      repaired: { items: [] },
+      health: { agent: 'stopped' },
     });
-    expect(((brief.ok as Value).speak as { reasons: string[] }).reasons).toContain('new_critical');
-    // The owner stops the agent: its writes, the self-test item's too, are refused.
+    // Lowering a switch works while the assistant's commands are read-only.
     expect(
       await value(harness, 'OWNER', 'command', {
         request_id: request(),
         command: { kind: 'switch', switch: 'agent_mode', to: 'off' },
       }),
     ).toMatchObject({ ok: true, applied: 'agent_mode' });
-    expect(
-      await value(harness, 'AGENT', 'writeItem', {
-        ...lease,
-        item_id: self.id,
-        etag: ref(ran).etag,
-        event: { kind: 'verify_failed' },
-      }),
-    ).toMatchObject({ ok: false, code: 'agent_off' });
-    // The round ends even with the agent off, and leaves what it saw but may not change for the next fix run.
-    expect(
-      await value(harness, 'AGENT', 'checkin', {
-        action: 'end',
-        ...lease,
-        outcome: 'ok',
-        suggestions: ['Synthetic suggestion.'],
-      }),
-    ).toMatchObject({ ok: true });
-    expect((await value(harness, 'AGENT', 'readOverview', {})).recent_suggestions).toMatchObject([
-      { text: { text: 'Synthetic suggestion.', agent_authored: true } },
-    ]);
-    expect(
-      await value(harness, 'OWNER', 'resetSelftest', { request_id: request(), scenario: 'harmless' }),
-    ).toMatchObject({ ok: true, item: { id: self.id, state: 'new' } });
+    expect(await value(harness, 'AGENT', 'readFixes', {})).toMatchObject({ ok: false, code: 'agent_off' });
+    // No call reached an app, and none left the item changed.
     expect(await stubCalls(harness)).toEqual([]);
+    expect(await home.probeSelect('SELECT state, etag FROM ops_items')).toEqual([{ state: 'new', etag: item.etag }]);
   });
 });
 
@@ -267,7 +188,7 @@ describe('the wake of the repair run', () => {
     h = await startHarness({
       queueProbe: true,
       opsAgent: true,
-      policy: await opsAgentPolicy('approved', 'trig_0Synthetic0Repair0Task'),
+      policy: await opsAgentPolicy('approved', { wakeTask: 'trig_0Synthetic0Repair0Task' }),
       bindings: { CANARY_ENABLED: 'false', REPAIR_WAKE_TOKEN: 'synthetic-wake-token_000000000000' },
       outbound: (request) => {
         if (new URL(request.url).hostname !== 'api.anthropic.com') return new Response('unexpected', { status: 599 });
@@ -276,28 +197,29 @@ describe('the wake of the repair run', () => {
       },
     });
     const home = await h.queue();
+    await home.probeClock(T);
     await value(h, 'AGENT', 'readOverview', {});
-    expect(await home.probeDoc('repair_wake')).toBeNull();
+    expect(await home.probeArmed()).toBeNull();
     // The owner lets the agent act: the new key is tried once, from the Alarm the next call arms.
     await storeAgentMode(home, 'allow_t1', T);
     await value(h, 'AGENT', 'readOverview', {});
     expect(fires).toEqual([]);
     expect(await home.probeArmed()).not.toBeNull();
-    // Whatever else is due first (the first backup) takes Alarms of its own.
-    for (let step = 1; step <= 40 && fires.length === 0; step++) await home.probeAlarm(T + step * 1000);
+    await home.probeAlarm(T + 1000);
     expect(fires).toEqual([
       {
         url: 'https://api.anthropic.com/v1/claude_code/routines/trig_0Synthetic0Repair0Task/fire',
         authorization: 'Bearer synthetic-wake-token_000000000000',
       },
     ]);
-    expect(await value(h, 'AGENT', 'readFixes', {})).toMatchObject({ ok: true, fixes: [] });
-    // The call's own clock is years before T, so its row stands first.
+    await home.probeClock(T + MIN);
+    expect(await value(h, 'AGENT', 'readFixes', {})).toEqual({ ok: true, code: null, tickets: [], more: false });
     expect(await home.probeSelect("SELECT op, result FROM ops_audit WHERE op LIKE 'wake%' ORDER BY at")).toEqual([
-      { op: 'wake_answered', result: 'ok' },
       { op: 'wake', result: 'ok' },
+      { op: 'wake_answered', result: 'ok' },
     ]);
-    await home.probeAlarm(T + 60_000);
+    // Answered, with nothing waiting: no other wake is due.
+    await home.probeAlarm(T + 60 * MIN);
     expect(fires).toHaveLength(1);
   });
 });

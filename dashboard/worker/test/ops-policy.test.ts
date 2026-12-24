@@ -1,23 +1,16 @@
 /**
  * Home's reader of the ops policy (src/ops-policy.ts) on synthetic policies only (test/ops-policy-fixture.ts): the
- * generator's exact serialization and hash, the closed shapes and generic bounds, the size, the cross-check with the
- * registry, the effective switch values, and what the inbox and the brief take from it. Every refusal is the one fixed
- * code and carries no value.
+ * generator's exact serialization and hash, the closed shapes and generic bounds, the size, what a policy made before
+ * the errors' cards still carries, the cross-check with the registry, the effective switch values, and what the inbox
+ * takes from it. Every refusal is the one fixed code and carries no value.
  */
 import { describe, expect, it } from 'vitest';
-import { DispositionSchema, RuleSchema } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
-import { fieldRules } from '@ziyixi/proto/wire-json';
-import { SPEAK_REASONS } from '../src/items/brief.ts';
-import { NO_EVIDENCE, type Item } from '../src/items/schema.ts';
 import {
-  applicableRule,
-  briefPolicy,
   canonicalJson,
   crossCheck,
   effectiveAgentMode,
   effectiveCommandSwitch,
   inboxPolicy,
-  loopOf,
   OPS_POLICY_ERROR,
   OPS_POLICY_MAX_BYTES,
   parseOpsPolicy,
@@ -26,8 +19,6 @@ import {
   POLICY_MISSING,
   policyConditions,
   PROMPT_MAX,
-  rulesFor,
-  securityOf,
   type AgentMode,
   type CommandSwitch,
   type OpsPolicy,
@@ -38,12 +29,6 @@ import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
 import { at, compile, content, edited, listAt, POLICY_RAW, type Json, type JsonObject } from './ops-policy-fixture.ts';
 
 const DAY = 86_400_000;
-const NONE: ReadonlySet<string> = new Set();
-
-/** An inbox item of `app` and `code` with `metrics` as its evidence, as the inbox's policy reads it. */
-function target(app: string, code: string, metrics: Record<string, number>): Pick<Item, 'app' | 'code' | 'evidence'> {
-  return { app, code, evidence: { ...NO_EVIDENCE, metrics } };
-}
 
 async function parsed(raw = POLICY_RAW, registry: RegistryDef = REGISTRY): Promise<OpsPolicy> {
   return parseOpsPolicy(raw, registry);
@@ -81,20 +66,19 @@ async function eachRefused(list: Put[]): Promise<void> {
 }
 const parsedWith = async (...list: Put[]): Promise<OpsPolicy> => parsed(await edited(puts(list)));
 
-const disposition = (index: number, key: string): Path => ['rules', index, 'disposition', key];
-
-/** The text of the synthetic policy with `count` rules more, each with a hint of `length` letters. */
-const padded = (count: number, length: number): Promise<string> =>
+/** The text of the synthetic policy with `count` planned operations more, of about 550 bytes each. */
+const padded = (count: number): Promise<string> =>
   edited((value) => {
-    const rules = listAt(value, 'rules');
+    const ops = listAt(value, 'ops');
     for (let n = 0; n < count; n++) {
-      rules.push({
-        id: `R-mail-hero-${String(100 + n)}`,
-        app: 'mail-hero',
-        source: 'mail-hero',
-        security: false,
-        signals: [`synthetic_${String(n)}`],
-        disposition: { kind: 'needs_owner', plan: 'code_change', hint: 'S'.repeat(length) },
+      ops.push({
+        app: 'synthetic-infra',
+        op: `synthetic_padding_${String(n)}`,
+        tier: 'T1',
+        undo: 'idempotent',
+        agent_per_day: 0,
+        planned: true,
+        effects: Array.from({ length: 9 }, (_, i) => `synthetic_effect_${String(i)}_${'x'.repeat(28)}`),
       });
     }
   });
@@ -115,7 +99,7 @@ describe('the compiled form', () => {
     expect(policy.status).toBe('draft');
     expect(policy.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(policy.policy.retention).toEqual({ audit_days: 210, closed_item_days: 190 });
-    expect(policy.policy.speak.light).toEqual(['new_critical', 'home_tick_stale']);
+    expect(policy.policy.fix_run).toEqual({ item_lock_max_minutes: 95, merges_per_day: 1 });
     expect(policy.ops.map((entry) => [entry.app, entry.op, entry.until_max_hours, entry.planned])).toEqual([
       ['mail-hero', 'backup_now', null, false],
       ['mail-hero', 'shed', 36, false],
@@ -124,30 +108,7 @@ describe('the compiled form', () => {
       ['synthetic-infra', 'synthetic_repair', null, true],
     ]);
     expect(policy.ops[1]?.expected_signals).toEqual([{ source: 'mail-hero', code: 'guard_shed' }]);
-    expect(policy.rules.map((entry) => entry.id)).toEqual([
-      'R-mail-hero-41',
-      'R-mail-hero-42',
-      'R-mail-hero-43',
-      'R-home-41',
-      'R-home-42',
-      'R-home-43',
-      'R-storage-41',
-    ]);
-    // Python wrote 72.5 and 5e-05; Home reads both, and writes them again the same way.
-    expect(policy.rules[1]?.conditions).toEqual([
-      { metric: 'percent', op: 'lt', value: 72.5 },
-      { metric: 'ratio', op: 'gt', value: 0.00005 },
-    ]);
-    expect(policy.rules[0]?.disposition).toEqual({
-      kind: 't1_op',
-      op: 'backup_now',
-      op_app: null,
-      hours: null,
-      verify: { expect: 'decreased', metric: 'synthetic_age' },
-      expected_signals: [],
-      max_attempts: 1,
-      then: { plan: 'code_change', hint: "Synthetic: read the backup job's last step.", ops: [] },
-    });
+    // Python wrote 72.5 and 5e-05; Home writes both again the same way.
     expect(canonicalJson(JSON.parse(POLICY_RAW))).toBe(POLICY_RAW);
   });
 
@@ -174,10 +135,10 @@ describe('the compiled form', () => {
   });
 
   it('accepts an edit only with the hash of its content', async () => {
-    const shorter = await edited(puts([[['policy', 'lease', 'max_minutes'], 9]]));
-    expect((await parsed(shorter)).policy.lease.max_minutes).toBe(9);
+    const shorter = await edited(puts([[['policy', 'shelve_max_days'], 4]]));
+    expect((await parsed(shorter)).policy.shelve_max_days).toBe(4);
     // The old hash on new content, a hash of other content, an upper-case or missing one.
-    await refused(POLICY_RAW.replace('"max_minutes":17', '"max_minutes":9'));
+    await refused(POLICY_RAW.replace('"shelve_max_days":6', '"shelve_max_days":4'));
     const other = JSON.parse(shorter) as JsonObject;
     await refused(canonicalJson({ ...(JSON.parse(POLICY_RAW) as JsonObject), sha256: other.sha256 ?? null }));
     const sha = (JSON.parse(POLICY_RAW) as JsonObject).sha256 as string;
@@ -196,7 +157,7 @@ describe('the compiled form', () => {
       POLICY_RAW.replace('"backup_now"', '"\\u0062ackup_now"'),
       POLICY_RAW.replace('{"ops":', '{"ops":[],"ops":'),
       POLICY_RAW.replace('"value":72.5', '"value":72.50'),
-      POLICY_RAW.replace('"max_minutes":17', '"max_minutes":17.0'),
+      POLICY_RAW.replace('"shelve_max_days":6', '"shelve_max_days":6.0'),
       '',
       'null',
       '[]',
@@ -207,12 +168,11 @@ describe('the compiled form', () => {
   });
 
   it('refuses a policy over the size bound, and reads one just under it', async () => {
-    // About 670 bytes a rule: this many fill all but a few KiB of the 256 KiB bound.
-    const UNDER_COUNT = 380;
-    const under = await padded(UNDER_COUNT, 500);
-    expect(bytes(under)).toBeLessThanOrEqual(OPS_POLICY_MAX_BYTES);
-    expect((await parsed(under)).rules).toHaveLength(UNDER_COUNT + 7);
-    const over = await padded(UNDER_COUNT + 20, 500);
+    const fits = await padded(420);
+    expect(bytes(fits)).toBeGreaterThan(OPS_POLICY_MAX_BYTES * 0.9);
+    expect(bytes(fits)).toBeLessThanOrEqual(OPS_POLICY_MAX_BYTES);
+    expect((await parsed(fits)).ops).toHaveLength(425);
+    const over = await padded(500);
     expect(bytes(over)).toBeGreaterThan(OPS_POLICY_MAX_BYTES);
     await refused(over);
   });
@@ -223,28 +183,23 @@ describe('closed shapes and generic bounds', () => {
     const closed: Path[] = [
       [],
       ['policy'],
-      ['policy', 'windows'],
-      ['policy', 'windows', 'ops_round'],
+      ['policy', 'fix_run'],
       ['policy', 'health'],
+      ['policy', 'owner_caps'],
+      ['policy', 'agent_caps'],
       ['policy', 'home_only'],
       ['policy', 'ops_command', 'ops', 0],
       ['ops', 0],
       ['ops', 1, 'expected_signals', 0],
-      ['rules', 0],
-      ['rules', 0, 'disposition'],
-      ['rules', 0, 'disposition', 'verify'],
-      ['rules', 0, 'disposition', 'then'],
-      ['rules', 1, 'conditions', 0],
     ];
     await eachRefused(closed.map((path) => [[...path, 'synthetic_extra'], 1]));
     await eachRefused([
-      [['rules']],
+      [['ops']],
       [['reserved_apps']],
-      [['policy', 'speak']],
+      [['policy', 'fix_run', 'merges_per_day']],
       [['policy', 'retention', 'audit_days']],
+      [['policy', 'agent_caps', 't1_per_day']],
       [['ops', 0, 'agent_per_day']],
-      [['rules', 2, 'security']],
-      [disposition(2, 'hint')],
     ]);
   });
 
@@ -255,22 +210,18 @@ describe('closed shapes and generic bounds', () => {
       [['policy', 'time_zone'], 'Nowhere/Synthetic'],
       [['policy', 'time_zone'], '../etc'],
       [['policy', 'cap_day'], 'weekly'],
-      [['policy', 'windows', 'ops_round', 'at', 0], '24:00'],
-      [['policy', 'windows', 'duet_light', 'at', '+'], '13:15'],
-      [['policy', 'lease', 'max_minutes'], 0],
-      [['policy', 'lease', 'max_minutes'], 1_000_001],
-      [['policy', 'lease', 'max_minutes'], 2.5],
-      [['policy', 'lease', 'max_minutes'], '17'],
+      [['policy', 'fix_run', 'item_lock_max_minutes'], 0],
+      [['policy', 'fix_run', 'item_lock_max_minutes'], 1_000_001],
+      [['policy', 'fix_run', 'item_lock_max_minutes'], 2.5],
+      [['policy', 'fix_run', 'item_lock_max_minutes'], '17'],
       [['policy', 'owner_caps', 'total'], -1],
       [['policy', 'retention', 'closed_item_days'], 0],
       [['policy', 'shelve_max_days'], true],
       // A default never lets the agent or the commands act.
       [['policy', 'defaults', 'agent_mode'], 'allow_t1'],
       [['policy', 'defaults', 'mcp_command'], 'allow'],
-      [['policy', 'speak', 'full', '+'], 'synthetic_reason'],
-      [['policy', 'speak', 'light'], []],
+      [['policy', 'auto_read_only', 'agent_mode', '+'], 'Synthetic Trigger'],
       [['policy', 'home_only', 'guarded_paths', '+'], '/absolute/path'],
-      [['policy', 'home_only', 'effects', '+'], 'Synthetic Effect'],
       [['ops', 0, 'op'], 'Backup'],
       [['ops', 0, 'app'], 'Mail Hero'],
       [['ops', 0, 'tier'], 'T3'],
@@ -279,21 +230,60 @@ describe('closed shapes and generic bounds', () => {
       [['ops', 1, 'until_max_hours']],
       [['ops', 3, 'planned'], false],
       [['ops', 1, 'expected_signals'], []],
-      [['rules', 0, 'id'], 'R mail hero'],
-      [['rules', 0, 'security'], 'no'],
-      [['rules', 0, 'signals'], []],
-      [['rules', 0, 'conditions'], []],
-      [['rules', 0, 'source'], '**'],
-      [disposition(0, 'kind'), 't3_op'],
-      [['rules', 0, 'disposition', 'verify', 'expect'], 'cleared'],
-      [['rules', 0, 'disposition', 'verify', 'metric']],
-      [['rules', 0, 'disposition', 'then', 'ops'], ['backup_now']],
-      [['rules', 0, 'disposition', 'then', 'hint'], 'two\nlines'],
-      [disposition(2, 'plan'), 'runtime_op'],
-      [['rules', 1, 'conditions', 0, 'op'], 'between'],
-      [disposition(1, 'criteria'), []],
-      [disposition(1, 'validity_days'), 0],
     ]);
+  });
+});
+
+describe("a policy made before the errors' cards", () => {
+  /** What the generator writes today and Home reads no more, where the fixture lacks it. */
+  const TODAY: Put[] = [
+    [['policy', 'debounce'], { checks: 3, codes: [], window_hours: 5 }],
+    [['policy', 'fix_run', 'auto_approve'], true],
+    [['policy', 'fix_run', 'wake_task'], 'trig_0Synthetic0Task'],
+    [['policy', 'health', 'grant_days'], 365],
+    [['policy', 'health', 'connections_granted'], { main: '2026-11-10', ops: '2026-11-10', ops_owner: '2026-12-03' }],
+    [['prompts'], { ops_round: '合成：巡检。', duet_full: '合成：早报。', duet_light: '合成：午报。' }],
+  ];
+  /** Every field of the rounds, the rules and the approvals: gone once the generator writes them no more. */
+  const RETIRED: Path[] = [
+    ['rules'],
+    ['policy', 'windows'],
+    ['policy', 'lease'],
+    ['policy', 'decision_token_minutes'],
+    ['policy', 'attempts'],
+    ['policy', 'harmless_validity_days'],
+    ['policy', 'debounce'],
+    ['policy', 'speak'],
+    ['policy', 'fix_run', 'ci_failures_max'],
+    ['policy', 'fix_run', 'auto_approve'],
+    ['policy', 'health', 'agent_missing_after_missed_rounds'],
+    ['policy', 'owner_caps', 'approve_t2'],
+    ['policy', 'owner_caps', 'approve_code_fix'],
+    ['policy', 'agent_caps', 'ops_per_round'],
+    ['prompts'],
+  ];
+
+  it('still parses, and reads the same as one without its rules, windows, lease and round caps', async () => {
+    const today = await parsedWith(...TODAY);
+    const cards = await parsedWith(...TODAY, ...RETIRED.map((path): Put => [path]));
+    expect(cards).toEqual({ ...today, sha256: cards.sha256 });
+    expect(cards.sha256).not.toBe(today.sha256);
+    // Nothing of the old fields reaches Home: only these are read.
+    expect(Object.keys(today).sort()).toEqual([
+      'ops',
+      'policy',
+      'prompts',
+      'reserved_apps',
+      'sha256',
+      'status',
+      'version',
+    ]);
+    expect(today.policy.owner_caps).toEqual({ total: 7, close_or_shelve: 4 });
+    expect(today.policy.agent_caps).toEqual({ ops_per_app_per_day: 2, t1_per_day: 9 });
+    expect(
+      Object.keys(today.policy).filter((key) => RETIRED.some((path) => path.length === 2 && path[1] === key)),
+    ).toEqual([]);
+    expect(today.prompts).toBeNull();
   });
 });
 
@@ -349,31 +339,20 @@ describe('the task a repair wakes', () => {
   });
 });
 
-describe("the scheduled runs' instructions", () => {
-  const PROMPTS = {
-    ops_round: '## 步骤\n\n1. 先签到。',
-    duet_full: '1. 调用 `ops_brief`。',
-    duet_light: '1. 调用 `ops_brief`，只读。',
-  };
+describe("the daily report's instructions", () => {
+  const brief = '## 步骤\n\n1. 调用 `ops_brief`。';
 
-  it('reads none from a policy without them, and the three prompts from one with them', async () => {
+  it('are none in a policy without them, and the text of one with them', async () => {
     expect((await parsed()).prompts).toBeNull();
-    expect((await parsedWith([['prompts'], PROMPTS])).prompts).toEqual(PROMPTS);
+    expect((await parsedWith([['prompts'], {}])).prompts).toBeNull();
+    expect((await parsedWith([['prompts'], { brief }])).prompts).toEqual({ brief });
   });
 
-  it('refuses a missing or an unknown prompt, and one that is empty, too long, or holds a control or invisible character', async () => {
-    const bad: Record<string, Json>[] = [
-      { ops_round: PROMPTS.ops_round, duet_full: PROMPTS.duet_full },
-      { ...PROMPTS, fix_run: 'x' },
-      { ...PROMPTS, ops_round: '' },
-      { ...PROMPTS, ops_round: '字'.repeat(PROMPT_MAX + 1) },
-      { ...PROMPTS, duet_full: 'a\u0007b' },
-      { ...PROMPTS, duet_light: 'a\u200bb' },
-      { ...PROMPTS, duet_light: 7 },
-    ];
-    await eachRefused(bad.map((prompts) => [['prompts'], prompts]));
-    const longest = await parsedWith([['prompts'], { ...PROMPTS, ops_round: '字'.repeat(PROMPT_MAX) }]);
-    expect(longest.prompts?.ops_round).toHaveLength(PROMPT_MAX);
+  it('are refused beside an unknown one, and when empty, too long, or with a control or invisible character', async () => {
+    const bad: Json[] = ['', '字'.repeat(PROMPT_MAX + 1), 'a\u0007b', 'a\u200bb', 7, null];
+    await eachRefused([[['prompts'], { brief, fix_run: 'x' }], ...bad.map((to): Put => [['prompts'], { brief: to }])]);
+    const longest = await parsedWith([['prompts'], { brief: '字'.repeat(PROMPT_MAX) }]);
+    expect(longest.prompts?.brief).toHaveLength(PROMPT_MAX);
   });
 });
 
@@ -409,42 +388,14 @@ describe('the cross-check with the registry', () => {
     ]);
   });
 
-  it('refuses rules of unknown apps or sources, Home sources outside Home, and operations they cannot name', async () => {
+  it("refuses an operation in the owner's or the Home-only list that is none of the policy's", async () => {
     await eachRefused([
-      [['rules', 0, 'app'], 'synthetic-unknown'],
-      [['rules', 0, 'source'], 'synthetic-unknown'],
-      [['rules', 0, 'source'], 'dashboard'],
-      [['rules', 0, 'source'], '*'],
-      [['rules', 1, 'id'], 'R-mail-hero-41'],
-      [disposition(0, 'op'), 'synthetic_missing'],
-      [disposition(0, 'expected_signals'), [{ source: 'synthetic-elsewhere', code: 'guard_shed' }]],
       [['policy', 'ops_command', 'ops', '+'], { app: 'watch', op: 'shed' }],
       [['policy', 'home_only', 'ops', '+'], { app: 'storage', op: 'scan_sizes' }],
     ]);
-    // A T2 operation, an operation on another app, and a runtime plan of a T1 operation.
-    for (const list of [
-      [
-        [disposition(0, 'op'), 'restore_trash'],
-        [disposition(0, 'op_app'), 'storage'],
-      ],
-      [
-        [disposition(6, 'op'), 'backup_now'],
-        [disposition(6, 'op_app'), 'mail-hero'],
-      ],
-      [
-        [['rules', 0, 'disposition', 'then', 'plan'], 'runtime_op'],
-        [['rules', 0, 'disposition', 'then', 'ops'], ['backup_now']],
-      ],
-    ] as Put[][])
-      await refused(await edited(puts(list)), REGISTRY, JSON.stringify(list));
-    // A runtime plan may name a T2 operation of its own app.
-    const runtime = { kind: 'needs_owner', plan: 'runtime_op', ops: ['restore_trash'] };
-    const { hint = null } = at(content(), 'rules', 6, 'disposition');
-    const plan = await parsedWith([['rules', 6, 'disposition'], { ...runtime, hint }]);
-    expect(plan.rules[6]?.disposition).toMatchObject(runtime);
   });
 
-  it('reads the reserved apps, and refuses one that an operation or a rule names, a Home source, an app Home reaches or Home', async () => {
+  it('reads the reserved apps, and refuses one that an operation names, a Home source, an app Home reaches or Home', async () => {
     expect((await parsed()).reserved_apps).toEqual(['synthetic-reserved']);
     expect((await parsedWith([['reserved_apps'], []])).reserved_apps).toEqual([]);
     const names = ['mail-hero', 'storage', 'synthetic-infra', 'dashboard', 'cloudflare', 'home', 'watch', '*'];
@@ -455,34 +406,19 @@ describe('the cross-check with the registry', () => {
     ]);
   });
 
-  it("bounds a rule's lists by the agent's view of a rule in dashboard.ops.v1, so Home answers every rule it takes", async () => {
-    const codes = (n: number): Json[] => Array.from({ length: n }, (_, i) => `synthetic_code_${String(i)}`);
-    const conditions = (n: number): Json[] =>
-      Array.from({ length: n }, (_, i) => ({ metric: 'percent', op: 'lt', value: i }));
-    const signals = (n: number): Json[] => codes(n).map((code) => ({ source: 'watch', code }));
-    const lists: [Path, Parameters<typeof fieldRules>[0], (n: number) => Json[]][] = [
-      [['rules', 0, 'signals'], RuleSchema.field.signals, codes],
-      [['rules', 1, 'explained_by'], RuleSchema.field.explainedBy, codes],
-      [['rules', 1, 'explained_by_others'], RuleSchema.field.explainedByOthers, signals],
-      [['rules', 1, 'conditions'], RuleSchema.field.conditions, conditions],
-      [disposition(1, 'criteria'), DispositionSchema.field.criteria, codes],
-    ];
-    for (const [path, field, make] of lists) {
-      const max = fieldRules(field).maxItems;
-      expect(max).toBeGreaterThan(0);
-      await expect(parsedWith([path, make(max)])).resolves.toBeDefined();
-      await eachRefused([[path, make(max + 1)]]);
-    }
-  });
-
-  it('checks the same way as a function of the parsed policy, and needs a registry with Home in it', async () => {
+  it('checks the same way as a function of the parsed policy, against the registry it is given', async () => {
     const policy = await parsed();
     expect(() => {
       crossCheck(policy, REGISTRY);
     }).not.toThrow();
-    expect(() => {
-      crossCheck(policy, { ...REGISTRY, entries: REGISTRY.entries.filter((entry) => entry.status.type !== 'self') });
-    }).toThrow(OPS_POLICY_ERROR);
+    const without = REGISTRY.entries.filter((entry) => entry.id !== 'mail-hero');
+    for (const registry of [
+      { ...REGISTRY, entries: without },
+      { ...REGISTRY, operations: [] },
+    ])
+      expect(() => {
+        crossCheck(policy, registry);
+      }).toThrow(OPS_POLICY_ERROR);
   });
 });
 
@@ -530,133 +466,13 @@ describe('what Home takes from it', () => {
     expect(effectiveAgentMode({ status: 'approved', policy: readOnly })).toBe('read_only');
   });
 
-  it("gives the inbox its bounds and each harmless rule's validity, and none without a valid policy", async () => {
+  it('gives the inbox its bounds, and none without a valid policy', async () => {
     const { draft, approved, missing, invalid } = await states();
     expect(inboxPolicy(missing)).toBeNull();
     expect(inboxPolicy(invalid)).toBeNull();
-    const bounds = inboxPolicy(approved);
-    expect(bounds).toMatchObject({
-      status: 'approved',
-      closed_item_ms: 190 * DAY,
-      audit_ms: 210 * DAY,
-      attempt_window_ms: 9 * DAY,
-      shelve_max_ms: 6 * DAY,
-    });
-    expect(inboxPolicy(draft)?.status).toBe('draft');
-    // The synthetic capacity rule is harmless only while percent < 72.5 and ratio > 5e-05; else R-mail-hero-43 applies.
-    const within = target('mail-hero', 'synthetic_capacity', { percent: 50, ratio: 0.001 });
-    expect(bounds?.harmlessMs('R-mail-hero-42', within, NONE)).toBe(11 * DAY);
-    expect(bounds?.harmlessMs('R-mail-hero-42', { ...within, code: 'synthetic_backup_late' }, NONE)).toBeNull();
-    expect(bounds?.harmlessMs('R-mail-hero-42', { ...within, app: 'watch' }, NONE)).toBeNull();
-    expect(bounds?.harmlessMs('R-mail-hero-43', within, NONE)).toBeNull();
-    expect(bounds?.harmlessMs(undefined, within, NONE)).toBeNull();
-  });
-
-  it('applies the first rule whose conditions hold, so a harmless verdict needs its bound to hold on the item', async () => {
-    const policy = await parsed();
-    const bounds = inboxPolicy({ status: 'draft', policy });
-    const capacity = (metrics: Record<string, number>) => target('mail-hero', 'synthetic_capacity', metrics);
-    expect(applicableRule(policy, capacity({ percent: 50, ratio: 0.001 }), NONE)?.id).toBe('R-mail-hero-42');
-    // The bound fails (either side, or at the bound itself), or a metric it reads is missing: the owner's rule applies.
-    for (const metrics of [
-      { percent: 95, ratio: 0.001 },
-      { percent: 50, ratio: 0.00001 },
-      { percent: 72.5, ratio: 0.001 },
-      { percent: 50 },
-      {},
-    ]) {
-      expect(applicableRule(policy, capacity(metrics), NONE)?.id, JSON.stringify(metrics)).toBe('R-mail-hero-43');
-      expect(bounds?.harmlessMs('R-mail-hero-42', capacity(metrics), NONE), JSON.stringify(metrics)).toBeNull();
-    }
-    // A metric named like an object's own property is still only the item's.
-    expect(applicableRule(policy, capacity({ ratio: 0.001, constructor: 1 }), NONE)?.id).toBe('R-mail-hero-43');
-    expect(applicableRule(policy, target('mail-hero', 'synthetic_unknown', {}), NONE)).toBeNull();
-    // An app's own rules first, then the any-app rules.
-    expect(applicableRule(policy, target('watch', 'synthetic_unreachable', {}), NONE)?.id).toBe('R-home-41');
-  });
-
-  it('refuses a harmless rule behind an earlier unconditional rule of the same signal', async () => {
-    const policy = await parsed(
-      await edited((value) => {
-        listAt(value, 'rules').splice(1, 0, {
-          id: 'R-mail-hero-45',
-          app: 'mail-hero',
-          source: 'mail-hero',
-          security: false,
-          signals: ['synthetic_backup_late'],
-          disposition: { kind: 'harmless', criteria: ['synthetic_unreachable_rule'], validity_days: 3 },
-        });
-      }),
-    );
-    const late = target('mail-hero', 'synthetic_backup_late', {});
-    expect(applicableRule(policy, late, NONE)?.id).toBe('R-mail-hero-41');
-    expect(inboxPolicy({ status: 'approved', policy })?.harmlessMs('R-mail-hero-45', late, NONE)).toBeNull();
-  });
-
-  it('names the scheduled loop a harmless rule hands its items to, and refuses one on any other rule', async () => {
-    // Synthetic: the capacity rule's items within its bound go to a loop of the owner's project.
-    const policy = await parsedWith([disposition(1, 'handler'), 'synthetic_loop']);
-    const within = target('mail-hero', 'synthetic_capacity', { percent: 50, ratio: 0.001 });
-    const over = target('mail-hero', 'synthetic_capacity', { percent: 95, ratio: 0.001 });
-    expect(applicableRule(policy, within, NONE)?.disposition).toEqual({
-      kind: 'harmless',
-      criteria: ['metric_bound'],
-      validity_days: 11,
-      handler: 'synthetic_loop',
-    });
-    expect(loopOf(policy, within, NONE)).toBe('synthetic_loop');
-    // Outside the bound the owner's rule applies, which names no loop; nor does a harmless rule without one.
-    expect(loopOf(policy, over, NONE)).toBeNull();
-    expect(loopOf(await parsed(), within, NONE)).toBeNull();
-    const brief = briefPolicy({ status: 'approved', policy }, 33 * 60_000);
-    expect(brief.loop?.(within, NONE)).toBe('synthetic_loop');
-    expect(brief.loop?.(over, NONE)).toBeNull();
-    expect(briefPolicy(POLICY_MISSING, 33 * 60_000).loop?.(within, NONE)).toBeNull();
-    // A handler is a harmless rule's alone, and a code.
-    await eachRefused([0, 2, 3, 6].map((index) => [disposition(index, 'handler'), 'synthetic_loop']));
-    await eachRefused([[disposition(1, 'handler'), 'Synthetic loop']]);
-  });
-
-  it("gives the brief its thresholds, lists and security class, and Home's fallbacks without a policy", async () => {
-    const { approved, missing } = await states();
-    const brief = briefPolicy(approved, 33 * 60_000);
-    expect(brief).toMatchObject({
-      home_tick_stale_ms: 70 * 60_000,
-      brief_unread_ms: 19 * 3_600_000,
-      speak: {
-        light: ['new_critical', 'home_tick_stale'],
-        full: ['owner_action_open', 'new_critical', 'fix_failed', 'home_tick_stale'],
-      },
-    });
-    // By the rule: Home's synthetic gap is a security item, a code with no security words; the any-app rule covers app sources only.
-    expect(brief.security('dashboard', 'synthetic_gap')).toBe(true);
-    expect(brief.security('mail-hero', 'synthetic_backup_late')).toBe(false);
-    expect(brief.security('mail-hero', 'access_token_expiring')).toBe(true);
-    expect(securityOf(approved.policy as OpsPolicy, 'watch', 'synthetic_unreachable')).toBe(false);
-    expect(securityOf(approved.policy as OpsPolicy, 'dashboard', 'synthetic_unreachable')).toBeNull();
-    expect(rulesFor(approved.policy as OpsPolicy, 'mail-hero', 'synthetic_capacity').map((entry) => entry.id)).toEqual([
-      'R-mail-hero-42',
-      'R-mail-hero-43',
-    ]);
-    expect(rulesFor(approved.policy as OpsPolicy, 'watch', 'synthetic_unreachable').map((entry) => entry.id)).toEqual([
-      'R-home-41',
-    ]);
-    // A private catalog's entry (or a reserved app) is no public registry entry: the any-app rules leave its items to the owner.
-    expect(REGISTRY.entries.some((entry) => entry.id === 'demo-one')).toBe(false);
-    expect(rulesFor(approved.policy as OpsPolicy, 'demo-one', 'synthetic_unreachable')).toEqual([]);
-    expect(securityOf(approved.policy as OpsPolicy, 'demo-one', 'synthetic_unreachable')).toBeNull();
-    const fallback = briefPolicy(missing, 33 * 60_000);
-    expect(fallback).toMatchObject({ home_tick_stale_ms: 33 * 60_000, brief_unread_ms: null, speak: null });
-    // Without the rules every item is of the security class: none shows more than the policy let it.
-    for (const [source, code] of [
-      ['dashboard', 'synthetic_gap'],
-      ['mail-hero', 'synthetic_backup_late'],
-      ['mail-hero', 'access_token_expiring'],
-    ]) {
-      expect(fallback.security(source ?? '', code ?? ''), code).toBe(true);
-    }
-    // The speak lists are Home's own reasons, name for name.
-    expect(brief.speak?.full.every((reason) => SPEAK_REASONS.includes(reason))).toBe(true);
+    const bounds = { closed_item_ms: 190 * DAY, audit_ms: 210 * DAY, shelve_max_ms: 6 * DAY };
+    expect(inboxPolicy(approved)).toEqual(bounds);
+    expect(inboxPolicy(draft)).toEqual(bounds);
   });
 
   it('opens its own item for a missing or invalid policy only', async () => {
@@ -676,14 +492,12 @@ describe('the compiled fixture', () => {
     expect(await compile(content())).toBe(POLICY_RAW);
   });
 
-  it('names only synthetic triggers, Home-only changes and effects, and only synthetic operations in the owner lists', () => {
+  it('names only synthetic triggers and effects, and only synthetic operations in the owner lists', () => {
     // Those names are the private policy's own: the public parser checks them as codes only, so none is ever copied here.
     const value = content();
     const names = [
       ...listAt(value, 'policy', 'auto_read_only', 'agent_mode'),
       ...listAt(value, 'policy', 'auto_read_only', 'mcp_command'),
-      ...listAt(value, 'policy', 'home_only', 'changes'),
-      ...listAt(value, 'policy', 'home_only', 'effects'),
       ...listAt(value, 'ops').flatMap((_, index) => listAt(value, 'ops', index, 'effects')),
     ];
     expect(names.length).toBeGreaterThan(0);

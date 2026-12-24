@@ -135,8 +135,7 @@ function viewAnswer(current: Scenario, path: string): Response | null {
 /** A scenario's answer to a GET of the inbox, its list of items or one item; null for another path. */
 function inboxAnswer(current: Scenario, path: string): Response | null {
   if (path === PATHS.inbox) return json(current.inbox ?? opsInbox());
-  if (path === PATHS.items)
-    return json({ ops_items: current.items ?? current.inbox?.needs_owner ?? [], next_page_token: '' });
+  if (path === PATHS.items) return json({ ops_items: current.items ?? [], next_page_token: '' });
   if (path.startsWith(`${PATHS.items}/`) && current.item !== undefined && path === `/api/v1/${current.item.name}`)
     return json(current.item);
   return null;

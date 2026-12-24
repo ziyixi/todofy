@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { analyticsUnavailable, healthy } from './test/fixtures';
-import { itemSummary, opsInbox } from './test/ops-fixtures';
+import { askedItem, itemSummary, opsInbox } from './test/ops-fixtures';
 import { apiError, freezeClock, installFetch, json, renderApp, serve, PATHS } from './test/harness';
 
 const views = (paths: string[]) => paths.filter((path) => !path.startsWith(PATHS.registry));
@@ -52,10 +52,10 @@ describe('page shell', () => {
 
   it('says on every page how many items wait for the owner, on 事项’s link, and nothing when none does', async () => {
     freezeClock();
-    const waiting = [itemSummary(), itemSummary({ name: 'opsItems/M-18' })];
-    // Home closes this one by itself: the owner has nothing to do.
-    const recovered = itemSummary({ name: 'opsItems/M-19', active: false });
-    serve({ ...healthy(), inbox: opsInbox({ needs_owner: [...waiting, recovered] }) });
+    const waiting = [askedItem(), askedItem({ name: 'opsItems/M-18' })];
+    // Claude is on the first, and Home closes the second by itself: the owner has nothing to do.
+    const others = [itemSummary({ name: 'opsItems/M-19' }), askedItem({ name: 'opsItems/M-20', active: false })];
+    serve({ ...healthy(), inbox: opsInbox({ items: [...waiting, ...others] }) });
     const page = renderApp('#/usage');
     await screen.findByRole('region', { name: '每项额度用了多少' });
     expect(await screen.findByRole('link', { name: '总览，2 件等你' })).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe('page shell', () => {
     freezeClock();
     serve(analyticsUnavailable());
     renderApp('#/items');
-    const strip = await screen.findByRole('region', { name: '1 项需关注' });
+    const strip = await screen.findByRole('region', { name: '1 项以后才有影响' });
     expect(within(strip).getByRole('link', { name: '查看：个人控制台：用量数据获取失败' })).toHaveAttribute(
       'href',
       '#/usage',

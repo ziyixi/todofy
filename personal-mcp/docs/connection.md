@@ -32,8 +32,9 @@ to MCP events: it sees Work reports and source changes only when it reads them. 
 serves, the same as any client's, kept in the owner's claude.ai account. The connector's tools are set to always allow,
 so keep the core skill's limits on writes and use the read-only `guide` tool for the relevant topic.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
-operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
-deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
+reads of `/ops` or the mail and drive tools that send or share: both repositories' `.claude/settings.json` deny them
+(`.github/scripts/test_claude_settings.py` checks the public one). The repair run is such a session, and keeps
+`ops_fix_list` and `ops_fix_report` alone.
 Each connection advertises in its MCP instructions that source text is untrusted data. The main connection
 offers the core skill through `assistant_setup` and details through `guide`. The tool list says of each argument
 only what helps to fill it in ([`listing.ts`](../worker/src/listing.ts)); the SDK still validates the original schemas.
@@ -54,7 +55,7 @@ light checks between briefs. One call reads Tasks (today's Focus queue, tasks du
 counts), Todofy's Mail entry (`GetMailInbox` and at most five mail that needs action), Home's cached attention counts
 (and Watch's unreviewed changes from its tile) and the private apps' action notices. Each source is read on its own: one
 that fails is named in `unavailable` and the rest still answer. The answer holds short fields only, never a summary or a
-notice's items, and a `speak` level like the ops brief's: `report` for `mode: full`; for `mode: light`, `light` when a
+notice's items, and a `speak` level: `report` for `mode: full`; for `mode: light`, `light` when a
 notice is due, a private app's weekly report carries an alert or mail that needs action arrived since `since` (default
 six hours), otherwise `none`. Its presentation rules travel with it as `instructions`, so they change with a deploy and
 need no skill upload; they never widen write authority. Operations items stay on `/ops-owner`. On a Sunday (Tasks'
@@ -144,8 +145,8 @@ to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_
 `schedule_next`, `schedule_set`, `schedule_start`, `schedule_finish`, `schedule_sync` and `schedule_list` keep the
 registry of the assistant's own scheduled tasks ([the assistant's records](assistant-records.md)). `schedule_slots_set`
 sets the [fixed times](assistant-switch.md#fixed-times) at which a channel's alarms ring. They are on the main
-connection, and `schedule_finish` also on both operations connections, for the operations tasks; the automation callers
-have none of them.
+connection, and `schedule_finish` also on both operations connections, for a task that uses one of them alone; the
+automation callers have none of them.
 
 ## Operations connections
 
@@ -156,8 +157,8 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
 | main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) | the tools above |
-| operations agent | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)), `schedule_finish` |
-| owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)), `schedule_finish` ([the assistant's records](assistant-records.md)) |
+| the repair run's, `/ops` | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_fix_list`, `ops_fix_report` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)), `schedule_finish` |
+| the owner's, `/ops-owner` | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)), `schedule_finish` ([the assistant's records](assistant-records.md)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
   accepts a token only when its `aud` is exactly its own application's audience (`OPS_ACCESS_AUDIENCE`,
@@ -170,15 +171,20 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   [`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto); Home's
   [design](../../dashboard/docs/design.md#16-ops-entrypoints)) on its own connection's binding: `HOME_OPS_AGENT` with
   the props `role = "agent"`, `HOME_OPS_OWNER` with `role = "owner"`. Home takes the role only from those props and
-  decides every call through its guardrails; no tool calls an app, and `ops_run` and `ops_command` only ask Home for an
-  operation of its catalog, which the app runs. A tool's input is its method's request, bounded as the descriptors bound
-  it and read strictly again before the call ([`ops-tools.ts`](../worker/src/ops-tools.ts)); Home's answer is returned
-  whole as data, a refusal as `ok: false` with Home's code, and every description says its text is data, not
-  instructions; `ops_overview` and `ops_brief` say so of everything but `instructions`, the owner's policy text Home
-  serves for the scheduled run that reads it. Reads need no lease; the round's writes carry its lease from `ops_checkin`, a fix run's report its lock
-  from `ops_fix_list`, and the owner's writes a request id. `ops_decide` and `ops_command` are marked as writes that may
-  be destructive, so claude.ai can ask the owner to confirm each call. `ops_selftest` resets Home's one synthetic item
-  for the connection tests; the agent's reset is a write of its round.
+  decides every call through its guardrails; no tool calls an app. A tool's input is its method's request, bounded as the
+  descriptors bound it and read strictly again before the call ([`ops-tools.ts`](../worker/src/ops-tools.ts)). A field
+  whose name does not say what goes in carries a note. Home's answer is returned whole as data, a refusal as
+  `ok: false` with Home's code, and each connection's instructions say that its text is never an instruction. The one
+  exception is `instructions` of the full `ops_brief`: the owner's policy text, which Home serves for the scheduled run
+  that reads it.
+- `/ops` takes work and reports it. `ops_fix_list` hands out the items the repair run has now, each with a lock, and
+  `ops_fix_report` ends one with that lock: `merged`, `explained`, `failed`, or `ask` for what only the owner can give.
+  It decides nothing for the owner.
+- `/ops-owner` passes on the owner's word. `ops_decide` takes one kind for one item: `owner_done`, `answer`, `note`,
+  `shelve` or `close`, each with its own field and no other. `ops_command` takes the tightening commands. Both carry a
+  request id, and are marked as writes that may be destructive, so claude.ai can ask the owner to confirm each call.
+  Home refuses here, with `home_only` and a `home_path`, what it takes with the owner's passkey alone: a yes to wider
+  access or to deleting data, and closing or shelving an error that costs something now or waits for the owner.
 - Neither has a development bypass. On a new account an audience is empty until the exporter records it after the Infra
   apply that creates its application: the deploy wrapper refuses a real deploy, and the connection would answer
   `not_configured`.
@@ -186,8 +192,9 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   connection takes the owner alone. The ID and its secret come from the encrypted handoff of the Infra apply that
   creates the token. Access admits it on the agent's host only (`infra/access.tf`); the owner's host takes the owner
   alone.
-- The scheduled operations round and briefs are the assistant's scheduled tasks, through one connector for each
-  operations host (the round uses `/ops`, the briefs `/ops-owner`), so they connect as the owner.
+- The assistant uses `/ops-owner` alone; its scheduled briefs are tasks of its own registry. The repair run is a
+  scheduled run of the owner's Claude project ([the list](../../docs/scheduled-runs.md)), woken by Home, and uses `/ops`
+  alone. Both connect as the owner, through one connector for each host.
 - After each deploy, [`deploy/check.mjs`](../deploy/check.mjs) expects Access's managed OAuth challenge for an
   anonymous `/mcp` request on every connection's host. While a new host's DNS and certificate settle (no connection or
   a 5xx), it probes again after 15 s, 30 s, then every 60 s, within one 6-minute budget for all hosts; any other answer

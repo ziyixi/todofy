@@ -5,6 +5,13 @@
   "pages": [
     { "name": "home", "path": "/#/" },
     { "name": "items", "path": "/#/items" },
+    { "name": "items-set-aside", "path": "/#/items/state/shelved" },
+    { "name": "items-empty", "path": "/#/items/group/work" },
+    { "name": "item-question", "path": "/#/items/M-52" },
+    { "name": "item-step", "path": "/#/items/M-51" },
+    { "name": "item-joined", "path": "/#/items/M-50" },
+    { "name": "item-tried", "path": "/#/items/M-49" },
+    { "name": "item-repaired", "path": "/#/items/M-46" },
     { "name": "apps", "path": "/#/apps" },
     { "name": "app", "path": "/#/apps/mail-hero" },
     { "name": "restore", "path": "/#/apps/storage/restore/tasks-copies:sample-1" },
@@ -475,8 +482,7 @@
           }
         ],
         "workers": [
-          { "script": "mail-hero", "entry": "mail-hero", "role": "收件、投递与 UI", "signals": [{"source": "todofy", "code": "gemini_budget_80", "name": "模型预算超过 80%", "loss": "later", "loss_text": "再用下去，今天后面的邮件会没有摘要", "repair": "self"}, {"source": "todofy", "code": "gemini_budget_95", "name": "模型预算超过 95%", "loss": "now", "loss_text": "新邮件马上没有摘要了，要等额度重算", "repair": "owner", "owner_step": "要不要把邮件摘要的模型额度调高；不调就等它重算"}, {"source": "mail-hero", "code": "endpoint_blocked", "name": "投递目标已阻断", "loss": "now", "loss_text": "所有新邮件都不再送到 Todofy", "repair": "claude"}, {"source": "mail-hero", "code": "backup_stale", "name": "备份过旧", "loss": "later", "loss_text": "这几天的新数据还没有备份，出事就找不回来", "repair": "op"}, {"source": "links", "code": "backup_stale", "name": "备份过旧", "loss": "later", "loss_text": "这几天的新数据还没有备份，出事就找不回来", "repair": "op"}, {"source": "*", "code": "unreachable", "name": "无法连接", "loss": "now", "loss_text": "从外面打不开这个网址", "repair": "op"}, {"source": "dashboard", "code": "usage_unavailable", "name": "用量数据获取失败", "loss": "later", "loss_text": "额度快用完也看不出来", "repair": "op"}],
-        "flows": ["mail-to-task"] },
+          { "script": "mail-hero", "entry": "mail-hero", "role": "收件、投递与 UI", "flows": ["mail-to-task"] },
           { "script": "todofy", "entry": "todofy", "role": "网关与 UI", "flows": ["mail-to-task", "daily-newsletter"] },
           {
             "script": "todofy-core",
@@ -773,6 +779,155 @@
               }
             ],
             "canary": null
+          }
+        ],
+        "signals": [
+          {
+            "source": "cloudflare",
+            "code": "d1_store_over_limit",
+            "name": "有数据库超过登记的上限",
+            "loss": "later",
+            "loss_text": "数据比说好的多，以后会占满空间",
+            "repair": "claude"
+          },
+          {
+            "source": "cloudflare",
+            "code": "workers_requests_projected_high",
+            "name": "Workers 请求预计本账期将超出上限",
+            "loss": "later",
+            "loss_text": "照这个速度，账期末所有应用会停",
+            "repair": "claude"
+          },
+          {
+            "source": "links",
+            "code": "second_copy_failed",
+            "name": "第二副本复制失败",
+            "loss": "later",
+            "loss_text": "备份只剩 Cloudflare 里的一份",
+            "repair": "claude"
+          },
+          {
+            "source": "links",
+            "code": "status_unavailable",
+            "name": "状态读取失败",
+            "loss": "now",
+            "loss_text": "看不到这个应用好不好，它多半也用不了",
+            "repair": "op"
+          },
+          {
+            "source": "mail-hero",
+            "code": "delivery_failed",
+            "name": "投递失败",
+            "loss": "now",
+            "loss_text": "有邮件没有送到「邮件 › 摘要」，不会变成任务",
+            "repair": "op"
+          },
+          {
+            "source": "mail-hero",
+            "code": "endpoint_blocked",
+            "name": "投递目标已阻断",
+            "loss": "now",
+            "loss_text": "所有新邮件都不再送到「邮件 › 摘要」",
+            "repair": "claude"
+          },
+          {
+            "source": "mail-hero",
+            "code": "second_copy_failed",
+            "name": "第二副本复制失败",
+            "loss": "later",
+            "loss_text": "备份只剩 Cloudflare 里的一份",
+            "repair": "claude"
+          },
+          {
+            "source": "mailsort",
+            "code": "claude_not_configured",
+            "name": "分级用的 Claude 还没有配置",
+            "loss": "now",
+            "loss_text": "新邮件分不了级，先留在收件箱",
+            "repair": "owner",
+            "owner_step": "从本机把这家供应商的钥匙写进模型路由"
+          },
+          {
+            "source": "mailsort",
+            "code": "restore_drill_stale",
+            "name": "恢复演练过期",
+            "loss": "later",
+            "loss_text": "很久没有验证过备份真能恢复",
+            "repair": "claude"
+          },
+          {
+            "source": "model-router",
+            "code": "status_unavailable",
+            "name": "状态读取失败",
+            "loss": "now",
+            "loss_text": "看不到这个应用好不好，它多半也用不了",
+            "repair": "op"
+          },
+          {
+            "source": "newsletter",
+            "code": "newsletter_config_failed",
+            "name": "每日简报的配置检查失败",
+            "loss": "later",
+            "loss_text": "简报的新设置没有生效，还在用上一份",
+            "repair": "claude"
+          },
+          {
+            "source": "recall",
+            "code": "archive_not_connected",
+            "name": "浏览记录还没连上 Dropbox 备份",
+            "loss": "later",
+            "loss_text": "浏览记录只有一份，没有备份",
+            "repair": "owner",
+            "owner_step": "在「浏览记录」的 设置 › 备份到 Dropbox 里重新连接"
+          },
+          {
+            "source": "recall",
+            "code": "restore_drill_failed",
+            "name": "恢复演练未通过",
+            "loss": "later",
+            "loss_text": "真出事时，备份可能恢复不出来",
+            "repair": "claude"
+          },
+          {
+            "source": "storage",
+            "code": "backup_stale",
+            "name": "备份过旧",
+            "loss": "later",
+            "loss_text": "这几天的新数据还没有备份，出事就找不回来",
+            "repair": "claude"
+          },
+          {
+            "source": "storage",
+            "code": "provider_connection_invalid",
+            "name": "Dropbox 授权已失效",
+            "loss": "now",
+            "loss_text": "所有应用的第二份备份都停了",
+            "repair": "owner",
+            "owner_step": "在「存储」的控制台重新连接 Dropbox"
+          },
+          {
+            "source": "todofy",
+            "code": "attention",
+            "name": "有需要处理的事件",
+            "loss": "now",
+            "loss_text": "有几封邮件没有变成任务",
+            "repair": "op"
+          },
+          {
+            "source": "todofy",
+            "code": "gemini_budget_80",
+            "name": "模型预算超过 80%",
+            "loss": "now",
+            "loss_text": "今天后面的新邮件要到明天才有摘要",
+            "repair": "self"
+          },
+          {
+            "source": "watch",
+            "code": "backup_stale",
+            "name": "备份过旧",
+            "loss": "later",
+            "loss_text": "这几天的新数据还没有备份，出事就找不回来",
+            "repair": "op"
           }
         ]
       }
@@ -3368,87 +3523,273 @@
         "name": "opsInbox",
         "generated_at": "2026-09-29T17:00:00.000Z",
         "policy": "active",
-        "needs_owner": [
+        "items": [
+          {
+            "name": "opsItems/M-51",
+            "etag": "e51",
+            "app": "storage",
+            "code": "provider_connection_invalid",
+            "state": "new",
+            "active": true,
+            "opened_at": "2026-09-29T06:10:00.000Z",
+            "state_at": "2026-09-29T06:10:00.000Z",
+            "shelved_until": null,
+            "handler": "owner",
+            "cause": null,
+            "report": null
+          },
+          {
+            "name": "opsItems/M-49",
+            "etag": "e49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "state": "in_progress",
+            "active": true,
+            "opened_at": "2026-09-29T12:00:00.000Z",
+            "state_at": "2026-09-29T13:35:00.000Z",
+            "shelved_until": null,
+            "handler": "claude",
+            "cause": null,
+            "report": null
+          },
+          {
+            "name": "opsItems/M-47",
+            "etag": "e47",
+            "app": "todofy",
+            "code": "attention",
+            "state": "new",
+            "active": true,
+            "opened_at": "2026-09-29T16:10:00.000Z",
+            "state_at": "2026-09-29T16:10:00.000Z",
+            "shelved_until": null,
+            "handler": "home",
+            "cause": null,
+            "report": null
+          },
+          {
+            "name": "opsItems/M-52",
+            "etag": "e52",
+            "app": "cloudflare",
+            "code": "d1_store_over_limit",
+            "state": "new",
+            "active": true,
+            "opened_at": "2026-09-28T09:20:00.000Z",
+            "state_at": "2026-09-29T13:20:00.000Z",
+            "shelved_until": null,
+            "handler": "owner",
+            "cause": null,
+            "report": {
+              "at": "2026-09-29T13:20:00.000Z",
+              "result": "ask",
+              "summary": "这个库里存着 400 天以前看过的网页，占了一半多的空间。它们在 Dropbox 里还有一份，浏览记录里也没有人再翻到它们。",
+              "pull_request": null,
+              "ask": "delete",
+              "step": "可以把 400 天以前的网页从浏览记录的数据库里删掉吗？",
+              "answer": null
+            }
+          },
+          {
+            "name": "opsItems/M-45",
+            "etag": "e45",
+            "app": "recall",
+            "code": "restore_drill_failed",
+            "state": "fixed_pending_verify",
+            "active": true,
+            "opened_at": "2026-09-27T14:10:00.000Z",
+            "state_at": "2026-09-28T20:30:00.000Z",
+            "shelved_until": null,
+            "handler": "claude",
+            "cause": null,
+            "report": {
+              "at": "2026-09-28T20:30:00.000Z",
+              "result": "merged",
+              "summary": "演练读旧快照时少认一种格式，已经补上。",
+              "pull_request": 1421,
+              "ask": null,
+              "step": null,
+              "answer": null
+            }
+          },
+          {
+            "name": "opsItems/M-50",
+            "etag": "e50",
+            "app": "links",
+            "code": "second_copy_failed",
+            "state": "new",
+            "active": true,
+            "opened_at": "2026-09-29T06:40:00.000Z",
+            "state_at": "2026-09-29T06:40:00.000Z",
+            "shelved_until": null,
+            "handler": null,
+            "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" },
+            "report": null
+          },
+          {
+            "name": "opsItems/M-44",
+            "etag": "e44",
+            "app": "cloudflare",
+            "code": "workers_requests_projected_high",
+            "state": "new",
+            "active": true,
+            "opened_at": "2026-09-29T12:00:00.000Z",
+            "state_at": "2026-09-29T12:00:00.000Z",
+            "shelved_until": null,
+            "handler": "claude",
+            "cause": null,
+            "report": {
+              "at": "2026-09-29T13:50:00.000Z",
+              "result": "failed",
+              "summary": "看出是网页监视查得太勤，改动还没有通过检查。",
+              "pull_request": null,
+              "ask": null,
+              "step": null,
+              "answer": null
+            }
+          },
           {
             "name": "opsItems/M-48",
             "etag": "e48",
             "app": "watch",
             "code": "backup_stale",
-            "severity": "warning",
-            "state": "needs_owner",
+            "state": "in_progress",
             "active": true,
-            "security": false,
-            "opened_at": "2026-09-28T09:20:00.000Z",
-            "state_at": "2026-09-28T18:05:00.000Z",
+            "opened_at": "2026-09-29T15:30:00.000Z",
+            "state_at": "2026-09-29T16:30:00.000Z",
             "shelved_until": null,
-            "conclusion": "备份桶的写入权限缺一项，要你在设置里补上",
-            "recommendation": null
+            "handler": "home",
+            "cause": null,
+            "report": null
+          },
+          {
+            "name": "opsItems/M-53",
+            "etag": "e53",
+            "app": "newsletter",
+            "code": "source_layout_changed",
+            "state": "new",
+            "active": true,
+            "opened_at": "2026-09-29T16:30:00.000Z",
+            "state_at": "2026-09-29T16:30:00.000Z",
+            "shelved_until": null,
+            "handler": "claude",
+            "cause": null,
+            "report": null
+          },
+          {
+            "name": "opsItems/M-54",
+            "etag": "e54",
+            "app": "links",
+            "code": "status_unavailable",
+            "state": "new",
+            "active": false,
+            "opened_at": "2026-09-29T14:30:00.000Z",
+            "state_at": "2026-09-29T15:00:00.000Z",
+            "shelved_until": null,
+            "handler": "home",
+            "cause": null,
+            "report": null
           }
         ],
-        "needs_owner_omitted": 0,
+        "items_omitted": 0,
+        "not_yet": [
+          { "app": "mailsort", "code": "claude_not_configured", "object": "" },
+          { "app": "recall", "code": "archive_not_connected", "object": "" }
+        ],
         "activity": [
           {
-            "at": "2026-09-29T13:35:00.000Z",
+            "at": "2026-09-29T16:30:00.000Z",
             "via": "ops",
-            "item": "opsItems/M-47",
-            "app": "todofy",
-            "code": "gemini_budget_80",
-            "op": "start",
+            "item": "opsItems/M-48",
+            "app": "watch",
+            "code": "backup_stale",
+            "op": "backup_now",
+            "result": "ok",
+            "verify": null,
+            "op_title": "立即备份"
+          },
+          {
+            "at": "2026-09-29T13:50:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-44",
+            "app": "cloudflare",
+            "code": "workers_requests_projected_high",
+            "op": "fix_failed",
             "result": "ok",
             "verify": null,
             "op_title": null
+          },
+          {
+            "at": "2026-09-29T13:35:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "op": "take",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-29T13:20:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-52",
+            "app": "cloudflare",
+            "code": "d1_store_over_limit",
+            "op": "ask",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-29T12:31:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "op": "retry_failed_deliveries",
+            "result": "ok",
+            "verify": "failed",
+            "op_title": "重试失败投递"
           },
           {
             "at": "2026-09-28T20:30:00.000Z",
             "via": "ops",
             "item": "opsItems/M-45",
             "app": "recall",
-            "code": "job_failed",
-            "op": "fixed",
+            "code": "restore_drill_failed",
+            "op": "fix_merged",
             "result": "ok",
             "verify": null,
             "op_title": null
           },
           {
-            "at": "2026-09-28T18:05:00.000Z",
-            "via": "ops",
-            "item": "opsItems/M-48",
-            "app": "watch",
-            "code": "backup_stale",
-            "op": "plan",
-            "result": "ok",
-            "verify": null,
-            "op_title": null
-          },
-          {
-            "at": "2026-09-26T20:30:00.000Z",
+            "at": "2026-09-26T20:40:00.000Z",
             "via": "ops",
             "item": "opsItems/M-46",
             "app": "mail-hero",
             "code": "endpoint_blocked",
-            "op": "retry_failed_deliveries",
-            "result": "ok",
-            "verify": "passed",
-            "op_title": "重试失败投递"
-          },
-          {
-            "at": "2026-09-26T18:20:00.000Z",
-            "via": "ops",
-            "item": "opsItems/M-46",
-            "app": "mail-hero",
-            "code": "endpoint_blocked",
-            "op": "start",
+            "op": "recovered",
             "result": "ok",
             "verify": null,
             "op_title": null
           },
           {
-            "at": "2026-09-23T05:40:00.000Z",
+            "at": "2026-09-26T20:10:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-46",
+            "app": "mail-hero",
+            "code": "endpoint_blocked",
+            "op": "fix_merged",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-23T05:50:00.000Z",
             "via": "ops",
             "item": "opsItems/M-43",
             "app": "links",
-            "code": "unreachable",
-            "op": "start",
+            "code": "status_unavailable",
+            "op": "recovered",
             "result": "ok",
             "verify": null,
             "op_title": null
@@ -3473,8 +3814,7 @@
             "stored": "allow_t1",
             "changed_at": "2026-09-20T08:00:00.000Z",
             "changed_via": "home",
-            "reason": "owner",
-            "blocked_by": []
+            "reason": "owner"
           },
           {
             "name": "opsSwitches/mcp_command",
@@ -3482,21 +3822,17 @@
             "stored": "allow",
             "changed_at": "2026-09-20T08:00:00.000Z",
             "changed_via": "home",
-            "reason": "owner",
-            "blocked_by": []
+            "reason": "owner"
           }
         ],
-        "incidents": [],
         "health": {
-          "last_round_result": "ok",
-          "last_round_at": "2026-09-29T13:35:00.000Z",
-          "round_running": false,
           "agent_stopped": false,
-          "agent_missing": false,
           "brief_read_at": "2026-09-29T14:00:00.000Z",
-          "last_tick_at": "2026-09-29T16:30:04.000Z"
+          "last_tick_at": "2026-09-29T16:30:04.000Z",
+          "repair_seen_at": "2026-09-29T13:50:00.000Z",
+          "repair_unanswered": false
         },
-        "states": { "new": 1, "in_progress": 1, "needs_owner": 1, "fixed_pending_verify": 1, "shelved": 1, "closed": 7 }
+        "states": { "new": 7, "in_progress": 2, "fixed_pending_verify": 1, "shelved": 1, "closed": 7, "harmless": 1 }
       }
     },
     "GET /api/v1/passkeyStatus": {
@@ -4420,120 +4756,57 @@
         ],
         "items": [
           {
+            "name": "opsItems/M-49",
+            "etag": "e49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "state": "in_progress",
+            "active": true,
+            "opened_at": "2026-09-29T12:00:00.000Z",
+            "state_at": "2026-09-29T13:35:00.000Z",
+            "shelved_until": null,
+            "handler": "claude",
+            "cause": null,
+            "report": null
+          },
+          {
             "name": "opsItems/M-46",
             "etag": "e46",
             "app": "mail-hero",
             "code": "endpoint_blocked",
-            "severity": "critical",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-26T18:00:00.000Z",
             "state_at": "2026-09-26T20:40:00.000Z",
             "shelved_until": null,
-            "conclusion": "对方返回 410，换了新地址后恢复",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": {
+              "at": "2026-09-26T20:10:00.000Z",
+              "result": "merged",
+              "summary": "对方的地址换了，已经改成新的，积压的邮件也重新送了一遍。",
+              "pull_request": 1408,
+              "ask": null,
+              "step": null,
+              "answer": null
+            }
           },
           {
             "name": "opsItems/M-37",
             "etag": "e37",
             "app": "mail-hero",
-            "code": "capacity_70",
-            "severity": "info",
+            "code": "second_copy_failed",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-15T09:00:00.000Z",
             "state_at": "2026-09-17T21:00:00.000Z",
             "shelved_until": null,
-            "conclusion": "清掉了过期的原件",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": null
           }
         ],
         "items_omitted": 0
-      }
-    },
-    "GET /api/v1/opsItems?page_size=50": {
-      "status": 200,
-      "body": {
-        "ops_items": [
-          {
-            "name": "opsItems/M-48",
-            "etag": "e48",
-            "app": "watch",
-            "code": "backup_stale",
-            "severity": "warning",
-            "state": "needs_owner",
-            "active": true,
-            "security": false,
-            "opened_at": "2026-09-28T09:20:00.000Z",
-            "state_at": "2026-09-28T18:05:00.000Z",
-            "shelved_until": null,
-            "conclusion": "备份桶的写入权限缺一项，要你在设置里补上",
-            "recommendation": null
-          },
-          {
-            "name": "opsItems/M-47",
-            "etag": "e47",
-            "app": "todofy",
-            "code": "gemini_budget_80",
-            "severity": "warning",
-            "state": "in_progress",
-            "active": true,
-            "security": false,
-            "opened_at": "2026-09-29T03:20:00.000Z",
-            "state_at": "2026-09-29T04:00:00.000Z",
-            "shelved_until": null,
-            "conclusion": "这个月的邮件比平时多，预算会在 9/30 用到 96%",
-            "recommendation": null
-          },
-          {
-            "name": "opsItems/M-45",
-            "etag": "e45",
-            "app": "recall",
-            "code": "job_failed",
-            "severity": "warning",
-            "state": "fixed_pending_verify",
-            "active": true,
-            "security": false,
-            "opened_at": "2026-09-27T14:10:00.000Z",
-            "state_at": "2026-09-28T20:30:00.000Z",
-            "shelved_until": null,
-            "conclusion": "归档任务超时，已把一批拆成两批",
-            "recommendation": null
-          },
-          {
-            "name": "opsItems/M-44",
-            "etag": "e44",
-            "app": "cloudflare",
-            "code": "workers_requests_forecast",
-            "severity": "info",
-            "state": "new",
-            "active": true,
-            "security": false,
-            "opened_at": "2026-09-29T12:00:00.000Z",
-            "state_at": "2026-09-29T12:00:00.000Z",
-            "shelved_until": null,
-            "conclusion": null,
-            "recommendation": null
-          },
-          {
-            "name": "opsItems/M-40",
-            "etag": "e40",
-            "app": "mailsort",
-            "code": "job_failed",
-            "severity": "info",
-            "state": "shelved",
-            "active": true,
-            "security": false,
-            "opened_at": "2026-09-24T06:00:00.000Z",
-            "state_at": "2026-09-25T09:00:00.000Z",
-            "shelved_until": "2026-10-05T07:00:00.000Z",
-            "conclusion": "上游限流，下月再看",
-            "recommendation": null
-          }
-        ],
-        "next_page_token": ""
       }
     },
     "GET /api/v1/systemOverview": {
@@ -7317,105 +7590,114 @@
             "etag": "e46",
             "app": "mail-hero",
             "code": "endpoint_blocked",
-            "severity": "critical",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-26T18:00:00.000Z",
             "state_at": "2026-09-26T20:40:00.000Z",
             "shelved_until": null,
-            "conclusion": "对方返回 410，换了新地址后恢复",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": {
+              "at": "2026-09-26T20:10:00.000Z",
+              "result": "merged",
+              "summary": "对方的地址换了，已经改成新的，积压的邮件也重新送了一遍。",
+              "pull_request": 1408,
+              "ask": null,
+              "step": null,
+              "answer": null
+            }
           },
           {
             "name": "opsItems/M-43",
             "etag": "e43",
             "app": "links",
-            "code": "unreachable",
-            "severity": "critical",
+            "code": "status_unavailable",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-23T05:10:00.000Z",
             "state_at": "2026-09-23T05:50:00.000Z",
             "shelved_until": null,
-            "conclusion": "一次发布里的短暂中断",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": null
           },
           {
             "name": "opsItems/M-42",
             "etag": "e42",
             "app": "storage",
             "code": "backup_stale",
-            "severity": "warning",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-21T03:00:00.000Z",
             "state_at": "2026-09-22T08:00:00.000Z",
             "shelved_until": null,
-            "conclusion": "快照任务没有排上，补跑一次",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": null
           },
           {
             "name": "opsItems/M-41",
             "etag": "e41",
             "app": "model-router",
-            "code": "http_error",
-            "severity": "warning",
+            "code": "status_unavailable",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-19T16:00:00.000Z",
             "state_at": "2026-09-20T02:00:00.000Z",
             "shelved_until": null,
-            "conclusion": "供应商返回过载，重试后恢复",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": null
           },
           {
             "name": "opsItems/M-39",
             "etag": "e39",
             "app": "todofy",
-            "code": "job_failed",
-            "severity": "warning",
+            "code": "attention",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-18T10:00:00.000Z",
             "state_at": "2026-09-18T22:00:00.000Z",
             "shelved_until": null,
-            "conclusion": "一封超长邮件卡住，按长度截断",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": {
+              "at": "2026-09-18T20:00:00.000Z",
+              "result": "merged",
+              "summary": "一封特别长的邮件卡住了，现在按长度截断。",
+              "pull_request": 1377,
+              "ask": null,
+              "step": null,
+              "answer": null
+            }
           },
           {
             "name": "opsItems/M-38",
             "etag": "e38",
             "app": "newsletter",
-            "code": "content_check_failed",
-            "severity": "warning",
+            "code": "newsletter_config_failed",
             "state": "closed",
-            "active": false,
-            "security": false,
+            "active": true,
             "opened_at": "2026-09-16T14:00:00.000Z",
             "state_at": "2026-09-17T01:00:00.000Z",
             "shelved_until": null,
-            "conclusion": "来源改了页面结构",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": null
           },
           {
             "name": "opsItems/M-37",
             "etag": "e37",
             "app": "mail-hero",
-            "code": "capacity_70",
-            "severity": "info",
+            "code": "second_copy_failed",
             "state": "closed",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-15T09:00:00.000Z",
             "state_at": "2026-09-17T21:00:00.000Z",
             "shelved_until": null,
-            "conclusion": "清掉了过期的原件",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": null
           }
         ],
         "next_page_token": ""
@@ -7429,19 +7711,392 @@
             "name": "opsItems/M-36",
             "etag": "e36",
             "app": "watch",
-            "code": "job_failed",
-            "severity": "info",
+            "code": "backup_stale",
             "state": "harmless",
             "active": false,
-            "security": false,
             "opened_at": "2026-09-24T02:00:00.000Z",
             "state_at": "2026-09-24T09:00:00.000Z",
             "shelved_until": null,
-            "conclusion": "网站自己在维护，不用处理",
-            "recommendation": null
+            "handler": null,
+            "cause": null,
+            "report": {
+              "at": "2026-09-24T09:00:00.000Z",
+              "result": "explained",
+              "summary": "那天的备份等着数据库升级，升级完自己补上了。",
+              "pull_request": null,
+              "ask": null,
+              "step": null,
+              "answer": null
+            }
           }
         ],
         "next_page_token": ""
+      }
+    },
+    "GET /api/v1/opsItems?page_size=50&state=shelved": {
+      "status": 200,
+      "body": {
+        "ops_items": [
+          {
+            "name": "opsItems/M-40",
+            "etag": "e40",
+            "app": "mailsort",
+            "code": "restore_drill_stale",
+            "state": "shelved",
+            "active": true,
+            "opened_at": "2026-09-24T06:00:00.000Z",
+            "state_at": "2026-09-25T09:00:00.000Z",
+            "shelved_until": "2026-10-05T07:00:00.000Z",
+            "handler": null,
+            "cause": null,
+            "report": null
+          }
+        ],
+        "next_page_token": ""
+      }
+    },
+    "GET /api/v1/opsItems?page_size=50&state=closed&domain=work": {
+      "status": 200,
+      "body": { "ops_items": [], "next_page_token": "" }
+    },
+    "GET /api/v1/opsItems?page_size=50&state=harmless&domain=work": {
+      "status": 200,
+      "body": { "ops_items": [], "next_page_token": "" }
+    },
+    "GET /api/v1/opsItems/M-52": {
+      "status": 200,
+      "body": {
+        "name": "opsItems/M-52",
+        "etag": "e52",
+        "app": "cloudflare",
+        "code": "d1_store_over_limit",
+        "state": "new",
+        "active": true,
+        "opened_at": "2026-09-28T09:20:00.000Z",
+        "state_at": "2026-09-29T13:20:00.000Z",
+        "shelved_until": null,
+        "handler": "owner",
+        "cause": null,
+        "report": {
+          "at": "2026-09-29T13:20:00.000Z",
+          "result": "ask",
+          "summary": "这个库里存着 400 天以前看过的网页，占了一半多的空间。它们在 Dropbox 里还有一份，浏览记录里也没有人再翻到它们。",
+          "pull_request": null,
+          "ask": "delete",
+          "step": "可以把 400 天以前的网页从浏览记录的数据库里删掉吗？",
+          "answer": null
+        },
+        "object": "recall-index",
+        "first_seen": "2026-09-28T09:20:00.000Z",
+        "last_seen": "2026-09-29T16:30:04.000Z",
+        "harmless_until": null,
+        "reason": null,
+        "evidence": {
+          "codes": [],
+          "metrics": { "count": 1, "percent": 61 },
+          "times": { "since": "2026-09-28T09:20:00.000Z" },
+          "ids": {}
+        },
+        "owner_note": null,
+        "runs": [],
+        "history": [
+          {
+            "at": "2026-09-29T13:20:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-52",
+            "app": "cloudflare",
+            "code": "d1_store_over_limit",
+            "op": "ask",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-29T13:05:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-52",
+            "app": "cloudflare",
+            "code": "d1_store_over_limit",
+            "op": "take",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          }
+        ],
+        "decisions": ["answer", "note", "shelve", "close"],
+        "passkey_decisions": ["yes"],
+        "shelve_until_max": "2026-10-13T17:00:00.000Z",
+        "joined": [],
+        "openings": ["2026-09-28T09:20:00.000Z"],
+        "retry_at": null
+      }
+    },
+    "GET /api/v1/opsItems/M-51": {
+      "status": 200,
+      "body": {
+        "name": "opsItems/M-51",
+        "etag": "e51",
+        "app": "storage",
+        "code": "provider_connection_invalid",
+        "state": "new",
+        "active": true,
+        "opened_at": "2026-09-29T06:10:00.000Z",
+        "state_at": "2026-09-29T06:10:00.000Z",
+        "shelved_until": null,
+        "handler": "owner",
+        "cause": null,
+        "report": null,
+        "object": "",
+        "first_seen": "2026-09-29T06:10:00.000Z",
+        "last_seen": "2026-09-29T16:30:04.000Z",
+        "harmless_until": null,
+        "reason": null,
+        "evidence": { "codes": [], "metrics": {}, "times": { "since": "2026-09-29T06:10:00.000Z" }, "ids": {} },
+        "owner_note": null,
+        "runs": [],
+        "history": [],
+        "decisions": ["owner_done", "note", "shelve", "close"],
+        "passkey_decisions": ["close", "shelve"],
+        "shelve_until_max": "2026-10-13T17:00:00.000Z",
+        "joined": [
+          {
+            "name": "opsItems/M-50",
+            "etag": "e50",
+            "app": "links",
+            "code": "second_copy_failed",
+            "state": "new",
+            "active": true,
+            "opened_at": "2026-09-29T06:40:00.000Z",
+            "state_at": "2026-09-29T06:40:00.000Z",
+            "shelved_until": null,
+            "handler": null,
+            "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" },
+            "report": null
+          }
+        ],
+        "openings": ["2026-09-29T06:10:00.000Z", "2026-09-03T06:10:00.000Z"],
+        "retry_at": null
+      }
+    },
+    "GET /api/v1/opsItems/M-50": {
+      "status": 200,
+      "body": {
+        "name": "opsItems/M-50",
+        "etag": "e50",
+        "app": "links",
+        "code": "second_copy_failed",
+        "state": "new",
+        "active": true,
+        "opened_at": "2026-09-29T06:40:00.000Z",
+        "state_at": "2026-09-29T06:40:00.000Z",
+        "shelved_until": null,
+        "handler": null,
+        "cause": { "app": "storage", "code": "provider_connection_invalid", "object": "" },
+        "report": null,
+        "object": "",
+        "first_seen": "2026-09-29T06:40:00.000Z",
+        "last_seen": "2026-09-29T16:30:04.000Z",
+        "harmless_until": null,
+        "reason": null,
+        "evidence": {
+          "codes": ["provider_connection_invalid"],
+          "metrics": { "count": 2 },
+          "times": { "since": "2026-09-29T06:40:00.000Z" },
+          "ids": {}
+        },
+        "owner_note": null,
+        "runs": [],
+        "history": [],
+        "decisions": ["note", "shelve", "close"],
+        "passkey_decisions": [],
+        "shelve_until_max": "2026-10-13T17:00:00.000Z",
+        "joined": [],
+        "openings": ["2026-09-29T06:40:00.000Z"],
+        "retry_at": null
+      }
+    },
+    "GET /api/v1/opsItems/M-49": {
+      "status": 200,
+      "body": {
+        "name": "opsItems/M-49",
+        "etag": "e49",
+        "app": "mail-hero",
+        "code": "delivery_failed",
+        "state": "in_progress",
+        "active": true,
+        "opened_at": "2026-09-29T12:00:00.000Z",
+        "state_at": "2026-09-29T13:35:00.000Z",
+        "shelved_until": null,
+        "handler": "claude",
+        "cause": null,
+        "report": null,
+        "object": "",
+        "first_seen": "2026-09-29T12:00:00.000Z",
+        "last_seen": "2026-09-29T16:30:04.000Z",
+        "harmless_until": null,
+        "reason": null,
+        "evidence": {
+          "codes": ["delivery_failed"],
+          "metrics": { "waiting_deliveries": 6, "sample_probe_misses": 3 },
+          "times": { "since": "2026-09-29T12:00:00.000Z" },
+          "ids": {}
+        },
+        "owner_note": { "text": "昨晚我改过一次转发的设置，先看看是不是它。", "at": "2026-09-29T13:10:00.000Z" },
+        "runs": [
+          {
+            "run_id": "op-sample-1",
+            "app": "mail-hero",
+            "op": "retry_failed_deliveries",
+            "op_title": "重试失败投递",
+            "state": "succeeded",
+            "code": null,
+            "verify": "failed",
+            "at": "2026-09-29T12:31:00.000Z",
+            "finished_at": "2026-09-29T12:32:00.000Z"
+          }
+        ],
+        "history": [
+          {
+            "at": "2026-09-29T13:35:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "op": "take",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-29T13:10:00.000Z",
+            "via": "home",
+            "item": "opsItems/M-49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "op": "note",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-29T13:00:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "op": "verify_failed",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-29T12:32:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "op": "op_done",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-29T12:31:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-49",
+            "app": "mail-hero",
+            "code": "delivery_failed",
+            "op": "retry_failed_deliveries",
+            "result": "queued",
+            "verify": null,
+            "op_title": "重试失败投递"
+          }
+        ],
+        "decisions": ["shelve", "close"],
+        "passkey_decisions": ["close", "shelve"],
+        "shelve_until_max": "2026-10-13T17:00:00.000Z",
+        "joined": [],
+        "openings": ["2026-09-29T12:00:00.000Z"],
+        "retry_at": null
+      }
+    },
+    "GET /api/v1/opsItems/M-46": {
+      "status": 200,
+      "body": {
+        "name": "opsItems/M-46",
+        "etag": "e46",
+        "app": "mail-hero",
+        "code": "endpoint_blocked",
+        "state": "closed",
+        "active": false,
+        "opened_at": "2026-09-26T18:00:00.000Z",
+        "state_at": "2026-09-26T20:40:00.000Z",
+        "shelved_until": null,
+        "handler": null,
+        "cause": null,
+        "report": {
+          "at": "2026-09-26T20:10:00.000Z",
+          "result": "merged",
+          "summary": "对方的地址换了，已经改成新的，积压的邮件也重新送了一遍。",
+          "pull_request": 1408,
+          "ask": null,
+          "step": null,
+          "answer": null
+        },
+        "object": "",
+        "first_seen": "2026-09-26T18:00:00.000Z",
+        "last_seen": "2026-09-26T20:20:00.000Z",
+        "harmless_until": null,
+        "reason": "recovered",
+        "evidence": {
+          "codes": [],
+          "metrics": { "waiting_deliveries": 9 },
+          "times": { "since": "2026-09-26T18:00:00.000Z", "recovered": "2026-09-26T20:20:00.000Z" },
+          "ids": {}
+        },
+        "owner_note": null,
+        "runs": [],
+        "history": [
+          {
+            "at": "2026-09-26T20:40:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-46",
+            "app": "mail-hero",
+            "code": "endpoint_blocked",
+            "op": "recovered",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-26T20:10:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-46",
+            "app": "mail-hero",
+            "code": "endpoint_blocked",
+            "op": "fix_merged",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          },
+          {
+            "at": "2026-09-26T18:35:00.000Z",
+            "via": "ops",
+            "item": "opsItems/M-46",
+            "app": "mail-hero",
+            "code": "endpoint_blocked",
+            "op": "take",
+            "result": "ok",
+            "verify": null,
+            "op_title": null
+          }
+        ],
+        "decisions": [],
+        "passkey_decisions": [],
+        "shelve_until_max": null,
+        "joined": [],
+        "openings": ["2026-09-26T18:00:00.000Z"],
+        "retry_at": null
       }
     }
   },

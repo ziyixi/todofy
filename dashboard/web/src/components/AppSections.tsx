@@ -3,8 +3,8 @@
  * the registry says about the app. Each reads what Home already has: the app's last ops-v1 status (GetOpsView), its
  * entry's level (GetHomeView), its Workers' and resources' usage (GetCloudflareView) and its record (GetAppRecord: the
  * catalog's operations with their latest runs, and its items). The owner acts here only through the paths Home already
- * guards: the guard's shed (OverrideGuard), the canary (RunCanary) and the website sync (RequestWebsiteSync); every other
- * operation runs through an item's fix plan.
+ * guards: the guard's shed (OverrideGuard), the canary (RunCanary) and the website sync (RequestWebsiteSync); Home runs
+ * the others by itself when an error's card names them.
  */
 import type { SecondCopy } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { AppBackup, AppRecord, AppOperation } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
@@ -13,7 +13,6 @@ import type {
   AttentionItem,
   CloudflareView,
   EntryState,
-  OpsSeverity,
   OpsStatus,
   OpsView,
   RegistryEntry,
@@ -27,7 +26,6 @@ import { formatBytesDecimal, formatCpu, formatNumber, formatPercent, formatRelat
 import {
   COPY_STATUS,
   HEALTH,
-  SEVERITY,
   STATUS_SOURCE,
   appErrorLabel,
   copyFailureLabel,
@@ -48,6 +46,7 @@ import { CanaryRun } from './CanaryRun';
 import { GuardControl, GuardRule } from './GuardControls';
 import { NewsletterConfigDetails } from './NewsletterConfigDetails';
 import { ItemRecords } from './ItemRecords';
+import { LossPill } from './LossPill';
 import { PersonalMcpDetails } from './PersonalMcpDetails';
 import { keptReading } from './Quotas';
 import { LevelMark } from './status';
@@ -91,7 +90,6 @@ export function StatusNotices({ card, now }: { card: AppDetail | undefined; now:
 /** A signal as 信号 lists it: an ops-v1 status's (with its metrics) or the entry's top signals. */
 interface Shown {
   readonly code: string;
-  readonly severity: OpsSeverity;
   readonly since?: string | null;
   readonly metrics?: Readonly<Record<string, number>>;
 }
@@ -125,10 +123,7 @@ function AppDetails({ reg, status, now }: { reg: Reg; status: NonNullable<AppDet
 /** One of Home's own conditions on its page, with its start and its controls. */
 function OwnRow({ reg, item, now }: { reg: Reg; item: AttentionItem; now: Date }) {
   return (
-    <Row
-      title={itemText(reg, item)}
-      aside={<Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>}
-    >
+    <Row title={itemText(reg, item)} aside={<LossPill reg={reg} source={item.source} code={item.code} />}>
       {item.since ? (
         <span className="small muted">
           开始于 <Time iso={item.since} now={now} />
@@ -142,10 +137,7 @@ function OwnRow({ reg, item, now }: { reg: Reg; item: AttentionItem; now: Date }
 /** One active signal of an entry, with its start, its metrics and its reminder's controls. */
 function SignalRow({ reg, signal, source, now }: { reg: Reg; signal: Shown; source: string; now: Date }) {
   return (
-    <Row
-      title={signalName(reg, source, signal.code)}
-      aside={<Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>}
-    >
+    <Row title={signalName(reg, source, signal.code)} aside={<LossPill reg={reg} source={source} code={signal.code} />}>
       {signal.since ? (
         <span className="small muted">
           开始于 <Time iso={signal.since} now={now} />
@@ -281,7 +273,7 @@ function Counters({ status }: { status: OpsStatus }) {
  */
 function RunsLine({ operation, direct, now }: { operation: AppOperation; direct: boolean; now: Date }) {
   if (operation.runs.length === 0)
-    return <span className="small muted">{direct ? '还没有经事项或指令的运行。' : '还没有运行记录。'}</span>;
+    return <span className="small muted">{direct ? 'Home 和助理还没有运行过它。' : '还没有运行记录。'}</span>;
   return (
     <ul className="small" aria-label={`${operation.title}的最近运行`}>
       {operation.runs.map((run) => (
@@ -400,7 +392,7 @@ export function OperationsSection({
 }) {
   const operations = record.data?.operations ?? [];
   return (
-    <Section id="app-operations" title="操作" note="Agent 按运维规则运行；其余经事项的修复方案批准后运行。">
+    <Section id="app-operations" title="操作" note="出错时 Home 按登记的做法自己运行；其余只有你能运行。">
       {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
       {record.error ? <Notice tone="danger">无法读取操作：{toApiError(record.error).message}</Notice> : null}
       {record.error && record.data === undefined ? (
@@ -418,7 +410,7 @@ export function OperationsSection({
               <span className="small muted">
                 {undoLabel(operation.undo, operation.until_max_hours)}
                 {operation.per_utc_day !== null ? ` · 每天最多 ${String(operation.per_utc_day)} 次` : ''}
-                {operation.home_only ? ' · 只能由你在 Home 上批准' : ''}
+                {operation.home_only ? ' · 只能由你在 Home 上运行' : ''}
               </span>
               <OwnerPath reg={reg} entry={entry} operation={operation} ops={ops} now={now} />
               {/* The catalog's long description and the runs, folded: the row stays its title, tier and one line. */}

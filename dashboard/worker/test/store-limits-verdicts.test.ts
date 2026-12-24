@@ -7,15 +7,15 @@ import type { Attention } from '../src/api-types.ts';
 import { AttentionState } from '../src/attention-state.ts';
 import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
 import { projectItems, type InboxCondition } from '../src/items/project.ts';
-import { ItemStore } from '../src/items/store.ts';
+import type { Item } from '../src/items/schema.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
+import { REGISTRY } from '../src/registry.ts';
 import type { StoreOverLimit } from '../src/store-limits.ts';
-import { closeStores, homeStore } from './backup-fixture.ts';
-import { bounds, plan } from './items-fixture.ts';
+import { closeStores } from './backup-fixture.ts';
+import { NOW } from './items-fixture.ts';
+import { inbox, TICK } from './items-store-fixture.ts';
 
 afterEach(closeStores);
-const NOW = Date.parse('2026-12-22T14:00:00Z');
-const TICK = 30 * 60_000;
 const LINKS: StoreOverLimit = { kind: 'r2', id: 'links-backups', used_bytes: 1.2e8, limit_bytes: 1e8 };
 const WATCH: StoreOverLimit = { kind: 'r2', id: 'watch-evidence', used_bytes: 4e9, limit_bytes: 5e8 };
 
@@ -53,35 +53,38 @@ const refused = (...settings: string[]): InboxCondition[] => [
   },
 ];
 
-function stores() {
-  const { storage } = homeStore();
-  const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...values: SqlStorageValue[]): T[] =>
-    storage.sql.exec<T>(query, ...values).toArray();
-  return {
-    items: new ItemStore(storage, readRows, () => bounds()),
-    strip: new AttentionState(storage as unknown as DurableObjectStorage, readRows),
-  };
-}
-
+const DAY = 24 * 3_600_000;
 it.each<[string, readonly InboxCondition[], readonly InboxCondition[]]>([
   ['the account reaches 90 % of its allowance', storage(20, [LINKS]), storage(90, [LINKS])],
   ['another store grows to eight times its size', storage(20, [LINKS]), storage(50, [WATCH, LINKS])],
   ['another setting is refused', refused('ops_policy'), refused('ops_policy', 'fix_splits')],
-])('an item is open again after a close when %s', (_name, before, later) => {
-  const { items } = stores();
-  projectItems(items, before, NOW, () => true, { tick: true });
-  const item = items.get(1);
-  if (item === null) throw new Error('no item');
-  items.update(item, { state: 'closed', state_at: NOW, plan: plan() });
-  // The same condition again leaves it closed.
-  projectItems(items, before, NOW + TICK, () => true, { tick: true });
-  expect(items.active().filter(({ state }) => state === 'new')).toEqual([]);
-  projectItems(items, later, NOW + 2 * TICK, () => true, { tick: true });
-  expect(items.active().filter(({ state }) => state === 'new')).toHaveLength(1);
+])('an error is open again after a verdict on the last one when %s', (_name, before, later) => {
+  const verdicts: Partial<Item>[] = [
+    { state: 'closed', reason: 'not_worth_fixing' },
+    { state: 'harmless', reason: 'expected', harmless_until: NOW + 5 * DAY },
+  ];
+  for (const verdict of verdicts) {
+    const { items } = inbox();
+    /** What a tick that sees `present` leaves open, by the real cards. */
+    const openAt = (ticks: number, present: readonly InboxCondition[]) => {
+      projectItems(items, present, NOW + ticks * TICK, () => true, { cards: REGISTRY.signals });
+      return items.open().filter(({ state }) => state === 'new');
+    };
+    openAt(0, before);
+    const [item] = openAt(1, before);
+    if (item === undefined) throw new Error('no item');
+    items.update(item, { ...verdict, state_at: NOW + TICK });
+    // The same condition again leaves the verdict as it is.
+    for (let tick = 2; tick < 6; tick++) expect(openAt(tick, before)).toEqual([]);
+    // Within the half hour these cards wait.
+    openAt(6, later);
+    expect(openAt(7, later)).toHaveLength(1);
+  }
 });
 
 it('shows the account’s warning on the strip after the owner dismissed the small bucket', () => {
-  const { strip } = stores();
+  const { store, readRows } = inbox();
+  const strip = new AttentionState(store.storage as unknown as DurableObjectStorage, readRows);
   const shown = (found: ReturnType<typeof storage>, at: number) =>
     strip.project(
       {

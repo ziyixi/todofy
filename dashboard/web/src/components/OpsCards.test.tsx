@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { healthy } from '../test/fixtures';
-import { itemSummary, opsInbox, opsSwitch } from '../test/ops-fixtures';
+import { activity, askedItem, itemSummary, opsInbox, opsSwitch } from '../test/ops-fixtures';
 import {
   apiError,
   freezeClock,
@@ -16,42 +16,37 @@ import {
   type Call,
 } from '../test/harness';
 
-/** 事项 around its list: the incidents, the agent's health and work, the changes in effect and the switches. */
-describe('事项 inbox', () => {
-  it('puts the open incidents first, each with its clearing', async () => {
-    freezeClock();
-    serve({
-      ...healthy(),
-      inbox: opsInbox({
-        incidents: [
-          {
-            name: 'opsIncidents/out_of_window',
-            first_at: '2026-09-29T13:00:00.000Z',
-            last_at: '2026-09-29T13:10:00.000Z',
-            count: 2,
-            item: 'opsItems/M-20',
-          },
-        ],
-      }),
-    });
-    renderApp('#/items');
-    const card = await screen.findByRole('article', { name: /窗外/ });
-    expect(card).toHaveTextContent('2 次，最近');
-    expect(within(card).getByRole('link', { name: 'M-20' })).toHaveAttribute('href', '#/items/M-20');
-    expect(within(card).getByRole('button', { name: '清除' })).toBeInTheDocument();
-  });
+/** 事项 around its lists: how the repairs are, what was done, the changes in effect and the switches. */
+describe('事项 records', () => {
+  const facts = async () => {
+    await screen.findByRole('region', { name: '现在少了什么' });
+    return document.querySelector('.pc-facts');
+  };
 
-  it("shows the assistant's last read and the last round, and no empty box", async () => {
+  it("shows the assistant's last read and when Claude last came, and no word of trouble while there is none", async () => {
     freezeClock();
     serve(healthy());
     renderApp('#/items');
-    await screen.findByRole('group', { name: 'Agent 模式' });
-    const facts = document.querySelector('.pc-facts');
-    expect(facts).toHaveTextContent('助理上次读取 3小时前');
-    expect(facts).toHaveTextContent('上一轮运维 正常结束');
-    expect(facts).toHaveTextContent('Agent 模式 允许 T1');
-    expect(screen.queryByRole('article')).toBeNull();
-    expect(screen.queryByRole('region', { name: '生效中的改动' })).toBeNull();
+    expect((await facts())?.textContent).toBe('助理上次读取 3小时前Claude 上次来修 3小时前');
+  });
+
+  it('says when the repairs are held back, when Claude does not answer and when the rules are not in force', async () => {
+    freezeClock();
+    const { health } = opsInbox();
+    serve({
+      ...healthy(),
+      inbox: opsInbox({
+        policy: 'draft',
+        switches: [opsSwitch('agent_mode', { value: 'read_only', stored: 'read_only' }), opsSwitch('mcp_command')],
+        health: { ...health, agent_stopped: true, repair_seen_at: null, repair_unanswered: true },
+      }),
+    });
+    renderApp('#/items');
+    const line = await facts();
+    expect(line).toHaveTextContent('Claude 上次来修 还没有');
+    expect(line).toHaveTextContent('自动修复 停着（只看不动）');
+    expect(line).toHaveTextContent('Claude 叫了还没有来');
+    expect(line).toHaveTextContent('运维规则 还是草稿，不会自动修');
   });
 
   it('shows the changes in effect only while there are any, undoes one Home can undo with the passkey, and links a usage window to 用量', async () => {
@@ -102,6 +97,7 @@ describe('事项 inbox', () => {
     );
     const user = userEvent.setup();
     renderApp('#/items');
+    await openPart('开关');
     const changes = await screen.findByRole('region', { name: '生效中的改动' });
     const rows = within(changes).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('邮件 › 收件 · 延后后台任务 · 到');
@@ -136,9 +132,9 @@ describe('事项 inbox', () => {
             at: '2026-09-29T13:50:00.000Z',
             event: 'proof',
             label: 'phone',
-            purpose: 'approve',
+            purpose: 'decide',
             item: 'opsItems/M-17',
-            target: 'plan-synthetic-1',
+            target: 'yes',
           },
           {
             at: '2026-09-29T13:00:00.000Z',
@@ -163,14 +159,14 @@ describe('事项 inbox', () => {
     await openPart('通行密钥');
     const line = await screen.findByRole('region', { name: '通行密钥' });
     const rows = within(line).getAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('「手机」验证：批准方案（M-17 · plan-synthetic-1）');
+    expect(rows[0]).toHaveTextContent('「手机」验证：对一件事做决定（M-17 · 可以）');
     expect(rows[1]).toHaveTextContent('登记了「安全密钥」');
     expect(rows[2]).toHaveTextContent('移除了「笔记本」');
     expect(within(line).getByRole('link', { name: '管理通行密钥 →' })).toHaveAttribute('href', '#/apps/home');
     view.unmount();
     serve({ ...healthy(), inbox: opsInbox() });
     renderApp('#/items');
-    await screen.findByRole('group', { name: 'Agent 模式' });
+    await screen.findByRole('button', { name: '开关' });
     expect(screen.queryByRole('button', { name: '通行密钥' })).toBeNull();
   });
 
@@ -185,7 +181,7 @@ describe('事项 inbox', () => {
             stored: 'read_only',
             changed_at: '2026-09-29T13:10:00.000Z',
             changed_via: 'system',
-            reason: 'out_of_window',
+            reason: 'forbidden_request',
           }),
           opsSwitch('mcp_command', {
             value: 'off',
@@ -198,53 +194,39 @@ describe('事项 inbox', () => {
       }),
     });
     renderApp('#/items');
+    await openPart('开关');
     const changes = await screen.findByRole('region', { name: '生效中的改动' });
     expect(
       within(changes)
         .getAllByRole('listitem')
         .map((row) => row.textContent),
     ).toEqual([
-      'Agent 模式：只读 · 窗外调用后自动降低 · 直到你在「开关」里调高',
-      'MCP 指挥：关闭 · 经助理的指令 · 直到你在「开关」里调高',
+      '自动修复：只看不动 · 收到只能在 Home 上做的请求后自动降低 · 直到你在「开关」里调高',
+      '经助理指挥：关闭 · 经助理的指令 · 直到你在「开关」里调高',
     ]);
     // Raising takes a passkey in 开关: nothing to undo here.
     expect(within(changes).queryByRole('button')).toBeNull();
   });
 
-  it("lists the agent's latest work, newest first, with links to the items", async () => {
+  it('lists what Home and Claude did lately, newest first, each under who did it and leading to its item', async () => {
     freezeClock();
     serve({
       ...healthy(),
       inbox: opsInbox({
         activity: [
-          {
-            at: '2026-09-29T13:40:00.000Z',
-            via: 'ops',
-            item: 'opsItems/M-17',
-            app: 'mail-hero',
-            code: 'pending_stale',
-            op: 'escalate',
-            result: 'ok',
-            verify: null,
-            op_title: null,
-          },
-          {
+          activity('fix_merged', { at: '2026-09-29T13:40:00.000Z' }),
+          activity('backup_now', {
             at: '2026-09-29T13:35:00.000Z',
-            via: 'ops',
             item: 'opsItems/M-16',
             app: 'watch',
             code: 'backup_stale',
-            op: 'backup_now',
-            result: 'ok',
-            verify: null,
             op_title: '立即备份',
-          },
+          }),
         ],
       }),
     });
     renderApp('#/items');
-    await openPart('Agent 最近处理的');
-    const records = await screen.findByRole('group', { name: 'Agent 最近处理的' });
+    const records = await screen.findByRole('group', { name: '最近做了什么' });
     // Under their day (the browser's day is 9月30日 in these tests).
     expect(within(records).getByRole('heading', { level: 3 })).toHaveTextContent(/^9\/29 周二/);
     expect(
@@ -252,8 +234,8 @@ describe('事项 inbox', () => {
         .getAllByRole('link')
         .map((row) => [row.textContent, row.getAttribute('href')]),
     ).toEqual([
-      ['21:40M-17转给你，附修复方案，邮件 › 收件', '#/items/M-17'],
-      ['21:35M-16立即备份，网页监视', '#/items/M-16'],
+      [expect.stringMatching(/Claude.*改动已合入，邮件 › 收件的「新邮件没有进来」/), '#/items/M-17'],
+      [expect.stringMatching(/Home.*立即备份，网页监视的「备份过旧」/), '#/items/M-16'],
     ]);
   });
 
@@ -268,8 +250,9 @@ describe('事项 inbox', () => {
     });
     const user = userEvent.setup();
     renderApp('#/items');
-    const agent = await screen.findByRole('group', { name: 'Agent 模式' });
-    expect(within(agent).getByRole('button', { name: '允许 T1' })).toHaveAttribute('aria-pressed', 'true');
+    await openPart('开关');
+    const agent = await screen.findByRole('group', { name: '自动修复' });
+    expect(within(agent).getByRole('button', { name: '允许' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(within(agent).getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(set).toHaveLength(1));
     expect(set[0]?.path).toBe('/api/v1/opsSwitches/agent_mode:set');
@@ -279,7 +262,7 @@ describe('事项 inbox', () => {
     });
   });
 
-  it('raises a switch with a proof for exactly that value, and not while an incident holds it down', async () => {
+  it('raises a switch with a proof for exactly that value', async () => {
     const set: Call[] = [];
     installAuthenticator();
     serve(
@@ -292,8 +275,7 @@ describe('事项 inbox', () => {
               value: 'read_only',
               stored: 'read_only',
               changed_via: 'system',
-              reason: 'cap_exhausted',
-              blocked_by: ['owner_cap'],
+              reason: 'forbidden_request',
             }),
           ],
         }),
@@ -307,14 +289,13 @@ describe('事项 inbox', () => {
     );
     const user = userEvent.setup();
     renderApp('#/items');
-    const command = await screen.findByRole('group', { name: 'MCP 指挥' });
-    expect(within(command).getByRole('button', { name: '允许' })).toBeDisabled();
-    expect(command).toHaveTextContent('/ops-owner 用完了上限：清除后才能调高。');
-    expect(command).toHaveTextContent('用完上限后自动降低');
-    const agent = screen.getByRole('group', { name: 'Agent 模式' });
-    await user.click(within(agent).getByRole('button', { name: '允许 T1' }));
+    await openPart('开关');
+    expect(await screen.findByRole('group', { name: '经助理指挥' })).toHaveTextContent(
+      '收到只能在 Home 上做的请求后自动降低',
+    );
+    await user.click(within(screen.getByRole('group', { name: '自动修复' })).getByRole('button', { name: '允许' }));
     await user.click(
-      within(screen.getByRole('dialog', { name: '把Agent 模式调高为「允许 T1」' })).getByRole('button', {
+      within(screen.getByRole('dialog', { name: '把自动修复调高为「允许」' })).getByRole('button', {
         name: '用通行密钥确认',
       }),
     );
@@ -324,18 +305,7 @@ describe('事项 inbox', () => {
 
   it('reads the inbox once on every tab', async () => {
     freezeClock();
-    const inbox = opsInbox({
-      needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' })],
-      incidents: [
-        {
-          name: 'opsIncidents/out_of_window',
-          first_at: '2026-09-29T13:00:00.000Z',
-          last_at: '2026-09-29T13:10:00.000Z',
-          count: 2,
-          item: 'opsItems/M-20',
-        },
-      ],
-    });
+    const inbox = opsInbox({ items: [askedItem(), itemSummary({ name: 'opsItems/M-18' })] });
     for (const hash of ['#/apps', '#/apps/todofy', '#/usage', '#/backups', '#/flows']) {
       const calls = serve({ ...healthy(), inbox }, () => apiError(404, 'not_found'));
       const { unmount } = renderApp(hash);

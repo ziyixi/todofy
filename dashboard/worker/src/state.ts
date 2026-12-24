@@ -5,7 +5,7 @@
  * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up, copies the newest backup
  * into Dropbox and restores them (docs/backup.md), and runs the operation queue (op-queue.ts): the runs the guardrails
  * accepted, Home's own operations among them (homeOperations). The incident inbox (items/) is projected from the
- * digest's conditions in the same steps. The ops agent's and the owner's calls through OpsAgentApi, and a reserved
+ * digest's conditions in the same steps. The repair run's and the owner's calls through OpsAgentApi, and a reserved
  * private app's report through OpsReportApi, reach the guardrails (guardrails/gate.ts) through opsCall and opsReport
  * (ops-calls.ts). It keeps the owner's passkeys (passkeys.ts), which a backup leaves out, and the usage history
  * (usage-history.ts): each quota line's UTC days, the windows of expected usage, and the anomalies and exhaustion
@@ -98,7 +98,6 @@ export {
   migrateGuardApplied,
 } from './state-store.ts';
 export { CAPABILITY_WATCH_KEY, STATUS_REFRESH_MS, perApp } from './state-views.ts';
-export { recoveredClosable } from './state-tick.ts';
 export type { WebsiteSyncOutcome } from './state-tick.ts';
 
 /** Name of the single object instance. */
@@ -194,7 +193,7 @@ export class HomeState extends HomeTick {
     return this.serialize(async () => {
       this.refuseWhileRestoring();
       const answer = JSON.stringify(await this.calls.call(role, method, input, at ?? Date.now()));
-      await this.armForWake();
+      await this.bringAlarm();
       return answer;
     });
   }
@@ -235,17 +234,17 @@ export class HomeState extends HomeTick {
 
   /**
    * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, the CI and infrastructure
-   * merges, guard, canary, digest, cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one
-   * armed later than a run waiting in the queue, a backup, check or second copy due (the first copy after the release
-   * that bound it), a restore drill due (the first after the first backup) or a repair run to wake; it never runs the
-   * queue, calls R2 or copies itself. While the store waits for its backup it writes nothing, which would keep a restore out: it only asks every app for
-   * its status, the call that arms the Alarm of an app on a new account, so none of them waits for Home's restore.
+   * merges, guard, canary, digest, cleanup. Before and after its own work it arms a lost Alarm again (the backup's, a
+   * restore's or the queue's), and one armed later than a run waiting in the queue (an operation the tick itself started
+   * among them), a backup, check or second copy due (the first copy after the release that bound it), a restore drill due
+   * (the first after the first backup), a repair run to wake or the drift check's next step; it never runs the queue,
+   * calls R2 or copies itself. While the store waits for its backup it writes nothing, which would keep a restore out:
+   * it only asks every app for its status, the call that arms the Alarm of an app on a new account, so none of them
+   * waits for Home's restore.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.holdingDocs(async () => {
-      await this.wake.prepare();
-      const armed = await this.ctx.storage.getAlarm();
-      if (armed === null || this.nextAlarm() < armed) await this.scheduleAlarm();
+      await this.bringAlarm();
       if (this.waitsForBackup()) {
         const asked = await Promise.all(OPS_APPS.map((app) => opsStatus(this.env, app)));
         const answered = asked.filter(({ ok }) => ok).length;
@@ -275,10 +274,8 @@ export class HomeState extends HomeTick {
         console.log(JSON.stringify({ event: 'drift', outcome: 'exception' }));
         return { outcome: 'exception', calls: 0 };
       });
-      await this.armForDrift();
       const actions = await this.readActions(now);
       const infraChanges = await this.readChanges(now);
-      const layout = await this.readLayout(now);
       const ledger = await this.readLedger(now);
       const guard = await this.runGuard(now, observed);
       const room = roomAfterGuard(guard.calls);
@@ -287,8 +284,12 @@ export class HomeState extends HomeTick {
       const digest = this.runDigest(now, now);
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();
-      this.putDoc('meta', { ...meta, last_tick_at: now, last_tick_scheduled: now, rev: (meta.rev ?? 0) + 1 }, now);
+      // A tick whose inbox failed is none: when that goes on, Home says its checks stopped (`tick_stale`), as they did.
+      const done = digest.complete ? { last_tick_at: now } : {};
+      this.putDoc('meta', { ...meta, ...done, last_tick_scheduled: now, rev: (meta.rev ?? 0) + 1 }, now);
       this.recordStatuses(now);
+      // What this tick left the Alarm: an operation it started, an item for the repair run, a step of the drift check.
+      await this.bringAlarm();
       console.log(
         JSON.stringify({
           event: 'tick',
@@ -303,7 +304,6 @@ export class HomeState extends HomeTick {
           drift_calls: drift.calls,
           actions,
           infra_changes: infraChanges,
-          repo_layout: layout,
           release_ledger: ledger,
           guard: guard.desired.level,
           guard_calls: guard.calls,
@@ -332,7 +332,7 @@ export class HomeState extends HomeTick {
         ? await this.serialize(async () => {
             this.refuseWhileRestoring();
             const read = await this.refreshScope(view, at ?? Date.now());
-            await this.armForDrift();
+            await this.bringAlarm();
             return read;
           })
         : false;
@@ -637,7 +637,7 @@ export class HomeState extends HomeTick {
     return this.serialize(async () => {
       this.refuseWhileRestoring();
       const answer = await this.home.decide(input, at ?? Date.now());
-      await this.armForWake();
+      await this.bringAlarm();
       return answer;
     });
   }
@@ -675,21 +675,11 @@ export class HomeState extends HomeTick {
     requestId: string,
     at: number | null = null,
   ): Promise<HomeAnswer<unknown>> {
-    return this.serialize(() => {
+    return this.serialize(async () => {
       this.refuseWhileRestoring();
-      return this.home.undo(name, proof, requestId, at ?? Date.now());
-    });
-  }
-
-  clearOpsIncident(
-    name: string,
-    proof: string | undefined,
-    requestId: string,
-    at: number | null = null,
-  ): Promise<HomeAnswer<unknown>> {
-    return this.serialize(() => {
-      this.refuseWhileRestoring();
-      return this.home.clear(name, proof, requestId, at ?? Date.now());
+      const answer = await this.home.undo(name, proof, requestId, at ?? Date.now());
+      await this.bringAlarm();
+      return answer;
     });
   }
 
@@ -933,15 +923,14 @@ export class HomeState extends HomeTick {
     return Math.max(due, now + CONTINUE_MS);
   }
 
-  /** Brings the Alarm forward when a tick or a refresh left it a step of the drift check. */
-  private async armForDrift(): Promise<void> {
-    if (this.driftDue(Date.now()) !== Infinity) await this.scheduleAlarm();
-  }
-
-  /** Brings the Alarm forward when a call left a repair waiting, so its run is woken now and not at the next tick. */
-  private async armForWake(): Promise<void> {
+  /**
+   * Arms a lost Alarm again, and brings one forward that is armed later than work due before it: an operation just
+   * queued runs, and a repair run is woken, now and not at the next tick.
+   */
+  private async bringAlarm(): Promise<void> {
     await this.wake.prepare();
-    if (this.wake.due(Date.now()) !== Infinity) await this.scheduleAlarm();
+    const armed = await this.ctx.storage.getAlarm();
+    if (armed === null || this.nextAlarm() < armed) await this.scheduleAlarm();
   }
 
   /** Arms the Alarm for the next work, or disarms it without any. */

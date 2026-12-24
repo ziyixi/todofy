@@ -114,16 +114,6 @@
       "reason": "Match the twenty fixed runtime manifests, including the data-plane tunnel Deployment. Deploy Fleet consumers before Platform producers; no producer emits more than twenty changes."
     },
     {
-      "message": "dashboard.ops.v1.FixScope",
-      "field": "paths",
-      "number": 2,
-      "rule": "max_items",
-      "before": 128,
-      "after": 256,
-      "since": "2026-12-14",
-      "reason": "A private app's fix scope comes from the split the private catalogue carries, up to 256 paths; public splits stay at 128. Home (the producer) and Personal MCP (the reader) release from the same commit, and only a private item's scope can pass 128."
-    },
-    {
       "message": "fleet.telemetry.v1.WorkloadInventory",
       "field": "jobs",
       "number": 3,

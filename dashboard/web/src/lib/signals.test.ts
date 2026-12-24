@@ -1,5 +1,5 @@
 import { registry } from '../test/fixtures';
-import { cardOf, heldName, signalHelp, signalName } from './signals';
+import { cardOf, heldName, lossOf, OWNER_QUESTION, signalHelp, signalName } from './signals';
 
 const REG = registry();
 const CARDS = REG.signals ?? [];
@@ -10,7 +10,7 @@ describe('signals', () => {
     expect(signalName(REG, 'dashboard', 'actions_ci_failed')).toBe(cardOf(REG, 'dashboard', 'actions_ci_failed')?.name);
     // Home's own checks of any app, and why an entry is not ok.
     expect(cardOf(REG, 'tasks', 'app_unreachable')?.source).toBe('*');
-    expect(signalName(REG, 'tasks', 'unreachable')).not.toBe('unreachable');
+    expect(signalName(REG, 'tasks', 'unreachable')).toBe('无法连接');
     // Home's entry shows Home's own findings.
     expect(cardOf(REG, 'home', 'tick_stale')?.source).toBe('dashboard');
     // The same code of two apps: each its own card.
@@ -24,13 +24,21 @@ describe('signals', () => {
     expect(signalHelp(REG, 'demo-app', 'backup_failed')).toBeNull();
   });
 
-  it('shows a code nobody registered as it is, and says nothing about it: no sentence fits every code', () => {
-    expect(signalName(REG, 'mail-hero', 'synthetic_unknown_code')).toBe('synthetic_unknown_code');
-    expect(signalName(REG, 'mail-hero', 'toString')).toBe('toString');
+  it('calls a code nobody registered 未登记的错误 with its code, and says nothing about it: no sentence fits every code', () => {
+    expect(signalName(REG, 'mail-hero', 'synthetic_unknown_code')).toBe('未登记的错误（synthetic_unknown_code）');
+    expect(signalName(REG, 'mail-hero', 'toString')).toBe('未登记的错误（toString）');
     expect(signalHelp(REG, 'mail-hero', 'synthetic_unknown_code')).toBeNull();
     // A Home older than the cards serves none.
     const { signals: _, ...older } = REG;
-    expect(signalName(older, 'mail-hero', 'inbound_silent')).toBe('inbound_silent');
+    expect(signalName(older, 'mail-hero', 'inbound_silent')).toBe('未登记的错误（inbound_silent）');
+  });
+
+  it("knows what an error costs the owner, never guesses it, and counts the owner's own question as no loss", () => {
+    expect(lossOf(REG, 'mail-hero', 'inbound_silent')).toBe('now');
+    expect(lossOf(REG, 'links', 'backup_stale')).toBe('later');
+    expect(lossOf(REG, 'mail-hero', 'synthetic_unknown_code')).toBe('unknown');
+    expect(lossOf(REG, 'dashboard', OWNER_QUESTION)).toBe('nothing');
+    expect(signalName(REG, 'dashboard', OWNER_QUESTION)).toBe('你问的一件事');
   });
 
   it('says of every card what the owner loses, and the step that is only theirs', () => {
@@ -49,6 +57,6 @@ describe('signals', () => {
       flow.stages.flatMap((stage) => (stage.hold_signals ?? []).map((code) => ({ entry: stage.entry ?? '', code }))),
     );
     expect(holds.length).toBeGreaterThan(0);
-    for (const { entry, code } of holds) expect(heldName(REG, entry, code), `${entry} ${code}`).not.toBe(code);
+    for (const { entry, code } of holds) expect(heldName(REG, entry, code), `${entry} ${code}`).not.toMatch(/未登记/);
   });
 });
