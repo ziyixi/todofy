@@ -20,7 +20,11 @@ import httpx
 import uvicorn
 from auth_fixtures import AUDIENCE, ISSUER, access_headers, local_jwks, verifier
 from model_fixtures import FakeSdk, FakeTurn, StubExecutor
-from ziyixi_proto.modelrouter.inference.v1.inference_pb import Generation
+from ziyixi_proto.modelrouter.inference.v1.inference_pb import (
+    CreateConversationRequest,
+    GenerateRequest,
+    Generation,
+)
 from ziyixi_proto.rpc_status import RpcError
 from ziyixi_proto.wire_json import from_wire
 
@@ -29,7 +33,7 @@ from codex_gateway import _launch
 from codex_gateway._launch import runtime_environment
 from codex_gateway.app import MAX_BODY_BYTES, create_app
 from codex_gateway.model_api import result_events
-from codex_gateway.modelrouter import ModelExecutor
+from codex_gateway.modelrouter import ExecutionContext, ModelExecutor
 from codex_gateway.runtime import MODELS, runtime_config, runtime_overrides
 
 PATH = "/api/codex/v1/model/generations:generate"
@@ -368,6 +372,54 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(config.env, {"CODEX_HOME": "/login"})
 
 
+class StopTests(unittest.IsolatedAsyncioTestCase):
+    @contextlib.asynccontextmanager
+    async def told_to_stop(self, executor, *, drain):
+        """A gateway that got the stop signal: its task, and a call that asks whether it still answers."""
+        config = uvicorn.Config(create_app(model_executor=executor), host="127.0.0.1", port=0, access_log=False)
+        gateway = server.Server(config, executor)
+        with patch.object(server, "DRAIN_SECONDS", drain):
+            async with asyncio.timeout(30):
+                serving = asyncio.create_task(gateway.serve())
+                while not gateway.started:
+                    await asyncio.sleep(0.01)
+                port = gateway.servers[0].sockets[0].getsockname()[1]
+
+                async def answers():
+                    await asyncio.sleep(0.3)
+                    async with httpx.AsyncClient() as client:
+                        return (await client.get(f"http://127.0.0.1:{port}/healthz")).status_code
+
+                gateway.should_exit = True  # what the stop signal sets
+                yield serving, answers
+                await serving
+
+    async def test_a_stop_waits_for_open_conversations(self):
+        executor = StubExecutor()
+        executor.shutdown = AsyncMock()  # one still open is closed with the server
+        name = f"conversations/{uuid.uuid4()}"
+        executor.contexts[name] = ExecutionContext(options=CreateConversationRequest(name=name), deadline=0)
+        async with self.told_to_stop(executor, drain=0.5):
+            pass
+        async with self.told_to_stop(executor, drain=60) as (serving, answers):
+            self.assertEqual(await answers(), 200)
+            self.assertFalse(serving.done())
+            executor.contexts[name].closing = True  # also when its close then fails: nobody can use it any more
+
+    async def test_a_stop_waits_for_a_turn_without_a_conversation(self):
+        turn = FakeTurn(block=True)
+        executor = ModelExecutor(sdk=FakeSdk(turn))
+        with tempfile.TemporaryDirectory() as home:
+            request = GenerateRequest(model=MODEL, input="Synthetic input")
+            running = asyncio.create_task(executor.generate(request, pathlib.Path(home)))
+            await turn.started.wait()
+            async with self.told_to_stop(executor, drain=60) as (serving, answers):
+                self.assertEqual(await answers(), 200)
+                self.assertFalse(serving.done())
+                running.cancel()
+                await asyncio.wait({running})
+
+
 class PrivateCliHome(unittest.TestCase):
     def test_cli_state_is_private_and_auth_writes_reach_the_original_file(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -421,31 +473,6 @@ class PrivateCliHome(unittest.TestCase):
             self.assertEqual(cache.read_text(), "newsletter cache")
             self.assertEqual(skill.read_text(), "newsletter skill")
             self.assertEqual(set(shared.iterdir()), {auth, cache, shared / "skills"})
-
-    async def test_a_stop_waits_for_open_conversations(self):
-        executor = StubExecutor()
-        name = f"conversations/{uuid.uuid4()}"
-        config = uvicorn.Config(create_app(model_executor=executor), host="127.0.0.1", port=0, access_log=False)
-        for closed in (True, False):
-            with self.subTest(closed=closed), patch.object(server, "DRAIN_SECONDS", 60 if closed else 0.5):
-                gateway = server.Server(config, executor)
-                executor.contexts[name] = object()
-                serving = asyncio.create_task(gateway.serve())
-                async with asyncio.timeout(30):
-                    while not gateway.started:
-                        await asyncio.sleep(0.01)
-                    port = gateway.servers[0].sockets[0].getsockname()[1]
-                    gateway.should_exit = True  # what the stop signal sets
-                    if closed:
-                        await asyncio.sleep(0.3)
-                        async with httpx.AsyncClient() as client:
-                            answer = await client.get(f"http://127.0.0.1:{port}/healthz")
-                        self.assertEqual(answer.status_code, 200)
-                        self.assertFalse(serving.done())
-                        executor.contexts.clear()
-                    else:
-                        executor.shutdown = AsyncMock()  # the open one is closed with the server
-                    await serving
 
     def test_the_port_is_never_the_address_kubernetes_sets_for_the_service(self):
         started = []
