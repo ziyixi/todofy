@@ -192,8 +192,7 @@ function privateSubUnitRow(
   const holdUntil = privateHoldUntil(opaqueId, sub, parent.desired, now);
   const deferReason = holdUntil !== null ? 'hold' : undefined;
   // An unchanged one runs what its inputs ask for: the later commit the lane released is not asked of it.
-  const desiredSha =
-    sub.action === 'unchanged' ? null : (sub.desired ?? parent.desired?.units.private?.source ?? null);
+  const desiredSha = sub.action === 'unchanged' ? null : (sub.desired ?? parent.desired?.units.private?.source ?? null);
   const { state, since } = privateSubUnitState(
     sub,
     parent,

@@ -72,7 +72,9 @@ describe('how much went through', () => {
     const today = { ...steady(21), counts: { ingest_today_messages: 20 }, ticks: { ingest_today_messages: values } };
     const now = Date.parse('2026-12-15T10:10:00Z');
     const read = amounts({ days: [day('2026-12-15', today)], statuses: {}, now })(MAIL);
-    expect(read?.hours.filter((hour) => hour.value > 0)).toEqual([{ starts_at: '2026-12-15T07:00:00.000Z', value: 20 }]);
+    expect(read?.hours.filter((hour) => hour.value > 0)).toEqual([
+      { starts_at: '2026-12-15T07:00:00.000Z', value: 20 },
+    ]);
   });
 
   it("spreads yesterday's total before it was traced, and says nothing without a count", () => {
