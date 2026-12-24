@@ -2,15 +2,16 @@
 """One app's declaration, checked while the app is built (tools/service-kit/plugin.bzl `service_check`).
 
     python3 tools/service-catalog/service_check.py <app.toml> --wrangler <wrangler.toml> --bundle <index.js> \\
-        --needs <plugin>.json --out ok
+        --needs <plugin>.json --package <package.json> --worker-plugin <package>.needs.json --out ok
 
 An app of two Workers gives both files of each; what app.toml and the plugins need, one of the two has, but where the
 spans go, which both say.
 It refuses an app.toml that leaves out a platform capability its profile needs (backup, second copy, restore drill,
 switcher; rule PLATFORM) or a store its wrangler.toml binds, and an app that leaves out what a plugin it uses needs
 (docs/service-plugins.md): a dependency within the plugin's limits, a resource, variable or secret, an Access
-application, an export of the Worker's entry file, a capability. completeness.py checks the rest, which takes the
-whole repository, in CI.
+application, an export of the Worker's entry file, a capability. It also refuses a Worker that names a plugin's package
+in its package.json while the app does not use the plugin (WITHOUT_PLUGIN has the few that may). completeness.py checks
+the rest, which takes the whole repository, in CI.
 """
 
 from __future__ import annotations
@@ -54,6 +55,19 @@ REPOSITORY_WIDE = {"PLATFORM_PENDING_WITHOUT_HANDOFF", "PLATFORM_COVER_INVALID"}
 # What this Worker's own configuration holds and app.toml does not say. Not the reverse: a store may be another Worker's
 # of the same app, or a VPS volume.
 UNSAID = {"PLATFORM_DATA_MISSING", "PLATFORM_STATE_NOTE_MISSING", "PLATFORM_UNDECLARED"}
+
+# The packages of a plugin whose code an app uses without the plugin, and why. The entry goes when the reason does.
+WITHOUT_PLUGIN = {
+    "dashboard": {"ops-kit": "it is Home, which reads the status of the others"},
+    "fleet": {"worker-jobs": "it has no job of its own and shows the records of the others"},
+    "model-router": {"backup-copy": "backup-kit imports it; app.toml says why there is no second copy"},
+    "personal-mcp": {"edge-auth": "it has no page of the owner's and checks its callers' tokens with it"},
+    "storage": {
+        "backup-copy": "it is the app that makes the second copies",
+        "backup-kit": "it keeps the backups of others beside its own, in a bucket of another name",
+    },
+    "traces": {"edge-auth": "it has no page of its own and compares the exporters' token with it"},
+}
 
 
 class App(NamedTuple):
@@ -168,6 +182,18 @@ def plugin_problems(need: dict, app: App) -> list[str]:
     return [f"插件 {need['plugin']}：{problem}" for problem in problems]
 
 
+def package_problems(name: str, plugins: set[str], packages: list[dict], worker_plugins: dict[str, str]) -> list[str]:
+    """The plugins' packages a Worker imports past the plugin, whose needs and tests nothing would hold it to."""
+    used = {package.removeprefix("@ziyixi/") for each in packages for package in each.get("dependencies", {})}
+    alone = {package for package in used & worker_plugins.keys() if worker_plugins[package] not in plugins}
+    reasons = WITHOUT_PLUGIN.get(name, {}).keys() if packages else set()
+    return [
+        f"package.json 有 {package}，app.toml 却没有插件 {worker_plugins[package]}："
+        "用这个插件，或把原因写进 WITHOUT_PLUGIN"
+        for package in sorted(alone - reasons)
+    ] + [f"WITHOUT_PLUGIN 里 {name} 的 {package} 已经用不着，删掉" for package in sorted(reasons - alone)]
+
+
 def platform_findings(app: App, name: str) -> list[Finding]:
     """What the app's platform declaration lacks, as far as its own files say."""
     manifest = f"{name}/app.toml"
@@ -180,7 +206,15 @@ def platform_findings(app: App, name: str) -> list[Finding]:
     return [finding for finding in findings if finding.code not in REPOSITORY_WIDE]
 
 
-def check(manifest: dict, configs: list[dict], bundles: list[str], needs: list[dict]) -> list[str]:
+def check(
+    manifest: dict,
+    configs: list[dict],
+    bundles: list[str],
+    needs: list[dict],
+    *,
+    packages: list[dict] | None = None,
+    worker_plugins: dict[str, str] | None = None,
+) -> list[str]:
     name = manifest["id"]
     app = read_app(manifest, configs, bundles)
     problems = [f"{finding.code} {finding.capability}：{finding.hint}" for finding in platform_findings(app, name)]
@@ -197,7 +231,7 @@ def check(manifest: dict, configs: list[dict], bundles: list[str], needs: list[d
     used, listed = {str(need.get("plugin")) for need in needs}, set(app.sections["plugins"])
     if used != listed:
         problems.append(f"app.toml 写了插件 {sorted(listed)}，构建文件引入的是 {sorted(used)}：两边要一样")
-    return problems
+    return problems + package_problems(name, listed, packages or [], worker_plugins or {})
 
 
 def main() -> int:
@@ -206,13 +240,20 @@ def main() -> int:
     parser.add_argument("--wrangler", type=Path, action="append", default=[])
     parser.add_argument("--bundle", type=Path, action="append", default=[])
     parser.add_argument("--needs", type=Path, action="append", default=[])
+    parser.add_argument("--package", type=Path, action="append", default=[])
+    parser.add_argument("--worker-plugin", type=Path, action="append", default=[])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     configs = [tomllib.loads(path.read_text()) for path in args.wrangler]
     bundles = [path.read_text() for path in args.bundle]
     needs = [json.loads(path.read_text()) for path in args.needs]
+    packages = [json.loads(path.read_text()) for path in args.package]
+    worker_plugins = {
+        path.name.removesuffix(".needs.json"): json.loads(path.read_text())["plugin"] for path in args.worker_plugin
+    }
     try:
-        problems = check(tomllib.loads(args.manifest.read_text()), configs, bundles, needs)
+        manifest = tomllib.loads(args.manifest.read_text())
+        problems = check(manifest, configs, bundles, needs, packages=packages, worker_plugins=worker_plugins)
     except (CatalogError, SectionError) as error:
         problems = [str(error)]
     for problem in problems:

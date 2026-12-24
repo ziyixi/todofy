@@ -140,6 +140,7 @@ def worker_app(checks = [], web = None, operations_test = None, canary = False, 
         bundles = ["//" + worker + ":worker_bundle" for worker in workers],
         configs = ["//" + worker + ":wrangler.toml" for worker in workers],
         needs = [_worker(worker) + "/src:plugin_needs" for worker in workers],
+        packages = [_worker(worker) + ":package.json" for worker in workers],
     )
     build_test(name = "declaration_test", targets = [":declaration"])
     native.filegroup(

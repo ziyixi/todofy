@@ -111,7 +111,7 @@ def worker_package(
 
     native.exports_files(
         ["package.json", "tsconfig.json"] + configs,
-        visibility = ["//" + app + ":__subpackages__"],
+        visibility = ["//" + app.split("/")[0] + ":__subpackages__"],
     )
     native.alias(name = "package_json", actual = ":package_metadata")
     js_library(name = "package_metadata", srcs = [":package.json"])

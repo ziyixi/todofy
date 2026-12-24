@@ -25,7 +25,10 @@ import each other: the app passes one's result to the other. The one exception i
    `python3 tools/service-catalog/rebuild_order.py --write`.
 
 Its tests join the app's checks and its fakes the app's fault tests. The release does not build while the build file and
-app.toml name different plugins, or while something the plugin needs is missing; the message says what.
+app.toml name different plugins, while something the plugin needs is missing, or while a Worker's `package.json` names a
+plugin's package and the app does not use the plugin; the message says what. The few apps that import such a package for
+its code alone stand with their reason in `WITHOUT_PLUGIN`
+([`service_check.py`](../tools/service-catalog/service_check.py)).
 
 A generated catalog reads who uses a plugin without a list of apps: `PLUGIN_APPS` in `@plugin_apps//:apps.bzl` maps each
 plugin to the apps in this repository whose app.toml names it.
