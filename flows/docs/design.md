@@ -39,7 +39,7 @@ steps:
   - id: known
     title: 以前放过吗
     switch:
-      - when: ${steps.add.create_time < run.start}
+      - when: ${steps.add.create_time < run.start && steps.add.state != "uploading"}
         label: 已经有了
         steps: [{ id: had, title: 记一笔, record: 已经在书架上 }]
       - label: 新书
@@ -98,8 +98,10 @@ steps:
 - **两种调用**：书架和 Watch 用绑定的 `fetch`（`proto/ts/http-client.ts`，照 `api/worker/src/call.ts`）；Tasks 是 WorkerEntrypoint
   的 `TASKS.createInboxTask`（`proto/tasks/inbox/v1/task_inbox.proto`），错误码 `invalid_input`、`daily_limit`、`unavailable`。
   它没有链接字段：流程文件里的 `link` 由节点写成描述里的一行链接，只允许本账户应用的地址或运行输入的那个链接。
-- **不重复**：请求 ID 由运行 id 加步骤算出（UUIDv5），步骤输入先冻结进库再发送。`CreateInboxTask` 和 `CreateBook` 都按请求
-  ID 去重。恢复备份之后，列表的起点是恢复时刻，免得把旧变化和旧故障再报一遍。
+- **不重复**：请求 ID 由运行 id 加步骤算出（UUIDv5），步骤输入先冻结进库再发送。`CreateInboxTask` 按请求 ID 去重，`CreateBook`
+  不带书的 ID，由书架按网址认书：同一个链接隔多久再发，都是同一本书，也不再建任务；上次没取到的那本会重新去取，按新书走完。
+  恢复备份之后，列表的起点是恢复时刻，免得把旧变化和旧故障再报一遍。
+- **先等备份**：空库在恢复完成以前不接活也不列表；存储服务还没连上 Dropbox 时也等，最多一周。先写进去一行，备份就回不来了。
 - **重试**：每步 15 秒起翻倍，最长 1 小时一次，直到 `at_most`；对方明确拒绝（4xx）就结束为失败，可在页面上重试。
   每次绑定调用都套 `limited(...)`（等 todofy#1132 合并，它也管住读回答正文的时间）。
 - **模型**：`ai-kit` 的 `ask(env.MODEL_ROUTER, feature, …)`，两个提示词 `flows/worker/ai/{paper-summary,worth-a-look}.prompt`，

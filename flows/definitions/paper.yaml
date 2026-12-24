@@ -15,7 +15,8 @@ steps:
   - id: known
     title: 以前放过吗
     switch:
-      - when: ${steps.add.create_time < run.start}
+      # A book that could not be fetched before is fetched again, and counts as a new one.
+      - when: ${steps.add.create_time < run.start && steps.add.state != "uploading"}
         label: 已经有了
         steps:
           - {id: had, title: 记下原因, record: 已经在书架上}

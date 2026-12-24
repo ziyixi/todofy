@@ -216,7 +216,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '打开「自动化」页面查看失败运行的步骤与原因，修好后可直接重试。',
   ),
   start_stuck: guide(
-    '自动化流程的定时触发源连续三次拉取失败，暂时无法发现新变化。',
+    '自动化流程的定时触发源已有两小时以上没有答复（或从未答复过），暂时无法发现新变化。',
     '检查对应上游服务（如 Watch）的状态；拉取恢复后自动消除。',
   ),
   conversion_stuck: guide(
