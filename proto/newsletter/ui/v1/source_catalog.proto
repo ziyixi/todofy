@@ -54,7 +54,7 @@ message SourceCatalog {
 // Fleet derives from them, so the console never reports another state for the same observation. Each run freezes the
 // revision in effect when it starts.
 message ConfigState {
-  // Fleet's configuration state (fleet/worker/src/newsletter-config.ts `configState`), evaluated when the view was
+  // Fleet's configuration state (fleet/worker/src/limits.ts `configState`), evaluated when the view was
   // read: the first that applies of FAILED, UNOBSERVED (no attempt, or one in the future), STALE (no attempt for 30
   // minutes), UNOBSERVED (no active bundle), PINNED or PENDING (a pin, matched or not), UNOBSERVED (no target), and
   // CURRENT or PENDING (the target matched or not).
@@ -155,6 +155,9 @@ message FeedSource {
 
 // One node's budget and how recent runs used it.
 message NodeBudget {
+  reserved 5;
+  reserved "recent_run_count";
+
   // The node.
   string node_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its budget in seconds in the active configuration; 0 for a node without one.
@@ -164,9 +167,7 @@ message NodeBudget {
   optional double recent_median_seconds = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The longest such duration (milliseconds precision); absent without one.
   optional double recent_max_seconds = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The recent runs counted (at most 7 scheduled runs).
-  int32 recent_run_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Of those, the runs in which it ran past the budget that run froze.
+  // Of the recent runs (at most 7 scheduled runs), those in which it ran past the budget that run froze.
   int32 overrun_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
