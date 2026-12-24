@@ -10,7 +10,7 @@ import { ConfirmCard } from './ConfirmCard';
 import { TaskQuickEdit } from './TaskQuickEdit';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { useRowSwipe } from '../useRowSwipe';
-import { namesProject, type RowPlace } from '../task-rows';
+import { namesProject, rowProject, type RowPlace } from '../task-rows';
 import { TaskMenuChooser, TaskMenuItems, type TaskMenuActions, type TaskMenuProperty } from './TaskMenu';
 
 export interface TaskRowProps {
@@ -162,7 +162,7 @@ function CompleteToggle({
 
 /**
  * Where the task lives: its parent's title, then its project (or Inbox) with the project's colour, which its own page
- * leaves out.
+ * leaves out. A phone has no room for it beside the row; there TaskMetadata names the project.
  */
 function RowContext({
   task,
@@ -170,7 +170,7 @@ function RowContext({
   place,
   parentTitle,
 }: Pick<TaskRowProps, 'task' | 'catalog' | 'place' | 'parentTitle'>) {
-  const project = catalog.projects.find((item) => item.id === task.projectId);
+  const project = rowProject(catalog, task.projectId);
   const named = namesProject(task.projectId, place);
   if (!named && !parentTitle) return null;
   return (
@@ -182,9 +182,9 @@ function RowContext({
         </span>
       )}
       {named && (
-        <span title={project?.title || 'Inbox'}>
-          <span className="task-context-name">{project?.title || 'Inbox'}</span>
-          <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
+        <span title={project.title}>
+          <span className="task-context-name">{project.title}</span>
+          <span className="project-dot" style={{ background: project.color }} />
         </span>
       )}
     </span>
@@ -361,7 +361,7 @@ function TaskOpenButton({
     >
       <span className="task-title">{task.title}</span>
       {task.descriptionPreview && !nested && <span className="task-description">{task.descriptionPreview}</span>}
-      <TaskMetadata task={task} catalog={catalog} today={today} place={place} />
+      <TaskMetadata task={task} catalog={catalog} today={today} place={place} nested={nested} />
     </button>
   );
 }

@@ -110,7 +110,8 @@ shows them for that search only. The filter editor lists example queries and cou
 scheduled date, or the deadline of a task without one; `no date` asks for the scheduled date alone.
 
 A row leaves out what its page already says: its project on that project's page, and "Today" on Today, where a time still
-shows. Completed tasks start their metadata with when they were done (`parity/fixtures/list-rows.json`).
+shows. Completed tasks start their metadata with when they were done (`parity/fixtures/list-rows.json`). A phone has no
+room beside the row, so there the project ends the metadata line.
 
 Main lists also expose collapsed child branches; a branch the owner opens stays open, in every view and after a
 reload, until it is collapsed (the newest 100 in browser storage). Expansion reads the existing parent query in bounded

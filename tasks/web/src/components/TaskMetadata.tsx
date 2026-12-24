@@ -1,9 +1,10 @@
 import { CalendarDays, Check, ChevronRight, Repeat2, Tag, Timer } from 'lucide-react';
 import type { Catalog, Task } from '../api';
 import { dateLabel } from '../dates';
+import { usePhone } from '../phone';
 import { repeatLabel } from '../recurrence-controls';
 import { planningDraft, TASK_OPTIONS } from '../task-planning';
-import { completedLabel, namesDate, type RowPlace } from '../task-rows';
+import { completedLabel, namesDate, namesProject, rowProject, type RowPlace } from '../task-rows';
 import { scheduledTime } from '../task-schedule';
 import { dateTone, minutesLabel, TONE_COLOR } from '../ui-spec';
 import './task-metadata.css';
@@ -74,17 +75,33 @@ function CompletedTime({ task, today, timeZone }: { task: Task; today: string; t
   ) : null;
 }
 
+/** On a phone, the row's project (or Inbox) after its colour's dot; a wider row names it beside itself. */
+function PhoneProject({ task, catalog, place }: { task: Task; catalog: Catalog; place?: RowPlace }) {
+  const phone = usePhone();
+  if (!phone || !namesProject(task.projectId, place)) return null;
+  const project = rowProject(catalog, task.projectId);
+  return (
+    <span className="task-meta-project">
+      <span className="project-dot" style={{ background: project.color }} />
+      <span className="task-context-name">{project.title}</span>
+    </span>
+  );
+}
+
 // ui: lists/row.meta
 export function TaskMetadata({
   task,
   catalog,
   today,
   place,
+  nested,
 }: {
   task: Task;
   catalog: Catalog;
   today: string;
   place?: RowPlace;
+  /** Inside an expanded branch, whose parent row already names the project. */
+  nested: boolean;
 }) {
   const text = propertyText(task, today);
   const labels = task.labelIds.flatMap((id) => {
@@ -126,6 +143,7 @@ export function TaskMetadata({
           ))}
         </span>
       )}
+      {!nested && <PhoneProject task={task} catalog={catalog} place={place} />}
     </span>
   );
 }
