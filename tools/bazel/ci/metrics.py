@@ -147,8 +147,9 @@ LOG_OUTPUT = re.compile(
 REUSE_KEYS = ("reuse_basis", "reuse_scope")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 # Workerd and browser test durations: Bazel's summary line per passed test in the public shard logs (and in the
-# single browser group's logs from before it was sharded).
-DURATION_RUNS = 40
+# single browser group's logs from before it was sharded). Most main runs reuse their branch's tests and have no such
+# log: 40 runs held 66 of the 94 tests that 200 held (2026-12-24).
+DURATION_RUNS = 200
 DURATION_JOB = re.compile(r"^Bazel \((?:workerd-\d+|browser(?:-\d+)?)\)$")
 PASSED_LINE = re.compile(r"^\s*(//\S+)\s+(?:\(cached\) )?PASSED in ([0-9.]+)s$")
 LOG_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
