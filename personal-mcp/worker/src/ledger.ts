@@ -101,7 +101,7 @@ const transaction = z.strictObject({
   type: z.enum(['REGULAR', 'INCOME', 'INTERNAL_TRANSFER']),
   category: z.string().max(80).default(''),
   parent_category: z.string().max(80).default('').describe('The group that holds it.'),
-  account: z.string().min(1).max(80),
+  account: z.string().max(80).default(''),
   account_mask: z
     .string()
     .regex(/^[A-Za-z0-9]{0,8}$/)
@@ -111,17 +111,24 @@ const transaction = z.strictObject({
   isExcluded: z.boolean().default(false),
 });
 
-/** The contract's row; a name is cut to the length the ledger keeps, and one the source left empty is said to be so. */
+/**
+ * A name as the ledger keeps it. The finance app has non-breaking spaces and characters it could not read in some
+ * account names, and an assistant may copy them or not: one account must not become two. One left empty is said to be
+ * so; an account the owner no longer has linked can come without its name.
+ */
+const nameOf = (text: string): string => text.replace(/[\s\uFFFD]+/gu, ' ').trim() || '（无名称）';
+
+/** The contract's row; a merchant's name is cut to the length the ledger keeps. */
 function row(entry: z.infer<typeof transaction>) {
   return {
     key: entry.id,
     day: entry.date,
-    merchant: entry.name.trim().slice(0, 200) || '（无名称）',
+    merchant: nameOf(entry.name).slice(0, 200),
     amount_cents: cents(entry.amount),
     kind: KINDS[entry.type],
     category: entry.category,
     parent_category: entry.parent_category,
-    account: entry.account,
+    account: nameOf(entry.account),
     account_ending: entry.account_mask,
     pending: entry.isPending,
     excluded: entry.isExcluded,
