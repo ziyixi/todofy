@@ -26,8 +26,6 @@ The owner saw pages flash a moment after they opened and jump back to their top.
 - 书架 and 练琴 go to the login with `goToLogin()`. 任务 asks for a reload only once a page has been open for an hour, or its
   routes are gone.
 - `open_check()` (`tools/ui-check/open.spec.mjs`) in Chromium, for Home and 存储. On the code of main it fails for both.
-- `//tools/rebuild-drill:drill` begins at 18:00 UTC whenever it runs. It failed for an old account that ended within the
-  hour after a daily backup, which CI met twice.
 
 ## Merge order
 

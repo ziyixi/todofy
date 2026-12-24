@@ -15,8 +15,9 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
    Todofy refuses early delivery while Storage is disconnected. The drill compares the two ledgers in both
    directions, replays a delivery and an owner decision, rejects a conflicting payload and delivers a new event.
 4. **The comparison.** Every row of every D1 database and Durable Object and every R2 object of the old account must be in
-   the new one. What does not come back is named in the app's file with the reason; anything else fails the drill, and so
-   does a name on that list that did come back. Checks that alter a restored row run after the comparison
+   the new one. What does not come back is named in the app's file with the reason; anything else fails the drill. A name
+   on that list that did come back stands in the report (`cameBack`) and fails nothing: hourly counts and receipts kept
+   for a day come back or not by the hour the drill started. Checks that alter a restored row run after the comparison
    (`afterSnapshot`). The account starts again from that same local storage.
 
 Mail Hero checks the original files, attachments, frozen payloads and delivery states. Its loopback receiver
@@ -64,10 +65,8 @@ text and channel, updates an earlier checkpoint, subscribes again and receives t
 
 - `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only.
   `REBUILD_WORKERS=storage,home,money` limits the Workers started. Keep Storage and, for Worker apps, Home.
-  The old account begins at 18:00 UTC whenever the drill runs (`vitest.config.mjs`), since what an app writes after its
-  daily backup, and so what is lost, depends on that time. `SERVICE_TEST_TIME=19:30` begins at another one: the new
-  account then starts at 22:30 and passes midnight, with its daily chores, before Dropbox is connected. It fails for a
-  time at which the old account ends right after a daily backup: nothing that is named as lost was written since. The recorded connection time must fall within
+  `SERVICE_TEST_TIME=19:30` lets the old account begin at that time (UTC): the new one then starts at 22:30 and passes
+  midnight, with its daily chores, before Dropbox is connected. The recorded connection time must fall within
   the callback window on each account. The Worker shim applies the initial clock offset once.
 - `src/cloud.ts` runs the account, `src/dropbox.ts` answers as Dropbox, `src/outside.ts` routes each synthetic origin
   to its loopback services and `src/state.ts` reads what an account holds.
