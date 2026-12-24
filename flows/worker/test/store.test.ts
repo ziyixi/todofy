@@ -1,28 +1,9 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import rows from '../src/definitions.json' with { type: 'json' };
 import { compile } from '../src/definitions.ts';
-import { DAY, Store } from '../src/store.ts';
+import { DAY } from '../src/store.ts';
+import { emptyStore } from './memory-store.ts';
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
-});
-export function empty() {
-  const db = new DatabaseSync(':memory:');
-  databases.push(db);
-  return new Store({
-    exec(query: string, ...values: SQLInputValue[]) {
-      const stmt = db.prepare(query);
-      const result = stmt.columns().length ? stmt.all(...values) : null;
-      return {
-        rowsRead: result?.length ?? 0,
-        rowsWritten: result ? 0 : Number(stmt.run(...values).changes),
-        toArray: () => result ?? [],
-      };
-    },
-  } as unknown as SqlStorage);
-}
 const plan = compile(
   rows.find((row) => row.id === 'page_changed') ??
     (() => {
@@ -40,7 +21,7 @@ const start = {
 };
 
 it('returns the original run before daily and pause checks, including aliases after the ten-minute window', () => {
-  const db = empty();
+  const db = emptyStore();
   expect(db.start(plan, start)).toMatchObject({ id: 'one' });
   expect(db.start(plan, { ...start, id: 'alias' })).toMatchObject({ id: 'one' });
   db.run("UPDATE runs SET state='done',ended=?,due=NULL", now + 1000);
@@ -53,7 +34,7 @@ it('returns the original run before daily and pause checks, including aliases af
 });
 
 it('keeps independent subjects separate, including page failures with different start times', () => {
-  const db = empty();
+  const db = emptyStore();
   const first = { ...start, origin: 'flow' as const, inputs: {}, subject: 'watches/page@1000' };
   expect(db.start(plan, first)).toMatchObject({ id: 'one' });
   expect(db.start(plan, { ...first, id: 'other', now: now + DAY })).toMatchObject({ id: 'one' });

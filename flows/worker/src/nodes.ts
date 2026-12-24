@@ -92,6 +92,17 @@ function notifyPolicy(policy: Watch_NotifyPolicy): string {
   return 'digest';
 }
 
+/**
+ * The owner's name for a page, as a task may carry it. One that holds the page's host gives way to the watch's ID: the
+ * address stays in Watch (watch/AGENTS.md). Every longer form of the address holds the host's last two labels.
+ */
+function pageName(watch: Watch): string {
+  const host = URL.canParse(watch.uri) ? new URL(watch.uri).hostname : '';
+  const site = host.split('.').slice(-2).join('.');
+  if (site && !watch.displayName.toLowerCase().includes(site)) return watch.displayName;
+  return `监视 ${watch.name.slice('watches/'.length)}`;
+}
+
 function watchFields(watch: Watch): Fields {
   const broken =
     watch.state === Watch_State.BROKEN ||
@@ -103,7 +114,7 @@ function watchFields(watch: Watch): Fields {
       : '网页检查连续失败';
   return {
     name: watch.name,
-    display_name: watch.displayName,
+    display_name: pageName(watch),
     intent: watch.intent,
     has_intent: watch.intent.trim() !== '',
     notify_policy: notifyPolicy(watch.notifyPolicy),

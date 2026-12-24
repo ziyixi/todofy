@@ -9,8 +9,9 @@ tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs
 
 ## Watch notification cutover
 
-Keep Watch's existing Tasks notifications until `page_changed` and `page_broken` are verified live; cut over in a
-follow-up PR ([docs/design.md](docs/design.md)).
+`page_changed` and `page_broken` are on trial (`trial: true`): their runs are real and kept, but they make no task, because
+Watch's own notices still do. Once a real change has gone through a run, a follow-up PR gives both sides the same cutover
+time ([docs/design.md](docs/design.md), section 8).
 
 ## Checks
 
