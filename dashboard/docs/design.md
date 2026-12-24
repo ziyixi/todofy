@@ -286,7 +286,9 @@ verified release; **in sync** otherwise (a unit the run did not select keeps its
 counts as in sync). Deploy judges `due` when it writes `desired.json`, before its own releases and the private lane
 settle, and again only at its next record (GitHub delays and skips the hourly schedule), so a `due` unit whose newest
 verified receipt is already the desired commit (verified at or after a dispatch that asked for it) has caught up and
-counts as in sync, and as converged in the header. Each unit carries the commit the desired state asks of it, and the view the controller, the green
+counts as in sync, and as converged in the header. A private application goes by its row of the lane's newest receipt:
+one it left `unchanged` is in sync and names no desired commit, since what the lane released asked nothing new of it.
+Each unit carries the commit the desired state asks of it, and the view the controller, the green
 run folded and how many units it names run what it asks. The infrastructure is in sync, drifted (the reconcile's comparison
 succeeded and found drift) or without a verdict (the comparison itself failed, as when `main` moved on during it). The
 read is `unavailable` after two failed reads in a row or six hours without a successful one, `reading` while a listed
