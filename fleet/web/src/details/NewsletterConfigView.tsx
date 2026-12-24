@@ -4,6 +4,7 @@ import { configState, type ConfigState } from '../../../worker/src/limits.ts';
 import { time } from '../format.ts';
 import { Rows, type Row } from './shared.tsx';
 
+/** The Newsletter console says the same words (newsletter-console/web/src/format.ts): change both together. */
 const STATES: Readonly<Record<ConfigState, { text: string; state: State; guidance: string }>> = {
   current: { text: '已是上次检查到的版本', state: 'ok', guidance: '上次检查之后有没有新发布，这里还不知道。' },
   pending: { text: '等着启用', state: 'unknown', guidance: '生效的配置和要用的不同，等下一次检查。' },

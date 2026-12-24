@@ -29,7 +29,7 @@ const RUN_STATES: Readonly<Record<string, Word>> = {
 };
 export const runState = (state: string | undefined): Word => lookup(RUN_STATES, state, NOT_RECORDED);
 
-/** Fleet's and Home's delivery words (fleet/web/src/HostReportView.tsx). */
+/** Fleet's and Home's delivery words (fleet/web/src/details/NewsletterView.tsx). */
 const DELIVERY_STATES: Readonly<Record<string, Word>> = {
   not_requested: { label: '未投递', tone: 'warn' },
   submitting: { label: '正在提交', tone: 'unknown' },
@@ -192,27 +192,19 @@ const ARCHIVE_ERRORS: Readonly<Record<string, string>> = {
 export const archiveError = (code: string | undefined): string | null =>
   ARCHIVE_ERRORS[code ?? ''] ?? (code ? `没有存成（${code}）` : null);
 
-/** Fleet's configuration states and words (fleet/web/src/NewsletterConfigView.tsx), so both pages say the same. */
+/** The configuration's states in Fleet's words (fleet/web/src/details/NewsletterConfigView.tsx): change both together. */
 const CONFIG_STATES: Readonly<Record<string, Word & { readonly guidance: string }>> = {
-  current: { label: '与上次检查目标一致', tone: 'ok', guidance: '自动检查继续运行；此处未核对检查之后的新发布。' },
-  pending: {
-    label: '等待激活',
-    tone: 'unknown',
-    guidance: '生效配置与上次检查目标或固定版本不同，请等待下一次检查并核对结果。',
-  },
-  failed: { label: '配置检查失败', tone: 'warn', guidance: '请按错误码检查配置同步；本次失败不代表每日投递失败。' },
-  stale: { label: '配置检查延迟', tone: 'warn', guidance: '超过 30 分钟没有检查，请核对配置同步进程。' },
-  pinned: { label: '固定版本', tone: 'unknown', guidance: '当前配置符合固定版本，自动更新暂不跟随远端发布。' },
-  unobserved: {
-    label: '尚未取得完整配置观测',
-    tone: 'unknown',
-    guidance: '请等待配置同步与观察器报告；旧版报告不包含这些字段。',
-  },
+  current: { label: '已是上次检查到的版本', tone: 'ok', guidance: '上次检查之后有没有新发布，这里还不知道。' },
+  pending: { label: '等着启用', tone: 'unknown', guidance: '生效的配置和要用的不同，等下一次检查。' },
+  failed: { label: '检查失败', tone: 'warn', guidance: '按错误码查配置同步；这不代表今天的简报没发出去。' },
+  stale: { label: '超过 30 分钟没有检查', tone: 'warn', guidance: '要看看配置同步还在不在跑。' },
+  pinned: { label: '固定在一个版本', tone: 'unknown', guidance: '符合固定的版本，不跟着新发布走。' },
+  unobserved: { label: '没有完整的记录', tone: 'unknown', guidance: '等配置同步和下一次上报。' },
 };
 export const configState = (state: string | undefined) =>
-  CONFIG_STATES[state ?? ''] ?? { label: state ?? '尚未取得完整配置观测', tone: 'warn' as Tone, guidance: '' };
+  CONFIG_STATES[state ?? ''] ?? { label: state ?? '没有完整的记录', tone: 'warn' as Tone, guidance: '' };
 
-/** Fleet's words for the deployment gate. */
+/** Whether the deployment gate lets new runs in. */
 const DRAIN_STATES: Readonly<Record<string, Word>> = {
   active: { label: '可接收', tone: 'ok' },
   draining: { label: '排空中', tone: 'warn' },

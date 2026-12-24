@@ -63,7 +63,7 @@ describe('来源', () => {
     show('#/sources?show=config');
     expect(await screen.findByRole('group', { name: '每一步最慢的一次离时限多远' })).toBeVisible();
     expect(screen.getByText('每期条目上限')).toBeVisible();
-    expect(screen.getByText(/与上次检查目标一致，/)).toBeVisible();
+    expect(screen.getByText(/已是上次检查到的版本，/)).toBeVisible();
     const versions = within(screen.getByRole('group', { name: '最近用过的版本' })).getAllByRole('listitem');
     expect(versions[0]).toHaveTextContent('89abcde10月29日，现在用的2 次运行');
     expect(screen.getByRole('link', { name: '看现在的版本 89abcde' })).toHaveAttribute('rel', 'noopener noreferrer');

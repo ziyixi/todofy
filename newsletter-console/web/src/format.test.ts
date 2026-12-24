@@ -143,9 +143,9 @@ describe('the vocabulary', () => {
     expect(archiveError('notes_archive_http_502')).toBe('没有存成（notes_archive_http_502）');
     expect(archiveError(undefined)).toBeNull();
 
-    expect(configState('current').label).toBe('与上次检查目标一致');
+    expect(configState('current').label).toBe('已是上次检查到的版本');
     expect(configState('brand_new')).toEqual({ label: 'brand_new', tone: 'warn', guidance: '' });
-    expect(configState(undefined)).toEqual({ label: '尚未取得完整配置观测', tone: 'warn', guidance: '' });
+    expect(configState(undefined)).toEqual({ label: '没有完整的记录', tone: 'warn', guidance: '' });
 
     expect(drainState('active')).toEqual({ label: '可接收', tone: 'ok' });
     expect(drainState('draining')).toEqual({ label: '排空中', tone: 'warn' });
