@@ -9,7 +9,7 @@ const guide = (explanation: string, next: string): AlertGuidance => ({ explanati
 /** A workflow on main whose last automatic run failed. */
 const ACTIONS_RUN_FAILED = guide(
   '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
-  '在 GitHub Actions 打开它在 main 上失败的那次运行，查看失败的作业；修复后重新运行它或推送修复，成功后自动恢复。',
+  '指标里写了失败的任务和它停在的步骤（最多三个）。在 GitHub Actions 打开它在 main 上失败的那次运行，看这个步骤的日志；修复后重新运行它或推送修复，成功后自动恢复。',
 );
 
 /** The website's last content sync without a complete success. */
@@ -83,6 +83,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   actions_dependency_audit_failed: ACTIONS_RUN_FAILED,
   actions_branch_cleanup_failed: ACTIONS_RUN_FAILED,
   actions_tasks_mac_failed: ACTIONS_RUN_FAILED,
+  actions_no_runner: guide(
+    'GitHub 在大约 15 分钟里没有给这些工作流的任务分到机器，就把任务取消了：任务一步都没有跑，代码没有错，只是要它做的事还没做成。这在 macOS 机器上最常见。',
+    '不用处理：Deploy 会隔一两个小时自动重跑，连续试三天，分到机器并跑成功后自动恢复。三天后仍没有，可以在 GitHub Actions 里重跑失败的任务；不要改用收费的机器。',
+  ),
   actions_schedule_missed: guide(
     'config/github-workflows.toml 登记的定时工作流里，有的超过登记的间隔没有一次由 GitHub 自己启动的运行（手动运行不算）。GitHub 的定时触发会晚到几个小时、偶尔整次丢掉；超过间隔仍没有运行，靠它的备份、同步、核对或演练就停了。',
     '指标里每个工作流后的数字是距它上次自己启动的小时数。运维修复运行会读它的定时配置与最近运行，修不了的交给项目处理；它再次由 GitHub 自己启动后自动恢复。',

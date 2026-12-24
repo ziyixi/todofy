@@ -150,22 +150,37 @@ workflow read here watches already (a failed private lane run fails the reconcil
 whoever dispatched it, and the website's release is the relay's evidence. Up to `ACTIONS_REREADS_MAX` (five) workflows
 whose kept run failed, those read least recently, are read again on each tick right after the read in turn, so a
 failure that a later run fixed recovers within a tick or two; the reads left go on in turn, so a new failure or a missed
-schedule shows within a few ticks too; at most `ACTIONS_CALLS_PER_TICK` (six) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. Only the runs GitHub starts by itself (`push`,
+schedule shows within a few ticks too. A failed run a read finds has its jobs read once
+([`run-jobs.ts`](../worker/src/run-jobs.ts)), at most `ACTIONS_JOB_READS_MAX` (two) a tick; so a tick makes at most
+`ACTIONS_CALLS_PER_TICK` (eight) GETs, in `outboundPerTick()`. A failed read ends the tick's reads, but one of jobs only
+leaves them unknown until the workflow's next read. Only the runs GitHub starts by itself (`push`,
 `schedule`, `workflow_run`) count, and a run of theirs that someone dispatches is neither a failure nor a recovery; an
 entry with `events` (the private operations: `schedule`) is read for that event's runs only. The one exception is a
 dispatch by a workflow's own job token (`github-actions[bot]`): the reconcile check that Infra auto apply starts after
 an apply that changed something, which no person starts and which shows the account converged. Of an answer, read up to
 1 MiB (up to 30 recent runs to look past skipped reconcile triggers) without following redirects, Home keeps per workflow its id, the
 newest decisive run's id, its conclusion code and time, while it failed when the failures began, when GitHub last
-started one of its runs (any conclusion) and when Home first read it; never a title, log, URL or other text, and no URL
-from it is followed. A cancelled, skipped or other undecided run is passed over for the conclusion, and so is a page
+started one of its runs (any conclusion) and when Home first read it, and of a failed run how many jobs failed and the
+names of the first three with the step each failed at; never a title, log, URL or other text, and no URL from it is
+followed. A cancelled, skipped or other undecided run is passed over for the conclusion, and so is a page
 whose newest decisive run is older than the one kept: that run is being re-run, which keeps its id but leaves the
 completed runs until it ends.
 
 While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
 `actions_<name>_failed` (`name` from the list; warning, source `dashboard`, metrics the conclusion as 1, `run_id`,
-`workflow_id`; `since` the first failure after the last success, which a failed re-run keeps), until a later run
-succeeds. A scheduled workflow whose last run that GitHub started by itself (or that Deploy dispatched with its job token after
+`workflow_id` and `jobs_failed`; `since` the first failure after the last success, which a failed re-run keeps), until a
+later run succeeds. Its item names the failed jobs and steps (`failed_job`, `failed_step`, `failed_job_2` …), so the
+place is known without opening GitHub.
+
+A run that failed only because GitHub found no machine for a job (it cancels such a job after about 15 minutes, before
+its first step; a gate that fails after it counts as its consequence) is no failure of the workflow. While that is a
+workflow's latest decisive run, the digest has one `actions_no_runner` warning instead (`workflows_waiting`,
+`waiting_hours` the longest wait, each one's `<name>_waiting_hours`; `since` the end of the first run in a row that got
+none), and Deploy runs the failed jobs again every hour or two for three days ([CI/CD](../../docs/ci-cd.md)). It ends
+when a run gets its machine: that one succeeds, or fails under its own code. An open `actions_<name>_failed` item stays
+open meanwhile, unless every failed run since the last success turned out to have had no machine.
+
+A scheduled workflow whose last run that GitHub started by itself (or that Deploy dispatched with its job token after
 GitHub skipped the schedule, [CI/CD](../../docs/ci-cd.md); or, never seen to run, Home's first read of it) is older
 than its `overdue_hours` raises one `actions_schedule_missed` warning (`workflows_overdue` and each one's
 `<name>_hours`; `since` when the first became overdue) until reads find each started again: GitHub starts scheduled runs
@@ -184,9 +199,9 @@ until a read succeeds. Without the token nothing is read or reported (`not_confi
 is dropped, so a failure it saw is no longer reported but not taken as recovered either.
 
 The agent's read of these items (§4.3) names the workflow file as the fix scope (`.github/workflows/<file>`, the
-directory for the schedule and disabled warnings), which the policy guards: the unattended fix run reads the failed
-run's log, explains a cause a merged or open change already fixes, and hands any other to the project, never re-running
-a workflow itself.
+directory for the schedule, disabled and no-machine warnings), which the policy guards: the unattended fix run reads the failed
+run's log at the job and step the item names, explains a cause a merged or open change already fixes, and hands any
+other to the project, never re-running a workflow itself.
 
 ### 4.2 CI and infrastructure merges
 

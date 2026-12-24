@@ -1208,8 +1208,8 @@ jobs:
   # GitHub starts this repository's scheduled runs hours late and skips some. Each run on main dispatches every listed
   # workflow whose newest run that a schedule or a job token started is older than its redispatch_hours
   # (config/github-workflows.toml); Home counts that run like a scheduled one. It also runs the failed jobs again of a
-  # workflow Home reads whose newest run got no machine from GitHub (most macOS jobs in December 2026), an hour later
-  # each time and for three days. A failed GitHub answer is printed and passed over: Home's actions_schedule_missed and
+  # workflow Home reads whose newest run got no machine from GitHub (about half the macOS jobs in December 2026), every
+  # hour or two for three days. A failed GitHub answer is printed and passed over: Home's actions_schedule_missed and
   # actions_no_runner stay the alarm.
   schedules:
     name: Start what GitHub skipped or gave no machine

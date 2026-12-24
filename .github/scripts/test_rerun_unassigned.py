@@ -91,14 +91,15 @@ class RerunTest(unittest.TestCase):
                 "/repos/o/r/actions/workflows/mac.yml/runs?branch=main&exclude_pull_requests=true&per_page=20",
             )
 
-    def test_each_attempt_waits_an_hour_longer_and_three_days_are_the_end(self) -> None:
-        waits = FakeGithub([run(7, "failure", ended=2.9, attempt=3)])
-        self.assertEqual(self.rerun(waits), ["RERUN_WAITS file=mac.yml run_id=7 attempt=3 hours=3"])
-        self.assertEqual(waits.started, [])
-        due = FakeGithub([run(7, "failure", ended=3, attempt=3)])
-        self.assertEqual(self.rerun(due), ["::warning::RERUN_STARTED file=mac.yml run_id=7 attempt=3"])
-        old = FakeGithub([run(7, "failure", ended=12, attempt=11, created_at=ago(72))])
-        self.assertEqual(self.rerun(old), ["::warning::RERUN_GIVEN_UP file=mac.yml run_id=7 attempt=11 after_days=3"])
+    def test_an_attempt_waits_an_hour_then_two_and_three_days_are_the_end(self) -> None:
+        for attempt, hours in ((1, 1), (2, 2), (9, 2)):
+            waits = FakeGithub([run(7, "failure", ended=hours - 0.1, attempt=attempt)])
+            line = f"file=mac.yml run_id=7 attempt={attempt}"
+            self.assertEqual((self.rerun(waits), waits.started), ([f"RERUN_WAITS {line} hours={hours}"], []))
+            due = FakeGithub([run(7, "failure", ended=hours, attempt=attempt)])
+            self.assertEqual((self.rerun(due), due.started), ([f"::warning::RERUN_STARTED {line}"], [7]))
+        old = FakeGithub([run(7, "failure", ended=12, attempt=31, created_at=ago(72))])
+        self.assertEqual(self.rerun(old), ["::warning::RERUN_GIVEN_UP file=mac.yml run_id=7 attempt=31 after_days=3"])
         self.assertEqual(old.started, [])
 
     def test_a_run_that_failed_by_itself_stays_failed(self) -> None:

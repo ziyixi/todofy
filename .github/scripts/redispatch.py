@@ -10,9 +10,9 @@ workflows). A failed GitHub answer is printed and passed over: the job never fai
   inputs. Home counts a run the job token dispatched like a scheduled one (dashboard/worker/src/github-actions.ts
   selfStarted), so its failure still becomes actions_<name>_failed and its success ends actions_schedule_missed.
 - Runs without a machine (every workflow Home reads, `watch = "home"`): when GitHub finds no runner for a job within
-  about 15 minutes, it cancels the job before its first step and the run fails (`unassigned`; December 2026: most macOS
-  jobs). Nothing of that job ran, so once the run is the workflow's newest one that no person started, its failed jobs
-  run again: an hour after the first attempt, two after the second and so on, for RERUN_DAYS days. Home says
+  about 15 minutes, it cancels the job before its first step and the run fails (`unassigned`; December 2026: about half
+  the macOS jobs). Nothing of that job ran, so while the run is the workflow's newest one that no person started, its
+  failed jobs run again: an hour after the first attempt, two hours after each later one, for RERUN_DAYS days. Home says
   actions_no_runner meanwhile (dashboard/worker/src/run-jobs.ts judges the same answer by the same rule; both read
   dashboard/worker/test/fixtures/run-jobs-cases.json).
 
@@ -51,8 +51,10 @@ RUNS_PER_PAGE = 20
 # The events that start a workflow on main without a person (SELF_EVENTS in dashboard/worker/src/github-actions.ts).
 SELF_EVENTS = ("push", "schedule", "workflow_run")
 FAILED = ("failure", "timed_out", "startup_failure")
-# A run without a machine is started again for this long after it was created: about eleven attempts.
+# A run without a machine is started again for this long after it was created, this many hours after an attempt at most:
+# about thirty attempts, and GitHub allows fifty.
 RERUN_DAYS = 3
+RERUN_MAX_HOURS = 2
 JOBS_PER_PAGE = 100
 MAX_BYTES = 1_000_000
 
@@ -197,8 +199,8 @@ def rerun(request: Request, repository: str, workflows: list[tuple[str, str]], n
             if not unassigned(request("GET", f"{path}/jobs?filter=latest&per_page={JOBS_PER_PAGE}", None)):
                 continue
             attempt = run.get("run_attempt")
-            hours = attempt if isinstance(attempt, int) else 1
-            named = f"file={file} run_id={run['id']} attempt={hours}"
+            hours = min(attempt, RERUN_MAX_HOURS) if isinstance(attempt, int) else 1
+            named = f"file={file} run_id={run['id']} attempt={attempt}"
             if now - created >= timedelta(days=RERUN_DAYS):
                 lines.append(f"::warning::RERUN_GIVEN_UP {named} after_days={RERUN_DAYS}")
             elif now - ended < timedelta(hours=hours):

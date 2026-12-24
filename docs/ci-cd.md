@@ -48,11 +48,11 @@ skipped schedule runs within a few hours of its bound instead of waiting for the
 the alarm when even that does not happen (at least six hours after `redispatch_hours`).
 
 When GitHub finds no machine for a job within about 15 minutes, it cancels the job before its first step and the run
-fails although nothing of it ran (most macOS jobs in December 2026). Home reports that as `actions_no_runner` and not as
-a failed workflow, and the same Deploy job runs the failed jobs of such a run again (`RERUN_STARTED`): only the
-workflow's newest run that no person started, an hour after its first attempt, two after its second and so on, for three
-days after the run was created (`RERUN_GIVEN_UP` after that). A run in which a job failed on its machine is never
-started again by itself. No paid runner stands in for GitHub's own.
+fails although nothing of it ran (about half the macOS jobs in December 2026). Home reports that as `actions_no_runner`
+and not as a failed workflow, and the same Deploy job runs the failed jobs of such a run again (`RERUN_STARTED`): only
+the workflow's newest run that no person started, an hour after its first attempt and two hours after each later one,
+for three days after the run was created (`RERUN_GIVEN_UP` after that). A run in which a job failed on its machine is
+never started again by itself. No paid runner stands in for GitHub's own.
 
 | I want to | Use |
 | --- | --- |

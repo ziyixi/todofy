@@ -89,7 +89,7 @@ The UI labels this a straight-line estimate.
 - The edge handler authenticates/routes; aggregate work runs in HomeState. CPU regression thresholds live in
   `worker/test/runtime/cpu.test.ts` and `api-cpu.test.ts` and run without cached CPU results.
 - `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary,
-  bounded drift steps and the GitHub reads (`ACTIONS_CALLS_PER_TICK`, `CHANGES_CALLS_PER_TICK`,
+  bounded drift steps and the GitHub reads (`ACTIONS_CALLS_PER_TICK` (8), `CHANGES_CALLS_PER_TICK`,
   `LAYOUT_CALLS_PER_TICK` and `RELEASES_CALLS_PER_TICK`) and one service's refused settings
   (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
   production ledger itself, at most `RELEASES_CALLS_PER_VIEW` (6) GETs and only when its last read is two minutes old. The
