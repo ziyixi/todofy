@@ -25,6 +25,7 @@ import { MenuButton, type MenuItem } from '@ziyixi/ui-kit';
 import type { Catalog, CatalogItem, CatalogKind, TaskDraft } from '../api';
 import { archivedBy } from '../archived';
 import { shiftDate, todayDate } from '../dates';
+import { onBoardDay } from '../task-draft';
 import { SORT_ORDERS } from '../list-order';
 import type { Route } from '../routes';
 import { completedMatchesLabel } from '../task-rows';
@@ -407,7 +408,7 @@ function ViewTasks({
       <UpcomingBoard
         key={date}
         start={date}
-        onAdd={(dueDate) => props.addTaskIn({ dueDate, dueDatetime: '', dueTimezone: '' })}
+        onAdd={(day) => props.addTaskIn(onBoardDay(day))}
         showCompleted={includeCompleted}
         {...shared}
       />

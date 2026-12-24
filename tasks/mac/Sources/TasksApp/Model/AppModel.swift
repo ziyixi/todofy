@@ -864,8 +864,9 @@ final class AppModel {
     }
 
     /// The task of a drag: a row's sibling, one of the list, or else read by its ID, as a subtask under its parent in
-    /// Inbox or a project is in neither.
+    /// Inbox or a project is in neither. A dragged section or project is no task: nothing, as on the web.
     func dragged(_ id: String, peers: [TaskItem] = []) async -> TaskItem? {
+        guard CatalogDrag.isTask(id) else { return nil }
         if let known = peers.first(where: { $0.id == id }) ?? tasks.first(where: { $0.id == id }) { return known }
         do {
             return try await api.getTask(.with { $0.name = "tasks/\(id)" })
@@ -919,7 +920,7 @@ final class AppModel {
 
     /// A task dropped on a section without rows goes into it (the web's dropInSection).
     func dropInSection(_ id: String, _ section: TaskSection) async {
-        guard CatalogDrag.isTask(id), let task = await dragged(id), task.kind != "step" else { return }
+        guard let task = await dragged(id), task.kind != "step" else { return }
         try? await patchTask(task, paths: ["parent_id", "project_id", "section_id"]) { body in
             body.parentId = ""
             body.projectId = section.projectId

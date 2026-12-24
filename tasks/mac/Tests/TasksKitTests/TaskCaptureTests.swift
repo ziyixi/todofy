@@ -35,6 +35,15 @@ final class TaskCaptureTests: XCTestCase {
         }
     }
 
+    func testABoardDayDropsAKeptDraftsTime() throws {
+        for item in try XCTUnwrap(fixture()["boardDay"] as? [[String: Any]]) {
+            var form = TaskForm(task: nil, defaults: try message(item["draft"]), timeZone: "UTC")
+            XCTAssertEqual(form.time, "15:00")
+            form.place(on: try XCTUnwrap(item["date"] as? String))
+            XCTAssertEqual(form, TaskForm(task: nil, defaults: try message(item["expect"]), timeZone: "UTC"), "\(item)")
+        }
+    }
+
     func testAddedNotice() throws {
         let file = try XCTUnwrap(fixture()["addedNotice"] as? [String: Any])
         for item in try XCTUnwrap(file["cases"] as? [[String: Any]]) {
@@ -252,6 +261,20 @@ final class TaskCaptureTests: XCTestCase {
         XCTAssertTrue(left)
         XCTAssertTrue(host.sent.isEmpty)
         XCTAssertEqual(host.kept.map(\.form.draft.title), ["Call the plumber"])
+    }
+
+    func testANewTasksFormIsNotKeptWhileAnotherTaskIsRead() async {
+        let host = Host()
+        let new = host.editing(nil)
+        new.form.draft.title = "Call the plumber"
+        let reads = await new.saveBeforeReading()
+        XCTAssertTrue(reads)
+        XCTAssertTrue(host.kept.isEmpty, "the read can still fail, and the dialog stays")
+        let edit = host.editing(task("Draft report"))
+        edit.form.draft.title = "Final report"
+        let saved = await edit.saveBeforeReading()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(host.sent.map(\.title), ["Final report"])
     }
 
     // MARK: A subtask or step typed in its line and not entered

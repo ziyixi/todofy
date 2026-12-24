@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { ProjectSchema, SectionSchema, TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { Route } from './routes';
-import { addedNotice, newDraft, valuesToRestore, worthKeeping } from './task-draft';
+import { addedNotice, newDraft, onBoardDay, valuesToRestore, worthKeeping } from './task-draft';
 import { groupTasks, isOverdueGroup, rescheduledNotice, type GroupBy } from './task-groups';
 import { pageDefaults } from './useTaskOpening';
 
@@ -13,6 +13,7 @@ type Fields = Record<string, unknown>;
 interface CaptureFixture {
   today: string;
   pageDefaults: { page: Route['page']; id: string; upcoming_date: string; expect: Fields }[];
+  boardDay: { draft: Fields; date: string; expect: Fields }[];
   addedNotice: { projects: Fields[]; sections: Fields[]; cases: { task: Fields; expect: string }[] };
   worthKeeping: { draft: Fields; expect: boolean }[];
   restore: { before: Fields; after: Fields; expect: string[] }[];
@@ -38,6 +39,11 @@ const section = (value: Fields) => create(SectionSchema, fields(value));
 it('fills in a new task from its page as the fixtures say', () => {
   for (const { page, id, upcoming_date: upcoming, expect: want } of file.pageDefaults)
     expect(pageDefaults({ page, id }, upcoming, file.today), `${page} ${upcoming}`).toEqual(fields(want));
+});
+
+it("puts a kept draft on a day of Upcoming's board as the fixtures say, without its old time", () => {
+  for (const { draft, date, expect: want } of file.boardDay)
+    expect({ ...newDraft(fields(draft)), ...onBoardDay(date) }).toEqual(newDraft(fields(want)));
 });
 
 it('names where a new task went as the fixtures say', () => {

@@ -173,7 +173,7 @@ completing the task too. So is a date typed in a form's date panel and not appli
 out and each save take it (`web/src/useTypedDates.ts`), and one that cannot be read, or has a time the task does not
 keep, leaves the panel open on the reason; only Escape in the panel gives it up. A press that began inside a dialog, such as a text selection let go past its edge, is not a
 click outside. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
-task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
+task on a day, a section or a goal goes over its date and time, place or goal. Only the footer's Cancel (a new task) and Discard
 changes (a saved one, Close while nothing changed) give the form up. A row's quick editor and a branch's Add subtask
 line save what was typed when their page or branch goes, and a notice says when that failed. The browser asks before the
 page is left or reloaded while something typed is not saved (`web/src/useUnsaved.ts`).
