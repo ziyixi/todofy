@@ -596,6 +596,26 @@ mark {
   stroke-width: 2;
 }
 
+/* Between a phone, whose tabs stand at the bottom, and a wide window the search has its own row under the tabs. */
+@media (720px <= width <= 999px) {
+  .pc-appbar-inner {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  /* As high as the bar of one row: the switcher does not move. */
+  .pc-appbar-inner > .pc-tabs {
+    min-height: 64px;
+  }
+
+  .find {
+    order: 4;
+    flex-basis: 100%;
+    max-width: none;
+    padding-bottom: 12px;
+  }
+}
+
 @media (width <= 899px) {
   .settings-side {
     grid-column: 1 / -1;

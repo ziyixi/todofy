@@ -27,7 +27,7 @@ export interface SuiteTab extends SuitePage {
   readonly pages: readonly SuitePage[];
 }
 
-/** A suite, with the fields of the one switcher row it gives its apps (whose group is theirs: groupOf). */
+/** A suite, with the fields of the one switcher row it gives its apps. */
 export interface Suite extends Pick<ShellApp, 'id' | 'name' | 'icon' | 'hue'> {
   readonly tabs: readonly SuiteTab[];
 }
@@ -86,6 +86,7 @@ export const SUITES: readonly Suite[] = [
         ['运行记录', 'newsletter-console', '/#/runs'],
         ['备份', 'newsletter-console', '/#/backup'],
       ),
+      tab('书架', 'book-open', ['书架', 'books', '/']),
       tab(
         '网页监视',
         'eye',
@@ -147,25 +148,26 @@ const publicApp = (id: string): ShellApp => {
   return app;
 };
 
-/** A suite's group: its apps'. */
-const groupOf = (suite: Suite): ShellApp['group'] => publicApp((suite.tabs[0] as SuiteTab).app).group;
-
-/** Apps the switcher does not list: 个人控制台 › 应用 opens the component site. */
-const UNLISTED: ReadonlySet<string> = new Set(['ui']);
-
 /** A row of the switcher: an app of its own, or a suite, which opens its first tab. */
-export type SwitcherRow = Pick<ShellApp, 'id' | 'name' | 'icon' | 'hue' | 'group'> & {
+export type SwitcherRow = Pick<ShellApp, 'id' | 'name' | 'icon' | 'hue'> & {
   readonly href: string;
+  /** In the second part, 更多. A suite never is. */
+  readonly more: boolean;
+  /** Opens in a new tab (ShellApp `site`). */
+  readonly site: boolean;
 };
 
-/** The switcher's rows by group: each suite once, where the first of its apps was, and every app outside them. */
+/**
+ * The switcher's rows in the order of `apps` (by group, then `order`): each suite once, where the first of its apps
+ * was, and every app outside them.
+ */
 export function switcherRows(apps: readonly ShellApp[], here: { readonly hostname: string }): readonly SwitcherRow[] {
   const seen = new Set<string>();
   const rows: SwitcherRow[] = [];
   for (const app of apps) {
     const suite = suiteOf(app.id);
     const row = suite ?? app;
-    if (UNLISTED.has(app.id) || seen.has(row.id)) continue;
+    if (seen.has(row.id)) continue;
     seen.add(row.id);
     const first = suite?.tabs[0];
     rows.push({
@@ -173,7 +175,8 @@ export function switcherRows(apps: readonly ShellApp[], here: { readonly hostnam
       name: row.name,
       icon: row.icon,
       hue: row.hue,
-      group: app.group,
+      more: suite === undefined && app.more === true,
+      site: suite === undefined && app.site === true,
       href: first === undefined ? appUrl(app, here) : appUrl(publicApp(first.app), here, first.path),
     });
   }
@@ -181,11 +184,13 @@ export function switcherRows(apps: readonly ShellApp[], here: { readonly hostnam
 }
 
 /** What the switcher's button shows on a page of `app`: its suite, or itself. */
-export function switcherCurrent(apps: readonly ShellApp[], app: string): Omit<SwitcherRow, 'href'> {
+export function switcherCurrent(
+  apps: readonly ShellApp[],
+  app: string,
+): Pick<SwitcherRow, 'id' | 'name' | 'icon' | 'hue'> {
   const own = apps.find((candidate) => candidate.id === app);
   if (own === undefined) throw new Error(`unknown app ${app}`);
-  const suite = suiteOf(app);
-  return suite === undefined ? own : { ...suite, group: groupOf(suite) };
+  return suiteOf(app) ?? own;
 }
 
 export interface SuiteLink {

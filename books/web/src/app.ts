@@ -1,9 +1,10 @@
 /**
- * 书架: the shelf, the search over all books and the settings under one bar, and an open book in place of all of them.
+ * 书架: the shelf, the search over all books and the settings under one bar, the 阅读 suite's with 书架 as this app's
+ * one page, and an open book in place of all of them.
  * The part of the address after `#` says which: nothing, `folder/<id>`, `search/<words>`, `settings` or `book/<id>`.
  */
 import { el, emptyState, kitButton, textField, toast, toastRegion, typing } from '@ziyixi/ui-dom';
-import { mountAppSwitcher } from '@ziyixi/ui-shell';
+import { mountSuiteBar } from '@ziyixi/ui-shell';
 import type { Book } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { errorMessage } from './api.ts';
 import { keep, kept } from './device.ts';
@@ -69,6 +70,7 @@ export class App {
   /** Says which book is being opened: its text can take seconds to come. */
   private readonly opening = el('p', { class: 'opening', role: 'status' });
   private readonly desk = el('div', { class: 'desk' });
+  private readonly bar = mountSuiteBar({ app: 'books', route: () => '/', go: () => this.go('') });
   private readonly field = el('input', {
     type: 'search',
     placeholder: '搜书名或句子',
@@ -118,36 +120,19 @@ export class App {
   }
 
   async start(): Promise<void> {
-    const brand = el('span', { class: 'pc-switcher' });
     const label = el('span', { class: 'add' }, sign('add'), el('span', {}, '添加书'));
     const adding = kitButton(label, () => this.offer(adding), {
       kind: 'primary',
       'aria-label': '添加书',
       'aria-haspopup': 'menu',
     });
-    this.desk.append(
-      el(
-        'header',
-        { class: 'pc-appbar top' },
-        el(
-          'div',
-          { class: 'pc-appbar-inner' },
-          brand,
-          el('div', { class: 'find' }, textField(this.field, { icon: 'search' })),
-          el(
-            'div',
-            { class: 'pc-appbar-end' },
-            adding,
-            kitButton(sign('sliders'), () => this.go('settings'), { kind: 'quiet', 'aria-label': '设置' }),
-          ),
-        ),
-      ),
-      this.notice,
-      this.main,
-      this.file,
+    this.bar.end.before(el('div', { class: 'find' }, textField(this.field, { icon: 'search' })));
+    this.bar.end.append(
+      adding,
+      kitButton(sign('sliders'), () => this.go('settings'), { kind: 'quiet', 'aria-label': '设置' }),
     );
+    this.desk.append(this.bar.element, this.notice, this.main, this.file);
     this.root.replaceChildren(this.desk, this.opening, toastRegion());
-    mountAppSwitcher(brand, { current: 'books' });
     this.main.append(el('p', { class: 'quiet', role: 'status' }, '正在打开书架…'));
     this.listen();
     try {
@@ -386,7 +371,7 @@ export class App {
     if (this.wanted === '') return;
     this.close();
     this.wanted = '';
-    document.title = '书架';
+    this.bar.paint();
     forgetFiles();
     const fresh = async (): Promise<void> => {
       await this.outbox.flush();

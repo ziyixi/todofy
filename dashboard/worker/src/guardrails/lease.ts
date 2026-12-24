@@ -23,6 +23,8 @@ import { MINUTE_MS } from '../time.ts';
 import { ROUNDS_MAX } from './schema.ts';
 import { slotsBetween } from './windows.ts';
 
+/** An explanation lock's `approval` (lease.ts takeLock): it approves nothing, so no fix's CI failures carry over to it. */
+export const EXPLAIN_LOCK = 'explain';
 /** Check-ins one slot takes at most (a retry after a round that ended). */
 export const ROUNDS_PER_SLOT = 2;
 export const ROUND_RUNNING = 'running';
@@ -220,6 +222,12 @@ export class Leases {
         (row) => row.item,
       ),
     );
+  }
+
+  /** Whether a fix run holds an approved item at `now` (an item it only explains does not count). */
+  fixing(now: number): boolean {
+    const held = 'SELECT 1 AS held FROM ops_fix_locks WHERE expires_at > ? AND approval != ? LIMIT 1';
+    return this.readRows(held, now, EXPLAIN_LOCK).length > 0;
   }
 
   /**

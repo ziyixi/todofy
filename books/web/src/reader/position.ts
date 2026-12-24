@@ -147,6 +147,24 @@ export function spotOn(book: Text, leaf: Leaf, page: number, geo: Geometry): Spo
   return { chapter: leaf.chapter, block: id, offset, page: filePage(blocks, at, inner, offset), letter };
 }
 
+/** A letter of a block as a spot. */
+export function spotIn(book: Text, leaf: Leaf, block: Element, offset: number): Spot {
+  const blocks = blocksOf(leaf.text);
+  const at = blocks.findIndex((each) => each.contains(block));
+  const page = filePage(blocks, at, block, offset);
+  return { chapter: leaf.chapter, block: block.id, offset, page, letter: letterOf(book, leaf, block, offset) };
+}
+
+/** Where a page of the file begins in a chapter: its first block, or the place in a longer one that crosses into it. */
+export function pageStart(book: Text, leaf: Leaf, page: number): Spot | null {
+  const places = [...leaf.text.querySelectorAll('[data-p]')].filter((each) => each.closest('.notes') === null);
+  const number = (each: Element): number => Number(each.getAttribute('data-p'));
+  const place = places.find((each) => number(each) === page) ?? places.find((each) => number(each) > page);
+  const block = place?.closest('[id]');
+  if (place === undefined || block === null || block === undefined) return null;
+  return spotIn(book, leaf, block, place === block ? 0 : lettersBefore(block, place, 0));
+}
+
 /** The page of the sheet that shows a spot; null when its block is not in the chapter. */
 export function pageFor(leaf: Leaf, spot: Pick<Spot, 'block' | 'offset'>, geo: Geometry): number | null {
   const block = blockIn(leaf.text, spot.block);

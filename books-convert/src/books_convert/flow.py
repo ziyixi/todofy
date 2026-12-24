@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from books_convert.code import code_lines, is_code
 from books_convert.columns import Column, Item
-from books_convert.letters import key
+from books_convert.letters import key, name_key
 from books_convert.model import Block, Box, Line, is_cjk
 from books_convert.shapes import is_caption
 from books_convert.styles import Joiner, escape, rich, strip
@@ -16,7 +16,6 @@ BULLETS = "•◦▪‣▸▶►●○■□◾◼➢➤✓✔∙⁃"
 _DASH = re.compile(r"^[–—\-*·]\s+\S")
 MARK = re.compile(r"^(\(?(?:\d{1,3}|[a-zA-Z]|[ivx]{1,5})[.)]|\[\d{1,3}\])\s*(?=[^\s\d.])")
 _WORDS = re.compile(r"\b[^\W\d_]{3,}\b")
-_CHAPTER = re.compile(r"^(chapter|part|appendix)?\s*([\dA-Z]{1,3}|[IVXLC]+)([.\d]*)[.:]?\s+", re.IGNORECASE)
 # A footnote opens with its raised number or sign.
 _FOOT = re.compile(r"^(?:<a [^>]*>)?<sup>(?:<i>|<a [^>]*>)*[\d*∗†‡§¶a-z]{1,3}(?:</i>|</a>)*</sup>(?:</a>)?\s*(?=\S)")
 _FOOT_NUMBER = re.compile(r"^(\d{1,3})(\.?)\s+(?=\S)")
@@ -52,8 +51,8 @@ class Outline:
         """Whether the outline holds the title, with its number or without."""
         if not self.titles:
             for _, entry in (e for page in self.entries.values() for e in page):
-                self.titles |= {key(entry), key(_CHAPTER.sub("", entry))} - {""}
-        return key(title) in self.titles or key(_CHAPTER.sub("", title)) in self.titles
+                self.titles |= {key(entry), name_key(entry)} - {""}
+        return key(title) in self.titles or name_key(title) in self.titles
 
     def level_of(self, size: float, bold: bool) -> int | None:
         """The level most headings of this style have."""
@@ -217,12 +216,12 @@ class Flow:
 
     def _entry(self, text: str) -> tuple[int, str] | None:
         bare = key(text)
-        short = key(_CHAPTER.sub("", text))
+        short = name_key(text)
         if not bare:
             return None
         for entry in self.left:
             title = key(entry[1])
-            if title and (title in (bare, short) or (short and key(_CHAPTER.sub("", entry[1])) in (bare, short))):
+            if title and (title in (bare, short) or (short and name_key(entry[1]) in (bare, short))):
                 return entry
         return None
 

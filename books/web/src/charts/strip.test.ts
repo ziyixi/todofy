@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { lakeText } from '../test/library.ts';
-import { drawStrip } from './strip.ts';
+import { drawStrip, seekOn } from './strip.ts';
 
 const drawn = (state: Parameters<typeof drawStrip>[2]): SVGSVGElement => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -26,5 +26,29 @@ describe('the strip of a book', () => {
     expect(numbers(svg, '.hit', 'x1')).toEqual([6, 314]);
     expect(numbers(svg, '.pin', 'cx')).toEqual([160]);
     expect(svg.querySelectorAll('.hill')).toHaveLength(1);
+  });
+
+  it('is one line when the chapters are too many to tell apart, halfway up when it is thin', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const chapters = Array.from({ length: 50 }, (_, k) => ({ s: 2 * k, n: 2 }));
+    drawStrip(svg, { n: 100, chapters }, { letter: 50, thin: true });
+    expect(numbers(svg, '.chapter', 'y')).toEqual([20]);
+    expect(numbers(svg, '.pin', 'cy')).toEqual([23]);
+  });
+
+  it('goes nowhere when a drag is broken off, and the pin goes back', () => {
+    const svg = drawn({ letter: 50 });
+    vi.spyOn(svg, 'clientWidth', 'get').mockReturnValue(320);
+    svg.setPointerCapture = vi.fn();
+    const seek = { go: vi.fn(), tip: vi.fn(), stay: vi.fn(() => drawStrip(svg, lakeText, { letter: 50 })) };
+    seekOn(svg, lakeText, seek, new AbortController().signal);
+    const drag = (type: string): boolean => svg.dispatchEvent(new MouseEvent(type, { clientX: 6 }));
+    drag('pointerdown');
+    expect(numbers(svg, '.pin', 'cx')).toEqual([6]);
+    drag('pointercancel');
+    drag('pointerup');
+    expect(numbers(svg, '.pin', 'cx')).toEqual([160]);
+    expect(seek.go).not.toHaveBeenCalled();
+    expect(seek.tip).toHaveBeenLastCalledWith(null);
   });
 });

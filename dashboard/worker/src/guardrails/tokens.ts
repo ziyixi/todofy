@@ -24,8 +24,8 @@ export function isSecret(value: unknown): value is string {
   return typeof value === 'string' && SECRET.test(value);
 }
 
-/** A new id with `prefix` (`l` a lease, `f` a fix lock, `op` a run, `p` a plan option). */
-export function newId(prefix: 'l' | 'f' | 'op' | 'p' | 'a'): string {
+/** A new id with `prefix` (`l` a lease, `f` a fix lock, `op` a run, `p` a plan option, `w` a wake). */
+export function newId(prefix: 'l' | 'f' | 'op' | 'p' | 'a' | 'w'): string {
   return `${prefix}-${crypto.randomUUID()}`;
 }
 

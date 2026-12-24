@@ -193,7 +193,9 @@ export class HomeState extends HomeTick {
   opsCall(role: OpsRole, method: OpsMethod, input: unknown, at: number | null = null): Promise<string> {
     return this.serialize(async () => {
       this.refuseWhileRestoring();
-      return JSON.stringify(await this.calls.call(role, method, input, at ?? Date.now()));
+      const answer = JSON.stringify(await this.calls.call(role, method, input, at ?? Date.now()));
+      await this.armForWake();
+      return answer;
     });
   }
 
@@ -235,12 +237,13 @@ export class HomeState extends HomeTick {
    * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, the CI and infrastructure
    * merges, guard, canary, digest, cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one
    * armed later than a run waiting in the queue, a backup, check or second copy due (the first copy after the release
-   * that bound it) or a restore drill due (the first after the first backup), never runs the queue, calls R2 or copies
-   * itself. While the store waits for its backup it writes nothing, which would keep a restore out: it only asks every app for
+   * that bound it), a restore drill due (the first after the first backup) or a repair run to wake; it never runs the
+   * queue, calls R2 or copies itself. While the store waits for its backup it writes nothing, which would keep a restore out: it only asks every app for
    * its status, the call that arms the Alarm of an app on a new account, so none of them waits for Home's restore.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.holdingDocs(async () => {
+      await this.wake.prepare();
       const armed = await this.ctx.storage.getAlarm();
       if (armed === null || this.nextAlarm() < armed) await this.scheduleAlarm();
       if (this.waitsForBackup()) {
@@ -631,9 +634,11 @@ export class HomeState extends HomeTick {
   }
 
   decideOpsItem(input: HomeDecision, at: number | null = null): Promise<HomeAnswer<unknown>> {
-    return this.serialize(() => {
+    return this.serialize(async () => {
       this.refuseWhileRestoring();
-      return this.home.decide(input, at ?? Date.now());
+      const answer = await this.home.decide(input, at ?? Date.now());
+      await this.armForWake();
+      return answer;
     });
   }
 
@@ -885,10 +890,12 @@ export class HomeState extends HomeTick {
    * One Alarm's work: while the store waits for its backup only the backup host's step (the search for a copy, a restore's step;
    * the queue waits: nothing it would call may act on a store being filled); else the retention, then the backup's steps
    * when one is due (its host: a job's step, else the check's and the second copy's), or else the restore drill's call to
-   * its scratch when one is due, or else the queue's step, or else the drift check's, so no two of them make their calls
-   * in one invocation.
+   * its scratch when one is due, or else the repair run's wake, or else the queue's step, or else the drift check's, so
+   * no two of them make their calls in one invocation.
    */
   private async alarmStep(now: number): Promise<void> {
+    // A new instance knows no key yet, and the wake of an untried one would not be due.
+    await this.wake.prepare();
     if (this.waitsForBackup()) {
       if (this.backup.due(now) <= now) await this.backup.step(now);
     } else {
@@ -900,7 +907,10 @@ export class HomeState extends HomeTick {
       this.statusDays.prune(now);
       if (this.backup.due(now) <= now) await this.backup.step(now);
       else if (this.drillDue(now) <= now) await this.drillStep(now);
-      else {
+      else if (this.wake.due(now) <= now) {
+        const sent = await this.wake.step(now);
+        if (sent !== null) console.log(JSON.stringify({ event: 'repair_wake', ...sent }));
+      } else {
         const step = await this.queue.step(now);
         if (step.due > 0) console.log(JSON.stringify({ event: 'op_queue', ...step }));
         else if (this.driftDue(now) <= now) await this.continueDrift(now);
@@ -911,21 +921,27 @@ export class HomeState extends HomeTick {
 
   /**
    * When the Alarm is next needed, a step from now at the soonest: for the backup's or a restore's next step, the next
-   * drill step, the next run due or the drift check's next step, the only work it does; Infinity without one. While
-   * the store waits for its backup nothing but the backup host's step is due.
+   * drill step, the repair run's wake, the next run due or the drift check's next step, the only work it does; Infinity
+   * without one. While the store waits for its backup nothing but the backup host's step is due.
    */
   private nextAlarm(): number {
     const now = Date.now();
     const backup = this.backup.due(now);
     const due = this.waitsForBackup()
       ? backup
-      : Math.min(backup, this.drillDue(now), this.queue.nextDue(), this.driftDue(now));
+      : Math.min(backup, this.drillDue(now), this.wake.due(now), this.queue.nextDue(), this.driftDue(now));
     return Math.max(due, now + CONTINUE_MS);
   }
 
   /** Brings the Alarm forward when a tick or a refresh left it a step of the drift check. */
   private async armForDrift(): Promise<void> {
     if (this.driftDue(Date.now()) !== Infinity) await this.scheduleAlarm();
+  }
+
+  /** Brings the Alarm forward when a call left a repair waiting, so its run is woken now and not at the next tick. */
+  private async armForWake(): Promise<void> {
+    await this.wake.prepare();
+    if (this.wake.due(Date.now()) !== Infinity) await this.scheduleAlarm();
   }
 
   /** Arms the Alarm for the next work, or disarms it without any. */

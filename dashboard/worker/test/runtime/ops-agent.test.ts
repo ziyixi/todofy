@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   opsAgentPolicy,
   startHarness,
+  storeAgentMode,
   type Harness,
   type OpsBinding,
   type QueueProbe,
@@ -257,6 +258,47 @@ describe('every method under a draft policy', () => {
       await value(harness, 'OWNER', 'resetSelftest', { request_id: request(), scenario: 'harmless' }),
     ).toMatchObject({ ok: true, item: { id: self.id, state: 'new' } });
     expect(await stubCalls(harness)).toEqual([]);
+  });
+});
+
+describe('the wake of the repair run', () => {
+  it('leaves from the Alarm that a call armed, once, and never from the call itself', async () => {
+    const fires: { url: string; authorization: string | null }[] = [];
+    h = await startHarness({
+      queueProbe: true,
+      opsAgent: true,
+      policy: await opsAgentPolicy('approved', 'trig_0Synthetic0Repair0Task'),
+      bindings: { CANARY_ENABLED: 'false', REPAIR_WAKE_TOKEN: 'synthetic-wake-token_000000000000' },
+      outbound: (request) => {
+        if (new URL(request.url).hostname !== 'api.anthropic.com') return new Response('unexpected', { status: 599 });
+        fires.push({ url: request.url, authorization: request.headers.get('authorization') });
+        return Response.json({ type: 'routine_fire' });
+      },
+    });
+    const home = await h.queue();
+    await value(h, 'AGENT', 'readOverview', {});
+    expect(await home.probeDoc('repair_wake')).toBeNull();
+    // The owner lets the agent act: the new key is tried once, from the Alarm the next call arms.
+    await storeAgentMode(home, 'allow_t1', T);
+    await value(h, 'AGENT', 'readOverview', {});
+    expect(fires).toEqual([]);
+    expect(await home.probeArmed()).not.toBeNull();
+    // Whatever else is due first (the first backup) takes Alarms of its own.
+    for (let step = 1; step <= 40 && fires.length === 0; step++) await home.probeAlarm(T + step * 1000);
+    expect(fires).toEqual([
+      {
+        url: 'https://api.anthropic.com/v1/claude_code/routines/trig_0Synthetic0Repair0Task/fire',
+        authorization: 'Bearer synthetic-wake-token_000000000000',
+      },
+    ]);
+    expect(await value(h, 'AGENT', 'readFixes', {})).toMatchObject({ ok: true, fixes: [] });
+    // The call's own clock is years before T, so its row stands first.
+    expect(await home.probeSelect("SELECT op, result FROM ops_audit WHERE op LIKE 'wake%' ORDER BY at")).toEqual([
+      { op: 'wake_answered', result: 'ok' },
+      { op: 'wake', result: 'ok' },
+    ]);
+    await home.probeAlarm(T + 60_000);
+    expect(fires).toHaveLength(1);
   });
 });
 

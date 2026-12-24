@@ -176,7 +176,11 @@ export async function converterPages(
   if (size === undefined) return fail(booksError('BAD_REQUEST', 'the picture has no valid JPEG frame'));
   const key = await keyOf(book, page, picture);
   const kept = await env.FILES.get(`${key}.json`);
-  if (kept !== null) return { response: new Response(kept.body, { headers: { 'content-type': JSON_TYPE } }) };
+  if (kept !== null) {
+    // The shelf may have been restored from before this reading: it is a scanned book all the same.
+    await state.countReading(book, 0, 0);
+    return { response: new Response(kept.body, { headers: { 'content-type': JSON_TYPE } }) };
+  }
   const bill: Bill = { micros: 0 };
   const draft = new Draft(env.FILES, `${key}.draft`);
   let pages = 0;

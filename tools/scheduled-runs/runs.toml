@@ -4,7 +4,7 @@
 #
 # The schedule itself lives in the project's scheduled task: change both together.
 # schedule   daily, monday, or first-monday (the task fires every Monday; the run works once a month)
-# catch_up   whether a missed run is started again. Not the ops fix run: Home hands out work only in its windows.
+# catch_up   whether a missed run is started again. Not the ops fix run: Home wakes one itself when a repair waits.
 
 timezone = "America/Los_Angeles"
 

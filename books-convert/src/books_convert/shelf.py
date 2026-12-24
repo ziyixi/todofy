@@ -30,6 +30,9 @@ _USUAL = httpx.Timeout(limit(60), connect=limit(10))
 _READING = httpx.Timeout(limit(120), connect=limit(10))
 # The limits above are for each piece of an answer. This one is for all of it, however steadily the pieces drip in.
 WHOLE_SECONDS = limit(150)
+# Raised with a change that makes the books better: the shelf then has the ones it holds converted again by themselves,
+# all but the scanned ones (books/docs/design.md "Converted files").
+EDITION = 1
 _ROUTES = {binding.request: (binding.path_template, binding.response) for binding in pb.HTTP_BINDINGS}
 
 
@@ -170,7 +173,7 @@ class Shelf:
 
     def claim(self) -> pb.ClaimBookResponse | None:
         """The book that waits longest, now the caller's; None when none waits."""
-        taken = self._call(pb.ClaimBookRequest(), tries=1)
+        taken = self._call(pb.ClaimBookRequest(edition=EDITION), tries=1)
         return taken if taken.book_id and taken.lease else None
 
     def report(self, lease: str, percent: int) -> None:

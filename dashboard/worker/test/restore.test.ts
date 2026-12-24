@@ -233,6 +233,8 @@ describe('a restore', () => {
     source.database.exec(
       "INSERT INTO audit (note) VALUES ('a'), ('b'); UPDATE sqlite_sequence SET seq = 41 WHERE name = 'audit'",
     );
+    // A wake of the repair run (guardrails/wake.ts): answered or not since, so the target starts without it.
+    source.database.exec("INSERT INTO state (key, doc, updated_at) VALUES ('repair_wake', '{\"sends\":1}', 1)");
     // An occurrence numbered past the stored head, as a defensive check of the bump.
     source.database.exec("UPDATE attention_occurrences SET occurrence_seq = 9 WHERE key = 'key-7'");
     const steps = await backupJob(source, bucket, SLOT + 86_400_000);
@@ -270,7 +272,9 @@ describe('a restore', () => {
       String(head),
     ]);
     expect(sequenceRow(restored.state)?.[3]).toBe(SLOT);
-    const others = (rows: unknown[][] | undefined) => rows?.filter((row) => row[1] !== 'attention_sequence');
+    expect(restored.state?.some((row) => row[1] === 'repair_wake')).toBe(false);
+    const others = (rows: unknown[][] | undefined) =>
+      rows?.filter((row) => row[1] !== 'attention_sequence' && row[1] !== 'repair_wake');
     expect({ ...restored, state: others(restored.state) }).toEqual({ ...expected, state: others(expected.state) });
     expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'audit'").get()).toEqual({ seq: 41 });
     // The item numbers move past the backup's by their gap: no M-<n> the lost store handed out comes back.

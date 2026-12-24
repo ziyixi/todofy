@@ -62,10 +62,17 @@ export class Panels {
     reader.frame.root.append(this.shade, this.panel);
     for (const name of Object.keys(NAMES) as PanelName[])
       reader.frame.tools[name].addEventListener('click', () => this.toggle(name));
+    reader.frame.quick.contents.addEventListener('click', () => this.toggle('contents'));
     addEventListener(
       'keydown',
       (event) => {
-        if (event.key === 'Escape' && !event.defaultPrevented) this.close();
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        if (this.open !== null) this.close();
+        else if (reader.frame.root.hasAttribute('data-bars')) {
+          bars(false);
+          // The button that opened them is there again.
+          reader.frame.quick.menu.focus({ preventScroll: true });
+        }
       },
       { signal: reader.closed },
     );
