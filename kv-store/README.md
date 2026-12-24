@@ -13,7 +13,8 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     local LRU eviction (never evicting blobs not yet confirmed uploaded to `Storage`). Unreferenced staging blobs count
     toward namespace quota and expire after 24 hours.
   - Evicted blobs are transparently lazy-fetched from `Storage` (`objects/<sha256>`) while the request that asked for them
-    waits, with SHA-256 integrity checks.
+    waits, with SHA-256 integrity checks. A blob that Storage does not have either, or only damaged, answers 404; a
+    Storage that refuses or is down answers 500 or 503.
   - One `FTS5` virtual table (`kv_fts`), searched only within the caller's namespace, provides full-text search with
     strict server-side literal quoting to prevent FTS5 operator injection.
   - Per-namespace byte quotas and monotonic `dirty_seq` tracking.

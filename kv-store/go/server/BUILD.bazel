@@ -26,6 +26,7 @@ go_test(
         "//kv-store/go/auth",
         "//kv-store/go/engine",
         "//packages/go-access",
+        "//packages/go-service",
     ],
 )
 
