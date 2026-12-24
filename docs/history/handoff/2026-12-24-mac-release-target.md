@@ -12,6 +12,7 @@ or tag already points at the commit, and `GITHUB_TOKEN` cannot be given that rig
 ([REST API, "Create a release"](https://docs.github.com/en/rest/releases/releases#create-a-release)). `main` had changed
 two workflow files meanwhile, so no re-run could have helped.
 
-The job now names `main`'s newest commit when a workflow file changed and the app's inputs did not. When they did, the
-run of that push publishes. The changes that were waiting (todofy#1267
-and #1281) went out before this one, with a fresh run on the newest `main`: version 1.0.3507.
+The job now names `main`'s newest commit when a workflow file changed and the app did not
+(`.github/scripts/mac_app_changed.py --release`, on the comparison of todofy#1288). When the app changed too, the run of
+that push publishes. The changes that were waiting (todofy#1267 and #1281) went out before this one, with a fresh run on
+the newest `main`: version 1.0.3507.

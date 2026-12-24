@@ -1,11 +1,10 @@
-"""The Tasks Mac workflow after a run that failed or waited: the next push still builds an unpublished Mac change, a
-release names a commit that GitHub accepts, and re-running a failed publish brings the update feed up to its release.
-The workflow's own scripts run here as real shell, in a throwaway repository and against a synthetic gh."""
+"""The Tasks Mac workflow after a run that failed: re-running a failed publish brings the update feed up to its release.
+The workflow's own step runs here as real shell, against a synthetic gh. Which pushes build the app at all is
+test_mac_app_changed.py's."""
 
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,109 +45,6 @@ esac
 def script(job: str, name: str) -> str:
     steps = workflow_data(ROOT / WORKFLOW)["jobs"][job]["steps"]
     return next(step["run"] for step in steps if step.get("name") == name)
-
-
-class RepositoryTest(unittest.TestCase):
-    """A throwaway repository with the workflow in it."""
-
-    def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.git("init", "-q", "-b", "main")
-        (self.root / ".git/bin").mkdir()
-        (self.root / ".git/bin/python3").symlink_to(sys.executable)
-        for name in (WORKFLOW, ".github/scripts/own_changes.py"):
-            (self.root / name).parent.mkdir(parents=True)
-            shutil.copy(ROOT / name, self.root / name)
-        self.catalog = 0
-        self.bump_catalog()
-
-    def git(self, *arguments: str) -> str:
-        identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-        return subprocess.check_output(["git", *identity, *arguments], cwd=self.root, text=True).strip()
-
-    def write(self, name: str, text: str) -> None:
-        (self.root / name).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / name).write_text(text)
-        self.git("add", ".")
-        self.git("commit", "-qm", "fixture")
-
-    def bump_catalog(self) -> None:
-        self.catalog += 1
-        self.write("pnpm-workspace.yaml", f'  "@bufbuild/buf": "1"\n  other: "{self.catalog}"\n')
-
-    def output(self, job: str, name: str, **variables: str) -> str:
-        """What a step writes to its outputs."""
-        output = self.root / ".git/result"
-        output.write_text("")
-        env = os.environ | {
-            "PATH": f"{self.root}/.git/bin{os.pathsep}{os.environ['PATH']}",
-            "GITHUB_OUTPUT": str(output),
-            **variables,
-        }
-        subprocess.run(["bash", "-e", "-c", script(job, name)], cwd=self.root, env=env, check=True, capture_output=True)
-        return output.read_text()
-
-
-class CatalogFilterTest(RepositoryTest):
-    def builds(self, ref: str) -> bool:
-        """Whether a push of the last commit alone builds the app."""
-        name = "Exclude catalog-only updates that leave Buf unchanged"
-        return self.output("inputs", name, GITHUB_REF=ref, BEFORE=self.git("rev-parse", "HEAD^")) == ""
-
-    def test_main_builds_until_the_mac_change_is_released(self) -> None:
-        self.write("tasks/mac/A.swift", "1")
-        self.bump_catalog()
-        self.assertTrue(self.builds("refs/heads/main"), "nothing was ever released")
-        self.git("tag", "tasks-mac-v1.0")
-        self.write("links/worker.ts", "1")
-        self.bump_catalog()
-        self.assertFalse(self.builds("refs/heads/main"), "only the catalog and another app changed since the release")
-        # The run of this change failed, so no release holds it when the next push only bumps the catalog.
-        self.write("tasks/mac/A.swift", "2")
-        self.bump_catalog()
-        self.assertTrue(self.builds("refs/heads/main"))
-        self.git("tag", "tasks-mac-v1.1")
-        self.bump_catalog()
-        self.assertFalse(self.builds("refs/heads/main"))
-
-    def test_a_branch_builds_its_own_mac_change_after_a_catalog_push(self) -> None:
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.git("checkout", "-q", "-b", "topic")
-        self.bump_catalog()
-        self.assertFalse(self.builds("refs/heads/topic"))
-        self.write("tasks/mac/A.swift", "1")
-        self.bump_catalog()
-        self.assertTrue(self.builds("refs/heads/topic"))
-
-
-class ReleaseTargetTest(RepositoryTest):
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("tasks/mac/A.swift", "1")
-        self.built = self.git("rev-parse", "HEAD")
-
-    def target(self) -> str:
-        """The commit that the release of the built one names while main stands at HEAD."""
-        output = self.output("release", "Choose the commit that the release names", GITHUB_SHA=self.built)
-        return output.removeprefix("commit=").strip()
-
-    def test_the_release_names_the_commit_it_was_built_from(self) -> None:
-        self.assertEqual(self.target(), self.built)
-        self.write("links/worker.ts", "1")
-        self.write("tasks/mac/A.swift", "2")
-        self.assertEqual(self.target(), self.built, "GitHub refuses only over workflow files")
-
-    def test_main_that_changed_a_workflow_meanwhile_is_named_instead(self) -> None:
-        self.write(".github/workflows/settings.yml", "on: push")
-        self.write("links/worker.ts", "1")
-        self.assertEqual(self.target(), self.git("rev-parse", "HEAD"))
-
-    def test_a_build_without_mains_newest_changes_is_left_to_their_run(self) -> None:
-        self.write(".github/workflows/settings.yml", "on: push")
-        self.write("tasks/mac/A.swift", "2")
-        self.assertEqual(self.target(), "")
 
 
 class PublishTest(unittest.TestCase):
