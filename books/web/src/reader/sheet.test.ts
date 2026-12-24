@@ -21,6 +21,11 @@ describe('a chapter on its sheet', () => {
     expect(set.querySelectorAll('.l > i.k')).toHaveLength(2);
   });
 
+  it('keeps where the next page begins inside code', async () => {
+    const set = await text('<pre id="b1" data-p="3"><code>one\ntw<a class="pg" data-p="4"></a>o</code></pre>');
+    expect(set.querySelectorAll('.l')[1]?.innerHTML).toBe('tw<a class="pg" data-p="4"></a>o\n');
+  });
+
   it('tells pictures their shape before they arrive', async () => {
     const set = await text(
       '<p id="b1"><img src="f/a.webp" width="300" height="200" alt=""></p>',

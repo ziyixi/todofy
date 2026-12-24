@@ -6,7 +6,7 @@ import { bin, max, range, sum } from 'd3-array';
 import { scaleLinear, scaleSqrt } from 'd3-scale';
 import { pointer, select } from 'd3-selection';
 import { area, curveMonotoneX } from 'd3-shape';
-import { chapterAt, printed, type Chapter, type Span, type Text } from '../text.ts';
+import { chapterAt, pageAt, printed, type Chapter, type Span, type Text } from '../text.ts';
 
 /** What the strip needs of a book: a shelf knows its length only, an open book its chapters too. */
 export interface StripBook {
@@ -21,6 +21,8 @@ export interface StripState {
   readonly hits?: readonly number[];
   /** Where the reader is. */
   readonly letter?: number;
+  /** Only the bar, halfway up: a thin line at the foot of a page. */
+  readonly thin?: boolean;
 }
 
 export interface Seek {
@@ -32,6 +34,8 @@ export interface Seek {
 const BAR = 6;
 const FOOT = 14;
 const EDGE = 6;
+/** Chapters narrower than this are one line: the gaps between them would be all there is to see. */
+const CHAPTER_PX = 7;
 /** How much a mark counts in the places beside its own. */
 const NEAR = [0.3, 0.7, 1, 0.7, 0.3];
 
@@ -50,10 +54,10 @@ export function drawStrip(svg: SVGSVGElement, book: StripBook, state: StripState
   const width = svg.clientWidth || 320;
   const height = svg.clientHeight || 46;
   const x = scaleLinear([0, Math.max(1, book.n)], [EDGE, width - EDGE]).clamp(true);
-  const top = height - FOOT;
+  const { marks = [], spans = [], hits = [], letter, thin = false } = state;
+  const top = thin ? (height - BAR) / 2 : height - FOOT;
   const root = select(svg).attr('viewBox', `0 0 ${String(width)} ${String(height)}`);
   root.selectAll('*').remove();
-  const { marks = [], spans = [], hits = [], letter } = state;
   if (marks.length > 0) {
     const heights = hills(marks, book.n, width);
     const y = scaleSqrt([0, Math.max(2, max(heights, ({ high }) => high) ?? 2)], [top - 3, 3]);
@@ -75,7 +79,8 @@ export function drawStrip(svg: SVGSVGElement, book: StripBook, state: StripState
       .attr('height', BAR)
       .attr('rx', 1.5);
   };
-  for (const { s, n } of book.chapters) bar('chapter', s, s + n, 1);
+  if (width / book.chapters.length < CHAPTER_PX) bar('chapter', 0, book.n, 1);
+  else for (const { s, n } of book.chapters) bar('chapter', s, s + n, 1);
   for (const [from, to] of spans) bar('read', from, to, 1.5);
   for (const hit of hits) {
     root
@@ -106,10 +111,8 @@ export function seekOn(svg: SVGSVGElement, text: Text, seek: Seek, signal: Abort
     const letter = x.invert(pointer(event, svg)[0]);
     const chapter = text.chapters[chapterAt(text, letter)];
     if (held) select(svg).select('.pin').attr('cx', x(letter));
-    if (chapter !== undefined) {
-      const page = Math.round(chapter.p + ((letter - chapter.s) / Math.max(1, chapter.n)) * (chapter.p1 - chapter.p));
-      seek.tip({ x: x(letter), chapter: chapter.t, page: printed(text, page) });
-    }
+    if (chapter !== undefined)
+      seek.tip({ x: x(letter), chapter: chapter.t, page: printed(text, pageAt(text, letter)) });
     return letter;
   };
   const leave = (): void => {

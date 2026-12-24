@@ -74,6 +74,19 @@ function holding(store: Store, lease: string, now: number): { job: JobRow; book:
   return held;
 }
 
+/**
+ * A converter that makes better books than any before it makes those on the shelf anew. Their text stays readable
+ * meanwhile, and places, marks and notes find their words again. A scanned book is left as it is: a model may have to
+ * read its pages again, for money.
+ */
+function renew(store: Store, edition: number, now: number): void {
+  if (edition <= store.converterEdition()) return;
+  store.seeEdition(edition);
+  const scanned = store.readings();
+  for (const book of store.books())
+    if (book.state === State.READY && book.deleted_at === null && !scanned.has(book.id)) store.enqueue(book, now);
+}
+
 /** Gives the caller the first book that waits and still has a try left. */
 function claim(store: Store, now: number): JobRow | null {
   for (const job of store.jobs()) {
@@ -127,8 +140,11 @@ function facts(request: FinishBookRequest) {
 type Call = OwnerCall<ApiState>;
 
 export const convertHandlers: ServiceHandlers<ShapeOf<typeof BooksConvertService>, Call> = {
-  async claimBook(_request, { env, now }) {
-    const job = env.transact(() => claim(env.store, now));
+  async claimBook({ edition }, { env, now }) {
+    const job = env.transact(() => {
+      renew(env.store, edition, now);
+      return claim(env.store, now);
+    });
     const book = job === null ? undefined : env.store.book(job.book);
     if (job === null || book === undefined) return create(ClaimBookResponseSchema, {});
     await env.arm();

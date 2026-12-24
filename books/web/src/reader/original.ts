@@ -41,7 +41,7 @@ export class Original {
     );
     reader.frame.root.append(this.root);
     reader.frame.tools.original.addEventListener('click', () => this.toggle());
-    reader.frame.pageButton.addEventListener('click', () => this.toggle());
+    reader.frame.quick.original.addEventListener('click', () => this.toggle());
     this.image.addEventListener('load', () => this.image.classList.remove('waiting'));
     this.image.addEventListener('error', () => {
       if (!this.root.hidden) toast('这一页的照片没有打开，检查一下网络', { tone: 'danger' });

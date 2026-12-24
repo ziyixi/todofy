@@ -91,6 +91,14 @@ def key(text: str) -> str:
     return re.sub(r"[^\w]+|_", "", unicodedata.normalize("NFKC", text)).lower()
 
 
+_NUMBER = re.compile(r"^(chapter|part|appendix)?\s*([\dA-Z]{1,3}|[IVXLC]+)([.\d]*)[.:]?\s+", re.IGNORECASE)
+
+
+def name_key(title: str) -> str:
+    """What two printings of one heading share when only one of them carries its number."""
+    return key(_NUMBER.sub("", title))
+
+
 _SCRIPT = {
     "B": "\u212c",
     "E": "\u2130",

@@ -9,18 +9,19 @@ import type { Reading } from '../reading.ts';
 import {
   chapterAt,
   chapterOfBlock,
+  chapterOfPage,
   chapterRows,
   clamp,
+  pageWords,
   percent,
   printed,
   share,
-  wordsOf,
   type Span,
   type Text,
 } from '../text.ts';
 import type { Frame } from './frame.ts';
 import { geometry, type Geometry } from './geometry.ts';
-import { pageFor, spotOn, type Leaf, type Spot } from './position.ts';
+import { blockIn, pageFor, pageStart, spotIn, spotOn, type Leaf, type Spot } from './position.ts';
 import { lay, sheetOf } from './sheet.ts';
 
 const TURN = 'transform 230ms cubic-bezier(.22,.7,.25,1)';
@@ -34,8 +35,8 @@ const DRIFT = 3000;
 /** Letters another device must be ahead before it is worth saying. */
 const FAR = 400;
 
-/** Where to go: a spot, a letter of the book, or an end of a chapter. */
-type Aim = Spot | 'start' | 'end';
+/** Where to go in a chapter: a spot, a page of the file, or an end. */
+type Aim = Spot | number | 'start' | 'end';
 
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -162,11 +163,18 @@ export class Reader {
   private find(leaf: Leaf, aim: Aim): { readonly page: number; readonly spot: Spot | null } {
     if (aim === 'start') return { page: 0, spot: null };
     if (aim === 'end') return { page: leaf.pages - 1, spot: null };
+    if (typeof aim === 'number') {
+      const spot = pageStart(this.text, leaf, aim);
+      return { page: (spot && pageFor(leaf, spot, this.geo)) ?? leaf.pages - 1, spot };
+    }
     const page = pageFor(leaf, aim, this.geo);
     const chapter = this.text.chapters[leaf.chapter];
     if (chapter === undefined) return { page: 0, spot: null };
     if (page !== null) {
-      if (aim.letter === 0) return { page, spot: null };
+      if (aim.letter === 0) {
+        const block = blockIn(leaf.text, aim.block);
+        return { page, spot: block && spotIn(this.text, leaf, block, aim.offset) };
+      }
       const there = spotOn(this.text, leaf, page, this.geo);
       if (Math.abs(there.letter - aim.letter) < DRIFT) return { page, spot: aim };
     }
@@ -203,14 +211,15 @@ export class Reader {
     const { frame, text, leaf, spot } = this;
     if (leaf === null || spot === null) return;
     const title = text.chapters[leaf.chapter]?.t ?? '';
-    const number = printed(text, spot.page);
     const part = percent(share(spot.letter, text.n));
     const last = this.atEnd;
+    const where = pageWords(text, spot.page);
     frame.title.textContent = text.title;
     frame.chapter.textContent = title;
     frame.runningTitle.textContent = title;
     frame.progress.textContent = last ? '读完' : part;
-    frame.pageButton.textContent = number === null ? '看原页' : `原书第 ${String(number)} 页`;
+    frame.quick.jump.textContent = where;
+    frame.quick.jump.setAttribute('aria-label', `${where}，换一页`);
     frame.chapterCount.textContent = `本章第 ${String(this.page + 1)} 页，共 ${String(leaf.pages)} 页`;
     frame.bookCount.textContent = last ? '全书读完' : `全书 ${part}`;
   }
@@ -297,12 +306,15 @@ export class Reader {
     await this.enter(this.chapterOf(spot), spot);
   }
 
-  async goTo(spot: Spot, remember = true): Promise<void> {
+  private async go(chapter: number, aim: Aim, remember = true): Promise<void> {
     if (remember && this.spot !== null) this.offer(this.spot);
-    const chapter = this.chapterOf(spot);
-    if (this.leaf?.chapter !== chapter) return this.enter(chapter, spot);
-    const found = this.find(this.leaf, spot);
+    if (this.leaf?.chapter !== chapter) return this.enter(chapter, aim);
+    const found = this.find(this.leaf, aim);
     this.show(found.page, false, found.spot);
+  }
+
+  goTo(spot: Spot, remember = true): Promise<void> {
+    return this.go(this.chapterOf(spot), spot, remember);
   }
 
   goBlock(block: string): Promise<void> {
@@ -320,11 +332,9 @@ export class Reader {
     this.show(Math.floor(share(letter - here.s, Math.max(1, here.n)) * 0.9999 * leaf.pages), false);
   }
 
-  /** To the first words of a page of the file. */
-  async goPage(page: number): Promise<void> {
-    const rows = await wordsOf(this.text);
-    const row = rows.find((each) => each[2] >= page) ?? rows.at(-1);
-    if (row !== undefined) await this.goBlock(row[1]);
+  /** To where a page of the file begins. */
+  goPage(page: number): Promise<void> {
+    return this.go(chapterOfPage(this.text, page), page);
   }
 
   // ---- the way back -----------------------------------------------------------------------------------------------

@@ -92,7 +92,7 @@ page's end that the next page opens with.
 | `readings` | How many pages of a scanned book a model read, and what that cost | yes |
 | `requests` | What a device said of its reading, by request ID, for 30 days: said again, it counts nothing | yes |
 | `leftovers` | Files to delete and when | yes |
-| `meta` | The shelf's order and its version | yes |
+| `meta` | The shelf's order and its version, and the converter's newest edition | yes |
 | `jobs` | What the converter works on | no: queued again |
 | `passages` | Every paragraph, for the search | no: read again from the converted files |
 
@@ -119,6 +119,14 @@ back. Until it is purged it also takes what a device read and marked before it h
 words of every block), `cover.webp`, `f/*.webp` (figures and formulas) and `p/*.webp` (the original pages). The page treats
 them as a stranger's: `web/src/clean.ts` parses them in a document that runs nothing and lets through only what is on its
 lists, and the content security policy allows no script or style but the page's own.
+
+The contents are the PDF's own outline, each entry led to the block its title stands in, or else to the top of its page
+(`books-convert/src/books_convert/contents.py`). An outline of chapters only keeps the headings found between them, one
+level down. A file without an outline, or with one whose titles are not on its pages, gets the headings found.
+
+A converter that makes better books than the one before says so when it asks for work (`ClaimBookRequest.edition`). At the
+first such call every converted book goes back to the queue by itself, its old text readable until the new one is there. A
+book whose pages a model read stays as it is: reading them again could cost money, and the owner can ask for it.
 
 R2 fails now and then for some seconds. The Worker reads a file a second time, and the page asks again for one that did
 not come (`web/src/again.ts`): a browser shows a picture that failed once as a broken one until the page is loaded anew.
@@ -162,6 +170,13 @@ seconds after the last page turn, or as the page is put away, and a mark at once
 browser's storage (`web/src/outbox.ts`), which all windows of the page share. It leaves there only when the server took it,
 or refused it in a way that will not change; a login that ran out, a lost network or an error of the service change
 nothing. What was read adds to the day, so it carries a request ID and counts once however often it is sent.
+
+A quiet row stands over and under the text of every page: the shelf, the contents and the menu above; the printed page,
+the whole book as a line to press or drag, and the original page below. The page number opens a field for another one
+(`web/src/reader/jump.ts`), which counts as the book prints its pages. A page begins at its first block, or inside the
+paragraph, list, code or table that crosses into it, where the converter left a mark. After a jump a button leads back for
+four page turns. All of it works from the files a kept book has on the device. A press in the middle of the page still
+opens the bars with everything else.
 
 ## Without a network
 

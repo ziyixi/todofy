@@ -62,6 +62,7 @@ export class Panels {
     reader.frame.root.append(this.shade, this.panel);
     for (const name of Object.keys(NAMES) as PanelName[])
       reader.frame.tools[name].addEventListener('click', () => this.toggle(name));
+    reader.frame.quick.contents.addEventListener('click', () => this.toggle('contents'));
     addEventListener(
       'keydown',
       (event) => {

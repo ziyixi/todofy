@@ -116,7 +116,8 @@ export function hands(reader: Reader, marks: Marks, bars: () => void): void {
   stage.addEventListener(
     'pointerdown',
     (event) => {
-      if (event.button !== 0 || !(event.target instanceof Element) || event.target.closest('button') !== null) return;
+      if (event.button !== 0 || !(event.target instanceof Element) || event.target.closest('button, .seek') !== null)
+        return;
       marks.held = true;
       const box = event.target.closest('.slide');
       now.press = {
@@ -173,7 +174,9 @@ export function hands(reader: Reader, marks: Marks, bars: () => void): void {
     'keydown',
     (event) => {
       if (typing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.target instanceof Element && event.target.closest('button, a, dialog, .panel') !== null) return;
+      const at = event.target instanceof Element ? event.target : null;
+      // A button that was pressed keeps the focus: the arrows still turn the page, the space bar presses it again.
+      if (at?.closest(event.key === ' ' ? 'button, a, dialog, .panel' : 'dialog, .panel') != null) return;
       const on = reader.geo.upright ? -1 : 1;
       const by = { ArrowRight: on, ArrowLeft: -on, PageDown: 1, PageUp: -1, ArrowDown: 1, ArrowUp: -1, ' ': 1 }[
         event.key

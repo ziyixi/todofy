@@ -4,13 +4,14 @@ import { hands } from './hands.ts';
 import type { Marks } from './marks.ts';
 import type { Reader } from './reader.ts';
 
-const closing = new AbortController();
+let closing: AbortController;
 const bars = vi.fn();
 const turn = vi.fn();
 const pull = vi.fn();
 let stage: HTMLElement;
 
 beforeEach(() => {
+  closing = new AbortController();
   const parts = frame();
   ({ stage } = parts);
   document.body.append(parts.root);
@@ -20,7 +21,10 @@ beforeEach(() => {
   const marks = { held: false, selected: () => null, at: () => null, offerSoon: () => undefined };
   hands(reader as unknown as Reader, marks as unknown as Marks, bars);
 });
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  closing.abort();
+  vi.clearAllMocks();
+});
 
 const pointer = (type: string, x: number): void => {
   stage.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 300 }));
@@ -48,5 +52,17 @@ describe('hands on the page', () => {
     expect(turn.mock.calls).toEqual([[1], [1]]);
     click(200);
     expect(bars).toHaveBeenCalledOnce();
+  });
+
+  it('leave the line under the text alone, and a pressed button does not stop the arrows', () => {
+    const press = (type: string, on: Element | null): void => {
+      on?.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 390, clientY: 690 }));
+    };
+    press('pointerdown', stage.querySelector('.seek .strip'));
+    press('pointerup', stage);
+    expect(turn).not.toHaveBeenCalled();
+    const button = stage.querySelector('button');
+    for (const key of [' ', 'ArrowRight']) button?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    expect(turn.mock.calls).toEqual([[1]]);
   });
 });

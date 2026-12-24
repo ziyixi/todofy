@@ -27,4 +27,12 @@ describe('the strip of a book', () => {
     expect(numbers(svg, '.pin', 'cx')).toEqual([160]);
     expect(svg.querySelectorAll('.hill')).toHaveLength(1);
   });
+
+  it('is one line when the chapters are too many to tell apart, halfway up when it is thin', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const chapters = Array.from({ length: 50 }, (_, k) => ({ s: 2 * k, n: 2 }));
+    drawStrip(svg, { n: 100, chapters }, { letter: 50, thin: true });
+    expect(numbers(svg, '.chapter', 'y')).toEqual([20]);
+    expect(numbers(svg, '.pin', 'cy')).toEqual([23]);
+  });
 });

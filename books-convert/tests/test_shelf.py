@@ -67,6 +67,7 @@ class ShelfTest(unittest.TestCase):
         self.assertEqual(shelf.claim(), BOOK)
         self.assertIsNone(shelf.claim())
         self.assertEqual(self.asked[0].url.path, "/api/convert/v1/books:claim")
+        self.assertEqual(json.loads(self.asked[0].content), {"edition": subject.EDITION})
         self.assertEqual(self.asked[0].headers["authorization"], "Bearer old")
         self.assertNotIn("python", self.asked[0].headers["user-agent"])
 
