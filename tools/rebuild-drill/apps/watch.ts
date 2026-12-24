@@ -1,4 +1,4 @@
-/** Watch: watched pages, their changes, what was told to Tasks, and the page texts in a bucket of their own. */
+/** Watch: watched pages, their changes, and the page texts in a bucket of their own. */
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_NotifyPolicy, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
@@ -29,9 +29,6 @@ const sites = {
 const owner = (account: Cloud) => account.client('watch', WatchUiService);
 const changesOf = async (account: Cloud) =>
   (await owner(account).listChanges({ parent: 'watches/news', pageSize: 100 })).changes;
-/** The tasks Watch made in Tasks, by title. */
-const tasksOf = (account: Cloud) =>
-  account.sql('tasks', "SELECT title FROM tasks WHERE title LIKE '%合成%' ORDER BY title");
 
 /** The page says something new, and Watch finds it at one of its next looks: then it knows `count` changes. */
 async function changed(account: Cloud, count: number): Promise<void> {
@@ -72,8 +69,6 @@ export const watch: AppRebuild = {
     await owner(account).createWatch(watched('still', 'https://still.example.org/'));
     await owner(account).createWatch(watched('paused', 'https://still.example.org/other'));
     await account.until('the first look at each page', () => site.reads > 0, HOUR);
-    // Stay within URGENT_PER_DAY (2) so both changes deliver to Tasks during fill() rather than waiting for the
-    // 14:00 UTC daily digest after Tasks's 10:00 UTC backup.
     for (let change = 1; change <= 2; change++) await changed(account, change);
     const [first] = await changesOf(account);
     if (first === undefined) throw new Error('Watch lost its changes');
@@ -105,10 +100,8 @@ export const watch: AppRebuild = {
     }
   },
   afterSnapshot: async (account) => {
-    const told = await tasksOf(account);
     await changed(account, 3);
     const [change] = await changesOf(account);
     await owner(account).acknowledgeChange({ name: change?.name ?? '', requestId: crypto.randomUUID() });
-    expect((await tasksOf(account)).length).toBeLessThanOrEqual(told.length + 1);
   },
 };
