@@ -409,6 +409,7 @@ async def test_strict_json_rejection(tmp_path, fake_router, raw):
         ({"code": 3}, "configuration"),
         ({"code": 4}, "timeout"),
         ({"code": 8}, "rate_limit"),
+        ({"code": 8, "reason": "MODEL_QUOTA"}, "quota"),
         ({"code": 8, "reason": "CALLER_SPEND_LIMIT"}, "configuration"),
         ({"code": 9, "reason": "MODEL_REFUSED"}, "invalid_output"),
         ({"code": 9, "reason": "CONVERSATION_CLOSED"}, "unavailable"),

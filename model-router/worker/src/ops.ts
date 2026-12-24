@@ -5,12 +5,10 @@
  * RouterEngine's run ledger, which runs backup_now and pause_background_callers (ops-catalog.ts); and
  * common.settings.v1's listSettings, which Home calls while the status carries setting_refused.
  */
-import { drillOps } from '@ziyixi/backup-kit';
-import { backupReport } from '@ziyixi/backup-kit/host';
+import { backupOps, drillOps } from '@ziyixi/backup-kit';
 import { joinParts, type SignalFacts, type StatusRead, writeStatus } from '@ziyixi/ops-kit';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as settings from '@ziyixi/proto/common/settings/v1/settings_wire';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { listSettings, refusedSettings } from '@ziyixi/settings-kit';
 import { within } from '@ziyixi/worker-kit/dependency';
@@ -26,10 +24,12 @@ import {
 } from './budget.ts';
 import { budgetSetting } from './settings.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
+import { providerFor } from './catalog.ts';
 import type { RouterEngine } from './engine.ts';
 import { DRILL_PACE } from './drill.ts';
 import { MODEL_ROUTER_CAPABILITIES, type CallerPause } from './ops-catalog.ts';
 import type { Env } from './types.ts';
+import { SIGNALS } from './signals.ts';
 
 /**
  * The credentials app.toml marks for the owner's offline copy: status() reports their fingerprints, never a value
@@ -65,31 +65,50 @@ const AUTH_FAILURES = 3;
 /** The shortest machine token that passes without machine_credential_short. */
 const MIN_TOKEN_LENGTH = 32;
 
+/** The calls without an end long after they should have one, by model: how many, and when the oldest began. */
+interface StuckCalls {
+  readonly model: string;
+  readonly calls: number;
+  readonly oldest: number;
+}
+
+/** model_execution_unknown's numbers: how many, how old the oldest is, and `provider_<name>` with each provider's. */
+export function stuckMetrics(rows: readonly StuckCalls[], now: number): Record<string, number> {
+  const providers: Record<string, number> = {};
+  for (const { model, calls } of rows) {
+    const name = `provider_${providerFor(model) || 'unknown'}`;
+    providers[name] = (providers[name] ?? 0) + calls;
+  }
+  return {
+    count: rows.reduce((sum, { calls }) => sum + calls, 0),
+    oldest_minutes: Math.floor((now - Math.min(...rows.map(({ oldest }) => oldest))) / 60_000),
+    ...providers,
+  };
+}
+
 /** The signals for stuck calls, a broken budget premise, an active caller pause and maintenance. */
 function callSignals(
   now: number,
   facts: {
-    stale: number;
+    stuck: readonly StuckCalls[];
     premises: ReturnType<typeof premiseReport> | null;
     pause: CallerPause | null;
     maintenance: boolean;
   },
-): SignalFacts[] {
-  const { stale, premises, pause, maintenance } = facts;
-  const signals: SignalFacts[] = [];
-  if (maintenance) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
-  if (stale) signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stale } });
+): SignalFacts<keyof typeof SIGNALS>[] {
+  const { stuck, premises, pause, maintenance } = facts;
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
+  if (maintenance) signals.push({ code: 'maintenance_mode' });
+  if (stuck.length > 0) signals.push({ code: 'model_execution_unknown', metrics: stuckMetrics(stuck, now) });
   if (premises && (premises.calls > 0 || premises.batches > 0))
     signals.push({
       code: 'budget_premise_broken',
-      severity: Severity.WARNING,
       metrics: { calls_over_bound: premises.calls, batches_over_reservation: premises.batches },
     });
   // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
   if (pause) {
     signals.push({
       code: 'op_paused',
-      severity: Severity.INFO,
       metrics: { seconds_left: Math.ceil((pause.until - now) / 1000) },
       since: new Date(pause.since).toISOString(),
     });
@@ -138,40 +157,36 @@ async function spendAndKeySignals(
   env: Env,
   store: Store,
   now: number,
-): Promise<{ signals: SignalFacts[]; counters: Record<string, number> }> {
+): Promise<{ signals: SignalFacts<keyof typeof SIGNALS>[]; counters: Record<string, number> }> {
   const estimates = await monthEstimates(store, now);
   const budget = await store.budget();
-  const signals: SignalFacts[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   const anthropic = estimates.find(([provider]) => provider === 'anthropic')?.[1];
   const anthropicStop = providerStop(budget, 'anthropic', now);
   if (anthropic !== undefined && anthropic >= SPEND_WARN_SHARE * anthropicStop && anthropic < anthropicStop)
     signals.push({
       code: 'anthropic_spend_80',
-      severity: Severity.WARNING,
       metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
     });
   const stopped = estimates.filter(([provider, cost]) => cost >= providerStop(budget, provider, now));
   if (stopped.length)
     signals.push({
       code: 'api_spend_limit',
-      severity: Severity.WARNING,
       metrics: Object.fromEntries(stopped.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)])),
     });
   const refusedBudget = refusedSettings([budgetSetting(env.DB)]);
   if (refusedBudget)
     signals.push({
       code: 'setting_refused',
-      severity: Severity.WARNING,
       metrics: { count: refusedBudget.count },
       since: new Date(refusedBudget.sinceMs).toISOString(),
     });
   const callers = await callersAtLimit(store, budget, now);
-  if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: callers });
+  if (callers) signals.push({ code: 'caller_spend_limit', metrics: callers });
   const refused = (await store.authFailures(now - DAY).catch(() => [])).filter((row) => row.failures >= AUTH_FAILURES);
   if (refused.length)
     signals.push({
       code: 'provider_auth_failed',
-      severity: Severity.CRITICAL,
       metrics: Object.fromEntries(refused.map((row) => [`${row.provider}_auth_failures`, row.failures])),
     });
   if (
@@ -179,7 +194,7 @@ async function spendAndKeySignals(
       (token) => token && token.length < MIN_TOKEN_LENGTH,
     )
   )
-    signals.push({ code: 'machine_credential_short', severity: Severity.WARNING, metrics: {} });
+    signals.push({ code: 'machine_credential_short' });
   const counters = Object.fromEntries(
     estimates.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)]),
   );
@@ -187,7 +202,7 @@ async function spendAndKeySignals(
 }
 
 /** What D1 and RouterEngine say; it throws when one of them does not answer. */
-async function readStatus(env: Env, now: number, maintenance: boolean): Promise<StatusRead> {
+async function readStatus(env: Env, now: number, maintenance: boolean): Promise<StatusRead<keyof typeof SIGNALS>> {
   const row = await env.DB.prepare(
     "SELECT count(*) AS requests, sum(state = 'succeeded') AS succeeded, sum(state IN ('failed','cancelled','interrupted')) AS failed FROM requests WHERE started_ms >= ?",
   )
@@ -196,12 +211,12 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
   // Two days keep a stuck call visible past UTC midnight until the daily sweep marks it interrupted. A batch turn may
   // run for its context's lifetime (store.ts BATCH_STUCK_MS), a private batch until its caller collects it
   // (PRIVATE_BATCH_STUCK_MS).
-  const stuck = await env.DB.prepare(
-    `SELECT count(*) AS stale FROM requests WHERE state = 'running' AND started_ms >= ?1 AND started_ms < ?2
-        AND ${batchLostSql('?3', '?4')}`,
+  const { results: stuck } = await env.DB.prepare(
+    `SELECT model, count(*) AS calls, min(started_ms) AS oldest FROM requests
+        WHERE state = 'running' AND started_ms >= ?1 AND started_ms < ?2 AND ${batchLostSql('?3', '?4')} GROUP BY model`,
   )
     .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
-    .first<{ stale: number }>();
+    .all<StuckCalls>();
   const { drill, pause, cleanup, ...backup } = await engine(env).report();
   // Router's own estimates for the UTC month (design.md "Anthropic estimate"), and the spend and key signals.
   const store = new Store(env);
@@ -212,12 +227,11 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
     .premiseBreaches(new Date(now).toISOString().slice(0, 7), now - BATCH_BREACH_MS)
     .then(async (rows) => premiseReport(await store.budget(), rows, now))
     .catch(() => null);
-  const stale = stuck?.stale ?? 0;
   const calls = {
     requests_today: row?.requests ?? 0,
     succeeded_today: row?.succeeded ?? 0,
     failed_today: row?.failed ?? 0,
-    interrupted: stale,
+    interrupted: stuck.reduce((sum, { calls }) => sum + calls, 0),
   };
   const breaches =
     premises === null
@@ -229,10 +243,10 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
   return {
     modes: { maintenance },
     ...joinParts(
-      { counters: calls, signals: callSignals(now, { stale, premises, pause, maintenance }) },
-      { jobs: [cleanup] },
-      backupReport(backup, now),
-      drillOps(drill, now, { warning: Severity.WARNING }, DRILL_PACE),
+      { counters: calls, signals: callSignals(now, { stuck, premises, pause, maintenance }) },
+      { jobs: [cleanup, ...(backup.job ? [backup.job] : [])] },
+      backupOps(backup.backup, now),
+      drillOps(drill, now, DRILL_PACE),
       spend,
       { counters: breaches },
     ),
@@ -246,6 +260,7 @@ async function status(env: Env): Promise<wire.OpsStatus> {
   const found = await within('status', STATUS_READ_MS, readStatus(env, now, maintenance)).catch(() => null);
   const frame = {
     app: 'model-router',
+    cards: SIGNALS,
     now,
     host: env.PUBLIC_HOST,
     milliseconds: true,

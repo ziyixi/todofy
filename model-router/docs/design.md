@@ -212,7 +212,8 @@ Mailsort 的请求含脱敏邮件，书架的含书页，自动化的含论文�
 这些调用只存元数据与用量。自动化用 `flows.paper-summary` 和 `flows.worth-a-look` 区分用途。
 已过期的内容不因查看旧记录而恢复。旧记录及其原请求保持可读，目录和历史索引用真实模型身份。
 部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟（batch turn 为 7 小时，私有批次为 25 小时）的这类记录标为
-interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见。
+interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见，带上个数、最早一个等了
+多少分钟（`oldest_minutes`）和每家模型各几个（`provider_<名字>`）。
 未报告的服务端模型身份继续显示未知，不把配置值冒充供应商回报。
 
 用量由 `console-usage.ts` 从请求记录聚合。`GetUsage` 一天的范围按 UTC 小时、更长按 UTC 日分桶，每桶一个调用方和一个
@@ -254,7 +255,7 @@ Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API
 
 ### Ops signals
 
-`MAINTENANCE_MODE=true` 时，Ops 返回 `health=down`、`modes.maintenance=true` 和 critical 级的
+`MAINTENANCE_MODE=true` 时，Ops 返回 `health=down`、`modes.maintenance=true` 和
 `maintenance_mode` 信号，同时保留请求、备份和预算状态。仅暂停后台调用方时，信息提示不影响健康状态。
 D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=down` 和 critical 级的 `status_unavailable`，不让 Home 等到超时。
 

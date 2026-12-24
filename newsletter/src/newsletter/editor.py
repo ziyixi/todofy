@@ -446,7 +446,7 @@ _REFUSED = frozenset(
 _CATEGORIES = {
     "auth": "authentication",
     "bad_answer": "invalid_output",
-    "quota": "rate_limit",
+    "quota": "quota",
     "rate_limit": "rate_limit",
     "timeout": "timeout",
     "unavailable": "unavailable",

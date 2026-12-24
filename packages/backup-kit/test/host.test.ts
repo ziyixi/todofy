@@ -5,7 +5,6 @@
  */
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import type { OperationFacts, OpRunOutcome } from '@ziyixi/ops-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { expect, it, vi } from 'vitest';
 import {
   backupHost,
@@ -16,7 +15,7 @@ import {
   startCheck,
   type BackupHost,
 } from '../src/host.ts';
-import { d1Backup, MANIFEST, VERIFY_ERRORS, VERIFY_RETRY_MS } from '../src/index.ts';
+import { d1Backup, MANIFEST, VERIFY_ERRORS, VERIFY_RETRY_MS, verifyOps } from '../src/index.ts';
 import { Bucket, clock, database, NOW, objectStorage, PREFIX } from './helpers.ts';
 
 vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -115,7 +114,7 @@ it('checks the newest backup once a day, and reports what it found', async () =>
   const counters = { parts: 2, rows: 3, bytes: expect.any(Number) as number, failed_parts: 0 };
   expect(runOf(backup.getOpRun(passed.run_id, done))).toMatchObject({ state: 'succeeded', code: null, counters });
   expect(bucket.objects).toEqual(before);
-  expect(backupReport(backup.report(), done).counters).toMatchObject({
+  expect(verifyOps(backup.report().verify).counters).toMatchObject({
     backup_verify_ok: 1,
     backup_verify_at_ms: done,
   });
@@ -136,9 +135,7 @@ it('checks the newest backup once a day, and reports what it found', async () =>
     counters: { parts: 2, failed_parts: 2 },
   });
   const metrics = { part_missing: 1, sha256_mismatch: 1 };
-  expect(backupReport(backup.report(), next).signals).toEqual([
-    { code: 'backup_verify_failed', severity: Severity.WARNING, metrics },
-  ]);
+  expect(verifyOps(backup.report().verify).signals).toEqual([{ code: 'backup_verify_failed', metrics }]);
 });
 
 it('reads a part again after a failure, and ends a check that keeps failing or finds no manifest', async () => {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { digest } from '../src/keys.ts';
 import {
@@ -109,16 +108,14 @@ describe('committed KV backup manifests and parsing', () => {
     kvConfigured(kv, KEY, now - KV_STALE_MS - HOUR);
     kvConfigured(kv, KEY, now);
     expect(kvState(kv)).toEqual({ since: now - KV_STALE_MS - HOUR, at: null });
-    expect(kvOps(kvState(kv), now).signals).toEqual([
-      { code: 'kv_backup_stale', severity: Severity.WARNING, metrics: { has_backup: 0 } },
-    ]);
+    expect(kvOps(kvState(kv), now).signals).toEqual([{ code: 'kv_backup_stale', metrics: { has_backup: 0 } }]);
     kvCommitted(kv, now - 2 * HOUR);
     expect(map.get(KV_KEY)).toEqual({ since: now - KV_STALE_MS - HOUR, at: now - 2 * HOUR });
     expect(kvOps(kvState(kv), now)).toEqual({ counters: { kv_backup_age_hours: 2 }, signals: [] });
     const stale: KvBackupState = { since: now - 100 * HOUR, at: now - KV_STALE_MS - HOUR };
     expect(kvOps(stale, now)).toEqual({
       counters: { kv_backup_age_hours: 37 },
-      signals: [{ code: 'kv_backup_stale', severity: Severity.WARNING, metrics: { has_backup: 1 } }],
+      signals: [{ code: 'kv_backup_stale', metrics: { has_backup: 1 } }],
     });
   });
 });

@@ -37,7 +37,7 @@ statusFaults('example', ['DB', 'BACKUPS']); // the app, and the bindings its sta
 A status that reads several parts (its own work, the backup, the second copy) joins them with `joinParts(...)`; every
 plugin's part has the same shape, `{ counters, signals, lastBackupAt, jobs }`. A status whose modes say `maintenance` is
 `down`. Three more things are the app's to say: an entrypoint bound once per app it speaks for (Fleet's `VpsOps`) gets the
-binding's props as the second argument of `status`; `degrades(signal)` names the warnings that leave the app's own health
+binding's props as the second argument of `status`; `degrades(signal)` names the signals that leave the app's own health
 `ok`; and `down` says that the app is down for a reason that is no mode.
 
 ## What it holds
@@ -65,7 +65,7 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   ledger's order. `BackupNowFacts` (`configured`, `empty`, `active`, `lastComplete`) and `backupNowFactsRefusal(perUtcDay)`
   give backup_now's refusals over them (`backup_unconfigured` without the bucket, then `store_empty`), and
   `backupVerifyFactsRefusal(perUtcDay)` backup_verify's (`backup_missing` before the first complete backup).
-- **Stateless** (`src/stateless.ts`, `@ziyixi/ops-kit/stateless`): `statelessStatus(app, signals)`, the whole status of an
+- **Stateless** (`src/stateless.ts`, `@ziyixi/ops-kit/stateless`): `statelessStatus(app, SIGNALS, checks)`, the whole status of an
   app that holds no data: each signal is a check of its own configuration, which answers yes or no, or the names of what
   is wrong; they become the signal's metrics.
 - **Answers** (`src/answers.ts`): runOp's and getOpRun's result on the `Ops` entrypoint, input read strictly in the
@@ -73,9 +73,12 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   (`not_found` for a run getOpRun does not know); `runOutcome` and `readOutcome` build an `OpRunOutcome` in an object
   that answers one (InvalidInput is `invalid_input`, LedgerFull is `unavailable`).
 - **Status** (`src/status.ts`): ops-v1 `status()` and `setGuard()` for an app whose state lives in one SQLite object.
-  `writeStatus(frame, read)` writes the store's modes, signals (in the contract's order, `bySeverity`, at most as many
-  as it allows), counters and last backup, its health from the worst signal, and a down status with the frame's known
-  modes and `status_unavailable` when the read throws or breaks the contract; `joinParts`, `statusTime`,
+  `writeStatus(frame, read)` writes the store's modes, signals (in the contract's order, at most as many as it allows),
+  counters and last backup, its health from its signals, and a down status with the frame's known modes and
+  `status_unavailable` when the read throws or breaks the contract. A signal is a code with its numbers and never says
+  how bad it is: `frame.cards` is the app's generated `src/signals.ts`, each code it may report with what it costs the
+  owner (its card's `loss`, [Signals](../../docs/service-catalog.md#signals)), and the severity, the order and the health
+  come from there. A code without a card does not compile. `joinParts`, `statusTime`,
   `statusSignal`, `accessSignals` (`access_not_configured` with the settings that are wrong, from
   `ownerService(...).accessProblems(env)`) and `uiUrl` are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input,
   now, shed, write)` reads the input strictly, and `ShedRules` (the jobs a shed defers and how far ahead its until may

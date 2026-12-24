@@ -4,6 +4,7 @@
  * Todofy), each with a timeout, the contract's error codes and the wire codec on both sides: what the dashboard sends
  * is checked with the contract's rules first, every answer is read with them. Results are values, never exceptions.
  */
+import { isRecord } from '@ziyixi/backup-copy';
 import type { DescMessage, DescMethod } from '@ziyixi/proto/protobuf';
 import {
   CanaryConsumerService,
@@ -34,6 +35,7 @@ import type { AppErrorCode, OpsApp } from './api-types.ts';
 import type { Env } from './env.ts';
 import { REGISTRY } from './registry.ts';
 import type { StatusSource } from './registry-types.ts';
+import { severityOf, type SignalCard } from './signal-cards.ts';
 
 export const OPS_TIMEOUT_MS = 10_000;
 /** An answer larger than this (as JSON) is `invalid_output`; the contract's bounds keep real ones far smaller. */
@@ -149,13 +151,27 @@ export const asStartCanaryResult: Conformer<ops.StartCanaryResult> = conformer(S
 export const asCanaryDelivery: Conformer<ops.CanaryDelivery> = conformer(CanaryDeliverySchema);
 export const asCanaryResult: Conformer<ops.CanaryResult> = conformer(CanaryResultSchema);
 
-/** An OpsStatus of any app: a probe's body (probe.ts), whose app Home does not bind. */
-export const asAnyStatus: Conformer<ops.OpsStatus> = conformer(OpsStatusSchema);
-
-/** An OpsStatus of `app` (the contract allows every app). */
-export function asStatus(app: OpsApp): Conformer<ops.OpsStatus> {
+/**
+ * An OpsStatus of entry `source`: a probe's body (probe.ts), whose app Home does not bind. An app says which error it
+ * has; how bad each one is stands on its card in `cards`, so whatever the app says of that is not read.
+ */
+export function asEntryStatus(source: string, cards: readonly SignalCard[]): Conformer<ops.OpsStatus> {
   return (value) => {
-    const status = conform(OpsStatusSchema, value);
+    if (!isRecord(value) || !Array.isArray(value.signals)) return conform(OpsStatusSchema, value);
+    const signals = value.signals.map((signal: unknown) =>
+      isRecord(signal) && typeof signal.code === 'string'
+        ? { ...signal, severity: severityOf(cards, source, signal.code) }
+        : signal,
+    );
+    return conform(OpsStatusSchema, { ...value, signals });
+  };
+}
+
+/** An OpsStatus of `app`, which Home binds (the contract allows every app). */
+export function asStatus(app: OpsApp, cards: readonly SignalCard[]): Conformer<ops.OpsStatus> {
+  const read = asEntryStatus(app, cards);
+  return (value) => {
+    const status = read(value);
     return status !== null && status.app === app ? status : null;
   };
 }
@@ -222,8 +238,8 @@ export function opsBinding(env: Bindings, app: OpsApp): ops.OpsService | undefin
   return source === undefined ? undefined : env[source.binding];
 }
 
-export function opsStatus(env: Bindings, app: OpsApp): Promise<OpsCall<ops.OpsStatus>> {
-  return callOps(() => opsBinding(env, app)?.status() ?? missing(), asStatus(app));
+export function opsStatus(env: Bindings, app: OpsApp, cards: readonly SignalCard[]): Promise<OpsCall<ops.OpsStatus>> {
+  return callOps(() => opsBinding(env, app)?.status() ?? missing(), asStatus(app, cards));
 }
 
 /** setGuard only on an entry the registry guards (`status.guard`); any other is refused before a call. */

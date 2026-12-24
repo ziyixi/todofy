@@ -7,7 +7,6 @@
  */
 import { createHash } from 'node:crypto';
 import { limited } from '@ziyixi/worker-kit/dependency';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DRILL_KEY, type DrillSource, type DrillState } from '../src/drill.ts';
 import { VPS_APP } from '../src/vps-backup.ts';
@@ -392,7 +391,7 @@ describe('the copy in Ops', () => {
   });
 
   it('warns once a newer backup waited past the stale time', () => {
-    const stale = { code: 'vps_copy_stale', severity: Severity.WARNING };
+    const stale = { code: 'vps_copy_stale' };
     expect(copyOps(base, NOW + COPY_STALE_MS, NOW + COPY_STALE_MS).signals).toEqual([]);
     expect(copyOps(base, NOW + COPY_STALE_MS, NOW + COPY_STALE_MS + 1).signals).toEqual([
       { ...stale, metrics: { has_copy: 0 } },

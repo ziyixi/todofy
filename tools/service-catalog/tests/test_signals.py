@@ -281,6 +281,27 @@ class FileTests(Case):
             ],
         )
 
+    def test_an_apps_status_may_carry_the_codes_of_its_cards_and_no_other(self):
+        apps = {"mail": app("mail", row("stuck"), row("busy", QUIET), plugins=("copy",))}
+        (path, text), *others = signals.status_files(self.load(**apps), apps).items()
+        self.assertEqual((path, others), ("mail/worker/src/signals.ts", []))
+        self.assertEqual(
+            text.partition("export")[2],
+            " const SIGNALS = {\n  busy: 'nothing',\n  copy_failed: 'later',\n  stuck: 'now',\n} as const;\n",
+        )
+
+    def test_an_app_that_answers_for_others_has_their_codes_apart(self):
+        behind = app("side-car", row("stuck"))
+        behind["entries"][0]["status"]["provider"] = "mail"
+        apps = {"mail": app("mail", row("busy", QUIET)), "side-car": behind}
+        files = signals.status_files(self.load(**apps), apps)
+        self.assertEqual(list(files), ["mail/worker/src/signals.ts"])
+        self.assertEqual(
+            files["mail/worker/src/signals.ts"].partition("export")[2],
+            " const SIGNALS = {\n  mail: {\n    busy: 'nothing',\n  },\n"
+            "  'side-car': {\n    stuck: 'now',\n  },\n} as const;\n",
+        )
+
     def test_the_baseline_is_a_sorted_list(self):
         self.assertEqual(signals.read_baseline(self.root), set())
         self.write(signals.BASELINE, signals.baseline_text(["mail/b", "mail/a"]))

@@ -94,7 +94,7 @@ describe('the ops-v1 status', () => {
     });
   });
 
-  it('raises the quota, provider, scan, backup and restore signals, critical first', () => {
+  it('raises the quota, provider, scan, backup and restore signals, what is missing now first', () => {
     const quota = facts().quota;
     expect(codes(status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES * 0.8, state: 'warning' } })))).toEqual([
       ['quota_warning', 'warning'],
@@ -123,7 +123,7 @@ describe('the ops-v1 status', () => {
       signals: [{ code: 'provider_unavailable', severity: 'info', metrics: { age_seconds: 30 } }],
     });
     expect(codes(status(facts({ connected: false, ...error('CONNECTION_INVALID') })))).toEqual([
-      ['provider_not_connected', 'warning'],
+      ['provider_not_connected', 'critical'],
     ]);
     // No scan set the totals for a week, or ever.
     expect(status(facts({ quota: { ...quota, reconciled: NOW - SCAN_STALE_SIGNAL_MS - HOUR } })).signals).toEqual([
@@ -133,13 +133,13 @@ describe('the ops-v1 status', () => {
       { code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } },
     ]);
     expect(codes(status(facts({ connected: false, quota: { ...quota, reconciled: 0 } })))).toEqual([
-      ['provider_not_connected', 'warning'],
+      ['provider_not_connected', 'critical'],
     ]);
     expect(
       codes(status(facts({ backup: { status: 'failed', last_backup_at: NOW - 80 * HOUR, last_key: '', since: 0 } }))),
     ).toEqual([
-      ['backup_stale', 'critical'],
       ['backup_failed', 'warning'],
+      ['backup_stale', 'warning'],
     ]);
     // Its own second copy: the counter Home reads, and the shared warnings.
     const copied = { status: 'ok', copied_at: NOW - HOUR, backup_at: NOW - HOUR, code: null, since: NOW } as const;

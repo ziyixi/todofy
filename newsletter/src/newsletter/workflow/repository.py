@@ -20,7 +20,9 @@ SUCCESS_STATES = frozenset({"succeeded", "skipped"})
 # These describe shared execution prerequisites, not one weak retrieval source.
 # An operator recipe must not turn an expired login or exhausted account into
 # repeated model attempts for every remaining discovery/research item.
-FATAL_ERROR_CODES = frozenset({"authentication", "configuration", "rate_limit"})
+FATAL_ERROR_CODES = frozenset(
+    {"authentication", "configuration", "quota", "rate_limit"}
+)
 ERROR_CODES = frozenset(
     {
         "configuration",
@@ -32,6 +34,7 @@ ERROR_CODES = frozenset(
         "external_unknown",
         "dependency_failed",
         "authentication",
+        "quota",
         "rate_limit",
         "unavailable",
         "no_findings",

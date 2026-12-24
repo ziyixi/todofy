@@ -14,7 +14,7 @@ import {
   type Slot,
 } from '@ziyixi/worker-jobs';
 import type { JobRun } from './job-runs.ts';
-import { STATUS_APPS } from './status-apps.ts';
+import { answersFor } from './apps.ts';
 
 const HOUR_MS = 3_600_000;
 /** What an ops-v1 status holds. */
@@ -36,7 +36,7 @@ const LOOKS_A_DAY = 24;
 
 /** The records of the jobs whose app's status this is; Fleet's own status has those of every app without one. */
 export function jobRecords(app: string, rows: readonly WorkloadObservation[], runs: RunsOf, now: number): JobReport[] {
-  const own = rows.filter((row) => (app === 'fleet' ? !STATUS_APPS.includes(row.app ?? '') : row.app === app));
+  const own = rows.filter((row) => (app === 'fleet' ? !answersFor(row.app) : row.app === app));
   const records = own
     .flatMap((row): JobReport[] => {
       if (row.job !== undefined) return [row.job];

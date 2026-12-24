@@ -52,10 +52,10 @@ test('Ops reports only the selected provider failure and keeps Claude accounting
   expect(sortStatus(target, configured, NOW).signals).toEqual([]);
   expect(sortStatus(target, configured, NOW).counters.claude_spent_usd).toBe(20);
   target.setMeta('codex_error', 'codex_auth');
-  expect(sortStatus(target, configured, NOW).signals).toMatchObject([{ code: 'codex_auth', severity: 'warning' }]);
+  expect(sortStatus(target, configured, NOW).signals).toMatchObject([{ code: 'codex_auth', severity: 'critical' }]);
   writeSettings(target, { ...DEFAULTS, mode: 'live', classificationProvider: 'claude' }, NOW + 1);
   expect(sortStatus(target, configured, NOW).signals).toMatchObject([
-    { code: 'claude_spend_limit', severity: 'warning' },
+    { code: 'claude_spend_limit', severity: 'critical' },
   ]);
 });
 
@@ -252,7 +252,7 @@ test('every answer passes the generated schema; a refusal is invalid_input', () 
   }
 });
 
-test('the auth failure is critical (it reaches Home attention and the digest); the rest are warnings or information', () => {
+test('what the owner misses now is critical, by its card', () => {
   const degraded = cases()['status/degraded'] as {
     health: string;
     signals: { code: string; severity: string }[];
@@ -260,8 +260,8 @@ test('the auth failure is critical (it reaches Home attention and the digest); t
   };
   expect(degraded.health).toBe('degraded');
   expect(degraded.signals.map((s) => [s.code, s.severity])).toEqual([
+    ['claude_spend_limit', 'critical'],
     ['gmail_auth_failed', 'critical'],
-    ['claude_spend_limit', 'warning'],
   ]);
   expect(degraded.modes).toMatchObject({ live: true, breaker: false });
 });
@@ -280,7 +280,7 @@ test('model errors become safe configuration, capacity or availability signals f
     ['claude_bad_items', 'claude_unavailable'],
   ]) {
     target.setMeta('claude_error', code ?? '');
-    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'warning' }]);
+    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'critical' }]);
   }
   writeSettings(target, { ...DEFAULTS, classificationProvider: 'codex' }, NOW);
   for (const [code, expected] of [
@@ -292,7 +292,7 @@ test('model errors become safe configuration, capacity or availability signals f
     ['codex_timeout', 'codex_unavailable'],
   ]) {
     target.setMeta('codex_error', code ?? '');
-    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'warning' }]);
+    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'critical' }]);
   }
   expect(sortStatus(target, { ...env, MODE: 'off' }, NOW).signals).toEqual([]);
 });
@@ -312,7 +312,7 @@ test("a failed request's signal names what the Router said and since when, until
   expect(signals(NOW)).toEqual([
     {
       code: 'openai_unavailable',
-      severity: 'warning',
+      severity: 'critical',
       since: iso(NOW - 5 * HOUR),
       metrics: { age_hours: 5, http_status: 503, model_unavailable: 1, rpc_code: 14 },
     },
@@ -325,7 +325,7 @@ test("a failed request's signal names what the Router said and since when, until
   expect(signals(NOW)).toEqual([]);
   // An error without a recorded request (an earlier release's, or a local one) names nothing it does not know.
   target.setMeta('openai_error', 'openai_unavailable');
-  expect(signals(NOW)).toEqual([{ code: 'openai_unavailable', severity: 'warning', metrics: {} }]);
+  expect(signals(NOW)).toEqual([{ code: 'openai_unavailable', severity: 'critical', metrics: {} }]);
   recordModelError(target, 'openai', 'openai_unexpected', undefined, NOW);
   expect(signals(NOW)).toMatchObject([{ code: 'openai_unavailable', metrics: { age_hours: 0 } }]);
 });
@@ -371,15 +371,15 @@ function backupStale(): unknown {
   });
 }
 
-test("the daily backup's age, a stale backup (critical) and a failed job are the contract's fixture, byte for byte", () => {
+test("the daily backup's age, a stale backup and a failed job are the contract's fixture, byte for byte", () => {
   const answer = backupStale();
   expect(JSON.stringify(answer)).toBe(JSON.stringify(fixture('OpsStatus/mailsort-backup-stale.json')));
   expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
   expect(answer).toMatchObject({
     health: 'degraded',
     signals: [
-      { code: 'backup_stale', severity: 'critical', metrics: { age_seconds: 345_660, has_backup: 1 } },
       { code: 'backup_failed', severity: 'warning', metrics: {} },
+      { code: 'backup_stale', severity: 'warning', metrics: { age_seconds: 345_660, has_backup: 1 } },
     ],
     counters: { backup_age_seconds: 345_660 },
     last_backup_at: '2026-10-02T13:59:00Z',

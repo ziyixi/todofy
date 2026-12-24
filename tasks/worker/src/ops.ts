@@ -5,10 +5,10 @@
  * healthy. Maintenance reports a database awaiting restore. With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (op-runs.ts) from
  * the jobs object's run ledger.
  */
+import { verifyOps } from '@ziyixi/backup-kit';
 import { storeReport } from '@ziyixi/backup-kit/store';
 import { joinParts, type SignalFacts, writeStatus } from '@ziyixi/ops-kit';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { within } from '@ziyixi/worker-kit/dependency';
 import { STATUS_WAIT_MS } from './dependencies.ts';
@@ -17,6 +17,7 @@ import type { DayRow } from './gtd.ts';
 import type { JobsStatus } from './jobs.ts';
 import { macAppOps } from './mac-app.ts';
 import { CAPABILITIES } from './op-runs.ts';
+import { SIGNALS } from './signals.ts';
 
 const HOUR_MS = 3_600_000;
 /** gtd_stale: no day counted for this long. */
@@ -29,7 +30,7 @@ const MODES = { maintenance: false };
  */
 function gtdFacts(rows: DayRow[], since: number | undefined, now: number) {
   const counters: Record<string, number> = {};
-  const signals: SignalFacts[] = [];
+  const signals: SignalFacts<'gtd_stale'>[] = [];
   const all = rows.find((row) => row.scope === 'all');
   const inbox = rows.find((row) => row.scope === 'inbox');
   if (inbox) Object.assign(counters, { inbox_open: inbox.open, inbox_oldest_days: inbox.oldest_days });
@@ -39,7 +40,6 @@ function gtdFacts(rows: DayRow[], since: number | undefined, now: number) {
   if (counted !== undefined && now - counted > GTD_STALE_MS)
     signals.push({
       code: 'gtd_stale',
-      severity: Severity.WARNING,
       metrics: { age_hours: Math.floor((now - counted) / HOUR_MS) },
     });
   return { counters, signals };
@@ -69,6 +69,7 @@ async function status(env: Env): Promise<wire.OpsStatus> {
   ]);
   const frame = {
     app: 'tasks',
+    cards: SIGNALS,
     now,
     host: env.PUBLIC_HOST,
     milliseconds: true,
@@ -81,7 +82,7 @@ async function status(env: Env): Promise<wire.OpsStatus> {
     const parts = [
       { counters: { database_ready: 1, change_sequence: database.sequence } },
       gtdFacts(database.days, jobs?.since, now),
-      ...(jobs ? [storeReport(jobs.report, now), macAppOps(jobs.mac_app, now)] : []),
+      ...(jobs ? [storeReport(jobs.report, now), verifyOps(jobs.report.verify), macAppOps(jobs.mac_app, now)] : []),
     ];
     return { modes: { maintenance: jobs?.report.restoring ?? false }, ...joinParts(...parts) };
   });

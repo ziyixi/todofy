@@ -30,7 +30,7 @@ describe('a host that has not reported', () => {
         health: 'degraded',
         counters: {},
         capabilities: [],
-        signals: [{ code: 'host_never_seen', severity: 'warning' }],
+        signals: [{ code: 'host_never_seen', severity: 'critical' }],
       });
     }
   });

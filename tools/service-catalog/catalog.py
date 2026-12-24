@@ -1879,15 +1879,6 @@ def plugin_bindings_region(catalog: Catalog, name: str, optional: frozenset[str]
     return "\n\n".join(blocks)
 
 
-def fleet_status_apps_region(catalog: Catalog) -> str:
-    """The VPS apps whose status Fleet provides (fleet/worker/src/status-apps.ts STATUS_APPS), by id."""
-    return "\n".join(
-        f"  '{b['props']['app']}',"
-        for b in sorted(catalog.ops_bindings.values(), key=lambda b: b.get("props", {}).get("app", ""))
-        if "props" in b
-    )
-
-
 def fleet_day_jobs_region(catalog: Catalog) -> str:
     """The VPS jobs of the day (`once_per`), whose service keeps its own record: Fleet tells of them from the runs of
     their CronJobs (fleet/worker/src/job-records.ts)."""
@@ -2010,10 +2001,6 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     )
     fleet_path = "fleet/web/src/apps.ts"
     fleet = replace_region((catalog.root / fleet_path).read_text(), "vps-apps", vps_apps_region(catalog), "  //")
-    status_apps_path = "fleet/worker/src/status-apps.ts"
-    status_apps = replace_region(
-        (catalog.root / status_apps_path).read_text(), "fleet-status-apps", fleet_status_apps_region(catalog), "  //"
-    )
     day_jobs_path = "fleet/worker/src/job-records.ts"
     day_jobs = replace_region(
         (catalog.root / day_jobs_path).read_text(), "fleet-day-jobs", fleet_day_jobs_region(catalog), "  //"
@@ -2080,7 +2067,6 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         reports_path: reports,
         limits_path: limits,
         fleet_path: fleet,
-        status_apps_path: status_apps,
         day_jobs_path: day_jobs,
         ci_path: ci,
         deploy_path: deploy,
@@ -2088,6 +2074,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         reconcile_path: reconcile,
         recipe_path: recipe,
         signal_cards.HOME_FILE: signal_cards.home_file(catalog.signals),
+        **signal_cards.status_files(catalog.signals, catalog.apps),
         **operation_table_files(catalog),
         **job_files(catalog),
         **vault_credentials_files(catalog),

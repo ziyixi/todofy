@@ -4,7 +4,6 @@
  * and `mac_app_behind`, the feed read, and the RPC's checks. Synthetic values only.
  */
 import { create } from '@ziyixi/proto/protobuf';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { MacAppSchema, UpdateMacAppRequestSchema } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { expect, test } from 'vitest';
@@ -135,7 +134,6 @@ test('macAppOps: the builds and report age; mac_app_behind past six hours behind
     signals: [
       {
         code: 'mac_app_behind',
-        severity: Severity.WARNING,
         metrics: { behind_hours: 6, mac_app_build: 2920, mac_feed_build: 2930 },
       },
     ],

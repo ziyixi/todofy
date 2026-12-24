@@ -40,7 +40,6 @@ const config: SqlBackupConfig = {
 };
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const severity = { warning: 'warning' as const };
 
 /** A source store's backup, the main object's KV, and a scratch store whose calls answer as the app's class does. */
 async function setup() {
@@ -111,7 +110,7 @@ it('drills the newest backup in the scratch, keeps the outcome, reports it and s
   const { main, scratch, runScratch, tick } = await setup();
   expect(drillRecord(main.storage.kv)).toBeNull();
   expect(drillDue(null, NOW)).toBe(NOW);
-  expect(drillOps(null, NOW, severity)).toEqual({ counters: {}, signals: [] });
+  expect(drillOps(null, NOW)).toEqual({ counters: {}, signals: [] });
 
   let record = await tick(NOW);
   expect(record).toEqual({
@@ -139,7 +138,7 @@ it('drills the newest backup in the scratch, keeps the outcome, reports it and s
   });
   expect(provenBackup(record)).toBe(PREFIX);
   expect(drillDue(record, done)).toBe(done + DRILL_INTERVAL_MS);
-  expect(drillOps(record, done + 5 * HOUR, severity)).toEqual({
+  expect(drillOps(record, done + 5 * HOUR)).toEqual({
     counters: { restore_drill_age_hours: 5 },
     signals: [],
   });
@@ -164,9 +163,9 @@ it('keeps a refused start and a failed restore as failed drills, tried again aft
     last: { started_at: NOW, finished_at: NOW, backup: '', code: 'backup_not_found', rows: 0 },
   });
   expect(drillDue(record, NOW)).toBe(NOW + DRILL_RETRY_MS);
-  expect(drillOps(record, NOW + 2 * HOUR, severity)).toEqual({
+  expect(drillOps(record, NOW + 2 * HOUR)).toEqual({
     counters: {},
-    signals: [{ code: 'restore_drill_failed', severity: 'warning', metrics: { backup_not_found: 1, age_hours: 2 } }],
+    signals: [{ code: 'restore_drill_failed', metrics: { backup_not_found: 1, age_hours: 2 } }],
   });
 
   const again = await setup();
@@ -254,7 +253,7 @@ it('tries a scratch that cannot be reached again in 5 minutes, without a failed 
     retry_at: NOW + DRILL_POLL_MS,
   });
   expect(drillDue(record, NOW)).toBe(NOW + DRILL_POLL_MS);
-  expect(drillOps(record, NOW, severity)).toEqual({ counters: {}, signals: [] });
+  expect(drillOps(record, NOW)).toEqual({ counters: {}, signals: [] });
 
   scratch.failing = false;
   record = await drillTick(kv, scratch, NOW + DRILL_POLL_MS);
@@ -276,9 +275,9 @@ it('reports a drill that has not passed for 35 days as stale', () => {
     last: null,
     last_passed_at: null,
   };
-  expect(drillOps(never, NOW + DRILL_STALE_MS, severity).signals).toEqual([]);
-  expect(drillOps(never, NOW + DRILL_STALE_MS + 1, severity).signals).toEqual([
-    { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
+  expect(drillOps(never, NOW + DRILL_STALE_MS).signals).toEqual([]);
+  expect(drillOps(never, NOW + DRILL_STALE_MS + 1).signals).toEqual([
+    { code: 'restore_drill_stale', metrics: { has_passed: 0 } },
   ]);
 
   const passed = NOW + DAY;
@@ -295,11 +294,11 @@ it('reports a drill that has not passed for 35 days as stale', () => {
     },
   };
   const now = passed + DRILL_STALE_MS + HOUR;
-  expect(drillOps(failedSince, now, severity)).toEqual({
+  expect(drillOps(failedSince, now)).toEqual({
     counters: { restore_drill_age_hours: 841 },
     signals: [
-      { code: 'restore_drill_failed', severity: 'warning', metrics: { backup_not_found: 1, age_hours: 121 } },
-      { code: 'restore_drill_stale', severity: 'warning', metrics: { age_hours: 841, has_passed: 1 } },
+      { code: 'restore_drill_failed', metrics: { backup_not_found: 1, age_hours: 121 } },
+      { code: 'restore_drill_stale', metrics: { age_hours: 841, has_passed: 1 } },
     ],
   });
 });
@@ -309,8 +308,8 @@ it('takes the pace of an app whose backups turn over in a week', () => {
   const last = { started_at: NOW, finished_at: NOW, backup: PREFIX, code: '', rows: 1 };
   const record: DrillRecord = { since: NOW, running: null, last, last_passed_at: NOW };
   expect(drillDue(record, NOW, undefined, pace)).toBe(NOW + 6 * DAY);
-  expect(drillOps(record, NOW + 7 * DAY, severity, pace).signals).toEqual([]);
-  expect(drillOps(record, NOW + 7 * DAY + 1, severity, pace).signals).toMatchObject([{ code: 'restore_drill_stale' }]);
+  expect(drillOps(record, NOW + 7 * DAY, pace).signals).toEqual([]);
+  expect(drillOps(record, NOW + 7 * DAY + 1, pace).signals).toMatchObject([{ code: 'restore_drill_stale' }]);
 });
 
 it('names the backup the newest passed drill proved, which a failed drill after it does not take away', async () => {
@@ -331,7 +330,7 @@ it('names the backup the newest passed drill proved, which a failed drill after 
   // The failure is reported until a drill passes, also while the next one runs.
   record = await drillTick(kv, scratch, later + DRILL_POLL_MS + DRILL_RETRY_MS);
   expect(record.running).not.toBeNull();
-  expect(drillOps(record, later + 2 * DAY, severity).signals.map(({ code }) => code)).toEqual(['restore_drill_failed']);
+  expect(drillOps(record, later + 2 * DAY).signals.map(({ code }) => code)).toEqual(['restore_drill_failed']);
   expect(drillRecord(kv)?.passed_backup).toBe(PREFIX);
 
   // A record from before passed_backup was kept: its last drill, when that passed.

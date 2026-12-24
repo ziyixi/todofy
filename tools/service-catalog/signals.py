@@ -604,6 +604,31 @@ def _value(value: object) -> str:
     return json.dumps(value)
 
 
+def status_files(signals: Signals, apps: Mapping[str, dict]) -> dict[str, str]:
+    """`<app>/worker/src/signals.ts`: every code the app's status may carry, each with what it costs the owner. An app
+    whose status another one answers has none: its cards stand by its name in that app's file."""
+    provider = {app: data["entries"][0]["status"].get("provider") for app, data in apps.items()}
+    files = {}
+    for app, cards in signals.emitted.items():
+        if provider[app] is not None:
+            continue
+        behind = sorted(other for other, by in provider.items() if by == app)
+        if behind:
+            body = "".join(
+                f"  {name if '-' not in name else _quoted(name)}: {{\n{_losses(signals.emitted[name], '    ')}  }},\n"
+                for name in sorted([app, *behind])
+            )
+        else:
+            body = _losses(cards, "  ")
+        head = HEADER.format(source="app.toml and its plugins")
+        files[f"{app}/worker/src/signals.ts"] = f"{head}\nexport const SIGNALS = {{\n{body}}} as const;\n"
+    return files
+
+
+def _losses(cards: Iterable[Card], indent: str) -> str:
+    return "".join(f"{indent}{card.code}: '{card.loss}',\n" for card in cards)
+
+
 HOME_FILE = "dashboard/worker/src/registry-signals.ts"
 
 
