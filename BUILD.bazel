@@ -182,20 +182,6 @@ filegroup(
     visibility = ["//.github/scripts:__pkg__"],
 )
 
-filegroup(
-    name = "newsletter_ci_test_inputs",
-    srcs = [
-        ".python-version",
-        "MODULE.bazel",
-        "pyproject.toml",
-        "uv.lock",
-        "//.github/actions:action_files",
-        "//.github/workflows:ci.yml",
-        "//.github/workflows:worker-release.yml",
-    ],
-    visibility = ["//visibility:public"],
-)
-
 # The documents with generated regions (tools/service-catalog/catalog.py GENERATED_DOCS: the app tables, the second
 # copies, the release units, the platform coverage), compared by //tools/service-catalog/tests:test_completeness.
 filegroup(

@@ -83,11 +83,6 @@ js_library(
     types = glob(["newsletter-ui-v1/fixtures/**/*.json"]),
 )
 
-js_library(
-    name = "ops-v1/invalid",
-    srcs = glob(["ops-v1/fixtures/invalid/*/*.json"]),
-)
-
 [js_library(
     name = asset + "_data",
     srcs = [asset],
