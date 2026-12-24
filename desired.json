@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
-      "observed": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
-      "state": "due"
+      "observed": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
+      "state": "converged"
     },
     "books": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -33,8 +33,8 @@
     },
     "flows": {
       "desired": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
-      "observed": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
-      "state": "due"
+      "observed": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "17b1a6c04345b6374ee1af9f95f70391f657032a",
@@ -83,8 +83,8 @@
     },
     "personal-mcp": {
       "desired": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
-      "observed": "49104dbfd17d2eefa663f2b33c442f93b9008ea8",
-      "state": "due"
+      "observed": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
+      "state": "converged"
     },
     "piano": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -138,8 +138,8 @@
     },
     "watch": {
       "desired": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
-      "observed": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
-      "state": "due"
+      "observed": "b7f70b98acb3bd7f8548d46566d426bc6ba5046f",
+      "state": "converged"
     },
     "website": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
@@ -162,7 +162,7 @@
     "tree": "7d312692090531d582027dd700692ee4c87e133d"
   },
   "holds": [],
-  "run": 51522474741,
+  "run": 51523615902,
   "units": {
     "api": {
       "kind": "worker",
