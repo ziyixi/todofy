@@ -383,8 +383,9 @@ none while an object scan runs:
 
 Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown in the
 回收站 step and the application's window: running until the batch is in the trash, then trashed (entries, bytes) or
-failed with its reason. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
-anything outside Storage's App folder are never touched.
+failed with its reason. The console is told of every batch that runs, waits in the trash, holds files there or rests its
+namespace, and of the newest 32 finished ones: a namespace can start a batch a day, and each waits 14 days. Every path
+stays under `/namespaces/<namespace>/`: Recall's archive and anything outside Storage's App folder are never touched.
 
 ### Rolling retention
 

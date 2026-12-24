@@ -77,6 +77,10 @@ const CLEANUP_ON = 'SELECT namespace FROM namespaces WHERE cleanup = 1';
 const PURGEABLE = `phase = 'trashed' AND namespace IN (${CLEANUP_ON})`;
 /** A batch the owner moved back whose namespace's cleanup is still off, as SQL on cleanup_batches. */
 const RESTING = `restore_run <> '' AND namespace NOT IN (${CLEANUP_ON})`;
+/** A batch that runs, waits in the trash, holds files there or rests its namespace, as SQL on cleanup_batches. */
+const OPEN = `(phase NOT IN ('restored', 'purged', 'failed') OR (${RESTING}))`;
+/** The finished batches the console is told of beside the open ones. */
+const FINISHED_SHOWN = 32;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 export type Phase =
@@ -317,11 +321,19 @@ export class Cleanup {
     );
   }
 
-  /** The newest batches first. */
+  /** Every open batch, since the console tells from them what the trash holds and when it goes, and the newest finished
+   * ones; the newest first, at most `limit`. Beyond it the open ones that leave last are left out. */
   batches(limit: number): BatchRow[] {
-    return this.storage.sql
-      .exec<BatchRow>('SELECT * FROM cleanup_batches ORDER BY created_at DESC, namespace, manifest_id LIMIT ?', limit)
-      .toArray();
+    const read = (where: string, order: string, most: number) =>
+      this.storage.sql
+        .exec<BatchRow>(
+          `SELECT * FROM cleanup_batches WHERE ${where} ORDER BY created_at ${order}, namespace, manifest_id LIMIT ?`,
+          most,
+        )
+        .toArray();
+    return [...read(OPEN, 'ASC', limit - FINISHED_SHOWN), ...read(`NOT ${OPEN}`, 'DESC', FINISHED_SHOWN)].sort(
+      (a, b) => b.created_at - a.created_at,
+    );
   }
 
   entries(batch: Pick<BatchRow, 'namespace' | 'manifest_id'>): EntryRow[] {

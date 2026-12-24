@@ -724,6 +724,33 @@ describe('a cleanup run', () => {
   });
 });
 
+describe('the batches the console is told of', () => {
+  it('are every one that waits or needs the owner, however many are newer, and the newest finished ones', () => {
+    const { cleanup, store } = world(0);
+    const HOUR = 3_600_000;
+    const start = (id: string, at: number, phase: string, namespace = 'sample') => {
+      cleanup.start(namespace, id, 'retention', at);
+      store.storage.sql.exec('UPDATE cleanup_batches SET phase = ? WHERE manifest_id = ?', phase, id);
+    };
+    const number = (index: number) => String(index).padStart(2, '0');
+    for (let index = 0; index < 40; index += 1) {
+      start('waiting-' + number(index), NOW + index * HOUR, 'trashed');
+      start('purged-' + number(index), NOW + (100 + index) * HOUR, 'purged');
+    }
+    start('held-long-ago', NOW - 50 * HOUR, 'held');
+    // Moved back, and the owner has not switched the cleanup of its namespace on again.
+    start('restored-resting', NOW - 60 * HOUR, 'restored', 'home');
+    store.storage.sql.exec("UPDATE cleanup_batches SET restore_run = 'op-1' WHERE manifest_id = 'restored-resting'");
+    const told = cleanup.batches(320).map((batch) => batch.manifest_id);
+    expect(told).toHaveLength(32 + 40 + 2);
+    expect(told.slice(0, 1)).toEqual(['purged-39']);
+    expect(told.slice(31, 33)).toEqual(['purged-08', 'waiting-39']);
+    expect(told.slice(-3)).toEqual(['waiting-00', 'held-long-ago', 'restored-resting']);
+    // Too many to tell: what leaves the trash first stays in the list.
+    expect(cleanup.batches(42).map((batch) => batch.manifest_id)).toEqual([...told.slice(0, 32), ...told.slice(-10)]);
+  });
+});
+
 describe('restore_trash', () => {
   it('moves a trashed batch back before its grace period ends, and holds an entry whose key is taken again', async () => {
     const state = world(3);
