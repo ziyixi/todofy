@@ -186,8 +186,7 @@ it('says what became of the tasks: one that Tasks did not take is no success', a
   ]);
   expect(await told({ waitingChangeCount: 1 })).toEqual(['待发 1 处', 'ok']);
   expect(await told({ sentTaskCount: 3 })).toEqual(['Tasks 3 条', 'ok']);
-  // A change of a watch that keeps to itself is no task.
-  expect(await told({})).toEqual(['今天没有', 'ok']);
+  expect(await told({})).toEqual(['由自动化建任务', 'ok']);
 });
 
 it('opens a page on the day picked, in one window that a pick inside changes', async () => {

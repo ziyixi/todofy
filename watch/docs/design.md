@@ -10,8 +10,7 @@ UI. Production bindings are declared in `wrangler.toml`, the limits in `worker/s
 - One owner, at most 50 watches (`WATCHES_MAX`), checked every 6 hours by default (1 hour to 7 days).
 - Pages that render on the server, RSS/Atom/JSON feeds, JSON APIs and data embedded in pages (JSON-LD, Next.js).
   Pages that need JavaScript or screenshots use the metered browser renderer (§4).
-- The ordinary AI judge is disabled. Confirmed-rule notifications create a daily digest or urgent Tasks through
-  the create-only `TaskInbox`; private Work monitoring instead exposes evidence for the assistant to judge. Ops reports counts
+- The ordinary AI judge is disabled. 自动化 tells the owner of confirmed changes and broken pages (§7); private Work monitoring instead exposes evidence for the assistant to judge. Ops reports counts
   and codes to Home.
 - Never: logging a watched URL, page text or a diff; fetching a site faster than the etiquette allows (a redirect's
   target included); working around a bot challenge; fetching the owner's own hosts or Workers.
@@ -213,8 +212,9 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    confirmed, never confirm one they suppressed.
 8. **Record and notify**: every suppressed difference is kept with its reason (`BELOW_THRESHOLD`, `TRIGGER_NOT_MET`,
    `FLICKER`, and the judge's three) for the owner to look at; a confirmed one moves the notified state and goes to the outbox
-   with the watch's policy. A judged watch that already reported twice within a day waits for the digest from the
-   third report on, also when it is URGENT (`URGENT_PER_DAY`).
+   with the watch's policy. Only for changes from before `TOLD_BY_FLOWS_FROM` (§7), a judged watch that already
+   reported twice within a day waits for the digest from the third report on, also when it is URGENT
+   (`URGENT_PER_DAY`).
    **Shadow mode** (W, 7 days from the write that sets it) confirms what the rules would drop, with the reason it
    would have had (`Change.shadow`), so the owner can see what a rule drops before relying on it.
 
@@ -362,6 +362,12 @@ of this source only, and never reads, changes or deletes one; the notification s
 `DEV_AUTH_BYPASS`, `DEV_MANUAL_ALARMS` (no alarm is armed; a clock the tests set; `/__dev/clock` and `/__dev/step` over
 loopback), `DEV_FAKE_UPSTREAM` (every page request goes to a loopback server of synthetic sites),
 `DEV_FETCH_TIMEOUT_MS`. The committed config never sets a `DEV_` var (`test_wrangler_configs.py`).
+
+Since `TOLD_BY_FLOWS_FROM` (`worker/src/limits.ts`) the owner's tasks about watched pages come from 自动化
+([flows/docs/design.md](../../flows/docs/design.md), section 8): its flows list the changes and the watches here. A change
+confirmed, or a failure whose first failed check came, at or after that time makes no task here: its outbox row is written as
+already delivered. The change stays in the change list (`ListChanges`), the failure also in the private feed. What follows is
+for the events from before it.
 
 Notifications (`worker/src/notify.ts`): an outbox filled in the same transaction as the state it reports:
 
