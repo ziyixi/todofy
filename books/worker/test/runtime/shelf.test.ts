@@ -15,6 +15,7 @@ import {
   until,
   type Harness,
 } from './harness.ts';
+import { FREE_STOPS } from '../../src/limits.ts';
 
 const A = 'invented-book-a';
 const B = 'invented-book-b';
@@ -159,6 +160,21 @@ describe('the converter', () => {
       await h.converter.failBook({ lease, cause: Cause.STOPPED });
       expect(await book(A)).toMatchObject({ state: State.WAITING });
     }
+  });
+
+  it('lets no book that stops the converter each time keep the others waiting, or be tried for ever', async () => {
+    await addBook(h, A);
+    await addBook(h, B);
+    const stopped = async (): Promise<string> => {
+      const { bookId, lease } = await h.converter.claimBook({});
+      await h.converter.failBook({ lease, cause: Cause.STOPPED });
+      return bookId;
+    };
+    for (let end = 0; end <= FREE_STOPS; end += 1) expect(await stopped()).toBe(A);
+    expect(await convertNext(h)).toBe(B);
+    for (let end = 0; end < 2 * (FREE_STOPS + 1); end += 1) expect(await stopped()).toBe(A);
+    expect(await book(A)).toMatchObject({ state: State.FAILED, failure: Failure.CONVERTER });
+    expect((await h.converter.claimBook({})).bookId).toBe('');
   });
 
   it('leaves the old text readable until the new one is there', async () => {

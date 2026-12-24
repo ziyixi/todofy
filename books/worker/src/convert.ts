@@ -23,6 +23,7 @@ import { measure, revisionPrefix } from './files.ts';
 import {
   CONVERT_TRIES,
   CONVERTED_FILES_MAX,
+  FREE_STOPS,
   LEASE_MS,
   OLD_FILES_MS,
   PART_BYTES,
@@ -204,7 +205,7 @@ export const convertHandlers: ServiceHandlers<ShapeOf<typeof BooksConvertService
         // Nothing is wrong with the book: it loses no try, and it says how long this has gone on.
         const away_since = job.away_since > 0 ? job.away_since : now;
         env.store.putJob({ ...waiting, tries: job.tries - 1, lease_until: now + READER_WAIT_MS, away_since });
-      } else if (request.cause === Cause.STOPPED) {
+      } else if (request.cause === Cause.STOPPED && env.store.countStop(job) <= FREE_STOPS) {
         // It loses neither a try nor its place, and the converter that comes next is only just starting.
         env.store.seeConverter(now);
         env.store.putJob({ ...waiting, tries: job.tries - 1, lease_until: 0 });
