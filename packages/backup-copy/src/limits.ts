@@ -7,8 +7,5 @@ import { limited } from '@ziyixi/worker-kit/dependency';
 
 /** One call of Storage, the largest object's upload or download included (each app's app.toml declares it). */
 export const CALL_MS = 120_000;
-/** One call of the app's own backup bucket. */
-export const BUCKET_MS = 30_000;
 
 export const limitedCopies = <T extends object>(copies: T): T => limited('Storage', copies, CALL_MS);
-export const limitedBucket = (bucket: R2Bucket): R2Bucket => limited('R2', bucket, BUCKET_MS);

@@ -1,5 +1,6 @@
 /** Mailsort: the four labels, every decision with what it did in Gmail, and the owner's prompt. */
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
+import { LedgerEntry_State } from '@ziyixi/proto/mailsort/ui/v2/review_pb';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { expect } from 'vitest';
 import { FakeGmail } from '../../../mailsort/worker/test/fakes/fake-gmail.ts';
@@ -48,11 +49,12 @@ const labelsOf = ({ id }: SyntheticMail) =>
 /** The requests that changed a mail's labels. */
 const modified = () => gmail.calls.filter(({ method, url }) => method === 'POST' && url.includes('/messages/')).length;
 
-/** The decisions, once there are `count` of them. */
+/** The decisions, once there are `count` of them and Gmail has what each asked for: an entry is written before that. */
 async function sorted(account: Cloud, count: number) {
   for (const end = account.now + 6 * HOUR; account.now < end; await account.pass(HOUR / 3)) {
     const { ledgerEntries } = await owner(account).listLedgerEntries({});
-    if (ledgerEntries.length === count) return ledgerEntries;
+    const underWay = ledgerEntries.some(({ state }) => state === LedgerEntry_State.INTENDED);
+    if (ledgerEntries.length === count && !underWay) return ledgerEntries;
   }
   throw new Error(`Mailsort did not sort ${String(count)} mails within six hours`);
 }

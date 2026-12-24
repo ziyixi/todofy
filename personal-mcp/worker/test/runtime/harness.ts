@@ -11,7 +11,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { expect } from 'vitest';
 import type { BackupState } from '@ziyixi/backup-kit';
 import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
-import { COMPATIBILITY_DATE, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+import { COMPATIBILITY_DATE, readAtOnce, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 
 const script = workerBundler(
   async (options) => {
@@ -188,7 +188,7 @@ export function mcp(
   params: Record<string, unknown> = {},
   { url = 'http://127.0.0.1/mcp', headers = {} }: { url?: string; headers?: Record<string, string> } = {},
 ) {
-  return runtime.dispatchFetch(url, {
+  const request = {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -211,13 +211,14 @@ export function mcp(
         },
       },
     }),
-  });
+  };
+  return readAtOnce(runtime.dispatchFetch(url, request));
 }
 
 /** The result of an MCP request that must succeed. */
 export async function call<T>(runtime: Miniflare, method: string, params: Record<string, unknown> = {}): Promise<T> {
   const response = await mcp(runtime, method, params);
-  const reply = (await response.json()) as { result: T; error?: unknown };
+  const reply = await response.json<{ result: T; error?: unknown }>();
   expect(response.status, JSON.stringify(reply)).toBe(200);
   expect(reply.error, method).toBeUndefined();
   return reply.result;

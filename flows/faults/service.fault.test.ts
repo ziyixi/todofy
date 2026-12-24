@@ -22,7 +22,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
-import { backupFaults } from '@ziyixi/service-test/backup';
+import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
@@ -217,13 +217,13 @@ serviceTest('takes nothing in for a week while Storage has no Dropbox', async (t
   fakeWatch(test);
   const service = await test.start();
   const pause = () => api(service).pauseFlow({ name: 'flows/page_changed' });
-  // A pause, a run or the time of a poll would keep this app's own copy from coming back. A few hours at a time, so that
-  // it asks Storage again and again.
-  for (let hours = 0; hours < 48; hours += 4) {
-    await expect(pause()).rejects.toThrow();
-    await service.advanceClock(4 * HOUR);
-  }
+  // A pause, a run or the time of a poll would keep this app's own copy from coming back.
+  await expect(pause()).rejects.toThrow();
+  await pastFirstHour(service);
+  await expect(pause()).rejects.toThrow();
   await service.advanceClock(6 * DAY);
+  await expect(pause()).rejects.toThrow();
+  await service.advanceClock(DAY);
   await pause();
 });
 

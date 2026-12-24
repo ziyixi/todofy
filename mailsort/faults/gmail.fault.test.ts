@@ -1,10 +1,12 @@
 /** Sorting while Google fails: nothing is lost, and a mail gets its label once Google is back. */
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
-import { ServiceStatus_AuthState } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+import { Mode, ServiceStatus_AuthState, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+import { create } from '@ziyixi/proto/protobuf';
 import {
   blackhole,
   crash,
+  delay,
   expect,
   expectCall,
   onCall,
@@ -17,7 +19,7 @@ import {
 } from '@ziyixi/service-test';
 import { answer } from '@ziyixi/service-test/ai';
 import { classify } from '../worker/ai/classify.ts';
-import { mailArrives, mailbox, P2, pass, sorted, unharmed } from './gmail.ts';
+import { GMAIL, mailArrives, mailbox, P2, pass, readyMailbox, sorted, unharmed } from './gmail.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -78,4 +80,24 @@ serviceTest('stops asking Google once it has refused the grant three times', asy
   expect(set.gmail.calls).toHaveLength(asked);
   const { authState } = await service.client(MailsortUiService).getServiceStatus({ name: 'serviceStatus' });
   expect(authState).toBe(ServiceStatus_AuthState.FAILED);
+});
+
+serviceTest('goes on under a new mode at once although it came while a pass was at work', async (context) => {
+  mailbox(context);
+  const read = context.mockHost(GMAIL, 'GET', '/*');
+  const service = await context.start();
+  await readyMailbox(service);
+  const owner = service.client(MailsortUiService);
+  await owner.initializePriorities({ requestId: crypto.randomUUID() });
+  // The pass this asks for has read the mode when it waits for Gmail; its own next time is minutes away.
+  const asked = read.calls.length;
+  expectCall(read).willOnce(delay(2000, read.fallback as Action));
+  await read.called(asked + 1);
+  await owner.updateSettings({
+    settings: create(SettingsSchema, { name: 'settings', mode: Mode.LIVE }),
+    updateMask: { paths: ['mode'] },
+    requestId: crypto.randomUUID(),
+  });
+  await service.logged(/"event":"alarm","mode":"shadow".*"code":"ok"/u);
+  await service.logged(/"event":"alarm","mode":"live"/u);
 });

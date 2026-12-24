@@ -18,7 +18,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
-import { backupFaults } from '@ziyixi/service-test/backup';
+import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
@@ -91,10 +91,12 @@ serviceTest('takes no hand-over for a week while Storage has no Dropbox', async 
   const service = await start();
   expect(await give(service)).toEqual({ refused: 'unavailable' });
   // The assistant comes again every day; the first one taken would keep the old ledger from coming back.
-  await service.advanceClock(2 * DAY);
-  await eventually(async () => expect(await count(service)).toBe(0));
+  await pastFirstHour(service);
   expect(await give(service)).toEqual({ refused: 'unavailable' });
   await service.advanceClock(6 * DAY);
+  await eventually(async () => expect(await count(service)).toBe(0));
+  expect(await give(service)).toEqual({ refused: 'unavailable' });
+  await service.advanceClock(DAY);
   await handOver(service);
   expect(await count(service)).toBe(1);
 });

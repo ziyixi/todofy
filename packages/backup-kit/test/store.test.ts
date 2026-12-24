@@ -5,7 +5,7 @@
  */
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { expect, it, vi } from 'vitest';
-import { EVIDENCE_ROOT, LATEST, MANIFEST, RESTORE_KEY, sqlBackup, sqlRestore } from '../src/index.ts';
+import { EVIDENCE_ROOT, LATEST, MANIFEST, RESTORE_KEY, RESTORE_RETRY_MS, sqlBackup, sqlRestore } from '../src/index.ts';
 import {
   EXPECT_MS,
   PULL_PATIENCE_MS,
@@ -248,6 +248,22 @@ it('never starts over empty while latest.json is broken: the bucket held a backu
   expect(host.due(refused)).toBe(refused + RESTORE_AGAIN_MS);
 });
 
+it('never starts over empty while the manifest of the newest backup is gone', async () => {
+  const old = await backedUp();
+  const { host, notes, values } = store(old);
+  const manifest = old.bucket.objects.get(PREFIX + MANIFEST);
+  old.bucket.objects.delete(PREFIX + MANIFEST);
+  old.copies.objects.clear();
+  const refused = await run(host, NOW + DAY, () => values.has(SETTLED_KEY));
+  expect(host.settling()).toBe(true);
+  expect(storeReport(host.report(), refused).signals.map(({ code }) => code)).toContain('maintenance_mode');
+
+  if (manifest === undefined) throw new Error('The backup has no manifest');
+  await old.bucket.bucket.put(PREFIX + MANIFEST, manifest.data);
+  await run(host, refused + RESTORE_AGAIN_MS, () => !host.settling());
+  expect(notes()).toEqual(['a', 'b']);
+});
+
 it('tries a backup it cannot read, and a restore that failed, again an hour later', async () => {
   const old = await backedUp();
   const { host, notes, values } = store(old);
@@ -268,6 +284,23 @@ it('tries a backup it cannot read, and a restore that failed, again an hour late
   expect(host.due(failed)).toBe(failed + RESTORE_AGAIN_MS);
   await run(host, failed + RESTORE_AGAIN_MS, () => !host.settling());
   expect(notes()).toEqual(['a', 'b']);
+});
+
+it('waits half a minute before it repeats a step of the restore, so a bucket away for a minute ends nothing', async () => {
+  const { bucket, copies } = await backedUp();
+  const fresh = store({ bucket, copies });
+  const running = () => fresh.values.get(RESTORE_KEY) !== undefined && fresh.host.settling();
+  const started = await run(fresh.host, NOW + DAY, running);
+  let now = started;
+  const tries: number[] = [];
+  while (running()) {
+    bucket.away = now < started + 2 * RESTORE_RETRY_MS;
+    tries.push(now - started);
+    await fresh.host.step(now);
+    now = Math.max(fresh.host.due(now), now + 1000);
+  }
+  expect(tries.slice(0, 3)).toEqual([0, RESTORE_RETRY_MS, 2 * RESTORE_RETRY_MS]);
+  expect(fresh.notes()).toEqual(['a', 'b']);
 });
 
 it('restores the backup the owner names into an empty store only', async () => {
