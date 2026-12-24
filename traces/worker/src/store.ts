@@ -242,22 +242,23 @@ export class Store {
    * before the step itself, and a call that outlives its step arrives after it: both count as failed calls of the step.
    */
   private saveRequests(day: string, chunk: Chunk): void {
-    const [other] = this.all<{ failed: number }>(
-      `SELECT count(*) AS failed FROM chunks, json_each(chunks.spans) AS span
-       WHERE trace_id = ? AND chunk_id <> ? AND json_extract(span.value, '$.failed')`,
+    const earlier = this.all<{ service: string; step: string; failed: number }>(
+      `SELECT service, step, failed FROM (
+         SELECT json_extract(span.value, '$.service') AS service, json_extract(span.value, '$.step') AS step,
+           json_extract(span.value, '$.failed') AS failed
+         FROM chunks, json_each(chunks.spans) AS span WHERE trace_id = ? AND chunk_id <> ?)
+       WHERE failed OR step <> ''`,
       chunk.trace,
       chunk.id,
-    );
-    const elsewhere = other?.failed ?? 0;
-    const failed = chunk.spans.filter((span) => span.failed).length;
-    if (failed > 0)
+    ).map((span) => ({ ...span, failed: span.failed === 1 }));
+    if (chunk.spans.some((span) => span.failed))
       this.run(
         'UPDATE requests SET errors = ? - failed WHERE day = ? AND trace_id = ?',
-        elsewhere + failed,
+        [...earlier, ...chunk.spans].filter((span) => span.failed).length,
         day,
         chunk.trace,
       );
-    for (const row of requestsOf(chunk)) this.saveRequest(day, { ...row, errors: row.errors + elsewhere });
+    for (const row of requestsOf(chunk, earlier)) this.saveRequest(day, row);
   }
 
   private saveRequest(day: string, row: RequestRow): void {

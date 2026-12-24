@@ -146,6 +146,21 @@ describe('an export', () => {
     ]);
   });
 
+  it('is one line with the step its service took in it, also when that came in an export before it', async () => {
+    const run = (trace: number, error: boolean) => ({ trace, id: trace, start: NOON - 9000 - trace, ms: 8000, error });
+    const step = (trace: number) => ({
+      ...{ trace, id: 10 + trace, parent: trace, start: NOON - 8900 - trace, ms: 90 },
+      attributes: stepOf(`step.${String(trace)}`),
+    });
+    await h.send(otlpExport('watch', [step(3), step(4)]));
+    await h.send(otlpExport('watch', [run(3, false), run(4, true)]));
+    const { requests } = await h.listRequests({});
+    // Only the failure of the second run is told by no step.
+    expect(requests.map(({ name }) => name).sort()).toEqual(['fetch', 'step.3', 'step.4']);
+    expect(await workSteps(3)).toEqual([[['watch', 'step.3', 0]]]);
+    expect((await workSteps(4))[0]?.[0]).toEqual(['watch', 'fetch', 0]);
+  });
+
   it('can be asked for by service, name, failure, duration and time', async () => {
     await h.send(
       otlpExport('storage', [
