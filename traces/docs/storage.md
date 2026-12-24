@@ -16,7 +16,9 @@ One SQLite-backed Durable Object, `TracesState` (`traces-v1`), and one private b
 
 A span keeps its trace, its ID and its parent's, the service and entrypoint, its name, start and duration, whether it
 failed, the HTTP status, the provider an outgoing call went to, the step's name and the opaque IDs it was given. A
-repeated delivery has the same export ID and changes nothing. A row belongs to the UTC day its export arrived on.
+repeated delivery has the same export ID and changes nothing. A row belongs to the UTC day its export arrived on, so a
+step that ran over midnight stands under the day it ended. A list and a piece of work asked for by its start therefore
+look at the following day too, which covers a step of up to a day.
 
 A service sends its spans every few seconds, so a step of several minutes comes in many exports, itself last. How many
 of its calls failed is counted over all of them (`saveRequests` in `worker/src/store.ts`).

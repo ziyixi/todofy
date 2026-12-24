@@ -125,6 +125,27 @@ describe('an export', () => {
     expect(await workSteps(2)).toEqual([[['watch', 'by.step', 0]]]);
   });
 
+  it('is drawn whole when the step it is listed beside ran in another service', async () => {
+    const request = { trace: 3, id: 1, start: NOON - 9000, ms: 800, name: 'POST' };
+    await h.send(otlpExport('dashboard', [request]));
+    await h.send(
+      otlpExport('website-relay', [
+        { trace: 3, id: 2, parent: 1, start: NOON - 8900, ms: 600, attributes: stepOf('sync.request') },
+      ]),
+    );
+    const { requests } = await h.listRequests({});
+    expect(requests.map(({ service, name }) => [service, name])).toEqual([
+      ['website-relay', 'sync.request'],
+      ['dashboard', 'POST'],
+    ]);
+    expect(await workSteps(3)).toEqual([
+      [
+        ['dashboard', 'POST', 0],
+        ['website-relay', 'sync.request', 1],
+      ],
+    ]);
+  });
+
   it('can be asked for by service, name, failure, duration and time', async () => {
     await h.send(
       otlpExport('storage', [
@@ -225,6 +246,24 @@ describe('the archive', () => {
     await expect(h.getWork({ trace_id: traceId(1) })).rejects.toThrow('not_found');
     expect(await workSteps(1, day.start_time)).toEqual(mailSteps);
     expect(await codes()).toContain('ingest_silent');
+  }, 90_000);
+
+  it('lists a step that ran over midnight in the hour it started, and opens it from there after two weeks', async () => {
+    await h.at('2090-03-02T00:30:00Z');
+    const start_time = '2090-03-01T22:30:00Z';
+    const step = { trace: 7, id: 7, start: Date.parse(start_time), ms: 1.5 * HOUR, attributes: stepOf('book.convert') };
+    await h.send(otlpExport('books-convert', [step]));
+    const hour = { start_time: '2090-03-01T22:00:00Z', end_time: '2090-03-01T23:00:00Z' };
+    const names = async () => (await h.listRequests({ selector: hour })).requests.map(({ name }) => name);
+    expect(await names()).toEqual(['book.convert']);
+
+    await h.at('2090-04-01T00:20:00Z');
+    await h.settle();
+    await expect(h.getWork({ trace_id: traceId(7) })).rejects.toThrow('not_found');
+    expect(await workSteps(7, start_time)).toEqual([[['books-convert', 'book.convert', 0]]]);
+    await h.at('2090-04-03T00:20:00Z');
+    await h.settle();
+    expect(await names()).toEqual(['book.convert']);
   }, 90_000);
 
   it('is read a page at a time, one day of it at once', async () => {
