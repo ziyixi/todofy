@@ -128,7 +128,7 @@ export function RareBoard({ tasks: all, now, open }: BoardProps) {
       lanes: lanesOf(tasks, { from, to, open, note: (task) => nextWords(task, now) }),
     });
   }, [tasks, now, open]);
-  const past = slotsBetween(all, dayStart(now, WEEKS_DAYS - 1), now + 1);
+  const past = slotsBetween(tasks, dayStart(now, WEEKS_DAYS - 1), now + 1);
   const next = tasks.filter((task) => task.next_at !== null).sort((a, b) => lastNext([a], 0) - lastNext([b], 0))[0];
   const silent = tasks.filter((task) => task.watched_since === null).length;
   return (
@@ -137,7 +137,7 @@ export function RareBoard({ tasks: all, now, open }: BoardProps) {
         items={[
           { name: '登记的任务', value: `${tasks.length} 个` },
           ...(next === undefined ? [] : [{ name: '下一个', value: `${nextWords(next, now)} ${next.name}` }]),
-          { name: '最近四周跑了', value: `${past.length} 次` },
+          { name: '最近四周该跑', value: `${past.length} 次` },
           ...(['back', 'missed'] as const).map((kind) => ({
             name: KIND_WORDS[kind],
             value: String(countKind(past, kind)),
@@ -153,7 +153,7 @@ export function RareBoard({ tasks: all, now, open }: BoardProps) {
       </Board>
       <Board>
         <SincePanel tasks={tasks} now={now} open={open} span={8} />
-        <ReasonsPanel tasks={all} now={now} days={WEEKS_DAYS} span={4} />
+        <ReasonsPanel tasks={tasks} now={now} days={WEEKS_DAYS} span={4} />
       </Board>
     </>
   );
@@ -191,7 +191,8 @@ export function ReminderBoard({ tasks: all, now, open }: BoardProps) {
     });
   }, [waiting, over, now, open]);
   if (waiting.length + over.length === 0) return <Empty>没有一次性的提醒。</Empty>;
-  const past = slotsBetween(over, 0, now + 1);
+  // One told a few minutes early counts, and so does one that was set again since.
+  const past = slotsBetween(all, 0, Number.POSITIVE_INFINITY);
   const next = waiting[0];
   return (
     <>

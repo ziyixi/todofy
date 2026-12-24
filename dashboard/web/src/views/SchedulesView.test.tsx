@@ -82,6 +82,9 @@ describe('a scheduled task', () => {
     expect(weekdays('1-5')).toBe('周二到周六 00:00');
     expect(weekdays('5-0')).toBe('每周一、周六、周日 00:00');
     expect(weekdays('1#2')).toBe('0 9 * * 1#2');
+    // Several times on such a day are not told as one.
+    for (const cron of ['0 9,18 * * 1-5', '0 9-17/2 * * 1-5', '*/30 9 * * 3', '0 9,18 1 * *', '0 9,18 1 3 *'])
+      expect(everyText({ ...task('midweek'), cron })).toBe(cron);
     const yearly = schedulesView(now, 28, [YEARLY]).registry.tasks[0] as ScheduledTask;
     expect(everyText(yearly)).toBe('每年 3/1 23:30');
     expect(everyText({ ...yearly, cron: '30 15 1 3,9 *' })).toBe('30 15 1 3,9 *');
@@ -97,6 +100,8 @@ describe('a scheduled task', () => {
     expect(at(-3 * 24 * 60)).toBe('9/27 01:00 提醒过');
     expect(at(-30, {}, true)).toBe('漏了');
     expect(at(30, { enabled: false, next_at: null })).toBe('取消了');
+    const due: ScheduledRun = { ...RUN, state: 'waiting', starts: 0, started_at: null, finished_at: null };
+    expect(at(-5, { enabled: true, runs: [due] })).toBe('到点了，还没提醒');
     expect(nextWords(task('morning'), now)).toBe('今天 23:30');
   });
 
@@ -259,6 +264,54 @@ describe('定时任务', () => {
     expect(within(missed).getByText(/的提醒：到点没开始。$/u)).toBeVisible();
   });
 
+  it('tells a reminder that is just due, told early or set again from one that is over', async () => {
+    freezeClock();
+    const due = { ...RUN, due_at: new Date(now - 5 * 60_000).toISOString() };
+    const early = { ...RUN, due_at: new Date(now + 3 * 60_000).toISOString() };
+    const waiting: ScheduledRun = { ...due, state: 'waiting', starts: 0, started_at: null, finished_at: null };
+    const told = { enabled: false, next_at: null, upcoming: [] };
+    const tasks = [
+      { ...reminderOf({ task: 'due', name: '关火', inMinutes: -5 }, now), enabled: true, runs: [waiting] },
+      { ...reminderOf({ task: 'early', name: '出门', inMinutes: 3 }, now), ...told, runs: [early] },
+      { ...reminderOf({ task: 'again', name: '吃药', inMinutes: 60 }, now), runs: [due] },
+      { ...reminderOf({ task: 'off', name: '买菜', inMinutes: 30 }, now), ...told },
+    ];
+    const schedules = schedulesView(now);
+    serve({ ...healthy(), schedules: { ...schedules, registry: { ...schedules.registry, tasks } } });
+    instead('/api/v1/schedulesView:queryTaskText', () => json({}));
+    renderApp('#/schedules/once');
+    const user = userEvent.setup();
+    const board = await screen.findByRole('region', { name: '一次性提醒' });
+    // Two were told: the early one, and the one that comes again.
+    expect(screen.getByText('最近四周提醒过').parentElement).toHaveTextContent('2 个');
+    expect(within(board).queryByText('买菜')).toBeNull();
+    for (const [name, words] of [
+      ['关火', '9/30 00:55 的提醒：到点了，还没提醒。'],
+      ['出门', '9/30 01:03 的提醒：16:01 开始，16:09 做完。'],
+      ['吃药', '今天 02:00 提醒，只这一次。'],
+    ] as const) {
+      await user.click(within(board).getAllByRole('button', { name: new RegExp(name, 'u') })[0] as Element);
+      const dialog = await screen.findByRole('dialog', { name });
+      expect(within(dialog).getByText(words)).toBeVisible();
+      await user.click(within(dialog).getByRole('button', { name: '关闭' }));
+    }
+  });
+
+  it('counts what was due of the tasks it shows, not of a stopped one', async () => {
+    freezeClock();
+    const schedules = schedulesView(now);
+    const missed: ScheduledRun = { ...RUN, state: 'missed', starts: 0, started_at: null, finished_at: null };
+    const stopped = { ...task('weekly'), task: 'old', name: '旧的小结', enabled: false, next_at: null, upcoming: [] };
+    const tasks = [
+      { ...task('weekly'), runs: [RUN, { ...missed, due_at: '2026-09-22T08:00:00.000Z' }] },
+      { ...stopped, runs: [missed] },
+    ];
+    serve({ ...healthy(), schedules: { ...schedules, registry: { ...schedules.registry, tasks } } });
+    renderApp('#/schedules/weekly');
+    expect((await screen.findByText('最近四周该跑')).parentElement).toHaveTextContent('2 次');
+    expect(screen.getByText('最近 28 天，1 次')).toBeInTheDocument();
+  });
+
   it.each([
     ['yearly', '没有每年跑的任务。'],
     ['once', '没有一次性的提醒。'],
@@ -274,7 +327,11 @@ describe('定时任务', () => {
     freezeClock();
     const schedules = schedulesView(now);
     const id = 'chan_0123456789abcdefghijklmn';
-    const tasks = schedules.registry.tasks.map((each) =>
+    // Neither a reminder nor one that is over names it, whatever their order.
+    const reminders = [60, -60].map((inMinutes) =>
+      reminderOf({ task: `r${inMinutes}`, name: `提醒 ${inMinutes}`, inMinutes }, now),
+    );
+    const tasks = [...reminders, ...schedules.registry.tasks].map((each) =>
       each.task === 'weekly' ? { ...each, channel: 'other_0123456789abcdefghi' } : { ...each, channel: id },
     );
     serve({ ...healthy(), schedules: { ...schedules, registry: { ...schedules.registry, tasks } } });
@@ -282,7 +339,7 @@ describe('定时任务', () => {
     await userEvent.click(await screen.findByRole('button', { name: /频道/u }));
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       '全部频道',
-      '早间汇总等 7 个',
+      '早间汇总等 8 个',
       '每周小结',
     ]);
     expect(screen.queryByText(new RegExp(id, 'u'))).toBeNull();

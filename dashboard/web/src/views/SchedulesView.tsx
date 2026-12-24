@@ -242,11 +242,17 @@ function SchedulesPage({ registry, rhythm }: { registry: ReadSchedulesResponse; 
 
 const UNLABELLED = '未标明频道';
 
-/** A channel by its name, or, where it is only an id, by the tasks that speak in it. */
+/**
+ * A channel by its name, or, where it is only an id, by the tasks that speak in it: those that run, and first one that
+ * comes again, so that a reminder does not rename it.
+ */
 function channelWords(channel: string, tasks: readonly ScheduledTask[]): string {
-  const [first, ...rest] = tasks.filter((task) => (task.channel ?? UNLABELLED) === channel);
+  const all = tasks.filter((task) => (task.channel ?? UNLABELLED) === channel);
+  const live = all.filter((task) => task.enabled);
+  const here = live.length > 0 ? live : all;
+  const first = here.find((task) => rhythmOf(task) !== 'once') ?? here[0];
   if (first === undefined || first.channel === undefined || channelName(first) !== undefined) return channel;
-  return rest.length === 0 ? first.name : `${first.name}等 ${rest.length + 1} 个`;
+  return here.length === 1 ? first.name : `${first.name}等 ${here.length} 个`;
 }
 
 /** What the page shows: one category by its address, one channel by hand. */

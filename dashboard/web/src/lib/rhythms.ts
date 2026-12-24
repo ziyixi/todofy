@@ -39,16 +39,25 @@ export function weekdaysOf(field: string): number[] | null {
   return [...days].sort((a, b) => a - b);
 }
 
+/** A cron's five fields; one that leaves nothing out is `*`, however it is written. */
+export function fieldsOf(cron: string): [minute: string, hour: string, day: string, month: string, week: string] {
+  const [minute = '*', hour = '*', day = '*', month = '*', week = '*'] = cron
+    .split(' ')
+    .map((field) => (field === '?' || field === '*/1' ? '*' : field));
+  return [minute, hour, day, month, week];
+}
+
 export function rhythmOf(task: Pick<ScheduledTask, 'cron' | 'once_at'>): Rhythm {
   if (task.once_at !== undefined) return 'once';
-  const [, , day = '*', month = '*', week = '*'] = task.cron.split(' ');
+  const [, , day, month, week] = fieldsOf(task.cron);
   if (month !== '*') return 'yearly';
   if (week !== '*') {
     // 1#2 and 5L are one certain week of the month.
     if (/[#L]/i.test(week)) return 'monthly';
     return (weekdaysOf(week)?.length ?? 1) >= MOST_DAYS ? 'daily' : 'weekly';
   }
-  return day === '*' || day.startsWith('*/') ? 'daily' : 'monthly';
+  // Every second day is still an everyday thing; every two weeks (*/14) is not.
+  return day === '*' || day === '*/2' ? 'daily' : 'monthly';
 }
 
 const order = (task: ScheduledTask): number => RHYTHMS.indexOf(rhythmOf(task));

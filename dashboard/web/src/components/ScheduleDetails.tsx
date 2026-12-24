@@ -16,12 +16,14 @@ import type { ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_s
 import {
   channelName,
   everyText,
+  kindOf,
   KIND_WORDS,
   MAKE_UP_WORDS,
   minutesOf,
   nextDay,
   REASON_WORDS,
   reasonOf,
+  REMINDER_DUE,
   slotsBetween,
   taskLabel,
   span,
@@ -167,10 +169,17 @@ function RunsChart({ task, shown, now }: { task: ScheduledTask; shown: readonly 
   );
 }
 
-/** What a reminder comes to, in a sentence: it has one run at most, so there is nothing to draw. */
-function reminderWords(task: ScheduledTask, last: Slot | undefined, now: number): string {
-  if (last !== undefined) return `${monthDay(last.due)} ${clock(last.due)} 的提醒：${runWords(last)}。`;
-  return task.enabled ? `${whenNext(task.next_at, now)} 提醒，只这一次。` : '这个提醒取消了。';
+/**
+ * What a reminder comes to, in a sentence: when it comes, else how its last time went. That one may still be ahead by
+ * some minutes, for it may be told early.
+ */
+function reminderWords(task: ScheduledTask, now: number): string {
+  if (task.next_at !== null) return `${whenNext(task.next_at, now)} 提醒，只这一次。`;
+  const run = task.runs.at(-1);
+  if (run === undefined) return '这个提醒取消了。';
+  const [due, kind] = [Date.parse(run.due_at), kindOf(run)];
+  const went = kind === 'later' ? REMINDER_DUE : runWords({ task, due, kind, run });
+  return `${monthDay(due)} ${clock(due)} 的提醒：${went}。`;
 }
 
 function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
@@ -185,7 +194,7 @@ function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
   return (
     <>
       {once ? (
-        <p className="pc-detail-lead">{reminderWords(task, shown.at(-1), now)}</p>
+        <p className="pc-detail-lead">{reminderWords(task, now)}</p>
       ) : shown.length === 0 ? (
         <p className="pc-detail-lead">还没有记录。它第一次报「开始」以后，每次都会记在这里。</p>
       ) : (
