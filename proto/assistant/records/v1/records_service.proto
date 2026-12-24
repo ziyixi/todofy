@@ -212,6 +212,12 @@ message ScheduledTask {
     (google.api.field_behavior) = OPTIONAL,
     (common.wire.v1.field).format = "Channel"
   ];
+  // The one time a reminder comes at, absent for a task that comes again. Its cron is that minute in time_zone, and it
+  // is no longer enabled once it is over, so a reader that does not know this field still reads the rest right.
+  string once_at = 15 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
 }
 
 // One time a task was due.

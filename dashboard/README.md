@@ -20,7 +20,7 @@ bazel build //dashboard
 - 流程：每条流程走到哪一段、每段现在怎样、一封测试邮件走完要多久；点一段看它的来源、状态和下一步操作。
 - 请求追踪：一个请求经过哪些服务、每步多久、有没有出错（[设计 §6.2](docs/design.md#62-requests)）。
 - 后台任务：各应用声明的定时任务最近七天每次怎样、下一次在什么时候（[设计 §19](docs/design.md#19-homes-pages)）。
-- 定时任务：助理自己的定时运行，存在 Personal MCP，这里只看不改（[设计 §6.1](docs/design.md#61-the-assistants-records)）。
+- 定时任务：助理自己的定时运行，存在 Personal MCP，这里只看不改；按每天、每周、每月、每年和一次性提醒分开看（[设计 §6.1](docs/design.md#61-the-assistants-records)）。
 
 每日配置检查比较已提交期望与实际资源；账户操作历史单独显示，不冒充当前漂移。关闭提醒不会修复差异，新事件
 仍可提醒。网站可访问与内容同步状态独立；VPS 状态来自 Fleet，模型请求统计链接到 Router。

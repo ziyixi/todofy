@@ -19,6 +19,8 @@ export interface Plan {
   readonly at: readonly (readonly [hour: number, minute: number])[];
   readonly weekday?: number;
   readonly monthday?: number;
+  /** 1 to 12: once a year. */
+  readonly month?: number;
   readonly minutes: number;
   readonly valid: number;
   readonly makeUp?: ScheduledTask['make_up'];
@@ -74,7 +76,8 @@ export const PLANS: readonly Plan[] = [
 
 function cronOf(plan: Plan): string {
   const minute = plan.at[0]?.[1] ?? 0;
-  return `${minute} ${plan.at.map(([hour]) => hour).join(',')} ${plan.monthday ?? '*'} * ${plan.weekday ?? '*'}`;
+  const hours = plan.at.map(([hour]) => hour).join(',');
+  return `${minute} ${hours} ${plan.monthday ?? '*'} ${plan.month ?? '*'} ${plan.weekday ?? '*'}`;
 }
 
 /** Every time `plan` is due from `from` up to `to`, with how it is named in `odd`. */
@@ -85,6 +88,7 @@ function duesOf(plan: Plan, from: number, to: number, now: number): { due: numbe
     const date = new Date(day * DAY);
     if (plan.weekday !== undefined && date.getUTCDay() !== plan.weekday) continue;
     if (plan.monthday !== undefined && date.getUTCDate() !== plan.monthday) continue;
+    if (plan.month !== undefined && date.getUTCMonth() + 1 !== plan.month) continue;
     plan.at.forEach(([hour, minute], index) => {
       const due = day * DAY + (hour * 60 + minute) * MINUTE;
       if (due >= from && due < to) dues.push({ due, key: `${today - day}/${index}` });
@@ -113,7 +117,7 @@ function taskOf(plan: Plan, now: number, days: number): ScheduledTask {
   const since = plan.since === undefined ? days : plan.since;
   const from = since === null ? now : now - since * DAY;
   const runs = duesOf(plan, from, now, now).map(({ due, key }) => runOf(plan, due, key, now));
-  const coming = duesOf(plan, now, now + 40 * DAY, now).map(({ due }) => iso(due));
+  const coming = duesOf(plan, now, now + 366 * DAY, now).map(({ due }) => iso(due));
   const done = runs.findLast((run) => run.state === 'done');
   const cron = cronOf(plan);
   return {
@@ -131,6 +135,72 @@ function taskOf(plan: Plan, now: number, days: number): ScheduledTask {
     last_done_at: done?.finished_at ?? null,
     upcoming: coming.filter((at) => Date.parse(at) <= now + DAY),
   };
+}
+
+export interface Reminder {
+  readonly task: string;
+  readonly name: string;
+  /** Minutes from `now`; one in the past is over. */
+  readonly inMinutes: number;
+  readonly missed?: boolean;
+}
+
+export const REMINDERS: readonly Reminder[] = [
+  { task: 'call-back', name: '给修车行回电话', inMinutes: 2 * 24 * 60 + 60 },
+  { task: 'renew-card', name: '续借图书馆的书', inMinutes: 9 * 24 * 60 - 120 },
+  { task: 'water-plants', name: '浇花', inMinutes: -3 * 24 * 60 },
+  { task: 'send-form', name: '寄出表格', inMinutes: -11 * 24 * 60 + 90, missed: true },
+];
+
+/** A reminder as the registry answers it: no longer enabled once it is over. */
+export function reminderOf({ task, name, inMinutes, missed = false }: Reminder, now: number): ScheduledTask {
+  const due = now + inMinutes * MINUTE;
+  const at = new Date(due);
+  const over = due <= now;
+  const started = missed ? null : iso(due + MINUTE);
+  const finished = missed ? null : iso(due + 2 * MINUTE);
+  const run: ScheduledRun = {
+    due_at: iso(due),
+    state: missed ? 'missed' : 'done',
+    made_up: false,
+    starts: missed ? 0 : 1,
+    started_at: started,
+    finished_at: finished,
+    code: null,
+  };
+  return {
+    task,
+    name,
+    cron: `${at.getUTCMinutes()} ${at.getUTCHours()} ${at.getUTCDate()} ${at.getUTCMonth() + 1} *`,
+    time_zone: 'UTC',
+    enabled: !over,
+    make_up: 'rerun',
+    grace_minutes: 30,
+    valid_minutes: 24 * 60,
+    watched_since: iso(due - 4 * DAY),
+    next_at: over ? null : iso(due),
+    runs: over ? [run] : [],
+    last_done_at: over ? finished : null,
+    upcoming: !over && due <= now + DAY ? [iso(due)] : [],
+    once_at: iso(due),
+  };
+}
+
+export const YEARLY: Plan = {
+  task: 'yearly',
+  name: '每年核对',
+  at: [[15, 30]],
+  monthday: 1,
+  month: 3,
+  minutes: 9,
+  valid: 10_080,
+};
+
+/** The registry with a task of every category: those of PLANS, a yearly one and the reminders. */
+export function sortedSchedulesView(now: number): SchedulesView {
+  const view = schedulesView(now, 28, [...PLANS, YEARLY]);
+  const tasks = [...view.registry.tasks, ...REMINDERS.map((each) => reminderOf(each, now))];
+  return { ...view, registry: { ...view.registry, tasks } };
 }
 
 /** The registry as read at `now`: eight tasks over the last `days` days, a few late or missed. */

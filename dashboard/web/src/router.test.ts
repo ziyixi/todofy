@@ -34,6 +34,8 @@ describe('hash routes', () => {
     expect(parseHash('#/requests')).toEqual({ view: 'requests' });
     expect(parseHash('#/jobs')).toEqual({ view: 'jobs' });
     expect(parseHash('#/schedules')).toEqual({ view: 'schedules' });
+    expect(parseHash('#/schedules/weekly')).toEqual({ view: 'schedules', rhythm: 'weekly' });
+    expect(routeHash({ view: 'schedules', rhythm: 'once' })).toBe('#/schedules/once');
     expect(parseHash('#/flows')).toEqual({ view: 'flows' });
     expect(parseHash('#/flows/mail-to-task')).toEqual({ view: 'flows', flow: 'mail-to-task' });
     expect(parseHash('#/flows/mail-to-task/ingest')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'ingest' });
@@ -44,6 +46,8 @@ describe('hash routes', () => {
     expect(parseHash('#/flows/Bad Id')).toEqual({ view: 'flows' });
     expect(parseHash('#/usage/worker/<x>')).toEqual({ view: 'usage' });
     expect(parseHash('#/flows/a/b/c')).toEqual({ view: 'flows' });
+    expect(parseHash('#/schedules/hourly')).toEqual({ view: 'schedules' });
+    expect(parseHash('#/schedules/weekly/more')).toEqual({ view: 'schedules' });
     // A bad stage keeps the flow; a bad app id opens the list of apps.
     expect(parseHash('#/flows/mail-to-task/Bad Stage')).toEqual({ view: 'flows', flow: 'mail-to-task' });
     expect(parseHash('#/apps/Mail Hero')).toEqual({ view: 'apps' });

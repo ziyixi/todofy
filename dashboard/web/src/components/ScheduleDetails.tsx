@@ -14,6 +14,7 @@ import { useMemo } from 'react';
 import { useTaskText } from '../api/queries';
 import type { ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import {
+  channelName,
   everyText,
   KIND_WORDS,
   MAKE_UP_WORDS,
@@ -77,21 +78,33 @@ function marksOf(slot: Slot, pick: () => void): TimelineRun[] {
   return [{ from: due, to: due, colour, shape, size: kind === 'later' ? 4 : 5.5, tip, pick }];
 }
 
+/** Group names longer than this take the lanes' own room. */
+const GROUP_NAME_MAX = 8;
+
+interface Lanes {
+  readonly from: number;
+  readonly to: number;
+  readonly open: Open;
+  /** The words at a lane's right end. */
+  readonly note?: (task: ScheduledTask) => string;
+  /** What the lanes stand together by; their channel when left out. */
+  readonly group?: ((task: ScheduledTask) => string) | undefined;
+}
+
 /** A lane for each task over `from`–`to`. */
-export function lanesOf(
-  tasks: readonly ScheduledTask[],
-  from: number,
-  to: number,
-  open: Open,
-  note?: (task: ScheduledTask) => string,
-): TimelineLane[] {
+export function lanesOf(tasks: readonly ScheduledTask[], { from, to, open, note, group }: Lanes): TimelineLane[] {
   return tasks.map((task) => {
     const pick = () => open({ task: task.task });
+    const channel = channelName(task);
+    // Group short channels beside their tasks. The chart clips row names on narrow screens but not group labels.
+    const named =
+      group !== undefined
+        ? { group: group(task), name: task.name }
+        : channel !== undefined && channel.length <= GROUP_NAME_MAX
+          ? { group: channel, name: task.name }
+          : { name: taskLabel(task) };
     return {
-      // Group short channels beside their tasks. The chart clips row names on narrow screens but not group labels.
-      ...(task.channel && task.channel.length <= 8
-        ? { group: task.channel, name: task.name }
-        : { name: taskLabel(task) }),
+      ...named,
       pick,
       runs: slotsBetween([task], from, to).flatMap((slot) => marksOf(slot, pick)),
       ...(note === undefined ? {} : { note: note(task) }),
@@ -122,7 +135,7 @@ function runColumns(task: ScheduledTask, slots: readonly Slot[], now: number): {
   return { drawing, near };
 }
 
-function TaskInstructions({ task }: { task: string }) {
+function TaskInstructions({ task, missing }: { task: string; missing: string }) {
   const query = useTaskText(task);
   return (
     <section aria-label="执行内容">
@@ -134,33 +147,51 @@ function TaskInstructions({ task }: { task: string }) {
       ) : query.data.text ? (
         <p className="plain">{query.data.text}</p>
       ) : (
-        <p className="muted">这个任务还没有保存执行内容。</p>
+        <p className="muted">{missing}</p>
       )}
     </section>
   );
 }
 
-function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
-  const slots = useMemo(
-    () => slotsBetween([task], 0, now + 1).filter((slot) => slot.kind !== 'later' && slot.run !== null),
-    [task, now],
-  );
-  const shown = useMemo(() => slots.slice(-RUNS_SHOWN), [slots]);
+/** How the last runs went, each by how long after its time it was done. */
+function RunsChart({ task, shown, now }: { task: ScheduledTask; shown: readonly Slot[]; now: number }) {
   const { drawing, near } = useMemo(() => runColumns(task, shown, now), [task, shown, now]);
   return (
     <>
-      {shown.length === 0 ? (
+      <p className="pc-detail-lead">
+        最近 {shown.length} 次，每次到点以后过了多久做完。灰的在等开始，蓝的在跑
+        {near ? '，虚线是最晚该做完的时候' : ''}。
+      </p>
+      <Chart drawing={drawing} />
+    </>
+  );
+}
+
+/** What a reminder comes to, in a sentence: it has one run at most, so there is nothing to draw. */
+function reminderWords(task: ScheduledTask, last: Slot | undefined, now: number): string {
+  if (last !== undefined) return `${monthDay(last.due)} ${clock(last.due)} 的提醒：${runWords(last)}。`;
+  return task.enabled ? `${whenNext(task.next_at, now)} 提醒，只这一次。` : '这个提醒取消了。';
+}
+
+function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
+  const once = task.once_at !== undefined;
+  const shown = useMemo(
+    () =>
+      slotsBetween([task], 0, now + 1)
+        .filter((slot) => slot.kind !== 'later' && slot.run !== null)
+        .slice(-RUNS_SHOWN),
+    [task, now],
+  );
+  return (
+    <>
+      {once ? (
+        <p className="pc-detail-lead">{reminderWords(task, shown.at(-1), now)}</p>
+      ) : shown.length === 0 ? (
         <p className="pc-detail-lead">还没有记录。它第一次报「开始」以后，每次都会记在这里。</p>
       ) : (
-        <>
-          <p className="pc-detail-lead">
-            最近 {shown.length} 次，每次到点以后过了多久做完。灰的在等开始，蓝的在跑
-            {near ? '，虚线是最晚该做完的时候' : ''}。
-          </p>
-          <Chart drawing={drawing} />
-        </>
+        <RunsChart task={task} shown={shown} now={now} />
       )}
-      <TaskInstructions task={task.task} />
+      <TaskInstructions task={task.task} missing={once ? '只有标题，没有另写内容。' : '这个任务还没有保存执行内容。'} />
       <div className="pc-detail-columns">
         <div>
           <h3>怎么登记的</h3>
@@ -168,22 +199,24 @@ function TaskDetail({ task, now }: { task: ScheduledTask; now: number }) {
             items={[
               ['频道', task.channel ?? '未标明频道'],
               ['时间', everyText(task)],
-              ['下一次', whenNext(task.next_at, now)],
+              ...(once ? [] : [['下一次', whenNext(task.next_at, now)] as const]),
               ['多久没开始算漏', span(task.grace_minutes * MINUTE_MS)],
               ['漏了怎么补', MAKE_UP_WORDS[task.make_up] ?? task.make_up],
               ['最晚什么时候做完', `到点后 ${span(task.valid_minutes * MINUTE_MS)}`],
             ]}
           />
         </div>
-        <div>
-          <h3>最近几次</h3>
-          <DetailRows
-            items={shown
-              .slice(-ROWS_SHOWN)
-              .reverse()
-              .map((slot) => [`${monthDay(slot.due)} ${clock(slot.due)}，${KIND_WORDS[slot.kind]}`, runWords(slot)])}
-          />
-        </div>
+        {once ? null : (
+          <div>
+            <h3>最近几次</h3>
+            <DetailRows
+              items={shown
+                .slice(-ROWS_SHOWN)
+                .reverse()
+                .map((slot) => [`${monthDay(slot.due)} ${clock(slot.due)}，${KIND_WORDS[slot.kind]}`, runWords(slot)])}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -199,7 +232,7 @@ function DayDetail({ tasks, day, open }: { tasks: readonly ScheduledTask[]; day:
       from: day,
       to: end - 1,
       laneHeight: 26,
-      lanes: lanesOf(here, day, end, open),
+      lanes: lanesOf(here, { from: day, to: end, open }),
     });
   }, [tasks, slots, day, end, open]);
   if (slots.length === 0) return <p className="pc-detail-lead">这天没有要跑的，或者还没有记录。</p>;

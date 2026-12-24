@@ -1,44 +1,45 @@
 /**
  * 定时任务 (docs/design.md §6.1): the assistant's own scheduled tasks as Personal MCP's registry has them: what ran today,
- * what was missed and made up, and how long each has gone without being done. Everything is judged when the registry is
- * read (`generated_at`), so the charts have no clock of their own; only its age in words has one.
+ * what was missed and made up, and how long each has gone without being done. The tasks are sorted by how often they
+ * come (lib/rhythms.ts), and the page can show one such category alone: what comes every day on today's axis, what
+ * comes less often and the reminders that come once on an axis of their own (components/ScheduleBoards.tsx). Everything
+ * is judged when the registry is read (`generated_at`), so the charts have no clock of their own; only its age in words
+ * has one.
  */
-import { bars, matrix, monthDay, timeline, type Share, type Step } from '@ziyixi/ui-charts';
-import { Board, Chart, Facts, Figure, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
+import { matrix, monthDay, timeline, type Step } from '@ziyixi/ui-charts';
+import { Board, Chart, Facts, Figure, Panel, Steps } from '@ziyixi/ui-charts/react';
 import { Segmented, Select } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
 import type { ReadSchedulesResponse, ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { useSchedules } from '../api/queries';
 import { PageUnread, ReadAgain, usePageAge } from '../components/PageRead';
-import { KIND_COLOURS, lanesOf, ScheduleDetail, type Open, type Opened } from '../components/ScheduleDetails';
+import { KindLegend, RareBoard, ReasonsPanel, ReminderBoard, SincePanel } from '../components/ScheduleBoards';
+import { lanesOf, ScheduleDetail, type Open, type Opened } from '../components/ScheduleDetails';
 import { runColumns } from '../components/ScheduleFigure';
-import { Empty } from '../components/ui';
+import { Empty, Filters } from '../components/ui';
+import { byRhythm, RHYTHM_WORDS, RHYTHMS, rhythmOf, type Rhythm } from '../lib/rhythms';
 import {
+  channelName,
   countKind,
   dayCell,
   dayStart,
   DAYS_SHOWN,
+  isOver,
   KIND_WORDS,
   lastDays,
   nextDay,
-  REASON_WORDS,
+  nextWords,
   reasonOf,
-  sinceDone,
   slotsBetween,
   taskLabel,
-  span,
-  whenNext,
-  type Kind,
-  type Reason,
   type Slot,
 } from '../lib/schedules';
+import { routeHash } from '../router';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** The list is compared with the assistant's own once a week; later than this it did not happen. */
 const SYNC_LATE_MS = 9 * DAY_MS;
-const LEGEND: readonly Kind[] = ['ok', 'back', 'missed', 'later'];
-const REASONS: readonly Reason[] = ['not_started', 'not_finished', 'said_failed'];
 
 type RangeChoice = 'day' | 'week';
 const RANGES = [
@@ -87,7 +88,15 @@ function stepsOf(registry: ReadSchedulesResponse, today: readonly Slot[], now: n
   ];
 }
 
-function RunsPanel({ tasks, now, open }: { tasks: readonly ScheduledTask[]; now: number; open: Open }) {
+interface DaysProps {
+  readonly tasks: readonly ScheduledTask[];
+  readonly now: number;
+  readonly open: Open;
+  /** Names the category beside its tasks; left out where all are of one. */
+  readonly group: ((task: ScheduledTask) => string) | undefined;
+}
+
+function RunsPanel({ tasks, now, open, group }: DaysProps) {
   const [range, setRange] = useState<RangeChoice>('day');
   const drawing = useMemo(() => {
     const today = dayStart(now);
@@ -100,9 +109,9 @@ function RunsPanel({ tasks, now, open }: { tasks: readonly ScheduledTask[]; now:
       from,
       to: end - 1,
       laneHeight: 30,
-      lanes: lanesOf(tasks, from, end, open, (task) => whenNext(task.next_at, now)),
+      lanes: lanesOf(tasks, { from, to: end, open, group, note: (task) => nextWords(task, now) }),
     });
-  }, [tasks, now, range, open]);
+  }, [tasks, now, range, open, group]);
   return (
     <Panel
       title={range === 'day' ? '今天跑了哪些' : '最近 7 天跑了哪些'}
@@ -111,12 +120,12 @@ function RunsPanel({ tasks, now, open }: { tasks: readonly ScheduledTask[]; now:
       aside={<Segmented label="看多久" options={RANGES} value={range} onChange={setRange} size="s" />}
     >
       <Chart drawing={drawing} />
-      <Legend items={LEGEND.map((kind) => ({ name: KIND_WORDS[kind], colour: KIND_COLOURS[kind] }))} />
+      <KindLegend />
     </Panel>
   );
 }
 
-function DaysPanel({ tasks, now, open }: { tasks: readonly ScheduledTask[]; now: number; open: Open }) {
+function DaysPanel({ tasks, now, open, group }: DaysProps) {
   const drawing = useMemo(() => {
     const days = lastDays(now);
     return matrix({
@@ -125,13 +134,13 @@ function DaysPanel({ tasks, now, open }: { tasks: readonly ScheduledTask[]; now:
       every: 3,
       rowHeight: 30,
       rows: tasks.map((task) => ({
-        name: taskLabel(task),
+        ...(group === undefined ? { name: taskLabel(task) } : { name: task.name, group: group(task) }),
         cells: days.map((day) => dayCell(task, day)),
         pickName: () => open({ task: task.task }),
       })),
       pick: (_, column) => open({ day: days[column] ?? dayStart(now) }),
     });
-  }, [tasks, now, open]);
+  }, [tasks, now, open, group]);
   return (
     <Panel title={`最近 ${DAYS_SHOWN} 天`} note="一格是一天，点开看那天的每一次" span={4}>
       <Chart drawing={drawing} />
@@ -165,83 +174,28 @@ function CountPanel({ registry, now, open }: { registry: ReadSchedulesResponse; 
   );
 }
 
-function sinceShare(task: ScheduledTask, now: number, open: Open): Share {
-  const pick = () => open({ task: task.task });
-  const { since, most } = sinceDone(task, now);
-  if (since === null) return { name: taskLabel(task), value: 0, text: '还没有记录', fill: 0, colour: 'neutral', pick };
-  const fill = most === null || most <= 0 ? 0 : since / most;
-  return {
-    name: taskLabel(task),
-    value: fill,
-    fill,
-    text: span(since),
-    pick,
-    ...(most === null ? {} : { sub: `最多 ${span(most)}` }),
-    ...(fill >= 1 ? { colour: 'danger' as const } : {}),
-  };
-}
-
-function SincePanel({ tasks, now, open }: { tasks: readonly ScheduledTask[]; now: number; open: Open }) {
-  const drawing = useMemo(
-    () => bars({ label: '离上次真正做成多久', columns: 2, parts: tasks.map((task) => sinceShare(task, now, open)) }),
-    [tasks, now, open],
-  );
-  return (
-    <Panel title="离上次真正做成多久" note="条满了就是太久没做成" span={6}>
-      <Chart drawing={drawing} />
-    </Panel>
-  );
-}
-
-function ReasonsPanel({ tasks, now }: { tasks: readonly ScheduledTask[]; now: number }) {
-  const found = useMemo(
-    () =>
-      slotsBetween(tasks, dayStart(now, DAYS_SHOWN - 1), now + 1).flatMap((slot) => {
-        const reason = slot.run === null ? null : reasonOf(slot.run);
-        return reason === null ? [] : [{ reason, back: slot.kind === 'back' }];
-      }),
-    [tasks, now],
-  );
-  const drawing = useMemo(
-    () =>
-      bars({
-        label: '没按时跑成的原因',
-        parts: REASONS.map((reason) => {
-          const here = found.filter((each) => each.reason === reason);
-          return {
-            name: REASON_WORDS[reason],
-            value: here.length,
-            text: `${here.length} 次`,
-            colour: here.length === 0 ? 'neutral' : reason === 'not_started' ? 'warn' : 'danger',
-            ...(here.length === 0 ? {} : { sub: `补回 ${here.filter((each) => each.back).length}` }),
-          };
-        }),
-      }),
-    [found],
-  );
-  return (
-    <Panel title="没按时跑成的原因" note={`最近 ${DAYS_SHOWN} 天，${found.length} 次`} span={3}>
-      <Chart drawing={drawing} />
-    </Panel>
-  );
-}
-
-function SchedulesPage({ registry }: { registry: ReadSchedulesResponse }) {
-  const [opened, open] = useState<Opened | null>(null);
+/** The board of what comes every day, and of all tasks together. */
+function DayBoards({ registry, open }: { registry: ReadSchedulesResponse; open: Open }) {
   const now = Date.parse(registry.generated_at);
-  const tasks = useMemo(
-    () =>
-      registry.tasks.filter((task) => task.enabled).sort((a, b) => (a.channel ?? '').localeCompare(b.channel ?? '')),
-    [registry],
-  );
   const today = useMemo(() => slotsBetween(registry.tasks, dayStart(now), nextDay(dayStart(now))), [registry, now]);
+  // A reminder that is over stays for the rest of its day.
+  const tasks = useMemo(() => {
+    const here = new Set(today.map((slot) => slot.task));
+    return byRhythm(registry.tasks.filter((task) => task.enabled || (isOver(task) && here.has(task))));
+  }, [registry, today]);
+  const group = useMemo(
+    () => (new Set(tasks.map(rhythmOf)).size > 1 ? (task: ScheduledTask) => RHYTHM_WORDS[rhythmOf(task)] : undefined),
+    [tasks],
+  );
+  // A reminder has one day only, so a row of days says nothing about it.
+  const again = useMemo(() => tasks.filter((task) => rhythmOf(task) !== 'once'), [tasks]);
   const extra = (['running', 'owed'] as const).filter((kind) => countKind(today, kind) > 0);
   const silent = tasks.filter((task) => task.watched_since === null).length;
   return (
     <>
       <Facts
         items={[
-          { name: '登记的任务', value: `${tasks.length} 个，都是助理的` },
+          { name: '登记的任务', value: `${tasks.filter((task) => task.enabled).length} 个，都是助理的` },
           { name: '今天该跑', value: `${today.length} 次` },
           ...(['ok', 'back', 'missed', ...extra, 'later'] as const).map((kind) => ({
             name: KIND_WORDS[kind],
@@ -252,16 +206,35 @@ function SchedulesPage({ registry }: { registry: ReadSchedulesResponse }) {
       />
       <Steps label="一次运行怎么走" items={stepsOf(registry, today, now)} />
       <Board>
-        <RunsPanel tasks={tasks} now={now} open={open} />
-        <DaysPanel tasks={tasks} now={now} open={open} />
+        <RunsPanel tasks={tasks} now={now} open={open} group={group} />
+        <DaysPanel tasks={again} now={now} open={open} group={group} />
       </Board>
       <Board>
         <CountPanel registry={registry} now={now} open={open} />
-        <SincePanel tasks={tasks} now={now} open={open} />
-        <ReasonsPanel tasks={registry.tasks} now={now} />
+        <SincePanel tasks={again} now={now} open={open} span={6} />
+        <ReasonsPanel tasks={registry.tasks} now={now} days={DAYS_SHOWN} span={3} />
       </Board>
+    </>
+  );
+}
+
+function SchedulesPage({ registry, rhythm }: { registry: ReadSchedulesResponse; rhythm: Rhythm | undefined }) {
+  const [opened, open] = useState<Opened | null>(null);
+  const now = Date.parse(registry.generated_at);
+  const { tasks } = registry;
+  return (
+    <>
+      {rhythm === 'once' ? (
+        <ReminderBoard tasks={tasks} now={now} open={open} />
+      ) : tasks.every((task) => !task.enabled) ? (
+        <Empty>{rhythm === undefined ? '这里没有在跑的定时任务。' : `没有${RHYTHM_WORDS[rhythm]}跑的任务。`}</Empty>
+      ) : rhythm === undefined || rhythm === 'daily' ? (
+        <DayBoards registry={registry} open={open} />
+      ) : (
+        <RareBoard tasks={tasks} now={now} open={open} />
+      )}
       {opened === null ? null : (
-        <ScheduleDetail tasks={registry.tasks} opened={opened} now={now} open={open} onClose={() => open(null)} />
+        <ScheduleDetail tasks={tasks} opened={opened} now={now} open={open} onClose={() => open(null)} />
       )}
     </>
   );
@@ -269,41 +242,67 @@ function SchedulesPage({ registry }: { registry: ReadSchedulesResponse }) {
 
 const UNLABELLED = '未标明频道';
 
-function ByChannel({ registry }: { registry: ReadSchedulesResponse }) {
+/** A channel by its name, or, where it is only an id, by the tasks that speak in it. */
+function channelWords(channel: string, tasks: readonly ScheduledTask[]): string {
+  const [first, ...rest] = tasks.filter((task) => (task.channel ?? UNLABELLED) === channel);
+  if (first === undefined || first.channel === undefined || channelName(first) !== undefined) return channel;
+  return rest.length === 0 ? first.name : `${first.name}等 ${rest.length + 1} 个`;
+}
+
+/** What the page shows: one category by its address, one channel by hand. */
+function Choices({ registry, rhythm }: { registry: ReadSchedulesResponse; rhythm: Rhythm | undefined }) {
   const [picked, pick] = useState('');
-  const channels = [...new Set(registry.tasks.map((task) => task.channel ?? UNLABELLED))].sort();
+  const channels = [...new Set(byRhythm(registry.tasks).map((task) => task.channel ?? UNLABELLED))];
   // A refresh can retire the last task in the selected channel.
   const active = channels.includes(picked) ? picked : '';
-  const shown = useMemo(
-    () =>
-      active === ''
-        ? registry
-        : {
-            ...registry,
-            tasks: registry.tasks.filter((task) => (task.channel ?? UNLABELLED) === active),
-          },
+  const here = useMemo(
+    () => registry.tasks.filter((task) => active === '' || (task.channel ?? UNLABELLED) === active),
     [registry, active],
   );
+  const shown = useMemo(
+    () => ({ ...registry, tasks: here.filter((task) => rhythm === undefined || rhythmOf(task) === rhythm) }),
+    [registry, here, rhythm],
+  );
+  const enabled = here.filter((task) => task.enabled);
   return (
     <>
-      {channels.some((name) => name !== UNLABELLED) ? (
-        <div className="filters">
+      <div className="schedule-choices">
+        <Filters
+          label="分类"
+          items={[
+            {
+              href: routeHash({ view: 'schedules' }),
+              label: '全部',
+              count: enabled.length,
+              current: rhythm === undefined,
+            },
+            ...RHYTHMS.map((each) => ({
+              href: routeHash({ view: 'schedules', rhythm: each }),
+              label: RHYTHM_WORDS[each],
+              count: enabled.filter((task) => rhythmOf(task) === each).length,
+              current: rhythm === each,
+            })),
+          ]}
+        />
+        {channels.length > 1 ? (
           <Select<string>
             label="频道"
-            showLabel
             value={active}
-            options={[{ value: '', label: '全部' }, ...channels.map((name) => ({ value: name, label: name }))]}
+            options={[
+              { value: '', label: '全部频道' },
+              ...channels.map((channel) => ({ value: channel, label: channelWords(channel, registry.tasks) })),
+            ]}
             onChange={pick}
             size="s"
           />
-        </div>
-      ) : null}
-      <SchedulesPage registry={shown} />
+        ) : null}
+      </div>
+      <SchedulesPage key={rhythm ?? 'all'} registry={shown} rhythm={rhythm} />
     </>
   );
 }
 
-export function SchedulesView({ now }: { now: Date }) {
+export function SchedulesView({ rhythm, now }: { rhythm: Rhythm | undefined; now: Date }) {
   const query = useSchedules();
   const registry = query.data?.registry;
   usePageAge(registry?.generated_at ?? null);
@@ -315,7 +314,7 @@ export function SchedulesView({ now }: { now: Date }) {
         <Empty>还没有登记任何定时任务。</Empty>
       ) : (
         <div>
-          <ByChannel registry={registry} />
+          <Choices registry={registry} rhythm={rhythm} />
         </div>
       )}
     </>
