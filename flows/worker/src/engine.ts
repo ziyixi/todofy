@@ -11,7 +11,7 @@ import type { Env } from './env.ts';
 import { asText, lookup, matches, render, type Fields, type Scope } from './expressions.ts';
 import { MAX_RUNS_PER_TICK, RETRY_BASE_MS, RETRY_MAX_MS, START_STUCK_MS, WATCH_LOOKBACK_MS } from './limits.ts';
 import { askModel, callMethod, fallbackOutput, pollSource, type NodeOutcome } from './nodes.ts';
-import type { RunRow, Store } from './store.ts';
+import { HISTORY, type RunRow, type Store } from './store.ts';
 
 export const PLANS: readonly Plan[] = rows
   .map(compile)
@@ -110,13 +110,15 @@ function startsFrom(plan: Plan): number {
   return plan.parsed.start.from ? Date.parse(plan.parsed.start.from) : 0;
 }
 
-/** From before the flow's start time or the last restore; without either, a change confirmed more than two days ago. */
-function tooOld(item: Fields, cutoff: number, now: number): boolean {
+/** From before the flow's start time; a change also from before the last restore or, without either, two days ago. */
+function tooOld(item: Fields, from: number, window: number, now: number): boolean {
   const at = happened(item);
   if (at === 0) return false;
-  if (cutoff > 0) return at < cutoff;
-  // A page counts as broken only days after its first failure when it is checked once a day, so no failure is too old.
-  return item['resolve_time'] !== undefined && at < now - WATCH_LOOKBACK_MS;
+  if (at < now - HISTORY) return true;
+  // A page checked once a day counts as broken only days after its first failure. One that began to fail before a restore
+  // may not have been told yet: rather twice than never.
+  if (item['resolve_time'] === undefined) return at < from;
+  return at < (Math.max(from, window) || now - WATCH_LOOKBACK_MS);
 }
 
 /** Another path does what this run would do: the flow is on trial, or the run is left over from before its start time. */
@@ -166,13 +168,12 @@ export async function pollDueFlows(store: Store, transact: Transact, env: Env, n
       store.savePoll(plan.id, { nextPoll: now + interval, error: result.failure });
       continue;
     }
-    const cutoff = Math.max(startsFrom(plan), row?.window ?? 0);
     transact(() => {
       for (const item of result.items) {
         const scope: Scope = { inputs: {}, item, run: { start: now }, steps: {} };
         const read = lookup(scope);
         if (plan.parsed.start.skip && matches(plan.parsed.start.skip, read)) continue;
-        if (tooOld(item, cutoff, now)) continue;
+        if (tooOld(item, startsFrom(plan), row?.window ?? 0, now)) continue;
         const subject = asText(render(plan.parsed.start.subject ?? '', read));
         if (!subject) continue;
         const title = resolveTitle(plan, scope);

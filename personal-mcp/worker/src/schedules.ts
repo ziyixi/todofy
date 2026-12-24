@@ -36,6 +36,8 @@ export const EVIDENCE = ['checkin', 'day_brief', 'ops_round', 'ops_brief'] as co
 export type Evidence = (typeof EVIDENCE)[number];
 
 export const TASKS_MAX = 40;
+/** The channel of a task that was given none: the alarms of the real channels never do it. */
+export const NO_CHANNEL = 'own';
 /** A task may start this long before its time and still be that run: a scheduler may be five minutes early. */
 export const EARLY_MS = 7 * MINUTE_MS;
 /** A start that says nothing for this long did not finish. */
@@ -262,7 +264,10 @@ export class ScheduleStore {
             : [];
         })
         .sort((a, b) => a.until - b.until)[0];
+      this.purge(now);
       if (open === undefined) return null;
+      // There is no list to compare with here: the registry is the schedule, and handing a task out confirms it.
+      this.storage.sql.exec('UPDATE scheduled_tasks SET seen_at=? WHERE task=?', now, open.row.task);
       const begun = this.begin(open.row, now);
       return {
         task: open.row.task,
@@ -298,7 +303,7 @@ export class ScheduleStore {
       const cron = change.cron ?? (before === undefined ? undefined : cronOf(before));
       if (name === undefined || cron === undefined)
         throw new ProtocolError(-32602, 'A new task needs its name and its cron.');
-      const defaults = before ?? { trigger_id: `own-${change.task}`, enabled: 1, channel: 'own', assistant };
+      const defaults = before ?? { trigger_id: `own-${change.task}`, enabled: 1, channel: NO_CHANNEL, assistant };
       const entry = {
         ...change,
         name,
@@ -332,6 +337,12 @@ export class ScheduleStore {
     return this.storage.sql.exec('SELECT 1 FROM scheduled_tasks WHERE task=?', task).toArray().length > 0;
   }
 
+  /** Whether any task, also a stopped one, is in `channel`; NO_CHANNEL is none. */
+  hasChannel(channel: string): boolean {
+    if (channel === NO_CHANNEL) return false;
+    return this.storage.sql.exec('SELECT 1 FROM scheduled_tasks WHERE channel=?', channel).toArray().length > 0;
+  }
+
   /** The call that proves `task` runs. */
   evidenceOf(task: string): Evidence {
     return this.known(task).evidence;
@@ -360,13 +371,22 @@ export class ScheduleStore {
     return row === undefined ? null : { task: row.task, assistant: row.assistant };
   }
 
-  /** The task says how it ended. One that was due and never said it started is taken as started now. */
+  /**
+   * The task says how it ended. That is the run under way, also when the task's next time has come meanwhile. One that
+   * was due and never said it started is taken as started now, unless an end was just told: that one is told again.
+   */
   finish(key: string, outcome: 'done' | 'failed', code: string | null, now: number): Record<string, unknown> {
     return this.storage.transactionSync(() => {
       const row = this.known(key);
       this.settle(row, now);
-      if ((this.newest(row.task)?.starts ?? 0) === 0) this.begin(row, now);
-      const run = this.newest(row.task);
+      let run = this.newest(row.task);
+      if ((run?.starts ?? 0) === 0) {
+        run = this.underWay(row.task, now);
+        if (run === undefined && !this.justEnded(row.task, now)) {
+          this.begin(row, now);
+          run = this.newest(row.task);
+        }
+      }
       if (run === undefined || run.started_at === null || run.outcome !== null)
         return { task: row.task, recorded: false };
       this.storage.sql.exec(
@@ -424,7 +444,7 @@ export class ScheduleStore {
           this.storage.sql.exec('UPDATE scheduled_tasks SET enabled=0 WHERE task=?', row.task);
           return row.task;
         });
-      this.storage.sql.exec('DELETE FROM scheduled_runs WHERE due_at < ?', now - KEEP_MS);
+      this.purge(now);
       return { channel, registered, changed, stopped, refused };
     });
   }
@@ -660,6 +680,35 @@ export class ScheduleStore {
       });
     }
     return owed.sort((a, b) => a.until - b.until).map(({ until: _until, ...run }) => run);
+  }
+
+  /** Drops the runs past KEEP_MS. A task's last done one stays, so that a yearly task is still known to have been done. */
+  private purge(now: number): void {
+    this.storage.sql.exec(
+      `DELETE FROM scheduled_runs WHERE due_at<? AND due_at IS NOT
+        (SELECT MAX(done.due_at) FROM scheduled_runs AS done WHERE done.task=scheduled_runs.task AND done.outcome='done')`,
+      now - KEEP_MS,
+    );
+  }
+
+  /** The latest run that started a while ago at most and has not ended. */
+  private underWay(task: string, now: number): RunRow | undefined {
+    return this.storage.sql
+      .exec<RunRow>(
+        'SELECT * FROM scheduled_runs WHERE task=? AND outcome IS NULL AND started_at>? ORDER BY due_at DESC LIMIT 1',
+        task,
+        now - RUNNING_MS,
+      )
+      .toArray()[0];
+  }
+
+  /** Whether a run of `task` ended so lately that another end is the same one, said again. */
+  private justEnded(task: string, now: number): boolean {
+    return (
+      this.storage.sql
+        .exec('SELECT 1 FROM scheduled_runs WHERE task=? AND finished_at>?', task, now - REPLAY_MS)
+        .toArray().length > 0
+    );
   }
 
   private runs(task: string, since: number): RunRow[] {

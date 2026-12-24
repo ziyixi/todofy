@@ -87,7 +87,7 @@ function notifyStep({
     ...(sentTaskCount > 0 ? [`Tasks ${String(sentTaskCount)} 条`] : []),
     ...(waitingChangeCount > 0 ? [`待发 ${String(waitingChangeCount)} 处`] : []),
   ];
-  return { text: parts.join('，') || '今天没有' };
+  return { text: parts.join('，') || '由自动化建任务' };
 }
 
 function stepStrip(data: OverviewData, windows: WindowData, stopped: number): HTMLElement {
