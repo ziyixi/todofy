@@ -17,8 +17,8 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 
 | File | What |
 | --- | --- |
-| `releases.json` | Per release unit (each Worker release unit and each VPS service of the app manifests): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed. Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
-| `history.json` | The releases of the last 15 days, by the `main` commit they were built from, newest first: when the commit was merged (`merged_at`) and when `main`'s CI finished it (`checked_at`), when each unit's release was verified (`units`) and, for one that failed first, at which attempt (`attempts`). `history.py` adds each release `releases.json` newly names and keeps the file's older ones; a private sub-unit goes by its opaque id. A release replaced before the next record is missing. Home's 发布 page draws its timeline from it |
+| `releases.json` | Per release unit (each Worker release unit and each VPS service of the app manifests): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed (then with `ended_at`, when it ended). Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
+| `history.json` | The releases of the last 15 days, by the `main` commit they were built from, newest first: when the commit was merged (`merged_at`) and when `main`'s CI finished it (`checked_at`), when each unit's release was verified (`units`) and, for one that failed first, at which attempt (`attempts`, from `desired.json`'s `failures` and `retried`: a failed release leaves no receipt). `history.py` adds each release `releases.json` newly names and keeps the file's older ones; a private sub-unit goes by its opaque id. A release replaced before the next record is missing. Home's 发布 page draws its timeline from it |
 | `checks.json` | `main`'s newest CI run that succeeded or failed with each release unit's deploy job conclusion in it (`skipped`: that run did not release it; empty since CI releases nothing, and `desired.json` holds each unit's convergence), a newer CI run on `main` still running, the newest reconcile whose `Require resolved infrastructure drift` job decided after a comparison (a run whose comparison passed over a newer `main` found under its lock compared nothing and is passed over) (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
@@ -109,10 +109,11 @@ every Deploy release reads what to run.
   from a new green commit until the lane has settled it, usually within minutes. Pause-only opaque per-application
   holds (`unit = "private:<16hex>"`, generated locally via the private obfuscation helper) may be listed in
   `config/deploy.toml`; the private release applies them, not this record. A rollback `source` is refused there too.
-  The newest verified `environment=private` receipt may also carry salted `private_units` (per-unit commit,
-  deferral/hold reason, and attribution) and `private_workflows` (scheduled private workflow status) keyed by 16-hex
-  HMAC identifiers, which Home unblinds via `PRIVATE_CATALOG`. Plaintext per-application records stay in the private
-  repository's own `deploy-state` branch ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
+  The newest verified `environment=private` receipt may also carry salted `private_units` (per unit its commit and
+  what the lane did with it: `released`, `unchanged` or `held`, with the reason) and `private_workflows` (scheduled
+  private workflow status) keyed by 16-hex HMAC identifiers, which Home unblinds via `PRIVATE_CATALOG`. Plaintext
+  per-application records stay in the private repository's own `deploy-state` branch
+  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image its commit should run (`image`, by digest). CI
   publishes it as `ghcr.io/ziyixi/todofy-<unit>:service-<commit>` with build provenance, or as `<unit>-<commit>` in the
   platform's package ([why](../../docs/service-kit.md#releasing-to-the-vps)). The record reads the tag's manifest and
@@ -166,9 +167,12 @@ every Deploy release reads what to run.
   failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
   Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
   and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
-  A Worker without a verified release so far holds nobody: it is named in the output `unreleased`, the units that bind
-  it go on, and the release of each leaves a placeholder for it (`tools/cloud-release/placeholders.py`) until its own
-  succeeds.
+  After a successful release `retried` keeps the commit and the attempt that succeeded for `history.json`, while the
+  unit runs that commit.
+  A Worker without a verified release so far holds no other Worker: it is named in the output `unreleased`, the
+  Workers that bind it go on, and the release of each leaves a placeholder for it
+  (`tools/cloud-release/placeholders.py`) until its own succeeds. A VPS service's job still waits for it, since only a
+  Worker's release leaves placeholders.
   An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,

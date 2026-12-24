@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from api import Reader, ReleaseError, http_status
 
 FILE = "history.json"
+DESIRED = "desired.json"  # the Deploy workflow's file (desired.py), which counts the failed releases
 FORMAT = "release-history-v1"
 DAYS = 15  # a page of 14 days and today's
 COMMITS_MAX = 600  # newest kept; Home reads the file whole (dashboard/worker/src/release-ledger.ts)
@@ -45,6 +46,20 @@ def read(api: Reader, repository: str, held: Mapping[str, str]) -> dict[str, dic
         return {}
 
 
+def attempts(api: Reader, repository: str, held: Mapping[str, str]) -> dict[str, tuple[str, int]]:
+    """Per unit, the commit whose release failed first and the attempt that succeeds or succeeded: desired.json's
+    `failures` (a failed release leaves no receipt, so releases.json cannot tell) and, after the success, `retried`."""
+    if DESIRED not in held:
+        return {}
+    blob = api.call(f"/repos/{repository}/git/blobs/{held[DESIRED]}")
+    try:
+        desired = json.loads(base64.b64decode(blob["content"])) if isinstance(blob, dict) else {}
+        done = {unit: (entry["source"], entry["attempt"]) for unit, entry in desired.get("retried", {}).items()}
+        return done | {unit: (entry["source"], entry["count"] + 1) for unit, entry in desired["failures"].items()}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return {}
+
+
 def parse(text: str) -> dict[str, dict]:
     """The commits of a history file by SHA; none from another format."""
     found = json.loads(text)
@@ -53,7 +68,7 @@ def parse(text: str) -> dict[str, dict]:
     return {row["source"]: {key: row[key] for key in row if key != "source"} for row in found["commits"]}
 
 
-def observed(units: Mapping[str, dict]) -> list[tuple[str, str, str, int]]:
+def observed(units: Mapping[str, dict], retries: Mapping[str, tuple[str, int]]) -> list[tuple[str, str, str, int]]:
     """The verified releases releases.json names now: unit, `main` commit, when it was verified and the attempt."""
     found = []
     for unit, row in units.items():
@@ -66,7 +81,8 @@ def observed(units: Mapping[str, dict]) -> list[tuple[str, str, str, int]]:
                 if sub.get("action") == "released"
             ]
         else:
-            found.append((unit, row.get("source"), row.get("verified_at"), row.get("attempt", 1)))
+            source, (failed, attempt) = row.get("source"), retries.get(unit, ("", 1))
+            found.append((unit, source, row.get("verified_at"), attempt if source == failed else 1))
     return [
         (unit, source, at, attempt)
         for unit, source, at, attempt in found
@@ -94,13 +110,19 @@ def commit_times(api: Reader, repository: str, source: str) -> dict[str, str | N
 
 
 def extend(
-    api: Reader, repository: str, commits: Mapping[str, dict], units: Mapping[str, dict], now: datetime
+    api: Reader,
+    repository: str,
+    commits: Mapping[str, dict],
+    units: Mapping[str, dict],
+    now: datetime,
+    *,
+    retries: Mapping[str, tuple[str, int]] | None = None,
 ) -> dict[str, dict]:
     """`commits` with every release `units` (releases.json) names that is not in it, without those past DAYS."""
     since = (now.astimezone(UTC) - timedelta(days=DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     kept = {source: {**row, "units": dict(row["units"])} for source, row in commits.items()}
     lookups = 0
-    for unit, source, at, attempt in observed(units):
+    for unit, source, at, attempt in observed(units, retries or {}):
         if at < since:
             continue
         if source not in kept:

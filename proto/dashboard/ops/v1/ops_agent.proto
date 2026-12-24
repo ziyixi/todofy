@@ -2185,7 +2185,8 @@ message InfraChangeEntry {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 1
   ];
-  // What it changed: workflows, actions (composite actions), infra (OpenTofu), cluster (cluster manifests).
+  // What it changed: workflows, actions (composite actions), infra (OpenTofu), cluster (the VPS platform: its manifests,
+  // Flux and programs).
   repeated string areas = 4 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {

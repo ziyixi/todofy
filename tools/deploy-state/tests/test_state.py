@@ -230,9 +230,10 @@ class Releases(unittest.TestCase):
             with self.subTest(decision=decision):
                 found = state.private_release(FakeApi(self.lane([(40, "completed", "success", settled), *newer])), REPO)
                 self.assertEqual(found["source"], A)
+                ended = {"ended_at": "2026-12-14T12:30:00Z"} if decision == "failure" else {}
                 self.assertEqual(
                     found["unverified"],
-                    {"source": B, "state": decision, "created_at": "2026-12-14T12:00:00Z", "run_id": 42},
+                    {"source": B, "state": decision, "created_at": "2026-12-14T12:00:00Z", "run_id": 42, **ended},
                 )
 
     def test_without_a_settled_lane_run_in_reach_the_newest_release_record_stands_in(self):
@@ -266,8 +267,8 @@ class Releases(unittest.TestCase):
                         "desired": B,
                         "verified_at": "2026-12-14T09:00:00Z",
                         "run_id": "410",
-                        "action": "deferred",
-                        "reason": "quiet_window",
+                        "action": "held",
+                        "reason": "hold",
                         "duration_s": 0,
                         "extra_leaked_text": "never kept",
                     },
@@ -303,8 +304,8 @@ class Releases(unittest.TestCase):
                     "desired": B,
                     "verified_at": "2026-12-14T09:00:00Z",
                     "run_id": "410",
-                    "action": "deferred",
-                    "reason": "quiet_window",
+                    "action": "held",
+                    "reason": "hold",
                     "duration_s": 0,
                 },
                 unit_b: {
@@ -320,6 +321,29 @@ class Releases(unittest.TestCase):
         )
         self.assertEqual(found["private_workflows"], {wf_a: {"conclusion": "success", "at": "2026-12-14T08:00:00Z"}})
         self.assertEqual(found["released_source"], B)
+
+    def test_a_private_application_the_newest_release_left_unchanged_keeps_its_row(self):
+        def row(action: str, reason: str, source: str) -> dict:
+            return {"source": source, "desired": B, "action": action, "reason": reason}
+
+        rows = {
+            "0123456789abcdef": row("released", "changed", B),
+            "1111111111111111": row("unchanged", "unchanged", A),
+            "fedcba9876543210": row("unchanged", "unchanged", C),
+        }
+        words = {"2222222222222222": row("skipped", "x", A), "3333333333333333": row("deferred", "x", A)}
+        record = {"id": 9, "sha": B, "payload": {"units": rows | words}}
+        api = FakeApi(self.lane([]) | deployments("", [record], "private") | statuses(9, ["success"]))
+        # The other words were never written, or no longer are: the lane releases, leaves unchanged or holds.
+        self.assertEqual(state.private_release(api, REPO)["private_units"], rows)
+
+    def test_two_verified_receipts_of_one_commit_are_no_retry(self):
+        api = FakeApi(
+            deployments("tasks", [receipt(8, A), receipt(7, A)])
+            | statuses(8, ["success"])
+            | statuses(7, ["inactive", "success"])
+        )
+        self.assertNotIn("attempt", state.release(api, REPO, "tasks"))
 
     def test_units_are_the_manifests_release_units_and_the_vps_receipts(self):
         with tempfile.TemporaryDirectory() as directory:

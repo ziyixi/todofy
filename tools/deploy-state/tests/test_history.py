@@ -10,7 +10,7 @@ from api import ReleaseError
 from test_state import BASE, REPO, FakeApi
 
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-A, B = "a" * 40, "b" * 40
+A, B, C = "a" * 40, "b" * 40, "c" * 40
 OPAQUE = "0123456789abcdef"
 
 
@@ -49,11 +49,28 @@ class History(unittest.TestCase):
         self.assertEqual(len(api.reads), 2)
 
     def test_a_release_after_a_failed_one_says_which_attempt_it_was(self):
-        units = {"tasks": {"source": A, "verified_at": at(14), "attempt": 2}}
-        found = history.extend(FakeApi(times(A, at(14, 8), [])), REPO, {}, units, NOW)
+        units = {"tasks": {"source": A, "verified_at": at(14)}}
+        found = history.extend(FakeApi(times(A, at(14, 8), [])), REPO, {}, units, NOW, retries={"tasks": (A, 2)})
         self.assertEqual(
             found[A], {"merged_at": at(14, 8), "checked_at": None, "units": {"tasks": at(14)}, "attempts": {"tasks": 2}}
         )
+        # The commit that failed is another one.
+        other = history.extend(FakeApi({}), REPO, {}, units, NOW, retries={"tasks": (B, 2)})
+        self.assertNotIn("attempts", other[A])
+
+    def test_the_attempts_come_from_the_failures_deploy_counted(self):
+        def attempts(desired: object) -> dict:
+            answer = {"content": base64.b64encode(json.dumps(desired).encode()).decode()}
+            return history.attempts(FakeApi({f"{BASE}/git/blobs/{C}": answer}), REPO, {history.DESIRED: C})
+
+        failed = {"tasks": {"source": A, "count": 2, "at": at(14), "run": 1}}
+        done = {"tasks": {"source": B, "attempt": 2}, "watch": {"source": B, "attempt": 4}}
+        self.assertEqual(attempts({"failures": failed, "retried": done}), {"tasks": (A, 3), "watch": (B, 4)})
+        self.assertEqual(attempts({"failures": failed}), {"tasks": (A, 3)})
+        # Without the other writer's file, or with one of another shape, every release counts as the first attempt.
+        self.assertEqual(history.attempts(FakeApi({}), REPO, {}), {})
+        for broken in ({"failures": []}, {}, []):
+            self.assertEqual(attempts(broken), {})
 
     def test_private_sub_units_go_by_their_opaque_id_under_the_parent_commit(self):
         private = {
@@ -62,12 +79,15 @@ class History(unittest.TestCase):
             "released_source": A,
             "private_units": {
                 OPAQUE: {"action": "released", "verified_at": at(14)},
-                "f" * 16: {"action": "deferred", "verified_at": at(14)},
+                "f" * 16: {"action": "unchanged", "verified_at": at(14)},
                 "not-an-id!": {"action": "released", "verified_at": at(14)},
             },
         }
         found = history.extend(FakeApi(times(A, at(14, 8), [])), REPO, {}, {"private": private}, NOW)
         self.assertEqual({source: list(row["units"]) for source, row in found.items()}, {A: [OPAQUE]})
+        # A receipt that released nothing is no release of the private application either.
+        private["private_units"] = {OPAQUE: {"action": "unchanged", "verified_at": at(14)}}
+        self.assertEqual(history.extend(FakeApi({}), REPO, {}, {"private": private}, NOW), {})
 
     def test_only_verified_releases_count_and_an_unanswered_commit_keeps_no_times(self):
         units = {

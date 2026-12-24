@@ -519,9 +519,7 @@ def attach_images(desired: dict, find: Images) -> list[str]:
         entry = desired["units"].get(unit)
         if not isinstance(entry, dict) or not isinstance(entry.get("source"), str) or pinned(entry.get("image"), unit):
             continue
-        # `images` is the shape records had while the platform's release paired two images.
-        for key in ("image", "images"):
-            entry.pop(key, None)
+        entry.pop("image", None)
         try:
             entry["image"] = find(unit, entry["source"])
         except DesiredError as error:
@@ -676,7 +674,7 @@ def lane_failure(found: dict[str, dict], observed: Mapping[str, object]) -> dict
     pending = observed.get("unverified")
     if not isinstance(pending, dict) or pending.get("state") != "failure":
         return found
-    source, at, run = pending.get("source"), pending.get("created_at"), pending.get("run_id")
+    source, at, run = pending.get("source"), pending.get("ended_at"), pending.get("run_id")
     if not (
         isinstance(source, str)
         and SHA.fullmatch(source)
@@ -690,6 +688,21 @@ def lane_failure(found: dict[str, dict], observed: Mapping[str, object]) -> dict
         return found
     count = before["count"] + 1 if before is not None and before["source"] == source else 1
     return found | {PRIVATE: {"source": source, "count": count, "at": at, "run": run}}
+
+
+def retried(previous: Mapping[str, object] | None, found: Mapping[str, dict], verdicts: Mapping[str, dict]) -> dict:
+    """Per unit that runs a commit whose release failed first: that commit and the attempt that succeeded, for
+    history.json (the count itself ends with the success). It stays until the unit runs another commit."""
+    carried = (previous or {}).get("retried")
+    before = (previous or {}).get("failures")
+    failed = {**(before if isinstance(before, dict) else {}), **found}
+    kept = dict(carried) if isinstance(carried, dict) else {}
+    kept |= {unit: {"source": e["source"], "attempt": e["count"] + 1} for unit, e in failed.items() if _failure(e)}
+    return {
+        unit: entry
+        for unit, entry in sorted(kept.items())
+        if unit in verdicts and verdicts[unit].get("observed") == entry["source"]
+    }
 
 
 def retry_at(entry: Mapping[str, object]) -> datetime:
@@ -767,6 +780,7 @@ def record(
     verdicts = judge(desired, observed, config.holds, ancestor, now)
     identifier, ended, jobs = last_attempts(api, repository, previous, set(verdicts))
     found = lane_failure(failures(previous, identifier, ended, jobs), observed.get(PRIVATE, {}))
+    done = retried(previous, found, verdicts)
     verdicts, failed, waits = quarantine(verdicts, found, now)
     desired = {
         "format": FORMAT,
@@ -776,6 +790,7 @@ def record(
         "units": dict(sorted(desired["units"].items())),
         "holds": [hold.record() for hold in config.holds],
         "failures": failed,
+        "retried": done,
         "convergence": verdicts,
     }
     events.extend(waits)
@@ -839,9 +854,9 @@ def release_plan(
     """The Deploy jobs' inputs, per unit: `<unit>_deploy` (true when the controller is on, the unit is due or has no
     verified release yet, and what it releases is still there; `failed` while its failed release waits for a retry,
     which holds the units that wait for it; else false), `<unit>_source` and `<unit>_run`. `unreleased` names, as
-    `|<unit>|<unit>|`, the Workers without a verified release so far: they hold no unit that waits for them. The
-    account has no such Worker or a placeholder for it, and the waiting unit's release leaves a placeholder where one
-    is missing (cloud-release/placeholders.py), so an application whose first release fails holds back itself alone.
+    `|<unit>|<unit>|`, the Workers without a verified release so far: they hold no Worker that waits for them. The
+    account has no such Worker or a placeholder for it, and the waiting Worker's release leaves a placeholder where one
+    is missing (cloud-release/placeholders.py). A VPS service's job still waits: its release leaves no placeholder.
 
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane

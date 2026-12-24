@@ -3,7 +3,7 @@
  * every release with its commit's times, counted by the browser's days. Pure functions.
  */
 import type { ReleaseHistory, ReleasedCommit } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
-import type { Day } from './overview';
+import { lastDays, type Day } from './overview';
 
 const MINUTE = 60_000;
 
@@ -58,11 +58,15 @@ export interface Lead {
 export const liveAt = (commit: ReleasedCommit): number =>
   Math.min(...commit.units.map((unit) => Date.parse(unit.live_at)));
 
-/** The lead of every commit whose merge is known, by the time its first unit went live. */
+/**
+ * The lead of every commit whose merge is known, by the time its first unit went live, in the days the pages show: the
+ * record goes back a day more, and a median over it would count what no chart draws.
+ */
 export function leads(history: ReleaseHistory): Lead[] {
+  const from = lastDays(new Date(history.generated_at))[0]?.from ?? 0;
   return history.commits.flatMap((commit) => {
     const live = liveAt(commit);
-    if (commit.merged_at === null || !Number.isFinite(live)) return [];
+    if (commit.merged_at === null || !Number.isFinite(live) || live < from) return [];
     const merged = Date.parse(commit.merged_at);
     const checked = commit.checked_at === null ? null : Date.parse(commit.checked_at);
     // A release its own CI run made can precede the end of that run: then the checks' time is not known apart.

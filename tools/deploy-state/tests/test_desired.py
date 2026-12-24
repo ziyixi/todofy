@@ -15,6 +15,7 @@ from typing import ClassVar
 from unittest import mock
 
 import desired
+import history
 import state
 from api import ReleaseError
 
@@ -533,7 +534,7 @@ class Quarantine(unittest.TestCase):
 
     def test_each_failed_private_lane_run_counts_once_per_source(self):
         def lane(source: str, run_id: int, state_: str = "failure", at: str = "2026-12-15T10:20:00Z") -> dict:
-            return {"source": S1, "unverified": {"source": source, "state": state_, "created_at": at, "run_id": run_id}}
+            return {"source": S1, "unverified": {"source": source, "state": state_, "ended_at": at, "run_id": run_id}}
 
         first = desired.lane_failure({}, lane(S2, 700))
         self.assertEqual(first, {"private": {"source": S2, "count": 1, "at": "2026-12-15T10:20:00Z", "run": 700}})
@@ -547,6 +548,38 @@ class Quarantine(unittest.TestCase):
         verdicts = {"private": {"state": "due", "desired": S2, "observed": S1}}
         found, _, _ = desired.quarantine(verdicts, first, datetime(2026, 12, 15, 10, 40, tzinfo=UTC))
         self.assertEqual((found["private"]["state"], found["private"]["retry_at"]), ("failed", "2026-12-15T11:10:00Z"))
+
+    def test_a_release_after_a_failed_one_is_the_second_attempt_whichever_record_comes_first(self):
+        due = {"tasks": {"state": "due", "desired": S2, "observed": S1}}
+        # Deploy run 1 released S2 and failed, leaving no receipt; the next record counts it while S2 is still due.
+        first = {"convergence": due}
+        found = desired.failures(first, 1, self.ENDED, {"tasks": "failure"})
+        _, kept, _ = desired.quarantine(dict(due), found, NOW)
+        second = {"convergence": due, "failures": kept, "retried": desired.retried(first, found, due)}
+        self.assertEqual(second["retried"], {})
+        live = {"tasks": {"source": S2, "verified_at": "2026-12-15T11:30:00Z"}}
+        # Run 2 released it. The record after that may come before Deploy state's: the failure is gone by then, and
+        # another commit may be wanted already.
+        for wanted in (S2, S3):
+            now = {"tasks": {"state": "converged" if wanted == S2 else "due", "desired": wanted, "observed": S2}}
+            found = desired.failures(second, 2, "2026-12-15T11:31:00Z", {"tasks": "success"})
+            third = {
+                "failures": desired.quarantine(dict(now), found, NOW)[1],
+                "retried": desired.retried(second, found, now),
+            }
+            self.assertEqual(third["failures"], {})
+            for document in (second, third):
+                with self.subTest(wanted=wanted, failures=len(document["failures"])):
+                    text = json.dumps(document)
+                    blob = {"content": base64.b64encode(text.encode()).decode()}
+                    api = FakeApi({f"{BASE}/git/blobs/{state.blob_sha(text)}": blob})
+                    attempts = history.attempts(api, REPO, {desired.FILE: state.blob_sha(text)})
+                    kept = history.extend(FakeApi({}), REPO, {}, live, NOW, retries=attempts)
+                    self.assertEqual(kept[S2]["attempts"], {"tasks": 2})
+        # It stays while the unit runs that commit, and goes with it.
+        self.assertEqual(desired.retried(third, {}, now), third["retried"])
+        runs_next = {"tasks": {"state": "converged", "desired": S3, "observed": S3}}
+        self.assertEqual(desired.retried(third, {}, runs_next), {})
 
     def test_the_private_entry_is_the_newest_green_commit_and_its_pin(self):
         green = run(11, S2, T2)
@@ -763,8 +796,7 @@ class Images(unittest.TestCase):
         found = {
             "units": {
                 "newsletter": {"kind": "vps", "source": S1},
-                # The shape records had while the platform's release paired two images.
-                "platform": {"kind": "vps", "source": S2, "images": {"platform": self.PLATFORM}},
+                "platform": {"kind": "vps", "source": S2},
                 "kv-store": {"kind": "vps", "source": S1, "image": "ghcr.io/x/y-other@sha256:" + "3" * 64},
                 "tasks": {"kind": "worker", "source": S2},
             }
@@ -929,7 +961,7 @@ class Main(unittest.TestCase):
         [tree, _, _] = api.writes
         self.assertEqual([entry["path"] for entry in tree[2]["tree"]], ["desired.json", "releases.json"])
         record = json.loads(tree[2]["tree"][0]["content"])
-        self.assertEqual(("run" in record, record["failures"]), (False, {}))
+        self.assertEqual(("run" in record, record["failures"], record["retried"]), (False, {}, {}))
         self.assertIn("failed=\n", output.read_text())
 
     def test_a_run_names_itself_only_when_it_releases(self):

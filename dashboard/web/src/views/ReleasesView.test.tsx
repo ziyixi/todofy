@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { ReleasesView as ReleasesData } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
+import type { ReleasesView as ReleasesData, UnitRelease } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { healthy } from '../test/fixtures';
 import { freezeClock, instead, later, onlyOnce, renderApp, serve, shellRead, PATHS } from '../test/harness';
 import { releaseHistory } from '../test/overview-fixtures';
@@ -207,12 +207,16 @@ describe("发布's words", () => {
     expect(skipped && compareText(skipped, view.ci)).toBe('main 后来的提交没有改到它');
   });
 
-  it('knows one reason to wait, the hold, and names no time window for another', () => {
-    const [unit] = desiredView().units;
-    const held = (reason: string) => compareText({ ...unit!, source: MAIN, desired: MAIN, defer_reason: reason }, null);
-    expect(held('hold')).toBe('手动冻结');
-    expect(held('quiet_window')).toBe('暂缓');
-    expect(attributionText({ ...unit!, last_action: 'released', last_reason: 'first' })).toBe('首次收敛');
+  it('says what the private lane last did with a unit', () => {
+    const view = desiredView();
+    const unit: UnitRelease = { ...view.units[0]!, kind: 'private', state: 'in_sync', unverified: null, source: MAIN };
+    expect(compareText({ ...unit, desired: MAIN, defer_reason: 'hold' }, null)).toBe('手动冻结');
+    expect(attributionText({ ...unit, last_action: 'held', last_reason: 'hold' })).toBeNull();
+    expect(attributionText({ ...unit, last_action: 'released', last_reason: 'first' })).toBe('首次收敛');
+    // One the lane left alone runs an older commit than the lane released, and names no commit asked of it.
+    const { desired: _, ...unchanged } = { ...unit, source: sha(0x2c71a09) };
+    expect(compareText(unchanged, view.ci)).toBe('main 后来的提交没有改到它');
+    expect(attributionText({ ...unchanged, last_action: 'unchanged', last_reason: 'unchanged' })).toBe('无变化');
   });
 
   it('compares a unit with the desired state Deploy releases toward', () => {

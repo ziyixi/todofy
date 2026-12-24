@@ -4149,15 +4149,31 @@
             "desired": "8e438df000000000000000000000000000000000"
           },
           {
-            "unit": "private",
+            "unit": "private-01234567",
             "kind": "private",
             "state": "in_sync",
             "since": null,
-            "source": "8e438df000000000000000000000000000000000",
+            "source": "5a1f3c7000000000000000000000000000000000",
             "verified_at": "2026-09-29T15:07:00Z",
-            "run_id": null,
+            "run_id": "4090",
             "deploy_job": null,
-            "unverified": null
+            "unverified": null,
+            "desired": "5a1f3c7000000000000000000000000000000000",
+            "last_action": "released",
+            "last_reason": "changed"
+          },
+          {
+            "unit": "private-11223344",
+            "kind": "private",
+            "state": "in_sync",
+            "since": null,
+            "source": "3d90b2e000000000000000000000000000000000",
+            "verified_at": "2026-09-28T15:07:00Z",
+            "run_id": "4080",
+            "deploy_job": null,
+            "unverified": null,
+            "last_action": "unchanged",
+            "last_reason": "unchanged"
           },
           {
             "unit": "tasks",
@@ -5508,7 +5524,7 @@
             "source": "51cdf2f000000000000000000000000000000000",
             "merged_at": "2026-09-28T14:24:21.000Z",
             "checked_at": "2026-09-28T14:35:18.000Z",
-            "units": [{ "unit": "private", "live_at": "2026-09-28T14:41:21.000Z", "attempt": 1 }]
+            "units": [{ "unit": "private-01234567", "live_at": "2026-09-28T14:41:21.000Z", "attempt": 1 }]
           },
           {
             "source": "6e106c0000000000000000000000000000000000",
@@ -5561,7 +5577,7 @@
             "merged_at": "2026-09-26T17:15:28.000Z",
             "checked_at": "2026-09-26T17:26:18.000Z",
             "units": [
-              { "unit": "private", "live_at": "2026-09-26T17:41:13.000Z", "attempt": 1 },
+              { "unit": "private-01234567", "live_at": "2026-09-26T17:41:13.000Z", "attempt": 1 },
               { "unit": "website", "live_at": "2026-09-26T18:02:35.000Z", "attempt": 2 }
             ]
           },
@@ -5571,7 +5587,7 @@
             "checked_at": "2026-09-26T05:35:17.000Z",
             "units": [
               { "unit": "recall", "live_at": "2026-09-26T05:49:21.000Z", "attempt": 1 },
-              { "unit": "private", "live_at": "2026-09-26T06:13:10.000Z", "attempt": 2 }
+              { "unit": "private-01234567", "live_at": "2026-09-26T06:13:10.000Z", "attempt": 1 }
             ]
           },
           {
@@ -5698,7 +5714,7 @@
             "source": "1ef3ea4000000000000000000000000000000000",
             "merged_at": "2026-09-21T17:28:58.000Z",
             "checked_at": "2026-09-21T17:34:01.000Z",
-            "units": [{ "unit": "private", "live_at": "2026-09-21T17:45:48.000Z", "attempt": 1 }]
+            "units": [{ "unit": "private-01234567", "live_at": "2026-09-21T17:45:48.000Z", "attempt": 1 }]
           },
           {
             "source": "64e2760000000000000000000000000000000000",
@@ -5764,7 +5780,7 @@
             "merged_at": "2026-09-19T20:13:08.000Z",
             "checked_at": "2026-09-19T20:28:02.000Z",
             "units": [
-              { "unit": "private", "live_at": "2026-09-19T20:43:26.000Z", "attempt": 1 },
+              { "unit": "private-01234567", "live_at": "2026-09-19T20:43:26.000Z", "attempt": 1 },
               { "unit": "website", "live_at": "2026-09-19T20:46:08.000Z", "attempt": 1 }
             ]
           },
@@ -5801,7 +5817,7 @@
               { "unit": "dashboard", "live_at": "2026-09-17T22:06:06.000Z", "attempt": 1 },
               { "unit": "mailsort", "live_at": "2026-09-17T22:04:28.000Z", "attempt": 1 },
               { "unit": "model-router", "live_at": "2026-09-17T22:07:24.000Z", "attempt": 1 },
-              { "unit": "private", "live_at": "2026-09-17T22:29:21.000Z", "attempt": 2 }
+              { "unit": "private-01234567", "live_at": "2026-09-17T22:29:21.000Z", "attempt": 1 }
             ]
           },
           {

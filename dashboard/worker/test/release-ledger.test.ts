@@ -561,8 +561,9 @@ describe('the view', () => {
               desired: sha(1),
               verified_at: '2026-12-14T09:00:00Z',
               run_id: '4100',
-              action: 'deferred',
+              action: 'held',
               reason: 'hold',
+              hold_until: '2026-12-17T00:00:00Z',
               duration_s: 0,
             },
             [idBeta]: {
@@ -579,7 +580,7 @@ describe('the view', () => {
               desired: sha(1),
               verified_at: '2026-12-14T08:00:00Z',
               run_id: '4090',
-              action: 'skipped',
+              action: 'unchanged',
               reason: 'unchanged',
               duration_s: 0,
             },
@@ -613,7 +614,8 @@ describe('the view', () => {
       source: sha(3),
       desired: sha(1),
       defer_reason: 'hold',
-      last_action: 'deferred',
+      hold_until: '2026-12-17T00:00:00.000Z',
+      last_action: 'held',
       last_reason: 'hold',
     });
     expect(view.units.find((row) => row.unit === 'demo-beta')).toMatchObject({
@@ -641,6 +643,38 @@ describe('the view', () => {
         overdue_hours: 24,
       },
     ]);
+  });
+
+  it('keeps a private application the newest release left unchanged, in sync while the lane is stuck', () => {
+    const row = (action: string, reason: string, source: string) => ({ source, desired: sha(2), action, reason });
+    const units = parseReleases({
+      format: 'deploy-state-v1',
+      units: {
+        private: {
+          kind: 'private',
+          source: sha(1),
+          verified_at: '2026-12-15T11:30:00Z',
+          unverified: { source: sha(4), state: 'failure', created_at: '2026-12-15T11:40:00Z' },
+          private_units: {
+            '0123456789abcdef': row('released', 'changed', sha(2)),
+            '1122334455667788': row('unchanged', 'unchanged', sha(3)),
+            // Words the private lane does not write.
+            '8877665544332211': row('skipped', 'unchanged', sha(3)),
+            fedcba9876543210: row('deferred', 'busy', sha(3)),
+          },
+        },
+      },
+    });
+    const { private: lane } = units ?? {};
+    expect(lane && unitState('private', lane, null)).toMatchObject({ state: 'stuck' });
+    const rows = releasesView(ledger({ units, desired: null }), null, NOW).units;
+    expect(rows).toMatchObject([
+      { unit: 'private-01234567', state: 'in_sync', source: sha(2), desired: sha(2), last_action: 'released' },
+      { unit: 'private-11223344', state: 'in_sync', source: sha(3), last_action: 'unchanged' },
+    ]);
+    // It runs what its inputs ask for: no later commit is asked of it, and none is held back.
+    expect(rows[1]).not.toHaveProperty('desired');
+    expect(rows[1]).not.toHaveProperty('defer_reason');
   });
 
   it('shows a private workflow overdue only by a receipt written after its bound, unknown while an older one stands', () => {

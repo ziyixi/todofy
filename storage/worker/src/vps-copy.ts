@@ -1,8 +1,8 @@
 /**
  * The second copy of the VPS's backups (docs/vps-backup.md "The second copy"). The daily `platform-backup` job writes
- * Newsletter's database and the release ledger into the Dropbox namespace `vps-copies` (vps-backup.ts); once a batch
- * commits a backup's manifest, StorageState's Alarm copies that backup into its own R2 bucket `storage-backups`, so the
- * VPS's backups live with two providers, as every Worker app's do (its R2 bucket and its copy in Dropbox):
+ * Newsletter's database into the Dropbox namespace `vps-copies` (vps-backup.ts); once a batch commits a backup's
+ * manifest, StorageState's Alarm copies that backup into its own R2 bucket `storage-backups`, so the VPS's backups live
+ * with two providers, as every Worker app's do (its R2 bucket and its copy in Dropbox):
  *
  *   vps-copies/backups/<job start>/<database>/<table>/<n>.ndjson.gz  each part the manifest names, under the same key
  *   vps-copies/backups/<job start>/manifest.json                     written after every part: a prefix without it is
