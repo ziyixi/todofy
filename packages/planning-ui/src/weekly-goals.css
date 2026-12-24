@@ -245,6 +245,12 @@
     top: 9px;
   }
 }
+/* The heading's line has no room for the count of characters left and the keys: the count stands alone. */
+@container bets (max-width: 860px) {
+  .plus-weekly-goal-context .plus-bet-keys {
+    display: none;
+  }
+}
 .plus-bet-goal {
   min-width: 0;
   margin-top: 5px;

@@ -218,9 +218,15 @@ function BetInput({
         {saving && <PendingMark language={language} />}
       </div>
       <p className="plus-bet-hint" id={hintId}>
-        {/* First, as a narrow line cuts its end and the field drops what is pasted beyond the limit. */}
-        {left <= BET_COUNT_FROM && copy.left(left)}
-        {copy.hint}
+        {left > BET_COUNT_FROM ? (
+          copy.hint
+        ) : (
+          // The field drops what is pasted beyond the limit, so the count is never cut; a narrow card shows it alone.
+          <>
+            {copy.left(left)}
+            <span className="plus-bet-keys"> · {copy.hint}</span>
+          </>
+        )}
       </p>
       {notice && (
         <p className="plus-bet-notice" id={noticeId} role="alert">

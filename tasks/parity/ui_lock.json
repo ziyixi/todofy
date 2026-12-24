@@ -15,7 +15,7 @@
 
   "mail": {"web": "716cf4ae1b3025dc", "mac": "19b3c6f085467c36"},
 
-  "plan": {"web": "0768ea637239598c", "mac": "d2c4859bb7230687", "one_sided": "web: The web's bet field stops at 160 letters, so its count of what is left comes first on the cut line; the Mac's field takes any length and keeps the text when Tasks refuses it"},
+  "plan": {"web": "3ac91be8b4816911", "mac": "d2c4859bb7230687", "one_sided": "web: The web's bet field stops at 160 letters, so its count of what is left stands alone on a narrow card, where the line would cut it or lie over the heading; the Mac's field takes any length and keeps the text when Tasks refuses it"},
 
   "settings": {"web": "486f80d09e2ef91b", "mac": "04688ce762f99700", "one_sided": "web: Web retains confirmed settings on a failed write as NativeSurfaces.saveReminders already does. The device list is web only."},
 
