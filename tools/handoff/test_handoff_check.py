@@ -75,6 +75,7 @@ class HandoffCheck(unittest.TestCase):
     def test_well_formed_notes_pass(self):
         for name, check in (
             ("owner-steps", "owner: verify once in console"),
+            ("agent-looks", "agent: read the next drill's record"),
             ("actions-probe", "actions: ci.yml since=2026-12-01 branch=main"),
             ("healthz-probe", "healthz: https://example.org/healthz expect=status=ok"),
             ("file-probe", "file-absent: legacy/old.txt"),
@@ -187,6 +188,7 @@ class HandoffCheck(unittest.TestCase):
             "bad-actions-date": (note(check="actions: ci.yml since=2026-13-01"), [("R5", 5)]),
             "bad-healthz": (note(check="healthz: http://example.org/h"), [("R5", 5)]),
             "empty-owner": (note(check="owner:   "), [("R5", 5)]),
+            "empty-agent": (note(check="agent:"), [("R5", 5)]),
             "repeated": (note(old="Area: ci\n"), [("R5", 5)]),
         }
         for name, (text, expected) in cases.items():

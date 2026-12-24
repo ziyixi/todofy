@@ -13,8 +13,9 @@ Rules (each message names its file, line and rule id, never the text that matche
       code blocks, such as the file template, are exempt).
 - R3  handoff/ holds only BUILD.bazel and <slug>.md files; any other file there still gets the R8 scan.
 - R4  each note is at most HANDOFF_MAX_BYTES.
-- R5  each note declares `Updated: YYYY-MM-DD`, `Area: <slug[, slug...]>` and `Check: <probe | owner: action>` before
-      its first section. A note about a branch or finished work is refused: its pull request is the record.
+- R5  each note declares `Updated: YYYY-MM-DD`, `Area: <slug[, slug...]>` and `Check:` (a probe, `agent: <look>` or
+      `owner: <step>`) before its first section. A note about a branch or finished work is refused: its pull request
+      is the record.
 - R8  privacy, on the root and handoff/: no private application name, no email outside example.org/example.com, no
       32-hex identifier, no link into private/ other than private/HANDOFF.md, no Actions run link and no UUID-like
       version identifier.
@@ -57,6 +58,8 @@ REQUIRED = ("Updated", "Area", "Check")
 # Lines that older notes carry, with the only value that still fits a note: anything else tells of a branch.
 OLD_LINES = {"Branch": "none", "Status": "follow-up"}
 HEADER_KEYS = (*REQUIRED, *OLD_LINES)
+# Checks that no program can try: `agent:` is read by whoever works on the area, `owner:` only the owner can do.
+PEOPLE = ("agent", "owner")
 HEADER = re.compile(r"(Branch|Status|Updated|Area|Check):[ \t]*(.*?)[ \t]*")
 AREA_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 WORKFLOW_FILE = re.compile(r"[A-Za-z0-9._-]+\.ya?ml")
@@ -184,12 +187,12 @@ def _valid_file_absent_check(rest: str) -> bool:
 
 
 def valid_check(value: str) -> bool:
-    """Structured follow-up completion check: `actions:`, `healthz:`, `file-absent:`, or `owner:`."""
+    """Structured follow-up completion check: `actions:`, `healthz:`, `file-absent:`, `agent:` or `owner:`."""
     kind, sep, rest = value.partition(":")
     if not sep:
         return False
     body = rest.strip()
-    if kind == "owner":
+    if kind in PEOPLE:
         return bool(body)
     if kind == "actions":
         return _valid_actions_check(body)
@@ -321,7 +324,7 @@ def header_rules(document: Document) -> list[Finding]:
         add(
             values["Check"][1],
             "needs `Check:` to start with `actions: <workflow> since=YYYY-MM-DD`, `healthz: https://...`, "
-            "`file-absent: <path>`, or `owner: <action>`",
+            "`file-absent: <path>`, `agent: <what to look at>` or `owner: <step>`",
         )
     return findings
 

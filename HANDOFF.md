@@ -25,16 +25,17 @@ process or the operating boundaries change, never for a branch, a release or an 
 
 Updated: <YYYY-MM-DD>
 Area: <comma-separated lowercase slugs>
-Check: <actions: <workflow> since=YYYY-MM-DD | healthz: https://... | file-absent: <path> | owner: <action>>
+Check: <actions: <workflow> since=YYYY-MM-DD | healthz: https://... | file-absent: <path> | agent: <look> | owner: <step>>
 
 ## Remaining
 ```
 
 The slug is up to six lowercase words joined by hyphens (48 characters with `.md`), in generic words. The header
 lines come before the first section; a note is at most 8 KB and says how to see that it is done. `Check:` is a probe
-that a program can try, or `owner:` with the smallest step a person or an agent takes. `//handoff:check` enforces this
-together with the privacy rules of [AGENTS](AGENTS.md): no private application names, personal emails, 32-hex IDs,
-links into `private/` other than its HANDOFF, Actions run links or Worker version IDs.
+that a program can try, `agent:` with what an agent looks at or does, or `owner:` with the smallest step that only the
+owner can take. `grep -h '^Check: owner:' handoff/*.md` is the owner's list, so keep it short. `//handoff:check`
+enforces the format together with the privacy rules of [AGENTS](AGENTS.md): no private application names, personal
+emails, 32-hex IDs, links into `private/` other than its HANDOFF, Actions run links or Worker version IDs.
 
 Write a note only when something really stays open, in the pull request that leaves it open. Whoever finds it done
 deletes it and says in that pull request what they saw; the weekly [doc upkeep](docs/doc-upkeep.md) deletes those whose

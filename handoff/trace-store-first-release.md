@@ -1,13 +1,12 @@
 # The trace store after its first release
 
-Branch: none
-Status: follow-up
 Updated: 2026-12-24
-Area: traces, storage, dashboard, newsletter, codex-gateway, platform, kv-store, books-convert
+Area: traces, infra, platform, codex-gateway
 Check: owner: add Workers Observability Edit to the deploy token
 
 ## Done
 
+- Its daily backup has a second copy (2026-12-24), and Storage's restore drill of it passed on 2026-12-23.
 - The store runs since its first release (2026-12-22): one route, 401 without the exporters' token, its namespace
   recorded in `config/resources.toml`.
 - Seen on the page 请求追踪 (18:05 UTC): the KV store, the platform's report every five minutes, books being converted and
@@ -51,7 +50,4 @@ Check: owner: add Workers Observability Edit to the deploy token
 ## After release
 
 - The services on the VPS send to the store themselves and wait for neither step above. Still to be seen on the page: the
-  platform's daily backup (11:20 UTC), the Codex gateway, and one edition of the Newsletter from its first step to its
-  mail.
-- The first daily backup (01:17 UTC) and its copy: no `backup_stale` or `second_copy_stale` on Home after four days, and
-  the app in Storage's next monthly drill. Watch's next drill also reads its shared files for the first time.
+  platform's daily backup and the Codex gateway.

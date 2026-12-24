@@ -1,7 +1,5 @@
 # Weekly upkeep: first run
 
-Branch: none
-Status: follow-up
 Updated: 2026-12-22
 Area: ci, docs
 Check: actions: branch-cleanup.yml since=2026-12-28

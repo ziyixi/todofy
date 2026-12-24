@@ -1,10 +1,8 @@
 # Rate limits after Storage's write queue
 
-Branch: none
-Status: follow-up
-Updated: 2026-12-22
+Updated: 2026-12-24
 Area: storage, backup
-Check: owner: after three mornings, confirm on Storage's console that Dropbox refused at most three writes a day
+Check: agent: read in Storage's logs that Dropbox refused at most three writes a day over three mornings
 
 - The queue ([Storage README](../storage/README.md#write-queue)) should end the rate limits that nightly copies caused
   each other. The target is at most three a day, over 2026-12-23, 12-24 and 12-25 after 11:45 UTC.

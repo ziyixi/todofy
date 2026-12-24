@@ -10,7 +10,7 @@ Supported `Check:` specifications (validated by handoff_check.py R5):
 - `actions: <workflow.yml> since=<YYYY-MM-DD> [branch=<main>] [event=<name>] [min=<N>]`
 - `healthz: https://<host>/<path> [expect=<key>[=<value>]]`
 - `file-absent: <repo-relative-path>`
-- `owner: <minimal action>` (never deleted by a run)
+- `agent: <what to look at>` and `owner: <step only the owner can do>` (never deleted by a run)
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from typing import Any, TextIO
 
 from handoff_check import (
     HANDOFF_DIR,
+    PEOPLE,
     header_value,
     parse_areas,
     shown,
@@ -48,7 +49,7 @@ class FollowUp:
 @dataclass(frozen=True)
 class ProbeResult:
     item: FollowUp
-    state: str  # "satisfied" | "pending" | "owner" | "error"
+    state: str  # "satisfied" | "pending" | "agent" | "owner" | "error"
     detail: str
 
 
@@ -188,8 +189,8 @@ def evaluate(
     """Evaluate one note's check without changing a file."""
     kind, sep, rest = item.check.partition(":")
     body = rest.strip()
-    if not sep or kind == "owner":
-        return ProbeResult(item, "owner", body or "owner check")
+    if sep and kind in PEOPLE:
+        return ProbeResult(item, kind, body)
     if kind == "file-absent":
         target = repo / body
         if not target.exists():
@@ -267,14 +268,9 @@ def main(
 
     for result in results:
         print(f"{result.state}\t{shown(result.item.path)}\t{shown(result.detail)}", file=out)
-    counts = {
-        state: sum(1 for r in results if r.state == state) for state in ("satisfied", "pending", "owner", "error")
-    }
-    summary = (
-        f"handoff reap: {len(results)} notes "
-        f"(satisfied={counts['satisfied']}, pending={counts['pending']}, "
-        f"owner={counts['owner']}, error={counts['error']})"
-    )
+    states = ("satisfied", "pending", *PEOPLE, "error")
+    counts = ", ".join(f"{state}={sum(1 for r in results if r.state == state)}" for state in states)
+    summary = f"handoff reap: {len(results)} notes ({counts})"
     if args.apply:
         summary += f", deleted={len(deleted)}"
     print(summary, file=out)

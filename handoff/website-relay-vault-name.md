@@ -1,10 +1,8 @@
 # The website relay's name in the vault report
 
-Branch: none
-Status: follow-up
-Updated: 2026-12-22
+Updated: 2026-12-24
 Area: website-relay, dashboard
-Check: owner: approve 1Password once on the Mac while an agent moves one stored name to the new app
+Check: agent: goes with the vault comparison, which is being removed; nobody moves the name before that
 
 ## Remaining
 

@@ -64,8 +64,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 进行中的工作就是开着的 PR：尽早推送并开 PR（没做完就开 draft，分支 CI 不部署），说明里写已完成、待完成、合并顺序、
   实测证据与上线后检查，写到没有聊天记录的人也能接手；合并后它就是记录，不再另写交接文件。
 - 合并后仍开着的事（等 owner、等自然运行验收、有意留下的）才在 `handoff/<slug>.md` 写一份笔记：slug 用泛称，开头写
-  `Updated:`、`Area:` 与 `Check:`（机器探针或 `owner: <最小动作>`）。谁看到它做完就删掉，在那个 PR 里写看到了什么；
-  每周文档整理运行 `tools/handoff/handoff_reap.py --apply` 删掉探针已通过的 [规则 HANDOFF]。
+  `Updated:`、`Area:` 与 `Check:`（机器探针、`agent: <看什么>`，或只有 owner 能做的 `owner: <最小动作>`）。谁看到它做完就删掉，
+  在那个 PR 里写看到了什么；每周文档整理运行 `tools/handoff/handoff_reap.py --apply` 删掉探针已通过的 [规则 HANDOFF]。
   最新已验证发布以 main 的 `CI gate` 和同 SHA reconcile 为准，不写进 HANDOFF；不写 run ID 或 Worker version 账本。
 - 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每周的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。
   文档整理在同一次运行里开 PR、`CI gate` 通过后自己合并，记录写在 PR 说明与提交 trailer `Doc-Upkeep:`。
