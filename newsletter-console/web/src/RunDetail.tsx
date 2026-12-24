@@ -154,10 +154,10 @@ export function FailurePanel({
   );
 }
 
-/** The run's feeds: how many read well of all and the seeds, or 未完成 before the feed node finished. */
+/** The run's feeds: how many read well of all and what they sent, or 未完成 before the feed node finished. */
 function feedsFact(feeds: Run['feeds']): string {
   if (!feeds) return '未完成';
-  return `${String(feeds.ok_count ?? 0)}/${String(feeds.source_count ?? 0)} 正常${feeds.seed_count === undefined ? '' : ` · 线索 ${String(feeds.seed_count)}`}`;
+  return `${String(feeds.ok_count ?? 0)}/${String(feeds.source_count ?? 0)} 正常${feeds.seed_count === undefined ? '' : ` · 送来 ${String(feeds.seed_count)} 条`}`;
 }
 
 function Facts({ run }: { run: Run }) {
@@ -522,6 +522,7 @@ function Reference({ check }: { check: ReferenceCheck }) {
   const events = check.events ?? [];
   const href = webUrl(check.url);
   const title = `维基百科时事 · ${issueDate(check.date)}（UTC）`;
+  const why = check.error_code ? `（${sourceCode(check.error_code).label}）` : '';
   const counts = REFERENCE_ORDER.map(
     (stage) => [referenceStage(stage).label, events.filter((event) => event.stage === stage).length] as const,
   );
@@ -538,7 +539,7 @@ function Reference({ check }: { check: ReferenceCheck }) {
       </h3>
       {check.state !== 'available' ? (
         <p>
-          <Mark word={{ label: `参照不可用${check.error_code ? `（${check.error_code}）` : ''}`, tone: 'warn' }} />{' '}
+          <Mark word={{ label: `参照不可用${why}`, tone: 'warn' }} />{' '}
           <span className="muted">这次读不到参照，不能据此判断有没有漏掉大事。</span>
         </p>
       ) : (

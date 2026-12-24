@@ -100,6 +100,8 @@ describe('a delivered run', () => {
     serve(world());
     show(`#/${READY_RUN}`);
     await section('检索漏斗');
+    // The word 今天 has for what the feeds sent: 线索 is the number the flow counts.
+    expect((await section('运行概况')).getByText('2/3 正常 · 送来 7 条')).toBeVisible();
     const parts = within(screen.getByRole('navigation', { name: '这次运行的记录' }));
     expect(parts.getByRole('link', { name: '线索去向' })).toHaveAttribute('aria-current', 'page');
     expect(parts.getByRole('link', { name: '模型调用' })).toHaveAttribute('href', part(READY_RUN, 'calls'));
@@ -324,7 +326,7 @@ describe('the retrieval funnel and must-know tracking', () => {
     );
     show(part(READY_RUN, 'must'));
     const must = await section('必知追踪');
-    expect(must.getByText('参照不可用（http_error）')).toBeVisible();
+    expect(must.getByText('参照不可用（无法访问）')).toBeVisible();
     expect(must.getByText('这次读不到参照，不能据此判断有没有漏掉大事。')).toBeVisible();
     expect(must.getByRole('heading', { name: '维基百科时事 · 10月26日（UTC）' }).querySelector('a')).toBeNull();
   });
