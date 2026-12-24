@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { GoalProgressSchema } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { ListGoalProgressResponseSchema } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
@@ -16,6 +16,15 @@ vi.mock('./Dialog', () => ({
     </section>
   ),
 }));
+beforeAll(() => {
+  // The delete confirmation is the kit's own modal dialog: in jsdom opening and closing only set the attribute.
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -71,6 +80,47 @@ it('a stale note finds its current revision on a later page and keeps the edited
     etag: latest.etag,
     goalProgress: { note: 'Typed locally', evidenceUrl: latest.evidenceUrl },
   });
+});
+
+it('deletes the newest version of a note that was read again, or changed elsewhere, since the card opened', async () => {
+  const note = (etag: string) =>
+    create(GoalProgressSchema, { id: 'note', name: 'goalProgress/note', note: `Synthetic note ${etag}`, etag });
+  const onChanged = vi.fn(() => Promise.resolve());
+  const page = (etag: string) => (
+    <GoalProgress
+      keyResultId="test"
+      entries={[note(etag)]}
+      nextPage=""
+      loading={false}
+      timeZone="UTC"
+      onMore={() => {}}
+      onChanged={onChanged}
+    />
+  );
+  vi.spyOn(api, 'listGoalProgress').mockResolvedValue(
+    create(ListGoalProgressResponseSchema, { goalProgress: [note('3')] }),
+  );
+  const remove = vi
+    .spyOn(api, 'deleteGoalProgress')
+    .mockRejectedValueOnce(outdatedWrite())
+    .mockRejectedValueOnce(new Error('Synthetic lost answer'))
+    .mockResolvedValue({ $typeName: 'google.protobuf.Empty' });
+  const { rerender } = render(page('1'));
+  fireEvent.click(screen.getByRole('button', { name: /^Delete progress/u }));
+  // A return to the page reads the notes again under the open card.
+  rerender(page('2'));
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Delete note' }));
+  press();
+  await screen.findByText(/It is up to date here now; try again/u);
+  rerender(page('3'));
+  press();
+  await screen.findByText(/Could not confirm this change/u);
+  press();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete note' })).toBeNull());
+  const [first, second, third] = remove.mock.calls.map(([request]) => request);
+  expect([first?.etag, second?.etag, third?.etag]).toEqual(['2', '3', '3']);
+  expect(second?.requestId).not.toBe(first?.requestId);
+  expect(third?.requestId).toBe(second?.requestId);
 });
 
 it('opens a progress note again with what was typed, each note and each new one its own', () => {

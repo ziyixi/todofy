@@ -505,18 +505,32 @@ struct GoalsPage: View {
                 $0.keyResult = body; $0.updateMask = paths; $0.etag = result.etag; $0.requestId = TasksConnection.requestId()
             })
             await load()
+        } catch let refusal as RpcStatusError where refusal.reason == "ETAG_MISMATCH" {
+            await readAgain(result.id)
         } catch {
             self.error = describeError(error)
         }
     }
 
     private func deleteProgress(_ entry: TasksApi.GoalProgress) async {
+        // The notes may have been read again since the card opened.
+        let note = progress.first { $0.name == entry.name } ?? entry
         do {
-            _ = try await app.api.deleteGoalProgress(.with { $0.name = entry.name; $0.etag = entry.etag; $0.requestId = TasksConnection.requestId() })
-            progress.removeAll { $0.name == entry.name }
+            _ = try await app.api.deleteGoalProgress(.with { $0.name = note.name; $0.etag = note.etag; $0.requestId = TasksConnection.requestId() })
+            progress.removeAll { $0.name == note.name }
+            error = ""
+        } catch let refusal as RpcStatusError where refusal.reason == "ETAG_MISMATCH" {
+            await readAgain(note.keyResultId)
         } catch {
             self.error = describeError(error)
         }
+    }
+
+    /// After a refusal because the goal or note changed elsewhere: it is read again, so that the next change goes over
+    /// what it is now. A failed read says so itself.
+    private func readAgain(_ id: String) async {
+        error = "This was changed on another device. It is up to date here now; try again."
+        await readResult(id)
     }
 }
 
