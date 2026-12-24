@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { fixture, serve, show, world } from './test/world.tsx';
+import { fixture, RECENT_DAYS, serve, show, world } from './test/world.tsx';
 
 const CATALOG = '/api/v1/sourceCatalog';
 const rail = async () => within(await screen.findByRole('navigation', { name: '看哪个方向' }));
@@ -27,9 +27,28 @@ describe('来源', () => {
     expect((await rail()).getByRole('link', { name: /AI/ })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByRole('heading', { name: 'AI / ML 候选发现' })).toBeVisible();
     expect(await screen.findByRole('group', { name: 'AI方向每天的线索' })).toBeVisible();
+    expect(screen.getByText(/^最近一次完成，2 条候选$/)).toBeVisible();
     expect(screen.getByRole('group', { name: '来源最近几次的情况' })).toBeVisible();
     expect(screen.getByText(/合成方向：只用于控制台测试。/)).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: '每个方向每天进候选的条数' })).toBeNull();
+  });
+
+  it('counts nothing of a run that still searches: the bars keep the run before it, by its day', async () => {
+    const recent = fixture<{ runs: Record<string, unknown>[] }>('recent-days');
+    const [newest, ...before] = recent.runs;
+    const searching = { ...newest, state: 'running', funnel: [{ direction: '01-ai-ml' }, { direction: '03-world' }] };
+    serve(world({ [RECENT_DAYS]: { runs: [searching, ...before] } }));
+    show('#/sources');
+    expect(await screen.findByRole('region', { name: '10月27日，每个方向找到多少线索' })).toBeVisible();
+    expect(screen.queryByText(/^0 条/)).toBeNull();
+    fireEvent.click((await rail()).getByRole('link', { name: /AI/ }));
+    expect(await screen.findByText(/^最近一次完成$/)).toBeVisible();
+  });
+
+  it('says that no run kept where its leads went, once the runs are read', async () => {
+    serve(world({ [RECENT_DAYS]: { runs: [] } }));
+    show('#/sources');
+    expect(await screen.findByText('最近的运行没有留下线索的去向。')).toBeVisible();
   });
 
   it('opens a source: what it sent, how each run went, and its address only when it is one', async () => {
@@ -62,7 +81,7 @@ describe('来源', () => {
     show('#/sources?show=config');
     expect(await screen.findByRole('group', { name: '每一步最慢的一次离时限多远' })).toBeVisible();
     expect(screen.getByText('每期条目上限')).toBeVisible();
-    expect(screen.getByText(/与上次检查目标一致，/)).toBeVisible();
+    expect(screen.getByText(/已是上次检查到的版本，/)).toBeVisible();
     const versions = within(screen.getByRole('group', { name: '最近用过的版本' })).getAllByRole('listitem');
     expect(versions[0]).toHaveTextContent('89abcde10月29日，现在用的2 次运行');
     expect(screen.getByRole('link', { name: '看现在的版本 89abcde' })).toHaveAttribute('rel', 'noopener noreferrer');

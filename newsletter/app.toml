@@ -290,7 +290,7 @@ note = "看配置检查的错误码和现在生效的版本。简报照常按上
 
 [[signals]]
 code = "newsletter_config_stale"
-name = "每日简报的配置检查延迟"
+name = "每日简报的配置超过 30 分钟没有检查"
 loss = "later"
 loss_text = "改了简报的设置也不会生效"
 repair = "claude"
@@ -298,7 +298,7 @@ caused_by = [{ code = "newsletter_unavailable" }, { code = "host_missing" }, { c
 note = "超过 30 分钟没有检查过配置。看配置同步的进程。"
 
 [[signals]]
-codes = { newsletter_config_pending = "每日简报的配置等待激活", newsletter_config_current = "与上次检查目标一致", newsletter_config_pinned = "每日简报的配置使用固定版本", newsletter_config_unobserved = "每日简报的配置尚未观测" }
+codes = { newsletter_config_pending = "每日简报的配置等着启用", newsletter_config_current = "已是上次检查到的版本", newsletter_config_pinned = "每日简报的配置固定在一个版本", newsletter_config_unobserved = "每日简报的配置没有完整的记录" }
 name = "{}"
 loss = "nothing"
 repair = "self"

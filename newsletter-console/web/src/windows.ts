@@ -230,7 +230,10 @@ export function deliveryGrid(days: readonly Day[], open: Open): MatrixOptions {
         name: '写好',
         cells: days.map(({ status }) => {
           if (!status.run) return cell('unknown', '没有运行');
-          return status.edition ? cell('ok', '写好了') : cell(dayMark(status).tone, '没有写成');
+          if (status.edition) return cell('ok', '写好了');
+          // A run that is queued or at work has not failed to write its issue: it keeps the day's own word.
+          const { tone, label } = dayMark(status);
+          return cell(tone, tone === 'unknown' ? label : '没有写成');
         }),
       },
       {

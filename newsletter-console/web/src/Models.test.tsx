@@ -63,7 +63,7 @@ describe('模型', () => {
   });
 
   it('says 没有调用 for a time without calls, and that the record cannot be read', async () => {
-    const empty = { ...fixture('model-usage'), totals: {}, days: [], nodes: [], timed_call_count: 0 };
+    const empty = { ...fixture('model-usage'), totals: {}, days: [], nodes: [] };
     serve(world({ [USAGE]: empty }));
     show('#/models');
     expect(await screen.findByText('这段时间没有调用模型。')).toBeVisible();

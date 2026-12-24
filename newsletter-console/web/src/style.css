@@ -990,6 +990,7 @@ tbody tr:last-child th {
 }
 .step-rows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .step-rows ol {
@@ -1000,7 +1001,8 @@ tbody tr:last-child th {
   padding: 0;
   list-style: none;
 }
-.step-rows li {
+/* A step has the box, not the row of a method it stands in, which is an <li> too. */
+.step-rows :where(ol) > li {
   display: flex;
   align-items: center;
   padding: 3px 10px;
@@ -1016,7 +1018,7 @@ tbody tr:last-child th {
   font-weight: 600;
 }
 /* The way from one step to the next. */
-.step-rows li:where(:not(:last-child)) {
+.step-rows :where(ol) > li:where(:not(:last-child)) {
   position: relative;
   margin-right: 18px;
 }
@@ -1043,7 +1045,7 @@ tbody tr:last-child th {
 .step-rows.small ol {
   flex-wrap: nowrap;
 }
-.step-rows:where(.small) li {
+.step-rows:where(.small) :where(ol) > li {
   display: block;
   min-width: 0;
   margin-right: 10px;

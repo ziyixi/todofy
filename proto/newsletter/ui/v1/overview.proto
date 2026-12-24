@@ -12,7 +12,6 @@ import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
 import "newsletter/ui/v1/edition.proto";
-import "newsletter/ui/v1/model_call.proto";
 import "newsletter/ui/v1/run.proto";
 import "newsletter/ui/v1/source_catalog.proto";
 
@@ -22,8 +21,8 @@ option java_package = "science.ziyixi.newsletter.ui.v1";
 
 // The overview (a singleton).
 message Overview {
-  reserved 10;
-  reserved "backup";
+  reserved 10, 11, 13;
+  reserved "backup", "week_usage", "latest_delivery";
 
   option (google.api.resource) = {
     type: "news.ziyixi.science/Overview"
@@ -57,22 +56,15 @@ message Overview {
   ServiceState service = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The content configuration in effect.
   ConfigState config = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Model usage over the 7 issue dates ending with the newest that has a run: SummarizeModelUsage's `totals` for the
-  // same dates, so the two agree.
-  UsageTotals week_usage = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The external interfaces over the latest run and the archive's records, in `Dependency.Kind` order.
   repeated Dependency dependencies = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The edition of the newest settled real delivery (provider accepted, rejected or unknown; fixtures left out), read
-  // with the monitoring snapshot's own query, so its `delivery` is the latest delivery Fleet and Home report; absent
-  // before the first.
-  // (-- api-linter: core::0122::embedded-resource=disabled
-  //     aip.dev/not-precedent: read in the same snapshot as the rest of the overview, so its numbers agree; a
-  //     second read by name could see a newer state. --)
-  Edition latest_delivery = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One issue date of the overview's strip.
 message DayStatus {
+  reserved 7;
+  reserved "failed_node";
+
   // YYYY-MM-DD in the service's time zone.
   string issue_date = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // That date's scheduled run, or else its newest run; empty when it had none.
@@ -91,8 +83,6 @@ message DayStatus {
   Delivery.State delivery_state = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // That run's stop code; empty unless it stopped.
   string stop_reason = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The node of its failure (`Run.failure`); empty without one.
-  string failed_node = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The engine process and its work, as Fleet's monitoring reads them.

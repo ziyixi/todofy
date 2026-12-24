@@ -305,7 +305,7 @@ observer 将两项 Unix 秒转换为 `last_attempt_time`、`last_success_time`�
 
 验收一次配置发布时，先确认主机报告为 fresh，再把活动 revision/digest 与公开
 `published` 分支的 `bundle.json` 元数据比较，检查源检查时间是否晚于发布、是否有错误或 pin。
-活动身份与 wanted 相同，只说明与上次检查目标一致，不能证明之后没有新发布。
+活动身份与 wanted 相同，只说明已是上次检查到的版本，不能证明之后没有新发布。
 配置轮询为 2 分钟、observer 沿用 5 分钟；Home 沿用现有状态缓存，读取页面不会触发配置激活。
 
 Home 的 Newsletter 应用详情通过现有 Ops 响应显示配置状态、最近检查和成功时间，并链接到 Fleet。
