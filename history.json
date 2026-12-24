@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-24T11:01:06Z", "merged_at": "2026-12-24T10:42:38Z", "source": "b39d0133bfb4e657b1fe96db5d4cb54e60d1dfa8", "units": {"ui": "2026-12-24T11:04:05Z"}},
 {"checked_at": "2026-12-24T10:41:57Z", "merged_at": "2026-12-24T10:32:23Z", "source": "14e60915a21ea84d601d815f4551a0241ec4dea6", "units": {"money": "2026-12-24T10:44:13Z", "personal-mcp": "2026-12-24T10:45:07Z"}},
 {"checked_at": "2026-12-24T10:31:55Z", "merged_at": "2026-12-24T10:24:13Z", "source": "3d1e8564f42c8940d7b2bbeb89f6bceb8fe06273", "units": {"api": "2026-12-24T10:35:47Z", "c034e5e1c379cbd6": "2026-12-24T10:35:58Z", "dashboard": "2026-12-24T10:36:44Z", "mail-hero": "2026-12-24T10:35:00Z", "mailsort": "2026-12-24T10:34:05Z"}},
 {"checked_at": "2026-12-24T10:20:52Z", "merged_at": "2026-12-24T10:18:27Z", "source": "e2a89054a9154f48f2d7fef50d1ff4dca8a39711", "units": {"books": "2026-12-24T10:22:44Z", "flows": "2026-12-24T10:23:33Z", "memory": "2026-12-24T10:22:46Z", "personal-mcp": "2026-12-24T10:24:25Z", "watch": "2026-12-24T10:22:44Z"}},
