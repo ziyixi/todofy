@@ -42,7 +42,8 @@ New captures stay out of Git ([design QA](../design-qa.md)).
 - Recorded time includes saved timer/manual records, not an unfinished live session. It retains the record's
   original area. Classification and names/estimates beside history use current task properties; unassigned
   tasks inherit their nearest assigned ancestor's area, as in Plan.
-- Current estimate is a reference beside this period's time, not a final efficiency score.
+- Current estimate is a reference beside this period's time, not a final efficiency score. A task done in Steps
+  offers no estimate field, so without an estimate of its own it shows the sum of its current Steps' estimates.
 
 The migration seeds only weekly memberships still known and records when capture started. Task rates appear
 from the first fully recorded week onward. Older/partial periods show completion counts without a fabricated

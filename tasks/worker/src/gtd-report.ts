@@ -18,6 +18,11 @@ const effectiveArea = `CASE WHEN t.area<>'unassigned' THEN t.area ELSE coalesce(
     UNION ALL SELECT p.id,p.parent_id,p.area,a.depth+1 FROM area_ancestors a JOIN tasks p ON p.id=a.parent_id
       WHERE a.area='unassigned' AND a.depth<32)
   SELECT area FROM area_ancestors WHERE area<>'unassigned' ORDER BY depth LIMIT 1),'unassigned') END`;
+/** A task done in steps has no Estimate field, so without an estimate of its own its current Steps' add up to one. */
+const estimate = (
+  alias: string,
+) => `coalesce(nullif(${alias}.duration_minutes,0),(SELECT sum(estimated.duration_minutes)
+  FROM tasks estimated WHERE estimated.parent_id=${alias}.id AND estimated.kind='step' AND estimated.deleted_at IS NULL),0)`;
 const taskArea = `(?7='' OR (${effectiveArea})=?7)`;
 const recordArea = `(?7='' OR f.area=?7)`;
 
@@ -154,8 +159,8 @@ function readReport(db: D1Database, span: ReportSpan, zone: string) {
           `WITH ${planned},${completed},${timed}, named AS (
       SELECT task_id FROM planned UNION SELECT task_id FROM completed UNION SELECT task_id FROM timed)
       SELECT t.id,t.title,t.kind,t.parent_id,coalesce(p.title,'') AS parent_title,
-        coalesce(p.duration_minutes,0) AS parent_duration_minutes,${effectiveArea} AS area,${routine('t')} AS routine,
-        t.duration_minutes,coalesce(c.completion_count,0) AS completion_count,c.last_completed_at,
+        ${estimate('p')} AS parent_duration_minutes,${effectiveArea} AS area,${routine('t')} AS routine,
+        ${estimate('t')} AS duration_minutes,coalesce(c.completion_count,0) AS completion_count,c.last_completed_at,
         coalesce(f.recorded_seconds,0) AS recorded_seconds,m.task_id IS NOT NULL AS planned,t.completed,
         (SELECT count(*) FROM tasks s WHERE s.parent_id=t.id AND s.kind='step' AND s.deleted_at IS NULL) AS step_count,
         (SELECT count(*) FROM tasks s WHERE s.parent_id=t.id AND s.kind='step' AND s.deleted_at IS NULL AND s.completed=1) AS completed_step_count
