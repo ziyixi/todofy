@@ -1,7 +1,7 @@
 /** Home: its rounds over every app, the incident inbox, the ops agent's ledger and the owner's receipts. */
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { expect } from 'vitest';
-import { taken, type AppRebuild } from '../src/account.ts';
+import { taken, utcDay, type AppRebuild } from '../src/account.ts';
 import type { Cloud } from '../src/cloud.ts';
 
 const HOUR = 60 * 60_000;
@@ -13,18 +13,39 @@ const at = (ms: number) => new Date(ms).toISOString();
 const windowsOf = async (account: Cloud) =>
   (await owner(account).getUsageHistory({ name: 'usageHistory' })).windows.map(({ startsAt }) => startsAt);
 
+const attentionOf = async (account: Cloud) => (await owner(account).getHomeView({ name: 'homeView' })).attention;
+/** A reminder of Home's own that holds on both accounts: neither may read Cloudflare's usage. */
+const reminder = ({ source, code }: { source: string; code: string }) =>
+  source === 'dashboard' && code === 'usage_not_configured';
+
+/** What each round writes about the account it looks at; the rest of `state` is kept as it was. */
+const ROUND = /^(?:attention_sequence|capability_watch|digest|guard|meta|probe:.+|status:.+|usage|usage_forecast)$/u;
+
 let saved: string[] = [];
 export const home: AppRebuild = {
   name: 'home',
-  lost: {
-    'HomeState state': 'the new account has its own checks, current status, release facts and next tick',
+  lost: (_, copied) => ({
+    'HomeState state': {
+      why: 'the new account has its own checks, current status, usage and next round',
+      rows: ({ key }) => ROUND.test(String(key)),
+    },
     'HomeState item_since': 'a current signal starts with the first observation in this account',
-    'HomeState attention_occurrences':
-      'the first occurrence of a current signal moves with the account that observed it',
-    'HomeState ops_items': 'Home updates active items when it checks the new services',
-    'HomeState status_days': "each new round adds the current half-hour to the day's availability",
+    'HomeState attention_occurrences': {
+      why: 'a reminder goes with its signal, and one that comes anew is another; those the owner put away stay so',
+      rows: (row) => row['dismissed_at'] === null,
+    },
+    'HomeState ops_items': {
+      why: 'each round brings the items up to date, and those opened after the copy are opened again',
+      columns: ['active', 'evidence', 'last_seen'],
+      // A round's time is its half-hour, and it may run a little later, after the copy was begun.
+      rows: (row) => Number(row['opened_at']) > copied.getTime() - HALF,
+    },
+    'HomeState status_days': {
+      why: "each round adds its half-hour to the day's availability, and the copy was made during a day",
+      rows: ({ day }) => String(day) >= utcDay(copied),
+    },
     'HomeState kv:own_restore_drill': 'monthly scratch checks belong to the account that ran them',
-  },
+  }),
   namespace: 'home-copies',
   async fill(account) {
     // Its rounds fill most of it by themselves: one now, and one every half hour until the account ends.
@@ -41,10 +62,18 @@ export const home: AppRebuild = {
         requestId: crypto.randomUUID(),
       });
     saved = await windowsOf(account);
+    const shown = async () => (await attentionOf(account))?.items.find(reminder);
+    await account.until('a round with the reminder', async () => (await shown()) !== undefined, HOUR);
+    const { name = '', etag = '' } = (await shown()) ?? {};
+    await pages.dismissAttention({ name, etag, requestId: crypto.randomUUID() });
   },
   restored: async (account) => (await windowsOf(account)).length === 2,
   works: async (account) => {
     expect(saved).toHaveLength(2);
     expect(await windowsOf(account)).toEqual(saved);
+    // What the owner put away stays away.
+    const attention = await attentionOf(account);
+    expect(attention?.dismissedItems.filter(reminder)).toHaveLength(1);
+    expect(attention?.items.filter(reminder)).toEqual([]);
   },
 };

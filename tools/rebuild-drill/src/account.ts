@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { ORIGIN, type Cloud } from './cloud.ts';
 import type { Service } from './outside.ts';
-import type { Tables } from './state.ts';
+import type { Excuse, Tables } from './state.ts';
 
 /** The same selection controls fixtures and their expected local bookkeeping. */
 export const chosen = (variable: string): ((name: string) => boolean) => {
@@ -52,10 +52,13 @@ export interface AppRebuild {
   /** Exercises that change rows under comparison run after reading the restored account. */
   readonly afterSnapshot?: (account: Cloud) => Promise<void>;
   /**
-   * What does not come back and why that is right, by `<store> <table>` as state.ts names them. The report lists a
-   * table named here that came back whole (`cameBack`): that may depend on the hour the drill started.
+   * What does not come back and why that is right, by `<store> <table>` as state.ts names them. Name the columns that
+   * change, or the rows that may go, when only those do: then the drill still compares the rest. The report lists a table
+   * named here that came back unchanged (`cameBack`): that may depend on the hour the drill started. `copied` is when
+   * the copy that comes back was begun.
    */
-  readonly lost?: Readonly<Record<string, string>> | ((before: Tables) => Readonly<Record<string, string>>);
+  readonly lost?:
+    Readonly<Record<string, Excuse>> | ((before: Tables, copied: Date) => Readonly<Record<string, Excuse>>);
   /** The newest complete copy among the namespace's keys, for a layout other than the backup kit's. */
   readonly newest?: (keys: readonly string[]) => { readonly backup: string; readonly time: number } | undefined;
   /** For a part that is no Worker (a VPS service): what it holds now. Called before its machine is gone. */
@@ -63,6 +66,8 @@ export interface AppRebuild {
   /** Such a part's machine and everything on it is gone. */
   readonly end?: () => Promise<unknown>;
 }
+
+export const utcDay = (time: Date): string => time.toISOString().slice(0, 10);
 
 /** The status every app gives Home (ops-v1), as far as the drill reads it. */
 export interface OpsAnswer {
