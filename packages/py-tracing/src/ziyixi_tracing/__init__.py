@@ -8,6 +8,7 @@ service nothing.
     app = Traced(app, stop)                        # an ASGI application's requests, and the last spans on its way out
     with call("storage") as attempt: ...           # one attempt of a call to another service
     with step("backup.upload", [backup_id]): ...   # a step of a piece of work
+    pool.map(inside(upload), parts)                # threads that go on in the step they were started in
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import re
 import threading
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,7 +34,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from ziyixi_tracing.export import HTTP_STATUS, STEP, WORK, JsonExporter
 from ziyixi_tracing.report_key import derive
 
-__all__ = ["App", "Attempt", "Traced", "call", "start", "step"]
+__all__ = ["App", "Attempt", "Traced", "call", "inside", "start", "step"]
 
 type Scope = MutableMapping[str, Any]
 type Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
@@ -204,3 +206,14 @@ def step(name: str, work: Iterable[str] = ()) -> Iterator[None]:
         if ids:
             span.set_attribute(WORK, ",".join(ids))
         yield
+
+
+def inside[**P, R](work: Callable[P, R]) -> Callable[P, R]:
+    """`work` as part of the caller's request or step, for the threads of a pool, which begin without one."""
+    here = copy_context()
+
+    def within(*args: P.args, **kwargs: P.kwargs) -> R:
+        # A copy each: two threads cannot be in one context at once.
+        return here.copy().run(work, *args, **kwargs)
+
+    return within

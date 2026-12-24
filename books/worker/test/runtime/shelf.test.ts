@@ -150,6 +150,17 @@ describe('the converter', () => {
     expect(await book(A)).toMatchObject({ state: State.FAILED, failure: Failure.PICTURES_ONLY });
   });
 
+  it('keeps the place and the tries of a book it gives back because it is ending', async () => {
+    await addBook(h, A);
+    await addBook(h, B);
+    for (let end = 0; end < 4; end += 1) {
+      const { bookId, lease } = await h.converter.claimBook({});
+      expect(bookId).toBe(A);
+      await h.converter.failBook({ lease, cause: Cause.STOPPED });
+      expect(await book(A)).toMatchObject({ state: State.WAITING });
+    }
+  });
+
   it('leaves the old text readable until the new one is there', async () => {
     await addBook(h, A);
     await convertNext(h);
@@ -352,6 +363,8 @@ describe('a conversion that does not go on', () => {
       await h.converter.reportProgress({ lease, progressPercent: percent });
     }
     expect(await stuck()).toBe(false);
+    await h.converter.failBook({ lease, cause: Cause.STOPPED });
+    expect(await stuck(), 'a new converter is on its way').toBe(false);
     await h.state('shift', 3 * HOUR);
     expect(await stuck()).toBe(true);
   });

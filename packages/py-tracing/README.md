@@ -14,6 +14,7 @@ with call("storage") as attempt:  # one attempt of a call to another service
     # call("storage", alone=False): only as part of a step, for one that polls
 with step("backup.upload", [backup_id]):  # a step of a piece of work
     upload()
+    pool.map(inside(upload), parts)  # a pool's threads begin without a step; inside() takes the caller's along
 ```
 
 It is the plugin `tracing` of a Python program: `plugins = ["//packages/py-tracing"]` in `python_service_image`,

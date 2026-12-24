@@ -18,7 +18,7 @@ import { FIRST, LAST, SAMPLE_ROWS, SAMPLE_WORTH } from './sample.ts';
 
 export const NOW = new Date('2026-12-21T18:00:00Z');
 
-const at = (time: string) => timestampFromDate(new Date(time));
+export const at = (time: string) => timestampFromDate(new Date(time));
 
 export function ledgerAnswer(more: MessageInitShape<typeof LedgerSchema> = {}) {
   return toWire(
@@ -29,6 +29,7 @@ export function ledgerAnswer(more: MessageInitShape<typeof LedgerSchema> = {}) {
       endDay: LAST,
       transactionCount: SAMPLE_ROWS.length,
       feedTime: at('2026-12-21T16:21:30Z'),
+      updateTime: at('2026-12-21T16:21:30Z'),
       ...more,
     }),
   );

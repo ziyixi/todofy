@@ -176,7 +176,7 @@ class TurnTest(unittest.TestCase):
     def test_the_end_of_the_service_gives_the_book_back(self) -> None:
         self.stop.set()
         fake, line = self.take(books.small_book)
-        self.assertEqual(fake.said("books:fail"), [{"lease": "lease-1", "cause": "converter"}])
+        self.assertEqual(fake.said("books:fail"), [{"lease": "lease-1", "cause": "stopped"}])
         self.assertEqual((line["event"], fake.files), ("stopped", {}))
 
 

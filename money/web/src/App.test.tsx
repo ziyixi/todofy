@@ -4,7 +4,7 @@ import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
 import { SAMPLE_ROWS } from './test/sample.ts';
 import { detailKey, restoredDetail, type View } from './model/views.ts';
 import { monthOf } from './model/months.ts';
-import { answerRows, ledgerAnswer, NOW, serve, show } from './test/world.tsx';
+import { answerRows, at, ledgerAnswer, NOW, serve, show } from './test/world.tsx';
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
@@ -88,6 +88,20 @@ describe('the page', () => {
     expect(screen.queryByRole('group', { name: '和哪一段比' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '近 3 个月' }));
     expect(screen.getByRole('heading', { name: /^比前 3 个月/ })).toBeVisible();
+  });
+
+  it('reads the rows again when past days were replaced by as many rows', async () => {
+    let [updateTime, cents] = ['2026-12-21T16:21:30Z', 40_000];
+    const rows = () => [earned('2026-12-01', 'Example Employer', 500_000), paid('2026-12-03', '小店', cents)];
+    await open({
+      '/api/v1/ledger': () => ledgerAnswer({ transactionCount: 2, updateTime: at(updateTime) }),
+      '/api/v1/transactions:search': (url) => answerRows(rows())(url),
+    });
+    const spent = () => screen.getByText('花掉').parentElement;
+    expect(spent()).toHaveTextContent('$400');
+    [updateTime, cents] = ['2026-12-21T16:30:00Z', 30_000];
+    fireEvent.click(button('刷新'));
+    await waitFor(() => expect(spent()).toHaveTextContent('$300'));
   });
 
   it('leaves out the net worth while it knows none, and names only the months it has', async () => {

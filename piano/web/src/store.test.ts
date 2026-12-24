@@ -32,7 +32,7 @@ it('has everything again after the app was closed: pieces, files, what is not se
   expect((await again.files('nocturne-1'))?.[0]?.byteLength).toBe(4);
 });
 
-it('forgets a piece with its files, and one that lay in the bin for a month', async () => {
+it('forgets a piece with its files, and one that lay in the bin for a month once the server knows', async () => {
   const store = await opened();
   await store.add(pieceOf('nocturne-1'), [fileOf()]);
   await store.add(pieceOf('waltz-001'), [fileOf()]);
@@ -41,8 +41,11 @@ it('forgets a piece with its files, and one that lay in the bin for a month', as
   expect((await opened()).every.map(({ id }) => id)).toEqual(['waltz-001']);
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * 86_400_000);
   const later = await opened();
-  expect(later.every).toEqual([]);
-  expect(later.hasFiles('waltz-001')).toBe(false);
+  const waltz = later.piece('waltz-001') ?? expect.unreachable();
+  later.settle(later.pending('waltz-001'), waltz);
+  const last = await opened();
+  expect(last.every).toEqual([]);
+  expect(last.hasFiles('waltz-001')).toBe(false);
 });
 
 describe('a device that does not answer', () => {

@@ -1,6 +1,5 @@
 /** Same-origin owner API transport (packages/owner-client): Access cookies, JSON mutations and X-CSRF-Token: 1. */
 import { ApiError, sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
-import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import { PianoUiService } from '@ziyixi/proto/piano/ui/v1/piano_ui_service_pb';
 
@@ -25,7 +24,6 @@ const COPY: ErrorCopy = {
 
 export const api = withApiErrors(createHttpClient(PianoUiService, sameOriginSend()), COPY);
 export type Api = typeof api;
-export const backups = withApiErrors(createHttpClient(BackupService, sameOriginSend()), COPY);
 
 /** Whether a call may do better later: no network, or a service that cannot answer now. */
 export const passing = (error: unknown): boolean =>

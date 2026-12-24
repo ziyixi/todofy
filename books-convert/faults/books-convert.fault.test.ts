@@ -110,7 +110,7 @@ serviceTest('stays well while the shelf is silent or answers nonsense, and asks 
 });
 
 serviceTest('a book is one trace, and an empty shelf is none', async (context) => {
-  const { books, part, traces } = shelf(context);
+  const { books, part, put, traces } = shelf(context);
   expectCall(books.claimBook).willOnce(claimed('lease-1'));
   expectCall(books.finishBook, { lease: 'lease-1' });
   const service = await start(context);
@@ -120,7 +120,9 @@ serviceTest('a book is one trace, and an empty shelf is none', async (context) =
   const steps = traces.spans.filter((span) => workOf(span).includes('b-0123456789')).map(({ name }) => name);
   expect(steps.toSorted()).toEqual(['book.convert', 'book.fetch', 'book.hand_over', 'book.turn']);
   expect(new Set(traces.spans.map(({ traceId }) => traceId)).size).toBe(1);
-  expect(part.calls[0]?.input.headers['traceparent']).toContain(traces.spans[0]?.traceId);
+  // Several files are sent at once, each from a thread of its own.
+  for (const call of [...part.calls, ...put.calls])
+    expect(call.input.headers['traceparent']).toContain(traces.spans[0]?.traceId);
   expect(traces.bodies.join()).not.toMatch(/lamp|lease-1|bkc_/u);
 });
 
@@ -182,7 +184,7 @@ serviceTest('gives the book back when it is told to stop', async (context) => {
   const { books, part } = shelf(context);
   expectCall(books.claimBook).willOnce(claimed('lease-1'));
   expectCall(part).willOnce(delay(500, said(file)));
-  expectCall(books.failBook, { lease: 'lease-1', cause: FailBookRequest_Cause.CONVERTER });
+  expectCall(books.failBook, { lease: 'lease-1', cause: FailBookRequest_Cause.STOPPED });
   const service = await start(context);
   await part.called();
   const { code, tookMs } = await service.stop();
@@ -241,6 +243,7 @@ serviceTest('has the page of a scanned book read again after a wrong or a missin
   await start(context);
   const { input } = await books.finishBook.called();
   expect(input.letterCount).toBeGreaterThan(200);
+  expect(read.calls.every((call) => call.input.headers['traceparent'] !== undefined)).toBe(true);
 });
 
 serviceTest('gives a scanned book back to wait while there is nobody to read it', async (context) => {

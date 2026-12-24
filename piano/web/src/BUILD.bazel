@@ -5,7 +5,6 @@ package(default_visibility = ["//piano:__subpackages__"])
 
 web_sources(
     protos = [
-        "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/piano/ui/v1:ts",
         "//proto/ts:field-mask",

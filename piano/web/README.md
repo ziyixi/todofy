@@ -151,9 +151,9 @@ login that has run out offers the way to sign in, also when it is the service it
 ## This device and the others
 
 Everything on the screen comes from this device's copy. A change is made there first and noted as pending by name
-(`src/sync/pending.ts`); a round of the sync sends what is pending, reads the shelf, then the notes of the pieces whose
-revision is another, then brings the files that are missing, and reads the pages once all are here, because that needs
-no network. Rounds run at the start, four seconds after a change, every five minutes, when the page is looked at again
+(`src/sync/pending.ts`); a round of the sync sends what is pending, once it has seen that the shelf is still the same
+one, reads the shelf, then the notes of the pieces whose revision is another, then brings the files that are missing, and
+reads the pages once all are here, because that needs no network. Rounds run at the start, four seconds after a change, every five minutes, when the page is looked at again
 and when the network comes back. A login that has run out shows in the bar and stops nothing: the page goes on, and one
 tap signs in.
 

@@ -10,8 +10,9 @@ Every 30 seconds the program asks the shelf for the book that has waited longest
 ([`books.convert.v1`](../proto/books/convert/v1/books_convert_service.proto)), reads its file, converts it, sends the
 files back and says that it is done. Nothing calls the program; its one port answers `/healthz`. While it works it
 tells the shelf how far it is, which also keeps the book its own. When it dies or loses the shelf half way, the shelf
-gives the book out again ten minutes later; when it is told to stop, or fails over the book, it says so and the book
-waits again at once. After three tries the book has failed. A file that cannot be converted (locked, damaged, without a
+gives the book out again ten minutes later; when it fails over the book, it says so and the book waits again at once.
+After three tries the book has failed. When it is told to stop, as with every release, the book keeps its place and
+loses no try. A file that cannot be converted (locked, damaged, without a
 word, too large) ends with a reason from the shelf's list, which the owner reads there.
 
 A scanned book has no letters to read. Its pages go to the shelf as pictures, which has a model read them

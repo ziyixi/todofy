@@ -15,7 +15,7 @@ from typing import IO, Any
 
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
 from ziyixi_proto.books.convert.v1.books_convert_service_pb import FailBookRequest_Cause as Cause
-from ziyixi_tracing import step
+from ziyixi_tracing import inside, step
 
 from books_convert.shelf import LeaseLost, Shelf, ShelfError
 
@@ -147,7 +147,7 @@ def convert_apart(
                 refusal = line
             elif isinstance(line.get("page"), int):
                 end += PAGE_SECONDS
-                readers.submit(have_read, folder.with_name("pages") / f"{line['page']}.jpg")
+                readers.submit(inside(have_read), folder.with_name("pages") / f"{line['page']}.jpg")
             elif isinstance(line.get("lost"), int) and 0 <= line["lost"] <= 1000:
                 lost = line["lost"]
             elif isinstance(line.get("percent"), int):
@@ -190,7 +190,7 @@ def _hand_over(shelf: Shelf, book: pb.ClaimBookResponse, folder: Path, *, teller
 
     with ThreadPoolExecutor(UPLOADS) as pool:
         try:
-            for done, _ in enumerate(pool.map(put, paths), 1):
+            for done, _ in enumerate(pool.map(inside(put), paths), 1):
                 teller.tell(CONVERTED + (99 - CONVERTED) * done // len(paths))
         except BaseException:
             pool.shutdown(cancel_futures=True)
@@ -241,7 +241,7 @@ def turn(
         shelf.fail(book.lease, failed.cause)
         line |= {"event": "failed", "cause": failed.cause.name, "at": failed.at}
     except Stopped:
-        shelf.fail(book.lease, Cause.CONVERTER)
+        shelf.fail(book.lease, Cause.STOPPED)
         line |= {"event": "stopped"}
     except ShelfError as error:
         # The shelf is away: the lease ends by itself, and the book waits again.

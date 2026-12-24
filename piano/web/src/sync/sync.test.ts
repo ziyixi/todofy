@@ -425,6 +425,22 @@ describe('what happens on the way', () => {
     expect(pad.store.every).toEqual([]);
   });
 
+  it('hears of a deletion that waited longer than the bin keeps a piece', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    // This one never went up.
+    await pad.store.add(pieceOf('waltz-001'), [fileOf()]);
+    for (const id of ['nocturne-1', 'waltz-001']) pad.store.bring(id, 'in');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31 * 86_400_000 });
+    const later = await device(pad.storage);
+    expect(later.store.bin).toHaveLength(2);
+    await round(later);
+    expect(server.row('pieces/nocturne-1').piece.deleteTime).toBeDefined();
+    expect(later.store.all).toEqual([]);
+    expect(later.store.bin.map(({ id }) => id)).toEqual(['nocturne-1']);
+  });
+
   it('never sends a piece that was thrown away before it went up', async () => {
     const pad = await device();
     await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
@@ -510,6 +526,16 @@ describe('a shelf that came back from a backup', () => {
       expect(titles(store.all).sort()).toEqual(['Nocturne', 'Piece waltz-001']);
       expect(store.waiting).toEqual([]);
     }
+  });
+
+  it('takes no title from the backup when a page is turned before the next round', async () => {
+    const { pad, restore } = await tuesday();
+    restore();
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, place: { page: 2, x: 3000, y: 6000 } }));
+    await round(pad);
+    await round(pad);
+    expect(pad.store.piece('nocturne-1')).toMatchObject({ title: 'Nocturne', bpm: 72, place: { page: 2 } });
+    expect(server.row('pieces/nocturne-1').piece).toMatchObject({ title: 'Nocturne', beatsPerMinute: 72 });
   });
 
   it('is not told an old title by a device that was away', async () => {

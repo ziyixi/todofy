@@ -46,8 +46,9 @@ const cover = ({ cover: picture }: Piece): HTMLElement =>
     ? el('div', { class: 'cover blank' })
     : el('div', { class: 'cover' }, el('img', { src: picture, alt: '' }));
 
-/** What a card shows of a piece. The sync notes more on it than that, and leaves these as they are. */
-const shown = ({ title, composer, cover: picture, pages, mine, others }: Piece): readonly unknown[] => [
+/** What a card shows of a piece, and whose it is. The sync notes more on it than that, and leaves these as they are. */
+const shown = ({ id, title, composer, cover: picture, pages, mine, others }: Piece): readonly unknown[] => [
+  id,
   title,
   composer,
   picture,
