@@ -2,20 +2,15 @@
 import { bars, chartBox, columns, monthDay, openDetail, type ColumnSeries } from '@ziyixi/ui-charts';
 import { emptyState } from '@ziyixi/ui-dom';
 import type { ReadingDay } from '@ziyixi/proto/books/ui/v1/reading_pb';
-import { dayOf } from '../outbox.ts';
 import { bookId } from '../text.ts';
-import { DAYS, type Library } from './library.ts';
+import { lastDays, type Library } from './library.ts';
 import { timeWords } from './words.ts';
 
-const DAY_MS = 86_400_000;
 /** Books with a colour of their own; the rest share one. */
 const NAMED = 4;
 
 export const secondsOf = (days: readonly ReadingDay[]): number =>
   days.reduce((sum, { readSeconds }) => sum + readSeconds, 0);
-
-const lastDays = (now: number): string[] =>
-  Array.from({ length: DAYS }, (_, k) => dayOf(now - (DAYS - 1 - k) * DAY_MS));
 
 function titleOf(library: Library, book: string): string {
   return library.books.get(bookId(book))?.title ?? '已经删掉的书';

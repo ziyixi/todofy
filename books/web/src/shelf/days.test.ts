@@ -9,7 +9,12 @@ afterEach(() => vi.useRealTimers());
 // 7 November.
 it.each([
   ['half an hour after midnight, with a day of 23 hours before it', '2027-03-20T07:30:00Z', '2027-02-19', '2027-03-20'],
-  ['half an hour before midnight, with a day of 25 hours before it', '2027-11-21T07:30:00Z', '2027-10-22', '2027-11-20'],
+  [
+    'half an hour before midnight, with a day of 25 hours before it',
+    '2027-11-21T07:30:00Z',
+    '2027-10-22',
+    '2027-11-20',
+  ],
 ])('has each of the last 30 days once: %s', (_, at, first, last) => {
   const days = lastDays(new Date(at).getTime());
   expect(new Set(days).size).toBe(30);
