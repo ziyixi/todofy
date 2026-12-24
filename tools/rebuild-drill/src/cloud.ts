@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { createHttpClient, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import type { DescService } from '@ziyixi/proto/protobuf';
@@ -33,10 +34,11 @@ export const ORIGIN = 'http://127.0.0.1';
 /** The clock moves this far at a time, so what runs once a second gets its turn. */
 const PACE_MS = 1000;
 /**
- * What is waited for gets this much of the machine's time in any case: a step moves the clock a second and may be over in
- * a fiftieth of one, while an app that is at a step of its backup needs as long as the machine takes for it.
+ * What is waited for gets this much of the machine's time once the account's is over: a step moves the clock a second and
+ * may be over in a fiftieth of one, while an app that is at a step of its backup needs as long as the machine takes for it.
  */
 const MACHINE_MS = 10_000;
+const POLL_MS = 50;
 /** How much of the log an error shows. */
 const LAST_LINES = 20;
 /** While nothing is waited for, it jumps this far and then gives the apps so many of their steps. */
@@ -289,12 +291,20 @@ export class Cloud {
     }
   }
 
-  /** Lets the account's time run until `done` answers true, at most `limitMs` of it. */
+  /**
+   * Lets the account's time run until `done` answers true, at most `limitMs` of it. Then only the machine's own time goes
+   * on, for work a slow machine has not finished: more steps would let an app's later retry pass for its first try.
+   */
   async until(what: string, done: () => boolean | Promise<boolean>, limitMs: number): Promise<void> {
     const end = this.#clockMs + limitMs;
-    const patience = performance.now() + MACHINE_MS;
+    let patience: number | undefined;
     while (!(await done())) {
-      if (this.#clockMs > end && performance.now() > patience)
+      if (this.#clockMs < end) {
+        await this.advance(PACE_MS);
+        continue;
+      }
+      patience ??= performance.now() + MACHINE_MS;
+      if (performance.now() > patience)
         throw new Error(
           `${what}: not within ${String(limitMs / 60_000)} minutes of the account's time; the end of its log:\n` +
             this.#logs
@@ -302,7 +312,7 @@ export class Cloud {
               .map((line) => line.slice(0, 300))
               .join('\n'),
         );
-      await this.advance(PACE_MS);
+      await setTimeout(POLL_MS);
     }
   }
 

@@ -7,6 +7,7 @@
  *   import { backupFaults } from '@ziyixi/service-test/backup';
  *   backupFaults();
  */
+import { RpcStatusError } from '@ziyixi/proto/http-client';
 import {
   blackhole,
   crash,
@@ -53,6 +54,31 @@ export async function pastFirstHour(service: RunningService): Promise<void> {
     expect(service.output).toMatch(NO_BACKUP);
   };
   await waitFor(settled, { timeout: 10_000 });
+}
+
+/**
+ * Makes the first write of an app whose new store refuses its calls while it looks for a backup (`RESTORE_RUNNING`): again
+ * every ten minutes of the store's clock, until a little after the hour it waits for a silent Storage. After that only the
+ * machine's time goes on, for a look that was still at work when the write came.
+ */
+export async function firstWrite(service: RunningService, write: () => Promise<unknown>): Promise<void> {
+  const refused = async (): Promise<boolean> => {
+    try {
+      await write();
+      return false;
+    } catch (error) {
+      if (!(error instanceof RpcStatusError) || error.status.reason !== 'RESTORE_RUNNING') throw error;
+      return true;
+    }
+  };
+  for (let waited = 0; waited < 70; waited += 10) {
+    if (!(await refused())) return;
+    await service.advanceClock(10 * MINUTE);
+  }
+  const taken = async () => {
+    expect(await refused()).toBe(false);
+  };
+  await waitFor(taken, { timeout: 10_000 });
 }
 
 export interface BackupFaults {

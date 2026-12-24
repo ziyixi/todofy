@@ -31,6 +31,7 @@ from private_input import (
     BootstrapError,
     derived_variables,
     generated_secrets,
+    placeholders,
     read_document,
     read_private,
     update_private,
@@ -66,6 +67,9 @@ def event(status: str, **fields: object) -> None:
 def materialize(private: dict, specs: dict, *, fresh: bool) -> tuple[dict, list[str]]:
     if not isinstance(private.get("infra_values"), dict):
         raise BootstrapError("INFRA_PRIVATE_INPUT_INVALID")
+    unfilled = placeholders(private)
+    if unfilled:
+        raise BootstrapError("PRIVATE_INPUT_UNFILLED", {"fields": unfilled})
     infra_state.parse_values(json.dumps(private["infra_values"]))
     scalar = generated_secrets(private, generate=fresh)
     maps, missing = worker_secret_values(

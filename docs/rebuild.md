@@ -72,6 +72,7 @@ cloud_private="$HOME/.config/todofy-cloud/prepared.json"
 ```
 
 成功结果：`input_ready`。如果输出 `missing`，补列出的凭据，再运行 `check`；重复运行保留已生成密钥。
+还留着示例里 `<…>` 的字段以 `PRIVATE_INPUT_UNFILLED` 停下并列出名字，不会当成真值写出去。
 
 ## 3. 创建或采用 Cloudflare 资源
 

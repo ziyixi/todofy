@@ -18,6 +18,9 @@ _ED_D = (-121665 * pow(121666, _ED_P - 2, _ED_P)) % _ED_P
 _ED_I = pow(2, (_ED_P - 1) // 4, _ED_P)
 _ED_BY = (4 * pow(5, _ED_P - 2, _ED_P)) % _ED_P
 _HEX64 = re.compile(r"[0-9a-f]{64}")
+_EXAMPLE = Path(__file__).with_name("example.private.json")
+# The Newsletter's login for Todofy: its settings and their fields in `integration_credentials`.
+REPORT_LOGIN = {"TODO_API_USER": "report_user", "TODO_API_PASSWORD": "report_password"}
 
 
 def _ed_base_point() -> tuple[int, int, int, int]:
@@ -80,6 +83,17 @@ class BootstrapError(ValueError):
     def __init__(self, code: str, details: dict | None = None):
         super().__init__(code)
         self.details = details or {}
+
+
+def placeholders(value: object, path: tuple[str, ...] = ()) -> list[str]:
+    """The names of the fields that still hold a `<...>` of the example, whole or as a part of what was filled in."""
+    if isinstance(value, dict):
+        return [name for key, item in value.items() for name in placeholders(item, (*path, str(key)))]
+    if isinstance(value, list):
+        return sorted({name for item in value for name in placeholders(item, path)})
+    # Only the example's own texts count: a password may well have angle brackets.
+    texts = re.findall(r"<[^<>]+>", _EXAMPLE.read_text()) if isinstance(value, str) and "<" in value else []
+    return [".".join(path)] if any(text in str(value) for text in texts) else []
 
 
 def read_document(path: Path, repository: Path) -> dict:
@@ -246,6 +260,10 @@ def generate_missing(value: dict, result: dict[str, str]) -> None:
     # A digest taken over is of the token the restored Mail Hero sends: another token beside it would open nothing.
     if "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256" not in result:
         integration.setdefault("mail_webhook_token", secrets.token_urlsafe(32))
+    newsletter = value.get("vps", {}).get("newsletter_env", {})
+    for name, field in REPORT_LOGIN.items():
+        if name in newsletter and integration.setdefault(field, newsletter[name]) != newsletter[name]:
+            raise BootstrapError("INTEGRATION_CREDENTIAL_MISMATCH", {"name": name})
     integration.setdefault("report_user", "newsletter")
     integration.setdefault("report_password", secrets.token_urlsafe(32))
     if any(not isinstance(item, str) or not item for item in integration.values()):
@@ -255,8 +273,8 @@ def generate_missing(value: dict, result: dict[str, str]) -> None:
         held["TODOFY_MAIL_WEBHOOK_TOKEN_SHA256"] = integration["mail_webhook_token"]
     for name, item in held.items():
         digest = hashlib.sha256(item.encode()).hexdigest()
-        # Todofy may accept several; a login or token it accepts none of would open nothing.
-        if digest not in result.setdefault(name, digest).split(","):
+        # Todofy may accept several (its env.ts `csv`); a login or token it accepts none of would open nothing.
+        if digest not in [accepted.strip().lower() for accepted in result.setdefault(name, digest).split(",")]:
             raise BootstrapError("INTEGRATION_CREDENTIAL_MISMATCH", {"name": name})
     for name in (
         "NEWSLETTER_EDITOR_TOKEN",
@@ -313,9 +331,9 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
         name: item for name, item in previous.get("newsletter_env", {}).items() if name in allowed["newsletter"]
     }
     integration = value.get("integration_credentials", {})
-    if integration:
-        newsletter.setdefault("TODO_API_USER", integration["report_user"])
-        newsletter.setdefault("TODO_API_PASSWORD", integration["report_password"])
+    for name, field in REPORT_LOGIN.items():
+        if field in integration and newsletter.setdefault(name, integration[field]) != integration[field]:
+            raise BootstrapError("VPS_SECRET_CONSUMER_MISMATCH")
     for variable in ("NEWSLETTER_EDITOR_TOKEN", "NEWSLETTER_SEND_TOKEN", "NEWSLETTER_MONITOR_TOKEN"):
         newsletter.setdefault(variable, configured[variable])
         if newsletter[variable] != configured[variable]:

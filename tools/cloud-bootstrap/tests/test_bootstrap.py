@@ -234,7 +234,8 @@ class PrivateInput(unittest.TestCase):
     def test_a_login_or_token_beside_another_ones_digest_is_refused(self):
         login = {"report_user": "user", "report_password": "password"}
         digest = hashlib.sha256(b"user:password").hexdigest()
-        accepted = {"TODOFY_REPORT_BASIC_AUTH_SHA256": "0" * 64 + "," + digest}
+        # As Todofy reads them: several, with spaces, in either case.
+        accepted = {"TODOFY_REPORT_BASIC_AUTH_SHA256": "0" * 64 + ", " + digest.upper()}
         made = private_input.generated_secrets({"integration_credentials": login, "github_secrets": accepted})
         self.assertEqual(made["TODOFY_REPORT_BASIC_AUTH_SHA256"], accepted["TODOFY_REPORT_BASIC_AUTH_SHA256"])
         for name, integration in (
@@ -249,6 +250,38 @@ class PrivateInput(unittest.TestCase):
                     {"integration_credentials": dict(integration), "github_secrets": {name: "0" * 64}}
                 )
             self.assertEqual(raised.exception.details, {"name": name})
+
+    def test_the_newsletter_and_todofy_never_get_two_logins(self):
+        previous = {"newsletter_env": {"TODO_API_USER": "old-user", "TODO_API_PASSWORD": "old-password"}}
+        private = {"vps": previous}
+        made = private_input.generated_secrets(private)
+        digest = hashlib.sha256(b"old-user:old-password").hexdigest()
+        self.assertEqual(made["TODOFY_REPORT_BASIC_AUTH_SHA256"], digest)
+        host = private_input.vps_credentials(private, made, "x" * 32)
+        self.assertEqual(host["newsletter_env"]["TODO_API_PASSWORD"], "old-password")
+        two = {"vps": previous, "integration_credentials": {"report_user": "old-user", "report_password": "new"}}
+        with self.assertRaisesRegex(BootstrapError, "^INTEGRATION_CREDENTIAL_MISMATCH$") as raised:
+            private_input.generated_secrets(two)
+        self.assertEqual(raised.exception.details, {"name": "TODO_API_PASSWORD"})
+        # An adopted account generates nothing, so there the VPS file is where the two meet.
+        with self.assertRaisesRegex(BootstrapError, "^VPS_SECRET_CONSUMER_MISMATCH$"):
+            private_input.vps_credentials(two, made, "x" * 32)
+
+    def test_a_field_left_as_the_example_has_it_is_never_taken_for_a_value(self):
+        import bootstrap
+
+        example = json.loads((ROOT / "tools/cloud-bootstrap/example.private.json").read_text())
+        unfilled = private_input.placeholders(example)
+        self.assertIn("worker_secrets.home.CF_ANALYTICS_TOKEN", unfilled)
+        self.assertIn("infra_values.access_owner_emails", unfilled)
+        self.assertNotIn("vps.newsletter_env.NEWSLETTER_MODE", unfilled)
+        private = {
+            "infra_values": {"mail_receive_address": "<local-part>@inbox.example.test"},
+            "worker_secrets": {"home": {"CF_ANALYTICS_TOKEN": "a<b>c"}},
+        }
+        with self.assertRaisesRegex(BootstrapError, "^PRIVATE_INPUT_UNFILLED$") as raised:
+            bootstrap.materialize(private, {}, fresh=True)
+        self.assertEqual(raised.exception.details, {"fields": ["infra_values.mail_receive_address"]})
 
     def test_private_files_refuse_repo_and_non_owner_permissions(self):
         with self.assertRaises(BootstrapError):
