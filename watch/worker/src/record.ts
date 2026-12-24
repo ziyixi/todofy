@@ -21,6 +21,7 @@ import {
   CONFIRM_WINDOW_DELAYS,
   DAY,
   MINUTE,
+  TOLD_BY_FLOWS_FROM,
   URGENT_PER_DAY,
   URL_MIN_SPACING_MS,
 } from './limits.ts';
@@ -175,11 +176,13 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
   let state = row.state;
   let pauseReason = row.pause_reason;
   const events: ('watch_broken' | 'watch_paused')[] = [];
-  if (state !== 'paused' && at.now - start >= AUTO_PAUSE_AFTER_MS) {
+  // A host that puts requests off can make two failures last two weeks: the owner is told of the third at the latest.
+  const broken = failures >= BROKEN_AFTER_FAILURES;
+  if (broken && state !== 'paused' && at.now - start >= AUTO_PAUSE_AFTER_MS) {
     state = 'paused';
     pauseReason = 'broken_too_long';
     events.push('watch_paused');
-  } else if (state === 'active' && failures >= BROKEN_AFTER_FAILURES) {
+  } else if (broken && state === 'active') {
     state = 'broken';
     events.push('watch_broken');
   }
@@ -206,8 +209,8 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
       ...(at.fetchedAt !== null ? { last_fetch_at: at.fetchedAt } : {}),
     });
     countFailure(deps.store, row.id, at.now, failures);
-    for (const kind of events)
-      deps.store.enqueue(kind, row.id, null, config.notify === 'none' ? 'none' : 'digest', at.now);
+    const policy = config.notify === 'none' || start >= TOLD_BY_FLOWS_FROM ? 'none' : 'digest';
+    for (const kind of events) deps.store.enqueue(kind, row.id, null, policy, at.now);
     // Past its window the change is decided as it was seen: the page showed it, and nothing refuted it.
     if (pending !== undefined && !windowOpen && !lost) decideAsSeen(c, pending, NOTE_UNCONFIRMED);
   });
@@ -215,9 +218,10 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
 
 /**
  * How a confirmed change is told: as the owner chose, but a page of any change or new items that reports for a third
- * time within a day waits for the daily digest instead of interrupting again.
+ * time within a day waits for the daily digest instead of interrupting again. `none` once 自动化 tells it.
  */
 function policyOf({ deps, row, config, at }: Omit<Checked, 'status'>): ReadConfig['notify'] {
+  if (at.now >= TOLD_BY_FLOWS_FROM) return 'none';
   if (config.notify !== 'urgent' || !isJudged(config)) return config.notify;
   return deps.store.toldSince(row.id, changeIdAt(at.now - DAY), URGENT_PER_DAY) < URGENT_PER_DAY ? 'urgent' : 'digest';
 }

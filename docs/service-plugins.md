@@ -2,7 +2,8 @@
 
 A plugin is a feature that two or more services use (a second backup copy, the owner's login, a model call, scheduled
 jobs), brought in with one line. The [service kit](service-kit.md) knows no plugin by name. Adding one to an app, or
-taking it out, changes that app's own files and nothing else. Business logic is never a plugin, and plugins do not
+taking it out, changes that app's own files and nothing else (a second copy also gets the app's file in the
+[rebuild drill](../tools/rebuild-drill/README.md)). Business logic is never a plugin, and plugins do not
 import each other: the app passes one's result to the other. The one exception is
 [`packages/backup-kit`](../packages/backup-kit/README.md#the-whole-backup-backuphost), which joins `backup`,
 `second_copy` and `status` for the apps that use all three.

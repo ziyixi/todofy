@@ -59,7 +59,7 @@ async function pageServed({ ASSETS, PUBLIC_HOST }: Env): Promise<boolean> {
 
 export const Ops = opsEntrypoint<Env>({
   status: statelessStatus('newsletter-console', {
-    access_not_configured: service.configured,
+    access_not_configured: service.accessProblems,
     ui_unavailable: pageServed,
     upstream_not_configured: (env) => upstreamOrigin(env.NEWSLETTER_ORIGIN) !== null,
   }),

@@ -44,31 +44,45 @@ An app uses it in one of two ways:
    startQuick(); // no answers are kept
    ```
 
-What the page then does (`src/answers.ts`, `src/quick.ts`):
+The page never loads itself again under the owner's eyes, except to renew the login, and then it looks as it did before.
+What it does (`src/answers.ts`, `src/kept.ts`, `src/quick.ts`, `src/trip.ts`):
 
 - **The first read of an address in a page load is answered with the kept answer** while the service is asked. When what
   came differs, the page reads again and is given what just came, also for its reads that are not kept, so that none is
   asked once more for each kept answer that is replaced. A page that draws itself anew does so once, when all of its
-  kept reads are there, and never while a field is in hand or an open window holds typed words.
-- **A read that failed does not leave the kept answer standing** as if it were current: once the other reads are there,
-  the page starts from nothing and says what is wrong, as it does without kept answers.
+  kept reads are there, and never while a field is in hand or an open window holds typed words. It must keep its height
+  while it does (`holdHeight` of [ui-charts](../ui-charts/README.md)), or it jumps to its top.
+- **A read that failed is asked for once more** a second after the others are there, and until then the page stays as it
+  is, however often it reads: most failures are over by then. What the page had before is not asked for a second time.
+  One that fails again does not leave the kept answer standing as if it were current: that query loses its data, so that
+  its part of the page says what is wrong, as it does without kept answers. Without a network that waits until there is
+  one, so a page opened on a train stays as it was left.
 - **What is kept is the answer as it came,** in this browser's cache of this site: 7 days at most, 80 answers. Any change
-  the page sends drops all of it, and so does a new build, since it may read other fields. A time in the address counts
+  the page sends drops all of it. Each build has a cache of its own, since another may read other fields, so a tab that is
+  still open on an earlier release takes nothing from the pages of the new one. A time in the address counts
   by its distance from now, so "the last 24 hours" is found again tomorrow, but only when the page opens and not when its
   clock moves on; a whole or half hour is where a day begins, and stays as it is.
 - **A login that ran out** is found by the page's own reads, since the page came from the device, or by its look for a
   new release if it has none. It goes to renew it, as a page load did before, also when it was opened out of sight; but
-  not while something is typed or the owner has a window open, and one that has long been open waits until somebody looks
-  at it. Everything kept is deleted first, since the next login may be another's; a 403 deletes it too. So the service
-  answers **401**, not 403, when it is only the login that is missing.
-- **A new release** is looked for at each open. While the owner has not touched the page it loads itself again into it, at
-  most once a minute; else the next open shows it. A page that is the new release's already, since the network gave it
-  after a login, is not loaded twice. Chromium lets a new release take over only once the one before has been idle for
-  about half a minute; an open in between gets its page from the network.
+  not while something is typed or the owner has a window open, and one that somebody has seen and left waits until they
+  look at it again. It goes at most once a minute; one that nobody has seen yet then tries once more by itself.
+  Everything kept is deleted first, since the next login may be another's; a 403 deletes it too. So the service answers
+  **401**, not 403, when it is only the login that is missing.
+- **Behind the login the page looks as before.** What was kept (at most 1.5 million characters) and how far down the page
+  was go along in the tab's own storage, are read once by the page that the login gives, and count for five minutes. That
+  page shows them at once and scrolls back as soon as it is long enough, unless the owner does something first. An app
+  that goes to the login by itself (书架, 练琴) uses `goToLogin()`, which keeps the place.
+- **It comes back to the address it was opened with** while nobody has touched it, so that a wish that an app takes out of
+  its address (Tasks' `?add=1`, a page shared to Watch) is carried out all the same.
+- **A new release** is looked for at each open and is there at the next one; the open page goes on with the files of its
+  own. Chromium lets a new release take over only once the one before has been idle for about half a minute; an open in
+  between gets its page from the network.
 - **A release that is taken back** to one from before the app had a worker answers `/sw.js` with its page or a 404. A
-  browser would keep the worker then, so the page takes it away, with all that is kept.
-- **Both come back to the address the page was opened with** while nobody has touched it, so that a wish that an app takes
-  out of its address (Tasks' `?add=1`, a page shared to Watch) is carried out all the same.
+  browser would keep the worker then, so the page takes it away, with all that is kept, and the next open is the
+  network's.
+
+`open_check()` ([tools/bazel/browser](../../tools/bazel/browser/README.md)) holds this in Chromium on an app's built page:
+Home's for TanStack Query, 存储's for a page that draws itself anew.
 
 ## An app that works without a network
 
@@ -99,14 +113,14 @@ What the page then does (`src/answers.ts`, `src/quick.ts`):
 3. Call `startOffline` once, when the page has drawn itself:
 
    ```ts
-   import { loginAddress, startOffline } from '@ziyixi/offline-shell';
+   import { goToLogin, startOffline } from '@ziyixi/offline-shell';
 
    const shell = startOffline({
      onReady: () => void shell.keepLater(), // it would start offline now; keep the later files too
      onUpdate: () => offer('有新版本', () => shell.apply()), // a newer version waits
    });
    // When the API says the login has run out:
-   location.assign(loginAddress());
+   goToLogin();
    ```
 
    Where a browser has no service workers it says nothing, and `apply()` only loads the page again.
@@ -166,4 +180,5 @@ this needs a Worker that answers a missing file under `assets/` with an error an
 The same files give the same `sw.js`, byte for byte, so a release that changes nothing is not offered.
 
 `bazel test //packages/offline-shell:check` runs the type check, lint and tests: the worker in a stand-in browser, the
-page's half, the kept answers and the first script in jsdom, and the plugin in real Vite builds.
+page's half, the kept answers, the way through the login and the first script in jsdom, and the plugin in real Vite
+builds.

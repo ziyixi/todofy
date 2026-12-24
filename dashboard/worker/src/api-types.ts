@@ -362,12 +362,13 @@ export const CLOUDFLARE_REFRESH_MIN_SECONDS = 60;
 export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;
 /**
- * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick (ACTIONS_READS_PER_TICK, tested
- * against it): the read in turn (one workflow's runs or the workflows' states), the runs of at most ACTIONS_REREADS_MAX
- * other watched workflows whose kept run failed, then the next workflows in turn, however many workflows the list
- * names. Counted in outboundPerTick() within MAX_OUTBOUND_PER_TICK.
+ * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick (ACTIONS_READS_PER_TICK and
+ * ACTIONS_JOB_READS_MAX, tested against it): the read in turn (one workflow's runs or the workflows' states), the runs of
+ * at most ACTIONS_REREADS_MAX other watched workflows whose kept run failed, then the next workflows in turn, however
+ * many workflows the list names, and the jobs of two runs that newly failed. Counted in outboundPerTick() within
+ * MAX_OUTBOUND_PER_TICK.
  */
-export const ACTIONS_CALLS_PER_TICK = 6;
+export const ACTIONS_CALLS_PER_TICK = 8;
 /**
  * CI and infrastructure merges on main (infra-changes.ts): at most this many REST requests per tick, one watched path's
  * commits, and only once that path's last read is two hours old. Counted in outboundPerTick() like the Actions read.

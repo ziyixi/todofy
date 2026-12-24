@@ -27,7 +27,14 @@ axe violation (WCAG 2.1 A and AA), a page-wide horizontal scroll, an app switche
 it, a page or console error, or a request nothing answers. A screenshot of each view goes to the test's outputs
 (`ui-check/<page>-<view>.png`). The config's `known` list freezes findings older than the check (only a new one fails).
 `.github/scripts/test_ui_check_coverage.py` holds every package that bundles a UI to having one. A service worker is
-blocked there; the app's own browser tests cover it.
+blocked there.
+
+`open_check()` beside it runs `tools/ui-check/open.spec.mjs` with that worker, on the first page of the same config: opened
+from the device and scrolled down, the page must stay as it is and where it is when other answers come, reads fail once,
+a new release is out or the login has to be renewed. The config's `changed` is a text of the answers that this page shows,
+and the one that stands in its place in the other answers. `tools/ui-check/site.mjs` stands for the service and the login; its
+spec needs local ports. Home and Storage have it, one for each way a page takes new answers in
+([offline shell](../../../packages/offline-shell/README.md#an-app-that-opens-at-once)).
 
 Adapters canonicalize declared specs because Playwright discovery skips symlinks, use the registered Node/tool inputs
 and put traces/reports in test outputs. Browser profiles are temporary. Shared-port Tasks cases are exclusive and CI

@@ -62,7 +62,7 @@ class RedispatchTest(unittest.TestCase):
             }
         )
         workflows = [("fresh.yml", 6), ("late.yml", 40), ("bot.yml", 40), ("never.yml", 40), ("elsewhere.yml", 6)]
-        lines = redispatch.redispatch(github, "o/r", workflows, NOW)
+        lines = list(redispatch.redispatch(github, "o/r", workflows, NOW))
         self.assertEqual(
             lines,
             [
@@ -83,13 +83,13 @@ class RedispatchTest(unittest.TestCase):
             {"a.yml": [], "b.yml": [], "c.yml": []},
             fail={("a.yml", "read"): "GITHUB_HTTP_502", ("b.yml", "dispatch"): "GITHUB_HTTP_403"},
         )
-        lines = redispatch.redispatch(github, "o/r", [("a.yml", 6), ("b.yml", 6), ("c.yml", 6)], NOW)
+        lines = list(redispatch.redispatch(github, "o/r", [("a.yml", 6), ("b.yml", 6), ("c.yml", 6)], NOW))
         self.assertEqual(lines[0], "REDISPATCH_FAILED file=a.yml step=read code=GITHUB_HTTP_502")
         self.assertEqual(lines[1], "REDISPATCH_FAILED file=b.yml step=dispatch code=GITHUB_HTTP_403")
         self.assertTrue(lines[2].startswith("::warning::REDISPATCH_STARTED file=c.yml"))
 
     def test_an_answer_without_runs_is_a_failed_read(self):
-        lines = redispatch.redispatch(lambda *_: {"message": "x"}, "o/r", [("a.yml", 6)], NOW)
+        lines = list(redispatch.redispatch(lambda *_: {"message": "x"}, "o/r", [("a.yml", 6)], NOW))
         self.assertEqual(lines, ["REDISPATCH_FAILED file=a.yml step=read code=GITHUB_ANSWER_INVALID"])
 
     def test_a_run_without_a_zoned_creation_time_does_not_count(self):
@@ -109,6 +109,18 @@ class RedispatchTest(unittest.TestCase):
             self.assertEqual(redispatch.listed(path), [("a.yml", 6)])
         self.assertIn(("account-drill.yml", 192), redispatch.listed())
 
+    def test_after_its_time_no_request_is_sent(self) -> None:
+        with (
+            patch.object(redispatch.urllib.request, "urlopen", side_effect=OSError) as sent,
+            patch.object(redispatch.time, "monotonic", side_effect=[0.0, 199.0, 200.0]),
+        ):
+            request = redispatch.github("token", 200)
+            for code in ("GITHUB_REQUEST_FAILED", "OUT_OF_TIME"):
+                with self.assertRaisesRegex(redispatch.GithubError, code):
+                    request("GET", "/x", None)
+        self.assertEqual(sent.call_count, 1)
+        self.assertEqual(sent.call_args.kwargs, {"timeout": redispatch.REQUEST_SECONDS})
+
     def test_without_a_token_or_repository_it_fails(self):
         with (
             patch.dict("os.environ", {"GH_TOKEN": "", "GITHUB_REPOSITORY": "o/r"}),
@@ -124,6 +136,8 @@ class DeployJobTest(unittest.TestCase):
         job = jobs["schedules"]
         self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
         self.assertNotIn("needs", job)
+        # The last request may start just before the script's time is over, and the job also checks the script out.
+        self.assertLess(redispatch.SECONDS + redispatch.REQUEST_SECONDS + 60, job["timeout-minutes"] * 60)
         self.assertEqual(job["permissions"], {"actions": "write", "contents": "read"})
         checkout, step = job["steps"]
         self.assertEqual(checkout["with"]["persist-credentials"], False)

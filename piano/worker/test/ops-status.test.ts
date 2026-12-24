@@ -7,7 +7,7 @@ import { appStatus, type AppFacts } from '../src/ops-status.ts';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
 const hoursAgo = (hours: number) => NOW - hours * 3_600_000;
 const FACTS: AppFacts = {
-  access: true,
+  accessProblems: [],
   host: 'piano.example.test',
   pieces: 12,
   restoring: false,
@@ -30,7 +30,7 @@ it('says how many pieces there are and how old the backup is', () => {
 
 it('names every trouble, the one that stops the page first', () => {
   const copy = { ...FACTS.copy, backup_at: hoursAgo(100) };
-  const troubled = read({ access: false, restoring: true, copy } as Partial<AppFacts>);
+  const troubled = read({ accessProblems: ['access_audience'], restoring: true, copy } as Partial<AppFacts>);
   expect(troubled.codes).toEqual(['access_not_configured', 'maintenance_mode', 'second_copy_stale']);
   expect(troubled).toMatchObject({ health: 'down', modes: { maintenance: true } });
 });

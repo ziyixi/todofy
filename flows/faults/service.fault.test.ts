@@ -84,7 +84,9 @@ serviceTest('tells Home that nobody can log in until its Access application exis
   fakeBackupCopies(test.binding('BACKUP_COPIES'));
   fakeWatch(test);
   const service = await test.start({ env: { DEV_AUTH_BYPASS: 'false', ACCESS_AUDIENCE: '' } });
-  expect((await status(service)).signals).toMatchObject([{ code: 'access_not_configured' }]);
+  expect((await status(service)).signals).toMatchObject([
+    { code: 'access_not_configured', metrics: { access_audience: 1 } },
+  ]);
 });
 
 serviceTest('runs the paper flow end to end and creates one reading task with summary', async (test) => {
@@ -225,8 +227,13 @@ serviceTest('takes nothing in for a week while Storage has no Dropbox', async (t
   await pause();
 });
 
-/** Polls until every run of a flow has ended, and polls twice more: what was seen starts nothing again. */
-async function endedRuns(service: RunningService, flow: string, count: number) {
+/** Waits until every run of a flow has ended, and for two more polls: what was seen starts nothing again. */
+async function endedRuns(
+  service: RunningService,
+  poll: { readonly calls: readonly unknown[] },
+  flow: string,
+  count: number,
+) {
   const list = () => api(service).listRuns({ parent: `flows/${flow}` });
   await eventually(async () => {
     await service.advanceClock(MINUTE);
@@ -234,18 +241,38 @@ async function endedRuns(service: RunningService, flow: string, count: number) {
     expect(runs).toHaveLength(count);
     expect(runs.every(({ state }) => state !== State.RUNNING)).toBe(true);
   });
-  await service.advanceClock(6 * MINUTE);
-  await service.advanceClock(6 * MINUTE);
+  // The second of these begins only once the first has started what it would.
+  const polls = poll.calls.length;
+  await eventually(async () => {
+    await service.advanceClock(6 * MINUTE);
+    expect(poll.calls.length).toBeGreaterThanOrEqual(polls + 2);
+  });
   const { runs } = await list();
   expect(runs).toHaveLength(count);
   const full = await Promise.all(runs.map(({ name }) => api(service).getRun({ name })));
   return new Map(full.map((run) => [run.title, run]));
 }
 
-// Watch's own notices still make the tasks, so TASKS expects no call in these two: any call fails the test. What a run
-// would have sent is in its last step (docs/design.md, section 8).
-serviceTest('follows a changed page to its verdict, and leaves the task to Watch during the trial', async (test) => {
+/** Times far on either side of the moment the two flows start at (start.from in their files). */
+const AFTER = { seconds: BigInt(Date.parse('2099-01-01T00:00:00Z') / 1000), nanos: 0 };
+const BEFORE = { seconds: BigInt(Date.parse('2026-12-01T00:00:00Z') / 1000), nanos: 0 };
+
+/** What Tasks was asked to make, as `title|description`. */
+function fakeTasks(test: ServiceTestContext): () => string[] {
+  const tasks = test.binding('TASKS');
+  expectCall(tasks, { method: 'createInboxTask' }).willRepeatedly(
+    reply({ task_id: 'task-1', subtask_ids: [], replayed: false }),
+  );
+  return () =>
+    tasks.calls
+      .map(({ input }) => input.args?.[0] as { title: string; description: string })
+      .map(({ title, description }) => `${title}|${description}`)
+      .toSorted();
+}
+
+serviceTest('makes one task for a changed page worth a look, and says why it left the others alone', async (test) => {
   fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const sent = fakeTasks(test);
   const watch = test.mock('watch', WatchUiService);
   const { DIGEST, NONE } = Watch_NotifyPolicy;
   const pages = new Map(
@@ -259,19 +286,19 @@ serviceTest('follows a changed page to its verdict, and leaves the task to Watch
       { ...page, name: `watches/${id}`, uri: 'https://shop.example.test/item?id=7', state: Watch_State.ACTIVE },
     ]),
   );
-  const resolveTime = { seconds: BigInt(Math.floor(Date.now() / 1000)), nanos: 0 };
+  const change = ({ name, displayName }: { name: string; displayName: string }, id: string, resolveTime = AFTER) => ({
+    name: `${name}/changes/${id}`,
+    watchDisplayName: displayName,
+    state: Change_State.CONFIRMED,
+    resolveTime,
+    summary: '合成摘要',
+    beforeContext: ['合成旧文字'],
+    afterContext: [name === 'watches/dull' ? '无关文字' : '合成新文字'],
+    contextAvailable: true,
+  });
   expectCall(watch.listChanges).willRepeatedly(
     reply({
-      changes: [...pages.values()].map(({ name, displayName }) => ({
-        name: `${name}/changes/c1`,
-        watchDisplayName: displayName,
-        state: Change_State.CONFIRMED,
-        resolveTime,
-        summary: '合成摘要',
-        beforeContext: ['合成旧文字'],
-        afterContext: [name === 'watches/dull' ? '无关文字' : '合成新文字'],
-        contextAvailable: true,
-      })),
+      changes: [...pages.values()].flatMap((page) => [change(page, 'c2'), change(page, 'c1', BEFORE)]),
     }),
   );
   expectCall(watch.listWatches).willRepeatedly(reply({ watches: [...pages.values()] }));
@@ -293,57 +320,56 @@ serviceTest('follows a changed page to its verdict, and leaves the task to Watch
   );
   const service = await test.start();
   await waitReady(service);
-  const runs = await endedRuns(service, 'page_changed', pages.size);
+  const runs = await endedRuns(service, watch.listChanges, 'page_changed', pages.size);
 
   const worth = runs.get('值得看的页面');
-  expect(worth).toMatchObject({ state: State.QUIET, line: '试运行：走到了「建任务」，没有真的去做' });
+  expect(worth).toMatchObject({ state: State.DONE, uri: 'https://watch.ziyixi.science/watches/worth' });
   expect(worth?.steps.map(({ step }) => step)).toEqual(['page', 'policy', 'verdict', 'tell', 'notify']);
-  expect(JSON.parse(worth?.steps.at(-1)?.inputJson ?? '')).toEqual({
-    title: '看一下 值得看的页面',
-    link: 'https://watch.ziyixi.science/watches/worth',
-  });
   expect(runs.get('不值得看的页面')).toMatchObject({ state: State.QUIET, line: '合成理由' });
-  // Its name holds the watched host, which a task never says.
-  expect(JSON.parse(runs.get('监视 plain')?.steps.at(-1)?.inputJson ?? '')).toEqual({
-    title: '看一下 监视 plain',
-    link: 'https://watch.ziyixi.science/watches/plain',
-  });
   expect(runs.get('不提醒的页面')).toMatchObject({ state: State.QUIET, line: '这个网页设置为不提醒' });
+  // Neither the page's words nor the model's, and no name that holds the watched host.
+  expect(sent()).toEqual([
+    '看一下 值得看的页面|https://watch.ziyixi.science/watches/worth',
+    '看一下 监视 plain|https://watch.ziyixi.science/watches/plain',
+  ]);
 });
 
-serviceTest('sees each failure of a watch once, and leaves the task to Watch during the trial', async (test) => {
+serviceTest('makes one task for each failure of a watch that began from the start time on', async (test) => {
   fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const sent = fakeTasks(test);
   const watch = test.mock('watch', WatchUiService);
   const { DIGEST, NONE } = Watch_NotifyPolicy;
-  const page = (id: string, displayName: string, state: Watch_State, notifyPolicy: Watch_NotifyPolicy) => ({
+  const { ACTIVE, BROKEN } = Watch_State;
+  const page = (
+    id: string,
+    displayName: string,
+    notifyPolicy: Watch_NotifyPolicy = DIGEST,
+    failureStartTime = AFTER,
+    state: Watch_State = BROKEN,
+  ) => ({
     name: `watches/${id}`,
     displayName,
     uri: 'https://shop.example.test/',
     state,
     notifyPolicy,
-    // Checked once a day, it is broken only days after its first failure.
-    health: { failureStartTime: { seconds: BigInt(Math.floor((Date.now() - 72 * HOUR) / 1000)), nanos: 0 } },
+    health: { failureStartTime, consecutiveFailureCount: state === BROKEN ? 3 : 1 },
   });
   expectCall(watch.listChanges).willRepeatedly(reply({ changes: [] }));
   expectCall(watch.listWatches).willRepeatedly(
     reply({
       watches: [
-        page('broken', '坏掉的页面', Watch_State.BROKEN, DIGEST),
-        page('muted', '不提醒的坏页面', Watch_State.BROKEN, NONE),
-        page('fine', '只失败过一次的页面', Watch_State.ACTIVE, DIGEST),
+        page('broken', '坏掉的页面'),
+        page('muted', '不提醒的坏页面', NONE),
+        page('earlier', '早就坏了的页面', DIGEST, BEFORE),
+        page('fine', '只失败过一次的页面', DIGEST, AFTER, ACTIVE),
       ],
     }),
   );
   const service = await test.start();
   await waitReady(service);
-  const runs = await endedRuns(service, 'page_broken', 1);
-  const broken = runs.get('坏掉的页面');
-  expect(broken).toMatchObject({ state: State.QUIET, line: '试运行：走到了「建检查任务」，没有真的去做' });
-  expect(JSON.parse(broken?.steps.at(-1)?.inputJson ?? '')).toEqual({
-    title: '检查网页监视 坏掉的页面',
-    description: '网页检查连续失败',
-    link: 'https://watch.ziyixi.science/watches/broken',
-  });
+  const runs = await endedRuns(service, watch.listWatches, 'page_broken', 1);
+  expect(runs.get('坏掉的页面')).toMatchObject({ state: State.DONE });
+  expect(sent()).toEqual(['检查网页监视 坏掉的页面|网页检查连续失败\n\nhttps://watch.ziyixi.science/watches/broken']);
 });
 
 loginFaults('https://flows.ziyixi.science/', ({ binding }) => {

@@ -1,13 +1,14 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//storage/web:vite/package_json.bzl", vite = "bin")
 load("//tools/bazel:web.bzl", "web_package")
-load("//tools/bazel/browser:defs.bzl", "ui_check")
+load("//tools/bazel/browser:defs.bzl", "open_check", "ui_check")
 
 package(default_visibility = ["//storage:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
 web_package(
+    checks = [":open_check"],
     # What src/model.test.ts reads the Worker's variables with.
     deps = ["//:node_modules/smol-toml"],
     vite = vite.vite_binary,
@@ -15,3 +16,6 @@ web_package(
 
 # The built UI in Chromium with a synthetic API (ui_check.json): axe, sideways scroll, errors (rule UI).
 ui_check()
+
+# How the page opens from the device: it stays as it is and where it is (packages/offline-shell).
+open_check()

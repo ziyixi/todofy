@@ -417,8 +417,8 @@ configuration used to say which. `[[platform.data]]` names every one of them exa
 The check compares them with the bindings and migrations of the app's Workers and with the k3s claims. A new database,
 bucket, class or volume without its row fails CI with the `where` to add (`PLATFORM_DATA_MISSING`), as do a row nothing
 is configured for (`PLATFORM_DATA_UNKNOWN`), a store declared twice or by two apps (`PLATFORM_DATA_DUPLICATE`) and an
-irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). A private application is checked once it
-declares its first store; until then its `[platform.vps] volumes` lists its claims.
+irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). The private applications are held to the
+same.
 
 Home compares `max_gb` with what Cloudflare measures: a public app's database or bucket over it raises
 `d1_store_over_limit` or `r2_store_over_limit`, beside the account's own allowance (`d1_storage_high`,
@@ -522,7 +522,10 @@ What each declaration needs in the repository: a `binding` is an R2 binding of t
 in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup reports `backup_stale` among the entry's signals; a second copy is
 exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds, and
 one `by = "storage"` a `job` backup Storage keeps a fixed client for (`STORAGE_JOB_COPIES` in
-`tools/service-catalog/catalog.py`) with that copy's `<name>_copy_stale` among Storage's signals; a
+`tools/service-catalog/catalog.py`) with that copy's `<name>_copy_stale` among Storage's signals; every second copy of a
+public app also has a file in the [rebuild drill](../tools/rebuild-drill/README.md)'s `apps/` that names its namespace
+(and the app, where several share one backup job), and its app stands in that drill's `BUILD.bazel`, so the copy is known
+to bring the app back on a new account; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
 `DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the entry's
 `restore_drill_failed` and `restore_drill_stale` signals or, with `job`, that CronJob; a switcher place, the app's row in its domain. A `pending`
@@ -586,7 +589,9 @@ props, plus the private applications' pairs as the file holds them) and the swit
 entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label, and
 [`job-records.ts`](../fleet/worker/src/job-records.ts) (region `fleet-day-jobs`) names the server's `once_per` jobs,
 which Fleet reports from the runs of their CronJobs. A new app with a second copy, a
-switcher row or k3s workloads edits only its own directory; regenerating writes them. The private applications' rows
+switcher row or k3s workloads edits only its own directory; regenerating writes them. By hand come only a second copy's
+file in the [rebuild drill](../tools/rebuild-drill/README.md) and its namespace in Storage's
+`BACKUP_ROLLING_RETENTION`. The private applications' rows
 never enter that file: `.github/scripts/private_catalog.py` adds each entry's `domain` and each private app's place (`[platform.switcher]`
 order, and its one page entry: its `apps` or `hidden` entry with a `url`, or a service's one entry with a `url`) to
 the private catalogue's `switcher`, Home makes the rows from it (its `ShellApps` entrypoint), and every owner page's

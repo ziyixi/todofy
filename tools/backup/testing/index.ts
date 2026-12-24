@@ -103,7 +103,10 @@ export function backupFaults({
     await service.logged(STEP_FAILED, 2);
     await service.advanceClock(MINUTE);
     await service.logged(DONE);
-    expect(service.output).not.toContain('"failed"');
+    // It is given up only when the clock passes the app's daily time while it is at work, because the test started just
+    // before that time or the first backup began before `firstBackup` let its day go by. The new day's backup then takes
+    // its place, and is the one that finishes.
+    expect(service.output.replaceAll('"failed":"job_too_late"', '')).not.toContain('"failed"');
   });
 
   if (copies === null) return;

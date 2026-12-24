@@ -21,7 +21,7 @@ const service = ownerService<Env>({
 });
 
 export const Ops = opsEntrypoint<Env>({
-  status: statelessStatus('ui', { access_not_configured: service.configured }),
+  status: statelessStatus('ui', { access_not_configured: service.accessProblems }),
 });
 
 export default { fetch: service.fetch } satisfies ExportedHandler<Env>;

@@ -25,13 +25,13 @@ export interface Build {
 
 /**
  * What a page asks of a worker. The two can be of different versions, so these names stay. `make-way` goes to the running
- * worker and `take-over` to the one that waits. Three are questions, answered with a boolean on the port that comes with
- * them: `keep-later` whether every later file is kept now, `left-behind` whether an earlier version gave the asking
- * window its page, `is-page` whether the page that names `files` is this version's.
+ * worker and `take-over` to the one that waits. The others are questions, answered with a boolean on the port that comes
+ * with them: `keep-later` whether every later file is kept now, `left-behind` whether an earlier version gave the asking
+ * window its page. `is-page` comes only from a page of a release before 2026-12-24, which loads itself again under the
+ * owner's eyes unless it hears that it is the new version's.
  */
 export interface ToWorker {
   readonly type: `offline-shell:${'make-way' | 'take-over' | 'keep-later' | 'left-behind' | 'is-page'}`;
-  readonly files?: readonly string[];
 }
 
 interface Extendable {

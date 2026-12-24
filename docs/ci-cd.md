@@ -24,7 +24,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
-| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped (below) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
 | [New account drill](../.github/workflows/account-drill.yml) | On `main` when the rebuild path changes; weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([CI tools](../tools/bazel/ci/README.md)) |
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
@@ -46,6 +46,15 @@ dispatched, is older than that, Deploy's job `schedules` (`.github/scripts/redis
 and hourly) dispatches it on `main` and logs `REDISPATCH_STARTED`. Home counts that run like a scheduled one, so a
 skipped schedule runs within a few hours of its bound instead of waiting for the next one, and `overdue_hours` remains
 the alarm when even that does not happen (at least six hours after `redispatch_hours`).
+
+When GitHub finds no machine for a job within about 15 minutes, it cancels the job before its first step and the run
+fails although nothing of it ran (about half the macOS jobs in December 2026). Home reports that as `actions_no_runner`
+and not as a failed workflow, and the same Deploy job runs the failed jobs of such a run again (`RERUN_STARTED`): only
+the workflow's newest run that no person started (nothing older when that one was cancelled), an hour after its first
+attempt and two hours after each later one, for three days after the run was created (`RERUN_GIVEN_UP` after that). A run
+in which a job failed or ran out of time on its machine is never started again by itself; a gate that only started once
+the other jobs were over, and failed because of the job without a machine, does not count. No paid runner stands in for
+GitHub's own.
 
 | I want to | Use |
 | --- | --- |
@@ -402,9 +411,9 @@ private entry point) is the source. When `require_forward` is true, a step insid
 before the source's checkout or any private action runs `.github/scripts/private_source.py forward`: the source must
 still be on `main` (`PRIVATE_SOURCE_NOT_ON_MAIN`) and be the newest released parent or descend from it
 (`PRIVATE_SOURCE_SUPERSEDED`); it prints `PRIVATE_SOURCE_FORWARD`. The Private lane's release passes its source and
-true; Private operations passes the newest green commit and requires the check for the two operations that write a
-private release record (`release` and `finish-worker`); Deploy's two callers (Observer workload access and Data-plane tunnel secret sync) pass the platform release's source
-and no forward check. So a release that waited for the lock, or a re-run of an old run, never
+true; Private operations passes the newest green commit and requires the check for `release`, the one operation that
+writes a private release record; Deploy's two callers (Observer workload access and Data-plane tunnel secret sync) pass
+the platform release's source and no forward check. So a release that waited for the lock, or a re-run of an old run, never
 puts an older pin back.
 
 Private operations and Private administration run on the newest commit on `main`'s history, up to the dispatched one,
@@ -416,7 +425,7 @@ green source instead of failing the private entry point's own CI check.
 Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
 private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster CA `K3S_CLUSTER_CA` among them) is a
 `production` secret, never a repository variable; a test keeps every variable a workflow reads on a reviewed list of
-public switches. `release` and `finish-worker` refuse to start without either setting (`PRIVATE_DEPLOY_VARS_MISSING`,
+public switches. `release` refuses to start without either setting (`PRIVATE_DEPLOY_VARS_MISSING`,
 `K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
 The jobs that reach the Kubernetes API (the four private release callers and Private administration) also pass the
 API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET` (optional: while both are empty

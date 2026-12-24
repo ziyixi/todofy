@@ -83,6 +83,7 @@ unittest_test(
         "//packages/ui-shell/src:lib",
         "//storage/worker/src:drill_exclusions",
         "//tools:app_configs",
+        "//tools/rebuild-drill:rebuilt_apps",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [

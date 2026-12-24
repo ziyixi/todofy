@@ -60,8 +60,8 @@ steps:
                   - { id: failed, title: 告诉我, call: tasks.CreateInboxTask, with: { title: '读 ${inputs.link}（没能放上书架）', link: '${inputs.link}' } }
 ```
 
-- B `page_changed.yaml`：`start.list: watch.ListChanges`，`every: 5m`，`subject: ${item.name}`，切换后加 `from: <T>`
-  （切换前是 `trial: true`，见第八节），`skip: ${item.shadow == true}`。步骤：`watch.GetWatch(name=${item.name | parent})` → 分支：`notify_policy == "none"`
+- B `page_changed.yaml`：`start.list: watch.ListChanges`，`every: 5m`，`subject: ${item.name}`，`from: <T>`
+  （切换时刻，见第八节），`skip: ${item.shadow == true}`。步骤：`watch.GetWatch(name=${item.name | parent})` → 分支：`notify_policy == "none"`
   记一笔；没有 `intent`（这个页面关心什么）或上下文被截断，直接建任务，不问模型；其余 `ask: worth-a-look`
   （关心什么、页面名、前后文字），问不到时当作「说不准」→ 值得或说不准建任务，不值得就 `record` 写下理由。
   任务里只有网页的名字和 Watch 链接：变化摘要和模型的理由留在运行页，校验不让它们进任务（`watch/AGENTS.md` 的同一条规则）；
@@ -94,15 +94,16 @@ steps:
 
 - **触发**：不加事件合同，Watch 不改。每 5 分钟列一次，没见过的名字开一次运行，唯一键是（流程，subject）。
   `ListChanges` 用 `parent: watches/-`、`filter: state = NEW`；它的 `start_time` 比的是**发现**时间，不是确认时间，所以每次要往回多看
-  一段（至少两天），再按「是否见过」和确认时间 ≥ T 过滤，不能只从上次的时刻往后列。
+  一段（至少两天），再按「是否见过」和确认时间 ≥ T 过滤，不能只从上次的时刻往后列。一次最多翻 10 页、500 条还没看过的变化。
+  比 400 天更早的变化和故障不再开始运行，因为那时的运行记录已经清掉，「是否见过」答不出来。
 - **两种调用**：书架和 Watch 用绑定的 `fetch`（`proto/ts/http-client.ts`，照 `api/worker/src/call.ts`）；Tasks 是 WorkerEntrypoint
   的 `TASKS.createInboxTask`（`proto/tasks/inbox/v1/task_inbox.proto`），错误码 `invalid_input`、`daily_limit`、`unavailable`。
   它没有链接字段：流程文件里的 `link` 由节点写成描述里的一行链接，只允许本账户应用的地址或运行输入的那个链接。
 - **不重复**：请求 ID 由运行 id 加步骤算出（UUIDv5），步骤输入先冻结进库再发送。`CreateInboxTask` 按请求 ID 去重，`CreateBook`
   不带书的 ID，由书架按网址认书：同一个链接隔多久再发，都是同一本书，也不再建任务；上次没取到的那本会重新去取，按新书走完。
-  恢复备份之后，列表的起点是恢复时刻，免得把旧变化和旧故障再报一遍。
+  恢复备份之后，变化从恢复时刻起算，免得再报一遍；故障照常报，因为恢复前刚开始的故障可能还没报过，宁可重复一次也不漏。
 - **先等备份**：空库在恢复完成以前不接活也不列表；存储服务还没连上 Dropbox 时也等，最多一周。先写进去一行，备份就回不来了。
-- **重试**：每步 15 秒起翻倍，最长 1 小时一次，直到 `at_most`；对方明确拒绝（4xx）就结束为失败，可在页面上重试。
+- **重试**：每步 15 秒起翻倍，最长 1 小时一次，直到 `at_most`（不写是 6 小时，最多一天；两条监视流程写一天）；对方明确拒绝（4xx）就结束为失败，可在页面上重试。
   每次绑定调用都套 `limited(...)`（等 todofy#1132 合并，它也管住读回答正文的时间）。
 - **模型**：`ai-kit` 的 `ask(env.MODEL_ROUTER, feature, …)`，两个提示词 `flows/worker/ai/{paper-summary,worth-a-look}.prompt`，
   默认模型 `claude-haiku-5-5`（`effort: low`），白名单同时允许 `openai/gpt-6-luna`。B 在模型 10 分钟内问不到、或额度用完时，照旧直接建任务。
@@ -130,14 +131,24 @@ steps:
 
 第一版先上线 `flows` 应用与三条流程，暂不删除 Watch 现有的任务通知代码（`watch/worker/src/{tasks,notify}.ts`）。
 
-1. **试运行（现在）**：`page_changed` 和 `page_broken` 写着 `trial: true`，任务只由 Watch 的旧代码建，所以一个变化不会变成两条任务。
-   等到线上有一次真实变化在运行页上走完、结论也对，才进入下一步。
-2. **定时刻 T**：同一个 PR 里把两边写死，并在 T 之前发布。流程 B 用 `start.from: T` 换掉 `trial`，Watch 的旧代码只收 T 以前的。
+1. **试运行（已完成）**：`page_changed` 和 `page_broken` 先写着 `trial: true`，任务只由 Watch 的旧代码建，所以一个变化不会变成两条任务。
+   线上一次真实变化和一次页面故障各在运行页上走完、结论也对，才进入下一步。
+2. **定时刻 T（现在，T = 2026-12-24T07:00:00Z）**：同一个 PR 里把两边写死，并在 T 之前发布。流程 B 用 `start.from: T` 换掉 `trial`，
+   Watch 的旧代码只收 T 以前的（`watch/worker/src/limits.ts` 的 `TOLD_BY_FLOWS_FROM`）。T 以后的变化照样在 Watch 的变化列表里，
+   故障照样进助理读的事件，只是 Watch 不再建任务，也不再进每日「网页变化」汇总。
    两边比同一个时间：变化是确认时间（`resolve_time`），故障是第一次失败的时间（`failure_start`），不是 Watch 发汇总的时间（每天
    14:00 UTC 以后，T 以前的变化可能在 T 以后才发出）。试运行留下、还没走完的运行属于 T 以前，引擎不会替它建任务。
 3. **删旧代码**：跑过真实变化，而且 T 以前开始的故障都已恢复或自动暂停、旧汇总已发完，下一个 PR 再删掉
    `watch/worker/src/tasks.ts`、`notify.ts` 里通往 Tasks 的部分、绑定、信号、文档，并改 Home 的
-   `dashboard/worker/src/registry-flows.ts`（系统图上 Watch → Tasks 的线）。每日「网页变化」汇总任务随之消失，改成一个变化一条。
+   `dashboard/worker/src/registry-flows.ts`（系统图上 Watch → Tasks 的线）。
+
+切换后和旧通知有意不同的地方：
+
+- 写了关注点的变化先由模型判断，不值得看就不建任务，理由留在运行页。
+- 「紧急」和「每日摘要」不再区分：一个变化一条任务，也没有「一天里第三次起等汇总」。Tasks 对一个来源每天最多收 20 条。
+- 5 分钟内 owner 已经在 Watch 里点过「看过了」的变化不再建任务。
+- 同一次故障只提醒一次，14 天后的自动暂停不再另建任务。
+- 影子模式（试看规则会丢掉什么）留下的变化只在 Watch 里看，不建任务。
 
 ## 九、验收
 

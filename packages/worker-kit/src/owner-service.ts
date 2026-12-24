@@ -158,8 +158,8 @@ export interface OwnerServiceOptions<E> extends OwnerApiOptions {
 
 export interface OwnerService<E> {
   readonly fetch: (request: Request, env: E) => Promise<Response>;
-  /** Whether an owner request can be verified at all, for the app's status. */
-  readonly configured: (env: E) => Promise<boolean>;
+  /** The settings that keep every owner request from being verified, for the app's status; none when it can be. */
+  readonly accessProblems: (env: E) => readonly string[];
 }
 
 /** The app's Worker. */
@@ -169,7 +169,7 @@ export function ownerService<E extends OwnerServiceEnv>(options: OwnerServiceOpt
   const reasons = { ...COMMON_REASONS, ...options.reasons };
   const { errorResponse } = statusResponses(domain, reasons);
   return {
-    configured: owner.configured,
+    accessProblems: owner.problems,
     fetch: createFrontDoor<E>({
       service: app,
       build: (env) => env.BUILD_SHA ?? 'dev',

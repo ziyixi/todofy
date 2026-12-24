@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /** What a page shows of the answers it was given last, and what it does when the login has run out. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANSWERS, Answers, KEEP_LENGTH, KEEP_MOST, KEEP_MS, LOGIN_AGAIN_MS, keyOf } from '../src/answers.ts';
+import { Answers, FAILED_AGAIN_MS, LOGIN_AGAIN_MS, PACK_LENGTH, keyOf } from '../src/answers.ts';
+import { ANSWERS, KEEP_LENGTH, KEEP_MOST, KEEP_MS } from '../src/kept.ts';
+import { LOGIN_PARAMETER, type Trip } from '../src/trip.ts';
 
 const NOTES = '/api/v1/notes';
 const NOW = Date.parse('2026-12-22T19:00:00Z');
@@ -32,8 +34,12 @@ class FakeCaches {
   delete(name: string) {
     return Promise.resolve(this.all.delete(name));
   }
-  names(): string[] {
-    return [...(this.all.get(ANSWERS)?.keys() ?? [])];
+  keys() {
+    return Promise.resolve([...this.all.keys()]);
+  }
+  /** The addresses kept for a build. */
+  names(build = 'app-1'): string[] {
+    return [...(this.all.get(`${ANSWERS} /assets/${build}.js`)?.keys() ?? [])];
   }
 }
 
@@ -61,12 +67,18 @@ const send = async ({ httpMethod, url }: Call): Promise<Response> => {
 function load() {
   const answers = new Answers();
   const left: string[] = [];
-  const onFresh = vi.fn();
+  const trips: Omit<Trip, 'top'>[] = [];
+  const onFresh = vi.fn<(failed: boolean, since: number) => void>();
   answers.onFresh = onFresh;
-  answers.leave = (address) => left.push(address);
+  /** What the page was told: whether something failed, each time. */
+  const told = (): boolean[] => onFresh.mock.calls.map(([failed]) => failed);
+  answers.leave = (trip) => {
+    left.push(trip.address);
+    trips.push(trip);
+  };
   const through = answers.keeping(send, { only: [/\/(?:notes(?:\/7)?|people|long|unknown|first|note-\d+)$/] });
   const read = (url = NOTES): Promise<string> => through(get(url)).then((answer) => answer.text());
-  return { answers, left, onFresh, through, read };
+  return { answers, left, trips, onFresh, told, through, read };
 }
 
 const settle = (ms = 50): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
@@ -79,13 +91,17 @@ async function release(): Promise<void> {
   await settle();
 }
 
-/** The page is of this build. */
-function script(name: string): void {
-  const built = document.createElement('script');
-  built.type = 'module';
-  built.src = `/assets/${name}.js`;
-  document.head.replaceChildren(built);
+/** The page is of this build. One that comes by the network has another site's script as well. */
+function script(name: string, ...others: string[]): void {
+  const scripts = [`/assets/${name}.js`, ...others].map((src) => {
+    const built = document.createElement('script');
+    built.type = 'module';
+    built.src = src;
+    return built;
+  });
+  document.head.replaceChildren(...scripts);
 }
+const NOT_OURS = 'https://statistics.test/beacon.js';
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
@@ -107,6 +123,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   document.body.replaceChildren();
   history.replaceState(null, '', '/');
 });
@@ -122,7 +139,7 @@ describe('the first read of a page load', () => {
     expect(asked).toEqual([NOTES, NOTES]);
     expect(page.onFresh).not.toHaveBeenCalled();
     await release();
-    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(false);
+    expect(page.told()).toEqual([false]);
     // The page reads again, and the service is not asked a third time.
     expect(await page.read()).toBe('new');
     expect(asked).toHaveLength(2);
@@ -148,9 +165,29 @@ describe('the first read of a page load', () => {
     service.set(NOTES, 500);
     const page = load();
     expect(await page.read()).toBe('old');
-    await settle();
-    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(true);
+    await settle(FAILED_AGAIN_MS - 100);
+    // Most failures are over in a moment.
+    expect(page.onFresh).not.toHaveBeenCalled();
+    await settle(200);
+    expect(page.told()).toEqual([true]);
     expect((await page.through(get(NOTES))).status).toBe(500);
+  });
+
+  it('says nothing of a failure that is over by the time the page has read again for another reason', async () => {
+    const PEOPLE = '/api/v1/people';
+    service.set(PEOPLE, 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
+    await settle();
+    service.set(NOTES, 'new').set(PEOPLE, 500);
+    const page = load();
+    page.onFresh.mockImplementation(() => {
+      service.set(PEOPLE, 'somebody');
+      void Promise.all([page.read(), page.read(PEOPLE)]);
+    });
+    expect(await Promise.all([page.read(), page.read(PEOPLE)])).toEqual(['old', 'nobody']);
+    await settle(3 * FAILED_AGAIN_MS);
+    expect(page.told()).toEqual([false]);
   });
 
   it('keeps what a slower read shows until that is there too, when another came to nothing', async () => {
@@ -165,15 +202,139 @@ describe('the first read of a page load', () => {
     await settle(1);
     const waiting = held;
     held = null;
-    // This one alone would have the page read again.
     expect(await page.read()).toBe('old');
     expect(await page.read('/api/v1/people')).toBe('nobody');
-    await settle(200);
-    expect(page.onFresh).not.toHaveBeenCalled();
+    await settle(2 * FAILED_AGAIN_MS);
+    // What is new need not wait.
+    expect(page.told()).toEqual([false]);
     for (const go of waiting) go();
     await slow;
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(page.told()).toEqual([false, true]);
+  });
+
+  it.each([
+    ['is refused', 500],
+    ['never comes', 0],
+  ])('shows what it showed when a read %s, until it is asked for once more', async (_, failure) => {
+    const PEOPLE = '/api/v1/people';
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network')));
+    service.set(PEOPLE, 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
     await settle();
-    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(true);
+    service.set(NOTES, 'new').set(PEOPLE, failure);
+    const page = load();
+    const joined: Promise<string>[] = [];
+    page.onFresh.mockImplementationOnce(() => joined.push(page.read(), page.read(PEOPLE)));
+    held = [];
+    expect(await Promise.all([page.read(), page.read(PEOPLE)])).toEqual(['old', 'nobody']);
+    await settle(1);
+    const [noteCame, personFails] = held;
+    held = null;
+    noteCame?.();
+    await settle();
+    // The page reads again for the note while the other read is still under way, and joins it.
+    personFails?.();
+    expect(await Promise.all(joined)).toEqual(['new', 'nobody']);
+    // Nor does a read of its own say more than the page has been told.
+    expect(await page.read(PEOPLE)).toBe('nobody');
+    expect(page.told()).toEqual([false]);
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(page.told()).toEqual([false, true]);
+    const status = page.through(get(PEOPLE)).then((answer) => answer.status);
+    expect(await status.catch(() => 0)).toBe(failure);
+  });
+
+  it('is asked for once more alone: what came before it is not asked for a second time, however long ago', async () => {
+    const PEOPLE = '/api/v1/people';
+    service.set(PEOPLE, 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
+    await settle();
+    service.set(PEOPLE, 500);
+    const page = load();
+    held = [];
+    expect(await Promise.all([page.read(), page.read(PEOPLE)])).toEqual(['old', 'nobody']);
+    await settle(1);
+    const [noteCame, personFails] = held;
+    held = null;
+    noteCame?.();
+    // A service that gives up only after a while.
+    await settle(20_000);
+    asked = [];
+    const again: Promise<string>[] = [];
+    page.onFresh.mockImplementationOnce(() => {
+      service.set(NOTES, 500).set(PEOPLE, 'somebody');
+      again.push(page.read(), page.read(PEOPLE));
+    });
+    personFails?.();
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(page.told()).toEqual([true]);
+    expect(await Promise.all(again)).toEqual(['old', 'somebody']);
+    expect(asked).toEqual([PEOPLE]);
+    // After that every read is the service's.
+    await settle(10_000);
+    expect((await page.through(get(NOTES))).status).toBe(500);
+  });
+
+  it('is asked for once more when there is a network, and stands until then', async () => {
+    await load().read();
+    await settle();
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    service.set(NOTES, 0);
+    const page = load();
+    expect(await page.read()).toBe('old');
+    await settle(60_000);
+    expect(page.onFresh).not.toHaveBeenCalled();
+    // The page's own next look finds nothing, and does not take the copy for news.
+    await expect(page.read()).rejects.toThrow('no network');
+    online.mockReturnValue(true);
+    service.set(NOTES, 'new');
+    window.dispatchEvent(new Event('online'));
+    await settle(FAILED_AGAIN_MS);
+    expect(page.told()).toEqual([true]);
+    expect(await page.read()).toBe('new');
+  });
+
+  it('has failed when its answer breaks off in the middle', async () => {
+    await load().read();
+    await settle();
+    const answers = new Answers();
+    const onFresh = vi.fn<(failed: boolean) => void>();
+    answers.onFresh = onFresh;
+    const broken = (): Response => {
+      let sent = 0;
+      const pull = (body: ReadableStreamDefaultController<Uint8Array>): void => {
+        sent += 1;
+        if (sent === 1) body.enqueue(new TextEncoder().encode('ne'));
+        else body.error(new TypeError('network error'));
+      };
+      return new Response(new ReadableStream({ pull }));
+    };
+    const through = answers.keeping(() => Promise.resolve(broken()), { only: [/notes$/] });
+    expect(await (await through(get(NOTES))).text()).toBe('old');
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(onFresh).toHaveBeenCalledExactlyOnceWith(true, expect.any(Number));
+    await expect(through(get(NOTES))).rejects.toThrow('network error');
+    expect(kept.names()).toEqual([NOTES]);
+  });
+
+  it('says since when the page has shown what is not true any more, and nothing of what it had before', async () => {
+    const PEOPLE = '/api/v1/people';
+    service.set(PEOPLE, 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
+    await settle();
+    const page = load();
+    await page.read();
+    await settle(60_000);
+    expect(page.onFresh).not.toHaveBeenCalled();
+    service.set(PEOPLE, 500);
+    const shown = Date.now();
+    expect(await page.read(PEOPLE)).toBe('nobody');
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(page.onFresh.mock.calls).toEqual([[true, shown]]);
   });
 
   it('is not one for a time that has moved on since the page opened', async () => {
@@ -246,12 +407,16 @@ describe('the first read of a page load', () => {
     service.set(NOTES, 'new');
     const page = load();
     page.answers.whole = true;
-    expect(await page.read()).toBe('old');
     held = [];
-    expect(await page.read('/api/v1/people')).toBe('nobody');
-    await settle();
+    expect(await Promise.all([page.read(), page.read('/api/v1/people')])).toEqual(['old', 'nobody']);
+    await settle(1);
+    const [noteCame, personCame] = held;
+    held = null;
+    noteCame?.();
+    await settle(200);
     expect(page.onFresh).not.toHaveBeenCalled();
-    await release();
+    personCame?.();
+    await settle(200);
     expect(page.onFresh).toHaveBeenCalledOnce();
   });
 });
@@ -315,23 +480,54 @@ describe('what is kept', () => {
     await Promise.all([before, change, after]);
   });
 
-  it('is shown for a week, and by another build only when it came just now', async () => {
+  it('is shown for a week, and never by another build', async () => {
     await load().read();
     await settle();
-    service.set(NOTES, 'new');
     script('app-2');
-    held = [];
-    const reloaded = load();
-    expect(await reloaded.read()).toBe('old');
-    await release();
-    await settle(120_000);
-    script('app-3');
     service.set(NOTES, 'newer');
     expect(await load().read()).toBe('newer');
     await settle();
     service.set(NOTES, 'newest');
     vi.setSystemTime(Date.now() + KEEP_MS);
     expect(await load().read()).toBe('newest');
+  });
+
+  it('is shown by a page that was loaded in another way: only its own script names the build', async () => {
+    script('app-1', NOT_OURS);
+    await load().read();
+    await settle();
+    script('app-1');
+    service.set(NOTES, 'new');
+    expect(await load().read()).toBe('old');
+  });
+
+  it('stays although a tab is still open on the release before, whose own goes when a page is tidied up', async () => {
+    const earlier = load();
+    await earlier.read();
+    await settle();
+    script('app-2');
+    service.set(NOTES, 'of today');
+    await load().read();
+    await settle();
+    script('app-1');
+    await earlier.read();
+    await earlier.answers.tidy();
+    await settle();
+    script('app-2');
+    service.set(NOTES, 'new');
+    const page = load();
+    expect(await page.read()).toBe('of today');
+    await settle();
+    await page.answers.tidy();
+    expect([...kept.all.keys()]).toEqual([`${ANSWERS} /assets/app-2.js`]);
+    // Nor does a change leave anything of any of them.
+    script('app-1');
+    await earlier.read();
+    await settle();
+    script('app-2');
+    await page.through({ httpMethod: 'POST', url: NOTES });
+    await settle();
+    expect([...kept.all.keys()]).toEqual([]);
   });
 
   it('is tidied up: the old and the most of too many go', async () => {
@@ -366,6 +562,7 @@ describe('what is kept', () => {
 });
 
 describe('a login that has run out', () => {
+  const whole = (path = NOTES): string => location.origin + path;
   const access = (): void => {
     service.set(NOTES, 0);
     // What a page sees of Access sending it to the login.
@@ -380,14 +577,108 @@ describe('a login that has run out', () => {
     const page = load();
     expect(await page.read()).toBe('old');
     await settle();
-    expect(page.left).toEqual([`${location.origin}/notes?tab=2&login=1`]);
-    // It does not say that anything failed: the page is about to go.
+    expect(page.trips).toEqual([
+      { address: `${location.origin}/notes?tab=2&login=1`, build: '/assets/app-1.js', answers: { [whole()]: 'old' } },
+    ]);
+    // It does not say that anything failed, however long the login takes: the page is about to go.
+    await settle(3 * FAILED_AGAIN_MS);
     expect(page.onFresh).not.toHaveBeenCalled();
-    // Back from there, it may be somebody else's.
+    // On the device it may be somebody else who opens the page next.
     expect(kept.names()).toEqual([]);
     history.replaceState(null, '', '/notes?tab=2&login=1');
     service.set(NOTES, 'new');
     expect(await load().read()).toBe('new');
+  });
+
+  it('takes nothing from a read whose copy was still being looked up', async () => {
+    const other = `${NOTES}/7`;
+    service.set(other, 'another');
+    const before = load();
+    await Promise.all([before.read(), before.read(other)]);
+    await settle();
+    access();
+    service.set(other, 0);
+    const match = kept.match.bind(kept);
+    vi.spyOn(kept, 'match').mockImplementation(async (url, options) => {
+      if (url === other) await new Promise((resolve) => setTimeout(resolve, 100));
+      return match(url, options);
+    });
+    const page = load();
+    const both = Promise.all([page.read(), page.read(other)]);
+    await settle(200);
+    expect(page.trips).toHaveLength(1);
+    expect(await both).toEqual(['old', 'another']);
+  });
+
+  /** The page comes back from the login with this. */
+  const back = (trip: Partial<Trip> & { readonly at?: number }): ReturnType<typeof load> => {
+    history.replaceState(null, '', `/notes?${LOGIN_PARAMETER}=1`);
+    const luggage = { address: location.href, top: 0, build: '/assets/app-1.js', answers: {}, at: NOW, ...trip };
+    sessionStorage.setItem('app-login-trip', JSON.stringify(luggage));
+    return load();
+  };
+
+  it('has the page look as before behind it, until the service has given what is new', async () => {
+    service.set(NOTES, 'new');
+    // It comes by the network, and the page that left came from the device.
+    script('app-1', NOT_OURS);
+    held = [];
+    const page = back({ answers: { [whole()]: 'old' } });
+    expect(await page.read()).toBe('old');
+    await release();
+    expect(page.told()).toEqual([false]);
+    expect(await page.read()).toBe('new');
+    // Only the page that comes from the login has it.
+    expect(sessionStorage).toHaveLength(0);
+  });
+
+  it('has nothing for another release behind it, nor after a change', async () => {
+    service.set(NOTES, 'new');
+    expect(await back({ build: '/assets/app-0.js', answers: { [whole()]: 'old' } }).read()).toBe('new');
+    await settle();
+    const page = back({ answers: { [whole()]: 'old' } });
+    await page.through({ httpMethod: 'POST', url: NOTES });
+    expect(await page.read()).toBe('new');
+    const tidied = back({ answers: { [whole()]: 'old' } });
+    await tidied.answers.tidy();
+    expect(tidied.answers.trip).toBeUndefined();
+  });
+
+  it('takes along all that is kept, also what the page has not asked for yet, and again what it brought back', async () => {
+    const other = `${NOTES}/7?since=${encodeURIComponent(new Date(NOW - 3_600_001).toISOString())}`;
+    service.set(`${NOTES}/7`, 'another');
+    const before = load();
+    await Promise.all([before.read(), before.read(other)]);
+    await settle();
+    service.set(NOTES, 401);
+    const page = load();
+    expect(await page.read()).toBe('old');
+    await settle();
+    expect(page.trips).toHaveLength(1);
+    const { answers = {} } = page.trips[0] ?? {};
+    expect(Object.values(answers)).toEqual(['old', 'another']);
+    await settle(LOGIN_AGAIN_MS);
+    const again = back({ at: Date.now(), answers });
+    const later = other.replace(
+      /since=.*/,
+      `since=${encodeURIComponent(new Date(Date.now() - 3_600_001).toISOString())}`,
+    );
+    held = [];
+    expect(await Promise.all([again.read(), again.read(later)])).toEqual(['old', 'another']);
+    await release();
+    expect(again.trips.map((trip) => trip.answers)).toEqual([answers]);
+  });
+
+  it('takes no more along than there is room for, and what the page shows before the rest', async () => {
+    service.set('/api/v1/first', 'x'.repeat(PACK_LENGTH)).set('/api/v1/people', 'nobody');
+    const before = load();
+    await Promise.all([before.read('/api/v1/first'), before.read(), before.read('/api/v1/people')]);
+    await settle();
+    service.set(NOTES, 401);
+    const page = load();
+    await page.read();
+    await settle();
+    expect(page.trips[0]?.answers).toEqual({ [whole()]: 'old', [whole('/api/v1/people')]: 'nobody' });
   });
 
   it.each([401, 403])('leaves nothing for whoever opens the page next, once the service said %i', async (refusal) => {
@@ -486,8 +777,9 @@ describe('a login that has run out', () => {
 
   it('waits until somebody looks at the page', async () => {
     service.set(NOTES, 401);
-    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const page = load();
+    state.mockReturnValue('hidden');
     vi.setSystemTime(NOW + 30_000);
     expect((await page.through(get(NOTES))).status).toBe(401);
     expect(page.left).toEqual([]);
@@ -503,6 +795,34 @@ describe('a login that has run out', () => {
     void page.read();
     await settle();
     expect(page.left).toHaveLength(1);
+  });
+
+  it('is renewed by a page that nobody has seen yet, however late, and a minute after the last time', async () => {
+    service.set(NOTES, 401);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const slow = load();
+    vi.setSystemTime(NOW + 40_000);
+    void slow.read();
+    await settle();
+    expect(slow.left).toHaveLength(1);
+    // Another one is opened in the same minute, and reads only once.
+    await settle(20_000);
+    const page = load();
+    expect((await page.through(get(NOTES))).status).toBe(401);
+    await settle(LOGIN_AGAIN_MS - 21_000);
+    expect(page.left).toEqual([]);
+    await settle(2_000);
+    expect(page.left).toHaveLength(1);
+  });
+
+  it('is not tried over and over out of sight by a page that comes from there', async () => {
+    service.set(NOTES, 401);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    localStorage.setItem('app-login-asked', String(NOW));
+    const page = back({});
+    expect((await page.through(get(NOTES))).status).toBe(401);
+    await settle(2 * LOGIN_AGAIN_MS);
+    expect(page.left).toEqual([]);
   });
 
   it('is not what a network that is away means', async () => {

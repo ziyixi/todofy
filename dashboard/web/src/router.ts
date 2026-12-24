@@ -10,6 +10,7 @@ import { withViewTransition } from '@ziyixi/ui-kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { ViewId } from '../../worker/src/api-types.ts';
+import { isRhythm, type Rhythm } from './lib/rhythms';
 
 /** What 请求追踪 can be narrowed to, each in the address as its name and its value: `#/requests/time/7d/service/todofy`. */
 const REQUEST_PARTS = {
@@ -35,7 +36,7 @@ export type Route =
   | { readonly view: 'backups' }
   | RequestsRoute
   | { readonly view: 'jobs' }
-  | { readonly view: 'schedules' }
+  | { readonly view: 'schedules'; readonly rhythm?: Rhythm }
   | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string };
 
 /** A tab. */
@@ -141,7 +142,7 @@ function appsRoute(view: 'apps' | 'ops', rest: string[]): Route {
 }
 
 /** The pages with nothing to choose in their address. */
-const PLAIN_VIEWS = ['backups', 'releases', 'jobs', 'schedules'] as const;
+const PLAIN_VIEWS = ['backups', 'releases', 'jobs'] as const;
 
 /** A location hash → its route; anything unknown is 总览. */
 export function parseHash(hash: string): Route {
@@ -159,8 +160,13 @@ export function parseHash(hash: string): Route {
   if (view === 'apps' || view === 'ops') return appsRoute(view, rest);
   if (view === 'requests') return requestsRoute(rest);
   if (view === 'items') return itemsRoute(rest);
+  // #/schedules/<rhythm>: the assistant's tasks that come this often.
+  if (view === 'schedules') return { view, ...(rest.length === 1 && isRhythm(rest[0]) ? { rhythm: rest[0] } : {}) };
   return { view: PLAIN_VIEWS.find((plain) => plain === view) ?? 'home' };
 }
+
+const joined = (...parts: readonly (string | undefined)[]): string =>
+  parts.filter((part) => part !== undefined).join('/');
 
 /** The canonical hash of a route. */
 export function routeHash(route: Route): string {
@@ -194,10 +200,9 @@ export function routeHash(route: Route): string {
     case 'jobs':
       return '#/jobs';
     case 'schedules':
-      return '#/schedules';
+      return joined('#/schedules', route.rhythm);
     case 'flows':
-      if (route.flow === undefined) return '#/flows';
-      return route.stage === undefined ? `#/flows/${route.flow}` : `#/flows/${route.flow}/${route.stage}`;
+      return route.flow === undefined ? '#/flows' : joined('#/flows', route.flow, route.stage);
   }
 }
 
