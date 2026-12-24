@@ -1,8 +1,8 @@
 # Scheduled runs
 
-The scheduled runs of the owner's Claude project: which there are, how each records that it was done, who starts a
-missed one again, and how the weekly upkeep does four runbooks in one go. Seventeen a week, few enough that a week
-without anyone's changes stays quiet (owner, 2026-12-22).
+The scheduled runs of the owner's Claude project: which there are, how each records that it was done, which connector
+tools it may use, who starts a missed one again, and how the weekly upkeep does four runbooks in one go. Seventeen a
+week, few enough that a week without anyone's changes stays quiet (owner, 2026-12-22).
 
 Only this set is the project's. The personal assistant's scheduled tasks have a registry of their own; GitHub
 workflows are listed in [config/github-workflows.toml](../config/github-workflows.toml) and watched, like the server's
@@ -32,8 +32,11 @@ A scheduled task's "succeeded" only says that a thread opened. In December 2026 
 
 1. **First step:** `python3 tools/scheduled-runs/runs.py begin <run> --by <link>`. Go on only when it prints
    `RUN_DUE`; when it answers that the run is not due, done already or held by another session, end without a word.
+   In a cloud session it first sets [what the run may use](#what-a-run-may-use) and prints `RUN_LIMITED` with a check:
+   do that check before anything else. When it finds the tool, or when `begin` prints `LIMITS_NOT_SET`, end the run as
+   `stopped` and tell the project's coordinator.
    When the tool itself fails, a broken record must not stop the work: do the run without it, looking back seven days,
-   and tell the project's coordinator.
+   and tell the project's coordinator. Its limits are set all the same.
    `last_done` is when the last finished run began: "since the last run" in a runbook means since then.
    `first_this_month=yes` marks the month's first run.
 2. **The two daily runs then check the others:** `runs.py check --by <link>`, before their own work. For each
@@ -52,8 +55,23 @@ are told to the coordinator. The check reads and starts only the runs of the tab
 
 **A run Home woke** ([Home's design](../dashboard/docs/design.md#14-guardrails), Waking a repair run) is the repair run
 outside its slot: its prompt arrives with a `<routine-fire-payload>` block. It is no slot of the table, so it calls
-neither `begin`, `check` nor `end`; Home's audit is its record. The daily slot stays as the fallback for a wake that
-never arrived.
+neither `begin`, `check` nor `end`, and Home's audit is its record. Its first step is `runs.py limit ops_fix`, which sets
+[what it may use](#what-a-run-may-use) as `begin` does. The daily slot stays as the fallback for a wake that never
+arrived.
+
+## What a run may use
+
+A run reads release notes, web pages and other text from outside with nobody watching, so it works with few tools: the
+project's own (messages, reminders, its threads and memory) and the connector tools in its `connections` in
+[runs.toml](../tools/scheduled-runs/runs.toml). `begin` writes that into the Claude settings of the run's own container
+([limits.py](../tools/scheduled-runs/limits.py)): connections the run has no use for are hidden, and every other
+connector tool answers `RUN_TOOL_REFUSED`. Other threads keep all of theirs, and outside a cloud session nothing is
+written.
+
+- A new step in a runbook that needs one more tool adds it to `connections` in the same change. A run never adds one
+  for itself: it tells the project's coordinator which tool was refused and what for.
+- `limited` in the record says whether the limits still held at the end. A container rebuilt halfway starts without
+  them; `begin` with the same link sets them again.
 
 ## The weekly upkeep
 
