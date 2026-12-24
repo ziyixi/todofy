@@ -4,7 +4,7 @@ load("//tools/bazel/lean:defs.bzl", "lean_contract")
 
 package(default_visibility = ["//contracts:__pkg__"])
 
-# Shared code never names an application's targets: Todofy's test (//todofy/worker/test:mail-events-contract_test)
+# Shared code never names an application's targets: Todofy's test (todofy/worker/test/mail-events-contract.test.ts)
 # runs in Todofy's own `check`.
 lean_contract(
     name = "contract",

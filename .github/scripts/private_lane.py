@@ -56,10 +56,10 @@ GREEN_RUNS = 50
 
 CI_WORKFLOW = ".github/workflows/ci.yml"
 OPS_WORKFLOW = "private-ops.yml"
-# CI's jobs that take the private release lock (through Private release), each listed once its needs have finished; the
-# reusable workflow's own job is listed under it as "<name> / <job>". They share their needs, so both are listed
-# together, and one of them waits as the group's pending entry while the other runs (test_private_release_workflow.py
-# holds this to ci.yml's private-release.yml callers).
+# Deploy's jobs that take the private release lock (through Private release), each listed once its needs have finished;
+# the reusable workflow's own job is listed under it as "<name> / <job>". The second needs the first, so the two never
+# compete for the group's one pending entry (test_private_release_workflow.py holds this to deploy.yml's
+# private-release.yml callers).
 LOCK_JOBS = ("Observer workload access", "Data-plane tunnel secret sync")
 LOCK_WORKFLOW = "deploy.yml"  # the workflow whose runs call LOCK_JOBS
 MAIN = "refs/heads/main"
@@ -296,10 +296,10 @@ def active_runs(
     return list(found.values())
 
 
-def lock_job_waiting(api: private_source.Api, repository: str, run_id: int, names: Sequence[str] = LOCK_JOBS) -> bool:
-    """Whether run `run_id` has reached one of `names` (Deploy's LOCK_JOBS by default, or the reusable workflow's job
-    under one) and that job has not completed: it holds or waits for the private release lock. Every page is read until
-    such a job or the end; a run with more than JOB_PAGES pages of jobs fails closed."""
+def lock_job_waiting(api: private_source.Api, repository: str, run_id: int) -> bool:
+    """Whether run `run_id` has reached one of LOCK_JOBS (or the reusable workflow's job under one) and that job has not
+    completed: it holds or waits for the private release lock. Every page is read until such a job or the end; a run
+    with more than JOB_PAGES pages of jobs fails closed."""
     for page in range(1, JOB_PAGES + 1):
         path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
         jobs = _list(_get(api, path), "jobs")
@@ -307,16 +307,16 @@ def lock_job_waiting(api: private_source.Api, repository: str, run_id: int, name
             name = job.get("name")
             if not isinstance(name, str):
                 raise Refused(UNAVAILABLE)
-            if lock_job(name, names) and job.get("status") != "completed":
+            if lock_job(name) and job.get("status") != "completed":
                 return True
         if len(jobs) < JOBS_PER_PAGE:
             return False
     raise Refused(UNAVAILABLE)
 
 
-def lock_job(name: str, names: Sequence[str] = LOCK_JOBS) -> bool:
-    """Whether a listed job's name is one of `names` or the reusable workflow's job under one."""
-    return any(name == lock or name.startswith(lock + " / ") for lock in names)
+def lock_job(name: str) -> bool:
+    """Whether a listed job's name is one of LOCK_JOBS or the reusable workflow's job under one."""
+    return any(name == lock or name.startswith(lock + " / ") for lock in LOCK_JOBS)
 
 
 def lock_busy(api: private_source.Api, repository: str) -> bool:

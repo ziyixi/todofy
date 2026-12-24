@@ -33,8 +33,9 @@ HOME_WORKER = "home"
 HOME_STATE = "HomeState"
 # Model Router's private callers (model-router/worker/src/catalog.ts PRIVATE_CALLERS), each with its own model policy.
 PRIVATE_INFERENCE_APPS = ("private-app", "private-jobs")
-# The private source Tasks' inbox (tasks/worker/src/inbox.ts SOURCES) and Personal MCP's private action bridge
-# (personal-mcp/worker/src/private-actions.ts PRIVATE_ACTION_SOURCES) accept.
+# The one source a private Worker may name. Tasks' inbox takes any well-formed app name (tasks/worker/src/inbox.ts
+# SOURCE), so only this check holds it there; Personal MCP's private action bridge accepts no other
+# (personal-mcp/worker/src/private-actions.ts PRIVATE_ACTION_SOURCES).
 PRIVATE_SOURCE = "private-app"
 # A private config's top-level keys that bind nothing (Wrangler settings, its own assets, vars and migrations), and the
 # binding kinds surface_findings checks. Any other key (d1_databases, kv_namespaces, queues, ai, unsafe, env, ...) is a

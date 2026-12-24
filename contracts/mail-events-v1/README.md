@@ -32,9 +32,9 @@ Lean proofs over every state, code and canary flag:
 `:cases` (`cases.json`, built, not committed) holds `statement` (the SHA-256 of `MailEvents.lean`), every stored state,
 the finished and attention states, where each action moves an event, and 54 cases: each state with
 `mail_needs_review`, no code and `other`, as a canary or not, with the actions it offers in order.
-`//todofy/worker/test:mail-events-contract_test` checks `allowedActions` on every case (`other` stands for every code
-but `mail_needs_review`, and each is checked) and that `EventState`, `TERMINAL_STATES`, `ALWAYS_ATTENTION_STATES` and
-the actions are the contract's.
+`//todofy/worker/test:unit_test` (`mail-events-contract.test.ts`) checks `allowedActions` on every case (`other` stands
+for every code but `mail_needs_review`, and each is checked) and that `EventState`, `TERMINAL_STATES`,
+`ALWAYS_ATTENTION_STATES` and the actions are the contract's.
 
 Before writing the cases the exporter checks they have teeth: rules that retry a flagged body, offer actions on a
 canary, let the owner dismiss a finished event, cannot dismiss a lost task call, retry a lost task call or list dismiss
