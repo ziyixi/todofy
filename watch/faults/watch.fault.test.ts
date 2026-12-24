@@ -158,8 +158,12 @@ async function change(service: RunningService): Promise<void> {
   await checked(service, HOUR, 2);
 }
 
-const others = (test: ServiceTestContext): void => {
+/** A new store looks for a backup in the second copies too, as soon as anything is asked of it. */
+const copies = (test: ServiceTestContext): void => {
   fakeBackupCopies(test.binding('BACKUP_COPIES'));
+};
+const others = (test: ServiceTestContext): void => {
+  copies(test);
   changingSite(test, 'news.example.com');
 };
 reminderFaults('/api/v1/watches', change, others);
@@ -173,5 +177,5 @@ programsFaults(
   },
   others,
 );
-loginFaults('/api/v1/watches');
-statusFaults('watch', [], (test) => fakeBackupCopies(test.binding('BACKUP_COPIES')), emptyStore);
+loginFaults('/api/v1/watches', copies);
+statusFaults('watch', [], copies, emptyStore);

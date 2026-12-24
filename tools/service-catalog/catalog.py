@@ -1795,8 +1795,8 @@ def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dic
     with a URL, or a service's one entry with a URL, which Home shows among the services), whose name, icon, accent and
     URL Home makes the row from (dashboard/worker/src/shell-rows.ts), as switcher_region makes a public app's row from
     its app.toml entry. An app without a switcher, or one that opted out, has none. A private row always stands among
-    the first ones: Home's rows have no field for `more`. The message names no app: the catalogue's errors reach a public
-    log."""
+    the first ones: Home's rows have no field for `more`. The message names no app: the catalogue's errors reach a
+    public log."""
     item = (block or {}).get("capabilities", {}).get("switcher")
     if item is None or item["opt_out"] is not None:
         return []
