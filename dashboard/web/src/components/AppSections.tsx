@@ -432,6 +432,15 @@ export function OperationsSection({
 
 // ---- 备份 ------------------------------------------------------------------------------------------------------
 
+/** When the last complete backup was made; a dash while nobody knows, which is not 没有记录. */
+export function LastBackup({ backup, now }: { backup: BackupState; now: Date }) {
+  return (
+    <Fact label="上次完整备份">
+      {backup.at !== null ? <Time iso={backup.at} now={now} /> : backup.unread ? '—' : '没有记录'}
+    </Fact>
+  );
+}
+
 /**
  * 备份: the app's last complete backup as it reports it, then its second copy and newest verification as
  * GetBackupOverview answers them (`extra`; `unread` in their place until it does, nothing for what the app does not
@@ -454,7 +463,7 @@ export function BackupSection({
         <Fact label="状态">
           <Pill tone={backup.tone}>{backup.label}</Pill>
         </Fact>
-        <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
+        <LastBackup backup={backup} now={now} />
         <BackupExtraFacts extra={extra} unread={unread} lastBackupAt={backup.at} now={now} />
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}

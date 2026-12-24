@@ -5,9 +5,9 @@ import type { OpsView, RegistryEntry } from '../../../worker/src/api-types.ts';
 import type { AppBackup } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { toApiError } from '../api/client';
 import { useBackupOverview, useBackupStatus } from '../api/queries';
-import { BackupExtraFacts } from '../components/AppSections';
+import { BackupExtraFacts, LastBackup } from '../components/AppSections';
 import { unreadWord } from '../components/PageRead';
-import { Fact, Facts, Notice, Pill, Time } from '../components/ui';
+import { Facts, Notice, Pill } from '../components/ui';
 import { appBackup, homeBackup, NOT_REPORTED, type BackupState } from '../lib/backup';
 import { formatRelative } from '../lib/format';
 import type { Tone } from '../lib/labels';
@@ -195,7 +195,7 @@ function BackupWindow({ row, unread, now, onClose }: WindowProps) {
         <Pill tone={backup.tone}>{backup.label}</Pill>
       </p>
       <Facts>
-        <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
+        <LastBackup backup={backup} now={now} />
         <BackupExtraFacts extra={extra} unread={unread} lastBackupAt={backup.at} now={now} />
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}

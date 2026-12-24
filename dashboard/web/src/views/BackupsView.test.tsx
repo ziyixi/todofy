@@ -148,7 +148,8 @@ describe('备份', () => {
     await waitFor(async () => expect(await openBackup(user, '个人控制台')).toHaveTextContent('无法读取'));
     const own = screen.getByRole('dialog', { name: '个人控制台的备份' });
     expect(own).toHaveTextContent('这次没有读到它的备份状态。');
-    expect(own).not.toHaveTextContent('读取中');
+    expect(own).toHaveTextContent('上次完整备份—');
+    expect(own).not.toHaveTextContent(/读取中|没有记录/);
   });
 
   it('keeps its charts as they are drawn while the clock goes on, until it reads again', async () => {

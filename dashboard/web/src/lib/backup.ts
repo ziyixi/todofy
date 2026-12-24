@@ -15,8 +15,10 @@ export const NOT_REPORTED = '没有报告';
 export interface BackupState {
   readonly label: string;
   readonly tone: Tone;
-  /** The last complete backup; null when none is reported. */
+  /** The last complete backup; null when none is reported, or when nobody knows (`unread`). */
   readonly at: string | null;
+  /** Its state was not read. */
+  readonly unread?: true;
   /** One more line when the state needs it. */
   readonly note: string | null;
 }
@@ -30,6 +32,7 @@ export function appBackup(card: AppDetail | undefined): BackupState {
       label: '无法读取',
       tone: 'neutral',
       at: null,
+      unread: true,
       note: card?.reachable === false ? '应用状态读取失败。' : '还没有读到应用状态。',
     };
   const signal = (code: string) => status.signals.find((entry) => entry.code === code);
@@ -67,8 +70,8 @@ export const NO_STATUS: BackupState = {
 export function homeBackup(status: BackupStatus | undefined, failed = false): BackupState {
   if (status === undefined)
     return failed
-      ? { label: '无法读取', tone: 'neutral', at: null, note: '这次没有读到它的备份状态。' }
-      : { label: '读取中', tone: 'neutral', at: null, note: null };
+      ? { label: '无法读取', tone: 'neutral', at: null, unread: true, note: '这次没有读到它的备份状态。' }
+      : { label: '读取中', tone: 'neutral', at: null, unread: true, note: null };
   const at = status.last_backup_time ?? null;
   switch (status.state) {
     case 'unconfigured':
