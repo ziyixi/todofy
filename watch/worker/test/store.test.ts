@@ -22,3 +22,17 @@ it('adds evidence columns without losing legacy changes and tolerates rollback t
   }).not.toThrow();
   expect(target.getMeta('schema_version')).toBe(String(SCHEMA_VERSION));
 });
+
+it('drops the old outbox with its rows and leaves the event feed as it is', () => {
+  const target = new Store(sqlStorage());
+  target.migrate();
+  target.run(`CREATE TABLE intents (intent_id TEXT PRIMARY KEY, state TEXT NOT NULL)`);
+  target.run(`INSERT INTO intents VALUES ('old', 'recorded')`);
+  target.run(`CREATE INDEX notifications_pending ON notifications (policy, id) WHERE delivered_at IS NULL`);
+  const columns = target.all<{ name: string }>(`PRAGMA table_info(notifications)`);
+  target.run(`UPDATE meta SET value = '10' WHERE key = 'schema_version'`);
+  target.migrate();
+  expect(target.all(`SELECT name FROM sqlite_master WHERE name IN ('intents', 'notifications_pending')`)).toEqual([]);
+  expect(target.all<{ name: string }>(`PRAGMA table_info(notifications)`)).toEqual(columns);
+  expect(target.getMeta('schema_version')).toBe(String(SCHEMA_VERSION));
+});
