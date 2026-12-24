@@ -767,7 +767,7 @@ export abstract class HomeTick extends HomeOverview {
             ),
             ...(this.policyState.status === 'approved' ? this.verifyDue(now) : []),
             ...renewalConditions(this.policyState, now),
-            ...refusedConditions(this.policySetting, this.splitsSetting),
+            ...refusedConditions(this.policySetting, this.splitsSetting, this.signalsSetting),
             ...catalogSizeConditions(this.privateBytes),
           ];
     // A tick runs the digest with its own time as the last tick's (state.ts tick); only its sightings count (project.ts).

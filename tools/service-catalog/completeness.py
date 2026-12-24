@@ -910,7 +910,7 @@ def signal_findings(catalog: Catalog) -> list[Finding]:
     staged (.github/scripts/check_generated.py)."""
     known, unproven = signals.read_baseline(catalog.root), signals.unproven(catalog.signals)
     findings = []
-    for name in signals.uncovered_dependencies(catalog.signals, catalog.apps):
+    for name in signals.uncovered_dependencies(catalog.signals, catalog.apps, signals.read_by_home(catalog.apps)):
         app, _, dependency = name.partition("/")
         hint = f'{app} 的 [[dependencies]] {dependency} 坏了没有报错卡：在会报它的那张卡写 dependencies = ["{name}"]'
         findings.append(Finding("PLATFORM_SIGNAL_DEPENDENCY", app, "signals", hint))
@@ -924,6 +924,30 @@ def signal_findings(catalog: Catalog) -> list[Finding]:
         hint = f"{key} 已经有测试或没有了：运行 python3 tools/service-catalog/completeness.py --write-baseline"
         findings.append(Finding("PLATFORM_SIGNAL_BASELINE", key.partition("/")[0], "signals", hint))
     return findings
+
+
+def private_signal_findings(catalog: Catalog, root: Path) -> list[Finding]:
+    """The same of the private apps' cards (signals.load_private), whose baseline is in the private checkout `root`;
+    nothing before the first of them has cards."""
+    private = signals.manifests(root)
+    found = signals.load_private(catalog.root, catalog.apps, private)
+    if not found.all():
+        return []
+    every = signals.Signals({**catalog.signals.emitted, **found.emitted}, catalog.signals.home)
+    uncovered = signals.uncovered_dependencies(every, private, signals.read_by_home(catalog.apps))
+    known, unproven = signals.read_baseline(root, signals.PRIVATE_BASELINE), signals.unproven(found)
+    # A plugin's card names the plugin's own test, which is public.
+    missing = set(signals.missing_tests(found, root)) & set(signals.missing_tests(found, catalog.root))
+    return [
+        Finding(code, key.partition("/")[0], "signals", f"{key}：docs/service-catalog.md#signals")
+        for code, keys in (
+            ("PLATFORM_SIGNAL_DEPENDENCY", uncovered),
+            ("PLATFORM_SIGNAL_UNPROVEN", unproven - known),
+            ("PLATFORM_SIGNAL_BASELINE", known - unproven),
+            ("PLATFORM_SIGNAL_TEST", missing),
+        )
+        for key in sorted(keys)
+    ]
 
 
 def check(catalog: Catalog) -> list[Finding]:
@@ -1297,7 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
         "--names", action="store_true", help="with --private: print each finding in full (a local run only)"
     )
     parser.add_argument(
-        "--write-baseline", action="store_true", help=f"drop the cards that have a test now from {signals.BASELINE}"
+        "--write-baseline", action="store_true", help="drop the cards that have a test now from the signal baseline"
     )
     args = parser.parse_args(argv)
     try:
@@ -1307,11 +1331,15 @@ def main(argv: list[str] | None = None) -> int:
                 print("::error::PRIVATE_PLATFORM_UNREADABLE")
                 return 1
             # A refused declaration's message and a traceback name private paths: CI prints a fixed code only.
+            root = args.private.resolve()
             try:
-                findings = private_check(
-                    args.private.resolve(), catalog.platform, workload_aliases(k3s_objects(catalog.root))
-                )
-            except CatalogError as error:
+                if args.write_baseline:
+                    cards = signals.load_private(catalog.root, catalog.apps, signals.manifests(root))
+                    known = signals.read_baseline(root, signals.PRIVATE_BASELINE) & signals.unproven(cards)
+                    (root / signals.PRIVATE_BASELINE).write_text(signals.baseline_text(known), encoding="utf-8")
+                findings = private_check(root, catalog.platform, workload_aliases(k3s_objects(catalog.root)))
+                findings += private_signal_findings(catalog, root)
+            except (CatalogError, signals.SignalError) as error:
                 print(error if args.names else "::error::PRIVATE_PLATFORM_INVALID")
                 return 1
             except Exception:

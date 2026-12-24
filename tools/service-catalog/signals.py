@@ -5,13 +5,22 @@ proves it. An app's own cards are in its app.toml, a plugin's in the plugin.toml
 of every plugin its `[plugins]` names, and takes another's with `from`. This module reads and checks the cards and
 writes them out for Home (dashboard/worker/src/registry-signals.ts).
 
-A card is a closed table; an error names the card and the field, never a value.
+A private app writes its cards in its own app.toml. They reach Home as its setting `private_signals` (docs/ci-cd.md
+"Settings"), which the Settings workflow writes from the private commit main pins:
+
+    python3 tools/service-catalog/signals.py --private private --output "$RUNNER_TEMP/private-signals.json"
+
+A card is a closed table; an error names the card and the field, never a value. With --private it names nothing: the
+logs are public.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import re
+import sys
 import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -58,6 +67,9 @@ CARD = {
 }
 # `extra`: a plugin's card that only an app which takes it with `from` has.
 FIELDS = CARD | {"code", "codes", "from", "source", "extra"}
+# A private app's card also names the public cards that follow from it, since those cannot name it as a cause.
+EXPLAINS = "explains"
+PRIVATE_TEST = re.compile(r"[a-z][a-z0-9-]*(?:/[A-Za-z0-9_.-]+)+")
 
 
 class SignalError(ValueError):
@@ -85,6 +97,8 @@ class Card:
     held: bool = False
     note: str | None = None
     test: str | None = None
+    # A private card's: the public cards that follow from it.
+    explains: tuple[tuple[str, str], ...] = ()
 
     @property
     def key(self) -> str:
@@ -222,23 +236,29 @@ def _card(source: str, code: str, raw: dict, fill: str | None, where: str) -> Ca
         stage=_match(STAGE, raw["stage"], f"{where}.stage") if "stage" in raw else None,
         held=held,
         note=_line(raw["note"], NOTE_MAX, f"{where}.note") if "note" in raw else None,
-        test=_match(PLUGIN_TEST, raw["test"], f"{where}.test") if "test" in raw else None,
+        test=raw.get("test"),
+        explains=_causes(raw.get(EXPLAINS, []), source, f"{where}.{EXPLAINS}"),
     )
 
 
-def _rows(manifest: dict, where: str) -> list[dict]:
+def _rows(manifest: dict, where: str, fields: set[str] = FIELDS) -> list[dict]:
     """The `[[signals]]` rows of a manifest, or none with the reason in `signals_none`."""
     rows = manifest.get("signals", [])
     if not isinstance(rows, list):
         raise SignalError(where)
     for row in rows:
-        if not isinstance(row, dict) or not set(row) <= FIELDS:
-            unknown = sorted(set(row) - FIELDS) if isinstance(row, dict) else []
+        if not isinstance(row, dict) or not set(row) <= fields:
+            unknown = sorted(set(row) - fields) if isinstance(row, dict) else []
             raise SignalError(f"{where} (unknown fields {unknown})")
     if "signals_none" in manifest:
         need(not rows, f"{where} (cards beside signals_none)")
         _line(manifest["signals_none"], NOTE_MAX, f"{where}_none")
     return rows
+
+
+def _own(row: dict) -> dict:
+    """What a row says of the card itself."""
+    return {name: value for name, value in row.items() if name in CARD or name == EXPLAINS}
 
 
 @dataclass
@@ -252,9 +272,11 @@ class _Merged:
 
     def take(self, rows: Iterable[dict], where: str) -> None:
         for row in rows:
+            if "test" in row:
+                _match(PLUGIN_TEST, row["test"], f"{where}.test")
             for code, fill in _codes(row, where).items():
                 need(code not in self.fields, f"{where} {code} (twice)")
-                self.fields[code] = {name: value for name, value in row.items() if name in CARD}
+                self.fields[code] = _own(row)
                 self.fills[code] = fill
                 need(row.get("extra", True) is True, f"{where} {code}.extra (true, or left out)")
                 if "extra" in row:
@@ -268,7 +290,7 @@ def _adopt(row: dict, shared: Mapping[str, _Merged], where: str) -> dict[str, tu
         raise SignalError(f"{where}.from (a plugin, or an app whose cards others use)")
     codes = _codes(row, where)
     need(set(codes) <= set(origin.fields), f"{where}.from (no such card there)")
-    changes = {name: value for name, value in row.items() if name in CARD}
+    changes = _own(row)
     taken = {}
     for code in codes:
         merged = {**origin.fields[code], **changes}
@@ -285,10 +307,11 @@ def _adopt(row: dict, shared: Mapping[str, _Merged], where: str) -> dict[str, tu
     return taken
 
 
-def _app_cards(app: str, manifest: dict, shared: Mapping[str, _Merged]) -> list[Card]:
+def _app_cards(
+    app: str, manifest: dict, shared: Mapping[str, _Merged], source: str, *, private: bool = False
+) -> list[Card]:
     """An app's cards: its plugins', then its own rows over them."""
     where = f"{app}.signals"
-    source = HOME_APP if app == HOME_APP else manifest["entries"][0]["id"]
     found: dict[tuple[str, str], tuple[dict, str | None]] = {}
     for plugin in manifest.get("plugins", {}):
         for code, fields in shared[plugin].fields.items():
@@ -298,19 +321,16 @@ def _app_cards(app: str, manifest: dict, shared: Mapping[str, _Merged]) -> list[
             found[source, code] = (fields, shared[plugin].fills[code])
     own: set[tuple[str, str]] = set()
     named_op: set[tuple[str, str]] = set()
-    for row in _rows(manifest, where):
+    for row in _rows(manifest, where, FIELDS | {EXPLAINS} if private else FIELDS):
         placed = row.get("source", source)
         need(placed == source or (app == HOME_APP and placed in HOME_SOURCES), f"{where}.source")
         need("extra" not in row, f"{where}.extra (a plugin's)")
         if "test" in row:
-            _match(TEST, row["test"], f"{where}.test (a fault test)")
+            _match(PRIVATE_TEST if private else TEST, row["test"], f"{where}.test (a fault test)")
         taken = (
             _adopt(row, shared, where)
             if "from" in row
-            else {
-                code: ({name: value for name, value in row.items() if name in CARD}, fill)
-                for code, fill in _codes(row, where).items()
-            }
+            else {code: (_own(row), fill) for code, fill in _codes(row, where).items()}
         )
         for code, card in taken.items():
             key = (placed, code)
@@ -353,11 +373,13 @@ def plugin_manifests(root: Path) -> dict[str, dict]:
     return found
 
 
-def load(root: Path, apps: Mapping[str, dict]) -> Signals:
-    """Every public card, resolved and checked. `apps` are the manifests by app id (catalog.load_catalog's)."""
-    plugins = plugin_manifests(root)
+def _known_plugins(plugins: Mapping[str, dict], apps: Mapping[str, dict]) -> None:
     used = {plugin for manifest in apps.values() for plugin in manifest.get("plugins", {})}
     need(used <= set(plugins), f"plugins without a plugin.toml: {', '.join(sorted(used - set(plugins)))}")
+
+
+def _shared(plugins: Mapping[str, dict], apps: Mapping[str, dict]) -> dict[str, _Merged]:
+    """The cards an app can take from elsewhere: each plugin's, and each public app's own."""
     shared: dict[str, _Merged] = {}
     for plugin, data in plugins.items():
         shared[plugin] = _Merged()
@@ -369,18 +391,29 @@ def load(root: Path, apps: Mapping[str, dict]) -> Signals:
             shared[app] = _Merged()
             own = [row for row in _rows(manifest, f"{app}.signals") if not {"from", "source"} & set(row)]
             shared[app].take(own, f"{app}.signals")
+    return shared
+
+
+def _silent(app: str, manifest: dict, shared: Mapping[str, _Merged]) -> str:
+    """Why the app reports nothing; not one whose plugins do."""
+    _rows(manifest, f"{app}.signals")
+    given = [plugin for plugin in manifest.get("plugins", {}) if set(shared[plugin].fields) - shared[plugin].extra]
+    need(not given, f"{app}.signals_none (its plugins have cards: {', '.join(given)})")
+    return manifest["signals_none"]
+
+
+def load(root: Path, apps: Mapping[str, dict]) -> Signals:
+    """Every public card, resolved and checked. `apps` are the manifests by app id (catalog.load_catalog's)."""
+    plugins = plugin_manifests(root)
+    _known_plugins(plugins, apps)
+    shared = _shared(plugins, apps)
     none = {plugin: data["signals_none"] for plugin, data in plugins.items() if "signals_none" in data}
     emitted, home = {}, []
     for app, manifest in apps.items():
         if "signals_none" in manifest:
-            _rows(manifest, f"{app}.signals")
-            given = [
-                plugin for plugin in manifest.get("plugins", {}) if set(shared[plugin].fields) - shared[plugin].extra
-            ]
-            need(not given, f"{app}.signals_none (its plugins have cards: {', '.join(given)})")
-            none[app] = manifest["signals_none"]
+            none[app] = _silent(app, manifest, shared)
             continue
-        cards = _app_cards(app, manifest, shared)
+        cards = _app_cards(app, manifest, shared, HOME_APP if app == HOME_APP else manifest["entries"][0]["id"])
         need(bool(cards), f"{app}.signals (no card: write one for each error, or signals_none with the reason)")
         if app == HOME_APP:
             home = cards
@@ -389,6 +422,32 @@ def load(root: Path, apps: Mapping[str, dict]) -> Signals:
     found = Signals(emitted, tuple(home), none)
     _check_references(found, apps)
     return found
+
+
+def load_private(root: Path, apps: Mapping[str, dict], private: Mapping[str, dict]) -> Signals:
+    """The cards of the private apps (`private`, their manifests by directory), checked beside the public ones. Home
+    reads a private app's status under its entry `<app>-ops`, so that is its cards' source. Once one private app has
+    cards, each of them needs its own or a reason for none."""
+    if not any("signals" in manifest or "signals_none" in manifest for manifest in private.values()):
+        return Signals({}, none={})
+    plugins = plugin_manifests(root)
+    _known_plugins(plugins, private)
+    shared = _shared(plugins, apps)
+    public = load(root, apps)
+    emitted, none = {}, {}
+    for app, manifest in private.items():
+        need(app not in apps, f"{app}.id (a public app's)")
+        if "signals_none" in manifest:
+            none[app] = _silent(app, manifest, shared)
+            continue
+        emitted[app] = tuple(_app_cards(app, manifest, shared, f"{app}-ops", private=True))
+        need(bool(emitted[app]), f"{app}.signals (no card: write one for each error, or signals_none with the reason)")
+    _check_references(Signals({**public.emitted, **emitted}, public.home), {**apps, **private})
+    known = {card.key for card in public.all()}
+    for card in (card for cards in emitted.values() for card in cards):
+        unknown = {f"{source}/{code}" for source, code in card.explains} - known
+        need(not unknown, f"{card.key}.explains (no public card {', '.join(sorted(unknown))})")
+    return Signals(emitted, none=none)
 
 
 def _check_references(signals: Signals, apps: Mapping[str, dict]) -> None:
@@ -404,6 +463,8 @@ def _check_references(signals: Signals, apps: Mapping[str, dict]) -> None:
             causes = signals.causes(source, code)
             need(bool(causes), f"{card.key}.caused_by (no card {source}/{code})")
             edges.setdefault(card.key, []).extend(cause.key for cause in causes)
+        for source, code in card.explains:
+            edges.setdefault(f"{source}/{code}", []).append(card.key)
         if card.op is not None:
             app = card.op_app or owner.get(card.key, HOME_APP)
             need((app, card.op) in operations, f"{card.key}.op (no T1 operation {app}/{card.op})")
@@ -431,11 +492,20 @@ def _acyclic(edges: Mapping[str, list[str]]) -> None:
 # ---- what the repository test asks beyond the format -----------------------------------------------------------------
 
 
-def uncovered_dependencies(signals: Signals, apps: Mapping[str, dict]) -> list[str]:
-    """`<app>/<dependency>` whose failure no card reports. An app Home reads itself is covered by Home's own cards
-    about any app (app_unreachable, app_down); anything else is named in some card's `dependencies`."""
+def read_by_home(apps: Mapping[str, dict]) -> set[str]:
+    """The public apps whose failure somebody reports for whoever calls them: those Home checks itself (its own cards
+    about any app: app_unreachable, app_down), and a VPS service without a status, whose process Fleet reports."""
     checked = ("ops_v1", "public_http", "self")
-    read = {app for app, data in apps.items() if data["entries"][0]["status"]["type"] in checked}
+    return {
+        app
+        for app, data in apps.items()
+        if data["entries"][0]["status"]["type"] in checked or {"signals_none", "deployment"} <= set(data)
+    }
+
+
+def uncovered_dependencies(signals: Signals, apps: Mapping[str, dict], read: set[str]) -> list[str]:
+    """`<app>/<dependency>` whose failure no card reports: not one of an app Home reads (`read`), and named in no
+    card's `dependencies`."""
     named = {name for card in signals.all() for name in card.dependencies}
     return [
         f"{app}/{item['id']}"
@@ -460,6 +530,7 @@ def idle_operations(root: Path, apps: Mapping[str, dict]) -> list[tuple[str, str
 
 # The cards no fault test proves yet. The file only shrinks: a new card names its test.
 BASELINE = "tools/service-catalog/signal_baseline.json"
+PRIVATE_BASELINE = "ops/signal_baseline.json"
 
 
 def unproven(signals: Signals) -> set[str]:
@@ -477,13 +548,13 @@ def missing_tests(signals: Signals, root: Path) -> list[str]:
     return [card.key for card in signals.all() if card.test is not None and not names(card.test, card.code)]
 
 
-def read_baseline(root: Path) -> set[str]:
-    if not (root / BASELINE).is_file():
+def read_baseline(root: Path, name: str = BASELINE) -> set[str]:
+    if not (root / name).is_file():
         return set()
-    data = json.loads((root / BASELINE).read_text(encoding="utf-8"))
+    data = json.loads((root / name).read_text(encoding="utf-8"))
     known = data.get("unproven") if isinstance(data, dict) and set(data) == {"unproven"} else None
     if not isinstance(known, list) or known != sorted(set(map(str, known))):
-        raise SignalError(BASELINE)
+        raise SignalError(name)
     return set(known)
 
 
@@ -500,7 +571,7 @@ def _quoted(value: str) -> str:
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def _row(card: Card) -> str:
+def _held(card: Card) -> dict[str, object]:
     """A card as Home holds it: what is at its default is left out."""
     parts: list[tuple[str, object]] = [
         ("source", card.source),
@@ -512,10 +583,15 @@ def _row(card: Card) -> str:
     if card.repair != "self":
         parts.append(("wait_minutes", card.wait_minutes))
     parts += [("op", card.op), ("op_app", card.op_app), ("owner_step", card.owner_step)]
-    if card.caused_by:
-        parts.append(("caused_by", [{"source": source, "code": code} for source, code in card.caused_by]))
+    for name, keys in (("caused_by", card.caused_by), (EXPLAINS, card.explains)):
+        if keys:
+            parts.append((name, [{"source": source, "code": code} for source, code in keys]))
     parts += [("stage", card.stage), ("held", card.held or None), ("note", card.note)]
-    return "  { " + ", ".join(f"{name}: {_value(value)}" for name, value in parts if value is not None) + " },"
+    return {name: value for name, value in parts if value is not None}
+
+
+def _row(card: Card) -> str:
+    return "  { " + ", ".join(f"{name}: {_value(value)}" for name, value in _held(card).items()) + " },"
 
 
 def _value(value: object) -> str:
@@ -540,3 +616,42 @@ def home_file(signals: Signals) -> str:
         + "// prettier-ignore\n"
         + f"export const SIGNAL_CARDS = [\n{rows}\n] as const satisfies readonly SignalCard[];\n"
     )
+
+
+# ---- the private apps' cards, as Home's setting ----------------------------------------------------------------------
+
+PRIVATE_ERROR = "PRIVATE_SIGNALS_FAILED"
+# Home's bound of the text (dashboard/worker/src/private-signals.ts PRIVATE_SIGNALS_MAX_BYTES).
+PRIVATE_MAX_BYTES = 256 * 1024
+
+
+def manifests(root: Path) -> dict[str, dict]:
+    """The app.toml of each directory in `root`, by the directory's name."""
+    return {
+        path.parent.name: tomllib.loads(path.read_text(encoding="utf-8")) for path in sorted(root.glob("*/app.toml"))
+    }
+
+
+def private_text(root: Path, private: Path) -> str:
+    """The setting's text; the same trees always give the same bytes."""
+    cards = load_private(root, manifests(root), manifests(private)).all()
+    value = json.dumps({"cards": [_held(card) for card in cards], "version": 1}, ensure_ascii=False, sort_keys=True)
+    need(len(value.encode()) <= PRIVATE_MAX_BYTES, PRIVATE_ERROR)
+    return value
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--private", type=Path, required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    value = private_text(Path(__file__).resolve().parents[2], args.private)
+    with os.fdopen(os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+        handle.write(value)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:  # noqa: BLE001  # any failure maps to one code, so no private name reaches the log
+        sys.exit(PRIVATE_ERROR)

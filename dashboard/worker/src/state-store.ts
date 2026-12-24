@@ -48,7 +48,14 @@ import { ATTENTION_SCHEMA, AttentionState, migrateAttentionSequence } from './at
 import { OPS_APPS } from './ops-client.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { probeStatusDoc, type ProbeTarget } from './probe.ts';
-import { policySetting, splitsSetting, type PolicySetting, type SplitsSetting } from './settings.ts';
+import {
+  policySetting,
+  signalsSetting,
+  splitsSetting,
+  type PolicySetting,
+  type SignalsSetting,
+  type SplitsSetting,
+} from './settings.ts';
 import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
 import {
   homeCatalog,
@@ -319,6 +326,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The pushed splits of the private apps' directories (settings.ts), for the scope of a private item's fix. */
   protected readonly splitsSetting: SplitsSetting;
 
+  /** The pushed cards of the private apps' errors (settings.ts). */
+  protected readonly signalsSetting: SignalsSetting;
+
   /** The splits in force, none before the first serialized call (loadPolicy). */
   private fixSplits: FixSplits = {};
 
@@ -343,7 +353,8 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The status history's table (status-days.ts). */
   protected readonly statusDays: StatusDays;
 
-  protected readonly registry: RegistryDef;
+  /** The registry, from the first serialized call on with the private apps' cards (loadPolicy). */
+  protected registry: RegistryDef;
 
   protected readonly desired: DesiredState;
 
@@ -374,6 +385,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.registry = catalog.registry;
     this.policySetting = policySetting(env.DB, ctx.storage.kv, catalog.registry);
     this.splitsSetting = splitsSetting(env.DB, ctx.storage.kv);
+    this.signalsSetting = signalsSetting(env.DB, ctx.storage.kv, catalog.registry);
     this.privateBytes = catalog.privateBytes;
     this.desired = catalog.desired;
     this.capabilities = catalog.capabilities;
@@ -705,11 +717,16 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   /**
    * The pushed settings, before a serialized call: the ops policy's version in force (settings.ts), none only when none
-   * was ever accepted, and the private apps' splits.
+   * was ever accepted, the private apps' splits and their cards.
    */
   private async loadPolicy(): Promise<void> {
-    const [policy, splits] = await Promise.all([this.policySetting.current(), this.splitsSetting.current()]);
+    const [policy, splits, registry] = await Promise.all([
+      this.policySetting.current(),
+      this.splitsSetting.current(),
+      this.signalsSetting.current(),
+    ]);
     this.fixSplits = splits ?? {};
+    this.registry = registry ?? this.registry;
     const state = policy ?? (this.policySetting.refusal ? POLICY_INVALID : POLICY_MISSING);
     if (state === this.policyState) return;
     this.policyState = state;

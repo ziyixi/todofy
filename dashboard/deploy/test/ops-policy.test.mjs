@@ -14,7 +14,18 @@ const CLI = fileURLToPath(new URL('../../tools/ops-policy.mjs', import.meta.url)
 const POLICY = readFileSync(new URL('../../worker/test/fixtures/ops-policy.json', import.meta.url), 'utf8');
 const CATALOG = readFileSync(new URL('../../worker/test/fixtures/private-catalog.json', import.meta.url), 'utf8');
 const SPLITS = '{"splits":{"private/demo":["README.md","web"]},"version":1}';
-const VALUES = ['Asia/Tokyo', 'synthetic_refresh', 'synthetic/guarded', 'R-mail-hero-41', 'private/demo'];
+const SIGNALS = JSON.stringify({
+  cards: [{ source: 'demo-one', code: 'synthetic_idle', name: '演示', loss: 'nothing', repair: 'self' }],
+  version: 1,
+});
+const VALUES = [
+  'Asia/Tokyo',
+  'synthetic_refresh',
+  'synthetic/guarded',
+  'R-mail-hero-41',
+  'private/demo',
+  'synthetic_idle',
+];
 
 /** The policy text with its hash recomputed, as the generator writes it (the sorted keys put `sha256` before `status`). */
 function rehash(text) {
@@ -34,7 +45,7 @@ function run(args) {
   return spawnSync(NODE_EXECUTABLE, [CLI, ...args], { env: {}, encoding: 'utf8' });
 }
 
-function check(policyFile, catalogFile, splitsFile) {
+function check(policyFile, catalogFile, splitsFile, signalsFile) {
   const directory = mkdtempSync(join(tmpdir(), 'ops-policy-check-'));
   try {
     const policyPath = join(directory, 'ops-policy.json');
@@ -49,6 +60,11 @@ function check(policyFile, catalogFile, splitsFile) {
       const splitsPath = join(directory, 'fix-splits.json');
       writeFileSync(splitsPath, splitsFile, { mode: 0o600 });
       args.push(splitsPath);
+    }
+    if (signalsFile !== undefined) {
+      const signalsPath = join(directory, 'private-signals.json');
+      writeFileSync(signalsPath, signalsFile, { mode: 0o600 });
+      args.push(signalsPath);
     }
     return run(args);
   } finally {
@@ -65,10 +81,10 @@ test('the gate checks a compiled policy and its private registration without wri
   assert.equal(valid.status, 0, valid.stderr);
   quiet(valid);
   assert.equal(check(rehash(PRIVATE_RULE), CATALOG).status, 0);
-  const all = check(rehash(PRIVATE_RULE), CATALOG, SPLITS);
+  const all = check(rehash(PRIVATE_RULE), CATALOG, SPLITS, SIGNALS);
   assert.equal(all.status, 0, all.stderr);
   quiet(all);
-  for (const [file, catalog, code = 'OPS_POLICY_INVALID', splits] of [
+  for (const [file, catalog, code = 'OPS_POLICY_INVALID', splits, signals] of [
     [null, undefined],
     ['', undefined],
     [rehash(PRIVATE_RULE), undefined],
@@ -78,6 +94,8 @@ test('the gate checks a compiled policy and its private registration without wri
     [POLICY, CATALOG, 'FIX_SPLITS_INVALID', ''],
     [POLICY, CATALOG, 'FIX_SPLITS_INVALID', SPLITS.replace('README.md', '../README.md')],
     [POLICY, CATALOG, 'FIX_SPLITS_INVALID', SPLITS.padEnd(256 * 1024 + 1)],
+    [POLICY, CATALOG, 'PRIVATE_SIGNALS_INVALID', SPLITS, ''],
+    [POLICY, CATALOG, 'PRIVATE_SIGNALS_INVALID', SPLITS, SIGNALS.replace('demo-one', 'mail-hero')],
     // A changed value without its hash, an operation whose tier is not the app's, an unknown field.
     [POLICY.replace('"max_minutes":17', '"max_minutes":18'), undefined],
     [rehash(POLICY.replace('"tier":"T2","undo":"manual"', '"tier":"T1","undo":"manual"')), undefined],
@@ -85,7 +103,7 @@ test('the gate checks a compiled policy and its private registration without wri
     [POLICY.replace('"lease":{"max_minutes":17}', '"lease":{"max_minutes":17,"extra":1}'), undefined],
     [`${POLICY}\n`, undefined],
   ]) {
-    const result = check(file, catalog, splits);
+    const result = check(file, catalog, splits, signals);
     assert.equal(result.status, 1);
     assert.equal(result.stderr.trim(), code);
     assert.equal(result.stdout, '');

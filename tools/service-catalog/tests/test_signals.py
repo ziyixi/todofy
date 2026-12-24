@@ -1,6 +1,8 @@
 """The signal cards: how an app's, its plugins' and Home's own cards come together, each refused shape, what the
 repository's checks ask of them, and the files written from them."""
 
+import json
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -170,9 +172,11 @@ class CardTests(Case):
         }
         apps["mail"]["dependencies"] = [{"id": "engine", "app": "engine"}, {"id": "tasks", "app": "tasks"}]
         apps["tasks"] = app("tasks", row("late"))
-        self.assertEqual(signals.uncovered_dependencies(self.load(**apps), apps), ["mail/engine"])
+        self.assertEqual(
+            signals.uncovered_dependencies(self.load(**apps), apps, signals.read_by_home(apps)), ["mail/engine"]
+        )
         apps["mail"]["signals"][0]["dependencies"] = ["mail/engine"]
-        self.assertEqual(signals.uncovered_dependencies(self.load(**apps), apps), [])
+        self.assertEqual(signals.uncovered_dependencies(self.load(**apps), apps, signals.read_by_home(apps)), [])
         apps["mail"]["signals"][0]["dependencies"] = ["mail/other"]
         self.refused("not declared: mail/other", **apps)
 
@@ -190,6 +194,76 @@ class CardTests(Case):
         self.write(own, "it('reports copy_failed')")
         self.assertEqual(signals.missing_tests(found, self.root), [])
         self.refused("a fault test", mail=app("mail", row("stuck", NOW + f'test = "{own}"\n')))
+
+
+class PrivateTests(Case):
+    """The cards of private apps: read beside the public ones, and Home's setting written from them."""
+
+    def private(self, **private: dict) -> signals.Signals:
+        public = {"mail": app("mail", row("stuck")), "ui": {**app("ui"), "signals_none": "没有可报的错"}}
+        return signals.load_private(self.root, public, private)
+
+    def refused_private(self, message: str, **private: dict) -> None:
+        with self.assertRaisesRegex(signals.SignalError, message):
+            self.private(**private)
+
+    def test_they_stand_under_the_entry_that_answers_for_the_app(self):
+        mine = row(
+            "jam", NOW + 'explains = [{ source = "mail", code = "stuck" }]\ntest = "demo/tests/test_status.py"\n'
+        )
+        found = self.private(demo=app("demo", mine, plugins=("copy",)))
+        self.assertEqual([card.key for card in found.all()], ["demo-ops/copy_failed", "demo-ops/jam"])
+        self.assertEqual(found.find("demo-ops", "jam").explains, (("mail", "stuck"),))
+
+    def test_none_is_asked_for_before_the_first_app_has_any(self):
+        self.assertEqual(self.private(demo=app("demo"), other=app("other")).all(), [])
+        self.refused_private("other.signals .no card", demo=app("demo", row("jam")), other=app("other"))
+
+    def test_refused_private_cards(self):
+        for name, message, text in (
+            ("a public card that is not there", "no public card", 'explains = [{ source = "mail", code = "gone" }]\n'),
+            ("a cause that is not there", "no card", 'caused_by = [{ source = "mail", code = "gone" }]\n'),
+            (
+                "a circle through a public card",
+                "a circle",
+                'caused_by = [{ source = "mail", code = "stuck" }]\nexplains = [{ source = "mail", code = "stuck" }]\n',
+            ),
+        ):
+            with self.subTest(name):
+                self.refused_private(message, demo=app("demo", row("jam", NOW + text)))
+        self.refused_private("a public app's", mail=app("mail", row("jam")))
+        # Only a private card may explain a public one: a public card says it in caused_by.
+        self.refused("explains", mail=app("mail", row("stuck", NOW + 'explains = [{ code = "late" }]\n'), row("late")))
+
+    def cli(self, private: Path, output: Path) -> subprocess.CompletedProcess[str]:
+        command = [sys.executable, str(self.root / "tools/service-catalog/signals.py")]
+        return subprocess.run(
+            [*command, "--private", str(private), "--output", str(output)], capture_output=True, text=True, check=False
+        )
+
+    def test_the_command_writes_the_setting_or_one_code(self):
+        self.write("tools/service-catalog/signals.py", Path(signals.__file__).read_text(encoding="utf-8"))
+        self.write("mail/app.toml", f'entries = [{{ id = "mail" }}]\n[[signals]]\n{row("stuck")}')
+        self.write("private/demo/app.toml", f"[[signals]]\n{row('jam')}")
+        output = self.root / "signals.json"
+        done = self.cli(self.root / "private", output)
+        self.assertEqual((done.returncode, done.stdout + done.stderr), (0, ""))
+        self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+        card = {
+            "source": "demo-ops",
+            "code": "jam",
+            "name": "演示错误",
+            "loss": "now",
+            "loss_text": "收不到新邮件",
+            "repair": "claude",
+            "wait_minutes": signals.WAIT_DEFAULT,
+        }
+        self.assertEqual(json.loads(output.read_text(encoding="utf-8")), {"cards": [card], "version": 1})
+        output.unlink()
+        self.write("private/demo/app.toml", f"[[signals]]\n{row('jam', 'loss = 7')}")
+        done = self.cli(self.root / "private", output)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", "PRIVATE_SIGNALS_FAILED\n"))
+        self.assertFalse(output.exists())
 
 
 class FileTests(Case):

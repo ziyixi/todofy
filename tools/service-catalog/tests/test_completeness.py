@@ -843,6 +843,31 @@ metadata:
             findings(), [("PLATFORM_WORKLOAD_UNLABELLED", "beta", "vps"), ("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")]
         )
 
+    def test_the_cards_of_private_apps_under_the_same_rules(self):
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        public = catalog.load_catalog(fixture.root)
+
+        def findings() -> list[tuple[str, str]]:
+            return [(f.code, f.app) for f in completeness.private_signal_findings(public, private)]
+
+        needs = '[[dependencies]]\nid = "engine"\napp = "external"\n'
+        fixture.write("private/alpha/app.toml", needs)
+        self.assertEqual(findings(), [])
+        test = "alpha/tests/test_status.py"
+        proved = f'test = "{test}"\ndependencies = ["alpha/engine"]\n'
+        fixture.write("private/alpha/app.toml", needs + card("engine_silent", extra=""))
+        self.assertEqual(
+            findings(), [("PLATFORM_SIGNAL_DEPENDENCY", "alpha"), ("PLATFORM_SIGNAL_UNPROVEN", "alpha-ops")]
+        )
+        fixture.write("private/ops/signal_baseline.json", signals.baseline_text(["alpha-ops/engine_silent"]))
+        fixture.write("private/alpha/app.toml", needs + card("engine_silent", extra=proved))
+        self.assertEqual(findings(), [("PLATFORM_SIGNAL_BASELINE", "alpha-ops"), ("PLATFORM_SIGNAL_TEST", "alpha-ops")])
+        fixture.write(f"private/{test}", "engine_silent")
+        with contextlib.redirect_stdout(io.StringIO()):
+            completeness.main(["--root", str(fixture.root), "--private", str(private), "--write-baseline"])
+        self.assertEqual(findings(), [])
+
     def test_private_checkout_under_the_same_rules(self):
         """A synthetic private checkout: each directory with an app.toml is an application; its files are the evidence,
         and a Worker config or workload outside any application is a finding. The CLI prints codes only."""

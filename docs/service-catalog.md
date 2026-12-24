@@ -351,6 +351,11 @@ Home's own cards are in `dashboard/app.toml`: about itself (`source` left out), 
 "cloudflare"`) and about any app (`source = "*"`, such as an app that cannot be reached). An app that can report nothing
 says why in `signals_none` instead of cards; so does a plugin.
 
+A private app writes its cards in its own `app.toml`, the same way. They are no part of the public registry: `signals.py
+--private` checks them beside the public ones and writes them as Home's setting `private_signals`
+([Settings](ci-cd.md#settings)), under the entry that reads the app's status (`<app>-ops`). A public card cannot name a
+private one as its cause, so the private card says it: `explains` lists the public errors that follow from it.
+
 `catalog.py` refuses a card that lacks or contradicts something and writes them all to
 `dashboard/worker/src/registry-signals.ts`. `completeness.py` then finds what no card can show: a dependency whose
 failure nobody reports (Home itself reports an app it reads; another app needs a card's `dependencies`), and a new card
