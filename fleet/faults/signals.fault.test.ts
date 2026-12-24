@@ -4,14 +4,15 @@
  */
 import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import { expect, serviceTest } from '@ziyixi/service-test';
-import { Observer } from './report.ts';
+import { Observer, type Draft } from './report.ts';
 
 type App = 'fleet' | 'newsletter' | 'codex-gateway';
+type Report = Draft<HostReport>;
 /** What a report says of a fault. It gets the observer for the times in it. */
-type Fault = (report: HostReport, observer: Observer) => void;
-type Newsletter = HostReport['newsletter'];
-type Workload = NonNullable<NonNullable<HostReport['workload_inventory']>['workloads']>[number];
-type Runtime = NonNullable<HostReport['runtime']>['workloads'][number];
+type Fault = (report: Report, observer: Observer) => void;
+type Newsletter = Report['newsletter'];
+type Workload = NonNullable<NonNullable<Report['workload_inventory']>['workloads']>[number];
+type Runtime = NonNullable<Report['runtime']>['workloads'][number];
 
 const DAY = 24 * 60;
 const REVISION = '1'.repeat(40);
@@ -43,7 +44,7 @@ const daemonFault = (code: string): [string, Fault] => {
   return [
     code,
     (report) => {
-      report.daemons = { ...report.daemons, [name]: { state } } as HostReport['daemons'];
+      report.daemons = { ...report.daemons, [name]: { state } } as Report['daemons'];
     },
   ];
 };
@@ -120,7 +121,9 @@ const FAULTS: Readonly<Record<App, Readonly<Record<string, Fault>>>> = {
     newsletter_config_stale: config((observer) => ({ last_attempt_time: observer.ago(60) })),
     newsletter_config_pending: config(() => ({ wanted_digest: '3'.repeat(64) })),
     newsletter_config_pinned: config(() => ({ pinned_digest: DIGEST })),
-    newsletter_config_unobserved: newsletter(() => ({ config_sync: null })),
+    newsletter_config_unobserved: (report) => {
+      delete report.newsletter.config_sync;
+    },
   },
   'codex-gateway': {
     ...workloadFaults('codex-gateway'),
@@ -133,7 +136,7 @@ const FAULTS: Readonly<Record<App, Readonly<Record<string, Fault>>>> = {
 /** What a healthy server's report says of each app: these are no errors, but cards name them too. */
 const WELL: Readonly<Record<App, readonly string[]>> = {
   fleet: [],
-  newsletter: ['newsletter_delivery_accepted', 'newsletter_config_current'],
+  newsletter: ['newsletter_config_current', 'newsletter_delivery_accepted'],
   'codex-gateway': [],
 };
 

@@ -9,6 +9,13 @@ const WRITTEN_AT = '2026-10-03T00:00:00Z';
 /** The synthetic key of BUILD.bazel. */
 const KEY = 'd'.repeat(64);
 
+/** What a test may still write into. */
+export type Draft<T> = T extends readonly (infer E)[]
+  ? Draft<E>[]
+  : T extends object
+    ? { -readonly [K in keyof T]: Draft<T[K]> }
+    : T;
+
 /** The report of a server on which all is well, observed at `at`. */
 export const healthy = (at = new Date().toISOString()): HostReport =>
   JSON.parse(HEALTHY.replaceAll(WRITTEN_AT, at)) as HostReport;
@@ -53,9 +60,10 @@ export class Observer {
   }
 
   /** The next report: a healthy server but for what `change` writes into it. */
-  async report(change: (report: HostReport) => void = () => undefined): Promise<void> {
+  async report(change: (report: Draft<HostReport>) => void = () => undefined): Promise<void> {
     this.#sequence += 1;
-    const report = { ...healthy(this.ago(0)), sequence: this.#sequence, receipt_id: randomUUID() };
+    const report = healthy(this.ago(0)) as Draft<HostReport>;
+    Object.assign(report, { sequence: this.#sequence, receipt_id: randomUUID() });
     change(report);
     const answer = await send(this.#service, report);
     if (answer.status !== 200) throw new Error(`refused: ${String(answer.status)} ${await answer.text()}`);

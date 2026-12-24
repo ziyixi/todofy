@@ -934,6 +934,7 @@ loss_text = "用完后，所有应用会停到下个账期"
 wait_minutes = 0
 repair = "claude"
 note = "用到套餐含量的 80% 以上。在「用量」里看是谁用得最多，先让最大的那个少用；只删代码里的浪费，不停掉应用。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -944,6 +945,7 @@ loss_text = "今天再用 Workers AI 会另外收费或失败，明天重算"
 wait_minutes = 0
 repair = "claude"
 note = "用到每天免费额度的 80% 以上。在「用量」里看是谁用得最多，只删代码里的浪费。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -953,6 +955,7 @@ loss = "later"
 loss_text = "超出套餐含量，要另外收费或碰到消费上限"
 repair = "claude"
 note = "用到套餐含量的 80% 以上。在「用量」的资源表里看哪一份最大，该清理就改它的保留规则；删数据先问主人。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -962,6 +965,7 @@ loss = "later"
 loss_text = "满了以后，那个应用的新数据存不进来"
 repair = "claude"
 note = "一个数据库用到上限的 80% 以上。在「用量」的资源表里看是哪一个，改它的保留规则；删数据先问主人。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -972,6 +976,7 @@ loss_text = "用完后，所有应用会停到第二天"
 repair = "claude"
 caused_by = [{ code = "do_duration_high" }]
 note = "一个命名空间就占了大半的时长。看它有没有一直醒着。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -981,6 +986,7 @@ loss = "later"
 loss_text = "照这个速度，账期末所有应用会停"
 repair = "claude"
 note = "按现在的速度推算，账期结束前会超过套餐含量。在「用量」里看是谁用得最多，先让批量任务慢下来。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -990,6 +996,7 @@ loss = "later"
 loss_text = "照这个速度，账期末所有应用会停"
 repair = "claude"
 note = "按近 7 天的速度，减去登记过的批量任务，账期结束前会用完；指标 days_left 是还能用几天。先让最大的那个少用；登记过的批量任务不会被自动停掉。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -1000,6 +1007,7 @@ loss_text = "一直这样，账期末额度会不够"
 wait_minutes = 0
 repair = "claude"
 note = "昨天（UTC）超过了过去四周同一星期几中位数的三倍，也没有登记的批量任务能解释。在「用量」里看那一天是谁用得最多：是预期的就登记，不是就修。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -1009,6 +1017,7 @@ loss = "later"
 loss_text = "数据比说好的多，以后会占满空间"
 repair = "claude"
 note = "指标里是哪一份超过了它在 app.toml 登记的大小。该清理就改它的保留规则；确实需要，就调高登记的数。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
 
 [[signals]]
 source = "cloudflare"
@@ -1018,3 +1027,4 @@ loss = "now"
 loss_text = "有个没有登记的 Worker 在出错"
 repair = "claude"
 note = "这个 Worker 不属于任何登记的应用。在 Cloudflare 的用量里看它的名字，再看它最近一次发布。"
+test = "dashboard/faults/cloudflare.fault.test.ts"
