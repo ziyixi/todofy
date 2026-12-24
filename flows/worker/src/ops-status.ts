@@ -25,12 +25,8 @@ export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
     () => {
       const signals = [
         ...(facts.access ? [] : [statusSignal('access_not_configured', Severity.CRITICAL, {})]),
-        ...(facts.failedRuns > 0
-          ? [statusSignal('run_failed', Severity.WARNING, { failed_runs: facts.failedRuns })]
-          : []),
-        ...(facts.stuckFlows > 0
-          ? [statusSignal('start_stuck', Severity.WARNING, { stuck_flows: facts.stuckFlows })]
-          : []),
+        ...(facts.failedRuns > 0 ? [statusSignal('run_failed', Severity.WARNING, { count: facts.failedRuns })] : []),
+        ...(facts.stuckFlows > 0 ? [statusSignal('start_stuck', Severity.WARNING, { count: facts.stuckFlows })] : []),
       ];
       const own = {
         counters: {
