@@ -19,8 +19,10 @@ export interface CodeLabel {
   /** A few words for lists and cards. */
   title: string;
   /** What happened and what the Worker does next. The only copy of this text: keep it in step
-   *  with the Worker's behaviour (worker/todofy/core/vocab.py holds the codes, not the text). */
+   *  with the Worker's behaviour (worker/src/core/vocab.ts holds the codes, not the text). */
   detail: string;
+  /** The same once the Worker has given the mail up (failed_summary), where `detail` promises another try. */
+  gaveUp?: string;
 }
 
 // The four task states are older rows' (Todofy wrote tasks until 2026-10-21); no row reaches them any more.
@@ -46,8 +48,13 @@ export const EVENT_ERRORS: Record<EventErrorName, CodeLabel> = {
   summary_failed: {
     title: '模型暂时不可用',
     detail: '模型暂时不可用（5xx、超时、网络错误或空输出），会按退避自动重试最多 7 天',
+    gaveUp: '模型暂时不可用（5xx、超时、网络错误或空输出），已停止自动重试',
   },
-  llm_quota: { title: '模型限流', detail: '模型返回限流（429），会按 Retry-After 与退避自动重试' },
+  llm_quota: {
+    title: '模型限流',
+    detail: '模型返回限流（429），会按 Retry-After 与退避自动重试',
+    gaveUp: '模型返回限流（429），已停止自动重试',
+  },
   llm_budget_exhausted: {
     title: '今日模型预算用完',
     detail: '当日模型 token 预算已用完，推迟到预算恢复后继续，不会丢弃',

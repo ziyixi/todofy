@@ -1,21 +1,24 @@
 /** Owner API reads (runtime/api.ts). Pages are keyset cursors on (created_at, event_id). */
+import { BRIEF_SOURCE_CHARS } from '../mailbox.ts';
 import { ACTIVE, ATTENTION, DUE, REAL_MAIL, type Query } from './index.ts';
 
-export const EVENT_SUMMARY =
-  'event_id, state, last_error_code, attempt_count, task_id, created_at, updated_at, next_attempt_at, imported';
-
-const summaryOf = (column: string): string =>
-  `(SELECT s.${column} FROM summaries s WHERE s.event_id = mail_events.event_id)`;
+const summaryOf = (value: string): string =>
+  `(SELECT ${value} FROM summaries s WHERE s.event_id = mail_events.event_id)`;
 
 /**
- * A page of events and which mail each one is: from its summary's row, or the stored mail while it has none. The index
- * is named: with a bound on each side of the time SQLite would leave the state's index for the one by time.
+ * A page of events and which mail each one is: from its summary's row, or the stored mail while it has none. The task
+ * a mail became stands in its summary's row too; an event has one of its own from when Todofy wrote tasks (until
+ * 2026-10-21). The index is named: with a bound on each side of the time SQLite would leave the state's index for the
+ * one by time.
  */
 function eventPage(indexName: string, where: string, order: 'ASC' | 'DESC'): Query {
   return {
     sql:
-      `SELECT ${EVENT_SUMMARY}, coalesce(${summaryOf('subject')}, json_extract(payload, '$.message.subject')) AS subject,` +
-      ` ${summaryOf('brief')} AS brief FROM mail_events INDEXED BY ${indexName}` +
+      'SELECT event_id, state, last_error_code, attempt_count, created_at, updated_at, next_attempt_at, imported,' +
+      ` coalesce(nullif(task_id, ''), ${summaryOf('s.task_id')}) AS task_id,` +
+      ` coalesce(${summaryOf('s.subject')}, json_extract(payload, '$.message.subject')) AS subject,` +
+      ` ${summaryOf('s.brief')} AS brief, ${summaryOf(`substr(s.summary, 1, ${BRIEF_SOURCE_CHARS})`)} AS head` +
+      ` FROM mail_events INDEXED BY ${indexName}` +
       ` WHERE source_id = ? AND ${where} AND ${REAL_MAIL} ORDER BY created_at ${order}, event_id ${order} LIMIT ?`,
     indexName,
   };
