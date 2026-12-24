@@ -1,4 +1,0 @@
-load("//tools/service-kit:defs.bzl", "service_fakes")
-
-# Tasks' TaskInbox for its callers' fault tests: `@ziyixi/service-test/notify`.
-service_fakes(deps = ["//proto/tasks/inbox/v1:ts"])

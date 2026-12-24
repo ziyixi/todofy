@@ -28,8 +28,9 @@ icon = "workflow"
 accent = "blue"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts).
-app_only_signals = ["access_not_configured", "maintenance_mode", "run_failed", "start_stuck", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
+# Every code its Ops status reports (worker/src/ops-status.ts) but `start_stuck`: only the flows that watch for changes
+# start by themselves, so that one is on Home's stage 网页监视 › 交给 Tasks.
+app_only_signals = ["access_not_configured", "maintenance_mode", "run_failed", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 42
 worker = "flows"
 position = 45

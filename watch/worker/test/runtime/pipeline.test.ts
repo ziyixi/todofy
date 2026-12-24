@@ -1,6 +1,6 @@
 /**
  * The noise pipeline in workerd (../../../docs/design.md §5), stage by stage, against synthetic sites: every fetch tier
- * that v1 has, the short-circuits, the health gate (BROKEN after 3, the digest event once, the auto-pause after 14
+ * that v1 has, the short-circuits, the health gate (BROKEN after 3, its event once, the auto-pause after 14
  * days), GBK pages that name their charset only in a meta tag, UTF-16 pages, an omitted </head>, the masks (relative
  * times in English and Chinese), ignored lines (and a change pending meanwhile), every typed trigger, the confirmation
  * fetch, flicker, a third version, the confirmation window, a check that throws, the bounds of the changes table, and
@@ -106,13 +106,6 @@ describe('tier 2: HTML text', () => {
     ]);
     expect(confirmed?.summary).toBe('新增 1 行，删除 1 行');
     expect(confirmed?.watchDisplayName).toBe('html');
-    // The notification outbox got the event (W3 delivers it): IDs, kind and policy only.
-    const events = await h.sql<{ kind: string; watch_id: string; change_id: string; policy: string }>(
-      'SELECT kind, watch_id, change_id, policy FROM notifications',
-    );
-    expect(events).toEqual([
-      { kind: 'change_confirmed', watch_id: 'html', change_id: confirmed?.name.split('/').pop(), policy: 'digest' },
-    ]);
 
     // Acknowledged, it leaves the inbox; the same page again is no change.
     await h.api.acknowledgeChange({ name: confirmed?.name ?? '', requestId: op() });
@@ -563,7 +556,7 @@ describe('a check that throws after its fetch', () => {
 });
 
 describe('stage 0: the health gate', () => {
-  it('non-2xx three times makes the watch BROKEN with one digest event; a success makes it ACTIVE again', async () => {
+  it('non-2xx three times makes the watch BROKEN with one event; a success makes it ACTIVE again', async () => {
     const url = 'https://flaky.example.com/p';
     h.sites.html(url, page('P', '<p>A page that will start failing soon enough.</p>'));
     await watchOf('flaky', { uri: url });
@@ -578,9 +571,9 @@ describe('stage 0: the health gate', () => {
     expect(broken.health?.lastHttpStatus).toBe(500);
     expect(broken.health?.consecutiveFailureCount).toBe(3);
     await later();
-    // One digest event per run of failures, never urgent.
-    expect(await h.sql('SELECT kind, policy FROM notifications WHERE watch_id = ?', 'flaky')).toEqual([
-      { kind: 'watch_broken', policy: 'digest' },
+    // One event per run of failures.
+    expect(await h.sql('SELECT kind FROM notifications WHERE watch_id = ?', 'flaky')).toEqual([
+      { kind: 'watch_broken' },
     ]);
     // No change was ever recorded: a failure is never "no change" nor a change.
     expect(await changes('flaky')).toEqual([]);

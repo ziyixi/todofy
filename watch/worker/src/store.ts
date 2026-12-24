@@ -1,6 +1,6 @@
 /**
  * WatchState's SQLite storage (../../docs/design.md §6): every watch, snapshot, change, host and robots.txt verdict,
- * the daily ledger, the AIP-155 request log, the notification outbox, PreviewWatch's recent fetches and Home's operation
+ * the daily ledger, the AIP-155 request log, the private event feed, PreviewWatch's recent fetches and Home's operation
  * runs (op-runs.ts), in the Durable Object's own database. No D1; evidence objects live in R2 (evidence.ts) and the
  * daily backup's copies in their own bucket (backup.ts). Synchronous (the Durable Object's SQL API), so a group of
  * writes in one `transactionSync` is atomic.
@@ -8,9 +8,8 @@
  * Every table is bounded: WATCHES_MAX watches; per watch SNAPSHOTS_KEPT snapshots (plus the notified, the pending, the
  * previous check's and the READS_KEPT remembered ones), SUPPRESSED_KEPT suppressed and CHANGES_KEPT changes in all (the oldest acknowledged, then
  * suppressed, then confirmed ones go first; never a pending one or the CONFIRMED_KEPT newest confirmed ones); one row
- * per host and per day; request IDs for a day; URL fetch times for URL_MIN_SPACING_MS; notifications for
- * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for 30 days; the hourly
- * counts (activity.ts) for ACTIVITY_KEPT_MS;
+ * per host and per day; request IDs for a day; URL fetch times for URL_MIN_SPACING_MS; events for
+ * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the hourly counts (activity.ts) for ACTIVITY_KEPT_MS;
  * operation runs for op-runs.ts's retention, at most MAX_RUNS started and MAX_REFUSED refused ones.
  *
  * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
@@ -22,7 +21,6 @@
  * Nothing here logs. Rows hold the owner's personal data (URLs, page text); they leave the object only through the
  * owner API behind Access.
  */
-import { pruneOutbox } from '@ziyixi/notify-kit';
 import { OP_RUNS_SCHEMA } from '@ziyixi/ops-kit';
 import { MeteredStore, type SqlValue as Value } from '@ziyixi/worker-kit/store';
 import {
@@ -130,7 +128,8 @@ const SCHEMA_V1 = [
   // PreviewWatch's recent fetches (preview.ts PreviewCache): a few rows of minutes; the body gzipped.
   `CREATE TABLE IF NOT EXISTS previews (key TEXT PRIMARY KEY, at INTEGER NOT NULL, meta TEXT NOT NULL, body BLOB)`,
   `CREATE TABLE IF NOT EXISTS requests (request_id TEXT PRIMARY KEY, rpc TEXT NOT NULL, resource TEXT NOT NULL, response TEXT NOT NULL, at INTEGER NOT NULL)`,
-  // The outbox later steps deliver from (notify.ts): IDs, kinds and policies only.
+  // The private feed's events: IDs and kinds only. `policy` and `delivered_at` belonged to the notices Watch sent to
+  // Tasks itself until 2026-12-24; they stay because older backups hold them.
   `CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL CHECK (kind IN ('change_confirmed', 'watch_broken', 'watch_paused')),
@@ -149,41 +148,6 @@ const SCHEMA_V2 = [
   // When each URL was last requested (a check or a preview): the same URL is never fetched again within
   // URL_MIN_SPACING_MS, whoever asks.
   `CREATE TABLE IF NOT EXISTS url_fetches (url TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
-];
-
-const SCHEMA_V3 = [
-  // The undelivered events, by policy (notify.ts pendingEvents and the urgent check of every alarm): a partial index
-  // holds only what waits, so an idle alarm reads nothing of the delivered history.
-  `CREATE INDEX IF NOT EXISTS notifications_pending ON notifications (policy, id) WHERE delivered_at IS NULL`,
-  // The sink's own inbox (tasks.ts; Todofy's task intents, todofy.ts, until 2026-10-21): each request frozen with the
-  // events it took over, until its task exists. `state`: open (not created yet: sent again), then recorded (Tasks
-  // created it), refused, expired or superseded (an open row surely never created, folded into a later digest, or
-  // settled unsent by a restore: code `restored`, restore.ts); held
-  // was Todofy's (recorded, its tasks not all created) and is written no more. `payload` is the request's wire JSON
-  // (the owner's watch names, never page text or a watched URL) and `event_ids` the outbox rows it took (IDs only),
-  // both kept while open and cleared at the end; `known_unrecorded` is 1 while every answer said nothing was created (0
-  // after a lost answer); `recorded_at` is when it was created (the daily budget counts by that day). The row (ID,
-  // kind, day, state, code) is kept 30 days (@ziyixi/notify-kit, whose OUTBOX_SCHEMA is this table for new apps).
-  `CREATE TABLE IF NOT EXISTS intents (
-    intent_id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('digest', 'urgent')),
-    day TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    events INTEGER NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('open', 'held', 'recorded', 'refused', 'expired', 'superseded')),
-    event_ids TEXT NOT NULL DEFAULT '[]',
-    known_unrecorded INTEGER NOT NULL DEFAULT 1,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    next_at INTEGER NOT NULL,
-    last_code TEXT,
-    recorded_at INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  )`,
-  // The due work (state, next_at), what ended in a window (state, updated_at: ops-v1), what was created today.
-  `CREATE INDEX IF NOT EXISTS intents_state ON intents (state, next_at)`,
-  `CREATE INDEX IF NOT EXISTS intents_settled ON intents (state, updated_at)`,
-  `CREATE INDEX IF NOT EXISTS intents_recorded ON intents (recorded_at) WHERE recorded_at IS NOT NULL`,
 ];
 
 const SCHEMA_V4 = {
@@ -390,7 +354,6 @@ export class Store extends MeteredStore {
     const version = this.version();
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
     if (version < 2) for (const statement of SCHEMA_V2) this.sql.exec(statement);
-    if (version < 3) for (const statement of SCHEMA_V3) this.sql.exec(statement);
     if (version < 4) this.addColumns('changes', SCHEMA_V4);
     if (version < 5) {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS evidence_snapshots (
@@ -426,6 +389,8 @@ export class Store extends MeteredStore {
       for (const statement of SCHEMA_V10) this.sql.exec(statement);
       this.addColumns('url_fetches', { prev_at: 'INTEGER' });
     }
+    // Version 3 was the outbox of Watch's own notices to Tasks, until 2026-12-24. A store from before keeps its table
+    // `intents` and the index `notifications_pending` for one more release, so that this one can be rolled back.
     if (version < SCHEMA_VERSION)
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
   }
@@ -639,21 +604,6 @@ export class Store extends MeteredStore {
     this.run(`DELETE FROM changes WHERE id = ?`, id);
   }
 
-  /** How many changes of a watch were told since the change ID `from`, counted up to `limit`. */
-  toldSince(watchId: string, from: string, limit: number): number {
-    let count = 0;
-    for (const state of ['confirmed', 'acknowledged'])
-      count +=
-        this.one<{ n: number }>(
-          `SELECT count(*) AS n FROM (SELECT 1 FROM changes WHERE watch_id = ? AND state = ? AND id >= ? LIMIT ?)`,
-          watchId,
-          state,
-          from,
-          limit,
-        )?.n ?? 0;
-    return count;
-  }
-
   /** A page of changes, newest first. */
   changes({ watchId, states, from, before, limit }: ChangeQuery): ChangeRow[] {
     // Several states are read on the walk by ID (the `+` keeps the index by state out of it): newest first without
@@ -785,24 +735,16 @@ export class Store extends MeteredStore {
     );
   }
 
-  // ---- notifications -------------------------------------------------------------------------------------------------
+  // ---- the event feed ------------------------------------------------------------------------------------------------
 
-  enqueue(
-    kind: 'change_confirmed' | 'watch_broken' | 'watch_paused',
-    watchId: string,
-    changeId: string | null,
-    policy: 'digest' | 'urgent' | 'none',
-    now: number,
-  ): void {
-    // NONE needs no Tasks delivery. Settle that delivery at creation, retaining the same immutable event for polling.
+  /** A watch turned BROKEN, or was paused for it: an event of the private feed. */
+  recordHealth(kind: 'watch_broken' | 'watch_paused', watchId: string, now: number): void {
     this.run(
-      `INSERT INTO notifications (kind, watch_id, change_id, policy, created_at, delivered_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO notifications (kind, watch_id, policy, created_at, delivered_at) VALUES (?, ?, 'digest', ?, ?)`,
       kind,
       watchId,
-      changeId,
-      policy === 'none' ? 'digest' : policy,
       now,
-      policy === 'none' ? now : null,
+      now,
     );
   }
 
@@ -819,7 +761,7 @@ export class Store extends MeteredStore {
     return first === undefined ? this.eventHead() : first.id - 1;
   }
 
-  /** The private feed: evidence changes and health transitions (the ordinary outbox's confirmations are Tasks'). */
+  /** The private feed: evidence changes and health transitions. A confirmation an older release wrote is none. */
   watchEvents(after: number, limit: number): WatchEventRow[] {
     return this.all<WatchEventRow>(
       `SELECT id, kind, watch_id, created_at, evidence_only, before_evidence, after_evidence
@@ -868,14 +810,12 @@ export class Store extends MeteredStore {
         ?.id ?? 0;
     const floor = Math.max(expired, cut);
     if (floor > 0) {
-      // Feed positions expire even while an older outbox row still waits for the Tasks handoff.
       this.setMeta('watch_events_floor', String(Math.max(floor, this.eventFloor())));
-      deleted += this.run(`DELETE FROM notifications WHERE id <= ? AND delivered_at IS NOT NULL`, floor);
+      deleted += this.run(`DELETE FROM notifications WHERE id <= ?`, floor);
     }
     const oldestHour = Math.floor((now - ACTIVITY_KEPT_MS) / HOUR);
     deleted += this.run(`DELETE FROM check_hours WHERE hour < ?`, oldestHour);
     deleted += this.run(`DELETE FROM watch_hours WHERE hour < ?`, oldestHour);
-    deleted += pruneOutbox(this, now);
     deleted += this.run(
       `DELETE FROM hosts WHERE host NOT IN (SELECT host FROM watches) AND next_at <= ? AND coalesce(backoff_until, 0) <= ?`,
       now,

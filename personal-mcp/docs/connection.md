@@ -35,8 +35,9 @@ A Claude Code session rooted at either repository does not use this connector, t
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
 Each connection advertises in its MCP instructions that source text is untrusted data. The main connection
-offers the core skill through `assistant_setup` and details through `guide`. The tool list omits redundant schema
-headers and patterns for standard UUID, date and timestamp formats. The SDK still validates the original schemas.
+offers the core skill through `assistant_setup` and details through `guide`. The tool list says of each argument
+only what helps to fill it in ([`listing.ts`](../worker/src/listing.ts)); the SDK still validates the original schemas.
+A tool whose description is "Old name: …" stays until the counts below show that nobody calls it any more.
 `watch_preview` fetches the URL it is given and remains a write. On creation `source.html.keep_landmarks` and
 `trigger.number.direction` (up or down) use the preview and update fields. `recall_search` omits the chart summary.
 If a write loses its reply, verify the state and reuse its original input and request ID when retrying.
@@ -211,8 +212,9 @@ Do not log callback paths, signing secrets or business content. A frozen event k
 through the existing signed delivery attempts; a successful callback records `accepted`. This means the receiver
 accepted it, not that the assistant performed the intended work.
 
-`connection_status` exposes current source-check times and safe delivery/source errors. Home monitors the same
-app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the
+`cloud_status` with app `personal-mcp` answers in `connection` the current source-check times, safe delivery/source errors,
+and how often each tool was called over 90 days (no arguments and no answers are kept). `connection_status` is its old
+name. Home monitors the same app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the
 Ops entrypoint), only every 15 minutes, until the shed's end; a source that may have more to read is still checked
 again a minute later until it has caught up. Its changes then arrive later and none is lost; queued
 deliveries and their retries keep their times. For `cursor_reset_required`, inspect the source recovery state, then stop and recreate only the

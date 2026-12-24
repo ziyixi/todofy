@@ -139,12 +139,12 @@ async function cases(): Promise<Record<string, unknown>> {
     NOW + 32 * MINUTE,
   );
   out['dismissed/read-0'] = cursor(await home.readHome(0, NOW + 33 * MINUTE));
-  // A semantic count change of watch's notify_unsettled is a new occurrence, numbered after the head.
+  // A semantic count change of watch's watches_broken is a new occurrence, numbered after the head.
   const watch = watchDegraded as unknown as OpsStatus;
   statuses.watch = {
     ...watch,
     signals: watch.signals.map((signal) =>
-      signal.code === 'notify_unsettled' ? { ...signal, metrics: { open: 2, failed: 1 } } : signal,
+      signal.code === 'watches_broken' ? { ...signal, metrics: { count: 3 } } : signal,
     ),
   };
   await home.tick(NOW + 60 * MINUTE);

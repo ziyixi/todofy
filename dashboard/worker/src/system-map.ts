@@ -99,6 +99,7 @@ export const PUBLIC_MAP: SystemMap = {
       reading: reading('mailsort', 'decided_today', '封'),
     },
     { id: 'newsletter', title: '每日简报', entry: 'newsletter', column: 2, row: 2, last_signal: DELIVERED },
+    { id: 'flows', title: '自动化', entry: 'flows', column: 2, row: 3 },
     {
       id: 'tasks',
       title: '任务',
@@ -120,7 +121,8 @@ export const PUBLIC_MAP: SystemMap = {
     { source: 'feeds', target: 'newsletter', via: 2, reading: null },
     { source: 'newsletter', target: 'reading', reading: null },
     { source: 'pages', target: 'watch' },
-    { source: 'watch', target: 'tasks', via: 3, reading: reading('watch', 'intents_sent_today', '件') },
+    { source: 'watch', target: 'flows', reading: null },
+    { source: 'flows', target: 'tasks', reading: null },
     { source: 'browsing', target: 'recall' },
     { source: 'recall', target: 'search', via: 4, reading: reading('recall', 'texts_today', '篇正文') },
     { source: 'accounts', target: 'money', via: 5, reading: null },

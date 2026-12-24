@@ -22,14 +22,11 @@ let clock = T0;
 let client: ReturnType<typeof privateClient>;
 
 beforeAll(async () => {
-  h = await startHarness({ tasks: true, evidence: true });
+  h = await startHarness({ evidence: true });
   client = privateClient(h);
 });
 afterEach(async () => {
   await resetWatches(h);
-  await h.sql('DELETE FROM intents');
-  await h.tasks({});
-  await h.tasksState();
 });
 afterAll(async () => {
   await h.dispose();
@@ -98,7 +95,7 @@ describe('WatchApi', () => {
     expect(updated.notifyPolicy).toBe(Watch_NotifyPolicy.NONE);
   });
 
-  it('orders evidence changes as captured, keeps NONE out of Tasks and remains readable after Tasks delivery', async () => {
+  it('orders evidence changes as captured and stays readable a day later', async () => {
     await at(T0 + 3 * DAY);
     const slow = await create('slow', Watch_NotifyPolicy.NONE, true);
     const fast = await create('fast', Watch_NotifyPolicy.DIGEST);
@@ -128,13 +125,7 @@ describe('WatchApi', () => {
       events.map((event) => Number(event.sequence)).sort((a, b) => a - b),
     );
     await at(T0 + 3 * DAY + 15 * HOUR);
-    const tasks = await h.tasksState();
-    expect(tasks.tasks).toHaveLength(1);
-    expect(JSON.stringify(tasks.tasks)).toContain('fast');
-    expect(JSON.stringify(tasks.tasks)).not.toContain('/watches/slow');
     expect((await client.pollWatchEvents({ cursor: baseline.cursor })).events).toHaveLength(2);
-    const [pending] = await h.sql<{ n: number }>(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`);
-    expect(pending?.n).toBe(0);
     // Polling and acknowledging do not alter comparison state or suppress subsequent relevant differences.
     changed(slow.uri, 3);
     await at(clock + 2 * HOUR);
@@ -182,8 +173,7 @@ describe('WatchApi', () => {
     const baseline = await client.pollWatchEvents({ baseline: true });
     for (let index = 0; index < 501; index++)
       await h.sql(
-        `INSERT INTO notifications (kind, watch_id, change_id, policy, created_at, delivered_at) VALUES ('watch_broken', 'bounded', NULL, 'digest', ?, ?)`,
-        clock,
+        `INSERT INTO notifications (kind, watch_id, change_id, policy, created_at) VALUES ('watch_broken', 'bounded', NULL, 'digest', ?)`,
         clock,
       );
     await client.pauseWatch({ name: watch.name, requestId: op() });

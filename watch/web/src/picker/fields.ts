@@ -55,10 +55,10 @@ export function conditionFields(
   return fields;
 }
 
-/** How often the page is looked at, and whether a change also becomes a task; null: neither of the choices. */
+/** How often the page is looked at (null: none of the choices), and whether a change may become a task. */
 export interface Routine {
   readonly minutes: number | null;
-  readonly task: boolean | null;
+  readonly task: boolean;
 }
 
 const EVERY: readonly (readonly [number, string])[] = [

@@ -58,11 +58,10 @@ test('one SQLite Durable Object, private evidence and backup R2, and Browser Run
   for (const key of ['d1_databases', 'kv_namespaces', 'queues', 'ai']) assert.equal(config[key], undefined, key);
 });
 
-test("three service bindings: Tasks' TaskInbox for source watch, Storage's BackupObjects, Home's switcher rows", () => {
-  // Never TasksApi (reads and changes every task) or Ops; Storage only for the backup's second copy, in watch-copies;
+test("two service bindings: Storage's BackupObjects and Home's switcher rows", () => {
+  // Nothing of Tasks: flows makes the tasks about changes. Storage only for the backup's second copy, in watch-copies;
   // Home only for its read-only app switcher rows, written into the page.
   assert.deepEqual(config.services, [
-    { binding: 'TASKS', service: 'tasks', entrypoint: 'TaskInbox', props: { source: 'watch' } },
     {
       binding: 'BACKUP_COPIES',
       service: 'storage',

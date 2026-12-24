@@ -45,19 +45,19 @@ HTTP 是默认抓取方式；浏览器模式保存渲染内容与截图，使用
 私有 WatchApi 按 binding 的 read/read-write 权限开放。助理能用的方法和字段写在 [`assistant/tools.toml`](assistant/tools.toml)，
 用法写在旁边的 `guide.md`（[做法](../tools/assistant/README.md)）；要同时动工作记录的几个工具仍在 Personal MCP。
 拿到钥匙的程序经[程序入口](../api/README.md)走同一个 WatchApi，页面能做的除了恢复备份都能做。
-助理指派的 Watch 可选择 `notify_policy=NONE`：仍记录变化/健康事件，但不创建 Tasks 通知。Intent 和判断关联在 Work；不据此自动改变抓取基线或学习忽略规则。
+助理指派的 Watch 可选择 `notify_policy=NONE`：仍记录变化/健康事件，但自动化不为它建任务。Intent 和判断关联在 Work；不据此自动改变抓取基线或学习忽略规则。
 
-提醒任务由[自动化](../flows/README.md)的两条流程建；切换时刻以前的变化仍由这里通知，发完为止。通知只含 owner 命名、
-触发类型/次数和 Watch 链接，不带页面正文、截图或监视 URL。摘要/紧急通知沿用原有 TaskInbox 日额度和冻结 request ID。确认回调、形成任务与助理完成工作是不同事实。
+提醒任务由[自动化](../flows/README.md)的两条流程建，Watch 自己不建任务。任务只含 owner 起的名称和 Watch 链接，不带页面正文、
+截图或监视 URL。形成任务与助理完成工作是不同事实。
 
 ## 维护
 
 Worker 只做鉴权和对象调用；DO/私有 R2 保存状态与证据，定时工作只用 Alarm。日备份包括除缓存外的所有表及引用的证据，
-空存储自动查找并恢复最新完整备份。旧通知不重发；Home 的 `backup_now` 另做一次手动备份。见[备份/恢复](docs/backup.md)。
-Home 的 `pause_checks`（T2）到期前暂停全部定时检查和待确认变化的复查，owner 的立即检查、通知和备份照常；它不改任何
+空存储自动查找并恢复最新完整备份。Home 的 `backup_now` 另做一次手动备份。见[备份/恢复](docs/backup.md)。
+Home 的 `pause_checks`（T2）到期前暂停全部定时检查和待确认变化的复查，owner 的立即检查和备份照常；它不改任何
 监视，到期或提前结束后 owner 暂停的监视保持暂停。
 
-构建、类型、单元和真实 workerd/CPU 由 Bazel 检查，`faults/` 另让正式产物在 Tasks、证据桶、Storage、Home 或某个网站一直
+构建、类型、单元和真实 workerd/CPU 由 Bazel 检查，`faults/` 另让正式产物在证据桶、Storage、Home 或某个网站一直
 不回话时继续检查别的监视（[写法](../docs/service-kit.md#tests-with-faults)）；测试只访问合成页面。
 
 本机试用：把 `.dev.vars.example` 复制成 `.dev.vars`，在 `worker/` 里运行 `node test/runtime/serve-fake-sites.ts`（假站点）

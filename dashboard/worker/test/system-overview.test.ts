@@ -158,8 +158,8 @@ describe('the overview', () => {
 describe('the map', () => {
   const entries = new Set<unknown>([...REGISTRY.entries.map((entry) => entry.id), 'sample']);
   const part: SystemMap = {
-    stops: [{ id: 'sample', title: '样例', entry: 'sample', column: 2, row: 3 }],
-    links: [{ source: 'pages', target: 'sample', via: 3 }],
+    stops: [{ id: 'sample', title: '样例', entry: 'sample', column: 2, row: 4 }],
+    links: [{ source: 'pages', target: 'sample', via: 4 }],
     base: [],
   };
 
@@ -176,7 +176,7 @@ describe('the map', () => {
     expect(isMapPart(part, entries)).toBe(true);
     expect(joinMap(part).stops.map((stop) => stop.id)).toContain('sample');
     expect(joinMap(undefined)).toBe(PUBLIC_MAP);
-    expect(tracedCounters(PUBLIC_MAP).watch).toEqual(new Set(['fetches_today', 'intents_sent_today']));
+    expect(tracedCounters(PUBLIC_MAP).watch).toEqual(new Set(['fetches_today']));
     expect(tracedCounters(PUBLIC_MAP).tasks).toBeUndefined();
   });
 
@@ -185,16 +185,16 @@ describe('the map', () => {
     expect(new Set(places(PUBLIC_MAP)).size).toBe(PUBLIC_MAP.stops.length);
     const own = (id: string, column: number, row: number) => ({ id, title: '样例', entry: 'sample', column, row });
     const joined = joinMap({
-      stops: [own('free', 2, 3), own('taken', 0, 5), own('beside', 1, 5), own('under', 0, 6)],
+      stops: [own('free', 2, 4), own('taken', 0, 5), own('beside', 1, 5), own('under', 0, 6)],
       links: [
-        { source: 'pages', target: 'free', via: 3 },
+        { source: 'pages', target: 'free', via: 4 },
         { source: 'taken', target: 'beside', via: 5 },
       ],
       base: [],
     });
     const rows = Object.fromEntries(joined.stops.map((stop) => [stop.id, stop.row]));
-    expect(rows).toMatchObject({ accounts: 5, free: 3, taken: 6, beside: 6, under: 7 });
-    expect(joined.links.slice(-2).map((link) => link.via)).toEqual([3, 6]);
+    expect(rows).toMatchObject({ accounts: 5, free: 4, taken: 6, beside: 6, under: 7 });
+    expect(joined.links.slice(-2).map((link) => link.via)).toEqual([4, 6]);
     expect(new Set(places(joined)).size).toBe(joined.stops.length);
   });
 
