@@ -50,12 +50,12 @@ class History(unittest.TestCase):
 
     def test_a_release_after_a_failed_one_says_which_attempt_it_was(self):
         units = {"tasks": {"source": A, "verified_at": at(14)}}
-        found = history.extend(FakeApi(times(A, at(14, 8), [])), REPO, {}, units, NOW, retries={"tasks": (A, 2)})
+        found = history.extend(FakeApi(times(A, at(14, 8), [])), REPO, {}, units, NOW, retries={("tasks", A): 2})
         self.assertEqual(
             found[A], {"merged_at": at(14, 8), "checked_at": None, "units": {"tasks": at(14)}, "attempts": {"tasks": 2}}
         )
         # The commit that failed is another one.
-        other = history.extend(FakeApi({}), REPO, {}, units, NOW, retries={"tasks": (B, 2)})
+        other = history.extend(FakeApi({}), REPO, {}, units, NOW, retries={("tasks", B): 2})
         self.assertNotIn("attempts", other[A])
 
     def test_the_attempts_come_from_the_failures_deploy_counted(self):
@@ -65,8 +65,12 @@ class History(unittest.TestCase):
 
         failed = {"tasks": {"source": A, "count": 2, "at": at(14), "run": 1}}
         done = {"tasks": {"source": B, "attempt": 2}, "watch": {"source": B, "attempt": 4}}
-        self.assertEqual(attempts({"failures": failed, "retried": done}), {"tasks": (A, 3), "watch": (B, 4)})
-        self.assertEqual(attempts({"failures": failed}), {"tasks": (A, 3)})
+        # tasks runs B, which took two attempts, while the release of A fails: neither hides the other.
+        self.assertEqual(
+            attempts({"failures": failed, "retried": done}), {("tasks", A): 3, ("tasks", B): 2, ("watch", B): 4}
+        )
+        # A record from before `retried`.
+        self.assertEqual(attempts({"failures": failed}), {("tasks", A): 3})
         # Without the other writer's file, or with one of another shape, every release counts as the first attempt.
         self.assertEqual(history.attempts(FakeApi({}), REPO, {}), {})
         for broken in ({"failures": []}, {}, []):

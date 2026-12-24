@@ -171,8 +171,8 @@ every Deploy release reads what to run.
   unit runs that commit.
   A Worker without a verified release so far holds no other Worker: it is named in the output `unreleased`, the
   Workers that bind it go on, and the release of each leaves a placeholder for it
-  (`tools/cloud-release/placeholders.py`) until its own succeeds. A VPS service's job still waits for it, since only a
-  Worker's release leaves placeholders.
+  (`tools/cloud-release/placeholders.py`) until its own succeeds. The jobs of a VPS service and of the website still
+  wait for it, since only a Worker's release leaves placeholders.
   An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,

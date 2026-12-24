@@ -580,6 +580,9 @@ class Quarantine(unittest.TestCase):
         self.assertEqual(desired.retried(third, {}, now), third["retried"])
         runs_next = {"tasks": {"state": "converged", "desired": S3, "observed": S3}}
         self.assertEqual(desired.retried(third, {}, runs_next), {})
+        # Entries of another shape are dropped, so they stop no record.
+        for broken in ([], {"tasks": None}, {"tasks": {"attempt": 2}}, {"tasks": {"source": S2, "attempt": "2"}}):
+            self.assertEqual(desired.retried({"retried": broken}, {}, now), {})
 
     def test_the_private_entry_is_the_newest_green_commit_and_its_pin(self):
         green = run(11, S2, T2)

@@ -692,11 +692,16 @@ def lane_failure(found: dict[str, dict], observed: Mapping[str, object]) -> dict
 
 def retried(previous: Mapping[str, object] | None, found: Mapping[str, dict], verdicts: Mapping[str, dict]) -> dict:
     """Per unit that runs a commit whose release failed first: that commit and the attempt that succeeded, for
-    history.json (the count itself ends with the success). It stays until the unit runs another commit."""
+    history.json (the count itself ends with the success). It stays until the unit runs another commit. An entry of
+    another shape is dropped: the count is only shown, so it must never stop a release."""
     carried = (previous or {}).get("retried")
     before = (previous or {}).get("failures")
     failed = {**(before if isinstance(before, dict) else {}), **found}
-    kept = dict(carried) if isinstance(carried, dict) else {}
+    kept = {
+        unit: entry
+        for unit, entry in (carried.items() if isinstance(carried, dict) else ())
+        if isinstance(entry, dict) and type(entry.get("attempt")) is int and isinstance(entry.get("source"), str)
+    }
     kept |= {unit: {"source": e["source"], "attempt": e["count"] + 1} for unit, e in failed.items() if _failure(e)}
     return {
         unit: entry
@@ -856,7 +861,8 @@ def release_plan(
     which holds the units that wait for it; else false), `<unit>_source` and `<unit>_run`. `unreleased` names, as
     `|<unit>|<unit>|`, the Workers without a verified release so far: they hold no Worker that waits for them. The
     account has no such Worker or a placeholder for it, and the waiting Worker's release leaves a placeholder where one
-    is missing (cloud-release/placeholders.py). A VPS service's job still waits: its release leaves no placeholder.
+    is missing (cloud-release/placeholders.py). The jobs of a VPS service and of the website still wait: their releases
+    leave no placeholder.
 
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane

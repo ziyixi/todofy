@@ -46,16 +46,17 @@ def read(api: Reader, repository: str, held: Mapping[str, str]) -> dict[str, dic
         return {}
 
 
-def attempts(api: Reader, repository: str, held: Mapping[str, str]) -> dict[str, tuple[str, int]]:
-    """Per unit, the commit whose release failed first and the attempt that succeeds or succeeded: desired.json's
-    `failures` (a failed release leaves no receipt, so releases.json cannot tell) and, after the success, `retried`."""
+def attempts(api: Reader, repository: str, held: Mapping[str, str]) -> dict[tuple[str, str], int]:
+    """Per unit and commit whose release failed first, the attempt that succeeds or succeeded: desired.json's `failures`
+    (a failed release leaves no receipt, so releases.json cannot tell) and, after the success, `retried`. A unit can
+    stand in both: it runs a retried commit while the release of the next one fails."""
     if DESIRED not in held:
         return {}
     blob = api.call(f"/repos/{repository}/git/blobs/{held[DESIRED]}")
     try:
         desired = json.loads(base64.b64decode(blob["content"])) if isinstance(blob, dict) else {}
-        done = {unit: (entry["source"], entry["attempt"]) for unit, entry in desired.get("retried", {}).items()}
-        return done | {unit: (entry["source"], entry["count"] + 1) for unit, entry in desired["failures"].items()}
+        done = {(unit, entry["source"]): entry["attempt"] for unit, entry in desired.get("retried", {}).items()}
+        return done | {(unit, entry["source"]): entry["count"] + 1 for unit, entry in desired["failures"].items()}
     except (AttributeError, KeyError, TypeError, ValueError):
         return {}
 
@@ -68,7 +69,7 @@ def parse(text: str) -> dict[str, dict]:
     return {row["source"]: {key: row[key] for key in row if key != "source"} for row in found["commits"]}
 
 
-def observed(units: Mapping[str, dict], retries: Mapping[str, tuple[str, int]]) -> list[tuple[str, str, str, int]]:
+def observed(units: Mapping[str, dict], retries: Mapping[tuple[str, str], int]) -> list[tuple[str, str, str, int]]:
     """The verified releases releases.json names now: unit, `main` commit, when it was verified and the attempt."""
     found = []
     for unit, row in units.items():
@@ -81,8 +82,8 @@ def observed(units: Mapping[str, dict], retries: Mapping[str, tuple[str, int]]) 
                 if sub.get("action") == "released"
             ]
         else:
-            source, (failed, attempt) = row.get("source"), retries.get(unit, ("", 1))
-            found.append((unit, source, row.get("verified_at"), attempt if source == failed else 1))
+            source = row.get("source")
+            found.append((unit, source, row.get("verified_at"), retries.get((unit, str(source)), 1)))
     return [
         (unit, source, at, attempt)
         for unit, source, at, attempt in found
@@ -116,7 +117,7 @@ def extend(
     units: Mapping[str, dict],
     now: datetime,
     *,
-    retries: Mapping[str, tuple[str, int]] | None = None,
+    retries: Mapping[tuple[str, str], int] | None = None,
 ) -> dict[str, dict]:
     """`commits` with every release `units` (releases.json) names that is not in it, without those past DAYS."""
     since = (now.astimezone(UTC) - timedelta(days=DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
