@@ -493,7 +493,7 @@ describe('the Tasks sink', () => {
     h.sites.html(url('both'), secret(2));
     h.sites.html(url('later'), secret(1));
     h.sites.set(url('down-later'), down);
-    for (const hour of [1, 3, 5, 7]) await h.run(cut + hour * HOUR);
+    for (const hour of [1, 3, 5, 6]) await h.run(cut + hour * HOUR);
     // The urgent change came after: no task of ours. A failure counts by its first failed check, not by its third.
     expect((await h.tasksState()).calls).toEqual([]);
     expect(
@@ -507,7 +507,7 @@ describe('the Tasks sink', () => {
       { watch_id: 'down-later', kind: 'watch_broken', ours: 0 },
       { watch_id: 'later', kind: 'change_confirmed', ours: 0 },
     ]);
-    expect(await told(cut + 7 * HOUR)).toEqual({ sent: 0, waiting: 1, unsent: 0 });
+    expect(await told(cut + 6 * HOUR)).toEqual({ sent: 0, waiting: 1, unsent: 0 });
 
     await h.step(cut - (cut % DAY) + 14 * HOUR + MINUTE);
     const { tasks, calls, invalid } = await h.tasksState();
