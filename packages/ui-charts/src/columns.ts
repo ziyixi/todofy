@@ -43,7 +43,7 @@ export interface ColumnsOptions {
   readonly every?: number;
   readonly selected?: number;
   readonly pick?: (index: number) => void;
-  /** Extra words for one column's tip (what happened that day). */
+  /** Extra words for one column's tip (what happened that day); without a value they say why there is none. */
   readonly note?: (index: number) => string | undefined;
   /** A line dragged from column to column. The columns are then read through it and open nothing themselves. */
   readonly cursor?: Cursor;
@@ -90,7 +90,7 @@ function columnTip(options: ColumnsOptions, index: number): Tip {
     ...(series.length === 1 ? {} : { colour: each.colour ?? seriesColour(series.indexOf(each)) }),
   }));
   const total = { name: '合计', value: format(sum(recorded, (each) => each.values[index] ?? 0)) };
-  const note = recorded.length === 0 ? '没有记录' : options.note?.(index);
+  const note = options.note?.(index) ?? (recorded.length === 0 ? '没有记录' : undefined);
   return {
     title: options.title?.(index) ?? options.at[index] ?? '',
     // What began and what ended have no sum.
