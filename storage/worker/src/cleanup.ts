@@ -6,8 +6,9 @@
  * starts the plan of a second copy and of the code backup itself (copy-retention.ts, code-retention.ts), Mail Hero
  * starts its own through BackupObjects `retire` and the KV store through its batch commit. An application's namespace
  * the owner switched cleanup on for in the console takes the plans its own key creates (committedPlan), each only for
- * objects in the folder its first root, the copy's pointer, lies in (outsideCopy): everything else the application
- * keeps there is out of a plan's reach. StorageState's Alarm then runs one bounded step at a time (schedule.ts):
+ * objects in the folder its first root, the copy's pointer, lies in, under one of the backup folders (outsideCopy):
+ * everything else the application keeps there is out of a plan's reach. StorageState's Alarm then runs one bounded step
+ * at a time (schedule.ts):
  *
  *   reading   the manifest, checked against its closed schema and bounds (MAX_ENTRIES, MAX_MANIFEST_BYTES, ...)
  *   checking  every considered root still has its stated revision; every entry still has its stated revision, size and
@@ -165,11 +166,17 @@ export function committedPlan(url: string): string | null {
 }
 /** The run id of a batch an application's own key started (state.ts). */
 export const APP_PLAN = 'app-plan';
-/** Whether an application's plan names an object outside the folder its first root lies in; a root in no folder has none. */
+/** The top folders for an application's own backups; its plans reach nothing beside them. */
+const BACKUP_FOLDER = /^(?:backups|copies|local-backups)\//;
+/**
+ * Whether an application's plan names an object outside the folder its first root lies in, or that root is no pointer of
+ * a backup in this namespace.
+ */
 export function outsideCopy(manifest: Manifest): boolean {
-  const pointer = manifest.roots[0]?.key ?? '';
-  const folder = pointer.slice(0, pointer.lastIndexOf('/') + 1);
-  return folder === '' || manifest.entries.some((entry) => !entry.key.startsWith(folder));
+  const pointer = manifest.roots[0];
+  if (pointer?.namespace !== manifest.namespace || !BACKUP_FOLDER.test(pointer.key)) return true;
+  const folder = pointer.key.slice(0, pointer.key.lastIndexOf('/') + 1);
+  return manifest.entries.some((entry) => !entry.key.startsWith(folder));
 }
 export function trashKey(manifestId: string, key: string): string {
   return TRASH_PREFIX + manifestId + '/' + key;

@@ -273,20 +273,26 @@ describe('the manifest', () => {
   });
 
   it("reaches only the folder of its first root when an application's own key creates it", () => {
-    const at = (root: string, ...keys: string[]) =>
+    const within = (namespace: string, root: string, ...keys: string[]) =>
       outsideCopy({
         ...manifest,
         roots: [
-          { namespace: 'sample', key: root, revision: 'rev1' },
+          { namespace, key: root, revision: 'rev1' },
           { namespace: 'sample', key: 'elsewhere/head', revision: 'rev1' },
         ],
         entries: keys.map((key) => ({ key, revision: 'rev1', size_bytes: 1, content_hash: hash(key) })),
       });
+    const at = (root: string, ...keys: string[]) => within('sample', root, ...keys);
     expect(at('copies/a/latest', 'copies/a/old', 'copies/a/objects/old')).toBe(false);
+    for (const folder of ['backups/', 'local-backups/a/']) expect(at(folder + 'latest', folder + 'old')).toBe(false);
     for (const key of ['copies/b/old', 'copies/a', 'copies/ab/old', 'originals/one', 'elsewhere/old'])
       expect(at('copies/a/latest', 'copies/a/old', key)).toBe(true);
     // A pointer in no folder would reach the whole namespace.
     expect(at('latest', 'old')).toBe(true);
+    // Only the backup folders of its own namespace have pointers.
+    for (const folder of ['originals/', 'copies-of-mail/', 'x/copies/', 'Copies/'])
+      expect(at(folder + 'latest', folder + 'old')).toBe(true);
+    expect(within('home', 'copies/a/latest', 'copies/a/old')).toBe(true);
     const url = 'https://storage.example.test/api/storage/v1/content?key=';
     expect(committedPlan(url + encodeURIComponent(`.storage-cleanup/${ID}.json`))).toBe(ID);
     for (const key of ['copies/a/latest', `.storage-cleanup/${ID}.json.gz`, `x/.storage-cleanup/${ID}.json`])

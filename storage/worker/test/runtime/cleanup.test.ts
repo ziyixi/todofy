@@ -259,6 +259,13 @@ it('runs the plan an application key creates only where the owner switched clean
     state: 'failed',
     failure_reason: 'entry_outside_copy',
   });
+  // An original as the first root does not make its folder a copy's.
+  const beside = await put(key, 'originals/two', 'never retired either');
+  await plan(key, 'sample', 'rolling-00000005', beside, [original]);
+  expect(await settled('rolling-00000005', ['trashed', 'failed'])).toMatchObject({
+    state: 'failed',
+    failure_reason: 'entry_outside_copy',
+  });
   await plan(key, 'sample', 'rolling-00000003', latest, [old]);
   expect(await settled('rolling-00000003', ['trashed', 'failed'])).toMatchObject({ state: 'trashed', moved_count: 1 });
   const stored = (name: string) => app.provider.files.has('/namespaces/sample/' + name);

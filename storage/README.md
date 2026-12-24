@@ -426,9 +426,10 @@ that batch when the owner switched the namespace's cleanup on in the console (of
 Storage). A plan created while the switch is off, while another batch runs or in a namespace under rolling retention
 is one more object and starts nothing; the app plans again later under a new id.
 
-Its first root is the copy's pointer, and every entry must lie in the folder that pointer lies in
-(`entry_outside_copy` otherwise, with nothing moved): originals, records and other copies elsewhere in the namespace
-are out of a plan's reach whatever the app writes in it. The checks, the trash, the grace period and `restore_trash`
+Its first root is the copy's pointer: an object of the same namespace under `backups/`, `copies/` or `local-backups/`,
+the top folders kept for an app's own backups. Every entry must lie in the folder that pointer lies in
+(`entry_outside_copy` otherwise, with nothing moved): originals and records elsewhere in the namespace are out of a
+plan's reach whatever the app writes in it, so an app keeps nothing but backups under those three. The checks, the trash, the grace period and `restore_trash`
 are the same, and switching cleanup off also pauses the purge. The app registers its rule with
 [backup-retention-v1](../contracts/backup-retention-v1/README.md): it keeps the newest 7 complete backups and the one a
 restore check proved.
