@@ -1,0 +1,31 @@
+# One moment for both sides: 自动化 tells of watched pages
+
+Branch: claude/project-thread-vk74dy
+Status: merged
+Updated: 2026-12-24
+Archived: 2026-12-24
+
+## Changes
+
+- `page_changed` and `page_broken` start at 2026-12-24T03:00:00Z (`start.from`) and are no longer on trial. Watch records a
+  change confirmed, or a failure that began, at or after the same moment (`TOLD_BY_FLOWS_FROM`) without a task of its own;
+  the event stays readable for the assistant.
+- Found by a review of the trial version, and fixed here:
+  - a watch paused for its failures stays paused when the owner's own check succeeds, so the flow also asks for three failed
+    checks in a row;
+  - after a restore only changes are held back; a failure from just before it may not have been told, so it is told again
+    rather than never;
+  - a poll reads up to ten pages of unread changes instead of the first;
+  - nothing older than the runs that are kept (400 days) starts one;
+  - the steps of both flows try for a day instead of six hours.
+
+## Evidence
+
+- `watch/worker/test/runtime/notify.test.ts`: changes and failures on both sides of the moment; one digest with the earlier
+  ones, no task for the later ones, and every event kept.
+- `flows/worker/test/engine.test.ts` and `flows/faults`: one task for a change and for a failure from the moment on, none
+  for earlier ones, and none while a flow is on trial.
+
+## Left open
+
+Watch's old path: [handoff/watch-notice-cutover.md](../../../handoff/watch-notice-cutover.md).

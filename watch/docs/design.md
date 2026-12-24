@@ -363,6 +363,11 @@ of this source only, and never reads, changes or deletes one; the notification s
 loopback), `DEV_FAKE_UPSTREAM` (every page request goes to a loopback server of synthetic sites),
 `DEV_FETCH_TIMEOUT_MS`. The committed config never sets a `DEV_` var (`test_wrangler_configs.py`).
 
+Since `TOLD_BY_FLOWS_FROM` (`worker/src/limits.ts`) the owner's tasks about watched pages come from 自动化
+([flows/docs/design.md](../../flows/docs/design.md), section 8): its flows list the changes and the watches here. A change
+confirmed, or a failure whose first failed check came, at or after that time is recorded with policy `none`: the event stays
+in the outbox's table for the private feed and makes no task here. What follows is for the events from before it.
+
 Notifications (`worker/src/notify.ts`): an outbox filled in the same transaction as the state it reports:
 
 - `change_confirmed` with the watch's policy (`digest` or `urgent`);
