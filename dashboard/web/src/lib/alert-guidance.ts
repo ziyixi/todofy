@@ -9,7 +9,7 @@ const guide = (explanation: string, next: string): AlertGuidance => ({ explanati
 /** A workflow on main whose last automatic run failed. */
 const ACTIONS_RUN_FAILED = guide(
   '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
-  '指标里写了失败的任务和它停在的步骤（最多三个）。在 GitHub Actions 打开它在 main 上失败的那次运行，看这个步骤的日志；修复后重新运行它或推送修复，成功后自动恢复。',
+  '这件事项的「证据」里写了失败的任务和它停在的步骤（最多三个，GitHub 答了才有）。在 GitHub Actions 打开它在 main 上失败的那次运行，看这个步骤的日志；修复后重新运行它或推送修复，成功后自动恢复。',
 );
 
 /** The website's last content sync without a complete success. */
@@ -187,7 +187,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   backup_failed: BACKUP_MISSING,
   access_not_configured: guide(
     '这个应用核对登录要用的设置不全，所以谁也打不开它的网页，包括你；它在后台做的事不受影响。',
-    '指标里写了是哪一项。ACCESS_ISSUER、ACCESS_AUDIENCE 在这个应用的 wrangler.toml 里，ACCESS_OWNER、ACCESS_OWNER_ALIASES 是发布时写入的密钥，DEV_AUTH_BYPASS 只许在本机打开；补好后重新发布它，下一次巡检自动恢复。新应用要先由 Infra apply 建好登录入口。',
+    '指标里写了是哪一项。ACCESS_ISSUER 来自 config/cloud.toml，ACCESS_AUDIENCE 来自 config/resources.toml，由 tools/cloud-config/generate.py 写进应用的 wrangler.toml，不要手改；ACCESS_OWNER、ACCESS_OWNER_ALIASES 是发布时写入的密钥，DEV_AUTH_BYPASS 只许在本机打开。补好后重新发布这个应用，下一次巡检自动恢复。新应用的登录入口在合并后自动建好，再把它的 AUD 记进 config/resources.toml、重新生成并发布，在那之前都会是这样。',
   ),
   maintenance_mode: guide(
     '应用停着一部分工作：部署开关让它停着，或者它正在取回、恢复自己的备份。指标写着「已有数据，备份没有恢复」时它照常在用，只是新数据先进来了，更早的备份没有进去。',

@@ -761,6 +761,8 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
       counter(`${label.trim()}距上次运行（小时）`),
     ]),
   ),
+  // The private repository's own, which its release receipt reports (config/github-workflows.toml)
+  private_branch_cleanup_hours: counter('私有仓库分支清理距上次运行（小时）'),
   // actions_no_runner's: how many wait for a machine of GitHub's, the longest wait, and each one's
   workflows_waiting: counter('在等机器的工作流'),
   waiting_hours: counter('最久等了（小时）'),

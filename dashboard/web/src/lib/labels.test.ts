@@ -130,6 +130,7 @@ describe('labels', () => {
       'rate_limited',
       'workflows_disabled',
       'workflows_overdue',
+      'private_branch_cleanup_hours',
       'workflows_waiting',
       'waiting_hours',
       'jobs_failed',
