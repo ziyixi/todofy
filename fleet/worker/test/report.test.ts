@@ -11,7 +11,6 @@ const read = (value: unknown = fixture) => parseReport(JSON.stringify(value), 'v
 
 const NO_UNKNOWN = {
   interrupted_activities: 0,
-  packets: 0,
   workflow_attempts: 0,
   delivery: 0,
 };
@@ -58,8 +57,7 @@ const classifiedReport = () => ({
     unknown_count: 4,
     unknown_revision: 7,
     unknown_by_kind: {
-      interrupted_activities: 2,
-      packets: 1,
+      interrupted_activities: 3,
       workflow_attempts: 0,
       delivery: 1,
     },
@@ -406,10 +404,10 @@ describe('Newsletter process and release projection', () => {
       raised('newsletter_unknown', 'info', { unknown_count: 4, unknown_revision: 7 }),
     );
     expect(view.signals).toContainEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, unknown_revision: 7 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 1, delivery: 1, unknown_revision: 7 }),
     );
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
-    expect(view.counters).toMatchObject({ unknown_interrupted_activities: 2, unknown_delivery: 1 });
+    expect(view.counters).toMatchObject({ unknown_interrupted_activities: 3, unknown_delivery: 1 });
   });
   it('reports a latest provider rejection without inventing a stopped process', () => {
     const report = classifiedReport();
@@ -455,8 +453,7 @@ describe('Newsletter process and release projection', () => {
   });
   it('warns about unknown side effects without claiming a process fault', () => {
     const { report } = historicalUnknown({
-      delivery: 1,
-      packets: 2,
+      delivery: 3,
       workflow_attempts: 5,
     });
     const view = newsletterStatus(report);
@@ -619,7 +616,7 @@ describe('Newsletter outcome receipt boundary', () => {
     const view = newsletterStatus({ ...report, newsletter });
     expect(view.counters).toMatchObject({ unknown_count: 7, unknown_page_writes: 3 });
     expect(view.signals).toContainEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, unknown_revision: 7 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 1, delivery: 1, unknown_revision: 7 }),
     );
   });
   it('refuses inconsistent, incomplete or misnamed category counts', () => {

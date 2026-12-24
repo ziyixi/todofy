@@ -251,11 +251,11 @@ note = "邮件服务拒绝了发送。看这一期投递记录里的错误码；
 code = "newsletter_side_effect_unknown"
 name = "每日简报有可能已产生结果的待核对记录"
 loss = "later"
-loss_text = "不知道有几次发信或采编到底成没成"
+loss_text = "不知道有几次发信到底成没成"
 wait_minutes = 1440
 repair = "claude"
 stage = "daily-newsletter/fetch"
-note = "缺少最终结果的发信或采编记录，邮件可能已经寄出；计数可能重叠，不等于失败的封数。先核对投递记录，再核对实际收到的邮件；绝不自动重发。"
+note = "缺少最终结果的发信记录，邮件可能已经寄出；计数可能重叠，不等于失败的封数。先核对投递记录，再核对实际收到的邮件；绝不自动重发。"
 
 [[signals]]
 code = "newsletter_unknown"
