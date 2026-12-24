@@ -444,7 +444,8 @@ class CompositeActions(unittest.TestCase):
         for service in services:
             job_name = f"{service}-image"
             job = ci[job_name]
-            self.assertEqual(job["outputs"]["image"], "${{ steps.publish.outputs.image }}")
+            # Only where a later job reads it (tools/service-catalog/tests/test_vps_jobs.py).
+            self.assertIn(job.get("outputs"), (None, {"image": "${{ steps.publish.outputs.image }}"}))
             publish = next(step for step in job["steps"] if step.get("id") == "publish")
             self.assertEqual(publish["uses"], "./.github/actions/publish-image")
             self.assertEqual(publish["with"]["service"], service)
