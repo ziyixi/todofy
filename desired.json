@@ -83,8 +83,8 @@
     },
     "personal-mcp": {
       "desired": "ddc2e46ca346035461a3e643a31b0c5dcf491597",
-      "observed": "6dc5e9a2e1469e9bce030e58db17cab1b9fbc4a6",
-      "state": "due"
+      "observed": "ddc2e46ca346035461a3e643a31b0c5dcf491597",
+      "state": "converged"
     },
     "piano": {
       "desired": "ddc2e46ca346035461a3e643a31b0c5dcf491597",
@@ -163,7 +163,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51663727745,
+  "run": 51664399932,
   "units": {
     "api": {
       "kind": "worker",
