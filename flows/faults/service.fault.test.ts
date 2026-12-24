@@ -172,7 +172,7 @@ async function endedRuns(
 }
 
 /** Times far on either side of the moment the two flows start at (start.from in their files). */
-const AFTER = { seconds: BigInt(Date.parse('2027-06-01T00:00:00Z') / 1000), nanos: 0 };
+const AFTER = { seconds: BigInt(Date.parse('2099-01-01T00:00:00Z') / 1000), nanos: 0 };
 const BEFORE = { seconds: BigInt(Date.parse('2026-12-01T00:00:00Z') / 1000), nanos: 0 };
 
 /** What Tasks was asked to make, as `title|description`. */
