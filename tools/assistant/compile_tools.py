@@ -105,20 +105,27 @@ def called(schema: dict[str, Any], binding: dict[str, str], required: list[str],
     return schema
 
 
+def nodes_at(schema: dict[str, Any], path: str) -> list[dict[str, Any]]:
+    """The field that a dotted path names, or with `*` for its last name every field below that one."""
+    fields = schema.get("properties", {})
+    name, _, rest = path.partition(".")
+    if name == "*":
+        return [node for field in fields.values() for node in (field, *nodes_at(field, "*"))]
+    if name not in fields:
+        return []
+    return nodes_at(fields[name], rest) if rest else [fields[name]]
+
+
 def worded(schema: dict[str, Any], words: dict[str, str]) -> set[str]:
     """Puts the table's words in the place of the proto's comments, none where a field's name says it all; answers the
     paths that `schema` has."""
     found = set()
     for path, said in words.items():
-        node: dict[str, Any] | None = schema
-        for name in path.split("."):
-            node = (node or {}).get("properties", {}).get(name)
-        if node is None:
-            continue
-        found.add(path)
-        node.pop("description", None)
-        if said:
-            node["description"] = said
+        for node in nodes_at(schema, path):
+            found.add(path)
+            node.pop("description", None)
+            if said:
+                node["description"] = said
     return found
 
 

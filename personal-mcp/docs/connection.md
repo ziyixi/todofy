@@ -211,8 +211,9 @@ Do not log callback paths, signing secrets or business content. A frozen event k
 through the existing signed delivery attempts; a successful callback records `accepted`. This means the receiver
 accepted it, not that the assistant performed the intended work.
 
-`connection_status` exposes current source-check times and safe delivery/source errors. Home monitors the same
-app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the
+`cloud_status` with app `personal-mcp` answers in `connection` the current source-check times, safe delivery/source errors,
+and how often each tool was called over 90 days (no arguments and no answers are kept). `connection_status` is its old
+name. Home monitors the same app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the
 Ops entrypoint), only every 15 minutes, until the shed's end; a source that may have more to read is still checked
 again a minute later until it has caught up. Its changes then arrive later and none is lost; queued
 deliveries and their retries keep their times. For `cursor_reset_required`, inspect the source recovery state, then stop and recreate only the

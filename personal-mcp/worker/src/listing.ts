@@ -6,7 +6,8 @@
  *   not empty, that an integer is one;
  * - a default that says no more than leaving the argument out, and that an argument also takes an empty value: where that
  *   does something of its own, such as to clear a date, the argument's description says so;
- * - a pattern that a format says shorter, and one that any plain id passes: ids are copied from an answer.
+ * - a pattern that a format says shorter, and one that any id passes, as ids are copied from an answer. One for a
+ *   lower-case code or a path stays: the caller makes those up.
  */
 import type { McpServer, Tool } from '@modelcontextprotocol/server';
 
@@ -16,18 +17,19 @@ const isNode = (value: unknown): value is Node => typeof value === 'object' && v
 
 /** A text of each format, for telling which of them a pattern spells. */
 const FORMATS = { uuid: '3b241101-e2bb-4255-8caf-4136c566a962', date: '2026-12-24' } as const;
-const PLAIN_ID = 'a';
+const ID = 'A1';
+const CODE = 'a-1';
+const PATH = 'a/1';
+const SENTENCE = 'A b.';
 
 function trimPattern(node: Node): void {
   const { pattern, format } = node;
   if (typeof pattern !== 'string') return;
   const takes = new RegExp(pattern);
-  const spelled = (['uuid', 'date'] as const).filter((name) => takes.test(FORMATS[name]));
-  if (format !== undefined || takes.test(PLAIN_ID)) delete node['pattern'];
-  else if (spelled[0] !== undefined) {
-    delete node['pattern'];
-    node['format'] = spelled[0];
-  }
+  const spelled = (['uuid', 'date'] as const).find((name) => takes.test(FORMATS[name]) && !takes.test(CODE));
+  if (format === undefined && spelled !== undefined) node['format'] = spelled;
+  const anyId = takes.test(ID) && (takes.test(SENTENCE) || !takes.test(PATH));
+  if (node['format'] !== undefined || anyId) delete node['pattern'];
 }
 
 /** `anyOf` of one thing and an empty value: the thing. */

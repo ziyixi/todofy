@@ -11,7 +11,8 @@ filter = "Words of the name or the address."
 name = ""
 request_id = ""
 refresh = "Fetch it again, at most every 15 minutes."
-"watch.name" = "An existing one, watches/{watch}."
+watch = ""
+"watch.name" = "An existing one, to compare with what it last told."
 "watch.etag" = ""
 "watch.display_name" = "At most 80 characters."
 "watch.uri" = "https, at most 2,048 characters."
@@ -116,3 +117,7 @@ fields = [
   "request_id",
 ]
 required = ["watch.etag", "request_id"]
+
+[tools.words]
+watch = "Its name and etag, and only the fields to change, as in watch_preview."
+"watch.*" = ""

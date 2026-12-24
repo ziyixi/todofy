@@ -2,8 +2,8 @@
  * The tools that let the owner change the personal assistant by saying one sentence to the new one
  * (docs/assistant-switch.md): `assistant_setup` hands it everything the last one had (what to connect, the skill, the
  * alarms to set), `assistant_check` says what is still missing, and `assistant_take_over` hands it the scheduled tasks it
- * has shown it can do (trials.ts), after which the last one's runs of them are told to stop. `schedule_text_get` and
- * `schedule_text_set` read and keep what each scheduled task does. All of it is on the main connection, for the owner's
+ * has shown it can do (trials.ts), after which the last one's runs of them are told to stop. `schedule_text_set`
+ * keeps what each scheduled task does (`schedule_list` with a task reads it). All of it is on the main connection, for the owner's
  * assistant alone.
  */
 import { type McpServer, ProtocolError } from '@modelcontextprotocol/server';
@@ -60,7 +60,7 @@ export const SETUP_INSTRUCTIONS = [
   '1. 连接：connections 里的三个地址各是一个连接，都要连上。加连接和登录只有主人能点，把缺的地址原样给他。连接在你这边叫什么名字都行，认地址：说明和技能里写的 Personal Cloud 就是第一个。',
   '2. 技能：用 part 为 skill 从第 1 页读到最后一页（pages），按顺序原样拼成一份，存成你自己的技能，名字 personal-cloud。你存不了技能时，在长期记忆或规则里记一句：用个人云的工具之前先读 assistant_setup 的 skill。技能里的 Personal Cloud 照你这边的连接名字改写，别的一个字不改。',
   '3. 记忆：主人的长期记忆在 Personal Cloud，不在你自己那里。用 memory_look 读一遍。你自己的记忆或给你的固定说明里只留一句：涉及主人本人、他的人和事、偏好或以前的决定时，先调 memory_look 再回答；主人说了长期有用的，当场用 memory_save 记下。',
-  '4. 别的服务：每个任务的做法（schedule_text_get）里点名的外部连接，例如记账，也要在你这边连上，各读一次确认读得到。',
+  '4. 别的服务：每个任务的做法（schedule_list 带 task）里点名的外部连接，例如记账，也要在你这边连上，各读一次确认读得到。',
   '5. 闹钟：alarms 就是该有的全部。先列出你已有的、会调用 schedule_next 的闹钟，频道、时间、时区、日期和 prompt 都相同的留着，缺的补上，其余的都停掉，不分频道的旧闹钟也停，它会领走别的频道的任务；你停不了的请主人停。每条设在 channel 对应的频道，照抄它的时间、时区、日期和 prompt，同一时刻的不同频道也要分开设。make_up 为 true 的是补漏闹钟，也要设：漏跑的由同频道的下一个闹钟补，等不到下一个的才另加这一条，没有漏跑它就不出声。能设的数量不够时先设前面几条，把没设的频道和时间告诉主人。有 tasks_without_channel 时，这几件还没有闹钟，请主人说定频道，用 schedule_set 填上。你只有一个对话时改用 alarms_one_chat 的时间，prompt 都填 alarm_prompt。你的定时任务默认会在写入前等人点头的话，请主人把这三个连接设成不用每次问，不然没人在时会停在那里。',
   '6. 试跑：接手之前，闹钟响了发给你的都是试跑，原来那位照常在做，不会受影响。不要在和主人的对话里替闹钟试跑，要证明的就是没人在时你也做得完。哪一件没成，assistant_check 的 trials 里有原因；修好以后，同频道的闹钟会再试。',
   '7. 接手：都试成了，schedule_next 会让你问主人一句「要现在换过来吗」。他在对话里说换，才调用 assistant_take_over。只有你试成的任务会转到你名下，原来那位的同一件从此一启动就会被告知停下；没试成的仍归原来那位，照常在跑。',
@@ -315,7 +315,7 @@ export function registerAssistantTools(
     'schedule_text_get',
     {
       title: 'Read what a scheduled task does',
-      description: "What a scheduled task does, in the owner's words. Version reads an older text.",
+      description: 'Old name: schedule_list with task.',
       inputSchema: z.strictObject({ task: slug, version: z.number().int().min(1).optional() }),
       annotations: READ,
     },
