@@ -290,7 +290,7 @@ the owner resumes meanwhile is checked after it, and the watches it held are due
 rows (`checks_paused_run`, `checks_paused_until`, `checks_paused_since`) beside the guard's, so the daily backup holds
 them like the guard and a restore brings back a pause whose `until` has mostly passed. A run is `succeeded` at once;
 refusals: `invalid_argument` (a target, or no until) and `until_too_far` (more than 24 hours ahead); while a restore is
-unfinished it is `unavailable` like every run. `status()` reports `op_paused` (info, `seconds_left`, `since`); the
+unfinished it is `unavailable` like every run. `status()` reports `op_paused` (`seconds_left`, `since`); the
 scheduler keeps passing, so `scheduler_stale` does not rise.
 
 ## 3d. Mailsort
@@ -377,7 +377,7 @@ items, and keeps nothing: no row is written and no object put. Search, owner edi
 on, so a pause leaves nothing for the archive to catch up. The pause is three meta rows (`capture_paused_run`,
 `capture_paused_until`, `capture_paused_since`); a run's row records the `ended` count of an end run in `passes`. A run
 is `succeeded` at once and never makes `archive_sync_now` busy; refusals: `invalid_argument` (a target, or no until) and
-`until_too_far`. `status()` reports `op_paused` (info, `seconds_left`, `since`). A desktop's heartbeats are dropped
+`until_too_far`. `status()` reports `op_paused` (`seconds_left`, `since`). A desktop's heartbeats are dropped
 too, so its device row keeps its last kept upload: `device_stale` can rise during a pause and lasts until the first
 kept upload after it; the operation declares both signals.
 
@@ -560,7 +560,7 @@ counts remain unknown.
 The embedded `platform.runtime.v1` message keeps desired and verified physical release identities separate.
 A recent receipt or healthy process does not prove model execution or email delivery.
 The gateway's `/healthz` adds `login_state` from its own recent calls; the status daemon reports `invalid` as a degraded
-process, which Fleet shows as `codex_login_invalid` (warning) rather than `codex_gateway_unavailable`.
+process, which Fleet shows as `codex_login_invalid` rather than `codex_gateway_unavailable`.
 Fleet reports heartbeat and available capacity counters; Newsletter adds fresh queue/in-flight/unknown counts.
 `last_backup_at` remains null unless an actual backup observation exists.
 
@@ -619,7 +619,7 @@ Home's rules explain these. The pause is in RouterEngine's own KV: no D1 stateme
 it for the calls it handles. The private callers' stateless route is held too: each isolate reads the pause from the
 engine at most once a minute, so a pause reaches it within that minute, and a failed read keeps the last answer.
 Refusals: `invalid_argument` (a target, or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end
-too). `status()` reports `op_paused` (info, `seconds_left`, `since`), and health now counts only warning and critical
+too). `status()` reports `op_paused` (`seconds_left`, `since`), and health now counts only warning and critical
 signals.
 
 ## Money

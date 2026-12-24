@@ -111,7 +111,7 @@ Recall, Mail Hero and Todofy keep their own ledger tables and passes (Mail Hero'
 (`tools/service-catalog/catalog.py`, region `operation-table`).
 
 They declare their `Ops` with `opsEntrypoint` and write status with `writeStatus` (`statelessStatus` in the Newsletter
-console and the component gallery); Mail Hero writes its own class and status. Watch's guard sheds (`scheduled_checks`,
+console and the component gallery); Mail Hero writes its own class. Watch's guard sheds (`scheduled_checks`,
 `daily_sweep`) and Mailsort's has no shed support; Mail Hero, Todofy and Personal MCP (a KV key) keep their own guards,
 and the others have none. Home has no `Ops` and takes only backup_verify's refusal.
 

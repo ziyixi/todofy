@@ -30,13 +30,6 @@
       }
     },
     {
-      "code": "ai_quota_exhausted",
-      "severity": "warning",
-      "metrics": {
-        "deferred": 0
-      }
-    },
-    {
       "code": "breaker_tripped",
       "severity": "warning",
       "metrics": {
@@ -44,8 +37,15 @@
       }
     },
     {
+      "code": "ai_quota_exhausted",
+      "severity": "info",
+      "metrics": {
+        "deferred": 0
+      }
+    },
+    {
       "code": "guard_shed",
-      "severity": "warning",
+      "severity": "info",
       "metrics": {
         "seconds_left": 39600
       }

@@ -71,6 +71,7 @@ import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollRefused, withRefusedIds, type RefusedDoc } from './refused-settings.ts';
 import { refusedConditions, SETTING_REFUSED_CODE } from './settings.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
+import { quietErrors } from './items/quiet.ts';
 import type { Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
@@ -786,6 +787,7 @@ export abstract class HomeTick extends HomeOverview {
         closable: (item) => this.guardrails.closable(item, now),
         cards: this.registry.signals,
         notYet: this.notYet(now, items, tick),
+        quiet: quietErrors(this.statusDocs(), now),
         tick,
       });
       if (result.created + result.reopened + result.unavailable + result.recovered + result.held > 0)

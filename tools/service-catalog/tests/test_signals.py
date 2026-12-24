@@ -116,6 +116,17 @@ class CardTests(Case):
             "its plugins have cards: copy", ui={**app("ui", plugins=("copy",)), "signals_none": "没有可报的错"}
         )
 
+    def test_a_card_needs_a_status_that_can_carry_its_error(self):
+        for status in ("none", "public_http", "analytics"):
+            with self.subTest(status):
+                self.refused(f'a status of type "{status}"', shelf=app("shelf", row("stuck"), status=status))
+        quiet = {**app("shelf", status="none"), "signals_none": "没有自己的状态入口"}
+        self.assertEqual(self.load(shelf=quiet).none, {"shelf": "没有自己的状态入口"})
+        # One whose entrypoint Home binds later already has its status.
+        early = app("shelf", row("stuck"), status="none")
+        early["entries"][0]["status"]["reason"] = "binding_pending"
+        self.assertEqual([card.key for card in self.load(shelf=early).of("shelf")], ["shelf/stuck"])
+
     def test_every_plugin_has_its_file(self):
         self.refused("plugins without a plugin.toml: jobs", mail=app("mail", row("stuck"), plugins=("jobs",)))
         self.write("tools/empty/plugin.toml", 'id = "empty"\n')
@@ -167,8 +178,8 @@ class CardTests(Case):
     def test_a_dependency_is_covered_by_home_or_by_a_card(self):
         apps = {
             "mail": app("mail", row("stuck")),
-            "engine": app("engine", row("late"), status="none"),
-            "store": app("store", row("full"), status="none"),
+            "engine": {**app("engine", status="none"), "signals_none": "没有自己的状态入口"},
+            "store": {**app("store", status="none"), "signals_none": "没有自己的状态入口"},
         }
         apps["mail"]["dependencies"] = [{"id": "engine", "app": "engine"}, {"id": "tasks", "app": "tasks"}]
         apps["tasks"] = app("tasks", row("late"))
@@ -243,7 +254,8 @@ class PrivateTests(Case):
 
     def test_the_command_writes_the_setting_or_one_code(self):
         self.write("tools/service-catalog/signals.py", Path(signals.__file__).read_text(encoding="utf-8"))
-        self.write("mail/app.toml", f'entries = [{{ id = "mail" }}]\n[[signals]]\n{row("stuck")}')
+        entry = 'entries = [{ id = "mail", status = { type = "ops_v1" } }]'
+        self.write("mail/app.toml", f"{entry}\n[[signals]]\n{row('stuck')}")
         self.write("private/demo/app.toml", f"[[signals]]\n{row('jam')}")
         output = self.root / "signals.json"
         done = self.cli(self.root / "private", output)

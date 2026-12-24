@@ -283,7 +283,7 @@ enum Health {
 
 // One active condition.
 message Signal {
-  // What the condition is (README "Signal codes").
+  // What the condition is: the code of a card in the app's app.toml (docs/service-catalog.md "Signals").
   string code = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"

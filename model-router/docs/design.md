@@ -260,11 +260,11 @@ Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API
 D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=down` 和 critical 级的 `status_unavailable`，不让 Home 等到超时。
 
 Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
-`anthropic_spend_80`（warning）在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`（warning）
-列出已到停止线的供应商；`caller_spend_limit`（warning）列出本月记录估价已到 `budget.json` 月度上限的调用方：`count` 是几个，
-每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几；`provider_auth_failed`（critical）在某家 API 一天内、
-上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short`（warning）在 Newsletter 机器令牌
-（含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused`（warning）在最新推上来的预算没被采用时出现，
+`anthropic_spend_80` 在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`
+列出已到停止线的供应商；`caller_spend_limit` 列出本月记录估价已到 `budget.json` 月度上限的调用方：`count` 是几个，
+每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几；`provider_auth_failed` 在某家 API 一天内、
+上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short` 在 Newsletter 机器令牌
+（含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused` 在最新推上来的预算没被采用时出现，
 Router 继续用上一份，Home 再问一次 `listSettings`，把是哪个版本、为什么写进事项。
 
 ## 备份
@@ -283,4 +283,4 @@ owner 可以让助理经 Home 调 `pause_background_callers`（T2，Home 自己�
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式重试
 （[ops-v1 实现参考](../../contracts/ops-v1/IMPLEMENTATION.md#model-router)），24 小时的暂停不会让邮件放弃。
 暂停状态在 `RouterEngine` 自己的存储里，不进 D1、不进备份。两个私有调用方的无状态路由每个 isolate 最多每分钟向引擎读一次
-暂停状态（读不到时沿用上次的结果），等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。
+暂停状态（读不到时沿用上次的结果），等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`。

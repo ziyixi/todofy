@@ -49,9 +49,9 @@ they build on, plus two weeks in the trash.
 - `code_backup_age_hours`: hours since a batch last committed a run's `backups/<month>/<time>/manifest.json`.
 - `code_drill_age_hours`: hours since a batch last committed `drills/<year>/<time>.json`, which the job writes only
   after the restore of that run passed.
-- `code_backup_stale` (warning, metric `has_backup`): no run committed for 36 hours, counted from the first time
+- `code_backup_stale` (metric `has_backup`): no run committed for 36 hours, counted from the first time
   Storage saw the key before the first run.
-- `code_drill_stale` (warning, metric `has_drill`): no drill passed for 8 days, counted the same way.
+- `code_drill_stale` (metric `has_drill`): no drill passed for 8 days, counted the same way.
 
 Home shows both warnings on Storage's tile, and warns separately when the workflow's newest run on `main` failed
 (`actions_code_backup_failed`). Storage's monthly [restore drill](restore-drill.md) does not cover this namespace: the

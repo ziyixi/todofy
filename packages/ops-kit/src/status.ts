@@ -1,5 +1,5 @@
 /**
- * ops-v1's status() as every app but Mail Hero writes it, and setGuard() for an app whose state lives in one SQLite
+ * ops-v1's status() as every app writes it, and setGuard() for an app whose state lives in one SQLite
  * object (contracts/ops-v1 "status()" and "setGuard(input)"): the timestamps, the signals in the contract's order, the
  * owner UI's URL, the health, the down status when the store cannot answer, and the guard in three meta rows. A signal
  * is a code with its numbers; what it costs the owner is on its card (app.toml `[[signals]]`), never said here. Shed

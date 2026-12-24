@@ -445,6 +445,15 @@ describe('an error that follows from another one', () => {
     expect(causeAt(items, NOW + TICK, ['backup_failed', 'maintenance_mode'])).toBe('mail-hero/maintenance_mode');
   });
 
+  it('follows from a pause the owner chose too, which opens no item of its own', () => {
+    const { items } = inbox();
+    const quiet = new Set(['mail-hero/maintenance_mode']);
+    expect(causeAt(items, NOW, ['backup_failed'], { quiet })).toBe('mail-hero/maintenance_mode');
+    expect(items.find('mail-hero', 'maintenance_mode')).toBeNull();
+    expect(causeAt(items, NOW + TICK, ['backup_failed'], { quiet, notYet: quiet })).toBeNull();
+    expect(causeAt(items, NOW + 2 * TICK, ['backup_failed'])).toBeNull();
+  });
+
   it("names no cause of an owner's question, nor of an item that ended", () => {
     const { items } = inbox();
     see(items, NOW, ['backup_failed'], { cards });

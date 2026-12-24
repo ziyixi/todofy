@@ -413,6 +413,12 @@ def load(root: Path, apps: Mapping[str, dict]) -> Signals:
         if "signals_none" in manifest:
             none[app] = _silent(app, manifest, shared)
             continue
+        status = manifest["entries"][0]["status"]
+        need(
+            status["type"] == ("self" if app == HOME_APP else "ops_v1") or status.get("reason") == "binding_pending",
+            f'{app}.signals (a status of type "{status["type"]}" carries no error: give it type = "ops_v1" first, with '
+            'provider = "fleet" for a service on the VPS, or signals_none with the reason)',
+        )
         cards = _app_cards(app, manifest, shared, HOME_APP if app == HOME_APP else manifest["entries"][0]["id"])
         need(bool(cards), f"{app}.signals (no card: write one for each error, or signals_none with the reason)")
         if app == HOME_APP:

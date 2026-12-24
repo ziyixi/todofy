@@ -389,10 +389,14 @@ function projectCondition(
   counts.created++;
 }
 
-/** What the projection reads beside the conditions: the cards, and the errors (keyOf) of things never set up. */
+/**
+ * What the projection reads beside the conditions: the cards, the errors (keyOf) of things never set up, and those that
+ * open no item but may be why another is there (quiet.ts).
+ */
 export interface Reading {
   readonly cards: Cards;
   readonly notYet: ReadonlySet<string>;
+  readonly quiet: ReadonlySet<string>;
 }
 
 /** How a projection runs: `closable` (the default keeps every item) and whether a tick runs it (the default: one). */
@@ -408,7 +412,7 @@ export function projectItems(
   conditions: readonly InboxCondition[],
   now: number,
   resolved: Resolved,
-  { closable = () => false, tick = true, cards = [], notYet = new Set() }: ProjectionOptions = {},
+  { closable = () => false, tick = true, cards = [], notYet = new Set(), quiet = new Set() }: ProjectionOptions = {},
 ): Projection {
   return store.transaction(() => {
     const counts: Counts = { created: 0, reopened: 0, unavailable: 0, recovered: 0, held: 0 };
@@ -423,6 +427,7 @@ export function projectItems(
       counts,
       cards,
       notYet,
+      quiet,
       link: (number: number | null, app: string, code: string) => {
         const by = expected.get(key(app, code));
         return by === undefined || by.number === number
@@ -435,7 +440,7 @@ export function projectItems(
     sightings.save();
     const present = new Set(conditions.map((condition) => key(condition.source, condition.code)));
     markRecovered(store, present, resolved, now);
-    joinCauses(store, cards, new Set([...present].filter((id) => !notYet.has(id))));
+    joinCauses(store, cards, new Set([...present, ...quiet].filter((id) => !notYet.has(id))));
     for (const item of store.recoveredOpen()) {
       // An item that recovered before its time was recorded counts from its last sighting.
       const at = Date.parse(item.evidence.times[RECOVERED_TIME] ?? '');
