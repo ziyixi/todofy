@@ -30,10 +30,10 @@ describe("信号 on the watch app's page", () => {
   it('shows its healthy modes as usual and every counter by name, never a raw code', () => {
     show(watchOk as unknown as OpsStatus);
     const modes = screen.getByRole('list', { name: '运行模式' });
-    expect(within(modes).getByText(/通知 Tasks：开/)).toBeInTheDocument();
+    expect(within(modes).getByText(/通知「任务」：开/)).toBeInTheDocument();
     expect(within(modes).queryByText('（非常规）')).toBeNull();
     for (const code of Object.keys(watchOk.counters)) expect(screen.queryByText(new RegExp(`^${code}\\b`))).toBeNull();
-    expect(within(screen.getByLabelText('计数')).getByText('今日交给 Tasks')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('计数')).getByText('今日交给「任务」')).toBeInTheDocument();
     expect(screen.getByText('没有活动信号。')).toBeInTheDocument();
   });
 
@@ -79,7 +79,7 @@ describe('备份 of an app that verifies and copies its backups', () => {
     render(
       <>
         <SignalsSection entry={WATCH} card={detail} state={undefined} now={NOW} />
-        <BackupSection backup={appBackup(detail)} extra={overview} now={NOW} />
+        <BackupSection backup={appBackup(detail)} extra={overview} unread={null} now={NOW} />
       </>,
     );
   };

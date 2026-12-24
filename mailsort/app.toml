@@ -128,7 +128,7 @@ personal = true
 # and the other apps' backups.
 [[jobs]]
 id = "mailsort-backup"
-title = "邮件分拣备份"
+title = "邮件 › 分拣备份"
 schedule = "41 11 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"

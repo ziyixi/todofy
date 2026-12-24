@@ -441,7 +441,8 @@ The UI has ten hash-routed pages: 总览 (§22), 应用 (one page per app), 流�
 用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
 ([`packages/ui-shell`](../../packages/ui-shell/README.md)), whose other apps (服务器, 模型, 存储) each stay an app of
 their own: 总览, with 应用, 流程, 请求追踪, 后台任务, 定时任务 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
-The name in the bar is the shared app switcher, which opens every owner app. Home also answers that
+The name in the bar is the shared app switcher, which opens every owner app. Its name for an app is the only one on
+Home's pages (邮件 › 摘要, never its directory's Todofy); Home speaks of itself as Home. Home also answers that
 switcher's private rows for every owner page: its `ShellApps` entrypoint (`src/shell-apps.ts`, read-only, no props)
 makes them from the private catalogue's `switcher` places and their page entries (`src/shell-rows.ts`, checked as the
 switcher checks them when the catalogue is parsed), and each owner app's Worker binds it as `SHELL`. Only what the shown tab needs is read, every five minutes; registry is read once per
@@ -1071,8 +1072,7 @@ the code), its counters and its times in the ledger, and moves its expected sign
 its effect as the app reports it, an hour after an untimed or a failed one, none for one that never started. An undo
 that was refused or failed leaves its change in effect.
 
-**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun`, `setGuard` and the
-daemon's RunOperation and GetOperation, and starts
+**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun` and `setGuard`, and starts
 at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
 tick's own bound (`MAX_OUTBOUND_PER_TICK`), of them `queueWorkerCallsPerAlarm()` into other Workers, within
 `MAX_WORKER_CALLS` (30: Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An
@@ -1243,7 +1243,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
 
 - **Every page's read** stands in the same words (`PageRead.tsx`): on its way, not read with 重试, or an older answer with
   自动更新失败 and from when it is. The age beside 刷新 is the shown page's own where Home's tick did not produce it (请求追踪,
-  定时任务).
+  定时任务, 后台任务, 发布). A card, a line or a chart whose own answer is not there says 读取中 or 读不到, never 没有 or a zero.
 - **事项** (`#/items`), its first screen: the agent's health as facts (the assistant's last read of the brief, the last
   round, the agent mode, the policy when it is not approved) and, only while there are any, the guardrails' open
   incidents with their clearing; the way an item takes, as steps with how many stand at each (a dash while the inbox is

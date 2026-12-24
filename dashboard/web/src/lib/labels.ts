@@ -105,7 +105,7 @@ export const SEVERITY: Readonly<Record<OpsSeverity, { label: string; tone: Tone 
 const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   ci: ' CI 与发布',
   reconcile: '每日核对',
-  content_config: ' Newsletter 内容配置发布',
+  content_config: '每日简报的内容配置发布',
   vps_drill: '干净 VPS 安装演练',
   account_drill: '新账户重建演练',
   code_backup: '代码仓库备份',
@@ -117,7 +117,7 @@ const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   private_ops: '私有应用定时运维',
   dependency_audit: '依赖漏洞审计',
   branch_cleanup: '分支清理',
-  tasks_mac: ' Tasks Mac 应用发布',
+  tasks_mac: '「任务」的 Mac 应用发布',
 };
 
 const SIGNALS: Readonly<Record<string, string>> = {
@@ -229,7 +229,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   claude_auth: '邮件 › 分拣的 Claude API 授权失败',
   claude_spend_limit: '邮件 › 分拣的 Claude 工作区已达到月度消费上限',
   prompt_changed: '分级提示词近期改过',
-  claude_budget_exhausted: '邮件 › 分拣本月模型预算已用完',
+  claude_budget_exhausted: '邮件 › 分拣的本月模型预算已用完',
   claude_unavailable: '邮件 › 分拣的 Claude API 暂不可用',
   claude_bad_answer: '邮件 › 分拣的 Claude 返回格式无效',
   codex_not_configured: '邮件 › 分拣的 Codex 推理尚未配置',
@@ -298,7 +298,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   guard_apply_failed: '降载设置下发失败',
   canary_start_failed: '金丝雀启动失败',
   canary_not_delivered: '金丝雀未投递',
-  canary_consumer_failed: '金丝雀在邮件 › 摘要失败',
+  canary_consumer_failed: '金丝雀在「邮件 › 摘要」失败',
   canary_skipped: '金丝雀已跳过（未测试链路）',
   // Page only (info): CANARY_ENABLED=false.
   canary_disabled: '金丝雀已关闭',
@@ -579,6 +579,16 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   requests_24h: counter('近一天的请求'),
   failed_requests_24h: counter('近一天出错的请求'),
   archived_days: counter('已归档天数'),
+  // Books, Piano, Programs and Flows
+  books: counter('书'),
+  waiting_books: counter('等待转换的书'),
+  pieces: counter('曲谱'),
+  programs: counter('程序'),
+  calls_24h: counter('近一天的调用'),
+  flows: counter('流程'),
+  active_runs: counter('在跑的次数'),
+  failed_runs: counter('没做成的次数'),
+  stuck_flows: counter('没能开始的流程'),
   ingest_today_messages: counter('今日收件'),
   ingest_today_bytes: counter('今日收件大小', 'bytes'),
   ingest_limit_messages: counter('每日收件上限'),
@@ -701,14 +711,14 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   comparison_7d_p1_extra: counter('对照模型 7 天多判 P1'),
   comparison_7d_failed: counter('对照模型 7 天未答'),
   // model-router's own provider estimates and key refusals (model-router/docs/design.md "Ops signals")
-  anthropic_estimated_month_usd: counter('Anthropic 本月 Router 估算', 'usd'),
+  anthropic_estimated_month_usd: counter('Anthropic 本月估算', 'usd'),
   // model-router's checks of contracts/model-budget-v1's premises (budget_premise_broken and its counters)
   budget_calls_over_bound_month: counter('本月超过单次上限的调用'),
   budget_batches_over_reservation_month: counter('本月超过预留的批量'),
   calls_over_bound: counter('超过单次上限的调用'),
   batches_over_reservation: counter('超过预留的批量'),
-  openai_estimated_month_usd: counter('OpenAI 本月 Router 估算', 'usd'),
-  gemini_estimated_month_usd: counter('Gemini 本月 Router 估算', 'usd'),
+  openai_estimated_month_usd: counter('OpenAI 本月估算', 'usd'),
+  gemini_estimated_month_usd: counter('Gemini 本月估算', 'usd'),
   anthropic_auth_failures: counter('Anthropic 密钥连续被拒'),
   openai_auth_failures: counter('OpenAI 密钥连续被拒'),
   gemini_auth_failures: counter('Gemini 密钥连续被拒'),
@@ -953,7 +963,7 @@ export const CANARY_OUTCOME: Readonly<Record<CanaryOutcome, { label: string; ton
 export const CANARY_PHASE: Readonly<Record<CanaryPhase, string>> = {
   starting: '启动中',
   delivering: '投递中',
-  consuming: '等待邮件 › 摘要',
+  consuming: '等待「邮件 › 摘要」',
   done: '已结束',
 };
 

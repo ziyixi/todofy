@@ -139,7 +139,7 @@ access = "read-write"
 # 06:13 UTC: clear of the other apps' daily backups (04:17 to 05:47).
 [[jobs]]
 id = "storage-backup"
-title = "Storage 备份"
+title = "存储备份"
 schedule = "13 6 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"

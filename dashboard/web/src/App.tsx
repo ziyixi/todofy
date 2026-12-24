@@ -154,11 +154,7 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
     <>
       <ViewUnread route={route} active={active} inbox={inbox} now={now} />
       {tab === 'home' ? (
-        <OverviewView
-          reg={registry}
-          around={{ home, cloudflare: cloudflare.data, ops: ops.data }}
-          now={now}
-        />
+        <OverviewView reg={registry} around={{ home, cloudflare: cloudflare.data, ops: ops.data }} now={now} />
       ) : tab === 'items' ? (
         <ItemsView
           registry={registry}

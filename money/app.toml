@@ -84,7 +84,7 @@ personal = true
 # What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row.
 [[jobs]]
 id = "money-backup"
-title = "钱的备份"
+title = "钱的流向备份"
 schedule = "43 6 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"

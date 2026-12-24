@@ -21,7 +21,9 @@ import {
   workerCallsPerTick,
 } from '../src/registry.ts';
 import { PRIVATE_CATALOG_ENTRIES_MAX } from '../src/private-catalog.ts';
+import { DECLARED_JOBS } from '../src/registry-jobs.ts';
 import { registryBody, registryView } from '../src/registry-view.ts';
+import { PUBLIC_MAP } from '../src/system-map.ts';
 import { validateRegistry } from '../src/registry-check.ts';
 import { LINK_ONLY_ENTRY, withLinkOnly } from './v2-fixtures.ts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
@@ -148,11 +150,15 @@ describe('the registry', () => {
       hidden: ['home', 'self-hosted', 'platform-runtime', 'kv-store', 'books-convert'],
     };
     for (const [group, ids] of Object.entries(groups)) expect(byGroup(group).slice(0, ids.length)).toEqual(ids);
-    expect(byGroup('hidden')).toEqual(groups.hidden);
     const status = Object.fromEntries(REGISTRY.entries.map((e) => [e.id, e.status.type]));
     // An app added since reports ops-v1, as the one tools/new_app.py makes does.
     const designedIds = Object.values(groups).flat();
-    for (const [id, type] of Object.entries(status)) if (!designedIds.includes(id)) expect(type).toBe('ops_v1');
+    for (const [id, type] of Object.entries(status)) {
+      if (designedIds.includes(id)) continue;
+      // One made for the VPS (--target vps) is read through Fleet and stays hidden.
+      if (byGroup('hidden').includes(id)) expect(type, id).toBe('none');
+      else expect(type, id).toBe('ops_v1');
+    }
     expect(status).toMatchObject({
       'mail-hero': 'ops_v1',
       todofy: 'ops_v1',
@@ -190,10 +196,34 @@ describe('the registry', () => {
     const newsletter = REGISTRY.flows.find((f) => f.id === 'daily-newsletter');
     // Stage ids stay stable for reminders already targeted at them.
     expect(newsletter?.stages.map((s) => [s.id, s.name, s.entry])).toEqual([
-      ['report', 'Todofy 个人事项', 'todofy'],
+      ['report', '个人事项', 'todofy'],
       ['fetch', '采编与投递', 'newsletter'],
     ]);
     expect(newsletter?.description).toContain('思源笔记里有存档');
+  });
+
+  it('calls an app by the name the switcher has for it in everything Home shows of the catalogue', () => {
+    const other =
+      /\b(?:Todofy|Mail Hero|Mailsort|Tasks|Storage|Fleet|Watch|Model Router|Router|Recall)\b|邮件(?:收取|分拣备份)/;
+    const said = [
+      ...REGISTRY.entries.flatMap(({ id, name, description }) => [`${id}: ${name}`, `${id}: ${description}`]),
+      ...REGISTRY.resources.map(({ id, name }) => `${id}: ${name}`),
+      ...REGISTRY.flows.flatMap(({ id, name, description, stages, canary }) =>
+        [name, description, canary?.scope_note, ...stages.flatMap((stage) => [stage.name, stage.note])].map(
+          (text) => `${id}: ${text ?? ''}`,
+        ),
+      ),
+      ...PUBLIC_MAP.stops.map(({ id, title }) => `${id}: ${title}`),
+      ...DECLARED_JOBS.map(({ id, title }) => `${id}: ${title}`),
+      ...REGISTRY.operations.map(({ entry, id, title, description }) => `${entry} ${id}: ${title} ${description}`),
+    ];
+    // Known: these four descriptions still say Tasks and Watch; a repaired one leaves this list.
+    expect(said.filter((text) => other.test(text)).map((text) => text.split(':')[0])).toEqual([
+      'watch shed',
+      'watch backup_now',
+      'watch pause_checks',
+      'personal-mcp shed',
+    ]);
   });
 
   it('gives no tile with a health level an accent that reads as a status colour', () => {
@@ -528,7 +558,9 @@ describe('validateRegistry', () => {
     const declared = REGISTRY.entries.flatMap((e) =>
       e.status.type === 'none' ? [[e.id, e.status.reason] as const] : [],
     );
-    expect(Object.fromEntries(declared)).toEqual({
+    // A service on the VPS that comes with its app.toml says via_fleet; the account's own things are resource_only.
+    expect(new Set(declared.map(([, reason]) => reason))).toEqual(new Set(['via_fleet', 'resource_only']));
+    expect(Object.fromEntries(declared)).toMatchObject({
       'books-convert': 'via_fleet',
       'kv-store': 'via_fleet',
       'platform-runtime': 'via_fleet',

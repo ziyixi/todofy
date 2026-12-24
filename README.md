@@ -154,7 +154,7 @@ flowchart TB
 | 平台 | [memory](memory/README.md) | 记忆 | 个人助理的长期记忆：事实、偏好、决定与约定，可查可改 | Cloudflare |
 | 平台 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
 | 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | 个人助理的工具、记录与事件订阅 | Cloudflare |
-| 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API；由 Fleet 展示状态 | VPS（k3s） |
+| 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API；由「服务器」展示状态 | VPS（k3s） |
 | 平台 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
 | 平台 | [traces](traces/README.md) | 请求追踪 | 每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年 | Cloudflare |
 | 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |

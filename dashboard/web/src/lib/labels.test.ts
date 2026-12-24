@@ -71,13 +71,17 @@ describe('labels', () => {
       expect(isKnownCounter(name), name).toBe(true);
     expect(counterShort('budget_calls_over_bound_month', 2)).toBe('本月超过单次上限的调用 2');
   });
-  it("guides Home's own backup alerts to its automatic retries, an app's to a requested backup", () => {
+  it("guides Home's own backup alerts to its automatic retries, an app's to its next try, Mail Hero's to a requested one", () => {
     for (const code of ['backup_stale', 'backup_failed']) {
       const home = guide(code, 'dashboard');
-      expect(home.next, code).toContain('每小时自动重试');
+      expect(home.next, code).toContain('每小时自动重试，直到第二天的备份接替它');
       expect(home.next, code).toContain('/api/v1/backupStatus');
       expect(home.next, code).not.toContain('请求一次备份');
       expect(guide(code, 'mail-hero').next, code).toContain('请求一次备份');
+      // No page asks for a backup of any other app: its job goes on by itself.
+      for (const { id } of REGISTRY.entries.filter(({ id }) => id !== 'mail-hero'))
+        expect(guide(code, id).next, `${id} ${code}`).not.toContain('请求一次备份');
+      expect(guide(code, 'books').next, code).toContain('会自己再试');
     }
   });
   it("names Storage's, the Newsletter console's and GitHub Actions' codes, and guides the Actions ones", () => {
@@ -152,7 +156,7 @@ describe('labels', () => {
       for (const metric of [`${name}_hours`, `${name}_waiting_hours`]) expect(isKnownCounter(metric)).toBe(true);
     }
     expect(signalLabel('actions_ci_failed')).toBe('main 上的 CI 与发布失败');
-    expect(counterInfo('tasks_mac_waiting_hours').label).toBe('Tasks Mac 应用发布等机器（小时）');
+    expect(counterInfo('tasks_mac_waiting_hours').label).toBe('「任务」的 Mac 应用发布等机器（小时）');
     expect(alertGuidance('actions_no_runner', 'dashboard')?.next).toContain('自动重跑');
     // The settings packages/edge-auth's owner-app names, for whichever app reports them.
     for (const name of [
@@ -238,6 +242,9 @@ describe('labels', () => {
     }
     expect(Object.keys(COPY_STATUS)).toEqual(['not_configured', 'waiting', 'copying', 'failed']);
     expect(copyFailureLabel('quota_exceeded')).toBe('Dropbox 配额已满');
+    // An outage of Storage or Dropbox does not end with the third try (packages/backup-copy copy.ts OUTAGES).
+    for (const code of ['second_copy_failed', 'second_copy_stale'])
+      expect(guide(code, 'watch').next, code).toContain('每 3 小时接着试');
     expect(copyFailureLabel('something_new')).toBe('something_new');
     for (const metric of ['age_seconds', 'has_copy']) expect(isKnownCounter(metric), metric).toBe(true);
   });
@@ -312,7 +319,7 @@ describe('labels', () => {
 
   it("names the jobs Personal MCP's shed defers (personal-mcp guard.ts DEFERRED_JOBS)", () => {
     expect(deferredJobLabel('source_checks')).toBe('事件来源检查');
-    expect(deferredJobLabel('work_watch_checks')).toBe('Watch 动态检查');
+    expect(deferredJobLabel('work_watch_checks')).toBe('网页监视的动态检查');
     expect(signalLabel('guard_shed')).toBe('降载中');
   });
 
@@ -380,9 +387,22 @@ describe('labels', () => {
     expect(counterShort('scripts', 2)).toBe('Worker 2');
   });
 
+  it("names the newer apps' own counters, which no contract fixture has", () => {
+    const counters = {
+      books: ['books', 'waiting_books'],
+      piano: ['pieces'],
+      api: ['programs', 'calls_24h'],
+      traces: ['requests_24h', 'failed_requests_24h', 'archived_days'],
+      flows: ['flows', 'active_runs', 'failed_runs', 'stuck_flows'],
+    };
+    for (const [app, names] of Object.entries(counters))
+      for (const name of names) expect(isKnownCounter(name), `${app} ${name}`).toBe(true);
+    expect(counterShort('waiting_books', 2)).toBe('等待转换的书 2');
+  });
+
   it('names the Newsletter outcome warnings', () => {
-    expect(signalLabel('newsletter_side_effect_unknown')).toBe('Newsletter 有可能已产生结果的待核对记录');
-    expect(signalLabel('newsletter_delivery_overdue')).toBe('Newsletter 每日投递逾期');
+    expect(signalLabel('newsletter_side_effect_unknown')).toBe('每日简报有可能已产生结果的待核对记录');
+    expect(signalLabel('newsletter_delivery_overdue')).toBe('每日简报投递逾期');
   });
 
   it('sends a run or delivery question to 每日简报, and the host and release to 服务器', () => {
@@ -424,8 +444,8 @@ describe('labels', () => {
   });
 
   it("labels the watch app's hand-over to Tasks", () => {
-    expect(counterInfo('intents_sent_today').label).toBe('今日交给 Tasks');
-    expect(signalLabel('notify_unsettled')).toBe('提醒交给 Tasks 未完成');
+    expect(counterInfo('intents_sent_today').label).toBe('今日交给「任务」');
+    expect(signalLabel('notify_unsettled')).toBe('提醒交给「任务」未完成');
   });
 
   it('labels Mailsort Claude usage in dollars and tokens, with safe failure reasons', () => {
@@ -450,7 +470,7 @@ describe('labels', () => {
       'claude_bad_answer',
     ])
       expect(signalLabel(code)).not.toBe(code);
-    expect(signalLabel('claude_spend_limit')).toBe('Mailsort Claude 工作区已达到月度消费上限');
+    expect(signalLabel('claude_spend_limit')).toBe('邮件 › 分拣的 Claude 工作区已达到月度消费上限');
   });
 
   it('keeps unknown codes raw', () => {
@@ -473,7 +493,7 @@ describe('labels', () => {
     expect(usageErrorLabel('http_500')).toBe('HTTP 500');
     expect(usageErrorLabel('graphql_error')).toBe('GraphQL 返回错误');
     expect(canaryCodeLabel('http_503')).toBe('HTTP 503');
-    expect(canaryCodeLabel('canary_consumer_missing')).toBe('Todofy 未提供金丝雀功能');
+    expect(canaryCodeLabel('canary_consumer_missing')).toBe('邮件 › 摘要未提供金丝雀功能');
     expect(canaryCodeLabel('canary_disabled')).toBe('金丝雀已关闭，未再尝试启动');
   });
 

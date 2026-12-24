@@ -263,7 +263,7 @@ describe('应用', () => {
     await openPart('用量');
     const usage = within(screen.getByRole('region', { name: '用量' }));
     expect(usage.getByRole('table', { name: 'Worker' })).toHaveTextContent('mail-hero');
-    expect(usage.getByRole('table', { name: '存储' })).toHaveTextContent('mail-hero 邮件存储');
+    expect(usage.getByRole('table', { name: '存储' })).toHaveTextContent('邮件 › 收件的原件');
     await openPart('历史事项');
     const items = within(screen.getByRole('region', { name: '历史事项' }));
     expect(items.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(
@@ -579,9 +579,7 @@ describe('应用', () => {
     freezeClock();
     serve({ ...healthy(), cloudflare: analyticsUnavailable().cloudflare });
     renderApp('#/apps/mail-hero');
-    await waitFor(() =>
-      expect(screen.getByRole('region', { name: '今天的错误' })).toHaveTextContent('还没有读到用量'),
-    );
+    await waitFor(() => expect(screen.getByRole('region', { name: '今天的错误' })).toHaveTextContent('还没有读到用量'));
     expect(screen.getByRole('region', { name: '今天的错误' })).not.toHaveTextContent('次请求');
     expect(document.querySelector('.pc-facts')).toHaveTextContent('今天的请求 —');
     expect(await openPart('用量')).toHaveTextContent('还没有读到用量。');

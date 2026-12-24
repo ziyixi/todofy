@@ -33,13 +33,19 @@ const RELEASE_UNVERIFIED = guide(
 /** No new complete backup. */
 const BACKUP_MISSING = guide(
   '没有新的完整成功备份记录，部署成功不能替代数据备份。',
-  '查看应用的备份状态和安全错误码，修复后请求一次备份；成功记录同步后该问题会恢复。',
+  '查看应用的备份状态和安全错误码，修好原因；备份会自己再试，下一次每日备份也照常做，做成后该问题会恢复。',
+);
+
+/** The same of Mail Hero, whose snapshot can wait for the owner to ask for the next one. */
+const SNAPSHOT_MISSING = guide(
+  BACKUP_MISSING.explanation,
+  '查看应用的备份状态和安全错误码，修复后按 mail-hero/docs/native-backup.md 请求一次备份；成功记录同步后该问题会恢复。',
 );
 
 /** The latest backup not copied to the second copy in time. */
 const SECOND_COPY_LATE = guide(
   'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
-  '按提醒里的结果码查看（caller_not_allowed：「存储」还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖；storage_not_connected、storage_restoring、list_failed：新账户的应用在等「存储」恢复完、连接 Dropbox 后取回旧副本，每小时自己再试），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
+  '按提醒里的结果码查看（caller_not_allowed：「存储」还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖；storage_not_connected、storage_restoring、list_failed：新账户的应用在等「存储」恢复完、连接 Dropbox 后取回旧副本，每小时自己再试），失败的复制一小时后从停下处重试，每份备份 3 次；还不成时，「存储」或 Dropbox 出错的每 3 小时接着试，其余的等下一份备份；复制完成后该问题恢复。',
 );
 
 /** The code repositories' backup or its drill overdue. */
@@ -63,7 +69,7 @@ const RESTORE_DRILL_MISSING = guide(
 /** Mail processing or delivery records that need handling. */
 const MAIL_RECORDS_FAILED = guide(
   '邮件处理或目标投递出现了需要处理的记录。',
-  '打开邮件 › 收件查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。',
+  '打开「邮件 › 收件」查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。',
 );
 
 /** The guidance of each code that has its own, whatever its source (a code of one source is checked first). */
@@ -140,7 +146,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   ),
   host_component_outdated: guide(
     '服务器上的 k3s 比仓库 platform/versions.json 钉住的版本旧。',
-    '新版本合并后由集群里的 k3s 官方升级任务自动换上，发布流程会等它完成；一直没换上时，在 GitHub 查看最近一次发布里 k3s 那一步的结果。观察器下一轮报告会清掉这条提示。',
+    '新版本合并后由集群里的 k3s 官方升级任务自动换上，发布流程不等它；一直没换上时，打开服务器的工作负载表，看「k3s 升级送达」那一行。观察器下一轮报告会清掉这条提示。',
   ),
   workload_image_pull_failed: guide(
     '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',
@@ -313,11 +319,13 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     if (code === 'source_unavailable')
       return guide('个人 MCP 无法读取来源服务的当前状态。', '查看来源服务的检查状态，恢复后会继续检查。');
   }
+  const backup = code === 'backup_stale' || code === 'backup_failed';
+  if (source === 'mail-hero' && backup) return SNAPSHOT_MISSING;
   // Home's own backup has no request-a-backup operation: its Alarm retries by itself.
-  if (source === 'dashboard' && (code === 'backup_stale' || code === 'backup_failed')) {
+  if (source === 'dashboard' && backup) {
     return guide(
       'Home 自己的每日备份没有新的完整成功记录。',
-      '失败后每小时自动重试，最多 3 次，之后在下一次每日备份时再试。用 GET /api/v1/backupStatus 查看任务状态，按 dashboard/docs/backup.md 处理；完成一次备份后该问题会恢复。',
+      '失败后每小时自动重试，直到第二天的备份接替它。用 GET /api/v1/backupStatus 查看任务状态，按 dashboard/docs/backup.md 处理；完成一次备份后该问题会恢复。',
     );
   }
   return Object.hasOwn(BY_CODE, code) ? (BY_CODE[code] as AlertGuidance) : patternGuidance(code, source);

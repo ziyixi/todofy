@@ -8,7 +8,7 @@ image = "ghcr.io/ziyixi/todofy-platform"
 [[entries]]
 id = "platform-runtime"
 name = "平台运行时"
-description = "运行状态 API；由 Fleet 展示状态"
+description = "运行状态 API；由「服务器」展示状态"
 group = "hidden"
 icon = "server"
 accent = "slate"

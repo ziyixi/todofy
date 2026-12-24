@@ -233,7 +233,7 @@ describe('备份', () => {
     expect(fact(own, '备份校验')).not.toHaveTextContent('不是最新');
     await user.click(within(own).getByRole('button', { name: '关闭' }));
     const todofy = await openBackup(user, '邮件 › 摘要');
-    expect(fact(todofy, '第二副本')).toHaveTextContent('第二副本复制失败：Storage 还没有允许它复制');
+    expect(fact(todofy, '第二副本')).toHaveTextContent('第二副本复制失败：「存储」还没有允许它复制');
     expect(within(todofy).queryByText('备份校验')).toBeNull();
     await user.click(within(todofy).getByRole('button', { name: '关闭' }));
     const home = await openBackup(user, '个人控制台');

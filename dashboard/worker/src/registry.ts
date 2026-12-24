@@ -233,7 +233,7 @@ const ENTRIES: readonly EntryDef[] = [
   {
     id: 'platform-runtime',
     name: '平台运行时',
-    description: '运行状态 API；由 Fleet 展示状态',
+    description: '运行状态 API；由「服务器」展示状态',
     domain: 'platform',
     group: 'hidden',
     icon: 'server',
@@ -570,7 +570,7 @@ const RESOURCES: readonly ResourceDef[] = [
   {
     id: 'model-router-db',
     kind: 'd1',
-    name: 'Model Router 请求元数据',
+    name: '模型路由的请求元数据',
     entry: 'model-router',
     match: RESOURCE_IDENTITIES['model-router-db'] ?? null,
   },
@@ -586,14 +586,14 @@ const RESOURCES: readonly ResourceDef[] = [
   {
     id: 'model-router-request-bodies',
     kind: 'r2',
-    name: 'Model Router 七天请求内容',
+    name: '模型路由的七天请求内容',
     entry: 'model-router',
     match: 'model-router-request-bodies',
   },
   {
     id: 'model-router-backups',
     kind: 'r2',
-    name: 'Model Router 每日备份',
+    name: '模型路由的每日备份',
     entry: 'model-router',
     match: 'model-router-backups',
   },
@@ -700,14 +700,14 @@ const RESOURCES: readonly ResourceDef[] = [
   {
     id: 'mail-hero-db',
     kind: 'd1',
-    name: 'mail-hero 主库',
+    name: '邮件 › 收件的主库',
     entry: 'mail-hero',
     match: RESOURCE_IDENTITIES['mail-hero-db'] ?? null,
   },
   {
     id: 'todofy-db',
     kind: 'd1',
-    name: 'todofy 主库',
+    name: '邮件 › 摘要的主库',
     entry: 'todofy',
     match: RESOURCE_IDENTITIES['todofy-db'] ?? null,
   },
@@ -740,12 +740,12 @@ const RESOURCES: readonly ResourceDef[] = [
     todo: FIRST_DEPLOY_TODO,
   },
   // The settings pushed without a release (settings.ts).
-  { id: 'home-db', kind: 'd1', name: 'Home 设置库', entry: 'home', match: RESOURCE_IDENTITIES['home-db'] ?? null },
+  { id: 'home-db', kind: 'd1', name: '个人控制台设置库', entry: 'home', match: RESOURCE_IDENTITIES['home-db'] ?? null },
   // Created for the links app's first deploy (L2, 2026-10-01).
   {
     id: 'links-db',
     kind: 'd1',
-    name: 'links 短链接库',
+    name: '短链接库',
     entry: 'links',
     match: RESOURCE_IDENTITIES['links-db'] ?? null,
   },
@@ -768,7 +768,7 @@ const RESOURCES: readonly ResourceDef[] = [
     match: RESOURCE_IDENTITIES['traces-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
-  { id: 'tasks-db', kind: 'd1', name: 'Tasks 任务库', entry: 'tasks', match: RESOURCE_IDENTITIES['tasks-db'] ?? null },
+  { id: 'tasks-db', kind: 'd1', name: '任务库', entry: 'tasks', match: RESOURCE_IDENTITIES['tasks-db'] ?? null },
   // Tasks' scheduled work (GTD counts, the Sunday review, the daily backup).
   {
     id: 'tasks-jobs',
@@ -790,33 +790,33 @@ const RESOURCES: readonly ResourceDef[] = [
     todo: FIRST_DEPLOY_TODO,
   },
   // IDs read from the account's D1, Durable Object namespace and R2 bucket lists (2026-09-30).
-  { id: 'mail-hero-store', kind: 'r2', name: 'mail-hero 邮件存储', entry: 'mail-hero', match: 'mail-hero-store' },
-  { id: 'mail-hero-backup', kind: 'r2', name: 'mail-hero 备份', entry: 'mail-hero', match: 'mail-hero-backups' },
-  { id: 'todofy-backups', kind: 'r2', name: 'todofy 备份', entry: 'todofy', match: 'todofy-backups' },
+  { id: 'mail-hero-store', kind: 'r2', name: '邮件 › 收件的原件', entry: 'mail-hero', match: 'mail-hero-store' },
+  { id: 'mail-hero-backup', kind: 'r2', name: '邮件 › 收件的备份', entry: 'mail-hero', match: 'mail-hero-backups' },
+  { id: 'todofy-backups', kind: 'r2', name: '邮件 › 摘要的备份', entry: 'todofy', match: 'todofy-backups' },
   // recall's captured texts (recall/wrangler.toml STORE), created by "Infra apply" before recall's first deploy.
-  { id: 'recall-store', kind: 'r2', name: 'recall 正文存储', entry: 'recall', match: 'recall-store' },
+  { id: 'recall-store', kind: 'r2', name: '浏览记录的正文', entry: 'recall', match: 'recall-store' },
   // Tasks' own daily backups (tasks/wrangler.toml BACKUPS), created by "Infra apply" before Tasks bound it.
-  { id: 'tasks-backups', kind: 'r2', name: 'Tasks 备份', entry: 'tasks', match: 'tasks-backups' },
+  { id: 'tasks-backups', kind: 'r2', name: '任务备份', entry: 'tasks', match: 'tasks-backups' },
   // Mailsort's own daily backups (mailsort/wrangler.toml BACKUPS), created by "Infra apply" before mailsort bound it.
-  { id: 'mailsort-backups', kind: 'r2', name: 'mailsort 备份', entry: 'mailsort', match: 'mailsort-backups' },
+  { id: 'mailsort-backups', kind: 'r2', name: '邮件 › 分拣的备份', entry: 'mailsort', match: 'mailsort-backups' },
   // The Personal MCP store's own daily backups (personal-mcp/wrangler.toml BACKUPS), created by "Infra apply" before it bound it.
   {
     id: 'personal-mcp-backups',
     kind: 'r2',
-    name: 'Personal MCP 备份',
+    name: '个人 MCP 备份',
     entry: 'personal-mcp',
     match: 'personal-mcp-backups',
   },
   // The links app's own daily backups (links/wrangler.toml BACKUPS), created by "Infra apply" before links bound it.
-  { id: 'links-backups', kind: 'r2', name: 'links 备份', entry: 'links', match: 'links-backups' },
+  { id: 'links-backups', kind: 'r2', name: '短链接备份', entry: 'links', match: 'links-backups' },
   // Watch's private captured page text and screenshots (watch/wrangler.toml EVIDENCE_STORE).
-  { id: 'watch-evidence', kind: 'r2', name: 'Watch 页面证据与截图', entry: 'watch', match: 'watch-evidence' },
+  { id: 'watch-evidence', kind: 'r2', name: '网页监视的证据与截图', entry: 'watch', match: 'watch-evidence' },
   // Watch's own daily backups (watch/wrangler.toml BACKUPS), created by "Infra apply" before Watch bound it.
-  { id: 'watch-backups', kind: 'r2', name: 'Watch 备份', entry: 'watch', match: 'watch-backups' },
+  { id: 'watch-backups', kind: 'r2', name: '网页监视备份', entry: 'watch', match: 'watch-backups' },
   // Home's own daily backups (dashboard/wrangler.toml BACKUPS), created by "Infra apply" before Home bound it.
-  { id: 'home-backups', kind: 'r2', name: 'Home 备份', entry: 'home', match: 'home-backups' },
+  { id: 'home-backups', kind: 'r2', name: '个人控制台备份', entry: 'home', match: 'home-backups' },
   // StorageState's own daily backups (storage/wrangler.toml STORAGE_BACKUPS), created by "Infra apply" before Storage bound it.
-  { id: 'storage-backups', kind: 'r2', name: 'Storage 备份', entry: 'storage', match: 'storage-backups' },
+  { id: 'storage-backups', kind: 'r2', name: '存储备份', entry: 'storage', match: 'storage-backups' },
   // MoneyState's own daily backups (money/wrangler.toml BACKUPS), created by "Infra apply" before money bound it.
   { id: 'money-backups', kind: 'r2', name: '钱的流向备份', entry: 'money', match: 'money-backups' },
   // The archived days of traces and the daily backup of their index (traces/wrangler.toml BACKUPS), created by "Infra

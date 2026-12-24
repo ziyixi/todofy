@@ -14,7 +14,7 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'mail-to-task',
     name: '邮件 → 任务',
     group: 'mail',
-    description: '来源邮箱转发的邮件经邮件 › 收件保存、解析、投递给邮件 › 摘要，生成摘要，出现在任务 › 邮件。',
+    description: '来源邮箱转发的邮件经「邮件 › 收件」保存、解析、投递给「邮件 › 摘要」，生成摘要，出现在「任务」的 Mail 页。',
     order: 1,
     stages: [
       { id: 'forward', name: '来源转发', entry: null, signals: [], note: '来源邮箱的转发在面板之外' },
@@ -59,7 +59,7 @@ export const FLOWS: readonly FlowDef[] = [
       },
       {
         id: 'consume',
-        name: '邮件 › 摘要',
+        name: '生成摘要',
         entry: 'todofy',
         workers: ['todofy', 'todofy-core'],
         analytics: true,
@@ -74,7 +74,7 @@ export const FLOWS: readonly FlowDef[] = [
         workers: ['todofy-core'],
         signals: ['attention'],
         counters: ['attention_events'],
-        note: '在任务 › 邮件转成任务',
+        note: '在「任务」的 Mail 页转成任务',
       },
     ],
     canary: {
@@ -82,7 +82,8 @@ export const FLOWS: readonly FlowDef[] = [
       runner: 'mail_todofy_v1',
       stage_map: { delivery: 'deliver', consumer: 'consume' },
       fresh_hours: 30,
-      scope_note: '由邮件 › 收件直接创建合成邮件，验证投递与邮件 › 摘要的处理；不经过来源转发、收件和解析，也不创建任务。',
+      scope_note:
+        '由「邮件 › 收件」直接创建合成邮件，验证投递与「邮件 › 摘要」的处理；不经过来源转发、收件和解析，也不创建任务。',
     },
   },
   {
@@ -92,8 +93,7 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'gtd',
     name: 'GTD 循环',
     group: 'mail',
-    description:
-      '邮件在任务 › 邮件转成任务后，「任务」每日计数、每周日生成回顾任务；理清与组织在「任务」中手动完成。',
+    description: '邮件在「任务」的 Mail 页转成任务后，「任务」每日计数、每周日生成回顾任务；理清与组织在「任务」中手动完成。',
     order: 2,
     stages: [
       {
@@ -167,7 +167,7 @@ export const FLOWS: readonly FlowDef[] = [
     name: '每日简报',
     group: 'content',
     // No hour here: 后台任务 has it from the job itself.
-    description: '每天采编并投递一次，可选读取邮件 › 摘要的个人事项；思源笔记里有存档，详情见每日简报。',
+    description: '每天采编并投递一次，可选读取「邮件 › 摘要」的个人事项；思源笔记里有存档，详情见「每日简报」。',
     order: 2,
     stages: [
       { id: 'report', name: '个人事项', entry: 'todofy', workers: ['todofy'], signals: [] },

@@ -36,10 +36,10 @@ describe('流程', () => {
     // A stage outside Home's sight says nothing about itself; a real fact stands under every other (F7).
     expect(stop(/^Notion /)).toHaveAccessibleName('Notion —，未接入');
     // TICK (16:30:04 UTC) in Asia/Shanghai: 00:30 today.
-    expect(stop(/^Todofy 个人事项 /)).toHaveAccessibleName('Todofy 个人事项 可达 · 今天 00:30 检查，正常');
+    expect(stop(/^个人事项 /)).toHaveAccessibleName('个人事项 可达 · 今天 00:30 检查，正常');
     // Newsletter's flow: Todofy's personal items, then the engine.
     const newsletter = healthy().registry.flows.find(({ id }) => id === 'daily-newsletter');
-    expect(newsletter?.stages.map(({ name }) => name)).toEqual(['Todofy 个人事项', '采编与投递']);
+    expect(newsletter?.stages.map(({ name }) => name)).toEqual(['个人事项', '采编与投递']);
     // Home creates no daily task in Tasks: there is no 运维摘要 flow.
     expect(screen.queryByText('运维摘要')).toBeNull();
   });
@@ -125,9 +125,9 @@ describe('流程', () => {
     };
     base.flows = { ...base.flows, attention };
     await showFlows(base, '#/flows/mail-to-task/consume');
-    expect(stop(/^Todofy 摘要 /)).toHaveAccessibleName(/，提醒已关闭$/);
-    expect(stop(/^Todofy 摘要 /).querySelector('.pc-state')).toHaveAttribute('data-state', 'idle');
-    expect(within(window_('邮件 → 任务')).getByRole('region', { name: /^Todofy 摘要/ })).toHaveTextContent(
+    expect(stop(/^生成摘要 /)).toHaveAccessibleName(/，提醒已关闭$/);
+    expect(stop(/^生成摘要 /).querySelector('.pc-state')).toHaveAttribute('data-state', 'idle');
+    expect(within(window_('邮件 → 任务')).getByRole('region', { name: /^生成摘要/ })).toHaveTextContent(
       '本批提醒已关闭',
     );
     expect(base.flows.flows.find((flow) => flow.id === 'mail-to-task')?.level).toBe('warning');
@@ -136,12 +136,12 @@ describe('流程', () => {
   it('opens a stage from the map: its signals, numbers and links, in Chinese only', async () => {
     const user = await showFlows(oneWarning());
     expect(document.querySelector('.pc-facts')).toHaveTextContent('流程 5 条，1 条需关注');
-    await user.click(stop(/^Todofy 摘要 24 小时 41 封，需关注$/));
+    await user.click(stop(/^生成摘要 24 小时 41 封，需关注$/));
     const dialog = await screen.findByRole('dialog', { name: '邮件 → 任务' });
     expect(window.location.hash).toBe('#/flows/mail-to-task/consume');
-    expect(step(dialog, /Todofy 摘要/)).toHaveAttribute('aria-current', 'step');
+    expect(step(dialog, /生成摘要/)).toHaveAttribute('aria-current', 'step');
 
-    const detail = within(dialog).getByRole('region', { name: /^Todofy 摘要/ });
+    const detail = within(dialog).getByRole('region', { name: /^生成摘要/ });
     expect(within(detail).getByText('模型预算超过 80%')).toBeInTheDocument();
     // No raw code beside the label, every metric by its name and unit.
     expect(within(detail).queryByText('gemini_budget_80')).toBeNull();
@@ -184,7 +184,7 @@ describe('流程', () => {
 
   it("links the Newsletter engine's stage to the console its runs and issues are read in", async () => {
     await showFlows(healthy(), '#/flows/daily-newsletter/fetch');
-    const detail = within(window_('每日 Newsletter')).getByRole('region', { name: /^采编与投递/ });
+    const detail = within(window_('每日简报')).getByRole('region', { name: /^采编与投递/ });
     const link = within(detail).getByRole('link', { name: '打开 每日简报（新标签页）' });
     expect(link).toHaveAttribute('href', 'https://news.ziyixi.science/');
     expect(link).toHaveAttribute('target', '_blank');
@@ -208,12 +208,12 @@ describe('流程', () => {
     expect(days).toHaveLength(14);
     for (const day of days) expect(day.closest('li')?.getAttribute('role')).toBeNull();
     expect(days[0]).toHaveAccessibleName('9月16日：成功，用时 6 分钟');
-    expect(days[6]).toHaveAccessibleName('9月22日：已跳过（Todofy 处理已暂停，未测试链路）');
+    expect(days[6]).toHaveAccessibleName('9月22日：已跳过（邮件 › 摘要的处理已暂停，未测试链路）');
     expect(days[13]).toHaveAccessibleName('9月29日（今天，UTC）：成功，用时 6 分钟');
     expect(within(canary).getByText('14 天：13 次成功 · 1 次跳过 · 0 次失败')).toBeInTheDocument();
     expect(
       within(canary).getByText(
-        '覆盖范围：由 Mail Hero 直接创建合成邮件，验证投递与 Todofy 处理；不经过来源转发、收件和解析，也不创建任务。',
+        '覆盖范围：由「邮件 › 收件」直接创建合成邮件，验证投递与「邮件 › 摘要」的处理；不经过来源转发、收件和解析，也不创建任务。',
       ),
     ).toBeInTheDocument();
 
@@ -222,7 +222,7 @@ describe('流程', () => {
       expect.stringMatching(/^创建完成 · 00:00/),
       expect.stringMatching(/^已排队完成 · 00:00（\+1 秒）/),
       expect.stringMatching(/^已投递完成 · 00:02（\+2 分钟）尝试 1 次，最后 HTTP 204/),
-      expect.stringMatching(/^Todofy 完成完成 · 00:06（\+6 分钟）/),
+      expect.stringMatching(/^邮件 › 摘要完成完成 · 00:06（\+6 分钟）/),
       expect.stringMatching(/^结束完成 · 00:06（\+6 分钟）/),
     ]);
     expect(within(canary).getByText('9月29日（UTC）手动运行')).toHaveTextContent('0 / 3 次');
@@ -265,8 +265,8 @@ describe('流程', () => {
     expect(within(mail_).getByRole('region', { name: '未归类的信号' })).toHaveTextContent(
       '邮件 › 摘要：brand_new_signal',
     );
-    await user.click(step(mail_, /Todofy 摘要/));
-    const detail = await within(mail_).findByRole('region', { name: /^Todofy 摘要/ });
+    await user.click(step(mail_, /生成摘要/));
+    const detail = await within(mail_).findByRole('region', { name: /^生成摘要/ });
     expect(within(detail).getByText(/原因：无法连接/)).toBeInTheDocument();
   });
 });

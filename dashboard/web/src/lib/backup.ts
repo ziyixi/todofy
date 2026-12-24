@@ -76,7 +76,7 @@ export function homeBackup(status: BackupStatus | undefined, failed = false): Ba
     case 'running':
       return { label: '正在备份', tone: 'info', at, note: null };
     case 'failed':
-      return { label: '上次失败', tone: 'warn', at, note: '失败后每小时自动重试，最多 3 次。' };
+      return { label: '上次失败', tone: 'warn', at, note: '失败后每小时自动重试，直到第二天的备份接替它。' };
     case 'never':
       return { label: '还没有备份', tone: 'neutral', at: null, note: null };
     case 'succeeded':
