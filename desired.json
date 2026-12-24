@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
-      "observed": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
-      "state": "due"
+      "observed": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
+      "state": "converged"
     },
     "books": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -23,8 +23,8 @@
     },
     "dashboard": {
       "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
-      "observed": "4a72e6278cdf157c92b33ae91a4c85839b2375d7",
-      "state": "due"
+      "observed": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
+      "state": "converged"
     },
     "fleet": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -33,8 +33,8 @@
     },
     "flows": {
       "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
-      "observed": "526b78665c8615c17f61521c2b2b471ecab7920b",
-      "state": "due"
+      "observed": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "17b1a6c04345b6374ee1af9f95f70391f657032a",
@@ -98,8 +98,8 @@
     },
     "private": {
       "desired": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
-      "observed": "526b78665c8615c17f61521c2b2b471ecab7920b",
-      "state": "due"
+      "observed": "3689f1b2c56b05b065d75caa1fefccbc2a42c54e",
+      "state": "converged"
     },
     "recall": {
       "desired": "ac72047983c3a0e74b9591e88a909dfb6c5340ae",
@@ -162,7 +162,6 @@
     "tree": "2d0510db91ae2947eef27f24c6d0fcbf934cf971"
   },
   "holds": [],
-  "run": 51480781262,
   "units": {
     "api": {
       "kind": "worker",
