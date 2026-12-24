@@ -200,6 +200,7 @@ test_suite(
     tests = [
         ":test_artifact_test",
         ":test_assets_session_retry_test",
+        ":test_busy_times_test",
         ":test_drift_acceptance_test",
         ":test_placeholders_test",
         ":test_release_steps_test",
