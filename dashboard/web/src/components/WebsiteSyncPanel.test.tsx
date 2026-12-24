@@ -79,6 +79,21 @@ describe('website content checks and owner request', () => {
     expect(ids[2]).not.toBe(ids[0]);
   });
 
+  it('asks to try again later when GitHub took no request for its rate limit, and not for another credential', async () => {
+    freezeClock();
+    const scenario = healthy();
+    scenario.home = { ...scenario.home, website_sync: DETAILS };
+    serve(scenario, (call) => {
+      const { request_id } = JSON.parse(call.body ?? '{}') as { request_id: string };
+      return json({ request: { request_id, state: 'failed', error_code: 'github_rate_limited' } });
+    });
+    renderApp('#/apps/notion-publish');
+    await userEvent.setup().click(await screen.findByRole('button', { name: '立即同步' }));
+    expect(await screen.findByText(/限制了请求次数.*到时再试/)).toBeInTheDocument();
+    expect(screen.queryByText(/凭据/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '立即同步' })).toBeEnabled();
+  });
+
   it('shows stale checks and failed runs with actionable links', async () => {
     freezeClock();
     const scenario = healthy();

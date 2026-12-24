@@ -65,7 +65,7 @@ MESSAGES: dict[ApiError, str] = {
     ApiError.INVALID_REQUEST: "请求参数无效",
     ApiError.INVALID_PAYLOAD: "事件内容不符合 mail.received.v1 合同",
     ApiError.UNAUTHORIZED: "未登录或凭据无效",
-    ApiError.CSRF_FAILED: "页面安全令牌已失效，请刷新后重试",
+    ApiError.CSRF_FAILED: "请求来源或格式无效，请刷新页面后重试",
     ApiError.NOT_FOUND: "找不到该资源",
     ApiError.EVENT_CONFLICT: "同一事件 ID 已收到不同内容",
     ApiError.VERSION_CONFLICT: "事件已被更新，请刷新后重试",

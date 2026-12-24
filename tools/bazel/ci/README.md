@@ -27,9 +27,9 @@ filegroup(
 )
 ```
 
-Release kinds are the ones CI currently uses: `worker`, `image`, `extension`, `website`. Independent Recall Worker/ZIP
-and Website site/relay inputs have independent filegroups. Test and source dependencies remain in their actual
-libraries; release groups add the execution inputs publication consumes.
+Release kinds are the ones CI currently uses: `worker`, `image`, `extension`, `website`. Recall's Worker and its ZIP
+have a filegroup each; the website's relay is an application of its own with its own release group. Test and source
+dependencies remain in their actual libraries; release groups add the execution inputs publication consumes.
 
 A document selects `docs_test`, `//handoff:check` for handoff files and archives, and only the app tests or releases
 that really read it ([What runs](../../../docs/ci-cd.md#what-runs));

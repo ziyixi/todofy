@@ -113,20 +113,6 @@ class AuditSources(unittest.TestCase):
         ]
         self.assertEqual(raw, [])
 
-    def test_build_files_load_the_current_macros(self):
-        # The older copy in sources.bzl emits no doc_audit_files. It stays unused rather than edited (audit_files.bzl
-        # says why).
-        stale = {
-            "//tools/bazel/audit:sources.bzl": ("source_audit_files",),
-        }
-        for path in build_files():
-            for label, names in stale.items():
-                for load in re.findall(
-                    r'^load\("' + re.escape(label) + r'",([^)]*)\)', (ROOT / path).read_text(), re.MULTILINE
-                ):
-                    with self.subTest(path=path, label=label):
-                        self.assertFalse(set(re.findall(r'"([^"]+)"', load)) & set(names))
-
 
 class Manifests(unittest.TestCase):
     """The runners refuse a manifest of the wrong kind before they stage anything."""

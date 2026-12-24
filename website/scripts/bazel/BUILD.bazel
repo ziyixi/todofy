@@ -184,6 +184,7 @@ tsx.tsx_test(
         "scripts/release/content-sync.ts",
         "scripts/release/github.ts",
         "scripts/release/green-commit.ts",
+        "scripts/release/live-identity.ts",
         "scripts/release/payload.ts",
         "scripts/release/steps.ts",
         "scripts/release/verify.ts",

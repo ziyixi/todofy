@@ -4,7 +4,8 @@
 //
 // It is google.longrunning.Operations (AIP-151) in our wire JSON, which has no google.protobuf.Any: the service that
 // starts the work answers an Operation from its own typed method (`RunJob`, `CreateBatch`), and gives the result from its
-// own typed method once `state` is SUCCEEDED. This service only watches and stops.
+// own typed method once `state` is SUCCEEDED. Today every operation travels in another answer, as the runs of a job do
+// (common.jobs.v1).
 //
 // The starting method takes the caller's `request_id` (AIP-155), and starting the same one again answers the operation
 // that is there. So a caller that got no answer asks again with the same ID and never pays for the work twice; an
@@ -42,7 +43,8 @@ option (common.wire.v1.formats) = {
   description: "A step of the work, such as `manifest` or `chunk/3`. Never free text."
 };
 
-// Watches and stops the work a service started; the service serves it beside its own API.
+// Watches and stops the work a service started; a service that hands out operations serves it beside its own API. None
+// does yet: only the tests of packages/worker-kit serve it.
 service OperationsService {
   option (google.api.default_host) = "operations.ziyixi.science";
 

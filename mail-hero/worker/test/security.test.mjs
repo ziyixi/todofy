@@ -97,7 +97,7 @@ test('a cached opaque header and a real Access login pass the front door', async
   );
   assert.equal(
     status.details.find((detail) => detail['@type'].endsWith('LocalizedMessage')).message,
-    '页面安全令牌已失效，请刷新后重试',
+    '请求来源或格式无效，请刷新页面后重试',
   );
 });
 
