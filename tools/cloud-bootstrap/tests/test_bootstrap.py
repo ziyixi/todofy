@@ -227,9 +227,7 @@ class PrivateInput(unittest.TestCase):
         todofy = json.loads(maps["TODOFY_WORKER_SECRETS"])
         self.assertEqual(todofy["MAIL_WEBHOOK_TOKEN_SHA256"], "0" * 64)
         self.assertNotIn("mail_webhook_token", private["integration_credentials"])
-        self.assertEqual(
-            todofy["REPORT_BASIC_AUTH_SHA256"], hashlib.sha256(b"old-user:old-password").hexdigest()
-        )
+        self.assertEqual(todofy["REPORT_BASIC_AUTH_SHA256"], hashlib.sha256(b"old-user:old-password").hexdigest())
         newsletter = private_input.vps_credentials(private, scalar, "x" * 32)["newsletter_env"]
         self.assertEqual((newsletter["TODO_API_USER"], newsletter["TODO_API_PASSWORD"]), ("old-user", "old-password"))
 

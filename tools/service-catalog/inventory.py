@@ -47,7 +47,7 @@ def private_catalog_input(path: str | None) -> str | None:
 
 
 def first_deploy_pending(catalog: Catalog, identities: dict[str, Any]) -> set[str]:
-    """The Workers whose Durable Object namespaces have no recorded id yet: FIRST_DEPLOY_PENDING's, until every namespace
+    """The Workers whose Durable Object namespaces have no recorded id yet: FIRST_DEPLOY_PENDING's, until every one
     they bind is recorded (the release's follow-up, or on a new account bootstrap's `finalize`), and on a new account,
     whose config/resources.toml records no namespace at all (docs/rebuild.md: bootstrap's `cloud` leaves the table
     empty until `finalize` reads the first deployment's ids), every Worker that binds one. An account with any recorded

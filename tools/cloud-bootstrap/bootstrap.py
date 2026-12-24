@@ -83,7 +83,7 @@ def export_inventory(path: Path, value: dict) -> None:
             try:
                 subprocess.run([sys.executable, *command], cwd=REPO, check=True, timeout=300)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-                # The generator has said on stderr what is wrong; the inventory is written, so the command can be repeated.
+                # The generator said on stderr what is wrong. The inventory is written, so the command can be repeated.
                 raise BootstrapError("INVENTORY_GENERATION_FAILED", {"generator": command[0]}) from error
 
 
