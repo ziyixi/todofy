@@ -11,8 +11,8 @@ import { Site } from './site.mjs';
 
 const runfile = (path) => resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', path);
 const config = JSON.parse(readFileSync(runfile(process.env.UI_CHECK_CONFIG ?? ''), 'utf8'));
-/** A page that loads itself again does so within this. */
-const SOON_MS = 1_500;
+/** A page that loads itself again does so within this, and one that asks for something once more has done so. */
+const SOON_MS = 2_500;
 
 let site;
 let kept;
@@ -99,6 +99,16 @@ test('reads that fail once are asked for again, and nothing else', async ({ cont
   await opened.page.waitForTimeout(200);
   expect(await top(opened.page)).toBe(opened.at);
   site.answers.letGo();
+  await stays(opened);
+});
+
+test('without a network the page stays as it was left, and reads when there is one', async ({ context }) => {
+  await context.setOffline(true);
+  const opened = await open(context);
+  await stays(opened);
+  expect(site.asked).toEqual([]);
+  await context.setOffline(false);
+  await expect.poll(() => kept.filter((path) => !site.asked.includes(path))).toEqual([]);
   await stays(opened);
 });
 

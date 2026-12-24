@@ -73,11 +73,21 @@ export async function forgetTexts(): Promise<void> {
   await Promise.all((await cachesOfAll()).map((name) => caches.delete(name)));
 }
 
-/** Drops what other builds have kept, what is too old to be shown, and the oldest of too many. */
-export async function tidyTexts(): Promise<void> {
+/** When the last answer in a cache came. */
+async function lastIn(name: string): Promise<number> {
+  const cache = await caches.open(name);
+  const all = await Promise.all((await cache.keys()).map((request) => cache.match(request)));
+  return Math.max(0, ...all.map((answer) => Number(answer?.headers.get(CAME) ?? 0)));
+}
+
+/**
+ * Drops what is too old to be shown, the oldest of too many, and what other builds have kept. But not of one whose page
+ * has kept something since this one was `opened`: that may be the next release.
+ */
+export async function tidyTexts(opened: number): Promise<void> {
   if (!('caches' in globalThis)) return;
-  const others = (await cachesOfAll()).filter((name) => name !== ofThisBuild());
-  await Promise.all(others.map((name) => caches.delete(name)));
+  for (const name of await cachesOfAll())
+    if (name !== ofThisBuild() && (await lastIn(name)) < opened) await caches.delete(name);
   const cache = await caches.open(ofThisBuild());
   const all: { readonly request: Request; readonly at: number }[] = [];
   for (const request of await cache.keys()) {

@@ -68,15 +68,17 @@ function load() {
   const answers = new Answers();
   const left: string[] = [];
   const trips: Omit<Trip, 'top'>[] = [];
-  const onFresh = vi.fn();
+  const onFresh = vi.fn<(failed: boolean, since: number) => void>();
   answers.onFresh = onFresh;
+  /** What the page was told: whether something failed, each time. */
+  const told = (): boolean[] => onFresh.mock.calls.map(([failed]) => failed);
   answers.leave = (trip) => {
     left.push(trip.address);
     trips.push(trip);
   };
   const through = answers.keeping(send, { only: [/\/(?:notes(?:\/7)?|people|long|unknown|first|note-\d+)$/] });
   const read = (url = NOTES): Promise<string> => through(get(url)).then((answer) => answer.text());
-  return { answers, left, trips, onFresh, through, read };
+  return { answers, left, trips, onFresh, told, through, read };
 }
 
 const settle = (ms = 50): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
@@ -137,7 +139,7 @@ describe('the first read of a page load', () => {
     expect(asked).toEqual([NOTES, NOTES]);
     expect(page.onFresh).not.toHaveBeenCalled();
     await release();
-    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(false);
+    expect(page.told()).toEqual([false]);
     // The page reads again, and the service is not asked a third time.
     expect(await page.read()).toBe('new');
     expect(asked).toHaveLength(2);
@@ -167,7 +169,7 @@ describe('the first read of a page load', () => {
     // Most failures are over in a moment.
     expect(page.onFresh).not.toHaveBeenCalled();
     await settle(200);
-    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(true);
+    expect(page.told()).toEqual([true]);
     expect((await page.through(get(NOTES))).status).toBe(500);
   });
 
@@ -185,7 +187,7 @@ describe('the first read of a page load', () => {
     });
     expect(await Promise.all([page.read(), page.read(PEOPLE)])).toEqual(['old', 'nobody']);
     await settle(3 * FAILED_AGAIN_MS);
-    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(false);
+    expect(page.told()).toEqual([false]);
   });
 
   it('keeps what a slower read shows until that is there too, when another came to nothing', async () => {
@@ -204,11 +206,11 @@ describe('the first read of a page load', () => {
     expect(await page.read('/api/v1/people')).toBe('nobody');
     await settle(2 * FAILED_AGAIN_MS);
     // What is new need not wait.
-    expect(page.onFresh.mock.calls).toEqual([[false]]);
+    expect(page.told()).toEqual([false]);
     for (const go of waiting) go();
     await slow;
     await settle(2 * FAILED_AGAIN_MS);
-    expect(page.onFresh.mock.calls).toEqual([[false], [true]]);
+    expect(page.told()).toEqual([false, true]);
   });
 
   it('shows what it showed however often the page reads again, until it is asked for once more', async () => {
@@ -233,9 +235,9 @@ describe('the first read of a page load', () => {
     expect(await Promise.all(joined)).toEqual(['new', 'nobody']);
     // Nor does a read of its own say more than the page has been told.
     expect(await page.read(PEOPLE)).toBe('nobody');
-    expect(page.onFresh.mock.calls).toEqual([[false]]);
+    expect(page.told()).toEqual([false]);
     await settle(2 * FAILED_AGAIN_MS);
-    expect(page.onFresh.mock.calls).toEqual([[false], [true]]);
+    expect(page.told()).toEqual([false, true]);
     expect((await page.through(get(PEOPLE))).status).toBe(500);
   });
 
@@ -263,12 +265,71 @@ describe('the first read of a page load', () => {
     });
     personFails?.();
     await settle(2 * FAILED_AGAIN_MS);
-    expect(page.onFresh.mock.calls).toEqual([[true]]);
+    expect(page.told()).toEqual([true]);
     expect(await Promise.all(again)).toEqual(['old', 'somebody']);
     expect(asked).toEqual([PEOPLE]);
     // After that every read is the service's.
     await settle(10_000);
     expect((await page.through(get(NOTES))).status).toBe(500);
+  });
+
+  it('is asked for once more when there is a network, and stands until then', async () => {
+    await load().read();
+    await settle();
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    service.set(NOTES, 0);
+    const page = load();
+    expect(await page.read()).toBe('old');
+    await settle(60_000);
+    expect(page.onFresh).not.toHaveBeenCalled();
+    // The page's own next look finds nothing, and does not take the copy for news.
+    await expect(page.read()).rejects.toThrow('no network');
+    online.mockReturnValue(true);
+    service.set(NOTES, 'new');
+    window.dispatchEvent(new Event('online'));
+    await settle(FAILED_AGAIN_MS);
+    expect(page.told()).toEqual([true]);
+    expect(await page.read()).toBe('new');
+  });
+
+  it('has failed when its answer breaks off in the middle', async () => {
+    await load().read();
+    await settle();
+    const answers = new Answers();
+    const onFresh = vi.fn<(failed: boolean) => void>();
+    answers.onFresh = onFresh;
+    const broken = (): Response => {
+      let sent = 0;
+      const pull = (body: ReadableStreamDefaultController<Uint8Array>): void => {
+        sent += 1;
+        if (sent === 1) body.enqueue(new TextEncoder().encode('ne'));
+        else body.error(new TypeError('network error'));
+      };
+      return new Response(new ReadableStream({ pull }));
+    };
+    const through = answers.keeping(() => Promise.resolve(broken()), { only: [/notes$/] });
+    expect(await (await through(get(NOTES))).text()).toBe('old');
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(onFresh).toHaveBeenCalledExactlyOnceWith(true, expect.any(Number));
+    await expect(through(get(NOTES))).rejects.toThrow('network error');
+    expect(kept.names()).toEqual([NOTES]);
+  });
+
+  it('says since when the page has shown what is not true any more, and nothing of what it had before', async () => {
+    const PEOPLE = '/api/v1/people';
+    service.set(PEOPLE, 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
+    await settle();
+    const page = load();
+    await page.read();
+    await settle(60_000);
+    expect(page.onFresh).not.toHaveBeenCalled();
+    service.set(PEOPLE, 500);
+    const shown = Date.now();
+    expect(await page.read(PEOPLE)).toBe('nobody');
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(page.onFresh.mock.calls).toEqual([[true, shown]]);
   });
 
   it('is not one for a time that has moved on since the page opened', async () => {
@@ -441,11 +502,13 @@ describe('what is kept', () => {
     await settle();
     script('app-1');
     await earlier.read();
+    await earlier.answers.tidy();
     await settle();
     script('app-2');
     service.set(NOTES, 'new');
     const page = load();
     expect(await page.read()).toBe('of today');
+    await settle();
     await page.answers.tidy();
     expect([...kept.all.keys()]).toEqual([`${ANSWERS} /assets/app-2.js`]);
     // Nor does a change leave anything of any of them.
@@ -552,7 +615,7 @@ describe('a login that has run out', () => {
     const page = back({ answers: { [whole()]: 'old' } });
     expect(await page.read()).toBe('old');
     await release();
-    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(false);
+    expect(page.told()).toEqual([false]);
     expect(await page.read()).toBe('new');
     // Only the page that comes from the login has it.
     expect(sessionStorage).toHaveLength(0);

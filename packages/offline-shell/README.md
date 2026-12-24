@@ -53,9 +53,10 @@ What it does (`src/answers.ts`, `src/kept.ts`, `src/quick.ts`, `src/trip.ts`):
   kept reads are there, and never while a field is in hand or an open window holds typed words. It must keep its height
   while it does (`holdHeight` of [ui-charts](../ui-charts/README.md)), or it jumps to its top.
 - **A read that failed is asked for once more** a second after the others are there, and until then the page stays as it
-  is, however often it reads: most failures are over by then. The others are not asked a second time. One that fails again
-  does not leave the kept answer standing as if it were current: that query loses its data, so that its part of the page
-  says what is wrong, as it does without kept answers. If the network goes in between, that waits until it is back.
+  is, however often it reads: most failures are over by then. What the page had before is not asked for a second time.
+  One that fails again does not leave the kept answer standing as if it were current: that query loses its data, so that
+  its part of the page says what is wrong, as it does without kept answers. Without a network that waits until there is
+  one, so a page opened on a train stays as it was left.
 - **What is kept is the answer as it came,** in this browser's cache of this site: 7 days at most, 80 answers. Any change
   the page sends drops all of it. Each build has a cache of its own, since another may read other fields, so a tab that is
   still open on an earlier release takes nothing from the pages of the new one. A time in the address counts

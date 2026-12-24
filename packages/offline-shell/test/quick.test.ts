@@ -61,12 +61,26 @@ afterEach(() => {
 });
 
 describe('a page whose answers were not the last ones', () => {
-  /** A page's queries, one of which cannot be read. */
+  const SINCE = Date.parse('2026-12-22T18:59:00Z');
+  /** A page's queries, some of which cannot be read. */
   const failing = () => {
-    const query = (status: string) => ({ state: { status, fetchStatus: 'idle' }, setState: vi.fn() });
-    const all = { good: query('success'), bad: query('error'), new: query('pending') };
-    const invalidateQueries = vi.fn(() => Promise.resolve());
-    return { ...all, invalidateQueries, getQueryCache: () => ({ getAll: () => Object.values(all) }) };
+    const query = (status: string, dataUpdatedAt: number) => ({ state: { status, dataUpdatedAt }, setState: vi.fn() });
+    const all = {
+      good: query('success', SINCE),
+      bad: query('error', SINCE),
+      new: query('pending', 0),
+      never: query('error', 0),
+      // What it has is from before the kept copy that is no good.
+      before: query('error', SINCE - 1),
+    };
+    type Query = (typeof all)['good'];
+    /** The queries that are asked for again. */
+    const again: string[] = [];
+    const invalidateQueries = vi.fn(({ predicate }: { predicate: (query: Query) => boolean }): Promise<void> => {
+      for (const [name, one] of Object.entries(all)) if (predicate(one)) again.push(name);
+      return Promise.resolve();
+    });
+    return { ...all, again, invalidateQueries, getQueryCache: () => ({ getAll: () => Object.values(all) }) };
   };
   const emptied = { data: undefined, dataUpdatedAt: 0 };
 
@@ -75,7 +89,7 @@ describe('a page whose answers were not the last ones', () => {
     startQuick({ queries, base: '/_/' });
     expect(shell().base).toBe('/_/');
     expect(answers().whole).toBe(false);
-    answers().onFresh(false);
+    answers().onFresh(false, SINCE);
     await vi.advanceTimersByTimeAsync(0);
     expect(queries.invalidateQueries).toHaveBeenCalledOnce();
     expect(queries.bad.setState).not.toHaveBeenCalled();
@@ -86,7 +100,7 @@ describe('a page whose answers were not the last ones', () => {
     let read = (): void => undefined;
     queries.invalidateQueries.mockReturnValue(new Promise((resolve) => (read = resolve)));
     startQuick({ queries });
-    answers().onFresh(true);
+    answers().onFresh(true, SINCE);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(queries.bad.setState).not.toHaveBeenCalled();
     read();
@@ -96,26 +110,21 @@ describe('a page whose answers were not the last ones', () => {
     expect(queries.new.setState).not.toHaveBeenCalled();
   });
 
-  it('judges what it shows when the network is back, if it went before the page could ask once more', async () => {
+  it('neither asks for nor takes what the page had before it was given a kept copy', async () => {
     const queries = failing();
-    queries.new.state.fetchStatus = 'paused';
     startQuick({ queries });
-    answers().onFresh(true);
+    answers().onFresh(true, SINCE);
     await vi.advanceTimersByTimeAsync(0);
-    expect(queries.invalidateQueries).toHaveBeenCalledOnce();
-    queries.new.state = { status: 'error', fetchStatus: 'idle' };
-    window.dispatchEvent(new Event('online'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(queries.new.setState).toHaveBeenCalledExactlyOnceWith(emptied);
-    window.dispatchEvent(new Event('online'));
-    expect(queries.invalidateQueries).toHaveBeenCalledTimes(2);
+    expect(queries.again).toEqual(['good', 'bad', 'new', 'never']);
+    expect(queries.bad.setState).toHaveBeenCalledOnce();
+    expect(queries.before.setState).not.toHaveBeenCalled();
   });
 
   it('takes nothing from under what the owner is typing', async () => {
     const queries = failing();
     startQuick({ queries });
     page.atWork = true;
-    answers().onFresh(true);
+    answers().onFresh(true, SINCE);
     await vi.advanceTimersByTimeAsync(0);
     expect(queries.invalidateQueries).toHaveBeenCalledOnce();
     expect(queries.bad.setState).not.toHaveBeenCalled();
@@ -128,8 +137,8 @@ describe('a page whose answers were not the last ones', () => {
     const field = document.createElement('input');
     document.body.append(field);
     field.focus();
-    answers().onFresh(true);
-    answers().onFresh(false);
+    answers().onFresh(true, SINCE);
+    answers().onFresh(false, SINCE);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(redraw).not.toHaveBeenCalled();
     field.blur();
@@ -144,10 +153,10 @@ describe('a page whose answers were not the last ones', () => {
     const dialog = document.createElement('div');
     dialog.setAttribute('role', 'dialog');
     document.body.append(dialog);
-    answers().onFresh(false);
+    answers().onFresh(false, SINCE);
     expect(redraw).toHaveBeenCalledOnce();
     answers().typed = true;
-    answers().onFresh(false);
+    answers().onFresh(false, SINCE);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(redraw).toHaveBeenCalledOnce();
     dialog.remove();

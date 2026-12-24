@@ -20,12 +20,12 @@ const LOOK_MS = 500;
 
 /** What this file asks of a page's TanStack Query client. */
 interface Queries {
-  invalidateQueries(): Promise<unknown>;
+  invalidateQueries(which: { predicate: (query: Query) => boolean }): Promise<unknown>;
   getQueryCache(): { getAll(): readonly Query[] };
 }
 
 interface Query {
-  readonly state: { readonly status: string; readonly fetchStatus: string };
+  readonly state: { readonly status: string; readonly dataUpdatedAt: number };
   setState(state: { data: undefined; dataUpdatedAt: number }): void;
 }
 
@@ -92,19 +92,16 @@ function redrawing(draw: (failed: boolean) => Promise<void>): (failed: boolean) 
   };
 }
 
-function reading(queries: Queries): (failed: boolean) => Promise<void> {
-  const onceMore = (): void => void read(true).catch(() => undefined);
-  const read = async (failed: boolean): Promise<void> => {
+function reading(queries: Queries): (failed: boolean, since: number) => Promise<void> {
+  return async (failed, since) => {
+    // What a query has had for longer is no kept copy in question, and need not be asked for, let alone be lost.
+    const concerned = ({ state }: Query): boolean => state.dataUpdatedAt === 0 || state.dataUpdatedAt >= since;
     // Until every query is through, with as many tries as the app gives each.
-    await queries.invalidateQueries();
+    await queries.invalidateQueries({ predicate: concerned });
     if (!failed || answers.atWork()) return;
-    const all = queries.getQueryCache().getAll();
-    for (const query of all) if (query.state.status === 'error') query.setState({ data: undefined, dataUpdatedAt: 0 });
-    // Without a network nothing was asked for yet: what the page shows is judged when it is back.
-    if (all.some(({ state }) => state.fetchStatus === 'paused'))
-      window.addEventListener('online', onceMore, { once: true });
+    for (const query of queries.getQueryCache().getAll())
+      if (query.state.status === 'error' && concerned(query)) query.setState({ data: undefined, dataUpdatedAt: 0 });
   };
-  return read;
 }
 
 /** Whether the service no longer has this script: it answers with its page, or says that there is none. */
@@ -134,7 +131,7 @@ export function startQuick({ queries, redraw, base = '/' }: QuickOptions = {}): 
     answers.onFresh = redrawing(redraw);
   } else if (queries !== undefined) {
     const read = reading(queries);
-    answers.onFresh = (failed) => void read(failed).catch(() => undefined);
+    answers.onFresh = (failed, since) => void read(failed, since).catch(() => undefined);
   }
   scrollBack(answers.trip?.top ?? 0);
   startOffline({

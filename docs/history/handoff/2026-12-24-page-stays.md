@@ -18,14 +18,16 @@ The owner saw pages flash a moment after they opened and jump back to their top.
 ## Done
 
 - `packages/offline-shell`: no reload after a release; the way to the login takes the kept answers and the place along
-  (`src/trip.ts`); a failed read is asked for once more after a second, and then only its own query loses its data; a page
-  out of sight goes to the login a minute later by itself. The new worker tells pages of releases before this one that they
+  (`src/trip.ts`); a failed read is asked for once more after a second, or once there is a network again, and then only
+  what the page took from a kept answer is lost; a page out of sight goes to the login a minute later by itself. The new worker tells pages of releases before this one that they
   are current, so that none of them loads itself one last time. Kept answers are in a cache for each build (`src/kept.ts`),
   named by the page's own script only: Cloudflare adds one of another site to a page from the network.
 - `packages/ui-charts`: `holdHeight`, used by the detail window as before and by 存储 when it draws itself anew.
 - 书架 and 练琴 go to the login with `goToLogin()`. 任务 asks for a reload only once a page has been open for an hour, or its
   routes are gone.
 - `open_check()` (`tools/ui-check/open.spec.mjs`) in Chromium, for Home and 存储. On the code of main it fails for both.
+- `//tools/rebuild-drill:drill` begins at 18:00 UTC whenever it runs. It failed for an old account that ended within the
+  hour after a daily backup, which CI met twice.
 
 ## Merge order
 

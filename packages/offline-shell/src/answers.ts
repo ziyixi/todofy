@@ -108,9 +108,10 @@ export class Answers {
   /**
    * The page reads again, `failed` when a read that it answered with a kept copy failed: if it fails once more, that copy
    * must not stand as if it were current. That waits until nothing is under way; `whole`: so does every other time, for a
-   * page that draws itself anew.
+   * page that draws itself anew. The page was given the first of the copies in question at `since`: what it had before
+   * is none of them.
    */
-  onFresh: (failed: boolean) => void = () => undefined;
+  onFresh: (failed: boolean, since: number) => void = () => undefined;
   whole = false;
   leave: (trip: Omit<Trip, 'top'>) => void = goToLogin;
   /** What the page brought back from the login, until it is tidied up. */
@@ -132,11 +133,12 @@ export class Answers {
   private refused = false;
   /** Goes up with every change: what was asked before it says nothing of what is true after it. */
   private changes = 0;
-  private different = false;
+  /** Since when the page has shown a kept copy that is not what came. */
+  private different: number | undefined;
   /** The kept copies that the page was given and the service has not answered since. */
   private readonly shown = new Map<string, string>();
-  /** The addresses of those that the service was asked for, and failed. */
-  private readonly failing = new Set<string>();
+  /** The addresses of those that the service was asked for, and failed, and since when the page has shown them. */
+  private readonly failing = new Map<string, number>();
   private handing = 0;
   private telling: ReturnType<typeof setTimeout> | undefined;
   private leaving = false;
@@ -161,6 +163,7 @@ export class Answers {
       // Refused while nobody looked.
       if (this.refused) this.login();
     });
+    window.addEventListener('online', () => this.tell());
   }
 
   /** `send`, with the kept answers in front of it. */
@@ -241,19 +244,20 @@ export class Answers {
     const kept = this.brought()[wholeOf(key)] ?? (await keptText(key)) ?? this.packed[wholeOf(key)];
     if (kept === undefined || this.came.has(key)) return (await coming).clone();
     if (changes === this.changes) this.shown.set(key, kept);
-    void this.compare(key, kept, coming);
+    void this.compare(key, kept, coming, Date.now());
     return copyOf(kept);
   }
 
   /**
    * What a read brings. When it fails while the page shows the kept copy, that copy once more: the page reads again for
-   * many reasons, and is to say what is wrong only after it was told that it is the last time (readAgain).
+   * many reasons, and is to say what is wrong only after it was told that it is the last time (readAgain). That may be
+   * long without a network, where the page is not to take the copy for what it has just read.
    */
   private async orShown(key: string, coming: Promise<Response>): Promise<Response> {
     let failure: unknown;
     const answer = await coming.catch((error: unknown) => void (failure = error));
     const kept = this.shown.get(key);
-    if (kept !== undefined && answer?.ok !== true) return copyOf(kept);
+    if (kept !== undefined && answer?.ok !== true && navigator.onLine) return copyOf(kept);
     if (answer === undefined) throw failure;
     return answer.clone();
   }
@@ -261,7 +265,9 @@ export class Answers {
   private ask(key: string, ask: () => Promise<Response>, kept: boolean): Promise<Response> {
     const { changes } = this;
     const underWay = kept ? this.coming : this.passing;
-    const coming = ask().then((answer) => {
+    const coming = ask().then(async (answer) => {
+      // The network may break off in the middle of an answer, which has then not come.
+      if (answer.ok) await answer.clone().arrayBuffer();
       if (answer.ok && changes === this.changes) {
         this.atHand(key, answer.clone());
         this.shown.delete(key);
@@ -280,14 +286,14 @@ export class Answers {
   }
 
   /** Has the page read again when what came is not what it shows. A failure counts: the page then asks, and says so. */
-  private async compare(key: string, shown: string, coming: Promise<Response>): Promise<void> {
+  private async compare(key: string, shown: string, coming: Promise<Response>, since: number): Promise<void> {
     const came = await coming.then(
       (answer) => (answer.ok ? answer.clone().text() : undefined),
       () => undefined,
     );
     if (came === shown) return;
-    if (came === undefined) this.failing.add(key);
-    else this.different = true;
+    if (came === undefined) this.failing.set(key, since);
+    else this.different = Math.min(since, this.different ?? since);
     this.tell();
   }
 
@@ -295,22 +301,28 @@ export class Answers {
     clearTimeout(this.telling);
     const underWay = this.coming.size > 0;
     // Answers come in groups.
-    if (this.different && !(this.whole && underWay)) this.telling = setTimeout(() => this.readAgain(false), 30);
+    if (this.different !== undefined && !(this.whole && underWay))
+      this.telling = setTimeout(() => this.readAgain(false), 30);
     // One that has come since, as the page read again for another reason, is no failure any more.
     else if (this.failing.size > 0 && !underWay)
       this.telling = setTimeout(() => {
-        if (this.failing.size > 0 && this.coming.size === 0) this.readAgain(true);
+        // Without a network it would only fail again: that waits until there is one.
+        if (this.failing.size > 0 && this.coming.size === 0 && navigator.onLine) this.readAgain(true);
       }, FAILED_AGAIN_MS);
   }
 
   private readAgain(failed: boolean): void {
-    this.different = false;
+    let since = this.different ?? Date.now();
+    this.different = undefined;
     if (failed) {
-      for (const key of this.failing) this.shown.delete(key);
+      for (const [key, at] of this.failing) {
+        this.shown.delete(key);
+        since = Math.min(since, at);
+      }
       this.failing.clear();
     }
     this.handing = Date.now() + HAND_OVER_MS;
-    this.onFresh(failed);
+    this.onFresh(failed, since);
     this.tell();
   }
 
@@ -368,7 +380,7 @@ export class Answers {
   /** What was brought back from the login has done its work, and of what is kept the old goes. */
   async tidy(): Promise<void> {
     this.trip = undefined;
-    await tidyTexts();
+    await tidyTexts(this.opened.at);
   }
 
   private loginIn(ms: number): void {
