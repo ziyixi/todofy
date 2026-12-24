@@ -93,7 +93,7 @@ describe('运行记录', () => {
       const group = (await records('引擎和它调用的接口')).getByText(row).closest('section');
       return within(group!).getByRole('heading').textContent;
     };
-    expect(await groupOf('Todofy 个人事项')).toBe('外部接口，最近一次运行');
+    expect(await groupOf('邮件 › 摘要的个人事项')).toBe('外部接口，最近一次运行');
     expect(await groupOf('思源笔记')).toBe('存档，全部');
   });
 
