@@ -128,7 +128,7 @@ personal = true
 # and the other apps' backups.
 [[jobs]]
 id = "mailsort-backup"
-title = "邮件 › 分拣备份"
+title = "邮件 › 分拣的备份"
 schedule = "41 11 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"
@@ -141,7 +141,7 @@ give_up_hours = 24
 # ops.catalog.v1 (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md 3d): the daily backup's job for one run, marked manual.
 id = "backup_now"
 title = "立即备份"
-description = "立即把邮件分拣的全部表备份到 R2，只保留最新一份手动备份、不占定时轮转；复制期间（通常一分钟内）分级流水线暂停，不读写 Gmail、不调模型，owner 的修改照常。每个 UTC 日最多一次，20 小时内已有完整备份、正在备份或尚无数据时拒绝。"
+description = "立即把「邮件 › 分拣」的全部表备份到 R2，只保留最新一份手动备份、不占定时轮转；复制期间（通常一分钟内）分级流水线暂停，不读写 Gmail、不调模型，owner 的修改照常。每个 UTC 日最多一次，20 小时内已有完整备份、正在备份或尚无数据时拒绝。"
 method = "run_op"
 tier = "T1"
 undo = "idempotent"

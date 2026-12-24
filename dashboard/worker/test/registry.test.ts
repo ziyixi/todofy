@@ -204,7 +204,7 @@ describe('the registry', () => {
 
   it('calls an app by the name the switcher has for it in everything Home shows of the catalogue', () => {
     const other =
-      /\b(?:Todofy|Mail Hero|Mailsort|Tasks|Storage|Fleet|Watch|Model Router|Router|Recall)\b|邮件(?:收取|分拣备份)/;
+      /\b(?:Todofy|Mail Hero|Mailsort|Tasks|Storage|Fleet|Watch|Model Router|Router|Recall|Personal MCP)\b|Newsletter(?! 引擎)|邮件(?:收取|分拣)|个人助手/;
     const said = [
       ...REGISTRY.entries.flatMap(({ id, name, description }) => [`${id}: ${name}`, `${id}: ${description}`]),
       ...REGISTRY.resources.map(({ id, name }) => `${id}: ${name}`),
@@ -217,8 +217,9 @@ describe('the registry', () => {
       ...DECLARED_JOBS.map(({ id, title }) => `${id}: ${title}`),
       ...REGISTRY.operations.map(({ entry, id, title, description }) => `${entry} ${id}: ${title} ${description}`),
     ];
-    // Known: these four descriptions still say Tasks and Watch; a repaired one leaves this list.
+    // Known: one job still says 个人助手 and four descriptions Tasks and Watch; a repaired one leaves this list.
     expect(said.filter((text) => other.test(text)).map((text) => text.split(':')[0])).toEqual([
+      'personal-mcp-backup',
       'watch shed',
       'watch backup_now',
       'watch pause_checks',

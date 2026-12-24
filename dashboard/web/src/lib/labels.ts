@@ -289,7 +289,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   access_not_configured: '网页登录的设置不全',
   // newsletter console
   ui_unavailable: '控制台页面不可用',
-  upstream_not_configured: '没有配置每日简报引擎的地址',
+  upstream_not_configured: '没有配置 Newsletter 引擎的地址',
   // dashboard digest items
   usage_unavailable: '用量数据获取失败',
   usage_not_configured: '未配置用量查询令牌',

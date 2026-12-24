@@ -109,13 +109,13 @@ describe('后台任务', () => {
     renderApp('#/jobs');
     expect(await screen.findByRole('heading', { level: 1, name: '后台任务' })).toBeInTheDocument();
     expect(facts()).toHaveTextContent('任务 5 个');
-    expect(facts()).toHaveTextContent('晚了 监视备份');
+    expect(facts()).toHaveTextContent('晚了 网页监视备份');
     expect(facts()).toHaveTextContent('看不到记录 整库备份');
     const troubles = screen.getByRole('region', { name: '不顺利的几次' });
     expect(troubles).toHaveTextContent('没做成，试了 5 次，过了时限还没做成');
     expect(troubles).toHaveTextContent('重试后做完，试了 2 次');
 
-    const mail = await openJob(user, '收件备份');
+    const mail = await openJob(user, '邮件 › 收件的快照备份');
     expect(mail).toHaveTextContent('每天 12:17');
     expect(mail).toHaveTextContent('到点后 20 小时');
     expect(mail).toHaveTextContent('9/29 12:17做完，用了 7 分钟');

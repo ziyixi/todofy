@@ -128,7 +128,7 @@ personal = true
 # an hour.
 [[jobs]]
 id = "todofy-backup"
-title = "邮件 › 摘要备份"
+title = "邮件 › 摘要的备份"
 schedule = "0 10 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"
