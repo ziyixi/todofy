@@ -24,13 +24,16 @@ export function toRuns(rows: readonly JobRun[] | undefined): Run[] {
   });
 }
 
-export const OUTCOMES: Readonly<Record<Run['state'], string>> = {
+const OUTCOMES: Readonly<Record<Run['state'], string>> = {
   running: '还在跑',
   retrying: '还没做成，会接着试',
   succeeded: '成功',
   failed: '失败',
   unseen: '没有看到结果',
 };
+/** Whether its job gave up on it: a failure without an end, as the time of giving up is no length of a run. */
+export const isGivenUp = (run: Run): boolean => run.state === 'failed' && run.to === null;
+export const outcome = (run: Run): string => (isGivenUp(run) ? '放弃了' : OUTCOMES[run.state]);
 
 /** A run on a lane: a bar as long as it took, a diamond when it or its last try failed, a pale dot for an unseen end. */
 export function runMark(
@@ -44,7 +47,7 @@ export function runMark(
     rows: [
       { name: '开始', value: time(new Date(run.from).toISOString()) },
       ...took,
-      { name: '结果', value: OUTCOMES[run.state] },
+      { name: '结果', value: outcome(run) },
     ],
     ...(reason === null ? {} : { note: reason }),
   };

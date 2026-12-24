@@ -4,7 +4,7 @@ import { Chart } from '@ziyixi/ui-charts/react';
 import { useRuns } from '../data.ts';
 import { ago, span, time } from '../format.ts';
 import { runColumns, runLabels } from '../drawings.ts';
-import { OUTCOMES } from '../lanes.ts';
+import { isGivenUp, outcome } from '../lanes.ts';
 import { failureWords, partTitle } from '../names.ts';
 import { lastRun, MINUTE, partsOf, type Run } from '../server.ts';
 import { OBSERVER_JOB } from '../../../worker/src/limits.ts';
@@ -27,7 +27,7 @@ export function Durations({ runs, now }: { runs: readonly Run[]; now: number }) 
         format: (value) => span(value * MINUTE),
         note: (index) => {
           const run = runs[index];
-          return run === undefined ? undefined : `${time(iso(run.from))} 开始，${OUTCOMES[run.state]}`;
+          return run === undefined ? undefined : `${time(iso(run.from))} 开始，${outcome(run)}`;
         },
       }),
     [runs, now],
@@ -96,6 +96,7 @@ function lead(last: Run | undefined, name: string, now: number): string {
   if (last === undefined) return `${name}还没有运行记录，跑过一次就会出现在这里。`;
   if (last.state === 'retrying') return `${time(iso(last.from))} 的这一次还没做成（${reasonOf(last)}），之后会接着试。`;
   if (last.state === 'running') return `正在跑，已经 ${span(now - last.from)}。`;
+  if (isGivenUp(last)) return `${time(iso(last.from))} 的这一次放弃了（${reasonOf(last)}）。`;
   if (last.to === null) return `最近一次在 ${time(iso(last.from))} 开始，没有看到它怎么结束。`;
-  return `最近一次在 ${time(iso(last.from))} 开始，用了 ${span(last.to - last.from)}，${OUTCOMES[last.state]}。`;
+  return `最近一次在 ${time(iso(last.from))} 开始，用了 ${span(last.to - last.from)}，${outcome(last)}。`;
 }

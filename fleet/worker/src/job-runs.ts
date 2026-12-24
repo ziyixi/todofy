@@ -21,7 +21,8 @@ export type JobRun = {
   job: string;
   scheduled_at: number;
   state: RunState;
-  /** When the run succeeded, or when the first report after its failure was observed; null while it runs or unseen. */
+  /** When the run succeeded, or when the first report after its failure was observed; null while it runs or unseen, and
+   * of one that its job gave up on. */
   finished_at: number | null;
   /** Why it failed: the code of the job's own record (while it runs, its last try's), else the report's `last_failure`. */
   reason: string | null;
@@ -72,7 +73,8 @@ function recordedRuns(job: string, record: JobRecord): JobRun[] {
     if (run.state === 'running') return [{ ...base, state: 'running', finished_at: null, reason }];
     if (run.state === 'succeeded')
       return [{ ...base, state: 'succeeded', finished_at: ms(run.end_time), reason: null }];
-    return [{ ...base, state: 'failed', finished_at: ms(run.end_time), reason }];
+    // Given up: the time of that says nothing of how long a try took.
+    return [{ ...base, state: 'failed', finished_at: null, reason }];
   });
 }
 

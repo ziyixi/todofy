@@ -136,6 +136,55 @@ describe('the days of the jobs', () => {
     expect(box).not.toHaveTextContent('正在跑');
   });
 
+  it('say of a late job why its last run was not done, not how its last look exited', async () => {
+    const [first] = INVENTORY.jobs;
+    const late = {
+      ...first,
+      workload_key: 'newsletter-backup',
+      state: 'degraded',
+      last_failure: 'error',
+      last_exit_code: 1,
+      job: {
+        name: 'jobs/newsletter-backup',
+        late: true,
+        recent_runs: [
+          { state: 'queued', create_time: '2026-10-03T00:00:00Z' },
+          { state: 'failed', create_time: '2026-10-02T09:00:00Z', error: { reason: 'job_too_late' } },
+        ],
+      },
+    };
+    mock({ status: { ...STATUS, report: { ...REPORT, workload_inventory: { ...INVENTORY, jobs: [late] } } } });
+    show('#/backups');
+    const list = await within(await dialog()).findByRole('list', { name: '上次跑得怎么样' });
+    expect(list).toHaveTextContent('过了时限还没做成');
+    expect(list).not.toHaveTextContent('退出码');
+  });
+
+  it('say that a job gave up on a run instead of how long it took', async () => {
+    const lost = {
+      name: 'jobs/newsletter-backup/runs/1790931600',
+      schedule_time: '2026-10-02T09:00:00Z',
+      state: 'failed',
+      failure: 'job_too_late',
+    };
+    const good = {
+      name: 'jobs/newsletter-backup/runs/1790845200',
+      schedule_time: '2026-10-01T09:00:00Z',
+      state: 'succeeded',
+      end_time: '2026-10-01T09:04:00Z',
+    };
+    mock({ runs: [lost, good] });
+    show('#/job/newsletter-backup');
+    const box = await dialog();
+    await vi.waitFor(() =>
+      expect(box).toHaveTextContent(`${time(lost.schedule_time)} 的这一次放弃了（过了时限还没做成）。`),
+    );
+    expect(box).not.toHaveTextContent('没有看到它怎么结束');
+    expect(within(box).getByText('一般用时').closest('li')).toHaveTextContent('4 分');
+    const [, column] = within(box).getAllByRole('img');
+    expect(column).toHaveAccessibleName(`10/2，${time(lost.schedule_time)} 开始，放弃了`);
+  });
+
   it('leave out the observer, whose every run is a report, and its window says so', async () => {
     const observer = {
       ...INVENTORY.jobs[0],

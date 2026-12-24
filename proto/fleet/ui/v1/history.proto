@@ -26,7 +26,8 @@ message JobRun {
     STATE_RUNNING = 1;
     // It ended well at `end_time`.
     STATE_SUCCEEDED = 2;
-    // It failed; without a record of its own, `end_time` is the first report that said so, at most one report late.
+    // It failed; `end_time` is the first report that said so, at most one report late. A run of a job's own record that
+    // failed is one that the job gave up on, and has none.
     STATE_FAILED = 3;
     // A later run was reported before this one's end: how it ended is not known.
     STATE_UNSEEN = 4;
@@ -38,7 +39,7 @@ message JobRun {
   google.protobuf.Timestamp schedule_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // How it stands or ended.
   State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When it ended; absent while it runs and when its end was not seen.
+  // When it ended; absent while it runs, when its end was not seen and when its job gave up on it.
   google.protobuf.Timestamp end_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Why it failed: the code of the job's own record, on a running one its last try's; else as the report names it:
   // oom_killed, deadline_exceeded, evicted or error. Empty when not known.

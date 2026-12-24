@@ -21,6 +21,11 @@ describe('chart values', () => {
     ]);
     expect(runColumns([run('succeeded', 1)], START)).toHaveLength(1);
     expect(runColumns([run('retrying', null)], START + DAY)).toEqual([{ name: '用时', values: [null] }]);
+    // One that its job gave up on failed without a length.
+    expect(runColumns([run('succeeded', 1), run('failed', null)], START + DAY)).toEqual([
+      { name: '用时', values: [1, null] },
+      { name: '失败', values: [null, null], colour: 'danger' },
+    ]);
   });
   it('labels several runs of one day by their hour', () => {
     expect(runLabels([START, START + 6 * HOUR, START + DAY])).toEqual(['10/1', '06:00', '10/2']);

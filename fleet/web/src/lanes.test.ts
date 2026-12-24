@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
-import { busySpans, dayCells, lastDays, runMark, serverLanes, toRuns, troubles, type LaneSource } from './lanes.ts';
+import {
+  busySpans,
+  dayCells,
+  lastDays,
+  outcome,
+  runMark,
+  serverLanes,
+  toRuns,
+  troubles,
+  type LaneSource,
+} from './lanes.ts';
 import { toGrid } from './metrics.ts';
 import { DAY, HOUR, MINUTE, serverApps, toldSince, type Run } from './server.ts';
 import { daySummary, INVENTORY, JOB_RUNS } from './test/nodes.ts';
@@ -41,6 +51,19 @@ describe('the lanes under the load', () => {
     expect(mark.tip?.note).toBe('超过一次能用的时间');
     const [cell] = dayCells([again], [new Date(again.from).setHours(0, 0, 0, 0)]);
     expect(cell).toEqual({ state: 'warn', text: '1 次，1 次还没做成' });
+  });
+  it('tells a run that its job gave up on from one that failed', () => {
+    const row = { name: 'jobs/x/runs/1', schedule_time: '2026-10-02T11:00:00Z', state: 'failed' } as const;
+    const runs = toRuns([
+      { ...row, failure: 'job_too_late' },
+      { ...row, failure: 'error', end_time: '2026-10-02T11:03:00Z' },
+    ]);
+    expect(runs.map(outcome)).toEqual(['放弃了', '失败']);
+    const tips = runs.map((run) => runMark(run, { title: 'x', colour: 1, now: NOW, pick: nothing }).tip?.rows);
+    expect(tips.map((rows) => rows?.map((each) => each.name))).toEqual([
+      ['开始', '结果'],
+      ['开始', '用时', '结果'],
+    ]);
   });
   it('gives each busy app a lane, the quiet ones one lane, and the backups of all apps one lane', () => {
     const lanes = serverLanes(source());

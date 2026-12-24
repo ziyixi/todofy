@@ -31,6 +31,8 @@ export function listGap(report: HostReport): string | null {
 export interface LastRun {
   readonly run: string | undefined;
   readonly success: string | undefined;
+  /** Why the last one is not done, from its own record; the exit of a start says only that the job is late. */
+  readonly failure?: string | undefined;
 }
 
 /**
@@ -43,6 +45,7 @@ export function lastRun({ job, last_schedule_time: run, last_success_time: succe
   return {
     run: job.recent_runs?.find(({ start_time: started }) => started !== undefined)?.create_time,
     success: done?.end_time ?? done?.create_time,
+    failure: job.recent_runs?.find(({ state }) => state !== 'queued')?.error?.reason,
   };
 }
 
@@ -258,7 +261,7 @@ function tunnelStep(report: HostReport): Omit<Step, 'pick' | 'href'> {
 export interface Run {
   readonly job: string;
   readonly from: number;
-  /** Null while it runs, and when its end was not seen. */
+  /** Null while it runs, when its end was not seen, and of one that failed because its job gave up on it. */
   readonly to: number | null;
   /** `retrying`: a try failed and the job goes on trying, so the run neither ended nor failed yet. */
   readonly state: 'running' | 'retrying' | 'succeeded' | 'failed' | 'unseen';

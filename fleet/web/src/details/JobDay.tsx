@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { clock, monthDay } from '@ziyixi/ui-charts';
 import { useRuns } from '../data.ts';
 import { span } from '../format.ts';
-import { dayCells } from '../lanes.ts';
+import { dayCells, outcome } from '../lanes.ts';
 import { dayAfter, dayStart } from '../links.ts';
 import { RUNS_READ_MAX } from '../../../worker/src/limits.ts';
 import { Durations, reasonOf } from './JobDetail.tsx';
@@ -29,7 +29,7 @@ export function JobDay({ data, job, day }: { data: ServerData; job: string; day:
   const rows: Row[] = [
     ...failures.slice(0, FAILURES).map((run) => ({
       key: String(run.from),
-      name: `${clock(run.from)} 失败`,
+      name: `${clock(run.from)} ${outcome(run)}`,
       state: 'danger' as const,
       values: [reasonOf(run), ...(run.to === null ? [] : [`用了 ${span(run.to - run.from)}`])],
     })),

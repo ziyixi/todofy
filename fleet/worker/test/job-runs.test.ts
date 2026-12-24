@@ -175,7 +175,8 @@ describe('the runs of a job that leaves its own record', () => {
       [NINE, 'failed', 'upload_refused'],
       [NINE - DAY, 'succeeded', null],
     ]);
-    expect(runs.runs('nightly', 1)[0]?.finished_at).toBe(NINE + 12 * HOUR);
+    // When the job gave up is not the end of a run: the page would call it twelve hours long.
+    expect(runs.runs('nightly', 1)[0]?.finished_at).toBeNull();
   });
 
   it('leave out a time that nothing was tried for, and one before the job was there', () => {
