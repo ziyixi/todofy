@@ -72,7 +72,8 @@ class UnassignedTest(unittest.TestCase):
                 self.assertEqual(redispatch.unassigned(case["answer"]), case["expected"]["no_runner"])
 
     def test_an_answer_without_jobs_is_refused(self) -> None:
-        for answer in (None, [], {}, {"jobs": {}}, {"total_count": 1, "jobs": ["x"]}):
+        answers: list[object] = [None, [], {}, {"jobs": {}}, {"total_count": 1, "jobs": ["x"]}]
+        for answer in answers:
             with self.assertRaises(redispatch.GithubError):
                 redispatch.unassigned(answer)
 
