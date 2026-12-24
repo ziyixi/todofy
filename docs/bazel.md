@@ -134,7 +134,7 @@ problems; its older findings are frozen per file and audit in `workflow_lint_bas
 Each web UI also has a browser check, `ui_check()` (`tools/bazel/browser/defs.bzl`, spec
 `tools/ui-check/ui.spec.mjs`): its built bundle with the synthetic API answers of its `ui_check.json`, every page at
 1440 px and 390 px, with no serious axe violation, sideways scroll, error or unanswered request
-(`tools/bazel/browser/README.md`).
+(`tools/bazel/browser/README.md`). `open_check()` beside it holds a page that opens from the device to staying as it is.
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`). It takes the
 npm packages from the UI's `package.json` and the proto libraries from its sources (`web_sources`), so nothing is listed

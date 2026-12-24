@@ -5,13 +5,14 @@
  *
  * What is kept is the answer as it came, never what the page made of it, and only this site's pages can read it. It goes
  * with the next change the page sends, after KEEP_MS, with the next release (another build may read other fields), and as
- * soon as the service refuses a read: the login has run out, the owner signed out, or it is somebody else's.
+ * soon as the service refuses a read: the login has run out, the owner signed out, or it is somebody else's. When it is
+ * the login, the page takes along what was kept and has it again behind the login (trip.ts).
  *
  * Until that first refusal, a page may show what is kept to whoever opens it. So an app names the few reads that may be
  * seen so (`only`), and any other is asked for each time: a new read is not kept until somebody has thought about it.
  * Never a mail, money, a task, what the owner wrote, read or watches.
  */
-import { loginAddress } from './index.ts';
+import { backFromLogin, goToLogin, loginAddress, type Trip } from './trip.ts';
 
 /** The part of a call this file reads (`HttpCall` of @ziyixi/proto/http-client). */
 interface Call {
@@ -29,14 +30,16 @@ export interface KeepOptions {
 export const ANSWERS = 'app-answers';
 /** The longest an answer is shown after it came. */
 export const KEEP_MS = 7 * 24 * 60 * 60_000;
-/** An answer of another build is shown only when it came just now: the page loaded again into a new release. */
-export const OTHER_BUILD_MS = 60_000;
 /** At most this many answers, and none longer than this. */
 export const KEEP_MOST = 80;
 export const KEEP_LENGTH = 4_000_000;
+/** What the page takes along to the login is no longer than this in all: some browsers have room for little more. */
+export const PACK_LENGTH = 1_500_000;
 /** How long after telling the page to read again its reads are given what just came. */
 const HAND_OVER_MS = 1_000;
 const JUST_CAME_MS = 5_000;
+/** How long a read that failed is given before the page asks for it once more: most failures are over by then. */
+export const FAILED_AGAIN_MS = 1_000;
 /** Reads that differ only in their times belong together within this; later ones are the page's clock moving on. */
 const TOGETHER_MS = 2_000;
 /** How long a page may still be carrying out what its address asked for. */
@@ -95,6 +98,11 @@ function named(url: string, nameOf: (time: string) => string): string {
   return `${path}?${parameters.toString()}`;
 }
 
+/** The whole address of what is kept, as the browser's cache has it. */
+function wholeOf(key: string): string {
+  return new URL(key, location.href).href;
+}
+
 /** Whether the service would answer after a login: Access sends the page there, or the service refuses it itself. */
 async function loginRanOut(url: string): Promise<boolean> {
   try {
@@ -113,13 +121,15 @@ export function windowOpen(): boolean {
 
 export class Answers {
   /**
-   * The page reads again, `failed` when a read that it answered with a kept copy failed: that copy must not stand as if
-   * it were current; that waits until nothing is under way. `whole`: so does every other time, for a page that draws
-   * itself anew.
+   * The page reads again, `failed` when a read that it answered with a kept copy failed: if it fails once more, that copy
+   * must not stand as if it were current. That waits until nothing is under way; `whole`: so does every other time, for a
+   * page that draws itself anew.
    */
   onFresh: (failed: boolean) => void = () => undefined;
   whole = false;
-  leave: (address: string) => void = (address) => location.assign(address);
+  leave: (trip: Omit<Trip, 'top'>) => void = goToLogin;
+  /** What the page brought back from the login, until it is tidied up. */
+  trip: Trip | undefined = backFromLogin();
   /** The owner has clicked, typed or scrolled. */
   touched = false;
   /** The owner has typed. */
@@ -138,10 +148,19 @@ export class Answers {
   /** Goes up with every change: what was asked before it says nothing of what is true after it. */
   private changes = 0;
   private different = false;
-  private failed = false;
+  /** The addresses whose kept copy the page shows although the service failed to answer since. */
+  private readonly failing = new Set<string>();
   private handing = 0;
   private telling: ReturnType<typeof setTimeout> | undefined;
   private leaving = false;
+  /** Somebody has looked at the page since it was opened. */
+  private seen = globalThis.document?.visibilityState === 'visible';
+  /** The page comes from the login: going there again at once would help no more. */
+  private readonly cameBack = this.trip !== undefined;
+  private goingLater: ReturnType<typeof setTimeout> | undefined;
+  /** What the page takes along to the login: the answers that were kept, by their whole addresses. */
+  private packed: Record<string, string> = {};
+  private packing = Promise.resolve();
 
   constructor() {
     // Read by a test without a page.
@@ -149,9 +168,11 @@ export class Answers {
     document.addEventListener('input', () => (this.typed = true), { capture: true, passive: true });
     for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input'])
       window.addEventListener(type, () => (this.touched = true), { capture: true, passive: true });
-    // Refused while nobody looked.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.refused) this.login();
+      if (document.visibilityState !== 'visible') return;
+      this.seen = true;
+      // Refused while nobody looked.
+      if (this.refused) this.login();
     });
   }
 
@@ -218,7 +239,7 @@ export class Answers {
     // The service is asked while the copy is looked up, and may be the faster one.
     const kept = await this.kept(key);
     if (kept === undefined || this.came.has(key)) return (await coming).clone();
-    void this.compare(kept, coming);
+    void this.compare(key, kept, coming);
     return new Response(kept, { headers: { 'content-type': 'application/json; charset=utf-8' } });
   }
 
@@ -229,6 +250,7 @@ export class Answers {
       if (answer.ok && changes === this.changes) {
         const just = { at: Date.now(), answer: answer.clone() };
         this.came.set(key, just);
+        this.failing.delete(key);
         // A long answer is not to stay in memory for as long as the page is open.
         setTimeout(() => this.came.get(key) === just && this.came.delete(key), JUST_CAME_MS);
         if (kept) void this.keep(key, answer.clone()).catch(() => undefined);
@@ -245,29 +267,35 @@ export class Answers {
   }
 
   /** Has the page read again when what came is not what it shows. A failure counts: the page then asks, and says so. */
-  private async compare(shown: string, coming: Promise<Response>): Promise<void> {
+  private async compare(key: string, shown: string, coming: Promise<Response>): Promise<void> {
     const came = await coming.then(
       (answer) => (answer.ok ? answer.clone().text() : undefined),
       () => undefined,
     );
     if (came === shown) return;
-    this.different = true;
-    this.failed ||= came === undefined;
+    if (came === undefined) this.failing.add(key);
+    else this.different = true;
     this.tell();
   }
 
   private tell(): void {
-    if (!this.different) return;
     clearTimeout(this.telling);
-    // After a failure the page starts from nothing, and would lose what a slower read still shows.
-    if ((this.whole || this.failed) && this.coming.size > 0) return;
+    const underWay = this.coming.size > 0;
     // Answers come in groups.
-    this.telling = setTimeout(() => {
-      const { failed } = this;
-      this.different = this.failed = false;
-      this.handing = Date.now() + HAND_OVER_MS;
-      this.onFresh(failed);
-    }, 30);
+    if (this.different && !(this.whole && underWay)) this.telling = setTimeout(() => this.readAgain(false), 30);
+    // One that has come since, as the page read again for another reason, is no failure any more.
+    else if (this.failing.size > 0 && !underWay)
+      this.telling = setTimeout(() => {
+        if (this.failing.size > 0 && this.coming.size === 0) this.readAgain(true);
+      }, FAILED_AGAIN_MS);
+  }
+
+  private readAgain(failed: boolean): void {
+    this.different = false;
+    if (failed) this.failing.clear();
+    this.handing = Date.now() + HAND_OVER_MS;
+    this.onFresh(failed);
+    this.tell();
   }
 
   private async change(send: () => Promise<Response>): Promise<Response> {
@@ -281,6 +309,7 @@ export class Answers {
 
   private async forget(): Promise<void> {
     this.changes += 1;
+    this.trip = undefined;
     this.came.clear();
     // Nor does a read from now on join one that was asked before it.
     this.coming.clear();
@@ -301,6 +330,8 @@ export class Answers {
 
   /** The text kept for an address, if it may still be shown. */
   private async kept(key: string): Promise<string | undefined> {
+    const brought = this.brought()[wholeOf(key)];
+    if (brought !== undefined) return brought;
     if (!('caches' in globalThis)) return undefined;
     try {
       const answer = await caches.match(key, { cacheName: ANSWERS });
@@ -310,8 +341,42 @@ export class Answers {
     }
   }
 
+  /** The answers from before the login; none for another build, which may read other fields. */
+  private brought(): Trip['answers'] {
+    return this.trip?.build === buildOfPage() ? this.trip.answers : {};
+  }
+
+  /** When the login has run out, what is kept is packed before it goes; reads that are refused together wait for that. */
+  private async noteRefused(refused: boolean): Promise<void> {
+    if (refused && !this.refused) this.packing = this.pack().catch(() => undefined);
+    this.refused = refused;
+    if (refused) await this.packing;
+  }
+
+  /** Packs all that is kept, and what the page shows first: the rest of it may be asked for only behind the login. */
+  private async pack(): Promise<void> {
+    this.packed = { ...this.brought() };
+    if (!('caches' in globalThis)) return;
+    const cache = await caches.open(ANSWERS);
+    const shown = new Set([...this.asked].map(wholeOf));
+    const read = async (request: Request): Promise<{ readonly name: string; readonly text: string } | undefined> => {
+      const answer = await cache.match(request);
+      if (answer === undefined || !isCurrent(answer)) return undefined;
+      return { name: wholeOf(request.url), text: await answer.text() };
+    };
+    const all = (await Promise.all((await cache.keys()).map(read))).filter((one) => one !== undefined);
+    all.sort((a, b) => Number(shown.has(b.name)) - Number(shown.has(a.name)));
+    let room = PACK_LENGTH;
+    for (const { name, text } of all) {
+      if (text.length > room) continue;
+      room -= text.length;
+      this.packed[name] = text;
+    }
+  }
+
   /** Drops what is too old to be shown, and the oldest of too many. */
   async tidy(): Promise<void> {
+    this.trip = undefined;
     if (!('caches' in globalThis)) return;
     const cache = await caches.open(ANSWERS);
     const all: { readonly request: Request; readonly at: number }[] = [];
@@ -324,9 +389,16 @@ export class Answers {
     for (const { request } of all.slice(KEEP_MOST)) await cache.delete(request);
   }
 
+  private loginIn(ms: number): void {
+    clearTimeout(this.goingLater);
+    this.goingLater = setTimeout(() => {
+      if (this.refused) this.login();
+    }, ms);
+  }
+
   /** For a page that reads nothing by itself: goes to the login when only that stands in the way of `url`. */
   async renewLogin(url: string): Promise<void> {
-    this.refused = await loginRanOut(url);
+    await this.noteRefused(await loginRanOut(url));
     if (this.refused) this.login();
   }
 
@@ -342,7 +414,7 @@ export class Answers {
     // A browser that keeps nothing cannot have opened the page without a login.
     if ('caches' in globalThis) {
       const refused = answer === undefined ? await loginRanOut(url) : answer.status === 401;
-      this.refused = refused;
+      await this.noteRefused(refused);
       // Before the page goes: whoever opens it next may be somebody else.
       if (refused || answer?.status === 403) await this.forget();
       if (refused && this.login()) await new Promise((resolve) => setTimeout(resolve, LEAVING_MS));
@@ -359,20 +431,27 @@ export class Answers {
 
   /**
    * False when the page stays: it was at the login just now, the owner is at work on it, or it has long been open and
-   * nobody looks. One opened out of sight goes at once, as it would have come through the login without a kept page.
+   * nobody looks. One opened out of sight that nobody has seen yet goes, as it would have come through the login without
+   * a kept page. If it may not go yet, it does so by itself: a page out of sight does not read again (TanStack Query
+   * waits for the window), and would be found as it was left, still loading.
    */
   private login(): boolean {
-    if ((document.visibilityState !== 'visible' && !this.opening()) || this.atWork()) return false;
+    const hidden = document.visibilityState !== 'visible';
+    if ((hidden && this.seen && !this.opening()) || this.atWork()) return false;
     // Reads that fail together leave together.
-    if (Date.now() - noted(ASKED) < LOGIN_AGAIN_MS) return this.leaving;
+    const since = Date.now() - noted(ASKED);
+    if (since < LOGIN_AGAIN_MS) {
+      if (hidden && !this.cameBack) this.loginIn(LOGIN_AGAIN_MS - since);
+      return this.leaving;
+    }
     note(ASKED, Date.now());
     this.leaving = true;
-    this.leave(this.address());
+    this.leave({ address: this.address(), build: buildOfPage(), answers: this.packed });
     return true;
   }
 }
 
 function isCurrent(answer: Response): boolean {
   const age = Date.now() - Number(answer.headers.get(CAME));
-  return age < (answer.headers.get(FOR_BUILD) === buildOfPage() ? KEEP_MS : OTHER_BUILD_MS);
+  return age < KEEP_MS && answer.headers.get(FOR_BUILD) === buildOfPage();
 }

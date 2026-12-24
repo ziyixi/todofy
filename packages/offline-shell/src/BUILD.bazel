@@ -11,6 +11,7 @@ _SOURCES = [
     "index.ts",
     "quick.ts",
     "shapes.ts",
+    "trip.ts",
     "vite.d.mts",
     "vite.mjs",
     "worker.ts",

@@ -1,7 +1,7 @@
 /** Whether this device and the server are the same, in a word on the bar, and what to do about it when they are not. */
 import { el, kitButton } from '@ziyixi/ui-dom';
 import { sign, type Sign } from '../icons.ts';
-import { loginAddress } from '../offline.ts';
+import { goToLogin } from '../offline.ts';
 import type { Store } from '../store.ts';
 import type { Health, Sync } from '../sync/sync.ts';
 import { closePanel, openPanel } from './panel.ts';
@@ -151,7 +151,7 @@ export class Status {
       health === 'signed-out' ? '去登录' : '现在同步',
       () => {
         closePanel();
-        if (health === 'signed-out') location.assign(loginAddress());
+        if (health === 'signed-out') goToLogin();
         else void sync.run();
       },
       { kind: health === 'signed-out' ? 'primary' : 'secondary', class: 'wide' },

@@ -5,15 +5,15 @@ import { KEEP_LATER_MS, LOOK_EVERY_MS, TAKE_OVER_MS, loginAddress, startOffline 
 
 class FakeWorker extends EventTarget {
   state: string;
-  readonly said: { type: string; files: readonly string[] | undefined; ports: MessagePort[] }[] = [];
+  readonly said: { type: string; ports: MessagePort[] }[] = [];
 
   constructor(state: string) {
     super();
     this.state = state;
   }
 
-  postMessage({ type, files }: { type: string; files?: readonly string[] }, ports: MessagePort[]): void {
-    this.said.push({ type, files, ports });
+  postMessage({ type }: { type: string }, ports: MessagePort[]): void {
+    this.said.push({ type, ports });
   }
 
   become(state: string): void {
@@ -141,6 +141,22 @@ describe('startOffline', () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
+  it('goes back to where the page was before the login', async () => {
+    vi.stubGlobal('scrollY', 300);
+    vi.stubGlobal('scrollTo', vi.fn());
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(5_000);
+    const trip = { address: `${location.origin}/?login=1`, top: 300, build: '', answers: {}, at: Date.now() };
+    sessionStorage.setItem('app-login-trip', JSON.stringify(trip));
+    history.replaceState(null, '', '/?login=1');
+    startOffline();
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 300, behavior: 'instant' });
+    // The next page load is an ordinary one.
+    startOffline();
+    await settle();
+    expect(scrollTo).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
   it('takes the login out of the address, and nothing else', () => {
     history.replaceState({ kept: 1 }, '', '/?piece=3&login=1#bar-4');
     startOffline();
@@ -180,27 +196,6 @@ describe('a newer version', () => {
     workers.registration.find();
     expect(onUpdate).toHaveBeenCalledTimes(2);
   });
-
-  it.each([true, false])(
-    'whose page the network gave already is not said to one that looks at once: %s',
-    async (own) => {
-      const script = document.createElement('script');
-      script.setAttribute('src', '/assets/app-2.js');
-      document.head.append(script);
-      const onUpdate = vi.fn();
-      startOffline({ onUpdate, lookNow: true });
-      await settle();
-      const next = workers.registration.find();
-      vi.useRealTimers();
-      expect(next.said.map(({ type, files }) => [type, files])).toEqual([
-        ['offline-shell:is-page', ['/assets/app-2.js']],
-      ]);
-      next.said[0]?.ports[0]?.postMessage(own);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(onUpdate).toHaveBeenCalledTimes(own ? 0 : 1);
-      script.remove();
-    },
-  );
 
   it('is not the first version of all', async () => {
     const onUpdate = vi.fn();

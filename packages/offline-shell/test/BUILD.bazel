@@ -28,6 +28,7 @@ ts_source_library(
     "page",
     "plugin",
     "quick",
+    "trip",
     "worker",
 ]]
 
@@ -40,6 +41,7 @@ test_suite(
         ":page_test",
         ":plugin_test",
         ":quick_test",
+        ":trip_test",
         ":worker_test",
     ],
 )

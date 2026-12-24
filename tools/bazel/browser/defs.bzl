@@ -142,6 +142,42 @@ def browser_test(name, spec, config, playwright, data = [], project = None, tags
         **kwargs
     )
 
+def _shared_check(name, spec, spec_files, playwright_config, config, bundle, tags, **kwargs):
+    """One spec of tools/ui-check on an app's built web UI, with the answers in its ui_check.json."""
+    project = "tools/ui-check"
+    config_path = relative_path(native.package_name() + "/" + name + "_setup_config.mjs", project)
+    _playwright_setup(
+        name = name + "_setup",
+        spec = spec,
+        config = playwright_config,
+        project = project,
+        tasks_server = False,
+    )
+    js_test(
+        name = name,
+        entry_point = ":" + name + "_setup",
+        args = ["test", spec, "--config", config_path],
+        chdir = project,
+        data = [
+            config,
+            bundle,
+            ":" + name + "_setup",
+            "//:node_modules/@axe-core/playwright",
+            "//:node_modules/@playwright/test",
+            playwright_config,
+            spec_files,
+        ],
+        env = {
+            "UI_CHECK_CONFIG": "$(rootpath %s)" % config,
+            "UI_CHECK_DIST": "$(rootpath %s)" % bundle,
+        },
+        size = "large",
+        # Node's loader must see the package symlinks' canonical paths outside node_modules.
+        patch_node_fs = False,
+        tags = ["browser"] + tags,
+        **kwargs
+    )
+
 def ui_check(name = "ui_check", config = "ui_check.json", bundle = ":bundle", tags = [], **kwargs):
     """The shared browser check of a built web UI (rule UI in tools/rules/rules.toml).
 
@@ -156,36 +192,38 @@ def ui_check(name = "ui_check", config = "ui_check.json", bundle = ":bundle", ta
       tags: more test tags (`browser` is always set).
       **kwargs: passed to js_test.
     """
-    project = "tools/ui-check"
-    config_path = relative_path(native.package_name() + "/" + name + "_setup_config.mjs", project)
-    _playwright_setup(
-        name = name + "_setup",
-        spec = "ui.spec.mjs",
-        config = "//tools/ui-check:playwright_config",
-        project = project,
-        tasks_server = False,
-    )
-    js_test(
+    _shared_check(
         name = name,
-        entry_point = ":" + name + "_setup",
-        args = ["test", "ui.spec.mjs", "--config", config_path],
-        chdir = project,
-        data = [
-            config,
-            bundle,
-            ":" + name + "_setup",
-            "//:node_modules/@axe-core/playwright",
-            "//:node_modules/@playwright/test",
-            "//tools/ui-check:playwright_config",
-            "//tools/ui-check:spec",
-        ],
-        env = {
-            "UI_CHECK_CONFIG": "$(rootpath %s)" % config,
-            "UI_CHECK_DIST": "$(rootpath %s)" % bundle,
-        },
-        size = "large",
-        # Node's loader must see the package symlinks' canonical paths outside node_modules.
-        patch_node_fs = False,
-        tags = ["browser"] + tags,
+        spec = "ui.spec.mjs",
+        spec_files = "//tools/ui-check:spec",
+        playwright_config = "//tools/ui-check:playwright_config",
+        config = config,
+        bundle = bundle,
+        tags = tags,
+        **kwargs
+    )
+
+def open_check(name = "open_check", config = "ui_check.json", bundle = ":bundle", tags = [], **kwargs):
+    """The browser check of a page that opens from the device with kept answers (packages/offline-shell).
+
+    Runs tools/ui-check/open.spec.mjs in the declared Chromium on the first page `config` names, with the service worker
+    of `bundle`: other answers, a failed read, a new release and a login that ran out leave the page as it is and where it
+    is scrolled to.
+
+    Args:
+      name: the test's name.
+      config: the app's ui_check.json.
+      bundle: the built UI's output directory.
+      tags: more test tags (`browser` is always set).
+      **kwargs: passed to js_test.
+    """
+    _shared_check(
+        name = name,
+        spec = "open.spec.mjs",
+        spec_files = "//tools/ui-check:open_spec",
+        playwright_config = "//tools/ui-check:open_config",
+        config = config,
+        bundle = bundle,
+        tags = tags,
         **kwargs
     )

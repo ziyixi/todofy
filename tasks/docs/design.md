@@ -569,9 +569,10 @@ mutation decoding. The client sends the keyless header directly; there is no exp
 API responses, HTML, manifest and service worker use private no-store headers. Hashed JS/CSS can use the
 browser's private immutable cache. The service worker (`@ziyixi/offline-shell`, with Tasks' own `web/push-worker.js`)
 opens the page and its files from the device, so an open does not wait for the network; it does not cache private tasks,
-credentials or writes. Task data needs a connection, and the page says so without one. A page opened from the device
-goes over to a new release by itself while it is untouched, and otherwise asks for a reload as before; when the login
-ran out, it goes to renew it unless something is typed or a dialog is open.
+credentials or writes. Task data needs a connection, and the page says so without one. A new release is there at the
+next open. A page that has been open for an hour asks for a reload above its content once an answer comes from a newer
+release, and one whose routes are gone does so at once. When the login ran out, the page goes to renew it, unless
+something is typed or a dialog is open, and comes back scrolled to where it was.
 
 ## Reminders
 

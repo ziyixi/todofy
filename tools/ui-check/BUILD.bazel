@@ -16,6 +16,22 @@ js_library(
     visibility = ["//:__subpackages__"],
 )
 
+# How a page opens from the device: open_check in the same file.
+js_library(
+    name = "open_spec",
+    srcs = [
+        "open.spec.mjs",
+        "site.mjs",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+js_library(
+    name = "open_config",
+    srcs = ["open.config.mjs"],
+    visibility = ["//:__subpackages__"],
+)
+
 source_audit_files(patterns = ["*"])
 
 scripts_lint(visibility = ["//tools:__pkg__"])
