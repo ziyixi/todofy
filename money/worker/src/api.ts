@@ -43,6 +43,7 @@ type Call = OwnerCall<ApiState>;
 function ledgerMessage({ env: { store }, now }: Call): Ledger {
   const given = store.given();
   const feedTime = store.feedTime();
+  const updateTime = store.updateTime();
   const refusal = store.refusal();
   return create(LedgerSchema, {
     name: 'ledger',
@@ -50,6 +51,7 @@ function ledgerMessage({ env: { store }, now }: Call): Ledger {
     endDay: given.at(-1)?.end ?? '',
     transactionCount: store.total(),
     ...(feedTime === null ? {} : { feedTime: timestampFromMs(feedTime) }),
+    ...(updateTime === null ? {} : { updateTime: timestampFromMs(updateTime) }),
     ...(refusal === null
       ? {}
       : {
@@ -164,6 +166,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
           id: `import:${entry.day}:${String(index)}`,
           entry: withAccount(entry),
         })),
+        call.now,
       );
       call.env.store.pruneRequests(call.now);
       const ledger = ledgerMessage(call);
