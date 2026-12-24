@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import type { Catalog, Task } from '../api';
-import { shiftDate, todayDate } from '../dates';
+import { LOCALE, shiftDate, todayDate } from '../dates';
 import { TaskTreeRow } from './TaskTreeRow';
 import type { TaskMenuActions } from './TaskMenu';
 import { RowDrops, TaskDayColumn } from './TaskDrag';
@@ -73,10 +73,10 @@ export function UpcomingBoard({
         {days.map((day) => {
           const items = byDay.get(day) ?? [];
           const date = new Date(`${day}T12:00:00`);
-          const weekday = date.toLocaleDateString(undefined, {
+          const weekday = date.toLocaleDateString(LOCALE, {
             weekday: 'short',
           });
-          const label = date.toLocaleDateString(undefined, {
+          const label = date.toLocaleDateString(LOCALE, {
             weekday: 'long',
             month: 'long',
             day: 'numeric',

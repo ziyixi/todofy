@@ -17,7 +17,8 @@ reopen keeps that historical work. Imported completion counts are unchanged.
   Task/Subtask keeps its own title and estimate.
 
 Tabs share dates and area; switching tabs reuses the period answer. Selecting a day opens
-`#/focus/YYYY-MM-DD`, with the existing record editor. Focus retains day navigation, Today, timer, completed
+`#/focus/YYYY-MM-DD`, with the existing record editor; GTD keeps its period and area in memory, so coming back shows
+them again. Focus retains day navigation, Today, timer, completed
 queue, mini timer and away-pause. **View statistics** opens GTD Time.
 
 Approved synthetic designs: [Overview](images/gtd/overview-approved.png),

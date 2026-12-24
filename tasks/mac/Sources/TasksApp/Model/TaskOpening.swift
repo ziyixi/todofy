@@ -99,10 +99,7 @@ extension AppModel {
 
     /// Add task on a day of Upcoming's board.
     func addTask(on date: String) {
-        openNew { form in
-            form.draft.dueDate = date
-            form.draft.dueDatetime = ""
-        }
+        openNew { $0.place(on: date) }
     }
 
     /// Add task in a project's section.
@@ -123,10 +120,10 @@ extension AppModel {
     func openTask(_ id: String, previous: [String] = []) async {
         opening += 1
         let request = opening
-        guard await leaveEditor() else { return }
+        guard await editor?.edit.saveBeforeReading() ?? true else { return }
         do {
             let task = try await api.getTask(.with { $0.name = "tasks/\(id)" })
-            // What was typed while the task was read is saved too; a later open wins.
+            // What was typed while the task was read is saved too, and a new task's form kept; a later open wins.
             guard request == opening, await leaveEditor() else { return }
             editor = EditorRequest(task: task, edit: editing(task, goalTitle: task.keyResultTitle), previous: previous)
         } catch {

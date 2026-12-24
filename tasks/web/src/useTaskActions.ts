@@ -107,12 +107,11 @@ interface WrittenCompletion {
   requestId: string;
 }
 
-/** The notice keeps the original request ID. Undo withdraws only that occurrence and restores its Focus day. */
-function restoreCompletion(
-  before: CompletionDates,
-  { task: after, requestId: undoCompletionId }: WrittenCompletion,
-  focusDay = '',
-) {
+/**
+ * The notice keeps the original request ID. Undo withdraws only that occurrence, and the Worker opens again, in the
+ * same write, the Focus steps it settled, where they were.
+ */
+function restoreCompletion(before: CompletionDates, { task: after, requestId: undoCompletionId }: WrittenCompletion) {
   if (after.completed)
     return () =>
       api
@@ -123,7 +122,7 @@ function restoreCompletion(
           requestId: crypto.randomUUID(),
         })
         .then(() => undefined);
-  const restoreDates = restoreWrite(
+  return restoreWrite(
     before,
     after,
     {
@@ -134,18 +133,6 @@ function restoreCompletion(
     },
     undoCompletionId,
   );
-  return async () => {
-    await restoreDates();
-    if (!focusDay) return;
-    const { days } = await api.listFocusDays({ startDay: focusDay, endDay: focusDay });
-    if (days.some((day) => day.doneTaskIds.includes(after.id)))
-      await api.moveFocusStep({
-        requestId: crypto.randomUUID(),
-        taskId: after.id,
-        sourceDay: focusDay,
-        destinationDay: focusDay,
-      });
-  };
 }
 
 /** The task view the actions write through. */
@@ -451,7 +438,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
         else
           offerUndo(
             result.recurrence ? 'Occurrence completed · next date scheduled' : 'Task completed',
-            restoreCompletion(task, written, planned?.focusDay),
+            restoreCompletion(task, written),
           );
         return undefined;
       } catch (reason) {

@@ -97,7 +97,8 @@ memory, never on disk, and a write changes a task in all of them. A return to a 
 Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
 
 A return after a minute refreshes the visible page, including Mail, Goals and GTD. A failed list or catalog read
-or a change of account day also refreshes after a short absence. The web app refreshes on the browser's online
+or a change of account day also refreshes after a short absence, and a window left open over midnight refreshes within
+a minute. The web app refreshes on the browser's online
 event. A shell reopened offline can still report online and miss that event. While the initial catalog read
 cannot reach Tasks, the visible page checks again at the same minute interval if the browser reports online.
 It stops once the catalog arrives. One Retry covers both a list and its catalog when both failed.
@@ -173,7 +174,7 @@ completing the task too. So is a date typed in a form's date panel and not appli
 out and each save take it (`web/src/useTypedDates.ts`), and one that cannot be read, or has a time the task does not
 keep, leaves the panel open on the reason; only Escape in the panel gives it up. A press that began inside a dialog, such as a text selection let go past its edge, is not a
 click outside. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
-task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
+task on a day, a section or a goal goes over its date and time, place or goal. Only the footer's Cancel (a new task) and Discard
 changes (a saved one, Close while nothing changed) give the form up. A row's quick editor and a branch's Add subtask
 line save what was typed when their page or branch goes, and a notice says when that failed. The browser asks before the
 page is left or reloaded while something typed is not saved (`web/src/useUnsaved.ts`).

@@ -605,6 +605,7 @@ mac = [
 web = [
   "tasks/web/src/main.tsx",
   "tasks/web/src/*.ts",
+  "tasks/web/src/gtd/choice.ts",
   "tasks/web/src/gtd/model.ts",
   "packages/planning-ui/src/*.ts",
   "packages/ui-kit/src/*.ts",

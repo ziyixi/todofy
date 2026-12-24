@@ -55,6 +55,12 @@ test('GTD tabs keep the chosen month, date and area and reuse its report', async
   }
   // GTD reads its report only, never a ListTasks view.
   expect(state.tasksRequests.some((request) => request.path.startsWith('/api/tasks/v1/tasks?'))).toBe(false);
+  // Another page, as a day opened in Focus, and back.
+  await page.getByRole('link', { name: 'Focus', exact: true }).click();
+  await expect(dates).toHaveCount(0);
+  await reportAfter(page, () => page.getByRole('link', { name: 'GTD', exact: true }).click());
+  await expect(dates).toHaveText(dateLabel!);
+  await expect(selectValue(page, 'GTD area')).toHaveText('Work');
 });
 
 test('a real Step completion keeps its parent context and recorded time in GTD', async ({ page }, testInfo) => {

@@ -155,6 +155,8 @@ final class AppModel {
 
     var timeZone: String { catalog.timeZone }
     var today: String { TaskDates.today(catalog.timeZone) }
+    /// GTD's period and area, for a return from one of its days: in memory only.
+    var gtd = GtdChoice()
     var effectiveUpcomingDate: String { upcomingDate.isEmpty ? today : upcomingDate }
     var selecting: Bool { selectMode || !selected.isEmpty }
 
@@ -428,9 +430,8 @@ final class AppModel {
     }
 
     /// Reverses a completion: reopening it, or for a recurring task, which advanced instead, moving its dates back.
-    /// `focusDay` is the day queue that a completion from Plan or Focus settled: reopening a task returns its steps
-    /// there, and a recurring one goes back too, to the end of that day.
-    func restoreCompletion(_ before: TaskItem, _ written: (task: TaskItem, requestId: String), focusDay: String = "") -> () async throws -> Void {
+    /// The Worker opens again, in the same write, the Focus steps the completion settled, where they were.
+    func restoreCompletion(_ before: TaskItem, _ written: (task: TaskItem, requestId: String)) -> () async throws -> Void {
         let (after, completionId) = written
         if after.completed {
             return { [api] in
@@ -442,19 +443,7 @@ final class AppModel {
                 })
             }
         }
-        let restoreDates = restoreWrite(before, after, paths: UndoPlan.completionUndoPaths, undoCompletionId: completionId)
-        return { [api] in
-            try await restoreDates()
-            guard !focusDay.isEmpty else { return }
-            let read = try await api.listFocusDays(.with { $0.startDay = focusDay; $0.endDay = focusDay })
-            guard read.days.contains(where: { $0.doneTaskIds.contains(after.id) }) else { return }
-            _ = try await api.moveFocusStep(.with {
-                $0.requestId = TasksConnection.requestId()
-                $0.taskId = after.id
-                $0.sourceDay = focusDay
-                $0.destinationDay = focusDay
-            })
-        }
+        return restoreWrite(before, after, paths: UndoPlan.completionUndoPaths, undoCompletionId: completionId)
     }
 
     /// The notice of a confirmed save, with the Undo that puts back what it changed or deletes what it added.
@@ -648,7 +637,7 @@ final class AppModel {
             if result.completed == (route.page == .completed) { replace(result) } else { remove(task.id) }
             let confirmed = reopen ? "Task reopened" : (result.recurrence.isEmpty ? "Task completed" : "Occurrence completed · next date scheduled")
             await refreshAfterWrite()
-            if reopen { notice = confirmed } else { offerUndo(confirmed, restoreCompletion(task, written, focusDay: planned?.1 ?? "")) }
+            if reopen { notice = confirmed } else { offerUndo(confirmed, restoreCompletion(task, written)) }
             if reopen {
                 NativeSurfaces.shared.taskReopened(result)
             } else if result.completed {
@@ -877,8 +866,9 @@ final class AppModel {
     }
 
     /// The task of a drag: a row's sibling, one of the list, or else read by its ID, as a subtask under its parent in
-    /// Inbox or a project is in neither.
+    /// Inbox or a project is in neither. A dragged section or project is no task: nothing, as on the web.
     func dragged(_ id: String, peers: [TaskItem] = []) async -> TaskItem? {
+        guard CatalogDrag.isTask(id) else { return nil }
         if let known = peers.first(where: { $0.id == id }) ?? tasks.first(where: { $0.id == id }) { return known }
         do {
             return try await api.getTask(.with { $0.name = "tasks/\(id)" })
@@ -932,7 +922,7 @@ final class AppModel {
 
     /// A task dropped on a section without rows goes into it (the web's dropInSection).
     func dropInSection(_ id: String, _ section: TaskSection) async {
-        guard CatalogDrag.isTask(id), let task = await dragged(id), task.kind != "step" else { return }
+        guard let task = await dragged(id), task.kind != "step" else { return }
         try? await patchTask(task, paths: ["parent_id", "project_id", "section_id"]) { body in
             body.parentId = ""
             body.projectId = section.projectId

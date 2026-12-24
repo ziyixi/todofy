@@ -273,7 +273,9 @@ export async function listTasks(db: D1Database, request: ListTasksRequest, zone:
   );
   const page = rows.results.slice(0, size);
   const last = page.at(-1);
-  const noneOpen = !page.length && view === 'search' && !request.includeCompleted && !request.pageToken;
+  // Only a plain search has words of its own; the children or named tasks of one are asked for by ID.
+  const plain = words !== undefined && !request.keyResultId && !request.taskIds.length;
+  const noneOpen = !page.length && plain && !request.includeCompleted && !request.pageToken;
   return create(ListTasksResponseSchema, {
     tasks: page.map((row) => {
       const task = taskMessage(row, accountToday);

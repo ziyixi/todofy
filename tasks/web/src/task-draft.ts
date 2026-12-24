@@ -63,6 +63,11 @@ export interface KeptDraft extends TaskForm {
   goalTitle?: string;
 }
 
+/** Add task on a day of Upcoming's board goes over a kept draft's date: its time belonged to the old one. */
+export function onBoardDay(dueDate: string): Pick<TaskDraft, 'dueDate' | 'dueDatetime' | 'dueTimezone'> {
+  return { dueDate, dueDatetime: '', dueTimezone: '' };
+}
+
 /** Whether closing a new task would lose something typed. A date or project alone comes from the page. */
 export function worthKeeping(draft: Pick<TaskDraft, 'title' | 'description'>): boolean {
   return Boolean(draft.title.trim() || draft.description.trim());

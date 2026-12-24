@@ -1,5 +1,5 @@
 {
-  "description": "Adding and closing tasks: what Add task fills in from its page, where the notice says a new task went, which new task's form is kept, what the Undo of a details save writes back, the groups of a list, and which of them offer Reschedule. Tasks, projects and sections hold only the wire fields a case needs.",
+  "description": "Adding and closing tasks: what Add task fills in from its page, what a day of Upcoming's board makes of a kept draft's date and time, where the notice says a new task went, which new task's form is kept, what the Undo of a details save writes back, the groups of a list, and which of them offer Reschedule. Tasks, projects and sections hold only the wire fields a case needs.",
   "today": "2026-12-21",
   "pageDefaults": [
     {
@@ -54,6 +54,21 @@
       "upcoming_date": "2026-12-14",
       "expect": {
         "due_date": "2026-12-21"
+      }
+    }
+  ],
+  "boardDay": [
+    {
+      "draft": {
+        "title": "Call the plumber",
+        "due_date": "2026-12-21",
+        "due_datetime": "2026-12-21T23:00:00Z",
+        "due_timezone": "America/Los_Angeles"
+      },
+      "date": "2026-12-24",
+      "expect": {
+        "title": "Call the plumber",
+        "due_date": "2026-12-24"
       }
     }
   ],

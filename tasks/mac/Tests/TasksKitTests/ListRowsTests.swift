@@ -58,8 +58,6 @@ final class ListRowsTests: XCTestCase {
             let target = item["target"] as? String ?? ""
             let after = item["after"] as? Bool ?? false
             XCTAssertEqual(SiblingOrder.drop(siblings, moving: moving, target: target, after: after), item["order"] as? Double, "\(item)")
-            XCTAssertEqual(SiblingOrder.staysInPlace(siblings, moving: moving, target: target, after: after),
-                           item["stays"] as? Bool ?? false, "\(item)")
         }
     }
 

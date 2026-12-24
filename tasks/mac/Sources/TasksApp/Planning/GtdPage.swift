@@ -11,9 +11,6 @@ struct GtdPage: View {
     /// The tab the owner picked; until then the one the route names (rule MAC-APPEAR-STATE: read in body, not set in
     /// onAppear).
     @State private var picked: String?
-    @State private var period = "week"
-    @State private var anchor = ""
-    @State private var area = ""
     /// The Completion view's list: tasks with their steps, tasks only, or steps only.
     @State private var kind = "all"
     @State private var report: TasksApi.GtdReport?
@@ -24,9 +21,11 @@ struct GtdPage: View {
         picked ?? (app.route.id == "time" || app.route.id == "completion" ? app.route.id : "overview")
     }
     private var today: String { report?.today ?? app.today }
-    private var month: Bool { period == "month" }
+    private var period: String { app.gtd.period }
+    private var month: Bool { app.gtd.month }
+    private var area: String { app.gtd.area }
     private var range: (String, String) {
-        let date = anchor.isEmpty ? today : anchor
+        let date = app.gtd.anchor.isEmpty ? today : app.gtd.anchor
         if !month {
             let start = PlanningDates.weekStart(date)
             return (start, TaskDates.shift(start, days: 6))
@@ -88,7 +87,7 @@ struct GtdPage: View {
     private var toolbar: some View {
         HStack(spacing: 20) {
             HStack(spacing: 8) {
-                Button { move(-1) } label: { Image(systemName: "chevron.left") }
+                Button { app.gtd.move(-1, today: today) } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(.kitIcon(size: 29))
                     .help("Previous \(period)")
                     .accessibilityLabel("Previous \(period)")
@@ -97,18 +96,18 @@ struct GtdPage: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
-                Button { move(1) } label: { Image(systemName: "chevron.right") }
+                Button { app.gtd.move(1, today: today) } label: { Image(systemName: "chevron.right") }
                     .buttonStyle(.kitIcon(size: 29))
                     .help("Next \(period)")
                     .accessibilityLabel("Next \(period)")
                 if !thisPeriod {
-                    Button("Today") { anchor = "" }.buttonStyle(.pageLink).font(.type(.pageCaption))
+                    Button("Today") { app.gtd.anchor = "" }.buttonStyle(.pageLink).font(.type(.pageCaption))
                 }
             }
             Spacer(minLength: 8)
             HStack(spacing: 18) {
-                PeriodSwitch(selection: $period)
-                KitSelect(selection: $area, options: [
+                PeriodSwitch(selection: Binding(get: { period }, set: { app.gtd.period = $0 }))
+                KitSelect(selection: Binding(get: { area }, set: { app.gtd.area = $0 }), options: [
                     KitOption(value: "", title: "All areas"),
                     KitOption(value: "work", title: "Work"),
                     KitOption(value: "personal", title: "Personal"),
@@ -119,11 +118,6 @@ struct GtdPage: View {
         }
         .padding(.vertical, 16)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
-    }
-
-    private func move(_ direction: Int) {
-        let date = anchor.isEmpty ? today : anchor
-        anchor = month ? PlanningDates.monthStart(date, months: direction) : TaskDates.shift(date, days: direction * 7)
     }
 
     private func read() async {
@@ -785,9 +779,6 @@ enum PlanningDates {
     }
 
     static func monthStart(_ date: String, months: Int) -> String {
-        let parts = date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count >= 2 else { return date }
-        let total = parts[0] * 12 + (parts[1] - 1) + months
-        return String(format: "%04d-%02d-01", total / 12, total % 12 + 1)
+        GtdLogic.monthStart(date, months: months)
     }
 }

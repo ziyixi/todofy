@@ -87,4 +87,19 @@ final class GtdLogicTests: XCTestCase {
         XCTAssertEqual(weeks.map(\.tasks), [3, 3])
         XCTAssertEqual(weeks.map(\.steps), [2, 1])
     }
+
+    func testTheChosenPeriodMovesAndFollowsTodayAgain() {
+        var choice = GtdChoice()
+        choice.move(-1, today: "2026-12-23")
+        XCTAssertEqual(choice.anchor, "2026-12-16")
+        choice.move(1, today: "2026-12-23")
+        XCTAssertEqual(choice.anchor, "", "this week goes on with the days")
+        choice.period = "month"
+        choice.move(-1, today: "2026-12-23")
+        choice.move(-1, today: "2026-12-23")
+        XCTAssertEqual(choice.anchor, "2026-10-01")
+        choice.move(1, today: "2026-12-23")
+        choice.move(1, today: "2026-12-23")
+        XCTAssertEqual(choice.anchor, "")
+    }
 }

@@ -505,18 +505,32 @@ struct GoalsPage: View {
                 $0.keyResult = body; $0.updateMask = paths; $0.etag = result.etag; $0.requestId = TasksConnection.requestId()
             })
             await load()
+        } catch let refusal as RpcStatusError where refusal.reason == "ETAG_MISMATCH" {
+            await readAgain(result.id)
         } catch {
             self.error = describeError(error)
         }
     }
 
     private func deleteProgress(_ entry: TasksApi.GoalProgress) async {
+        // The notes may have been read again since the card opened.
+        let note = progress.first { $0.name == entry.name } ?? entry
         do {
-            _ = try await app.api.deleteGoalProgress(.with { $0.name = entry.name; $0.etag = entry.etag; $0.requestId = TasksConnection.requestId() })
-            progress.removeAll { $0.name == entry.name }
+            _ = try await app.api.deleteGoalProgress(.with { $0.name = note.name; $0.etag = note.etag; $0.requestId = TasksConnection.requestId() })
+            progress.removeAll { $0.name == note.name }
+            error = ""
+        } catch let refusal as RpcStatusError where refusal.reason == "ETAG_MISMATCH" {
+            await readAgain(note.keyResultId)
         } catch {
             self.error = describeError(error)
         }
+    }
+
+    /// After a refusal because the goal or note changed elsewhere: it is read again, so that the next change goes over
+    /// what it is now. A failed read says so itself.
+    private func readAgain(_ id: String) async {
+        error = "This was changed on another device. It is up to date here now; try again."
+        await readResult(id)
     }
 }
 
@@ -652,14 +666,15 @@ enum GoalMonths {
         let parts = month.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 2, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: 1))
         else { return month }
-        return date.formatted(year ? .dateTime.month(.abbreviated).year() : .dateTime.month(.abbreviated))
+        let style = Date.FormatStyle(locale: TaskDates.english).month(.abbreviated)
+        return date.formatted(year ? style.year() : style)
     }
 
     /// A focus period's month choices (the web's monthOptions): Not set, then the year's months from `from` on, by
     /// their full names.
     static func options(year: Int, from: String) -> [KitOption<String>] {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "en_US")
+        calendar.locale = TaskDates.english
         let names = calendar.standaloneMonthSymbols
         let months = names.enumerated().map { index, name in KitOption(value: String(format: "%04d-%02d", year, index + 1), title: name) }
         return [KitOption(value: "", title: "Not set")] + months.filter { from.isEmpty || $0.value >= from }

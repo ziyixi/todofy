@@ -49,13 +49,6 @@ public enum SiblingOrder {
         if let next { return next.order - 1 }
         return (previous?.order ?? 0) + 1
     }
-
-    /// Whether the drop leaves the item where it already is: before its next sibling or after its previous one.
-    public static func staysInPlace(_ siblings: [Sibling], moving: String, target: String, after: Bool) -> Bool {
-        let from = siblings.firstIndex { $0.id == moving } ?? -1
-        let to = siblings.firstIndex { $0.id == target } ?? -1
-        return from == to || to == (after ? from - 1 : from + 1)
-    }
 }
 
 /// What a dragged project or section carries. A dragged task carries its bare ID, which has no colon, so a place for
