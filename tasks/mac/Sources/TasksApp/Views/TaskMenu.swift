@@ -192,13 +192,13 @@ struct TaskMenuPanel: View {
         KitOptionList.replace("move-\(task.id)", level: level ?? 0,
                               options: ProjectSectionPicker.options(model.catalog, projectId: task.projectId, sectionId: task.sectionId),
                               selected: "\(task.projectId)|\(task.sectionId)", width: 260) { value in
-            let parts = value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            Task { await model.moveTask(task, projectId: parts.first ?? "", sectionId: parts.count > 1 ? parts[1] : "") }
+            let place = ProjectChoice.place(value)
+            Task { await model.moveTask(task, projectId: place.projectId, sectionId: place.sectionId) }
         }
     }
 }
 
-/// Inbox, then active projects (and the current one if archived), each followed by its open sections.
+/// Inbox, then active projects (and the current one if archived), each followed by its open sections and subprojects.
 struct ProjectChoice: Identifiable, Hashable {
     var projectId: String
     var sectionId: String
@@ -210,20 +210,32 @@ struct ProjectChoice: Identifiable, Hashable {
     var indent = 0
 
     var id: String { "\(projectId)|\(sectionId)" }
+
+    var option: KitOption<String> {
+        KitOption(value: id, title: title, icon: icon, iconColor: iconColor, swatch: swatch, indent: indent)
+    }
+
+    /// The project and section an `id` names; a project's ID alone is the project without a section.
+    static func place(_ id: String) -> (projectId: String, sectionId: String) {
+        let parts = id.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
+    }
 }
 
 enum ProjectChoices {
-    static func list(_ catalog: Catalog, current: String) -> [ProjectChoice] {
+    static func list(_ catalog: Catalog, current: String = "") -> [ProjectChoice] {
         let inbox = catalog.projects.first(where: \.inbox)
         var result = [ProjectChoice(projectId: inbox?.id ?? "", sectionId: "", title: "Inbox", icon: "tray", iconColor: Palette.tasksBlue)]
         // As the web's ProjectPicker: a project is a # in its colour, a section a list in its project's colour.
         let active = Set(ArchivedProjects.active(catalog.projects).map(\.id))
-        for project in catalog.projects where !project.inbox && (active.contains(project.id) || project.id == current) {
+        let shown = catalog.projects.filter { !$0.inbox && (active.contains($0.id) || $0.id == current) }
+        for (project, depth) in ArchivedProjects.tree(shown) {
             let color = project.color.isEmpty ? Palette.tasksGrey : Theme.color(hex: project.color)
-            result.append(ProjectChoice(projectId: project.id, sectionId: "", title: project.title, icon: "number", iconColor: color))
+            result.append(ProjectChoice(projectId: project.id, sectionId: "", title: project.title, icon: "number",
+                                        iconColor: color, indent: depth))
             for section in catalog.sections where section.projectId == project.id && !section.archived {
                 result.append(ProjectChoice(projectId: project.id, sectionId: section.id, title: section.title, detail: project.title,
-                                            icon: "list.bullet", iconColor: color, indent: 1))
+                                            icon: "list.bullet", iconColor: color, indent: depth + 1))
             }
         }
         return result

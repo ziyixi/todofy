@@ -353,9 +353,9 @@ it('reads a subtask selected in an expanded branch, then moves only its selected
     etag: '1',
   });
   const read = vi.spyOn(api, 'getTask').mockResolvedValue(child);
-  const moved: string[] = [];
+  const moved: (string | undefined)[][] = [];
   vi.spyOn(api, 'updateTask').mockImplementation((request) => {
-    moved.push(request?.task?.name || '');
+    moved.push([request?.task?.name, request?.task?.projectId, request?.task?.sectionId]);
     return Promise.resolve(create(TaskSchema));
   });
   const list = {
@@ -364,9 +364,9 @@ it('reads a subtask selected in an expanded branch, then moves only its selected
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'today', id: '' }, 'sort_order', list, '2026-10-17'));
   act(() => result.current.setSelected(new Set([parent.id, child.id])));
-  await act(() => result.current.batch('move', 'synthetic-project'));
+  await act(() => result.current.batch('move', 'synthetic-project', '', 'synthetic-section'));
   expect(read).toHaveBeenCalledExactlyOnceWith({ name: child.name });
-  expect(moved).toEqual([parent.name]);
+  expect(moved).toEqual([[parent.name, 'synthetic-project', 'synthetic-section']]);
   expect(result.current.notice).toBe('Selected tasks moved');
   expect(result.current.selected.size).toBe(0);
 });

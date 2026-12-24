@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { Combobox } from '@base-ui/react/combobox';
 import { Check, ChevronDown, Hash, Inbox, List, Search } from 'lucide-react';
 import type { Catalog } from '../api';
@@ -76,9 +76,10 @@ function DestinationIcon({ item }: { item: Destination }) {
 
 /**
  * The destination the task is in: its row in the list, or for an archived project (which the list leaves out) a
- * row made from the catalog; with no project, Inbox.
+ * row made from the catalog; with no project, Inbox. Undefined for several tasks, which may be in several places.
  */
-function selectedDestination(items: Destination[], catalog: Catalog, projectId: string, sectionId: string) {
+function selectedDestination(items: Destination[], catalog: Catalog, projectId?: string, sectionId?: string) {
+  if (projectId === undefined) return undefined;
   const currentProject = catalog.projects.find((project) => project.id === projectId);
   const currentSection = catalog.sections.find((section) => section.id === sectionId);
   return (
@@ -91,7 +92,7 @@ function selectedDestination(items: Destination[], catalog: Catalog, projectId: 
           label: currentSection?.title || currentProject.title,
           path: [currentProject.title, currentSection?.title].filter(Boolean).join(' / '),
           projectId,
-          sectionId,
+          sectionId: sectionId ?? '',
           color: currentProject.color,
           depth: 0,
           inbox: currentProject.inbox,
@@ -109,15 +110,20 @@ export function ProjectPicker({
   onOpenChange,
   onChange,
   anchor,
+  trigger,
 }: {
   catalog: Catalog;
-  projectId: string;
-  sectionId: string;
+  /** The task's place; left out for several tasks, so no row is checked and each one can be chosen. */
+  projectId?: string;
+  sectionId?: string;
   disabled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChange: (projectId: string, sectionId: string) => void;
+  /** Opens the list at this element, with no trigger of its own. */
   anchor?: HTMLElement;
+  /** The button that opens the list, in place of the Project field. */
+  trigger?: ReactElement;
 }) {
   const items = useMemo(() => destinations(catalog), [catalog]);
   const selected = selectedDestination(items, catalog, projectId, sectionId);
@@ -126,7 +132,7 @@ export function ProjectPicker({
   const [query, setQuery] = useState('');
   return (
     <div className="task-property">
-      {!anchor && <span className="property-heading">Project</span>}
+      {!anchor && !trigger && <span className="property-heading">Project</span>}
       <Combobox.Root
         items={items}
         open={open}
@@ -146,19 +152,22 @@ export function ProjectPicker({
       >
         {!anchor && (
           <Combobox.Trigger
-            className="property-trigger"
-            aria-label="Project"
             disabled={disabled}
             ref={(element) => {
               portal.current = element?.closest('dialog') ?? null;
             }}
-          >
-            {selected && <DestinationIcon item={selected} />}
-            <span className="property-value" title={selected?.path}>
-              {selected?.path || 'Inbox'}
-            </span>
-            <ChevronDown size={12} className="property-chevron" />
-          </Combobox.Trigger>
+            render={
+              trigger ?? (
+                <button className="property-trigger" aria-label="Project">
+                  {selected && <DestinationIcon item={selected} />}
+                  <span className="property-value" title={selected?.path}>
+                    {selected?.path || 'Inbox'}
+                  </span>
+                  <ChevronDown size={12} className="property-chevron" />
+                </button>
+              )
+            }
+          />
         )}
         <Combobox.Portal container={anchor?.closest('dialog') ?? portal}>
           <Combobox.Positioner

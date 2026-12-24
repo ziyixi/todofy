@@ -590,9 +590,8 @@ struct SelectionBar: View {
                 .auditLabel("Add a label to selected tasks")
         }
         KitSelect(selection: Binding(get: { "-" }, set: { value in Task { await model.batch(.move, value: value) } }),
-                  options: [KitOption(value: "", title: "Inbox")]
-                      + ArchivedProjects.active(model.catalog.projects).filter { !$0.inbox }.map { KitOption(value: $0.id, title: $0.title) },
-                  placeholder: "Move to…", width: 220)
+                  // A single task's places; none is checked, since the selected tasks may stand in several.
+                  options: ProjectChoices.list(model.catalog).map(\.option), placeholder: "Move to…", width: 260)
             .fixedSize()
             .auditLabel("Move selected tasks")
     }
