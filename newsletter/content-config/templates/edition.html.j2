@@ -55,7 +55,7 @@
         <p style="font-size:15px;line-height:1.6;font-weight:700;color:#202d25;margin:0;{{ wrap }}">{{ row.title }}</p>
 {% endif %}
 {% if row.chips %}
-        <p style="margin:0;line-height:1.9;">{% for chip in row.chips %}<span style="display:inline-block;font-size:13px;line-height:1.4;border:1px solid {% if chip.open %}#b07512{% else %}#dce2d9{% endif %};background-color:#ffffff;color:#202d25;padding:2px 7px;margin:0 2px 4px 0;white-space:nowrap;">{{ chip.text }}</span> {% endfor %}</p>
+        <p style="margin:0;line-height:1.9;">{% for chip in row.chips %}<span style="display:inline-block;font-size:13px;line-height:1.4;border:1px solid #dce2d9;background-color:#ffffff;color:#202d25;padding:2px 7px;margin:0 2px 4px 0;{{ wrap }}">{{ chip.text }}</span> {% endfor %}</p>
 {% endif %}
 {% if row.detail %}
         <p style="font-size:13px;line-height:1.6;color:#5c6a5d;margin:1px 0 0;{{ wrap }}">{{ lines(row.detail) }}</p>
@@ -64,9 +64,6 @@
       </tr>
 {% endfor %}
      </table>
-{% if personal.legend %}
-     <p style="font-size:12px;line-height:1.6;color:#5c6a5d;margin:9px 0 0;">{{ personal.legend }}</p>
-{% endif %}
 {% if personal.coming is defined and personal.coming %}
      <p style="font-size:13px;line-height:1.6;font-weight:700;color:#2f6b4a;border-top:1px solid #dce2d9;margin:12px 0 0;padding:9px 0 0;">接下来几天</p>
 {% for row in personal.coming %}

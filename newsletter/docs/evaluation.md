@@ -47,6 +47,6 @@
 
 `make check` 覆盖候选去重和数量限制、引用与材料 hash、旧快照恢复、局部失败时保留其他已审内容、图表与邮件格式、个人事件位置、用量和防重复发送。
 
-[tests/fixtures/editorial/](../tests/fixtures/editorial/) 保存三份仍用于回归的提示词基准，不是待上线配置。历史试验报告和淘汰的候选版本可从 Git 历史查看，不再放在现行目录中。
+[tests/fixtures/editorial/](../tests/fixtures/editorial/) 保存仍用于回归的一份提示词基准 `selection.md`，不是待上线配置。历史试验报告和淘汰的候选版本可从 Git 历史查看，不再放在现行目录中。
 
 真实来源访问、模型输出格式以及收件效果按 [接入指南](live-acceptance.md) 验证。
