@@ -417,8 +417,8 @@ configuration used to say which. `[[platform.data]]` names every one of them exa
 The check compares them with the bindings and migrations of the app's Workers and with the k3s claims. A new database,
 bucket, class or volume without its row fails CI with the `where` to add (`PLATFORM_DATA_MISSING`), as do a row nothing
 is configured for (`PLATFORM_DATA_UNKNOWN`), a store declared twice or by two apps (`PLATFORM_DATA_DUPLICATE`) and an
-irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). A private application is checked once it
-declares its first store; until then its `[platform.vps] volumes` lists its claims.
+irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). The private applications are held to the
+same.
 
 Home compares `max_gb` with what Cloudflare measures: a public app's database or bucket over it raises
 `d1_store_over_limit` or `r2_store_over_limit`, beside the account's own allowance (`d1_storage_high`,

@@ -288,7 +288,10 @@ class CatalogTests(unittest.TestCase):
         page = {"id": "demo", "group": "apps", "url": "https://demo.example/"}
         services = {"id": "demo-ops", "group": "services", "url": "https://demo.example/"}
         hidden = {"id": "demo-ui", "group": "hidden", "url": "https://demo-ui.example/"}
-        place = block({"group": "research", "order": 2})  # an older private app.toml: `group` is not read
+        place = block({"order": 2})
+        # The domain is the group: a switcher that names one is refused.
+        with self.assertRaisesRegex(catalog.CatalogError, "switcher"):
+            block({"group": "research", "order": 2})
         self.assertEqual(
             catalog.private_switcher_places(place, [services, page]),
             [{"entry": "demo", "order": 2}],

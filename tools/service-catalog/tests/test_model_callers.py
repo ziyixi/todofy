@@ -7,7 +7,7 @@ from pathlib import Path
 import model_callers
 
 PLATFORM = 'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateless"\n[platform.switcher]\n'
-PLACE = 'group = "research"\norder = {}\n'
+PLACE = "order = {}\n"
 SERVICE = '[[services]]\nbinding = "MODEL_ROUTER"\nservice = "{}"\nentrypoint = "Inference"\nprops = {{ app = "{}" }}\n'
 ENTRIES = [
     {"id": app, "group": "apps", "url": f"https://{app}.example/"} for app in ("alpha", "beta", "delta", "gamma")
