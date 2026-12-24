@@ -109,7 +109,7 @@ describe('connection states', () => {
   it('shows the host-down notice, with 服务器 and 个人控制台, when Newsletter does not answer', async () => {
     serve({ '/api/v1/overview': status(503, 'UNAVAILABLE') });
     show('#/');
-    expect(await screen.findByRole('heading', { name: /无法连接 Newsletter 服务/ })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: /无法连接 Newsletter 引擎/ })).toBeVisible();
     expect(screen.getByText('主机、隧道或正在进行的发布都会造成这种情况。思源笔记里的存档仍可阅读。')).toBeVisible();
     const main = within(screen.getByRole('main'));
     expect(main.getByRole('link', { name: '服务器' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
@@ -147,7 +147,7 @@ describe('connection states', () => {
     await screen.findByRole('region', { name: '最新一期' });
     expect(screen.queryByText(/刷新失败/)).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: '刷新' }));
-    expect(await screen.findByText(/^刷新失败：无法连接 Newsletter 服务。下方保留 .+ 读取的记录。$/)).toBeVisible();
+    expect(await screen.findByText(/^刷新失败：无法连接 Newsletter 引擎。下方保留 .+ 读取的记录。$/)).toBeVisible();
     // The earlier read stays, under that line.
     expect(screen.getByRole('region', { name: '最新一期' })).toBeVisible();
     expect(reads).toBe(2);
@@ -174,7 +174,7 @@ it('names a failed refresh of the active list even when the overview is fresh', 
   show('#/runs');
   await waitFor(() => expect(reads).toBe(1));
   fireEvent.click(await screen.findByRole('button', { name: '刷新' }));
-  expect(await screen.findByText(/^刷新失败：无法连接 Newsletter 服务/u)).toBeVisible();
+  expect(await screen.findByText(/^刷新失败：无法连接 Newsletter 引擎/u)).toBeVisible();
   expect(reads).toBe(2);
 });
 it.each([

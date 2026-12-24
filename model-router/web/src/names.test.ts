@@ -20,7 +20,7 @@ describe('a caller’s name', () => {
     expect([label('private-jobs'), label('private-app'), label('mailsort')]).toEqual([
       '甲应用',
       '私有应用',
-      '邮件分拣',
+      '邮件 › 分拣',
     ]);
   });
 

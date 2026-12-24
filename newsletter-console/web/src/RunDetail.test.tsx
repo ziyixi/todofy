@@ -112,7 +112,7 @@ describe('a delivered run', () => {
     serve(world());
     show(part(READY_RUN, 'calls'));
     const calls = await section('模型调用');
-    const links = await calls.findAllByRole('link', { name: '在 Model Router 中查看' });
+    const links = await calls.findAllByRole('link', { name: '在模型路由中查看' });
     expect(links).toHaveLength(5);
     expect(links[0]).toHaveAttribute(
       'href',

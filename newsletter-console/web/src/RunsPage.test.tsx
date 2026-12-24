@@ -82,7 +82,7 @@ describe('运行记录', () => {
     const engine = await records('引擎和它调用的接口');
     const rows = engine.getAllByRole('listitem').map((row) => row.textContent);
     expect(rows[0]).toContain('后台进程');
-    expect(rows.find((row) => row?.includes('Todofy'))).toContain('没有调用');
+    expect(rows.find((row) => row?.includes('个人事项'))).toContain('没有调用');
     expect(rows.find((row) => row?.includes('思源笔记'))).toContain('失败 2 次');
   });
 

@@ -101,8 +101,8 @@ describe('the engine and what it calls', () => {
     const { rows } = interfaceRows(overview.dependencies ?? [], '外部接口', true);
     expect(rows.map(({ name, state, text }) => [name, state, text])).toEqual([
       ['订阅源 HTTP', 'warn', '失败 1 次（http_error）'],
-      ['Model Router', 'ok', '正常'],
-      ['Todofy 个人事项', 'idle', '没有调用'],
+      ['模型路由', 'ok', '正常'],
+      ['邮件 › 摘要的个人事项', 'idle', '没有调用'],
       ['邮件服务', 'ok', '正常'],
       ['思源笔记', 'warn', '失败 2 次（notes_archive_unavailable）'],
     ]);
