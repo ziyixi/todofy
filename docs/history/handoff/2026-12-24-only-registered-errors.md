@@ -20,6 +20,11 @@ met it.
 - Home takes how bad an application's error is from its own copy of the card. An error of which the owner misses nothing
   opens no item, but it still explains another one: mail that waits because the owner paused sending wakes nobody.
 - A card needs a status that can carry its error: the catalog refuses cards of an application without one.
+- What was set aside stays so when only its card, and so its severity, changes: the severity left the signature of Home's
+  items and reminders, and the stored ones are cut at Home's start and after a restore (`items/move.ts dropSeverity`).
+- A scheduled job that failed stays failed while its next try runs (`platform/go/observer/schedule.go`), and a cause that
+  went away still counts for an hour. The first repair run that Home woke got a consequence without its cause, because the
+  daily job behind it was being tried again at that very tick.
 - The Newsletter's run tells a used-up subscription (`quota`) from too many requests (`rate_limit`), and Model
   Router's `model_execution_unknown` says which provider's calls are lost.
 

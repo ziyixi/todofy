@@ -337,7 +337,7 @@ test = "mail-hero/faults/mail-hero.fault.test.ts"
 | `loss` | What the owner is missing: something at once (`now`), something once it lasts (`later`), or nothing they would notice (`nothing`, whose repair is `self`). It orders the inbox |
 | `repair` | `self`: it passes, nobody acts. `op`: `op` names a ready T1 [operation](#operations) of the app (`op_app`: of another one). `claude`: the repair run changes the code or the configuration. `owner`: only they can, and `owner_step` is their smallest step; for a login that is theirs, money, a permission or deleting data |
 | `wait_minutes` | How long Home waits first, 0 to 10080. Default 30 |
-| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, this one belongs to it. No circles |
+| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, and for an hour after, this one belongs to it. No circles |
 | `dependencies` | The app's `[[dependencies]]` whose failure this card reports, `<app>/<id>` |
 | `stage` | The flow stage that shows it, `<flow>/<stage>`. Without one only the app's own page does |
 | `held` | `true`: somebody set a switch. Shown as paused, never as a fault |

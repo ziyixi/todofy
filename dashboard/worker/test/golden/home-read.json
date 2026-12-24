@@ -1896,7 +1896,7 @@
       "source": "mail-hero",
       "code": "endpoint_blocked",
       "target": "{\"view\":\"flows\",\"flow\":\"mail-to-task\",\"stage\":\"deliver\",\"entry\":\"mail-hero\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": 1790865120000,
       "occurrence_seq": 1
     },
@@ -1905,7 +1905,7 @@
       "source": "watch",
       "code": "scheduler_stale",
       "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 2
     },
@@ -1914,7 +1914,7 @@
       "source": "todofy",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"todofy\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 4
     },
@@ -1923,7 +1923,7 @@
       "source": "links",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"links\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 5
     },
@@ -1932,7 +1932,7 @@
       "source": "notion-publish",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"notion-publish\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 6
     },
@@ -1941,7 +1941,7 @@
       "source": "newsletter",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"newsletter\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 7
     },
@@ -1950,7 +1950,7 @@
       "source": "fleet",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"fleet\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 8
     },
@@ -1959,7 +1959,7 @@
       "source": "mailsort",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"mailsort\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 9
     },
@@ -1968,7 +1968,7 @@
       "source": "recall",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"recall\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 10
     },
@@ -1977,7 +1977,7 @@
       "source": "tasks",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"tasks\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 11
     },
@@ -1986,7 +1986,7 @@
       "source": "personal-mcp",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"personal-mcp\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 12
     },
@@ -1995,7 +1995,7 @@
       "source": "codex-gateway",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"codex-gateway\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 13
     },
@@ -2004,7 +2004,7 @@
       "source": "model-router",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"model-router\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
       "occurrence_seq": 14
     },
@@ -2013,7 +2013,7 @@
       "source": "dashboard",
       "code": "usage_not_configured",
       "target": "{\"view\":\"cloudflare\"}",
-      "signature": "[\"warning\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 15
     },
@@ -2022,7 +2022,7 @@
       "source": "mail-hero",
       "code": "capacity_70",
       "target": "{\"view\":\"flows\",\"flow\":\"mail-to-task\",\"stage\":\"ingest\",\"entry\":\"mail-hero\"}",
-      "signature": "[\"warning\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 16
     },
@@ -2031,7 +2031,7 @@
       "source": "watch",
       "code": "backup_failed",
       "target": "{\"view\":\"ops\",\"entry\":\"watch\"}",
-      "signature": "[\"warning\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 17
     },
@@ -2040,7 +2040,7 @@
       "source": "watch",
       "code": "backup_stale",
       "target": "{\"view\":\"ops\",\"entry\":\"watch\"}",
-      "signature": "[\"warning\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 18
     },
@@ -2049,7 +2049,7 @@
       "source": "codex-gateway",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"codex-gateway\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 19
     },
@@ -2058,7 +2058,7 @@
       "source": "fleet",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"fleet\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 20
     },
@@ -2067,7 +2067,7 @@
       "source": "links",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"links\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 21
     },
@@ -2076,7 +2076,7 @@
       "source": "mailsort",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"mailsort\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 22
     },
@@ -2085,7 +2085,7 @@
       "source": "model-router",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"model-router\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 23
     },
@@ -2094,7 +2094,7 @@
       "source": "newsletter",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"newsletter\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 24
     },
@@ -2103,7 +2103,7 @@
       "source": "notion-publish",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"notion-publish\"}",
-      "signature": "[\"critical\",null,[],\"2026-10-01T14:30:00.000Z\"]",
+      "signature": "[null,[],\"2026-10-01T14:30:00.000Z\"]",
       "dismissed_at": null,
       "occurrence_seq": 25
     },
@@ -2112,7 +2112,7 @@
       "source": "personal-mcp",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"personal-mcp\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 26
     },
@@ -2121,7 +2121,7 @@
       "source": "recall",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"recall\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 27
     },
@@ -2130,7 +2130,7 @@
       "source": "tasks",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"tasks\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 28
     },
@@ -2139,7 +2139,7 @@
       "source": "todofy",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"todofy\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 29
     },
@@ -2148,7 +2148,7 @@
       "source": "watch",
       "code": "watches_broken",
       "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
-      "signature": "[\"critical\",null,[3],null]",
+      "signature": "[null,[3],null]",
       "dismissed_at": null,
       "occurrence_seq": 30
     }
