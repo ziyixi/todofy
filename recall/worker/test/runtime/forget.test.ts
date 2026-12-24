@@ -168,16 +168,20 @@ describe('deleting what a site-only pattern covers', () => {
 
 describe('a site with more pages than one press takes', () => {
   const total = 2 * FORGET_BATCH + 20;
-  const url = (n: number) => `https://forum.example.org/t/${String(n)}`;
+  // The oldest is the bare site, which visits go on adding to while the rule stands.
+  const bare = 'https://forum.example.org/';
+  const url = (n: number) => (n === 0 ? bare : `${bare}t/${String(n)}`);
 
   it('goes on with the alarm, on the next day when today’s allowance is spent, and takes nothing recorded since', async () => {
     for (let from = 0; from < total; from += 40) {
-      const items = Array.from({ length: Math.min(40, total - from) }, (_, i) => from + i).flatMap((n) => [
-        visit({ id: uuid(n, 1), url: url(n), title: `论坛 ${String(n)}`, spans: [[T0 - 9 * SECOND, T0]] }),
-        ...(n % 100 === 0
-          ? [visit({ id: uuid(n, 2), url: `https://example.org/${String(n)}`, spans: [[T0 - 9 * SECOND, T0]] })]
-          : []),
-      ]);
+      const items = Array.from({ length: Math.min(40, total - from) }, (_, i) => from + i).flatMap((n) => {
+        const start = T0 - (total - n) * 10 * SECOND;
+        const spans: [number, number][] = [[start, start + 9 * SECOND]];
+        return [
+          visit({ id: uuid(n, 1), url: url(n), title: `论坛 ${String(n)}`, spans }),
+          ...(n % 100 === 0 ? [visit({ id: uuid(n, 2), url: `https://example.org/${String(n)}`, spans })] : []),
+        ];
+      });
       await upload(await Promise.all(items));
     }
     const others = (await urls()).filter((each) => each.startsWith('https://example.org/'));
@@ -188,26 +192,30 @@ describe('a site with more pages than one press takes', () => {
     const requestId = op();
     const first = { pageCount: total, remainingCount: total - FORGET_BATCH };
     expect(await h.api.forgetPages({ siteOnlyPattern: 'forum.example.org', requestId })).toMatchObject(first);
-    // A press leaves the day's uploads most of their rows.
-    expect((await h.rows()).written).toBeLessThan(4000);
+    // A press leaves the day's uploads most of their rows, and does not read the whole site for every page it deletes.
+    const cost = await h.rows();
+    expect(cost.written).toBeLessThan(4000);
+    expect(cost.read).toBeLessThan(20 * total);
     // The same press sent again answers the same and deletes no more.
     expect(await h.api.forgetPages({ siteOnlyPattern: 'forum.example.org', requestId })).toMatchObject(first);
     expect(await urls()).toHaveLength(total - FORGET_BATCH + others.length);
 
-    // The rule goes away and the site is read again: that page is new, and stays.
+    // The site is read again under the rule, then without it: both pages are new, and stay.
+    const spans: [number, number][] = [[now - 9 * SECOND, now]];
+    await upload([await visit({ id: uuid(1, 5), url: url(1), spans })], now);
     await siteOnly();
-    const later = 'https://forum.example.org/later';
-    await upload([await visit({ id: uuid(1, 5), url: later, spans: [[now - 9 * SECOND, now]] })], now);
+    const later = `${bare}later`;
+    await upload([await visit({ id: uuid(2, 5), url: later, spans })], now);
 
     const day = new Date(now).toISOString().slice(0, 10);
     await h.sql(`UPDATE usage SET rows_written = ? WHERE day = ?`, MAINTENANCE_ROW_LIMIT, day);
     expect(await h.step(now + MINUTE)).toMatchObject({ purging: false, deferred: true });
-    expect(await urls()).toHaveLength(total - FORGET_BATCH + others.length + 1);
+    expect(await urls()).toHaveLength(total - FORGET_BATCH + others.length + 2);
     expect(await h.step(now + DAY)).toMatchObject({ purging: true, deferred: false });
     let result = await h.step(now + DAY + MINUTE);
     for (let runs = 2; result.purging; runs += 1) result = await h.step(now + DAY + runs * MINUTE);
-    expect((await urls()).sort()).toEqual([...others, later].sort());
-    expect(await h.sql(`SELECT count(*) AS n FROM visits`)).toEqual([{ n: others.length + 1 }]);
+    expect((await urls()).sort()).toEqual([...others, bare, later].sort());
+    expect(await h.sql(`SELECT count(*) AS n FROM visits`)).toEqual([{ n: others.length + 2 }]);
     expect(await h.sql(`SELECT * FROM meta WHERE key = 'forget_pages'`)).toEqual([]);
   });
 });

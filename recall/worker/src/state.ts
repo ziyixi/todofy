@@ -229,9 +229,9 @@ export class RecallState extends DurableObject<Env> {
   }
 
   /**
-   * One alarm pass at `now`: the next pages of a site to delete, a purge step, the small tables' cleanup, an index budget step, the archive's pass to
-   * Dropbox (and, once it wrote everything, the monthly read-back when due), then a retention step (texts past
-   * the window the archive confirmed leave Cloudflare); then the next alarm:
+   * One alarm pass at `now`: the next pages of a site to delete, a purge step, the small tables' cleanup, an index
+   * budget step, the archive's pass to Dropbox (and, once it wrote everything, the monthly read-back when due), then a
+   * retention step (texts past the window the archive confirmed leave Cloudflare); then the next alarm:
    * a minute while work is left, the archive's retry time, an hour while changes wait for the archive, else the daily
    * run. A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass, which then skips recall's own
    * backoff (never a wait Dropbox asked for), and is settled by how the pass ended (`alarm_failed` when the alarm

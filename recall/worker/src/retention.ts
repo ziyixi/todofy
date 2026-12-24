@@ -93,15 +93,15 @@ export function deletePage(store: Store, pageId: string, now: number): number | 
 }
 
 /**
- * The R2 objects of the deleted pages' texts, right after their deletion (at most PURGE_BATCH texts; the alarm's purge
- * deletes any left, and again those whose delete failed here). Reads only.
+ * The R2 objects of the deleted pages' texts, right after their deletion (at most PURGE_BATCH texts for each page; the
+ * alarm's purge deletes any left, and again those whose delete failed here). Reads only.
  */
 export async function deletePageBlobs(store: Store, bucket: R2Bucket, pageRowids: readonly number[]): Promise<void> {
   const documents = store.all<Pick<DocumentRow, 'blob_path' | 'screenshot_path'>>(
     `SELECT blob_path, screenshot_path FROM documents
      WHERE page_rowid IN (SELECT value FROM json_each(?)) AND archived_ms IS NULL LIMIT ?`,
     JSON.stringify(pageRowids),
-    PURGE_BATCH,
+    PURGE_BATCH * pageRowids.length,
   );
   if (documents.length === 0) return;
   try {

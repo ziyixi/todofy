@@ -5,7 +5,7 @@
  * closed tab nor a restarted object leaves the work half done, and what is recorded later stays.
  */
 import { matches, type Pattern } from '../../shared/denylist.ts';
-import { siteOf } from '../../shared/url.ts';
+import { rootUrl, siteOf } from '../../shared/url.ts';
 import { parseUrl } from './ingest.ts';
 import { FORGET_BATCH } from './limits.ts';
 import { deletePage, deletePageBlobs } from './retention.ts';
@@ -20,21 +20,24 @@ function marked(store: Store): number[] {
 
 /**
  * The live pages a pattern covers. The index narrows them to the host and its subdomains (a site has no `www.`); each
- * URL is then judged as a new visit's is, so that nothing the pattern would not catch is among them.
+ * URL is then judged as a new visit's is, so that nothing the pattern would not catch is among them. In the order they
+ * are deleted: the bare sites first, for visits since the rule go on adding to them and one after the press must meet
+ * a new page; then the latest read, for deleting a site's first page reads all its others for the new first visit.
  */
 export function coveredPages(store: Store, pattern: Pattern): number[] {
   const [low, high] = hostKeyRange(siteOf(pattern.host), false);
-  return store
+  const covered = store
     .all<{ rowid: number; url: string }>(
-      `SELECT rowid, url FROM pages WHERE host_key >= ? AND host_key < ? ORDER BY rowid`,
+      `SELECT rowid, url FROM pages WHERE host_key >= ? AND host_key < ? ORDER BY last_visit_ms DESC, rowid DESC`,
       low,
       high,
     )
     .filter(({ url }) => {
       const parsed = parseUrl(url);
       return parsed !== null && matches(pattern, parsed.host, parsed.paths);
-    })
-    .map(({ rowid }) => rowid);
+    });
+  const bare = ({ url }: { readonly url: string }) => url === rootUrl(url);
+  return [...covered.filter(bare), ...covered.filter((page) => !bare(page))].map(({ rowid }) => rowid);
 }
 
 /** Deletes the first batch of the pages and keeps the rest marked; answers the rowids deleted. */

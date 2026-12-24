@@ -6,7 +6,7 @@
 // archived texts leaving the totals; schema 3 migrated again after a rollback wrote version 2 back.
 import { describe, expect, it } from 'vitest';
 import { writeIndexRow } from '../src/fts.ts';
-import { DAY, RETENTION_BATCH, TEXT_RETENTION_DEFAULT_DAYS } from '../src/limits.ts';
+import { DAY, PURGE_BATCH, RETENTION_BATCH, TEXT_RETENTION_DEFAULT_DAYS } from '../src/limits.ts';
 import { deletePage, deletePageBlobs, purgeStep, retentionStep } from '../src/retention.ts';
 import { readRetention, writeSettings } from '../src/settings.ts';
 import { hostKey, SCHEMA_VERSION, utcDay, type Store } from '../src/store.ts';
@@ -342,6 +342,18 @@ describe('deleting a page with screenshots', () => {
     expect([store.counter('blob_bytes'), store.counter('document_count'), store.counter('archived_count')]).toEqual([
       0, 0, 0,
     ]);
+  });
+});
+
+describe('deleting many pages at once', () => {
+  it('takes the texts of every one out of R2 at once, also more than a purge step removes', async () => {
+    const store = connectedStore();
+    const rowids = [page(store), page(store)];
+    for (let i = 0; i < PURGE_BATCH + 100; i++)
+      doc(store, rowids[i % 2] ?? 0, { captureMs: NOW - i * 60_000, seq: i + 1 });
+    const r2 = bucket();
+    await deletePageBlobs(store, r2.bucket, rowids);
+    expect(new Set(r2.calls.flat()).size).toBe(PURGE_BATCH + 100);
   });
 });
 

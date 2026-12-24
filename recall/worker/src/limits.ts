@@ -144,8 +144,8 @@ export const FORGET_BATCH = 200;
 /** Rows (visits and documents) of deleted pages removed per alarm run, with their R2 objects. */
 export const PURGE_BATCH = 500;
 /**
- * The alarm's deletions, purges, index demotions and retention steps stop for the day once today's rows written reach this (half
- * the daily write budget), so that uploads keep the other half; they go on the next day.
+ * The alarm's deletions, purges, index demotions and retention steps stop for the day once today's rows written reach
+ * this (half the daily write budget), so that uploads keep the other half; they go on the next day.
  */
 export const MAINTENANCE_ROW_LIMIT = DAILY_ROW_BUDGET / 2;
 /**
