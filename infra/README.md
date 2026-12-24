@@ -28,6 +28,8 @@ release, so the account inventory does not report it as unregistered. So is a D1
 only after the apply: every later plan's summary prints it (`record in config/resources.toml [d1_databases] ...`), and
 the change that records and binds it removes the entry.
 The receiving subdomain's Email Routing setup and root mailbox DNS remain outside this directory.
+A sign-in to an owner app lasts a week (`session` in its `app.toml`) and goes straight to GitHub, the only provider. It
+lasts a day where a page hands out keys (`api`) and on Personal MCP's connections, which sign in through OAuth.
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.
 

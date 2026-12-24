@@ -39,7 +39,7 @@ kind = "owner"
 worker = "fleet"
 name = "Fleet"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.

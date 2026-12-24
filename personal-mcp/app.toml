@@ -48,6 +48,7 @@ kind = "owner"
 worker = "personal-mcp"
 name = "Personal MCP"
 paths = [""]
+# A day, not the week of the other apps, here and below: these serve the assistant's connections, not a page.
 session = "24h"
 
 # The two operations connections: further whole-host applications of this Worker, each with an audience of its own,

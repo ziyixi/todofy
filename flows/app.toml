@@ -44,7 +44,7 @@ kind = "owner"
 worker = "flows"
 name = "flows"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
 # A step makes one attempt; the run itself tries again later (worker/src/engine.ts).

@@ -51,7 +51,7 @@ kind = "owner"
 worker = "todofy"
 name = "Todofy"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The other applications it asks (docs/service-kit.md): first the core's, then the gateway's.
 [[dependencies]]

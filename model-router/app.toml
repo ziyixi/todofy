@@ -47,7 +47,7 @@ kind = "owner"
 worker = "model-router"
 name = "Model Router"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The framework's plugins it uses (docs/service-plugins.md): the monthly budget (worker/src/settings.ts).
 [plugins.settings]

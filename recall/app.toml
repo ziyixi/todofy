@@ -49,7 +49,7 @@ kind = "owner"
 worker = "recall"
 name = "recall"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
 [[operations]]

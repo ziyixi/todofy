@@ -38,8 +38,6 @@ type = "ops_v1"
 binding = "PIANO"
 guard = false
 
-# The owner opens it at the piano about once a week, on an iPad: a week's session, as Tasks has, spares the login each
-# time, and the page plays on without one (web/README.md).
 [[access]]
 key = "piano"
 kind = "owner"

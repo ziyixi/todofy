@@ -44,6 +44,7 @@ kind = "owner"
 worker = "api"
 name = "api"
 paths = [""]
+# A day, not the week of the other apps: this page makes the keys that programs use.
 session = "24h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.

@@ -362,7 +362,7 @@ before:
 - **First refusal.** `303` to the request's own absolute URL (never protocol-relative), no body, the private headers,
   and three cookies: `CF_Authorization` expired twice (host-only, and `Domain=<host>`, both `Path=/`), and the marker
   `__Host-access-relogin=1; Max-Age=120; Path=/; Secure; HttpOnly; SameSite=Lax`. Without the cookie, Access's edge
-  starts its own login with its own state (silent while the team session is valid, else the login page), which sets a
+  starts its own login with its own state (silent while the team session is valid, else GitHub's), which sets a
   fresh cookie and returns to the URL. The marker is `Lax` so that the return from the Access team domain (a
   cross-site redirect chain) still sends it.
 - **Refused again while the marker is set.** `401`, `text/html`, the private headers, the marker expired, and a fixed

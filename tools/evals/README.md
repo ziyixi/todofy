@@ -39,7 +39,7 @@ python3 tools/evals/run.py compare /tmp/old /tmp/new
 | `--by` | Cost | Needs |
 | --- | --- | --- |
 | `claude` | the subscription, no API money | Claude Code signed in on this machine; an API key in the environment is not used |
-| `api` | the price printed first; `--yes` agrees to it, and the sitting stops at one and a half times that | `cloudflared access login https://models.ziyixi.science`, good for a day; the Router holds the key, the monthly caps and the record of every call |
+| `api` | the price printed first; `--yes` agrees to it, and the sitting stops at one and a half times that | `cloudflared access login https://models.ziyixi.science`, good for a week; the Router holds the key, the monthly caps and the record of every call |
 | `hand` | none here | someone who writes `replies/<id>.txt` for each `requests/<id>.json`, such as a Claude session's subagents running on the model under exam; then `run.py score DIR` |
 
 A sitting is a directory outside both repositories (`~/.cache/todofy-evals/`, or `--dir`). A reply that is there is not
