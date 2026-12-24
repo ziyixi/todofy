@@ -142,7 +142,8 @@ to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_
 ## The assistant's records
 
 `schedule_next`, `schedule_set`, `schedule_start`, `schedule_finish`, `schedule_sync` and `schedule_list` keep the
-registry of the assistant's own scheduled tasks ([the assistant's records](assistant-records.md)). They are on the main
+registry of the assistant's own scheduled tasks ([the assistant's records](assistant-records.md)). `schedule_slots_set`
+sets the [fixed times](assistant-switch.md#fixed-times) at which a channel's alarms ring. They are on the main
 connection, and `schedule_finish` also on both operations connections, for the operations tasks; the automation callers
 have none of them.
 
