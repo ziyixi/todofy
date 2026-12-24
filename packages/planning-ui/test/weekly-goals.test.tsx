@@ -296,9 +296,9 @@ it('counts the characters left near the limit and stays read-only while saving',
   const { goals } = await renderPlan(actions);
   const input = await edit(goals, `Edit work goal: ${WORK}`);
   fireEvent.change(input, { target: { value: 'a'.repeat(140) } });
-  expect(goals.getByText('Enter to save · Esc to cancel · 20 characters left')).toBeTruthy();
+  expect(goals.getByText('20 characters left · Enter to save · Esc to cancel')).toBeTruthy();
   fireEvent.change(input, { target: { value: 'a'.repeat(159) } });
-  expect(goals.getByText(/· 1 character left$/u)).toBeTruthy();
+  expect(goals.getByText(/^1 character left · /u)).toBeTruthy();
   fireEvent.keyDown(input, { key: 'Enter' });
   await waitFor(() => expect(input).toHaveProperty('readOnly', true));
   expect(goals.getByRole('img', { name: 'Updating…' })).toBeTruthy();
@@ -353,7 +353,7 @@ it("speaks Chinese in the owner's words", async () => {
   expect(input.getAttribute('aria-label')).toBe('本周工作目标');
   expect(input.getAttribute('placeholder')).toBe('这周最想推进的一件事');
   fireEvent.change(input, { target: { value: '写'.repeat(145) } });
-  expect(goals.getByText('回车保存 · Esc 取消 · 还可输入 15 字')).toBeTruthy();
+  expect(goals.getByText('还可输入 15 字 · 回车保存 · Esc 取消')).toBeTruthy();
 });
 
 it('sets and explicitly clears an annual goal while text edits and Keep preserve it', async () => {
