@@ -47,7 +47,7 @@ function FlowPanel({ run, missing }: { run: Run | undefined; missing: string }) 
   if (run?.funnel && !inProgress(run)) {
     const countText = `${count(flowTotal(run))} 条线索`;
     if (run.state === 'failed' || run.state === 'blocked') title = countText + '，没有写成一期';
-    else title = `${countText}怎么变成 ${printed > 0 ? `${printed} 条` : '一期'}`;
+    else title = `${countText}怎么变成${printed > 0 ? ` ${printed} 条` : '一期'}`;
   }
   return (
     <Panel
@@ -137,7 +137,7 @@ export function OverviewPage({ overview, open }: { overview: Overview; open: Ope
         <ClockPanel run={run} sent={sent} now={run?.end_time ? 0 : recent.dataUpdatedAt} missing={missing} />
         <DaysPanel days={days} read={read} missing={missing} />
       </Board>
-      {open ? <TodayDetail what={open} days={days} run={run} edition={edition} read={read} missing={missing} /> : null}
+      {open ? <TodayDetail what={open} now={recent.dataUpdatedAt} {...{ days, run, edition, read, missing }} /> : null}
     </div>
   );
 }

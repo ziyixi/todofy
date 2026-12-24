@@ -364,19 +364,16 @@ function FunnelRow({ row }: { row: DirectionFunnel }) {
   );
 }
 
-/** Each discovery direction from its feed leads to the edition, with what the pool left out and why. */
-function Funnel({ rows }: { rows: readonly DirectionFunnel[] }) {
-  if (rows.length === 0) return null;
+/** Why the funnel has no row: before the search, while it is at work, or because the run kept none. */
+function noLeads(run: Run): string {
+  if (run.state === 'queued') return '还没有开始搜集。';
+  return inProgress(run) ? '线索还在整理。' : '这次运行没有留下线索的去向。';
+}
+
+function FunnelTable({ rows }: { rows: readonly DirectionFunnel[] }) {
   const old = rows.every((row) => row.opened_count === undefined && row.dropped_count === undefined);
   return (
-    <section className="card funnel" aria-labelledby="funnel-title">
-      <header className="card-head">
-        <h2 id="funnel-title">检索漏斗</h2>
-        <p className="muted">
-          每个方向从订阅源线索到刊出。尝试打开只记录打开动作，不代表读到了页面；交接含仅线索的候选；接续指与近 30
-          天已刊故事同属一条线索。
-        </p>
-      </header>
+    <>
       <div className="table-scroll">
         <table className="funnel-table">
           <thead>
@@ -416,6 +413,23 @@ function Funnel({ rows }: { rows: readonly DirectionFunnel[] }) {
         </table>
       </div>
       {old ? <p className="muted small funnel-note">尝试打开与丢弃：{NOT_RECORDED}。</p> : null}
+    </>
+  );
+}
+
+/** Each discovery direction from its feed leads to the edition, with what the pool left out and why. */
+function Funnel({ run }: { run: Run }) {
+  const rows = run.funnel ?? [];
+  return (
+    <section className="card funnel" aria-labelledby="funnel-title">
+      <header className="card-head">
+        <h2 id="funnel-title">检索漏斗</h2>
+        <p className="muted">
+          每个方向从订阅源线索到刊出。尝试打开只记录打开动作，不代表读到了页面；交接含仅线索的候选；接续指与近 30
+          天已刊故事同属一条线索。
+        </p>
+      </header>
+      {rows.length > 0 ? <FunnelTable rows={rows} /> : <p className="muted">{noLeads(run)}</p>}
     </section>
   );
 }
@@ -769,7 +783,7 @@ const PARTS: readonly { value: RunPart; name: string }[] = [
 function Part({ run, part }: { run: Run; part: RunPart }) {
   switch (part) {
     case 'leads':
-      return <Funnel rows={run.funnel ?? []} />;
+      return <Funnel run={run} />;
     case 'must':
       return <MustKnow run={run} />;
     case 'stories':

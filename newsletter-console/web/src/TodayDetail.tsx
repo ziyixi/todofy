@@ -49,6 +49,8 @@ interface WindowProps {
   /** The newest run. */
   readonly run: Run | undefined;
   readonly edition: Edition | undefined;
+  /** When the days were read: where the bars of a step that is still going end. */
+  readonly now: number;
 }
 
 const Lead = ({ children }: { children: ReactNode }) => <p className="pc-detail-lead">{children}</p>;
@@ -152,7 +154,7 @@ function NodeWindow({ id, days, run }: WindowProps) {
         {node
           ? words(
               `最近一次${nodeState(node.state).label}`,
-              node.start_time !== undefined && `用了 ${duration(seconds(node.start_time, node.end_time))}`,
+              node.end_time !== undefined && `用了 ${duration(seconds(node.start_time, node.end_time))}`,
               node.budget_seconds !== undefined &&
                 `${node.item_count ? '每一项' : ''}预算 ${wholeSeconds(node.budget_seconds)}`,
               node.error_code && `错误码 ${node.error_code}`,
@@ -176,15 +178,15 @@ function NodeWindow({ id, days, run }: WindowProps) {
   );
 }
 
-function RunLanes({ run, sent }: { run: Run | undefined; sent: string | undefined }) {
+function RunLanes({ run, sent, now }: { run: Run | undefined; sent: string | undefined; now: number }) {
   const drawing = useMemo(() => {
-    const lanes = run?.end_time && run.nodes ? lanesOf(run, sent, 0, openToday) : null;
+    const lanes = run?.nodes ? lanesOf(run, sent, run.end_time ? 0 : now, openToday) : null;
     return lanes && timeline(lanes);
-  }, [run, sent]);
+  }, [run, sent, now]);
   return drawing ? <Chart drawing={drawing} /> : <p className="muted">这次运行没有逐步的记录。</p>;
 }
 
-function DayWindow({ id, days, edition }: WindowProps) {
+function DayWindow({ id, days, edition, now }: WindowProps) {
   const day = days.find((each) => each.date === id);
   const run = day?.run;
   const sent = sentTime(run, edition);
@@ -203,7 +205,7 @@ function DayWindow({ id, days, edition }: WindowProps) {
           : mark.label}
         。{run?.delivery_state === 'unknown' ? '先核对实际邮件，不能换请求键重发。' : ''}
       </Lead>
-      <RunLanes run={run} sent={sent} />
+      <RunLanes run={run} sent={sent} now={now} />
       <p className="detail-links">
         <a href={runHref(day.status.run)}>运行详情</a>
         {day.status.edition ? <a href={issueHref(day.status.edition)}>读这一期</a> : null}

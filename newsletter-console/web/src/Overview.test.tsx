@@ -108,6 +108,14 @@ describe('今天 (OverviewPage)', () => {
   });
 });
 
+it('names the flow without a stray space when the run kept no stories', async () => {
+  const recent = fixture<{ runs: Record<string, unknown>[] }>('recent-days');
+  const [newest, ...rest] = recent.runs;
+  serve(world({ [RECENT_DAYS]: { runs: [{ ...newest, stories: [] }, ...rest] } }));
+  show('#/');
+  expect(await screen.findByRole('region', { name: /^\d+ 条线索怎么变成一期$/ })).toBeVisible();
+});
+
 it('describes an unfinished funnel without announcing its final count', async () => {
   const recent = fixture<{ runs: Record<string, unknown>[] }>('recent-days');
   const latest = { ...recent.runs[0], state: 'running', stories: [] };

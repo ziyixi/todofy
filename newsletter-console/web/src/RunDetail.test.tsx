@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { routerHref } from './RunDetail.tsx';
 import { BLOCKED_RUN, READY_RUN, fixture, serve, show, world } from './test/world.tsx';
@@ -292,6 +292,20 @@ describe('the retrieval funnel and must-know tracking', () => {
     const must = await section('必知追踪');
     expect(must.getByText('搜集尚未完成。')).toBeVisible();
     expect(must.queryByText('这次搜集没有交接标为必知的候选。')).toBeNull();
+  });
+
+  it('says why a run has no leads to show, where the part would be blank', async () => {
+    const { funnel: _, ...kept } = fixture('run-ready');
+    for (const [state, words] of [
+      ['ready', '这次运行没有留下线索的去向。'],
+      ['running', '线索还在整理。'],
+      ['queued', '还没有开始搜集。'],
+    ]) {
+      serve(world({ [`/api/v1/${READY_RUN}`]: { ...kept, state } }));
+      show(`#/${READY_RUN}`);
+      expect(await (await section('检索漏斗')).findByText(words!)).toBeVisible();
+      cleanup();
+    }
   });
 
   it('says what a run from before the funnel did not record, never zero', async () => {
