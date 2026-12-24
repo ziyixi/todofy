@@ -498,11 +498,23 @@ run: the registry makes those up by itself. Without an answer the method is UNAV
 Only the assistant's own scheduled tasks are in that registry. The applications' scheduled jobs are on 后台任务 (§19),
 workflows and crons stay with this Worker's own sources (§4), and none starts, checks or makes up another's.
 
-**定时任务** (`#/schedules`) shows today's times or the last seven days on one axis, fourteen days by task, how often it ran,
-how long each task has gone without being done against the longest it may, and why runs were late. A task opens its last
-28 runs (minutes waited, minutes run), its alarm channel and its rule. A day opens every time of that day.
-The channel selector applies to all counts, timelines, histories and details on the page. It starts on 全部.
-Older entries without a channel remain visible. Selecting a channel has no effect on dispatch.
+**定时任务** (`#/schedules`) sorts the tasks by how often they come: 每天 (five weekdays or more, or every second day, count too), 每周, 每月,
+每年, and 一次性提醒 for what comes once (`once_at`). The category is read from the task's own schedule
+([`rhythms.ts`](../web/src/lib/rhythms.ts)), so nobody files a task anywhere and nothing is stored for it. The row at the
+top counts each category and shows one alone, at an address of its own (`#/schedules/weekly`).
+
+- **全部 and 每天** show today's times or the last seven days on one axis, fourteen days by task, how often it ran, how long
+  each task has gone without being done against the longest it may, and why runs were late. 全部 groups them by category.
+- **每周, 每月 and 每年** have the last four weeks and the next time on one axis, because a day of theirs is mostly empty.
+  Their counts are of the tasks drawn there, not of stopped ones.
+- **一次性提醒** has those still to come, then those of the last four weeks and whether each was told. They are left out
+  of the fourteen days and of how long a task has gone, which mean nothing for them.
+
+A task opens its last 28 runs (minutes waited, minutes run), its alarm channel and its rule; a reminder opens one
+sentence instead of the chart. A day opens every time of that day.
+Beside the categories the channel selector applies to all counts, timelines, histories and details on the page. It
+starts on 全部频道. A channel longer than 16 characters is an id of the assistant's, so it goes by a task that
+runs there, one that comes again if there is any, and only a task's detail shows it. Older entries without a channel remain visible. Selecting has no effect on dispatch.
 
 The owner can read the current instructions in a task's 执行内容 section. Only an open task detail requests its
 text, via `QueryTaskText` and the `AssistantRecords` binding. Home displays the text literally, keeps no offline

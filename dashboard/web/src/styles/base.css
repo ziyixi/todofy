@@ -867,6 +867,16 @@ button {
   gap: 6px;
 }
 
+/* Two kinds of choices on one line: the category, and a list at the other end. */
+.schedule-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+
 .filters + .pc-records {
   margin-top: 14px;
 }
