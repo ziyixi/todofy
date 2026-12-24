@@ -121,7 +121,7 @@ flowchart TB
    - [自动化](flows/README.md) 把几个应用用小步骤连起来，例如论文链接放上书架、写三句话、建一条阅读任务；流程画在页面上、自己跑，每次运行都查得到。
    - [程序入口](api/README.md) 让脚本与编码代理经 HTTPS 或 MCP 调用各应用的同一套接口：每个程序一把钥匙，只能用给过它的方法。
 4. **控制面、预算与数据安全**
-   - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，按每个错误的卡片处理它们，敏感操作由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Traces](traces/README.md) 记录每个请求经过哪些服务、每步多久（目前只有 VPS 服务上报）；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
+   - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态与合成金丝雀，按每个错误的卡片处理它们，敏感操作由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Traces](traces/README.md) 记录每个请求经过哪些服务、每步多久（目前只有 VPS 服务上报）；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
 
 ---
 

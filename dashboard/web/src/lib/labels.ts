@@ -397,10 +397,6 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   lineage_unchecked: counter('无法核对快照来源（1 是）'),
   hold_days_left: counter('暂停还剩', 'days'),
   carryover_open: counter('前几天仍待处理的邮件'),
-  // vault_copy_stale's and vault_copy_unchecked's metrics: the held credentials the offline copy lacks the current value of
-  credentials_unmatched: counter('副本里没有当前值的凭据'),
-  credentials_reported: counter('报告指纹的凭据'),
-  fingerprints_invalid: counter('副本指纹读不出（1 是）'),
   // capability_unreported's metrics: how long each declared capability has gone unreported
   backup_unreported_hours: counter('备份未上报（小时）'),
   second_copy_unreported_hours: counter('第二副本未上报（小时）'),

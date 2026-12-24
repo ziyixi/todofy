@@ -30,10 +30,6 @@ release_secrets = [
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
 ]
-# VAULT_FINGERPRINTS: the owner's offline copy's fingerprints (worker/src/vault-copy.ts), which only the owner's machine
-# writes, from the copy itself: a rebuild writes it again from there, so the copy holds no copy of it.
-owner_machine_secrets = ["VAULT_FINGERPRINTS"]
-derived_secrets = ["VAULT_FINGERPRINTS"]
 optional_secrets = [
   "ACCESS_OWNER_ALIASES",
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
@@ -583,28 +579,7 @@ repair = "claude"
 caused_by = [{ code = "backup_failed" }, { code = "second_copy_failed" }, { code = "restore_drill_failed" }]
 note = "app.toml 写了有这项能力（指标里是哪一项），状态里却过了期限（备份 26 小时、第二副本 3 天、演练 35 天）还没有记录：没有接上，或从来没有成功过。真的不需要，就在 app.toml 写明理由。"
 
-[[signals]]
-source = "*"
-code = "vault_copy_stale"
-name = "离线副本与在用凭据不一致"
-loss = "later"
-loss_text = "重建时拿不到这把新钥匙"
-wait_minutes = 1440
-repair = "owner"
-owner_step = "把换过的钥匙存进离线副本，刷新一次指纹"
-note = "指标是对不上的个数；只比较指纹，不读取任何值。做法在私有仓库里离线副本的说明。"
-
 # Home's own.
-
-[[signals]]
-code = "vault_copy_unchecked"
-name = "离线副本无法核对"
-loss = "later"
-loss_text = "不知道离线副本里的钥匙全不全"
-wait_minutes = 1440
-repair = "owner"
-owner_step = "按离线副本的说明刷新一次指纹"
-note = "控制台没有离线副本的指纹，或读不出来。"
 
 [[signals]]
 code = "tick_stale"

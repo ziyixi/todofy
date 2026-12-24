@@ -117,7 +117,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - [Automation](flows/README.md) links the apps in small steps, such as a paper's link that becomes a book, a three-sentence summary and a reading task. Each flow is drawn on its page and runs by itself, and every run can be looked up.
    - [Program entry](api/README.md) lets scripts and coding agents call the same app interfaces over HTTPS or MCP: one key per program, which can use only the methods it was given.
 4. **Control plane, budgets & resilience**
-   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, handles each error as its card says, and gates sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
+   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions and synthetic mail canaries, handles each error as its card says, and gates sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
 
 ---
 
