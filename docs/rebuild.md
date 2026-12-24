@@ -44,6 +44,8 @@ zone_id = "<目标域 ID>"
 
 将 [私有输入示例](../tools/cloud-bootstrap/example.private.json)复制到仓库外，设为 mode 600，填写 owner、收信地址、OAuth 和外部服务凭据。
 保留已有环境时用 `adopt` 模式、现有清单、原 state passphrase 和原应用密钥。旧数据不能用 `fresh` 生成的新密钥解密。
+要在新账户里恢复旧备份，先在 owner 的电脑上用私有仓库的保管库工具把原密钥加进私有输入，再把它写出的新文件交给下面的 `prepare`：
+`python3 private/ci/vault.py bootstrap-input --in <填好的私有输入> --out <新文件>`。它只输出名字，并列出保管库里缺的和还没填的。
 
 后文在仓库根目录运行。路径改成自己的值：
 
@@ -70,6 +72,7 @@ cloud_private="$HOME/.config/todofy-cloud/prepared.json"
 ```
 
 成功结果：`input_ready`。如果输出 `missing`，补列出的凭据，再运行 `check`；重复运行保留已生成密钥。
+还留着示例里 `<…>` 的字段以 `PRIVATE_INPUT_UNFILLED` 停下并列出名字，不会当成真值写出去。
 
 ## 3. 创建或采用 Cloudflare 资源
 

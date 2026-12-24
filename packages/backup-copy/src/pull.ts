@@ -26,7 +26,7 @@
  * older backup is better than none. Logs carry prefixes, counts and codes only.
  */
 import { contentHashOf } from './content-hash.ts';
-import { within } from '@ziyixi/worker-kit/dependency';
+import { limitedBucket, within } from '@ziyixi/worker-kit/dependency';
 import {
   CONTINUE_MS,
   copyOnlyDue,
@@ -48,7 +48,7 @@ import {
   type CopyDeps,
   type SourceObject,
 } from './copy.ts';
-import { CALL_MS, limitedBucket, limitedCopies } from './limits.ts';
+import { CALL_MS, limitedCopies } from './limits.ts';
 
 /** The state's key in the object's key-value storage, beside COPY_KEY. */
 export const PULL_KEY = 'second_copy_pull';

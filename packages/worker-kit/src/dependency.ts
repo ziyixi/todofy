@@ -65,6 +65,11 @@ export function limited<T extends object>(dependency: string, binding: T, limitM
   });
 }
 
+const BUCKET_MS = 30_000;
+
+/** An R2 bucket whose every call answers within half a minute, as the backup of every app asks its bucket. */
+export const limitedBucket = <T extends object>(bucket: T): T => limited('R2', bucket, BUCKET_MS);
+
 /** The limits app.toml's `[[dependencies]]` declares: of one attempt, of all of them with the waits between, how many. */
 export interface CallLimits {
   readonly attemptMs: number;
