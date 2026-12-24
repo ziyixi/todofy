@@ -190,6 +190,18 @@ it('does not fabricate a commitment rate for an old period with missing plan his
   expect(screen.getByText('Tasks completed')).toBeTruthy();
 });
 
+it("writes the counts as the rest of the page, in English, under a browser's other language", async () => {
+  const own = Reflect.get(Number.prototype, 'toLocaleString');
+  // As a browser in German answers a call that names no language.
+  vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locale, options) {
+    return own.call(this, locale ?? 'de-DE', options);
+  });
+  vi.mocked(api.getGtdReport).mockResolvedValue({ ...report(), plannedStepCount: 1240, stepCompletionCount: 1018 });
+  render(<GtdPage {...props} />);
+  expect(await screen.findByText('1,018')).toBeTruthy();
+  expect(screen.getByText('of 1,240')).toBeTruthy();
+});
+
 it("does not show a previous area's totals under a new area's toolbar when the read fails", async () => {
   render(<GtdPage {...props} />);
   await screen.findByRole('button', { name: 'Synthetic weekly outcome' });

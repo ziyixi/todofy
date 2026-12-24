@@ -321,7 +321,7 @@ struct TaskListPage: View {
             return (model.completedMatches > 0 ? "No open task matches" : "No matching tasks",
                     "Try other words from the task, its project or its labels.")
         case .completed:
-            return ("No completed tasks", "What you completed of repeating tasks is in the completion history below.")
+            return ("No completed tasks", "Completed repeating tasks are in the completion history below.")
         default:
             return (model.route.page == .today ? "Nothing scheduled for today" : "No tasks here",
                     archived == nil ? "Add a task when you have something to capture." : "Unarchive the project to add tasks.")

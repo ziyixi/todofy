@@ -47,7 +47,7 @@ function empty(route: Route) {
 it('points an empty Completed page to its history, where every other list invites a new task', () => {
   empty({ page: 'completed', id: '' });
   expect(screen.getByRole('heading', { name: 'No completed tasks' })).toBeTruthy();
-  expect(screen.getByText(/repeating tasks is in the completion history below/u)).toBeTruthy();
+  expect(screen.getByText(/repeating tasks are in the completion history below/u)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Show completion history' })).toBeTruthy();
   expect(screen.queryByText(/something to capture/u)).toBeNull();
   cleanup();

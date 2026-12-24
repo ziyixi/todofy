@@ -438,7 +438,7 @@ function EmptyState({ props, archived }: { props: Props; archived: boolean }) {
   let hint = archived ? 'Unarchive the project to add tasks.' : 'Add a task when you have something to capture.';
   if (route.page === 'completed') {
     heading = 'No completed tasks';
-    hint = 'What you completed of repeating tasks is in the completion history below.';
+    hint = 'Completed repeating tasks are in the completion history below.';
   }
   if (route.page === 'search') {
     const query = Boolean(search.trim());
