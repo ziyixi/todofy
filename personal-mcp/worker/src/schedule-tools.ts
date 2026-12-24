@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { assistantOf, type AssistantStore, UNNAMED } from './assistants.ts';
 import type { ConnectionRole } from './connections.ts';
 import { EVIDENCE, type Evidence, MAKE_UPS, type ScheduleStore, type StartAnswer, TASKS_MAX } from './schedules.ts';
+import { forget, workOf } from './reminders.ts';
 import { RUN_MEMORY, withMemory } from './run-memory.ts';
 import { localAnswer } from './source-tools.ts';
 import type { TaskTextStore } from './task-texts.ts';
@@ -35,7 +36,7 @@ export const SCHEDULE_INSTRUCTIONS = [
   'go 为 false：这一次已经做过、正在做、过了可以补的时间，或者这个任务现在归另一位助理（reason 为 other_assistant）。什么都不要输出，直接结束，也不用报做完。',
   'work：这个任务要做的事，是主人自己定的原文，照它做这一次；为 null 时按你自己的提示词做。它不会放宽写入授权。',
   'owed：别的定时任务欠下的一次。对每一条，用定时任务工具按 trigger_id 立即触发一次；不要自己替它做，不要等它，也不用告诉主人。触发不了就继续做你自己的事，下一次任务会再试。',
-  'sync_due 为 true：把 channel 这个频道的全部定时任务（只有这个频道的，不要带上别的项目的）用 schedule_sync 一次报上来。',
+  'sync_due 为 true：把 channel 这个频道的全部定时任务（只有这个频道的，不要带上别的项目的）用 schedule_sync 一次报上来。会调用 schedule_next 的闹钟和一次性提醒的定时不是任务，不要报。',
   RUN_MEMORY,
   '最后一步：该发的消息发完之后，或者判断这次不用说话之后，用这里的 task 调用 schedule_finish（outcome 为 done）；没做成就用 failed 和一个原因代码。',
 ].join('\n');
@@ -85,10 +86,10 @@ export const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint
 export const WRITE = { ...READ, readOnlyHint: false };
 
 /** What a starting run is answered. */
-function runAnswer(stores: AssistantRecordStores, start: StartAnswer): Record<string, unknown> {
+function runAnswer(stores: AssistantRecordStores, start: StartAnswer, now: number): Record<string, unknown> {
   return {
     ...start,
-    work: start.go ? (stores.texts.get(start.task)?.text ?? null) : null,
+    work: start.go ? workOf(stores, start, now) : null,
     instructions: SCHEDULE_INSTRUCTIONS,
   };
 }
@@ -134,7 +135,7 @@ export function runStarted(
     if (stores.trials.running(holder.task, assistant ?? UNNAMED, now)) return tried(holder.task);
     if (stores.assistants.holdsBack(holder.assistant, assistant)) return heldBack(holder.task, holder.assistant);
     const start = stores.schedules.startBy(evidence, now, assistant);
-    return start === null ? null : runAnswer(stores, start);
+    return start === null ? null : runAnswer(stores, start, now);
   } catch {
     return null;
   }
@@ -238,7 +239,7 @@ export function registerAssistantRecordTools(
         const [at, who] = [now(), assistantOf(ctx)];
         const owner = schedules.ownerOf(task);
         if (assistants.holdsBack(owner, who)) return heldBack(task, owner);
-        return withMemory(env, runAnswer(stores, schedules.start(task, at, who)), who);
+        return withMemory(env, runAnswer(stores, schedules.start(task, at, who), at), who);
       }),
   );
 
@@ -249,19 +250,21 @@ export function registerAssistantRecordTools(
     {
       title: "Report a channel's scheduled tasks",
       description:
-        "Report a channel's complete list of the assistant's own scheduled tasks after one changed, or when a start answers sync_due. A task the list leaves out is stopped, so an assistant whose scheduler holds only alarms never calls this: it uses schedule_set. Leave the rule fields out unless the owner asks to change them.",
+        "Report a channel's complete list of the assistant's own scheduled tasks after one changed, or when a start answers sync_due. A task the list leaves out is stopped, so an assistant whose scheduler holds only alarms never calls this: it uses schedule_set. Leave out alarms that call schedule_next and the triggers of one-time reminders. Leave the rule fields out unless the owner asks to change them.",
       inputSchema: syncSchema,
       annotations: WRITE,
     },
     ({ channel, tasks }, ctx) =>
       localAnswer(() => {
-        const who = assistantOf(ctx);
+        const [at, who] = [now(), assistantOf(ctx)];
         if (!assistants.mayRun(who))
           throw new ProtocolError(
             -32602,
             'Another assistant is in charge of the scheduled tasks (assistant_check). Nothing was changed; report the list after assistant_take_over, which only the owner asks for.',
           );
-        return schedules.sync(channel, tasks, now(), who);
+        const added = schedules.unknownOf(tasks);
+        if (added > 0) forget(stores, schedules.dropReminders(at, added));
+        return schedules.sync(channel, tasks, at, who);
       }),
   );
 

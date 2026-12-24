@@ -314,7 +314,7 @@ describe('定时任务', () => {
 
   it.each([
     ['yearly', '没有每年跑的任务。'],
-    ['once', '没有一次性的提醒。'],
+    ['once', '没有一次性的提醒。对助理说「周五下午三点提醒我……」，就会记在这里。'],
   ])('says so when a category is empty (%s)', async (rhythm, words) => {
     freezeClock();
     serve(healthy());

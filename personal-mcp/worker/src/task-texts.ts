@@ -70,6 +70,11 @@ export class TaskTextStore {
     });
   }
 
+  /** Forgets what `tasks` do, every version. */
+  drop(tasks: readonly string[]): void {
+    for (const task of tasks) this.storage.sql.exec('DELETE FROM task_texts WHERE task=?', task);
+  }
+
   /** What `task` does now, or as `version` had it. */
   get(task: string, version?: number): TaskText | null {
     const row = this.row(task, version);

@@ -20,6 +20,8 @@ const TWO_YEARS_MS = 731 * DAY_MS;
 export const SHARED_MINUTES = 10;
 /** A run that was cut off counts as unfinished only after this, so an earlier alarm finds nothing to make up. */
 const SILENT_MINUTES = RUNNING_MS / MINUTE;
+/** An alarm may ring this much too early or too late. */
+export const DRIFT_MINUTES = 5;
 /** An alarm for missed runs rings this long after their time. */
 export const MAKE_UP_MINUTES = 120;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -40,6 +42,8 @@ export interface AlarmTask {
   channel?: string | undefined;
   /** How long after its time a missed run is still worth making up; left out when it is never made up. */
   valid_minutes?: number | undefined;
+  /** A reminder set for so soon that its alarm, which may ring early, may find that it is not to be told yet. */
+  soon?: boolean | undefined;
 }
 
 export interface Alarm {

@@ -61,11 +61,15 @@ export const SETUP_INSTRUCTIONS = [
   '2. 技能：用 part 为 skill 从第 1 页读到最后一页（pages），按顺序原样拼成一份，存成你自己的技能，名字 personal-cloud。你存不了技能时，在长期记忆或规则里记一句：用个人云的工具之前先读 assistant_setup 的 skill。技能里的 Personal Cloud 照你这边的连接名字改写，别的一个字不改。',
   '3. 记忆：主人的长期记忆在 Personal Cloud，不在你自己那里。用 memory_look 读一遍。你自己的记忆或给你的固定说明里只留一句：涉及主人本人、他的人和事、偏好或以前的决定时，先调 memory_look 再回答；主人说了长期有用的，当场用 memory_save 记下。',
   '4. 别的服务：每个任务的做法（schedule_list 带 task）里点名的外部连接，例如记账，也要在你这边连上，各读一次确认读得到。',
-  '5. 闹钟：alarms 就是该有的全部。先列出你已有的、会调用 schedule_next 的闹钟，频道、时间、时区、日期和 prompt 都相同的留着，缺的补上，其余的都停掉，不分频道的旧闹钟也停，它会领走别的频道的任务；你停不了的请主人停。每条设在 channel 对应的频道，照抄它的时间、时区、日期和 prompt，同一时刻的不同频道也要分开设。make_up 为 true 的是补漏闹钟，也要设：漏跑的由同频道的下一个闹钟补，等不到下一个的才另加这一条，没有漏跑它就不出声。能设的数量不够时先设前面几条，把没设的频道和时间告诉主人。有 tasks_without_channel 时，这几件还没有闹钟，请主人说定频道，用 schedule_set 填上。你只有一个对话时改用 alarms_one_chat 的时间，prompt 都填 alarm_prompt。你的定时任务默认会在写入前等人点头的话，请主人把这三个连接设成不用每次问，不然没人在时会停在那里。',
+  '5. 闹钟：alarms 就是该有的全部。先列出你已有的、会调用 schedule_next 的闹钟，频道、时间、时区、日期和 prompt 都相同的留着，缺的补上，其余的都停掉，不分频道的旧闹钟也停，它会领走别的频道的任务；你停不了的请主人停。每条设在 channel 对应的频道，照抄它的时间、时区、日期和 prompt，同一时刻的不同频道也要分开设。有 date 的是只响一次的闹钟，at 是同一时刻的 UTC，响过就不用留；刚到点、还没响的不用停。make_up 为 true 的是补漏闹钟，也要设：漏跑的由同频道的下一个闹钟补，等不到下一个的才另加这一条，没有漏跑它就不出声。能设的数量不够时先设前面几条，把没设的频道和时间告诉主人。有 tasks_without_channel 时，这几件还没有闹钟，请主人说定频道，用 schedule_set 填上。你只有一个对话时改用 alarms_one_chat 的时间，prompt 都填 alarm_prompt。你的定时任务默认会在写入前等人点头的话，请主人把这三个连接设成不用每次问，不然没人在时会停在那里。',
   '6. 试跑：接手之前，闹钟响了发给你的都是试跑，原来那位照常在做，不会受影响。不要在和主人的对话里替闹钟试跑，要证明的就是没人在时你也做得完。哪一件没成，assistant_check 的 trials 里有原因；修好以后，同频道的闹钟会再试。',
-  '7. 接手：都试成了，schedule_next 会让你问主人一句「要现在换过来吗」。他在对话里说换，才调用 assistant_take_over。只有你试成的任务会转到你名下，原来那位的同一件从此一启动就会被告知停下；没试成的仍归原来那位，照常在跑。',
-  '8. 换回去：主人对原来那位助理说「你来接手，全部换回去」，它用 all 为 true 调用 assistant_take_over，任务立刻全部归它。什么都不会删。',
+  '7. 接手：都试成了，schedule_next 会让你问主人一句「要现在换过来吗」。他在对话里说换，才调用 assistant_take_over。只有你试成的任务会转到你名下，原来那位的同一件从此一启动就会被告知停下；没试成的仍归原来那位，照常在跑。接手后照返回的 alarms 把闹钟再对一遍，做法同第 5 步：试跑期间主人新加的提醒也归你了，它们的闹钟你还没有。',
+  '8. 换回去：主人对原来那位助理说「你来接手，全部换回去」，它用 all 为 true 调用 assistant_take_over，任务立刻全部归它，它也照返回的 alarms 再对一遍闹钟。什么都不会删。',
 ].join('\n');
+
+/** With the alarms of all tasks: the reminders came along untried, so the new owner has none of theirs yet. */
+const TAKEN_OVER =
+  '现在就把闹钟照 alarms 对一遍：缺的补上，已有的留着，不在里面的停掉。交接前后主人新加的一次性提醒也归你了，不设就不会响。做法同 assistant_setup 的第 5 步。每件任务各有一条自己定时的助理不照 alarms 设：schedule_list 里每个还没提醒过的一次性提醒（有 once_at，enabled 为 true），各设两条只响一次的定时，一条在 once_at，一条晚两小时，以 schedule_start 开头、schedule_finish 结尾。';
 
 const CONNECTIONS: readonly { role: ConnectionRole; host: keyof ConnectionHosts; name: string; use: string }[] = [
   { role: 'main', host: 'PUBLIC_HOST', name: 'Personal Cloud', use: '日常用的全部工具' },
@@ -97,15 +101,17 @@ export function setupChecks(
 ): Check[] {
   const clients = stores.assistants.clients();
   const tasks = stores.schedules.registered(now).filter((task) => task.enabled);
-  const mine = tasks.filter((task) => task.assistant === who);
-  const elsewhere = tasks.filter((task) => task.assistant !== who).map((task) => task.task);
+  // A reminder needs neither a trial nor a text, and has no run to show before its time.
+  const again = tasks.filter((task) => task.once_at === undefined);
+  const mine = again.filter((task) => task.assistant === who);
+  const elsewhere = again.filter((task) => task.assistant !== who).map((task) => task.task);
   const trials = stores.trials.of(who ?? UNNAMED, now);
   const untried = elsewhere.filter((task) => trials.get(task)?.state !== 'passed');
   const kept = new Set(stores.texts.all().map((text) => text.task));
-  const unkept = tasks.filter((task) => !kept.has(task.task)).map((task) => task.task);
+  const unkept = again.filter((task) => !kept.has(task.task)).map((task) => task.task);
   const homeless = tasks.filter((task) => task.channel === NO_CHANNEL);
   // Only its own assistant can change a task.
-  const placeable = homeless.filter((task) => mine.includes(task));
+  const placeable = homeless.filter((task) => task.assistant === who);
   const since = stores.assistants.inCharge()?.since;
   const quiet = mine
     .filter((task) => !task.runs.some((run) => run.state === 'done' && (run.started_at ?? '') >= (since ?? '')))
@@ -190,16 +196,16 @@ function setup(stores: AssistantRecordStores, hosts: ConnectionHosts, who: strin
     instructions: SETUP_INSTRUCTIONS,
     connections: CONNECTIONS.map(({ host, name, use }) => ({ name, url: `https://${hosts[host] ?? ''}/mcp`, use })),
     skill_version: SKILL_VERSION,
-    ...alarms(stores),
+    ...alarms(stores, now),
     tasks: stores.schedules
       .registered(now)
       .filter((task) => task.enabled)
-      .map(({ task, name, channel, assistant, cron, time_zone }) => ({
+      .map(({ task, name, channel, assistant, cron, time_zone, once_at }) => ({
         task,
         channel,
         name,
         assistant,
-        cron: cronOf({ cron, zone: time_zone }),
+        ...(once_at === undefined ? { cron: cronOf({ cron, zone: time_zone }) } : { once_at }),
         text_kept: texts.has(task),
       })),
   };
@@ -208,15 +214,17 @@ function setup(stores: AssistantRecordStores, hosts: ConnectionHosts, who: strin
 /**
  * Hands `who` the tasks it has tried, or every one; the answer says which stay where they are, and why. The stopped
  * tasks of the others go along: they need no trial while they do not run, and only their own assistant can start them.
+ * So do the reminders still to come.
  */
 function takeOver(stores: AssistantRecordStores, who: string, everything: boolean, now: number) {
   const trials = stores.trials.of(who, now);
   const elsewhere = stores.schedules.registered(now).filter((task) => task.assistant !== who);
   const others = elsewhere.filter((task) => task.enabled);
+  const reminders = others.filter((task) => task.once_at !== undefined);
   const moving = others
-    .filter(({ task }) => everything || trials.get(task)?.state === 'passed')
+    .filter(({ task, once_at }) => everything || once_at !== undefined || trials.get(task)?.state === 'passed')
     .map(({ task }) => task);
-  if (others.length > 0 && moving.length === 0)
+  if (others.length > reminders.length && moving.length === reminders.length)
     throw new ProtocolError(
       -32602,
       'You have not finished a trial of any scheduled task yet, so none can be handed to you. Nothing was changed. all is for the owner taking everything back at once.',
@@ -232,6 +240,8 @@ function takeOver(stores: AssistantRecordStores, who: string, everything: boolea
     stay: others
       .filter(({ task }) => !moving.includes(task))
       .map(({ task, name, assistant }) => ({ task, name, assistant, trial: trials.get(task) ?? null })),
+    instructions: TAKEN_OVER,
+    ...alarms(stores, now),
   };
 }
 

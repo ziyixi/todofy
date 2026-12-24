@@ -48,7 +48,7 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
 | --- | --- |
 | 查任务、收件箱、分类 | `tasks_list` 选择 `view`，需要分类名称时加 `include_catalog: true`。普通视图省略 Steps；`view: "all"` 或 `parent_id` 可包含它们。`tasks_get(task_id)` 返回详情、etag，以及一页直接子事项。 |
 | 收集新事项 | `tasks_create_inbox` 使用 `request_id`、`title`，其他字段只填已确定的内容。邮件来源的收集用 `mail_collect`。 |
-| 随口收集 | owner 说「记一下……」「提醒我……」或发来信件、收据、通知的照片时，直接 `tasks_create_inbox`：标题写清是什么事，照片里的寄件方、金额、截止日等关键信息写进 `description`；日期、标签、优先级只在 owner 说了时才填，不猜项目，事后一句话确认已记下。 |
+| 随口收集 | owner 说「记一下……」、没说几点的「提醒我……」或发来信件、收据、通知的照片时，直接 `tasks_create_inbox`（说了哪天几点的是一次性提醒，见 `guide({topic: "schedule"})`）：标题写清是什么事，照片里的寄件方、金额、截止日等关键信息写进 `description`；日期、标签、优先级只在 owner 说了时才填，不猜项目，事后一句话确认已记下。 |
 | 拆解事项 | `tasks_add_steps` 使用 `request_id`、`task_id` 和 `steps`，每次 1–8 步；`estimated_minutes` 默认 30。先读父事项，避免重复已有步骤。 |
 | 改任务 | `tasks_update` 使用 `task_id`、当前 `etag`、`request_id` 和 `changes`。只传要改的字段；省略保留原值，空字符串或空数组会清空支持的字段。标签、依赖等数组按完整集合更新。 |
 | 完成或删除 | `tasks_complete`、`tasks_delete` 都需要当前 etag 和 request UUID，且只在用户明确要求时调用。完成会处理未完成子项、循环规则及相关 Focus 用时；删除是连同后代的软删除。先核对用户指的是哪一层事项。`focus_day` 指定完成所属队列日，省略使用 Tasks 的今天。 |
@@ -211,6 +211,15 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
   true 的是补漏闹钟，也要设，没有漏跑它就不出声。只有一个对话的助理改用 `alarms_one_chat` 的时间，prompt 都填 `alarm_prompt`。
   每件任务各有一条定时的，改完把那个频道的全部定时任务用 `schedule_sync({channel, tasks})` 报一次。`make_up`、
   `grace_minutes`、`valid_minutes`、`evidence` 是登记库的规则，owner 没说要改就不传。
+- owner 说「三天后九点提醒我……」这类只来一次、有钟点的事，用 `schedule_set({task, name, at, channel})` 记成一次性提醒：
+  `task` 每次用一个 `schedule_list` 里没有的新 key，`name` 写清提醒什么，`at` 是按 owner 的时区换算好的 UTC 时刻，`channel`
+  是 owner 正在说话的频道。返回的 `alarms` 里带 `date` 的设成只响一次的闹钟，`at` 是同一时刻的 UTC；返回的 `work` 就是到点
+  照着说的话，标题说不完的才用 `schedule_text_set` 另存。改时间传新的 `at`；改成提醒别的事只传 `name`，原来另存的内容会从
+  `text_dropped` 退回来，还合适就再存一次；不要了传 `enabled: false`。提醒过就自己结束，响过的闹钟不用留，刚到点、还没响的
+  也不用停。这样记了就不要再用你自己的提醒，不然会响两次。
+- 每件任务各有一条自己定时的，一次性提醒不照 `alarms` 设：设两条只响一次的定时，一条在 `at`，一条晚两小时，提示词都以
+  `schedule_start({task})` 开头、以 `schedule_finish` 结尾；第一条提醒过了，第二条会被告知停下。改时间或不要了时，先停掉
+  原来的两条。用 `schedule_sync` 报任务时不要带上它们。
 - owner 要你重设闹钟时，读 `assistant_setup({})`，只做第 5 步，别的步骤都不做。
 - owner 问哪个任务跑了没有，用 `schedule_list({})` 回答，不要凭任务列表的状态下结论。
 
@@ -226,7 +235,8 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
   `assistant_check({skill_version})` 看还差什么，用一两句话告诉 owner 哪些好了、哪一步要他点。
 - 接手之前，闹钟领到的都是试跑（`trial` 为 true）：原来那位照常在做，你做一遍证明没人在时也做得完，消息开头写「试跑」。
 - `assistant_take_over({})` 只在 owner 当场说换过来时调用：你试跑成功的任务归你，没试成的仍归原来那位。owner 说「全部换
-  回去」时，由原来那位用 `all: true` 调用，全部立刻归它。什么都不删。
+  回去」时，由原来那位用 `all: true` 调用，全部立刻归它。什么都不删。两种都照返回的 `alarms` 和 `instructions` 当场把闹钟
+  再对一遍：主人后来新加的提醒也归你了，你还没有它们的闹钟。
 - 定时运行收到 `reason: "other_assistant"`，就是这件任务现在归另一位：什么都不输出，直接结束。
 - owner 问「现在是谁在做」「接好了没有」，用 `assistant_check` 回答。
 
