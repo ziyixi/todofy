@@ -181,7 +181,7 @@ function changeList(open: (change: Change) => void, choose: (next: Partial<Asked
   const box = el('div');
   let asked: Asked | null = null;
   let changes: Change[] = [];
-  /** What `changes` answer: not `asked` while that is read, nor when it could not be. */
+  /** What `changes` answer: not `asked` while that is read. */
   let listed: Asked | null = null;
   let tail: HTMLElement | null = null;
   const paint = () => {
@@ -243,6 +243,8 @@ function changeList(open: (change: Change) => void, choose: (next: Partial<Asked
       tail = page.nextPageToken === '' ? null : el('p', { class: 'more' }, kitButton('更多', more));
     } catch (error) {
       if (asked !== wanted) return;
+      // The lines of the choice before are no answer to this one; a failed 更多 keeps its own.
+      if (pageToken === '') changes = [];
       tail = status(errorMessage(error));
     }
     box.removeAttribute('aria-busy');

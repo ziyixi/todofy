@@ -20,7 +20,10 @@ worker_sources(
         "//proto/ts:http-client",
         "//proto/watch/ui/v1:ts",
     ],
-    web_types = ["extract/number.ts"],
+    web_types = [
+        "extract/number.ts",
+        "extract/plain.ts",
+    ],
     deps = [
         "//contracts:ops-v1/runtime",
         "//watch/worker:node_modules/@cloudflare/puppeteer",

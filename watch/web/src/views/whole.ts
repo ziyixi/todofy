@@ -19,7 +19,7 @@ import { FailureReason, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { button, el, fill, kitButton, segmented, textField, toast, type Child } from '@ziyixi/ui-dom';
-import { hostOf, openFailureText, sharedUrl, watchIdOf, when } from '../format.ts';
+import { fullAddress, hostOf, openFailureText, sharedUrl, watchIdOf, when } from '../format.ts';
 import { emptyDraft, settingsForm, sourceFor, watchOf, type Draft } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
 
@@ -181,6 +181,18 @@ function addressBox(address: string): HTMLInputElement {
   return uri;
 }
 
+/** The box and its button as a form: Enter in the box is a press of the button. */
+function addressRow(uri: HTMLInputElement, open: HTMLButtonElement, submit: () => void): HTMLElement {
+  open.type = 'submit';
+  const form = el('form', { class: 'row' }, textField(uri), open);
+  form.noValidate = true;
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submit();
+  });
+  return form;
+}
+
 export function renderWhole(ctx: ViewContext): Promise<void> {
   const shared = sharedUrl(window.location.hash);
   const sharedType = new URLSearchParams(window.location.hash.slice(1)).get('type') ?? '';
@@ -192,7 +204,7 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
 
   const uri = addressBox(shared);
   const warning = el('p', { class: 'warn', hidden: true }, 'http 网址不加密：在设置里勾选“允许 http”后才能保存。');
-  const previewButton = kitButton('预览', () => void runPreview(false), { kind: 'primary' });
+  const previewButton = kitButton('预览', () => undefined, { kind: 'primary' });
   const refreshButton = kitButton('重新抓取', () => void runPreview(true), { size: 's', hidden: true });
   const result = el('section', { class: 'preview', 'aria-label': '预览' });
   const status = el('p', { class: 'visually-hidden', role: 'status', 'aria-live': 'polite' });
@@ -233,7 +245,10 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
 
   const renderResult = (preview: PreviewResult) => {
     const blocks = preview.blocks.map((block) => blockButton(block, draft, toggleBlock));
-    const source = sourceButton(preview, draft, () => void runPreview(false));
+    const source = sourceButton(preview, draft, () => {
+      form.sync();
+      void runPreview(false);
+    });
     fill(result, ...previewChildren(preview, draft, { picks, blocks, source }));
     status.textContent = previewStatus(preview, draft);
   };
@@ -243,6 +258,8 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
       toast('先输入网址', { tone: 'info' });
       return;
     }
+    draft.uri = fullAddress(draft.uri);
+    uri.value = draft.uri;
     const asked = draft.uri;
     previewButton.disabled = true;
     result.replaceChildren(
@@ -264,7 +281,6 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
       renderResult(last);
       refreshButton.hidden = false;
       save.disabled = false;
-      form.sync();
     } catch (error) {
       if (draft.uri === asked) result.replaceChildren(el('p', { class: 'warn' }, errorMessage(error)));
     } finally {
@@ -298,7 +314,7 @@ export function renderWhole(ctx: ViewContext): Promise<void> {
 
   ctx.main.replaceChildren(
     el('h1', {}, '盯整页、订阅或数据接口'),
-    el('div', { class: 'row' }, textField(uri), previewButton),
+    addressRow(uri, previewButton, () => void runPreview(false)),
     ...(sharedNote === null ? [] : [sharedNote]),
     warning,
     refreshButton,

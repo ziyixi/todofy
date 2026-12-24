@@ -155,13 +155,21 @@ function dateWhen({ earlier, beforeDate }: NonNullable<Trigger['date']>): Told {
   return ['before', beforeDate];
 }
 
+/** 变了就说 has no words for a floor of lines or percent, such as the assistant sets. */
+function anyWhen({ minChangedLines, minChangedPercent }: Partial<NonNullable<Trigger['anyChange']>> = {}): When | null {
+  return (minChangedLines ?? 0) > 1 || (minChangedPercent ?? 0) > 0 ? null : 'any';
+}
+
 function whenOf(kind: Kind, trigger: Trigger | undefined): Told {
   if (kind === 'picture') return [pictureWhen(trigger?.picture?.minChangedPercent ?? 0), ''];
   if (trigger?.number !== undefined) return numberWhen(trigger.number);
   if (trigger?.date !== undefined) return dateWhen(trigger.date);
   if (trigger?.textAppears !== undefined) return ['appears', trigger.textAppears.text];
   if (trigger?.textDisappears !== undefined) return ['gone', trigger.textDisappears.text];
-  return [trigger?.newItem === undefined && trigger?.availability === undefined ? 'any' : null, ''];
+  return [
+    trigger?.newItem === undefined && trigger?.availability === undefined ? anyWhen(trigger?.anyChange) : null,
+    '',
+  ];
 }
 
 /** The condition a stored trigger is. */

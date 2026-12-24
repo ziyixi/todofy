@@ -22,7 +22,8 @@ import {
 import { api } from '../api.ts';
 import type { ViewContext } from '../app.ts';
 import { dayKey, dayStart } from '../day.ts';
-import { ago, clock, count, dateText, duration, ms, shortWhen } from '../format.ts';
+import { clock, count, dateText, duration, ms, shortWhen } from '../format.ts';
+import { archiveProgress, behindText } from '../health.ts';
 import { EMPTY_SEARCH, takeOperators, toUrl } from '../query.ts';
 import { loadInto } from './common.ts';
 import { renderTimeline, titleOf } from './timeline.ts';
@@ -46,19 +47,25 @@ const SITES = 7;
 const RECENT = 4;
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
+/** How far the copy in Dropbox is: the time of its last file says nothing of the ones that wait. */
+function archiveText({ dropboxBackup: backup }: ServiceStatus): string {
+  if (backup?.connected !== true) return '还没有';
+  const waiting = backup.pendingCount === 0 ? '已全部备份' : `待备份 ${behindText(backup.pendingCount)}`;
+  return archiveProgress(backup.errorCode) ?? waiting;
+}
+
 function factLine(history: History, status: ServiceStatus | null): HTMLElement {
   const { now } = history;
   const items: Fact[] = [{ name: '今天', value: duration(daySeconds(history, dayKey(now)) ?? 0) }];
   if (status === null) return facts(items);
   const first = ms(status.firstVisitTime);
   const heard = status.devices.filter((device) => now - (ms(device.lastHeartbeatTime) ?? 0) < DAY).length;
-  const archived = ms(status.dropboxBackup?.lastUploadTime);
   return facts([
     ...items,
     { name: '一共', value: `${count(status.pageCount)} 页` },
     ...(first === null ? [] : [{ name: '最早', value: dateText(first, now) }]),
     { name: '一天内连过', value: `${String(heard)} 台设备` },
-    { name: '归档', value: archived === null ? '还没有' : `到 ${ago(archived, now)}` },
+    { name: '归档', value: archiveText(status) },
   ]);
 }
 
