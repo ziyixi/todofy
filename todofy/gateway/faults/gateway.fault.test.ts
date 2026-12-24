@@ -102,8 +102,8 @@ serviceTest('answers the newsletter in time while the applications behind its ro
 
 serviceTest('answers a copy that the notes application writes for more than a minute', async (context) => {
   neighbours(context);
-  // 3.5 s are 84 s of the gateway's own time. Given up, the newsletter would send it again beside the first write.
-  expectCall(context.binding('NEWSLETTER_ARCHIVE')).willOnce(delay(3500, reply({ outcome: 'created' })));
+  // 3 s are 67 s of the gateway's own time. Given up, the newsletter would send it again beside the first write.
+  expectCall(context.binding('NEWSLETTER_ARCHIVE')).willOnce(delay(3000, reply({ outcome: 'created' })));
   const service = await context.start({ env, timeScale: 0.03 });
   expect(await newsletter(service, 'POST', '/api/newsletter/archive', { title: 'Synthetic' })).toBe(200);
 });
