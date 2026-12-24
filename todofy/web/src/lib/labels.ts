@@ -21,7 +21,7 @@ export interface CodeLabel {
   /** What happened and what the Worker does next. The only copy of this text: keep it in step
    *  with the Worker's behaviour (worker/src/core/vocab.ts holds the codes, not the text). */
   detail: string;
-  /** The same once the Worker has given the mail up (failed_summary), where `detail` promises another try. */
+  /** The same once the Worker has given the mail up, where `detail` promises another try. */
   gaveUp?: string;
 }
 
@@ -58,6 +58,7 @@ export const EVENT_ERRORS: Record<EventErrorName, CodeLabel> = {
   llm_budget_exhausted: {
     title: '今日模型预算用完',
     detail: '当日模型 token 预算已用完，推迟到预算恢复后继续，不会丢弃',
+    gaveUp: '当日模型 token 预算已用完，已停止自动重试',
   },
   llm_request_rejected: {
     title: '模型拒绝请求',

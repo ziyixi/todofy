@@ -264,7 +264,7 @@ message ConfiguredSecrets {
   bool model_router = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// Why a daily reminder's call failed (vocab.py REMINDER_ERROR_CODES). The last two were written only by the
+// Why a daily reminder's call failed (vocab.ts REMINDER_ERROR_CODES). The last two were written only by the
 // retired Go service.
 enum ReminderErrorCode {
   // No code.

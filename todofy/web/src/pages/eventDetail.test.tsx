@@ -34,6 +34,17 @@ describe('event detail', () => {
     expect(status).not.toHaveTextContent('已停止');
   });
 
+  it.each(['summary_failed', 'llm_budget_exhausted'] as const)(
+    'promises no other try of a canary that ended with %s',
+    async (error_code) => {
+      mockApi({ [DETAIL]: eventDetail({ state: 'ignored', canary: true, allowed_actions: [], error_code }) });
+      renderApp(`/events/${EVENT_ID}`);
+      const status = await screen.findByRole('region', { name: '状态' });
+      expect(status).toHaveTextContent('已停止自动重试');
+      expect(status).not.toHaveTextContent(/会按退避|恢复后继续/u);
+    },
+  );
+
   it('links a known task through the Tasks redirect without leaking the referrer', async () => {
     mockApi({
       [DETAIL]: eventDetail({

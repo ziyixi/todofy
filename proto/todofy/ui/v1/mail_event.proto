@@ -25,7 +25,7 @@ message MailEvent {
     plural: "mailEvents"
   };
 
-  // Where the event is in the ledger (todofy/worker/todofy/core/vocab.py EventState).
+  // Where the event is in the ledger (todofy/worker/src/core/vocab.ts EventState).
   enum State {
     // Never sent.
     STATE_UNSPECIFIED = 0;
@@ -181,7 +181,7 @@ enum ReconcileAction {
   RECONCILE_ACTION_DISMISS = 4;
 }
 
-// Why a mail event stopped or was retried (todofy/worker/todofy/core/vocab.py EVENT_ERROR_CODES). The values
+// Why a mail event stopped or was retried (todofy/worker/src/core/vocab.ts EVENT_ERROR_CODES). The values
 // after EVENT_ERROR_CODE_CANARY_SIDE_EFFECT_BLOCKED were written only by the retired Go service and appear only
 // on imported rows. The TODOIST names are frozen: since the 2026-10-17 cutover they describe Tasks' answers.
 enum EventErrorCode {

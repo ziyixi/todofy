@@ -427,7 +427,7 @@ components:
 
     ApiErrorCode:
       description: |
-        Every code of the error envelope (worker/todofy/core/api_errors.py). csrf_failed, version_conflict,
+        Every code of the error envelope (worker/src/core/api-errors.ts). csrf_failed, version_conflict,
         action_not_allowed, action_request_conflict and access_not_configured are the owner API's before
         todofy.ui.v1; the machine routes never answer them.
       type: string
