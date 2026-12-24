@@ -56,7 +56,12 @@ it('groups the letters by tier with their sentence, and opens the first beside t
     notes: create(AnnotateMessagesResponseSchema, {
       notes: [
         { message: `messages/${OTHER_ID}`, tier: MessageNote_Tier.P4 },
-        { message: `messages/${MESSAGE_ID}`, tier: MessageNote_Tier.P1, brief: '合成合同周四前回复。', hasTask: true },
+        {
+          message: `messages/${MESSAGE_ID}`,
+          tier: MessageNote_Tier.P1,
+          brief: '合成合同周四前回复。',
+          taskId: 'task-1',
+        },
       ],
       tiersKnown: true,
       briefsKnown: true,
@@ -71,7 +76,8 @@ it('groups the letters by tier with their sentence, and opens the first beside t
   const invoice = within(later).getByRole('button', { name: /Shop.*Synthetic invoice/ });
   expect(await within(reader()).findByText('Synthetic body')).toBeTruthy();
   expect(within(reader()).getByText('合成合同周四前回复。')).toBeTruthy();
-  expect(within(reader()).getByText('已经在 Tasks 里')).toBeTruthy();
+  const task = within(reader()).getByRole('link', { name: '已经在 Tasks 里' });
+  expect(task.getAttribute('href')).toMatch(/^https:\/\/tasks\..*\/\?task=task-1$/);
   expect(
     within(reader())
       .getByRole('link', { name: /原文、附件和投递记录/ })
@@ -352,5 +358,5 @@ it('keeps the letters in one list when the notes cannot be read', async () => {
     throw new Error('synthetic');
   };
   expect(await screen.findByRole('button', { name: /（无主题）/ })).toBeTruthy();
-  expect(screen.queryByRole('region', { name: '还没分级' })).toBeNull();
+  expect(screen.queryByRole('region', { name: '没有分级' })).toBeNull();
 });

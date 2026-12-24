@@ -48,8 +48,8 @@ test('a page of messages gets the tiers of Mailsort and the sentences of Todofy,
   const nobody = await letter(env, target, '');
   const asked = neighbours(env, {
     matches: [
-      { key: bill, tier: 'p2', archived: true },
-      { key: bare, tier: 'p9', archived: false },
+      { key: bill, tier: 'p2' },
+      { key: bare, tier: 'p9' },
     ],
     items: [{ name: `mailItems/${EVENT}`, id: EVENT, brief: '账单周四到期。', task_id: 'task-1' }],
   });
@@ -59,7 +59,7 @@ test('a page of messages gets the tiers of Mailsort and the sentences of Todofy,
     // A tier this build does not know is no tier.
     notes: [
       { message: `messages/${bare}` },
-      { message: `messages/${bill}`, tier: 'p2', archived: true, brief: '账单周四到期。', has_task: true },
+      { message: `messages/${bill}`, tier: 'p2', brief: '账单周四到期。', task_id: 'task-1' },
     ],
     tiers_known: true,
     briefs_known: true,
@@ -78,7 +78,7 @@ test('a neighbour that fails or is not bound leaves its half unknown', async () 
     target = await endpoint(api);
   const id = await letter(env, target, 'bare@example.org', EVENT);
   assert.deepEqual((await annotate(api, [id])).data, {});
-  neighbours(env, { matches: [{ key: id, tier: 'p1', archived: false }] });
+  neighbours(env, { matches: [{ key: id, tier: 'p1' }] });
   env.MAIL.fetch = async () => new Response('not JSON', { status: 503 });
   assert.deepEqual((await annotate(api, [id])).data, {
     notes: [{ message: `messages/${id}`, tier: 'p1' }],

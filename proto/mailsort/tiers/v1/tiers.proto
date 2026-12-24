@@ -50,7 +50,8 @@ message Letter {
 
 // The letters with a decision.
 message MatchTiersResponse {
-  // In the request's order; a letter without a decision (not sorted yet, or never in Gmail) is left out.
+  // In the request's order; a letter without a tier is left out: not sorted yet, never in Gmail, or the owner took the
+  // tier's label off.
   repeated TierMatch matches = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
@@ -60,8 +61,9 @@ message TierMatch {
   string key = 1 [(google.api.field_behavior) = REQUIRED];
   // The label's ID, `p1` to `p4`: the owner's correction when there is one.
   string tier = 2 [(google.api.field_behavior) = REQUIRED];
-  // Whether the letter left the Gmail inbox for the archive.
-  bool archived = 3 [(google.api.field_behavior) = REQUIRED];
+
+  reserved 3;
+  reserved "archived";
 }
 
 // The time to count from.

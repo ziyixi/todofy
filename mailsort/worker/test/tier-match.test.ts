@@ -20,7 +20,7 @@ async function store(): Promise<Store> {
 async function decided(
   s: Store,
   id: string,
-  mail: { sender: string; at: number; label: string | null; corrected?: string; archived?: boolean },
+  mail: { sender: string; at: number; label: string | null; corrected?: string | null },
 ): Promise<void> {
   s.run(
     `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, decider, sender_hash, verdict, verdict_label)
@@ -35,14 +35,6 @@ async function decided(
     mail.corrected === undefined ? null : 'corrected',
     mail.corrected ?? null,
   );
-  if (mail.archived === true)
-    s.run(
-      `INSERT INTO ledger (id, message_id, label_id, archived, origin, state, create_time) VALUES (?, ?, ?, 1, 'auto', 'applied', ?)`,
-      `l-${id}`,
-      id,
-      mail.label,
-      mail.at,
-    );
 }
 
 async function find(s: Store, letters: readonly { key: string; sender: string; at: number }[]) {
@@ -75,7 +67,7 @@ describe('countArrivals', () => {
 describe('matchTiers', () => {
   it('finds the same sender within ten minutes and leaves out every other letter', async () => {
     const s = await store();
-    await decided(s, 'b', { sender: SHOP, at: T0, label: 'p4', archived: true });
+    await decided(s, 'b', { sender: SHOP, at: T0, label: 'p4' });
     await decided(s, 'c', { sender: SHOP, at: T0 + DAY, label: null });
     const letters = [
       { key: 'shop', sender: SHOP.toUpperCase(), at: T0 + 9 * SECOND },
@@ -85,8 +77,8 @@ describe('matchTiers', () => {
       { key: 'skipped', sender: SHOP, at: T0 + DAY },
     ];
     expect(await find(s, letters)).toEqual([
-      { key: 'shop', tier: 'p4', archived: true },
-      { key: 'bank', tier: 'p1', archived: false },
+      { key: 'shop', tier: 'p4' },
+      { key: 'bank', tier: 'p1' },
     ]);
   });
 
@@ -99,8 +91,18 @@ describe('matchTiers', () => {
       { key: 'third', sender: BANK, at: T0 + 3 * MINUTE },
     ];
     expect(await find(s, letters)).toEqual([
-      { key: 'second', tier: 'p2', archived: false },
-      { key: 'first', tier: 'p1', archived: false },
+      { key: 'second', tier: 'p2' },
+      { key: 'first', tier: 'p1' },
+    ]);
+  });
+
+  it("leaves out a letter whose label the owner took off, and gives it no other mail's tier", async () => {
+    const s = await store();
+    await decided(s, 'b', { sender: BANK, at: T0 + 2 * MINUTE, label: 'p4', corrected: null });
+    const second = { key: 'second', sender: BANK, at: T0 + 2 * MINUTE + 5 * SECOND };
+    expect(await find(s, [second])).toEqual([]);
+    expect(await find(s, [second, { key: 'first', sender: BANK, at: T0 + 5 * SECOND }])).toEqual([
+      { key: 'first', tier: 'p1' },
     ]);
   });
 

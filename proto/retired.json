@@ -84,7 +84,10 @@
     {"field": "newsletter.ui.v1.ListRunsResponse.later_month", "number": 5, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
     {"field": "newsletter.ui.v1.SummarizeModelUsageRequest.day_count", "number": 1, "since": "2026-12-22", "reason": "first_issue_date and last_issue_date replaced it"},
     {"field": "dashboard.ui.v1.PasskeyPurpose.key_id", "number": 9, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
-    {"field": "platform.runtime.v1.NodeStatus.ops_channel", "number": 8, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
+    {"field": "platform.runtime.v1.NodeStatus.ops_channel", "number": 8, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"field": "mailsort.tiers.v1.TierMatch.archived", "number": 3, "since": "2026-12-24", "reason": "no page, program or tool read whether Mailsort archived a letter"},
+    {"field": "mailhero.ui.v2.MessageNote.archived", "number": 3, "since": "2026-12-24", "reason": "no page, program or tool read whether Mailsort archived a letter"},
+    {"field": "mailhero.ui.v2.MessageNote.has_task", "number": 5, "since": "2026-12-24", "reason": "task_id replaced it: the page links the task it names"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},

@@ -19,13 +19,13 @@ type Letter = { id: string; from_text: string | null; received_at: string; event
 const LETTERS = `SELECT m.id,m.from_text,m.received_at,
   (SELECT event_id FROM deliveries WHERE message_id=m.id ORDER BY generation DESC LIMIT 1) event_id FROM messages m`;
 
-/** What is known of one message; `tier` is Mailsort's label ID (`p1` to `p4`), null without a decision. */
+/** What is known of one message; `tier` is Mailsort's label ID (`p1` to `p4`), null without one. */
 export interface Note {
   id: string;
   tier: string | null;
-  archived: boolean;
   brief: string;
-  hasTask: boolean;
+  /** The task made from the mail; empty without one. */
+  taskId: string;
 }
 export interface Notes {
   notes: Note[];
@@ -79,7 +79,7 @@ async function notesOf(env: Env, found: readonly Letter[]): Promise<Notes> {
     const item = event === null ? undefined : briefs?.get(event);
     if (tier === undefined && item === undefined) return [];
     const { brief = '', taskId = '' } = item ?? {};
-    return [{ id, tier: tier?.tier ?? null, archived: tier?.archived ?? false, brief, hasTask: taskId !== '' }];
+    return [{ id, tier: tier?.tier ?? null, brief, taskId }];
   });
   return { notes, tiersKnown: tiers !== null, briefsKnown: briefs !== null };
 }

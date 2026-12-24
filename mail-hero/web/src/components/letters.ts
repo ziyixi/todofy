@@ -27,12 +27,12 @@ const TIERS = [
   { tier: MessageNote_Tier.P2, id: 'p2', title: 'P2 两三天内看', colour: 2, shown: 8 },
   { tier: MessageNote_Tier.P3, id: 'p3', title: 'P3 周末看', colour: 3, shown: 4 },
   { tier: MessageNote_Tier.P4, id: 'p4', title: 'P4 留作参考', colour: 4, shown: 3 },
-  { tier: MessageNote_Tier.UNSPECIFIED, id: 'unsorted', title: '还没分级', colour: 'neutral', shown: 3 },
+  { tier: MessageNote_Tier.UNSPECIFIED, id: 'unsorted', title: '没有分级', colour: 'neutral', shown: 3 },
 ] as const;
 
 /**
  * The letters by tier, each group newest first as the list answered it. Without tiers (Mailsort did not answer) they
- * stay one list in the order they came, never all under 还没分级.
+ * stay one list in the order they came, never all under 没有分级.
  */
 export function groupLetters(
   messages: readonly Message[],
