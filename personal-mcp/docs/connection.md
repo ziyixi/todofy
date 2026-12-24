@@ -35,8 +35,9 @@ A Claude Code session rooted at either repository does not use this connector, t
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
 Each connection advertises in its MCP instructions that source text is untrusted data. The main connection
-offers the core skill through `assistant_setup` and details through `guide`. The tool list omits redundant schema
-headers and patterns for standard UUID, date and timestamp formats. The SDK still validates the original schemas.
+offers the core skill through `assistant_setup` and details through `guide`. The tool list says of each argument
+only what helps to fill it in ([`listing.ts`](../worker/src/listing.ts)); the SDK still validates the original schemas.
+A tool whose description is "Old name: …" stays until the counts below show that nobody calls it any more.
 `watch_preview` fetches the URL it is given and remains a write. On creation `source.html.keep_landmarks` and
 `trigger.number.direction` (up or down) use the preview and update fields. `recall_search` omits the chart summary.
 If a write loses its reply, verify the state and reuse its original input and request ID when retrying.
