@@ -9,24 +9,26 @@ const SERVED = ['current', 'newer', 'gone'] as const;
 export type Served = (typeof SERVED)[number];
 let served: Served = 'current';
 const listeners = new Set<() => void>();
-/** How long a page just opened from the device may take to load itself again into the new build (offline-shell/quick). */
-export const OWN_RELOAD_MS = 8_000;
+/** How long after it was opened from the device a page says nothing of a newer build: the next open has that anyway. */
+export const QUIET_MS = 60 * 60_000;
+let telling: ReturnType<typeof setTimeout> | undefined;
 
 // feature: app.outdated
 /**
  * A tab opened before a release keeps running its old bundle, which may call routes the new Worker no longer
  * has. An answer from another build marks this tab outdated: the app asks for a reload above the page, which stays
  * with whatever is typed in it. Once an answer does not know the route (when either build is unnamed, as in
- * development, that alone marks the tab), the page cannot work and the reload prompt takes its place. A page that
- * opened from the device a moment ago says nothing yet: it goes over to the new build by itself while it is untouched.
+ * development, that alone marks the tab), the page cannot work and the reload prompt takes its place. The first open
+ * after a release still has the build before it, from the device (offline-shell/quick): no tab is asked to reload then,
+ * only one that stays open.
  */
 export async function checkBuild(response: Response): Promise<void> {
   const build = response.headers.get(BUILD_HEADER);
   // The same build answering an unknown route is a bug in this bundle, which a reload would not fix.
   if (build && build === BUILD) return;
   const next: Served = (await unknownRoute(response)) ? 'gone' : build && BUILD ? 'newer' : 'current';
-  const early = next === 'newer' && openedFromDevice() ? OWN_RELOAD_MS - performance.now() : 0;
-  if (early > 0) setTimeout(() => mark(next), early);
+  const early = next === 'newer' && openedFromDevice() ? QUIET_MS - performance.now() : 0;
+  if (early > 0) telling ??= setTimeout(() => mark('newer'), early);
   else mark(next);
 }
 

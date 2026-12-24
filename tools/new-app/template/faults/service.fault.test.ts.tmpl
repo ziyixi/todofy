@@ -11,7 +11,9 @@ serviceTest('shows its page to its owner', async ({ start }) => {
 
 serviceTest('tells Home that nobody can log in until its Access application exists', async ({ start }) => {
   const service = await start({ env: { DEV_AUTH_BYPASS: 'false', ACCESS_AUDIENCE: '' } });
-  expect((await status(service)).signals).toMatchObject([{ code: 'access_not_configured' }]);
+  expect((await status(service)).signals).toMatchObject([
+    { code: 'access_not_configured', metrics: { access_audience: 1 } },
+  ]);
 });
 
 loginFaults('https://{{host}}/');

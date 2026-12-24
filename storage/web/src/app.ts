@@ -3,7 +3,7 @@
  * window whose address says what it shows (`#app/tasks-copies`), so a link opens it and closing it goes back to its page.
  * One read of the overview fills everything; only an app's window reads more (its last 90 days).
  */
-import { openDetail, type DetailWindow } from '@ziyixi/ui-charts';
+import { holdHeight, openDetail, type DetailWindow } from '@ziyixi/ui-charts';
 import { el, emptyState, kitButton, toast, toastRegion } from '@ziyixi/ui-dom';
 import { mountSuiteBar, pageApps } from '@ziyixi/ui-shell';
 import type { Overview } from '@ziyixi/proto/storage/ui/v1/overview_pb';
@@ -270,6 +270,7 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
     asked = new Set();
     page = pageOf(overview);
     stamp();
+    holdHeight(main);
     paint();
   }
 

@@ -19,11 +19,16 @@ FEED = """<item>
 </item>
 """
 # Releases are directories of assets; `release upload --clobber` deletes the old asset first, and fails while the file
-# `broken` names the asset.
+# `broken` names the asset. The file `unread` names what cannot be read: the feed's release, or its asset.
 GH = r"""#!/bin/bash
 set -eu
 cd "$RELEASES"
+gone() { if grep -qsFx "$1" ../unread; then echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; fi; }
 case "$1 $2" in
+  "api repos/owner/cloud/releases/tags/tasks-mac-appcast")
+    gone release
+    if [ ! -d tasks-mac-appcast ]; then echo '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+    ls tasks-mac-appcast ;;
   "api "*) for tag in */; do echo "refs/tags/${tag%/}"; done ;;
   "release view") test -d "$3" ;;
   "release create") mkdir "$3"; if [ "$3" != tasks-mac-appcast ]; then cp "$4" "$3/"; fi ;;
@@ -32,7 +37,7 @@ case "$1 $2" in
     rm -f "${release:?}/${asset:?}"
     if grep -qsFx "$asset" ../broken; then echo "HTTP 502" >&2; exit 1; fi
     cp "$4" "$release/" ;;
-  "release download") cat "$3/$5" ;;
+  "release download") gone asset; cat "$3/$5" ;;
 esac
 """
 
@@ -162,6 +167,24 @@ class PublishTest(unittest.TestCase):
         self.feed.write_text(FEED.format(901))
         self.assertEqual(self.publish("second"), (0, "::notice::tasks-mac-v1.2 exists: nothing to publish\n"))
         self.assertEqual((self.published(), self.feed.read_text()), ("first", FEED.format(901)))
+
+    def test_a_first_publish_that_comes_after_a_newer_build_leaves_the_feed_alone(self) -> None:
+        self.feed.write_text(FEED.format(901))
+        self.assertEqual(self.publish("late"), (0, ""))
+        self.assertEqual((self.published(), self.feed.read_text()), ("late", FEED.format(901)))
+
+    def test_a_feed_that_cannot_be_read_is_not_taken_for_none(self) -> None:
+        self.feed.write_text(FEED.format(901))
+        for unread in ("release", "asset"):
+            (self.root / "unread").write_text(unread + "\n")
+            self.assertEqual(self.publish("late")[0], 1)
+            self.assertEqual(self.feed.read_text(), FEED.format(901))
+            self.assertFalse((self.root / "releases/tasks-mac-v1.2").exists())
+
+    def test_the_first_feed_gets_its_release(self) -> None:
+        shutil.rmtree(self.feed.parent)
+        self.assertEqual(self.publish("first"), (0, ""))
+        self.assertEqual((self.published(), self.feed.read_text()), ("first", FEED.format(900) + "first"))
 
 
 if __name__ == "__main__":

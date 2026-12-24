@@ -10,7 +10,7 @@ tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs
 ## Before its first real use
 
 1. Merge it: once its CI on `main` is green, Deploy releases the Worker. Without an Access application every owner
-   request is UNAVAILABLE, and Home shows `access_not_configured`.
+   request is UNAVAILABLE, and Home shows `access_not_configured` with the setting that is missing.
 2. Infra apply creates the Access application declared in `app.toml`. Follow
    [Adding an app](../infra/README.md#adding-an-app) to record its identities and commit `ACCESS_AUDIENCE`.
    Raise the guard in `deploy/deploy-vars.mjs` to `'strict'` in that commit. The release then checks Access on `/`.

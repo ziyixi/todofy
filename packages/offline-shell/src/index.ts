@@ -5,9 +5,10 @@
  * it does nothing and says nothing.
  */
 import type { ToWorker } from './shapes.ts';
+import { backFromLogin, LOGIN_PARAMETER, scrollBack } from './trip.ts';
 
-/** An address with this in its query is never answered from the cache (worker.ts), so a login can be renewed there. */
-export const LOGIN_PARAMETER = 'login';
+export { goToLogin, loginAddress } from './trip.ts';
+
 /** The least time between two looks for a newer version. */
 export const LOOK_EVERY_MS = 60 * 60_000;
 /** How long a newer version may take to take over before the page loads again anyway. */
@@ -26,10 +27,7 @@ export interface OfflineOptions {
   readonly reload?: () => void;
   /** The page's path when it is not `/`: Vite's `base`. */
   readonly base?: string;
-  /**
-   * Look for a newer version as soon as the page is there; the browser itself takes a few seconds longer. `onUpdate` says
-   * nothing of one whose page this is already: the network gave it, after a login for example.
-   */
+  /** Look for a newer version as soon as the page is there; the browser itself takes a few seconds longer. */
   readonly lookNow?: boolean;
   /** That look failed: there is no network, or the login has run out and the page would stay as it is. */
   readonly onLookFailed?: () => void;
@@ -40,13 +38,6 @@ export interface Offline {
   apply(): void;
   /** Keeps the later files too; true when all of them are. Files kept before are not read again. */
   keepLater(): Promise<boolean>;
-}
-
-/** Where to send the page (`location.assign`) when the API says the login has run out. */
-export function loginAddress(from: string = location.href): string {
-  const address = new URL(from);
-  address.searchParams.set(LOGIN_PARAMETER, '1');
-  return address.href;
 }
 
 /** Back from the login: without this, the next load would ask the network again. */
@@ -74,13 +65,6 @@ function ask(worker: ServiceWorker, question: ToWorker, within: number): Promise
     port1.onmessage = (event: MessageEvent<boolean>) => done(event.data);
     worker.postMessage(question, [port2]);
   });
-}
-
-/** Whether the page is that version's already. */
-function isPageOf(worker: ServiceWorker): Promise<boolean> {
-  const named = document.querySelectorAll('script[src], link[href]');
-  const files = [...named].map((each) => each.getAttribute(each.tagName === 'LINK' ? 'href' : 'src') ?? '');
-  return ask(worker, { type: 'offline-shell:is-page', files }, ANSWER_MS);
 }
 
 /** Calls `found` with every version that waits behind a running one. */
@@ -120,6 +104,7 @@ async function loaded(): Promise<void> {
 }
 
 export function startOffline(options: OfflineOptions = {}): Offline {
+  scrollBack(backFromLogin()?.top ?? 0);
   dropLogin();
   const { base = '/', reload = () => location.reload() } = options;
   const workers = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
@@ -138,19 +123,18 @@ export function startOffline(options: OfflineOptions = {}): Offline {
       (await workers.register(`${base}sw.js`, { scope: base, updateViaCache: 'none' }));
     if (own === undefined) return;
     registration = own;
-    const newer = async (worker: ServiceWorker): Promise<void> => {
+    const newer = (worker: ServiceWorker): void => {
       if (worker === told) return;
       told = worker;
-      if (options.lookNow === true && (await isPageOf(worker))) return;
       options.onUpdate?.();
     };
     // Another window went over to a newer version, or this page was just loading as one took over.
     const compare = async (): Promise<void> => {
       const worker = own.active;
       if (worker === null || going) return;
-      if (await ask(worker, { type: 'offline-shell:left-behind' }, ANSWER_MS)) await newer(worker);
+      if (await ask(worker, { type: 'offline-shell:left-behind' }, ANSWER_MS)) newer(worker);
     };
-    watch(own, (worker) => void newer(worker));
+    watch(own, newer);
     lookAgain(own);
     workers.addEventListener('controllerchange', () => void compare());
     await workers.ready;

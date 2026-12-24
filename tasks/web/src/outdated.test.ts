@@ -38,15 +38,19 @@ it('gives the page up once a newer build does not know one of its routes', async
   expect(result.current).toBe('gone');
 });
 
-it('gives a page that just opened from the device the time to go over to the new build by itself', async () => {
+it('asks for no reload of a page that opened from the device within the hour, unless it no longer works', async () => {
   vi.useFakeTimers({ now: 0 });
   vi.stubGlobal('navigator', { serviceWorker: { controller: {} } });
   try {
     const { result } = renderHook(() => outdated.useServed());
     await outdated.checkBuild(answer(200, 'newer-build'));
     expect(result.current).toBe('current');
-    act(() => void vi.advanceTimersByTime(outdated.OWN_RELOAD_MS));
+    act(() => void vi.advanceTimersByTime(outdated.QUIET_MS - 1));
+    expect(result.current).toBe('current');
+    act(() => void vi.advanceTimersByTime(1));
     expect(result.current).toBe('newer');
+    await act(() => outdated.checkBuild(answer(405, 'newer-build')));
+    expect(result.current).toBe('gone');
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();

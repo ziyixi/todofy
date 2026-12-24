@@ -2,15 +2,17 @@
  * For an app that needs the network but should open at once: the page starts from the device (index.ts), shows the
  * answers it was given last (answers.ts) and reads again behind them. The app wraps its transport and calls startQuick
  * once; its plugin has `waits: false`.
+ *
+ * A page never loads itself again under the owner's eyes, except to renew the login. A new release is fetched behind it
+ * and is there at the next open.
  */
-import { ANSWERS, Answers, windowOpen, type KeepOptions } from './answers.ts';
+import { Answers, windowOpen, type KeepOptions } from './answers.ts';
 import { startOffline } from './index.ts';
+import { forgetTexts } from './kept.ts';
+import { scrollBack } from './trip.ts';
 
 export type { KeepOptions } from './answers.ts';
 
-/** When the page last loaded itself again into a new release, and how soon it may do so again. */
-const RELOADED = 'app-reloaded';
-const RELOAD_AGAIN_MS = 60_000;
 /** The page is tidied up when it has long been there. */
 const TIDY_AFTER_MS = 20_000;
 /** How often a page that is to draw itself anew looks whether the owner has put down what they were at. */
@@ -18,15 +20,20 @@ const LOOK_MS = 500;
 
 /** What this file asks of a page's TanStack Query client. */
 interface Queries {
-  invalidateQueries(): unknown;
-  resetQueries(): unknown;
+  invalidateQueries(which: { predicate: (query: Query) => boolean }): Promise<unknown>;
+  getQueryCache(): { getAll(): readonly Query[] };
+}
+
+interface Query {
+  readonly state: { readonly status: string; readonly dataUpdatedAt: number };
+  setState(state: { data: undefined; dataUpdatedAt: number }): void;
 }
 
 export interface QuickOptions {
   /**
    * What came is not what the page shows: its queries read again, answered from what just came and not by the service a
-   * second time. After a failure they start from nothing, so that the page says what is wrong as it does without kept
-   * answers, and not only shows what may be days old.
+   * second time. A query that fails then as well loses what it shows, so that the page says there what is wrong as it does
+   * without kept answers, and not only shows what may be days old. The others stay as they are.
    */
   readonly queries?: Queries;
   /**
@@ -85,21 +92,16 @@ function redrawing(draw: (failed: boolean) => Promise<void>): (failed: boolean) 
   };
 }
 
-function reading(queries: Queries): (failed: boolean) => void {
-  return (failed) => void (failed && !answers.atWork() ? queries.resetQueries() : queries.invalidateQueries());
-}
-
-/** The page loads again into a new release by itself while the owner has not touched it, and else at its next open. */
-function mayReload(): boolean {
-  if (answers.touched) return false;
-  try {
-    if (Date.now() - Number(sessionStorage.getItem(RELOADED) ?? 0) < RELOAD_AGAIN_MS) return false;
-    sessionStorage.setItem(RELOADED, String(Date.now()));
-    return true;
-  } catch {
-    // Without a note of it, it could go on for ever.
-    return false;
-  }
+function reading(queries: Queries): (failed: boolean, since: number) => Promise<void> {
+  return async (failed, since) => {
+    // What a query has had for longer is no kept copy in question, and need not be asked for, let alone be lost.
+    const concerned = ({ state }: Query): boolean => state.dataUpdatedAt === 0 || state.dataUpdatedAt >= since;
+    // Until every query is through, with as many tries as the app gives each.
+    await queries.invalidateQueries({ predicate: concerned });
+    if (!failed || answers.atWork()) return;
+    for (const query of queries.getQueryCache().getAll())
+      if (query.state.status === 'error' && concerned(query)) query.setState({ data: undefined, dataUpdatedAt: 0 });
+  };
 }
 
 /** Whether the service no longer has this script: it answers with its page, or says that there is none. */
@@ -113,30 +115,29 @@ async function isGone(script: string): Promise<boolean> {
 /**
  * The look for a new release failed. The login may have run out, which a page without a read of its own would not learn,
  * and stay on this release for good. Or the service went back to a release from before it had a worker: a browser keeps
- * the worker then, so the page takes it away, with all that is kept.
+ * the worker then, so the page takes it away, with all that is kept, and the next open is the network's.
  */
 async function lookFailed(script: string): Promise<void> {
   await answers.renewLogin(script);
   if (!(await isGone(script))) return;
   await (await navigator.serviceWorker.getRegistration())?.unregister();
-  const ours = (await caches.keys()).filter((name) => name.startsWith('offline-shell-') || name === ANSWERS);
-  await Promise.all(ours.map((name) => caches.delete(name)));
-  if (mayReload()) answers.leave(answers.address());
+  const shells = (await caches.keys()).filter((name) => name.startsWith('offline-shell-'));
+  await Promise.all([forgetTexts(), ...shells.map((name) => caches.delete(name))]);
 }
 
 export function startQuick({ queries, redraw, base = '/' }: QuickOptions = {}): void {
   if (redraw !== undefined) {
     answers.whole = true;
     answers.onFresh = redrawing(redraw);
-  } else if (queries !== undefined) answers.onFresh = reading(queries);
+  } else if (queries !== undefined) {
+    const read = reading(queries);
+    answers.onFresh = (failed, since) => void read(failed, since).catch(() => undefined);
+  }
+  scrollBack(answers.trip?.top ?? 0);
   startOffline({
     base,
+    // So that a new release is there at the next open.
     lookNow: true,
-    // The new version does not wait to be asked, but Chromium lets it take over only once the running one has been idle
-    // for a while. Its page is the network's until then, and its files are kept already.
-    onUpdate: () => {
-      if (mayReload()) answers.leave(answers.address());
-    },
     onLookFailed: () => void lookFailed(`${base}sw.js`).catch(() => undefined),
   });
   setTimeout(() => void answers.tidy().catch(() => undefined), TIDY_AFTER_MS);

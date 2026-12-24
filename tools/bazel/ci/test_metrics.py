@@ -244,7 +244,7 @@ class WorkflowContract(unittest.TestCase):
             "Record what production should run",
             "Read what production should run",
             "Fail while a release waits after its failure",
-            "Start the scheduled workflows GitHub skipped",
+            "Start what GitHub skipped or gave no machine",
         }
         names = self.job_names() | (self.job_names(".github/workflows/deploy.yml") - controller)
         self.assertEqual(sorted(name for name in names if metrics.classify_job(name) == "other"), [])

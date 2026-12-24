@@ -33,7 +33,10 @@ export const BooksApi = apiEntrypoint<Env>({ ...API, object: booksState, owner: 
 export const Ops = opsEntrypoint<Env>({
   status: async (env) => {
     const report = await booksState(env).report();
-    return appStatus({ ...report, access: await service.configured(env), host: env.PUBLIC_HOST ?? null }, Date.now());
+    return appStatus(
+      { ...report, accessProblems: service.accessProblems(env), host: env.PUBLIC_HOST ?? null },
+      Date.now(),
+    );
   },
 });
 
