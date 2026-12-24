@@ -31,6 +31,7 @@ from private_input import (
     BootstrapError,
     derived_variables,
     generated_secrets,
+    placeholders,
     read_document,
     read_private,
     update_private,
@@ -66,6 +67,9 @@ def event(status: str, **fields: object) -> None:
 def materialize(private: dict, specs: dict, *, fresh: bool) -> tuple[dict, list[str]]:
     if not isinstance(private.get("infra_values"), dict):
         raise BootstrapError("INFRA_PRIVATE_INPUT_INVALID")
+    unfilled = placeholders(private)
+    if unfilled:
+        raise BootstrapError("PRIVATE_INPUT_UNFILLED", {"fields": unfilled})
     infra_state.parse_values(json.dumps(private["infra_values"]))
     scalar = generated_secrets(private, generate=fresh)
     maps, missing = worker_secret_values(
@@ -80,7 +84,11 @@ def export_inventory(path: Path, value: dict) -> None:
         # The generators the inventory PR runs (inventory_pr.py), each writing its whole output set: configurations,
         # catalogue, and Home's account inventory, which names every D1 and Durable Object id.
         for command in GENERATORS:
-            subprocess.run([sys.executable, *command], cwd=REPO, check=True, timeout=300)
+            try:
+                subprocess.run([sys.executable, *command], cwd=REPO, check=True, timeout=300)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                # The generator said on stderr what is wrong. The inventory is written, so the command can be repeated.
+                raise BootstrapError("INVENTORY_GENERATION_FAILED", {"generator": command[0]}) from error
 
 
 def captured_secrets(credentials: dict, configured: dict, *, fresh: bool) -> dict[str, str]:
@@ -213,7 +221,9 @@ def main(argv: list[str] | None = None) -> int:
             private_only=kept_private,
             vps_private_written=True,
             vps_settings_dropped=sorted(
-                set(private.get("vps", {}).get("newsletter_env", {})) - set(vps.get("newsletter_env", {}))
+                name
+                for field in ("newsletter_env", "trigger_env")
+                for name in set(private.get("vps", {}).get(field, {})) - set(vps.get(field, {}))
             ),
             **setup,
         )

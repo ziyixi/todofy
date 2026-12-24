@@ -77,6 +77,8 @@ export class MailsortState extends DurableObject<Env> {
   private testClock: number | null = null;
   /** When the next pass is due; in memory only: a new isolate runs one at its first alarm, as an alarm always did. */
   private passAt = 0;
+  /** How often a call asked for the next pass: one that came while a pass ran is not in the settings that pass read. */
+  private wakes = 0;
   /** The Gmail access token, cached in memory only (never stored): a new isolate refreshes it once. */
   private token: AccessToken | null = null;
 
@@ -203,6 +205,7 @@ export class MailsortState extends DurableObject<Env> {
   private async wake(): Promise<void> {
     this.passAt = 0;
     if (this.manual()) return;
+    this.wakes++;
     const at = await this.ctx.storage.getAlarm();
     const soon = Date.now() + WAKE_MS;
     if (at === null || at > soon) await this.ctx.storage.setAlarm(soon);
@@ -284,6 +287,7 @@ export class MailsortState extends DurableObject<Env> {
   private async pass(now: number): Promise<PassResult | { next: number; code: string }> {
     if (this.waitsForBackup(now)) return { next: Infinity, code: 'restoring' };
     this.passRunning = true;
+    const wakes = this.wakes;
     let result: PassResult | { next: number; code: string };
     try {
       const pass = await runPass({
@@ -316,6 +320,7 @@ export class MailsortState extends DurableObject<Env> {
     } finally {
       this.passRunning = false;
     }
+    if (this.wakes !== wakes) result = { ...result, next: now };
     this.passAt = result.next;
     return result;
   }

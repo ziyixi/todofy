@@ -32,8 +32,9 @@
  * or Dropbox was down, refused the app or had no room), which is tried again every OUTAGE_RETRY_MS. A backup whose manifest or object went away while a
  * newer backup exists (its retention deleted it) is left for the newer one. Logs carry prefixes, counts and codes only.
  */
+import { limitedBucket } from '@ziyixi/worker-kit/dependency';
 import { BLOCK_BYTES, contentHash, contentHashOf } from './content-hash.ts';
-import { limitedBucket, limitedCopies } from './limits.ts';
+import { limitedCopies } from './limits.ts';
 
 /** The state's key in the object's key-value storage. */
 export const COPY_KEY = 'second_copy';

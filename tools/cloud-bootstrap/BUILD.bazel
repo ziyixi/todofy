@@ -135,7 +135,10 @@ py_library(
 py_library(
     name = "private_input",
     srcs = ["private_input.py"],
-    data = ["//newsletter/src/newsletter:bootstrap_settings"],
+    data = [
+        "example.private.json",
+        "//newsletter/src/newsletter:bootstrap_settings",
+    ],
     imports = ["."],
     deps = ["//tools/vps-bootstrap:prepare"],
 )

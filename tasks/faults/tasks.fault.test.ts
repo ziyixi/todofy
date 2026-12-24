@@ -1,5 +1,4 @@
 /** Requests, reminders and the daily backup while D1, Todofy, a push service, R2, Storage or Home never answers. */
-import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import {
@@ -16,7 +15,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
-import { backupFaults } from '@ziyixi/service-test/backup';
+import { backupFaults, firstWrite } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
@@ -192,12 +191,6 @@ backupFaults({
   async fill(service) {
     const client = service.client(TasksUiService);
     const create = { requestId: crypto.randomUUID(), task: { title: 'Synthetic backup task' } };
-    try {
-      await client.createTask(create);
-    } catch (error) {
-      if (!(error instanceof RpcStatusError) || error.status.reason !== 'RESTORE_RUNNING') throw error;
-      await service.advanceClock(65 * MINUTE);
-      await client.createTask(create);
-    }
+    await firstWrite(service, () => client.createTask(create));
   },
 });
