@@ -31,6 +31,8 @@ class Survey:
     rules: list[tuple[float, float, float]] = field(default_factory=list)
     # Where the lines of a one-column page begin and end, for even and odd pages.
     edges: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # The empty strips between the columns that most pages are set in, for even and odd pages.
+    strips: dict[int, list[tuple[float, float]]] = field(default_factory=dict)
     pages: int = 0
     letters: int = 0
 
@@ -52,6 +54,22 @@ def _mono_fonts(widths: dict[str, dict[str, set[float]]]) -> set[str]:
         if narrow and wide and max(wide) - min(narrow) < 0.03 * max(wide):
             out.add(font)
     return out
+
+
+def _strips(rows: list[tuple[float, float]], least: float) -> list[tuple[float, float]]:
+    """Where hardly a line runs, with many on both sides; at least so wide."""
+    lo, hi = min(a for a, _ in rows), max(b for _, b in rows)
+    few, many = 0.06 * len(rows), 0.25 * len(rows)
+    out: list[tuple[float, float]] = []
+    for x in range(int(lo + 0.18 * (hi - lo)), int(lo + 0.82 * (hi - lo))):
+        west, east = sum(1 for _, b in rows if b <= x + 1), sum(1 for a, _ in rows if a >= x)
+        if min(west, east) < many or len(rows) - west - east > few:
+            continue
+        if out and out[-1][1] == x:
+            out[-1] = (out[-1][0], x + 1.0)
+        else:
+            out.append((float(x), x + 1.0))
+    return [(a, b) for a, b in out if b - a >= least]
 
 
 def _measure(doc: pymupdf.Document, seen: Survey) -> None:
@@ -101,6 +119,7 @@ def _measure(doc: pymupdf.Document, seen: Survey) -> None:
                 float(min(x for x, n in lefts.items() if n >= 0.4 * lefts.most_common(1)[0][1])),
                 rights[int(0.97 * (len(rights) - 1))],
             )
+            seen.strips[side] = _strips(rows, 0.5 * seen.body)
 
 
 def _edge_lines(page: pymupdf.Page) -> Iterable[tuple[float, str]]:

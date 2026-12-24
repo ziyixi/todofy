@@ -3,19 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanRows } from '../clean.ts';
 import { Outbox } from '../outbox.ts';
 import { Reading } from '../reading.ts';
-import type { Text } from '../text.ts';
+import { pageAt, printed, type Text } from '../text.ts';
 import { LAKE, lakeText } from '../test/library.ts';
 import { serve } from '../test/server.ts';
 import { frame } from './frame.ts';
 import type { Geometry } from './geometry.ts';
-import { blockIn, letterOf, pageStart, spotIn, type Leaf, type Spot } from './position.ts';
+import { blockIn, letterOf, pageStart, spotIn, spotNear, type Leaf, type Spot } from './position.ts';
 import { Reader } from './reader.ts';
 
 /**
  * jsdom sets no text: on this screen a page takes so many letters, a chapter is one block, and the offset counts its
- * letters. The chapter that `lost` names cannot be loaded.
+ * letters. The chapter that `lost` names cannot be loaded; the sheets are empty but for `rows`.
  */
-const screen = vi.hoisted(() => ({ letters: 10, lost: -1 }));
+const screen = vi.hoisted(() => ({ letters: 10, lost: -1, rows: [] as string[] }));
 
 const flat: Geometry = {
   w: 400,
@@ -33,6 +33,7 @@ vi.mock('./sheet.ts', () => ({
   sheetOf: (_: Text, chapter: number): Promise<Leaf> => {
     if (chapter === screen.lost) return Promise.reject(new TypeError('no network'));
     const [sheet, text, marks] = ['div', 'div', 'div'].map((name) => document.createElement(name));
+    text?.append(cleanRows(screen.rows, lakeText));
     return Promise.resolve({ chapter, sheet, text, marks, pages: 1 } as Leaf);
   },
   lay: (leaf: Leaf) => {
@@ -72,7 +73,7 @@ beforeEach(() => {
   );
   serve({});
   outbox = new Outbox();
-  Object.assign(screen, { letters: 10, lost: -1 });
+  Object.assign(screen, { letters: 10, lost: -1, rows: [] });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -202,6 +203,48 @@ describe('a page of the file', () => {
     await later(0);
     expect([reader.leaf?.chapter, reader.page]).toEqual([1, 3]);
     expect(reader.frame.quick.jump.textContent).toBe('第 7 / 10 页');
+  });
+});
+
+describe('a place on the line of the whole book', () => {
+  const [five, ten, twenty] = [5, 10, 20].map((letters) => 'x'.repeat(letters));
+  const mark = (page: number): string => `<a class="pg" data-p="${String(page)}"></a>`;
+
+  it('opens on the page that was said under the finger', async () => {
+    // Sixty letters from page 7 on: page 8 begins at the fifth, page 9 at the tenth, page 10 at the fortieth.
+    screen.rows = [`<p id="b2" data-p="7">${five}${mark(8)}${five}${mark(9)}${ten}${twenty}${mark(10)}${twenty}</p>`];
+    const reader = reading();
+    await reader.open(PLACE);
+    const at = async (letter: number): Promise<unknown> => {
+      await reader.goLetter(letter);
+      return [printed(lakeText, pageAt(lakeText, letter)), reader.frame.quick.jump.textContent, reader.spot?.offset];
+    };
+    expect(await at(62)).toEqual([7, '第 7 / 10 页', 22]);
+    // Reckoned from the ends of the chapter this is page 10, which begins ten letters on.
+    expect(await at(70)).toEqual([8, '第 8 / 10 页', 40]);
+  });
+
+  it('is found in the item of a list', () => {
+    const rows = [
+      '<p id="b2">0123456789</p>',
+      '<ul id="b3"><li id="b4">0123456789</li><li id="b5">0123456789</li></ul>',
+    ];
+    const leaf = { chapter: 1, text: el('div', {}, cleanRows(rows, lakeText)) } as unknown as Leaf;
+    const near = (letter: number): unknown => {
+      const spot = spotNear(lakeText, leaf, letter);
+      return spot && [spot.block, spot.offset, spot.letter];
+    };
+    // Thirty letters on the sheet stand for the chapter's sixty.
+    expect([40, 50, 64, 92, 100].map(near)).toEqual([
+      ['b2', 0, 40],
+      ['b2', 5, 50],
+      ['b4', 2, 64],
+      ['b5', 6, 92],
+      ['b5', 9, 98],
+    ]);
+    // A chapter of pictures has no letters to count.
+    const pictures = el('div', {}, cleanRows(['<figure id="b2" data-p="7"></figure>'], lakeText));
+    expect(spotNear(lakeText, { ...leaf, text: pictures }, 50)).toBeNull();
   });
 });
 

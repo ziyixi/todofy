@@ -256,6 +256,10 @@
   line-height: 1.5;
   text-align: start;
   text-indent: 0;
+}
+
+/* The words under a picture stay with it. Those that open a figure would tie it to the paragraph before. */
+.text :is(figcaption:not(:first-child), p.cap) {
   break-before: avoid;
 }
 

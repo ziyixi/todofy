@@ -159,7 +159,7 @@ def page_blocks(page: Page, tools: Tools) -> list[Block]:
     # Sideways body text left on a mixed page counts as lost, unlike real running heads.
     body = [s for s in body if s.upright]
     mark_fractions(body, [d.box for d in page.drawings if d.plain], seen)
-    cuts = gutters(body, seen)
+    cuts = gutters(body, seen, page.number)
     text = seen.edges.get((page.number - 1) % 2, (72.0, 540.0))
     # Notes in the margin keep to their own lines.
     before = any(s.x1 < text[0] - 1 for s in body)

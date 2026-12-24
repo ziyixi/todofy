@@ -19,6 +19,8 @@ _WORDS = re.compile(r"\b[^\W\d_]{3,}\b")
 # A footnote opens with its raised number or sign.
 _FOOT = re.compile(r"^(?:<a [^>]*>)?<sup>(?:<i>|<a [^>]*>)*[\d*∗†‡§¶a-z]{1,3}(?:</i>|</a>)*</sup>(?:</a>)?\s*(?=\S)")
 _FOOT_NUMBER = re.compile(r"^(\d{1,3})(\.?)\s+(?=\S)")
+# The bold words that close a loop or a branch of a printed algorithm.
+_CLOSES = re.compile(r"end (if|for|while|loop|repeat|function|procedure)", re.IGNORECASE)
 _END = re.compile(r"[.!?:;。！？：；…][\"'”’）)\]]*$")
 _CONTENTS_TITLE = re.compile(r"(?:table of )?contents|目\s*[录錄次]", re.IGNORECASE)
 _PAGED = re.compile(r"[\s.·…]+([ivxlcIVXLC]{1,6}|\d{1,4})\s*$")
@@ -232,7 +234,7 @@ class Flow:
             or (not _WORDS.search(line.text) and not any(is_cjk(c) for c in line.text))
         ):
             return False
-        if is_caption(line.text) and line.size < 1.15 * self.seen.body:
+        if (is_caption(line.text) and line.size < 1.15 * self.seen.body) or _CLOSES.fullmatch(line.text):
             return False
         if line.size >= 1.14 * self.seen.body and len(line.text) < 160:
             return True

@@ -12,6 +12,7 @@ import {
   chapterOfPage,
   chapterRows,
   clamp,
+  pageAt,
   pageWords,
   percent,
   printed,
@@ -21,7 +22,7 @@ import {
 } from '../text.ts';
 import type { Frame } from './frame.ts';
 import { geometry, type Geometry } from './geometry.ts';
-import { blockIn, pageFor, pageStart, spotIn, spotOn, type Leaf, type Spot } from './position.ts';
+import { blockIn, pageFor, pageStart, spotIn, spotNear, spotOn, type Leaf, type Spot } from './position.ts';
 import { lay, sheetOf } from './sheet.ts';
 
 const TURN = 'transform 230ms cubic-bezier(.22,.7,.25,1)';
@@ -35,8 +36,8 @@ const DRIFT = 3000;
 /** Letters another device must be ahead before it is worth saying. */
 const FAR = 400;
 
-/** Where to go in a chapter: a spot, a page of the file, a letter of the book, or an end. */
-type Aim = Spot | number | { readonly near: number } | 'start' | 'end';
+/** Where to go in a chapter: a spot, a page of the file, a letter of the book and the page it was said to be on, or an end. */
+type Aim = Spot | number | { readonly near: number; readonly said: number } | 'start' | 'end';
 
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -170,6 +171,11 @@ export class Reader {
     const chapter = this.text.chapters[leaf.chapter];
     if (chapter === undefined) return { page: 0, spot: null };
     if ('near' in aim) {
+      const near = spotNear(this.text, leaf, aim.near);
+      // Which page a letter is on was reckoned from the headings around it: the page that was said is the one to open.
+      const spot = near?.page === aim.said ? near : (pageStart(this.text, leaf, aim.said) ?? near);
+      const there = spot && pageFor(leaf, spot, this.geo);
+      if (there !== null) return { page: there, spot };
       const part = share(aim.near - chapter.s, Math.max(1, chapter.n));
       return { page: Math.floor(part * 0.9999 * leaf.pages), spot: null };
     }
@@ -329,7 +335,7 @@ export class Reader {
 
   /** To a letter of the book, as the strip names it. */
   goLetter(letter: number): Promise<void> {
-    return this.go(chapterAt(this.text, letter), { near: letter });
+    return this.go(chapterAt(this.text, letter), { near: letter, said: pageAt(this.text, letter) });
   }
 
   /** To where a page of the file begins. */

@@ -114,6 +114,37 @@ function filePage(blocks: readonly HTMLElement[], at: number, inner: Element, of
   return page;
 }
 
+/** What stands so many letters into a block of the sheet. */
+function spotAt(book: Text, leaf: Leaf, blocks: readonly HTMLElement[], at: number, offset: number): Spot | null {
+  const block = blocks[at];
+  if (block === undefined) return null;
+  const letter = letterOf(book, leaf, block, offset);
+  // A list is one block of the sheet and each of its items one of the book.
+  let inner: Element = block;
+  let from = offset;
+  if (/^[UO]L$/.test(block.tagName)) {
+    const [node] = letterAt(block, offset);
+    inner = (node instanceof Element ? node : node.parentElement)?.closest('[id]') ?? block;
+    if (inner !== block) from = Math.max(0, offset - lettersBefore(block, inner, 0));
+  }
+  const id = inner.id || (inner.querySelector('[id]')?.id ?? '');
+  return { chapter: leaf.chapter, block: id, offset: from, page: filePage(blocks, at, inner, from), letter };
+}
+
+/** What stands at a letter of the book; null in a chapter without text. */
+export function spotNear(book: Text, leaf: Leaf, letter: number): Spot | null {
+  const chapter = book.chapters[leaf.chapter];
+  const blocks = blocksOf(leaf.text);
+  const all = blocks.reduce((sum, each) => sum + lengthOf(each), 0);
+  let left = Math.max(0, Math.min(Math.floor(share(letter - (chapter?.s ?? 0), chapter?.n ?? 0) * all), all - 1));
+  const at = blocks.findIndex((each) => {
+    if (left < lengthOf(each)) return true;
+    left -= lengthOf(each);
+    return false;
+  });
+  return spotAt(book, leaf, blocks, at, left);
+}
+
 /** The first thing on a page of a sheet. */
 export function spotOn(book: Text, leaf: Leaf, page: number, geo: Geometry): Spot {
   const { text } = leaf;
@@ -131,20 +162,7 @@ export function spotOn(book: Text, leaf: Leaf, page: number, geo: Geometry): Spo
     at -= 1;
     offset = over;
   }
-  const block = blocks[at];
-  if (block === undefined) return start;
-  const gone = blocks.slice(0, at).reduce((sum, each) => sum + lengthOf(each), 0) + offset;
-  const all = blocks.reduce((sum, each) => sum + lengthOf(each), 0);
-  const letter = start.letter + Math.round((gone / Math.max(1, all)) * (chapter?.n ?? 0));
-  // A list is one block of the sheet and each of its items one of the book.
-  let inner: Element = block;
-  if (/^[UO]L$/.test(block.tagName)) {
-    const [node] = letterAt(block, offset);
-    inner = (node instanceof Element ? node : node.parentElement)?.closest('[id]') ?? block;
-    if (inner !== block) offset = Math.max(0, offset - lettersBefore(block, inner, 0));
-  }
-  const id = inner.id || (inner.querySelector('[id]')?.id ?? '');
-  return { chapter: leaf.chapter, block: id, offset, page: filePage(blocks, at, inner, offset), letter };
+  return spotAt(book, leaf, blocks, at, offset) ?? start;
 }
 
 /** A letter of a block as a spot. */
