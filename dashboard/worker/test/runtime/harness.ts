@@ -95,21 +95,22 @@ export async function agentPolicy(): Promise<string> {
 /**
  * The policy (option `policy`) of OpsAgentApi's suite (runtime/ops-agent.test.ts): the fixture's synthetic policy as `status`,
  * its ops rounds and fix runs open all day (two slots of twelve hours: the entrypoints take the wall clock), both
- * switches read-only by default.
+ * switches read-only by default; `wakeTask` is the scheduled task Home starts for a repair (src/guardrails/wake.ts).
  */
-export async function opsAgentPolicy(status: 'draft' | 'approved'): Promise<string> {
+export async function opsAgentPolicy(status: 'draft' | 'approved', wakeTask?: string): Promise<string> {
   const { canonicalJson } = await policyText();
   const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<
     string,
     unknown
   > & {
-    policy: { windows: Record<string, unknown>; defaults: Record<string, unknown> };
+    policy: { windows: Record<string, unknown>; defaults: Record<string, unknown>; fix_run: Record<string, unknown> };
   };
   delete value.sha256;
   value.status = status;
   const allDay = { at: ['01:10', '13:10'], open_before_minutes: 0, close_after_minutes: 720 };
   value.policy.windows = { ...value.policy.windows, ops_round: allDay, fix_run: allDay };
   value.policy.defaults = { agent_mode: 'read_only', mcp_command: 'read_only' };
+  if (wakeTask !== undefined) value.policy.fix_run.wake_task = wakeTask;
   const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
   return canonicalJson({ ...value, sha256 });
 }

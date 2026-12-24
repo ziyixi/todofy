@@ -194,6 +194,8 @@ export interface PolicySection {
      * approval is the owner's.
      */
     readonly auto_approve: boolean;
+    /** The owner's scheduled task Home starts when a repair waits (guardrails/wake.ts); absent: Home wakes no run. */
+    readonly wake_task?: string;
   };
   readonly health: {
     readonly agent_missing_after_missed_rounds: number;
@@ -469,16 +471,29 @@ function health(value: unknown): PolicySection['health'] {
   };
 }
 
-/** The fix runs' limits, and whether Home approves an agent's code change itself (optional, false when absent). */
+/** A scheduled task's id, which goes into the wake's URL as it stands. */
+const WAKE_TASK = /^trig_[A-Za-z0-9]{8,64}$/;
+
+/**
+ * The fix runs' limits, whether Home approves an agent's code change itself (optional, false when absent), and the
+ * scheduled task it starts for one (optional).
+ */
 function fixRun(value: unknown): PolicySection['fix_run'] {
-  const object = closed(value, ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'], ['auto_approve']);
+  const object = closed(
+    value,
+    ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'],
+    ['auto_approve', 'wake_task'],
+  );
   const auto = object.auto_approve ?? false;
   need(typeof auto === 'boolean');
+  const task = object.wake_task;
+  need(task === undefined || (typeof task === 'string' && WAKE_TASK.test(task)));
   return {
     item_lock_max_minutes: integer(object.item_lock_max_minutes, 1),
     merges_per_day: integer(object.merges_per_day),
     ci_failures_max: integer(object.ci_failures_max, 1),
     auto_approve: auto,
+    ...(task === undefined ? {} : { wake_task: task }),
   };
 }
 

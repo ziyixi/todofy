@@ -329,6 +329,26 @@ describe("the connections' grants", () => {
   });
 });
 
+describe('the task a repair wakes', () => {
+  const task: (string | number)[] = ['policy', 'fix_run', 'wake_task'];
+
+  it('is optional, and only an id that is safe in a URL', async () => {
+    expect((await parsed()).policy.fix_run).not.toHaveProperty('wake_task');
+    expect((await parsedWith([task, 'trig_0Synthetic0Task'])).policy.fix_run.wake_task).toBe('trig_0Synthetic0Task');
+    const bad: Json[] = [
+      '',
+      'trig_',
+      'trig_short',
+      'trig_0Synthetic/fire',
+      'task_0Synthetic0Task',
+      'trig_é0000000',
+      7,
+      null,
+    ];
+    await eachRefused(bad.map((to): Put => [task, to]));
+  });
+});
+
 describe("the scheduled runs' instructions", () => {
   const PROMPTS = {
     ops_round: '## 步骤\n\n1. 先签到。',

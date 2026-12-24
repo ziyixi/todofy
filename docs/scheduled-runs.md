@@ -47,8 +47,13 @@ A scheduled task's "succeeded" only says that a thread opened. In December 2026 
    for CI ends when the wait is over, not before.
 
 A slot without `begin` for an hour, or without `end` for twenty, counts as missed. A missed ops fix run is not started
-again: Home hands out work only in the policy's windows, and the next run takes what is left. Two `stopped` in a row
+again: Home wakes one itself when a repair waits, and the next run takes what is left. Two `stopped` in a row
 are told to the coordinator. The check reads and starts only the runs of the table.
+
+**A run Home woke** ([Home's design](../dashboard/docs/design.md#14-guardrails), Waking a fix run) is the ops fix run
+outside its slot: its prompt arrives with a `<routine-fire-payload>` block. It is no slot of the table, so it calls
+neither `begin`, `check` nor `end`; Home's audit is its record. The daily slot stays as the fallback for a wake that
+never arrived.
 
 ## The weekly upkeep
 

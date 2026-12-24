@@ -39,6 +39,7 @@ import type { LedgerRow } from './guardrails/ledger.ts';
 import { OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
 import { Switches } from './guardrails/switches.ts';
+import { RepairWake } from './guardrails/wake.ts';
 import type { FixSplits } from './fix-splits.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type StoredReport } from './ops-calls.ts';
 import { OpsHome } from './ops-home.ts';
@@ -330,6 +331,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The guardrails Home's pages and OpsAgentApi's calls share; the passkeys ask them whether a purpose can act now. */
   protected readonly guardrails: Guardrails;
 
+  /** The wakes of the repair run (guardrails/wake.ts), sent from the Alarm. */
+  protected readonly wake: RepairWake;
+
   /** Home's pages of the inbox (ops-home.ts), on the same guardrails as OpsAgentApi's calls. */
   protected readonly home: OpsHome;
 
@@ -421,6 +425,13 @@ export abstract class HomeStore extends DurableObject<Env> {
     // The self-test item's synthetic operations are declared to the guardrails only (guardrails/selftest.ts); Home's
     // pages spend the owner's passkey proofs through them.
     const guarded = withSelftestOps(this.registry);
+    this.wake = new RepairWake({
+      storage: ctx.storage,
+      docs,
+      policy: () => this.policyState ?? POLICY_MISSING,
+      token: env.REPAIR_WAKE_TOKEN,
+      waiting: (now) => this.guardrails.repairsWaiting(now),
+    });
     const guardrails = new Guardrails({
       storage: ctx.storage,
       readRows,
@@ -432,6 +443,7 @@ export abstract class HomeStore extends DurableObject<Env> {
       fixSplits: () => this.fixSplits,
       proofs: this.passkeys,
       fixGrantKey: env.OPS_FIX_GRANT_KEY,
+      wake: this.wake,
       mergedScopeEnv: env,
     });
     this.guardrails = guardrails;
