@@ -12,7 +12,11 @@ on:
       app:
         description: Application to publish after its checks
         type: choice
-        options: [both, all, todofy, mail-hero, dashboard, website, links, watch, newsletter, fleet, platform, codex-gateway, kv-store, mailsort, recall, storage, tasks, personal-mcp, model-router, newsletter-console]
+        # Generated: run tools/service-catalog/catalog.py (vps_jobs.dispatch_options_region).
+        options:
+          # BEGIN service-catalog dispatch-options
+          [both, all, mail-hero, todofy, dashboard, links, watch, website-relay, website, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage, ui, money, traces, books, piano, api, memory, flows, books-convert, codex-gateway, kv-store, newsletter, platform]
+          # END service-catalog dispatch-options
         default: both
 
 permissions:
@@ -854,8 +858,6 @@ jobs:
     concurrency:
       group: books-convert-image-production
       cancel-in-progress: false
-    outputs:
-      image: ${{ steps.publish.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -888,8 +890,6 @@ jobs:
     concurrency:
       group: codex-gateway-image-production
       cancel-in-progress: false
-    outputs:
-      image: ${{ steps.publish.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -922,8 +922,6 @@ jobs:
     concurrency:
       group: kv-store-image-production
       cancel-in-progress: false
-    outputs:
-      image: ${{ steps.publish.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

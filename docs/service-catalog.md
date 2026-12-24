@@ -668,10 +668,10 @@ region `home-deploy`) waits for every unit it binds; the private lane's Home rel
 `home-deploy-secrets` of [`private-deploy.yml`](../.github/workflows/private-deploy.yml);
 the website's job, which `ci_jobs.HAND_KEPT` names, stays hand-written in `deploy.yml`. The VPS services' image and
 release jobs are generated the same way ([`vps_jobs.py`](../tools/service-catalog/vps_jobs.py); `ci.yml` regions
-`vps-image-outputs` and `vps-images`, `deploy.yml` regions `vps-outputs` and `vps-deploys`). The reconcile's Worker
-list (its comparison matrix and the `record_app` choices,
-[`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
-`reconcile-record-options`) is every unit the shared release recipe publishes. The recipe
+`vps-image-outputs` and `vps-images`, `deploy.yml` regions `vps-outputs` and `vps-deploys`). The apps a dispatch of CI
+may name (`ci.yml` region `dispatch-options`) are every release unit. The reconcile's Worker list (its comparison matrix
+and the `record_app` choices, [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml)
+regions `reconcile-matrix` and `reconcile-record-options`) is every unit the shared release recipe publishes. The recipe
 ([`worker-release.yml`](../.github/workflows/worker-release.yml)) has no step for one ordinary app: it runs
 [`release.py`](../tools/cloud-release/release.py), which reads what differs from the app's files
 ([`release_unit.py`](../tools/cloud-release/release_unit.py)). `catalog.py` checks the one part of it that is written

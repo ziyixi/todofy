@@ -4,6 +4,7 @@ Every app with `target = "vps"` has an image: CI builds it in the artifact job, 
 `<app>-image` job, `.github/workflows/ci.yml`, regions `vps-image-outputs` and `vps-images`). An app with a
 `[deployment]` also has its Deploy job here (`<app>-deploy`, `.github/workflows/deploy.yml`, regions `vps-outputs` and
 `vps-deploys`), after the releases its `after` names. The apps in HAND_KEPT have theirs outside the regions.
+The list of apps a dispatch of CI can release (region `dispatch-options`) names these services and every Worker unit.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import Catalog, CatalogError
-from ci_jobs import plan_key
+from ci_jobs import plan_key, units
 
 # Services whose Deploy job is written by hand: why.
 HAND_KEPT = {
@@ -53,6 +54,11 @@ def image_outputs_region(catalog: Catalog) -> str:
     return _outputs(catalog, "releases", ("deploy",))
 
 
+def dispatch_options_region(catalog: Catalog) -> str:
+    """What a dispatch of CI can release: every unit, or the two shortcuts (releases.py select)."""
+    return "          [" + ", ".join(["both", "all", *units(catalog), *services(catalog)]) + "]"
+
+
 def outputs_region(catalog: Catalog) -> str:
     """The Deploy record job's outputs: whether each service releases, from which commit and with which image
     (desired.py release_plan)."""
@@ -65,6 +71,15 @@ def _checkout(catalog: Catalog) -> str:
     if found is None:
         raise CatalogError("ci.yml pins no checkout action")
     return found[1]
+
+
+def _image_output(catalog: Catalog, app: str) -> str:
+    """The pushed address, for the services whose address a later job of ci.yml reads. Deploy reads desired.json."""
+    if f"needs.{app}-image.outputs.image" not in (catalog.root / ".github/workflows/ci.yml").read_text():
+        return ""
+    return """
+    outputs:
+      image: ${{ steps.publish.outputs.image }}"""
 
 
 def _image_job(catalog: Catalog, app: str) -> str:
@@ -88,9 +103,7 @@ def _image_job(catalog: Catalog, app: str) -> str:
     environment: production
     concurrency:
       group: {app}-image-production
-      cancel-in-progress: false
-    outputs:
-      image: ${{{{ steps.publish.outputs.image }}}}
+      cancel-in-progress: false{_image_output(catalog, app)}
     steps:
       - uses: {_checkout(catalog)}
         with:
@@ -110,8 +123,7 @@ def images_region(catalog: Catalog) -> str:
 def _deploy_job(catalog: Catalog, app: str) -> str:
     declared, key = catalog.apps[app]["deployment"], plan_key(app)
     after = declared.get("after", [])
-    units = {worker["app"] for worker in catalog.workers} | set(services(catalog))
-    if not set(after) <= units - {app}:
+    if not set(after) <= {*units(catalog), *services(catalog)} - {app}:
         raise CatalogError(f"{app}.deployment.after names no release")
     needs = ", ".join(["record", *(f"{other}-deploy" for other in after)])
     conditions = [
