@@ -4,7 +4,7 @@
  */
 import { startOffline, type Offline, type OfflineOptions } from '@ziyixi/offline-shell';
 
-export { loginAddress } from '@ziyixi/offline-shell';
+export { goToLogin } from '@ziyixi/offline-shell';
 
 declare global {
   interface ImportMetaEnv {

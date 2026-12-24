@@ -449,11 +449,8 @@ describe('a build that does not wait', () => {
     expect(await app.open('/', 'two')).toBe(page('1'));
   });
 
-  it('knows its own page by the files it names', async () => {
-    const app = eager('2');
-    expect(await app.say('offline-shell:is-page', 'one', ['/icons/icon.svg', '/assets/app-2.js'])).toBe(true);
-    expect(await app.say('offline-shell:is-page', 'one', ['/icons/icon.svg', '/assets/app-1.js'])).toBe(false);
-    expect(await app.say('offline-shell:is-page', 'one')).toBe(false);
+  it('has no page of an earlier release load itself again', async () => {
+    expect(await eager('2').say('offline-shell:is-page', 'one')).toBe(true);
   });
 });
 

@@ -235,7 +235,7 @@ function onFetch(event: FetchEvent): void {
 }
 
 function onMessage(event: MessageEventIn): void {
-  const { type, files } = (event.data ?? {}) as Partial<ToWorker>;
+  const { type } = (event.data ?? {}) as Partial<ToWorker>;
   const from = event.source?.id ?? '';
   const answer = (value: boolean): void => event.ports[0]?.postMessage(value);
   if (type === 'offline-shell:take-over') {
@@ -244,7 +244,8 @@ function onMessage(event: MessageEventIn): void {
   }
   if (type === 'offline-shell:make-way') retired.abort();
   if (type === 'offline-shell:keep-later') event.waitUntil(keepLater().then(answer));
-  if (type === 'offline-shell:is-page') answer(BUILD.marks.every((mark) => files?.includes(mark)));
+  // Said to every page that still asks, so that none loads itself again.
+  if (type === 'offline-shell:is-page') answer(true);
   if (type === 'offline-shell:left-behind') event.waitUntil(isLeftBehind(from).then(answer));
 }
 

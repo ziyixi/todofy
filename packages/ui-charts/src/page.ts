@@ -147,6 +147,20 @@ export interface DetailWindow {
   readonly close: () => void;
 }
 
+const holding = new WeakMap<HTMLElement, number>();
+
+/**
+ * Call it before the content of `box` is drawn anew: new charts have no height until they are painted, a frame later,
+ * and what is scrolled down would jump up in between.
+ */
+export function holdHeight(box: HTMLElement): void {
+  box.style.minHeight = `${box.offsetHeight}px`;
+  const later = (next: () => void): void => void holding.set(box, requestAnimationFrame(next));
+  // Drawn again soon after, it waits for the newest charts.
+  cancelAnimationFrame(holding.get(box) ?? 0);
+  later(() => later(() => box.style.removeProperty('min-height')));
+}
+
 /**
  * The detail of what was picked in a chart: a modal window in the middle of the page (a sheet from the bottom on a
  * phone), its chart first. Escape, the ✕, a press outside and the browser's Back close it and give the focus back.
@@ -188,18 +202,11 @@ export function openDetail(title: OpeningTitle, ...body: Child[]): DetailWindow 
     fill(next, parts);
     dialog.scrollTop = 0;
   };
-  let waiting = 0;
   const update = (next: DetailTitle, ...parts: Child[]) => {
     const { scrollTop } = dialog;
-    // New charts have no height until they are painted, a frame later; the window would scroll up in between.
-    content.style.minHeight = `${content.offsetHeight}px`;
+    holdHeight(content);
     fill(next, parts);
     dialog.scrollTop = scrollTop;
-    // An update soon after another waits for its own charts.
-    cancelAnimationFrame(waiting);
-    waiting = requestAnimationFrame(() => {
-      waiting = requestAnimationFrame(() => content.style.removeProperty('min-height'));
-    });
   };
   const shut = () => dialog.close();
   const dismiss = () => {

@@ -182,10 +182,10 @@ export class Worker {
   }
 
   /** A page's message; the answer on its port, when one came. */
-  async say(type: string, from = '', files?: readonly string[]): Promise<unknown> {
+  async say(type: string, from = ''): Promise<unknown> {
     const answers: unknown[] = [];
     await this.give('message', {
-      data: { type, files },
+      data: { type },
       source: { id: from },
       ports: [{ postMessage: (answer: unknown) => answers.push(answer) }],
     });

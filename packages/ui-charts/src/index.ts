@@ -44,6 +44,7 @@ export {
   chartBox,
   facts,
   figure,
+  holdHeight,
   legend,
   openDetail,
   panel,

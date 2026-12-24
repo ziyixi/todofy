@@ -1,6 +1,7 @@
 {
   "origin": "https://storage.test",
   "now": "2026-10-03T19:06:00Z",
+  "changed": ["sample-graph", "another-name"],
   "pages": [
     { "name": "overview", "path": "/#overview" },
     { "name": "app", "path": "/#app/tasks-copies" },
