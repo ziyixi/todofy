@@ -80,13 +80,13 @@ session = "24h"
 [platform]
 profile = "owner-app"
 state = "stateless"
-note = "只存最近一次上报和指标，下次上报即重建"
+note = "上报五分钟一次；任务运行、发布历史和指标丢了补不回来，接受"
 
 [[platform.data]]
-name = "服务器最近上报与指标"
+name = "服务器上报、历史与指标"
 kind = "table"
 where = "do:FleetState"
-loss = "rebuildable"
+loss = "expires"          # job runs after 90 days, metrics after 14 days to 2 years, releases past the newest 512
 max_gb = 0.2
 
 [platform.switcher]

@@ -271,7 +271,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 
 | 应用 | 运行在 | 状态 | 备份 | 账户外副本 | 恢复演练 |
 | --- | --- | --- | --- | --- | --- |
-| `fleet` | Cloudflare | 无：只存最近一次上报和指标，下次上报即重建 | — | — | — |
+| `fleet` | Cloudflare | 无：上报五分钟一次；任务运行、发布历史和指标丢了补不回来，接受 | — | — | — |
 | `model-router` | Cloudflare | 有 | R2 `BACKUPS` | 不做：请求日志属 B 级数据，不做第二份 | 自带 |
 | `newsletter-console` | Cloudflare | 无 | — | — | — |
 | `recall` | Cloudflare | 有 | 存档 `recall-archive-v1` | 不做：存档只写 Dropbox，由 NAS 自行同步一份 | 自带 |

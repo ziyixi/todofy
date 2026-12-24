@@ -442,7 +442,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `dashboard` | Home 巡检与运维状态 | Durable Object `HomeState` | irreplaceable | 0.5 GB |
 | `dashboard` | Home 运行时设置 | D1 `home` | rebuildable | 0.1 GB |
 | `dashboard` | Home 备份 | R2 `home-backups` | rebuildable | 0.2 GB |
-| `fleet` | 服务器最近上报与指标 | Durable Object `FleetState` | rebuildable | 0.2 GB |
+| `fleet` | 服务器上报、历史与指标 | Durable Object `FleetState` | expires | 0.2 GB |
 | `flows` | 每次运行的记录，和看过的变化 | Durable Object `FlowsState` | irreplaceable | 1 GB |
 | `flows` | 自动化的备份 | R2 `flows-backups` | rebuildable | 0.5 GB |
 | `kv-store` | KV、文件与全文索引 | volume `kv-store-data` | irreplaceable | 20 GB |
