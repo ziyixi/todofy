@@ -14,20 +14,14 @@ declare global {
 }
 
 export interface PianoOffline {
-  /** Every score opens without a network from now on. */
-  readonly onReady?: () => void;
   /** A newer version of the page waits; `apply()` loads it. */
   readonly onUpdate?: () => void;
 }
 
 /** Call it once, when the page has drawn itself. */
-export function offline({ onReady, onUpdate }: PianoOffline): Pick<Offline, 'apply'> {
+export function offline({ onUpdate }: PianoOffline): Pick<Offline, 'apply'> {
   const options: OfflineOptions = {
-    onReady: () => {
-      void shell.keepLater().then((whole) => {
-        if (whole) onReady?.();
-      });
-    },
+    onReady: () => void shell.keepLater(),
     ...(onUpdate === undefined ? {} : { onUpdate }),
   };
   const shell = startOffline(options);

@@ -152,10 +152,10 @@ login that has run out offers the way to sign in, also when it is the service it
 
 Everything on the screen comes from this device's copy. A change is made there first and noted as pending by name
 (`src/sync/pending.ts`); a round of the sync sends what is pending, once it has seen that the shelf is still the same
-one, reads the shelf, then the notes of the pieces whose revision is another, then brings the files that are missing, and
-reads the pages once all are here, because that needs no network. Rounds run at the start, four seconds after a change, every five minutes, when the page is looked at again
-and when the network comes back. A login that has run out shows in the bar and stops nothing: the page goes on, and one
-tap signs in.
+one, reads the shelf, then the notes of the pieces whose revision is another, then brings the files that are missing,
+and reads the pages once all are here, because that needs no network. Rounds run at the start, four seconds after a
+change, every five minutes, when the page is looked at again and when the network comes back. A login that has run out
+shows in the bar and stops nothing: the page goes on, and one tap signs in.
 
 A new score stands on the shelf before its pages are read, because reading a book takes minutes and iPadOS may end the
 app meanwhile; the next start goes on behind the last page read, also without a network. Only an app that ends in the

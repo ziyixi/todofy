@@ -133,7 +133,7 @@ describe('what the owner does without a network', () => {
     server.state = 'there';
     server.calls.length = 0;
     await round(pad);
-    expect(server.calls).toEqual(['updatePiece', 'changeNotes', 'getShelf']);
+    expect(server.calls).toEqual(['getShelf', 'updatePiece', 'changeNotes', 'getShelf']);
     const row = server.row('pieces/nocturne-1');
     expect(row.piece).toMatchObject({ title: 'Nocturne', beatsPerMinute: 72 });
     expect([...row.strokes.keys()]).toEqual(['stroke-0001']);

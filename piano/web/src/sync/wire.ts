@@ -1,6 +1,5 @@
 /** The piece of this device and the messages of `piano.ui.v1`, each made from the other. */
 import {
-  NotesSchema,
   PassageSchema,
   PracticeCountSchema,
   PracticeDaySchema,
