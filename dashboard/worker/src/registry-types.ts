@@ -15,6 +15,7 @@ import type {
   RegistryWorker,
   Stage,
 } from './api-types.ts';
+import type { SignalCard } from './signal-cards.ts';
 
 /**
  * One GET per tick from the Durable Object to a public (not Access-protected) URL: status code, Content-Type header and
@@ -78,9 +79,11 @@ export type StatusSource =
   | { readonly type: 'none'; readonly reason: UnmonitoredReason; readonly note: string };
 
 /** An entry: its public view without what GetRegistry computes (status_type, host, scripts), and its status source. */
-export type EntryDef = Omit<RegistryEntry, 'status_type' | 'host' | 'scripts' | 'domain'> & {
+export type EntryDef = Omit<RegistryEntry, 'status_type' | 'host' | 'scripts' | 'domain' | 'app_only_signals'> & {
   readonly status: StatusSource;
   readonly domain: Domain['id'];
+  /** A registration's own codes, until its apps have cards. */
+  readonly app_only_signals?: readonly string[];
 };
 
 /** A Cloudflare Worker script that belongs to an entry (its flows are computed). */
@@ -101,6 +104,10 @@ export type ResourceDef = RegistryResource & {
 /** A flow, its stages and its canary are exactly their public messages. */
 export type FlowDef = Flow;
 export type StageDef = Stage;
+/** A flow as registry-flows.ts writes it: the signals of its stages come from the cards (registry.ts). */
+export type FlowPlan = Omit<Flow, 'stages'> & {
+  readonly stages: readonly Omit<Stage, 'signals' | 'hold_signals'>[];
+};
 /**
  * Who asks Home for an operation run: ops.catalog.v1 `RunOpInput.via`'s values. A value the IDL adds stops
  * op-catalog-client.ts compiling (`via.includes(input.via)`); registry-check.ts checks each declared one against the IDL.
@@ -166,4 +173,6 @@ export interface RegistryDef {
   readonly resources: readonly ResourceDef[];
   readonly flows: readonly FlowDef[];
   readonly operations: readonly OperationDef[];
+  /** What can go wrong, one card each (signal-cards.ts). */
+  readonly signals: readonly SignalCard[];
 }

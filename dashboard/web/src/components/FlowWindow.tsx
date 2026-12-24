@@ -9,7 +9,8 @@ import type { Flow, FlowState, Stage } from '../../../worker/src/api-types.ts';
 import { useReleaseHistory, useSystemOverview } from '../api/queries';
 import { freshLine, stageCount } from '../lib/flows';
 import { utcHourWithLocal } from '../lib/format';
-import { SEVERITY, signalLabel } from '../lib/labels';
+import { SEVERITY } from '../lib/labels';
+import { signalName } from '../lib/signals';
 import { lastDays, LEVEL_STATE, stateRuns, stretches } from '../lib/overview';
 import { releaseRun, releasesByEntry } from '../lib/past';
 import { nameOf, type Reg } from '../lib/registry';
@@ -81,7 +82,7 @@ function Unclassified({ reg, state }: { reg: Reg; state: FlowState }) {
         {state.unclassified.map((item) => (
           <li key={`${item.entry}:${item.code}`}>
             <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill> {nameOf(reg, item.entry)}：
-            {signalLabel(item.code)}
+            {signalName(reg, item.entry, item.code)}
           </li>
         ))}
       </ul>

@@ -117,7 +117,7 @@ function lanesOf(reg: Reg, items: readonly OpsItemSummary[], now: Date): Timelin
     group: domainOf(reg, app)?.name ?? '其他',
     note: `${String(own.length)} 件`,
     runs: own.map((item) =>
-      itemRun(item, now, () => window.location.assign(routeHash({ view: 'items', item: itemIdOf(item.name) }))),
+      itemRun(reg, item, now, () => window.location.assign(routeHash({ view: 'items', item: itemIdOf(item.name) }))),
     ),
   }));
 }

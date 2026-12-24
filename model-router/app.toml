@@ -32,7 +32,6 @@ group = "apps"
 icon = "gauge"
 accent = "green"
 access = true
-app_only_signals = ["maintenance_mode", "model_execution_unknown", "backup_failed", "backup_stale", "restore_drill_failed", "restore_drill_stale", "budget_premise_broken", "provider_auth_failed", "anthropic_spend_80", "api_spend_limit", "caller_spend_limit", "machine_credential_short"]
 order = 31
 worker = "model-router"
 url_path = "/"
@@ -183,3 +182,86 @@ by = "self"
 
 [platform.switcher]
 order = 3
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "status"
+code = "op_paused"
+
+[[signals]]
+from = "backup"
+code = "restore_drill_failed"
+note = "每六天把最新备份恢复到一个临时地方逐行核对，这次没通过。指标里有结果码：backup_not_found、no_backup 是没有完整备份；分片或核对不符是备份和清单对不上。修好发布后会自己重试。"
+
+[[signals]]
+from = "backup"
+code = "restore_drill_stale"
+note = "7 天没有一次通过的演练（每六天一次）。看演练记录停在哪里，再看排演练的代码。"
+
+[[signals]]
+from = "backup"
+code = "maintenance_mode"
+wait_minutes = 30
+loss_text = "所有用模型的功能都停着：摘要、分级、简报"
+note = "部署开关 MAINTENANCE_MODE 让它停着。看是谁、为什么打开的，和最近一次发布。"
+
+[[signals]]
+code = "model_execution_unknown"
+name = "推理结果待核对"
+loss = "later"
+loss_text = "有几次模型调用不知道成没成，钱可能白花"
+repair = "claude"
+note = "指标是收下 15 分钟以上还没有最终结果的请求数（批量的 7 小时，私有批量 25 小时）。看执行器和每日清扫。"
+
+[[signals]]
+code = "budget_premise_broken"
+name = "模型预算的前提被打破"
+loss = "later"
+loss_text = "这个月的模型花费可能超过说好的上限"
+repair = "claude"
+note = "本月有调用的估算超过了调用方在 budget.json 的单次上限，或近 7 天有批量结算超过了预留；调用照常。看是哪个调用方最贵的请求：上限确实偏低就调高 per_call_usd（预算检查会核对总和），批量就修正预留的估算。总上限不变。"
+
+[[signals]]
+code = "provider_auth_failed"
+name = "模型路由的供应商 API 密钥被拒"
+loss = "now"
+loss_text = "用这家模型的功能都停了"
+repair = "owner"
+owner_step = "给这家供应商换一把新钥匙，从本机写进模型路由"
+note = "指标名里写了是哪一家：一天内连续三次拒绝了钥匙，之后没有成功过。密钥同步和发布都不会送这把钥匙。"
+
+[[signals]]
+code = "anthropic_spend_80"
+name = "Anthropic 本月估算已过模型路由上限的 80%"
+loss = "later"
+loss_text = "再用下去，这个月稍后用 Claude 的功能会停"
+repair = "self"
+note = "指标是已用的百分比。下个月 1 号重算；真的到了上限会另有一条。"
+
+[[signals]]
+code = "api_spend_limit"
+name = "供应商本月估算已到模型路由上限，调用已停"
+loss = "now"
+loss_text = "用这家模型的功能这个月都停了"
+repair = "owner"
+owner_step = "要不要把这家本月的上限调高；不调就等下个月 1 号"
+note = "指标名里写了是哪一家和估算的美元数。上限在 model-router/settings/budget.json；先看是哪个调用方花得最多。"
+
+[[signals]]
+code = "caller_spend_limit"
+name = "有调用方已到自己的月度上限"
+loss = "now"
+loss_text = "那个功能这个月不再用模型"
+repair = "owner"
+owner_step = "要不要把那个功能本月的上限调高；不调就等下个月 1 号"
+note = "指标 caller_ 后面是哪个调用方，数字是用掉的百分比。上限在 model-router/settings/budget.json；先看它这个月为什么比平时多。"
+
+[[signals]]
+code = "machine_credential_short"
+name = "每日简报的机器凭据过短"
+loss = "later"
+loss_text = "这把钥匙太短，容易被猜中"
+repair = "owner"
+owner_step = "给每日简报调用模型路由的那把钥匙换一把更长的"
+note = "有一把机器令牌短于 32 个字符。不放宽检查。"

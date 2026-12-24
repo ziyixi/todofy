@@ -32,9 +32,6 @@ group = "apps"
 icon = "notebook-pen"
 accent = "violet"
 access = true
-# Every code of ops-status.ts: recall is in no flow stage. device_stale is pause_capture's expected signal too.
-app_only_signals = ["no_device", "device_stale", "archive_not_connected", "archive_behind", "no_captures", "items_rejected",
-  "storage_high", "upload_over_budget", "reads_over_budget", "restore_drill_failed", "restore_drill_stale"]
 order = 10
 worker = "recall"
 url_path = "/"
@@ -134,3 +131,92 @@ attempts = 1
 entrypoint = "RecallUiApi"
 access = "read-write"
 personal = true
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "status"
+code = "op_paused"
+
+[[signals]]
+from = "backup"
+codes = ["restore_drill_failed", "restore_drill_stale"]
+caused_by = [{ code = "archive_not_connected" }]
+
+[[signals]]
+code = "archive_not_connected"
+name = "浏览记录还没连上 Dropbox 备份"
+loss = "later"
+loss_text = "浏览记录只有一份，没有备份"
+repair = "owner"
+owner_step = "在「浏览记录」的 设置 › 备份到 Dropbox 里重新连接"
+note = "备份没有连上 Dropbox，或 Dropbox 拒绝了令牌。"
+
+[[signals]]
+code = "archive_behind"
+name = "Dropbox 备份落后超过 24 小时"
+loss = "later"
+loss_text = "最近一天多的浏览记录还没有备份"
+repair = "op"
+op = "archive_sync_now"
+caused_by = [{ code = "archive_not_connected" }]
+note = "看归档作业最后的错误码。"
+
+[[signals]]
+code = "device_stale"
+name = "有浏览器超过 24 小时未上传"
+loss = "later"
+loss_text = "那台电脑上看过的网页可能没有记下来"
+wait_minutes = 2880
+repair = "owner"
+owner_step = "在那台电脑上打开浏览器，看一眼采集扩展还在不在工作"
+note = "电脑关着也会这样，所以先等两天；它再上传一次就自己恢复。30 天没有出现的电脑不算。"
+
+[[signals]]
+code = "no_captures"
+name = "昨天读过的页面没有收到正文"
+loss = "now"
+loss_text = "昨天读过的页面搜不到正文"
+repair = "claude"
+note = "昨天有停留十秒以上、该留正文的页面，却一份正文也没有到。看采集扩展最近的改动和上传的错误码。"
+
+[[signals]]
+code = "items_rejected"
+name = "近 24 小时有上传条目被拒收"
+loss = "now"
+loss_text = "有几条浏览记录没有记下来"
+repair = "claude"
+note = "指标是被拒的条数。看拒收的错误码：多半是新扩展发来的格式服务端不认得。"
+
+[[signals]]
+code = "storage_high"
+name = "存储接近预算"
+loss = "later"
+loss_text = "最早读过的页面会搜不到正文"
+repair = "claude"
+note = "指标是数据库已用和预算的 MiB。每天的清理会把最早的正文移出索引；看它有没有跟上，再看哪张表最大。"
+
+[[signals]]
+code = "upload_over_budget"
+name = "今日写入额度已用完，上传顺延"
+loss = "later"
+loss_text = "今天后面的浏览记录要明天才传上来"
+repair = "claude"
+wait_minutes = 1440
+note = "额度每天重算，没传的留在电脑上明天再传。连着几天都这样，看是哪种数据写得最多。"
+
+[[signals]]
+code = "reads_over_budget"
+name = "今日读取额度已用完，变更 feed 已暂停"
+loss = "now"
+loss_text = "今天后面看不到最新的浏览记录，搜索也可能停"
+repair = "claude"
+wait_minutes = 1440
+note = "指标是今天读的行数和额度，明天重算。连着几天都这样，看是哪种查询读得最多。"
+
+[[signals]]
+code = "no_device"
+name = "尚无浏览器上传"
+loss = "nothing"
+repair = "self"
+note = "还没有装采集扩展；第一次上传后自己消失。"

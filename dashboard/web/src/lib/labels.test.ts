@@ -10,15 +10,11 @@ import {
   counterValue,
   deferredJobLabel,
   guardReasonLabel,
-  heldLabel,
   isKnownCounter,
   modeInfo,
-  reasonLabel,
-  signalLabel,
   usageErrorLabel,
 } from './labels';
 import { runCodeLabel } from './ops-labels';
-import { alertGuidance } from './alert-guidance';
 import mailHeroDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import todofyDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json';
 import mailHeroOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-ok.json';
@@ -30,38 +26,12 @@ import recallOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.
 import tasksOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json';
 import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json';
 import actionsWorkflows from '../../../worker/src/actions-workflows.json';
-import itemCodes from '../../../worker/src/item-codes.json';
-import { REGISTRY } from '../../../worker/src/registry.ts';
 
 /** Every quota of the IDL (Usage.rows), read from the descriptors. */
 const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource).names;
 
-/** A code's own guidance, which must exist. */
-function guide(code: string, source?: string) {
-  const guidance = alertGuidance(code, source);
-  if (guidance === null) throw new Error(`no guidance for ${code}`);
-  return guidance;
-}
-
 describe('labels', () => {
-  it('gives no guidance to a code without its own: no sentence that fits every code', () => {
-    expect(alertGuidance('synthetic_unknown_code', 'mail-hero')).toBeNull();
-    expect(guide('daemon_ssh_failed', 'fleet').next).toContain('打开服务器');
-  });
-
-  it('names unconfirmed model execution and points to its request record', () => {
-    expect(signalLabel('model_execution_unknown')).toBe('推理结果待核对');
-    const guidance = guide('model_execution_unknown', 'model-router');
-    expect(guidance.explanation).toContain('15 分钟');
-    expect(guidance.next).toContain('模型路由');
-    expect(guidance.next).toContain('对应请求');
-  });
-  it("names the Router's model budget premise warning, its counters and metrics, and how it clears", () => {
-    expect(signalLabel('budget_premise_broken')).toBe('模型预算的前提被打破');
-    const guidance = guide('budget_premise_broken', 'model-router');
-    expect(guidance.explanation).toContain('单次上限');
-    expect(guidance.next).toContain('per_call_usd');
-    expect(guidance.next).toContain('7 天');
+  it("names the counters and metrics of the Router's model budget premise", () => {
     for (const name of [
       'budget_calls_over_bound_month',
       'budget_batches_over_reservation_month',
@@ -71,53 +41,7 @@ describe('labels', () => {
       expect(isKnownCounter(name), name).toBe(true);
     expect(counterShort('budget_calls_over_bound_month', 2)).toBe('本月超过单次上限的调用 2');
   });
-  it("guides Home's own backup alerts to its automatic retries, an app's to a requested backup", () => {
-    for (const code of ['backup_stale', 'backup_failed']) {
-      const home = guide(code, 'dashboard');
-      expect(home.next, code).toContain('每小时自动重试');
-      expect(home.next, code).toContain('/api/v1/backupStatus');
-      expect(home.next, code).not.toContain('请求一次备份');
-      expect(guide(code, 'mail-hero').next, code).toContain('请求一次备份');
-    }
-  });
-  it("names Storage's, the Newsletter console's and GitHub Actions' codes, and guides the Actions ones", () => {
-    for (const code of [
-      'provider_not_connected',
-      'provider_connection_invalid',
-      'provider_insufficient_space',
-      'provider_unavailable',
-      'provider_error',
-      'quota_warning',
-      'quota_exceeded',
-      'scan_stale',
-      'access_not_configured',
-      'ui_unavailable',
-      'upstream_not_configured',
-      'actions_ci_failed',
-      'actions_reconcile_failed',
-      'actions_content_config_failed',
-      'actions_vps_drill_failed',
-      'actions_account_drill_failed',
-      'actions_code_backup_failed',
-      'actions_infra_auto_apply_failed',
-      'actions_deploy_state_failed',
-      'actions_secrets_sync_failed',
-      'actions_settings_failed',
-      'actions_no_runner',
-      'actions_schedule_missed',
-      'code_backup_stale',
-      'code_drill_stale',
-      'actions_workflow_disabled',
-      'actions_unavailable',
-    ]) {
-      expect(signalLabel(code), code).not.toBe(code);
-    }
-    expect(alertGuidance('actions_workflow_disabled', 'dashboard')?.next).toContain('重新启用');
-    expect(alertGuidance('actions_ci_failed', 'dashboard')?.next).toContain('GitHub Actions');
-    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('401');
-    // The metric by its Chinese name, as the item shows it, never its key.
-    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('「被限流」为 0 的 403');
-    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).not.toContain('rate_limited');
+  it("names every metric of Home's findings about GitHub Actions", () => {
     // Every metric the Actions items carry (worker github-actions.ts actionsConditions) has its name.
     for (const name of [
       'failure',
@@ -144,16 +68,11 @@ describe('labels', () => {
     ]) {
       expect(isKnownCounter(name), name).toBe(true);
     }
-    // Every workflow Home reads (config/github-workflows.toml): its failure has a name and guidance, and its hours since
-    // the last run and without a machine have names.
-    for (const { code, name } of actionsWorkflows.workflows) {
-      expect(signalLabel(code), code).not.toBe(code);
-      expect(alertGuidance(code, 'dashboard'), code).toBeDefined();
+    // Every workflow Home reads (config/github-workflows.toml): its hours since the last run and without a machine.
+    for (const { name } of actionsWorkflows.workflows) {
       for (const metric of [`${name}_hours`, `${name}_waiting_hours`]) expect(isKnownCounter(metric)).toBe(true);
     }
-    expect(signalLabel('actions_ci_failed')).toBe('main 上的 CI 与发布失败');
     expect(counterInfo('tasks_mac_waiting_hours').label).toBe('Tasks Mac 应用发布等机器（小时）');
-    expect(alertGuidance('actions_no_runner', 'dashboard')?.next).toContain('自动重跑');
     // The settings packages/edge-auth's owner-app names, for whichever app reports them.
     for (const name of [
       'access_issuer',
@@ -163,53 +82,24 @@ describe('labels', () => {
       'dev_auth_bypass',
     ] as const) {
       expect(counterInfo(name).label).toContain(name.toUpperCase());
-      expect(alertGuidance('access_not_configured', 'money')?.next).toContain(name.toUpperCase());
     }
-    expect(alertGuidance('actions_schedule_missed', 'dashboard')?.explanation).toContain('手动运行不算');
     expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' });
-    expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入');
   });
-  it("names a probed app's own runtime and unlock warnings (its status read from the probe's answer)", () => {
-    expect(signalLabel('runtime_unreachable')).toBe('服务运行时无法连接');
-    expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久');
-  });
-  it("names Mail Hero's intake warnings and Mailsort's prompt change", () => {
-    expect(signalLabel('inbound_silent')).toBe('新邮件没有进来');
-    expect(signalLabel('ingest_rejecting')).toBe('今日有拒收');
-    expect(signalLabel('prompt_changed')).toBe('分级提示词近期改过');
-  });
-
-  it('names the second copy warnings and says the backup in R2 stands', () => {
-    expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败');
-    expect(signalLabel('second_copy_stale')).toBe('第二副本过旧');
-    for (const source of ['dashboard', 'tasks'])
-      expect(alertGuidance('second_copy_failed', source)?.explanation).toContain('R2 里的备份不受影响');
+  it("names the metrics of the second copy's warnings", () => {
     // Mail Hero's rolling retention holding another lineage's snapshots, and its metrics.
-    expect(signalLabel('second_copy_retention_held')).toBe('第二副本暂停滚动保留');
-    expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天');
     for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left'])
       expect(isKnownCounter(metric), metric).toBe(true);
     // A copy job's check of the last complete copy, before it copies the next backup.
-    expect(signalLabel('second_copy_missing')).toBe('第二副本缺文件');
-    expect(alertGuidance('second_copy_missing', 'tasks')?.explanation).toContain('R2 里的备份不受影响');
     expect(isKnownCounter('copy_missing')).toBe(true);
   });
-  it("names Storage's refused application keys and says a refusal never reaches the data", () => {
-    expect(signalLabel('machine_auth_refused')).toBe('存储拒绝了大量未知密钥');
-    expect(alertGuidance('machine_auth_refused', 'storage')?.next).toContain('不会触达数据');
+  it('names the count of refused application keys', () => {
     for (const name of ['machine_refused_today', 'refused']) expect(isKnownCounter(name), name).toBe(true);
   });
-  it('names the offline copy warnings and their metrics, and says only fingerprints are compared', () => {
-    expect(signalLabel('vault_copy_stale')).toBe('离线副本与在用凭据不一致');
-    expect(signalLabel('vault_copy_unchecked')).toBe('离线副本无法核对');
-    expect(alertGuidance('vault_copy_stale', 'model-router')?.explanation).toContain('只比较指纹');
-    expect(alertGuidance('vault_copy_unchecked', 'dashboard')?.next).toContain('刷新 Home 的指纹');
+  it("names the metrics of the offline copy's warnings", () => {
     for (const metric of ['credentials_unmatched', 'credentials_reported', 'fingerprints_invalid'])
       expect(isKnownCounter(metric), metric).toBe(true);
   });
-  it('names a declared capability that is not reported, its metrics, and its deadlines', () => {
-    expect(signalLabel('capability_unreported')).toBe('声明的能力没有上报');
-    expect(alertGuidance('capability_unreported', 'tasks')?.explanation).toContain('恢复演练 35 天');
+  it('names the metrics of a declared capability that is not reported', () => {
     for (const metric of ['backup_unreported_hours', 'second_copy_unreported_hours', 'restore_drill_unreported_days'])
       expect(isKnownCounter(metric), metric).toBe(true);
   });
@@ -243,51 +133,11 @@ describe('labels', () => {
   });
   it('names every quota resource', () => {
     for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy();
-    expect(signalLabel('d1_rows_read_high')).toBe('D1 读取行数用量高');
-    expect(signalLabel('workers_cpu_ms_projected_high')).toBe('Workers CPU 时间预计本账期将超出上限');
-    expect(signalLabel('ai_neurons_high')).toBe('Workers AI neurons 用量高');
-    expect(signalLabel('do_requests_anomaly')).toBe('Durable Objects 请求昨天用量异常偏高');
-    expect(signalLabel('ai_neurons_exhaustion')).toBe('Workers AI neurons 预计账期内用完');
-    expect(guide('do_requests_exhaustion', 'cloudflare').next).toContain('「用量」');
-    expect(guide('workers_cpu_ms_projected_high', 'cloudflare').explanation).toContain(
-      'Workers / Durable Objects 会被消费上限全部拦截到账期结束',
-    );
-    expect(guide('r2_storage_high', 'cloudflare').explanation).toContain('套餐含量的 80%');
-    for (const code of ['d1_store_over_limit', 'r2_store_over_limit']) {
-      expect(signalLabel(code)).toContain('超过登记的上限');
-      expect(guide(code, 'cloudflare').explanation).toContain('app.toml 登记的上限');
-    }
     expect(isKnownCounter('stores_over_limit')).toBe(true);
-    expect(signalLabel('do_namespace_duration_high')).toBe('单个 Durable Object 命名空间时长偏高');
-    expect(signalLabel('collector_off_track')).toBe('collector off track');
-    expect(signalLabel('collector_off_track_low_rate')).toBe('collector off track (low_rate)');
     expect(guardReasonLabel('quota_r2_class_a')).toBe('配额：R2 A 类操作');
   });
 
-  it("labels every signal an app's catalog entry reports (app.toml app_only_signals, through the generated registry)", () => {
-    expect(REGISTRY.entries.some((entry) => entry.app_only_signals.length > 0)).toBe(true);
-    for (const entry of REGISTRY.entries) {
-      for (const code of entry.app_only_signals) expect(signalLabel(code), `${entry.id} ${code}`).not.toBe(code);
-    }
-  });
-
-  it("labels every code Home opens an item with by itself, and every one it holds an app's work by", () => {
-    for (const code of Object.values(itemCodes).flat()) expect(reasonLabel(code), code).not.toBe(code);
-    const holds = REGISTRY.flows.flatMap((flow) => flow.stages.flatMap((stage) => stage.hold_signals ?? []));
-    expect(holds.length).toBeGreaterThan(0);
-    // worker evaluate.ts holds a stage by its signals, and a whole app by the owner's shed.
-    for (const code of ['owner_shed', ...holds]) expect(heldLabel(code), code).not.toBe(code);
-    expect(heldLabel('owner_shed')).toBe('手动降载');
-  });
-
-  it('labels every code in the contract fixtures', () => {
-    const signals = [
-      ...mailHeroDegraded.signals,
-      ...todofyDegraded.signals,
-      ...watchDegraded.signals,
-      ...recallDegraded.signals,
-    ].map((signal) => signal.code);
-    for (const code of signals) expect(signalLabel(code)).not.toBe(code);
+  it('labels every metric, counter and mode in the contract fixtures', () => {
     // Every metric of their signals has a Chinese name too (the page shows none raw: components/ui.tsx Metrics).
     const metrics = [
       ...mailHeroDegraded.signals,
@@ -313,7 +163,6 @@ describe('labels', () => {
   it("names the jobs Personal MCP's shed defers (personal-mcp guard.ts DEFERRED_JOBS)", () => {
     expect(deferredJobLabel('source_checks')).toBe('事件来源检查');
     expect(deferredJobLabel('work_watch_checks')).toBe('Watch 动态检查');
-    expect(signalLabel('guard_shed')).toBe('降载中');
   });
 
   it("names Todofy's model budget metrics in their units, and knows which keys it has no name for", () => {
@@ -380,50 +229,17 @@ describe('labels', () => {
     expect(counterShort('scripts', 2)).toBe('Worker 2');
   });
 
-  it('names the Newsletter outcome warnings', () => {
-    expect(signalLabel('newsletter_side_effect_unknown')).toBe('Newsletter 有可能已产生结果的待核对记录');
-    expect(signalLabel('newsletter_delivery_overdue')).toBe('Newsletter 每日投递逾期');
-  });
-
-  it('sends a run or delivery question to 每日简报, and the host and release to 服务器', () => {
-    // The console reads Newsletter's own record (the failed node, its reason, the delivery); Fleet only counts.
-    for (const code of [
-      'newsletter_delivery_overdue',
-      'newsletter_delivery_rejected',
-      'newsletter_side_effect_unknown',
-      'newsletter_unknown',
-    ]) {
-      expect(guide(code, 'newsletter').next, code).toContain('每日简报');
-    }
-    expect(guide('newsletter_delivery_overdue', 'newsletter').next).toContain('运行页');
-    // A run shows its delivery's state only; the provider's error code is on that issue's delivery record.
-    expect(guide('newsletter_delivery_rejected', 'newsletter').next).toContain('这一期的投递记录中查看错误码');
-    for (const code of ['newsletter_unavailable', 'newsletter_paused']) {
-      expect(guide(code, 'newsletter').next, code).toContain('打开服务器');
-    }
+  it("names the count of a run's deliveries", () => {
     expect(counterInfo('delivery').label).toBe('投递相关');
-  });
-
-  it('names configuration states and gives warning actions without claiming a failed daily delivery', () => {
-    for (const state of ['current', 'pending', 'failed', 'stale', 'pinned', 'unobserved']) {
-      const code = `newsletter_config_${state}`;
-      expect(signalLabel(code)).not.toBe(code);
-    }
-    expect(signalLabel('newsletter_config_current')).toBe('与上次检查目标一致');
-    for (const state of ['failed', 'stale']) {
-      expect(guide(`newsletter_config_${state}`, 'newsletter').next).toContain('打开服务器');
-    }
   });
 
   it('shows the GTD counters in their units', () => {
     expect(counterInfo('inbox_oldest_days')).toEqual({ label: '收件箱最老', kind: 'days' });
     expect(counterValue('review_age_days', 12)).toBe('12 天');
     expect(counterShort('inbox_open', 23)).toBe('收件箱开放 23');
-    expect(signalLabel('review_overdue')).toBe('每周回顾已超过 10 天');
-    expect(signalLabel('gtd_stale')).toBe('GTD 统计超过 48 小时未更新');
   });
 
-  it('labels Mailsort Claude usage in dollars and tokens, with safe failure reasons', () => {
+  it('labels Mailsort Claude usage in dollars and tokens', () => {
     expect(counterValue('claude_spent_usd', 3.514105)).toBe('US$ 3.51');
     expect(counterValue('claude_monthly_limit_usd', 20)).toBe('US$ 20.00');
     expect(counterInfo('claude_spent_usd').label).toBe('Claude 本月估算费用');
@@ -436,21 +252,9 @@ describe('labels', () => {
     expect(counterInfo('claude_cache_write_tokens')).toEqual({ label: 'Claude 本月缓存写入 token', kind: 'tokens' });
     for (const name of ['claude_input_tokens', 'claude_thinking_tokens'])
       expect(counterInfo(name).label).not.toBe(name);
-    for (const code of [
-      'claude_not_configured',
-      'claude_auth',
-      'claude_spend_limit',
-      'claude_budget_exhausted',
-      'claude_unavailable',
-      'claude_bad_answer',
-    ])
-      expect(signalLabel(code)).not.toBe(code);
-    expect(signalLabel('claude_spend_limit')).toBe('Mailsort Claude 工作区已达到月度消费上限');
   });
 
   it('keeps unknown codes raw', () => {
-    expect(signalLabel('brand_new')).toBe('brand_new');
-    expect(signalLabel('toString')).toBe('toString');
     expect(guardReasonLabel('d1_reads_high')).toBe('d1_reads_high');
     expect(canaryCodeLabel('llm_new_code')).toBe('llm_new_code');
     expect(counterInfo('__proto__')).toEqual({ label: '__proto__', kind: 'count' });
@@ -521,11 +325,7 @@ describe('labels', () => {
     expect(counterInfo('part_missing').label).toBe('缺失的分片');
   });
 
-  it("names the restore drill's warnings, every code a drill ends with and their metrics", () => {
-    for (const code of ['restore_drill_failed', 'restore_drill_stale']) {
-      expect(signalLabel(code), code).not.toBe(code);
-      expect(guide(code).explanation).toMatch(/恢复演练/);
-    }
+  it("names every code a restore drill ends with and its warnings' metrics", () => {
     // @ziyixi/backup-kit drill.ts: a start's refusals, a restore step's failures, its verification and the drill's own.
     for (const metric of [
       'invalid_backup',

@@ -28,8 +28,6 @@ icon = "notebook-pen"
 accent = "blue"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts).
-app_only_signals = ["access_not_configured", "maintenance_mode", "memory_unread", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 41
 worker = "memory"
 position = 44
@@ -123,3 +121,18 @@ namespace = "memory-copies"
 
 [platform.restore_drill]
 by = "storage"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "login"
+code = "access_not_configured"
+
+[[signals]]
+code = "memory_unread"
+name = "助理很久没有来读记忆"
+loss = "now"
+loss_text = "助理答话时想不起你以前说过的事"
+repair = "owner"
+owner_step = "在助理的连接设置里重新连上 Personal Cloud"
+note = "以前有人来读，最近三天一次也没有，所以是助理与 Personal Cloud 的连接断了；记忆都还在，网页照常能看能改。它再来读一次就自己恢复。"

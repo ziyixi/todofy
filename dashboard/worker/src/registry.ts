@@ -52,7 +52,9 @@ import type {
 } from './registry-types.ts';
 import { FLOW_GROUPS, FLOWS } from './registry-flows.ts';
 import { OPERATIONS } from './registry-operations.ts';
+import { SIGNAL_CARDS } from './registry-signals.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
+import { withSignals } from './signal-cards.ts';
 
 /**
  * A Durable Object namespace has no id before its Worker's first deploy: on a new account, bootstrap's `finalize`
@@ -97,7 +99,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAIL_HERO', guard: true },
     tile_metric: { kind: 'counter', name: 'ingest_today_messages' },
-    app_only_signals: ['backup_stale', 'backup_active', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'second_copy_retention_held'],
     order: 1,
   },
   {
@@ -112,7 +113,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TODOFY', guard: true },
     tile_metric: { kind: 'counter', name: 'received_24h' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_disabled', 'backup_active', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing'],
     order: 2,
   },
   {
@@ -132,7 +132,6 @@ const ENTRIES: readonly EntryDef[] = [
       probe: { url: 'https://s.ziyixi.science/robots.txt', expect: [200], content_type: 'text/plain', outside_access: true, error_rate: true },
     },
     tile_metric: { kind: 'latency' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing'],
     order: 6,
   },
   {
@@ -147,7 +146,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'WATCH', guard: true },
     tile_metric: { kind: 'counter', name: 'changes_new' },
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale'],
     order: 7,
   },
   {
@@ -167,7 +165,6 @@ const ENTRIES: readonly EntryDef[] = [
       url: 'https://www.ziyixi.science/build-info.json',
     },
     tile_metric: { kind: 'latency' },
-    app_only_signals: [],
     order: 1,
   },
   {
@@ -182,7 +179,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', binding: 'NOTION_PUBLISH', guard: false },
     tile_metric: null,
-    app_only_signals: [],
     order: 1,
   },
   {
@@ -197,7 +193,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', provider: 'fleet', binding: 'NEWSLETTER', guard: false },
     tile_metric: null,
-    app_only_signals: ['newsletter_config_current', 'newsletter_config_pending', 'newsletter_config_failed', 'newsletter_config_stale', 'newsletter_config_pinned', 'newsletter_config_unobserved', 'workload_unready', 'workload_job_failed', 'workload_image_pull_failed'],
     order: 2,
   },
   {
@@ -212,7 +207,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'self' },
     tile_metric: null,
-    app_only_signals: [],
     order: 1,
   },
   {
@@ -227,7 +221,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'FLEET', guard: false },
     tile_metric: null,
-    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'daemon_k3s_inactive', 'daemon_k3s_failed', 'daemon_k3s_missing', 'daemon_k3s_unknown', 'daemon_k3s_activating', 'daemon_k3s_deactivating', 'daemon_cloudflared_inactive', 'daemon_cloudflared_failed', 'daemon_cloudflared_missing', 'daemon_cloudflared_unknown', 'daemon_cloudflared_activating', 'daemon_cloudflared_deactivating', 'daemon_ssh_inactive', 'daemon_ssh_failed', 'daemon_ssh_missing', 'daemon_ssh_unknown', 'daemon_ssh_activating', 'daemon_ssh_deactivating', 'cluster_degraded', 'cluster_unavailable', 'cluster_unknown', 'disk_high', 'memory_high', 'deployment_pending', 'host_component_outdated', 'workload_unready', 'workload_job_failed', 'workload_image_pull_failed', 'workload_inventory_incomplete'],
     order: 8,
   },
   {
@@ -242,7 +235,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'none', reason: 'via_fleet', note: '发布记录与运行状态由服务器监控上报' },
     tile_metric: null,
-    app_only_signals: [],
     order: 3,
   },
   {
@@ -257,7 +249,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAILSORT', guard: false },
     tile_metric: { kind: 'counter', name: 'pending' },
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale', 'gmail_auth_failed', 'gmail_not_configured', 'sync_stale', 'prompt_changed', 'claude_not_configured', 'claude_auth', 'claude_unavailable', 'claude_spend_limit', 'codex_not_configured', 'codex_auth', 'codex_unavailable', 'codex_quota', 'openai_not_configured', 'openai_auth', 'openai_unavailable', 'google_not_configured', 'google_auth', 'google_unavailable'],
     order: 9,
   },
   {
@@ -272,7 +263,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'RECALL', guard: false },
     tile_metric: null,
-    app_only_signals: ['no_device', 'device_stale', 'archive_not_connected', 'archive_behind', 'no_captures', 'items_rejected', 'storage_high', 'upload_over_budget', 'reads_over_budget', 'restore_drill_failed', 'restore_drill_stale'],
     order: 10,
   },
   {
@@ -287,7 +277,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TASKS', guard: false },
     tile_metric: null,
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'mac_app_behind'],
     order: 30,
   },
   {
@@ -302,7 +291,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
     tile_metric: { kind: 'counter', name: 'active_subscriptions' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale', 'delivery_failed', 'source_unavailable', 'subscription_rejected'],
     order: 4,
   },
   {
@@ -317,7 +305,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', provider: 'fleet', binding: 'CODEX_GATEWAY', guard: false },
     tile_metric: null,
-    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'codex_gateway_unavailable', 'codex_login_invalid', 'deployment_pending', 'workload_unready', 'workload_job_failed', 'workload_image_pull_failed'],
     order: 5,
   },
   {
@@ -332,7 +319,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MODEL_ROUTER', guard: false },
     tile_metric: null,
-    app_only_signals: ['maintenance_mode', 'model_execution_unknown', 'backup_failed', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale', 'budget_premise_broken', 'provider_auth_failed', 'anthropic_spend_80', 'api_spend_limit', 'caller_spend_limit', 'machine_credential_short'],
     order: 31,
   },
   {
@@ -347,7 +333,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'ui_unavailable', 'upstream_not_configured'],
     order: 11,
   },
   {
@@ -362,7 +347,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'STORAGE', guard: false },
     tile_metric: null,
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale', 'restore_drill_failed', 'restore_drill_stale', 'vps_backup_stale', 'vps_copy_stale', 'kv_backup_stale', 'kv_copy_stale', 'code_backup_stale', 'code_drill_stale', 'copy_retention_failed', 'machine_auth_refused'],
     order: 35,
   },
   {
@@ -377,7 +361,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'UI', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured'],
     order: 36,
   },
   {
@@ -392,7 +375,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'none', reason: 'via_fleet', note: '运行状态与备份作业由服务器监控上报' },
     tile_metric: null,
-    app_only_signals: [],
     order: 4,
   },
   {
@@ -407,7 +389,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MONEY', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'maintenance_mode', 'ledger_stale', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 37,
   },
   {
@@ -422,7 +403,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', binding: 'TRACES_OPS', guard: false },
     tile_metric: null,
-    app_only_signals: ['ingest_not_configured', 'ingest_silent', 'archive_late', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 6,
   },
   {
@@ -437,7 +417,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'BOOKS', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'maintenance_mode', 'conversion_stuck', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 38,
   },
   {
@@ -452,7 +431,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'none', reason: 'via_fleet', note: '运行状态由服务器监控上报' },
     tile_metric: null,
-    app_only_signals: [],
     order: 7,
   },
   {
@@ -467,7 +445,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'PIANO', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 39,
   },
   {
@@ -482,7 +459,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'API', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 40,
   },
   {
@@ -497,7 +473,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MEMORY', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'maintenance_mode', 'memory_unread', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 41,
   },
   {
@@ -512,7 +487,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'FLOWS', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'maintenance_mode', 'run_failed', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 42,
   },
   // END service-catalog entries
@@ -846,16 +820,10 @@ export const REGISTRY: RegistryDef = {
   entries: ENTRIES,
   workers: WORKERS,
   resources: RESOURCES,
-  flows: FLOWS,
+  flows: FLOWS.map((flow) => withSignals(flow, SIGNAL_CARDS)),
   operations: OPERATIONS,
+  signals: SIGNAL_CARDS,
 };
-
-/**
- * Signals every ops_v1 entry may emit that belong to the platform rather than a stage: reachability
- * (`status_unavailable`), the guard (`guard_shed`), an operation's timed pause (`op_paused`, contracts/ops-v1
- * IMPLEMENTATION.md §1) and a pushed setting it refuses (`setting_refused`), shown on the app's card and its page.
- */
-export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed', 'op_paused', 'setting_refused'];
 
 // ---- lookups ----------------------------------------------------------------------------------------
 

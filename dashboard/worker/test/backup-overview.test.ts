@@ -183,7 +183,6 @@ describe('the backup overview', () => {
         ...(body ? { body: 'ops_v1' as const } : {}),
       },
       tile_metric: null,
-      app_only_signals: [],
       order: 95,
     });
     const registry = {

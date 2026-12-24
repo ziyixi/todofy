@@ -16,6 +16,7 @@ import {
   type EvalInput,
 } from '../src/evaluate.ts';
 import { REGISTRY, entryById } from '../src/registry.ts';
+import { cardOf } from '../src/signal-cards.ts';
 import {
   DAY,
   HOUR,
@@ -92,7 +93,7 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
     const base = input();
     const doc = status('newsletter', { health: 'ok', signals: [signal('newsletter_config_failed', 'warning')] });
     const statuses = { ...base.statuses, newsletter: doc };
-    expect(entry('newsletter').app_only_signals).toContain('newsletter_config_failed');
+    expect(cardOf(REGISTRY.signals, 'newsletter', 'newsletter_config_failed')?.stage).toBeUndefined();
     expect(state('newsletter', { statuses })).toMatchObject({ level: 'warning', reason: 'newsletter_config_failed' });
     expect(targetOf('newsletter', 'newsletter_config_failed')).toEqual({ view: 'ops', entry: 'newsletter' });
     expect(flow('daily-newsletter', { statuses }).level).toBe('ok');
@@ -284,7 +285,6 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
         body: 'ops_v1',
       },
       tile_metric: { kind: 'counter', name: 'backup_age_hours' },
-      app_only_signals: ['backup_stale'],
       order: 95,
     };
     const registry: RegistryDef = { ...REGISTRY, entries: [...REGISTRY.entries, demo] };
@@ -324,13 +324,6 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
   });
 
   it('judges the links app by its Ops status and its probe together: the worse of the two on its tile', () => {
-    expect(entry('links').app_only_signals).toEqual([
-      'backup_stale',
-      'backup_failed',
-      'second_copy_failed',
-      'second_copy_stale',
-      'second_copy_missing',
-    ]);
     expect(state('links', { statuses: {} })).toMatchObject({ level: 'unknown', reason: 'never_checked', metric: null });
     const stale = status('links', {
       health: 'degraded',
@@ -542,15 +535,10 @@ describe('flows (stage chains)', () => {
     expect(stage(gtd, 'reflect').counters.map((c) => c.name)).toEqual(['review_age_days', 'completed_7d']);
     expect(stage(gtd, 'engage').level).toBe('unmonitored'); // done in Tasks, outside the dashboard
     const statuses = { 'mail-hero': status('mail-hero'), todofy: status('todofy') };
-    const overdue = withSignals('tasks', [signal('review_overdue', 'info')], 'ok');
-    const late = flow('gtd', { statuses: { ...statuses, tasks: overdue } });
-    expect(stage(late, 'reflect').level).toBe('ok');
-    expect(stage(late, 'reflect').signals.map((s) => s.code)).toEqual(['review_overdue']);
     const stale = withSignals('tasks', [signal('gtd_stale', 'warning')]);
-    expect(stage(flow('gtd', { statuses: { ...statuses, tasks: stale } }), 'reflect')).toMatchObject({
-      level: 'warning',
-      reason: 'gtd_stale',
-    });
+    const late = stage(flow('gtd', { statuses: { ...statuses, tasks: stale } }), 'reflect');
+    expect(late).toMatchObject({ level: 'warning', reason: 'gtd_stale' });
+    expect(late.signals.map((s) => s.code)).toEqual(['gtd_stale']);
   });
 
   it('shows a hold as 已暂停 on its stage, never as a fault', () => {

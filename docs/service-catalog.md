@@ -5,7 +5,7 @@ index of those files, not a runtime service or a second infrastructure controlle
 
 | Source | Owns |
 | --- | --- |
-| `<app>/app.toml` | Application identity, its [domain](#domains), Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), its scheduled [jobs](#jobs), whom it calls, its [plugins](service-plugins.md), how a VPS service [runs](service-kit.md#releasing-to-the-vps), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
+| `<app>/app.toml` | Application identity, its [domain](#domains), Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), its scheduled [jobs](#jobs), [every error it can report](#signals), whom it calls, its [plugins](service-plugins.md), how a VPS service [runs](service-kit.md#releasing-to-the-vps), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
 | The application's committed `wrangler.toml` | Worker name, Custom Domains, resources, bindings, ordinary configuration |
 | `infra/*.tf` outside the marked catalog regions | Resource identities, policy attachment, `prevent_destroy`, storage existence, outputs, encrypted state and provider configuration |
 | GitHub's production environment and application deploy wrappers | Secret values and operational switches |
@@ -79,13 +79,18 @@ accent = "blue"
 worker = "example"             # must match the committed config's name
 url_path = "/"
 access = true
-app_only_signals = []
 order = 7                      # existing order within a Home group
 position = 12                  # unique order in the complete entry list
 [entries.status]
-type = "none"
-reason = "binding_pending"     # why Home has no status for it yet (table below)
-note = "Ops 入口已就绪，Home 绑定后接入监控"
+type = "ops_v1"                # Home asks its Ops entrypoint; `none` has a `reason` (table below) and no cards
+
+[[signals]]                    # one card for each error it can report (section Signals)
+code = "sync_failed"
+name = "同步失败"
+loss = "later"
+loss_text = "新条目晚一天才出现"
+repair = "claude"
+test = "example/faults/service.fault.test.ts"
 
 [[access]]
 key = "example"                # existing owner Access application identity
@@ -154,9 +159,7 @@ a `public_http` entry with `enabled = false`, which needs no reason. Self-hosted
 in this public catalog, monitored or not: they belong in Home's private catalogue
 ([setup](../dashboard/docs/setup.md)), whose entries are `public_http` or `link_only` today.
 
-Optional `tile_metric` is `counter` plus a counter `name`, `latency`, or `last_active`. `app_only_signals`
-lists existing public counter names that stay in the detail view. This metadata does not add a new
-signal or collector. Two probes remain: the website's `build-info.json`, and the links app's `robots.txt` beside its
+Optional `tile_metric` is `counter` plus a counter `name`, `latency`, or `last_active`. Two probes remain: the website's `build-info.json`, and the links app's `robots.txt` beside its
 `ops_v1` answer (`LINKS`, its daily backup's age and failures), so a broken Custom Domain or route still shows on its
 tile with the Worker's error rate and the probe's latency.
 
@@ -305,6 +308,55 @@ once_per = "day"               # optional: the slot is the local day, whatever i
 The work of a day has one time, and its CronJob looks every hour from then until it is given up, before midnight, in the
 job's own time zone. The Go package has no such slot yet, so only a job with
 [a program of its own](service-kit.md#releasing-to-the-vps) declares it: the Newsletter, which keeps its days itself.
+
+## Signals
+
+Every error an app can report has one card: what it is called, what the owner misses, who repairs it and which test
+proves it. Home's pages take every name and explanation from here. Home does not wait, join or repair by the cards yet:
+its ops policy still decides that, and a status still carries a severity of its own.
+
+```toml
+[[signals]]
+code = "pending_stale"             # as the status says it; `codes = ["a", "b"]` for several with the same card
+name = "邮件投递积压"                # what people see, at most 32 characters
+loss = "now"                       # now, later or nothing
+loss_text = "邮件到了，但任务和摘要里看不到"  # what that is, in the owner's words; none for `nothing`
+repair = "claude"                  # self, op, claude or owner
+wait_minutes = 60                  # how long Home waits before anyone acts
+caused_by = [{ source = "todofy", code = "app_down" }]
+dependencies = ["mail-hero/briefs"]
+stage = "mail-to-task/deliver"
+note = "先看最近一次投递的错误码，再看消费方是否在发布。"
+test = "mail-hero/faults/mail-hero.fault.test.ts"
+```
+
+| Field | Meaning |
+| --- | --- |
+| `loss` | What the owner is missing: something at once (`now`), something once it lasts (`later`), or nothing they would notice (`nothing`, whose repair is `self`). It is to replace a status's own severity: nobody has to feel how bad an error is |
+| `repair` | `self`: it passes, nobody acts. `op`: `op` names a ready T1 [operation](#operations) of the app (`op_app`: of another one). `claude`: the repair run changes the code or the configuration. `owner`: only they can, and `owner_step` is their smallest step; for a login that is theirs, money, a permission or deleting data |
+| `wait_minutes` | How long Home is to wait first, 0 to 10080. Default 30 |
+| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, this one belongs to it (Home does not join them yet). No circles |
+| `dependencies` | The app's `[[dependencies]]` whose failure this card reports, `<app>/<id>` |
+| `stage` | The flow stage that shows it, `<flow>/<stage>`. Without one only the app's own page does |
+| `held` | `true`: somebody set a switch. Shown as paused, never as a fault |
+| `note` | For whoever repairs it: where to look first and what not to do |
+| `test` | The fault test that makes the error happen. A plugin's card may name the plugin's own test |
+
+A plugin's cards are in the `plugin.toml` beside its code (`packages/<name>/` or `tools/<name>/`) and every app that
+uses the plugin has them, so a shared error is written once. A plugin's card marked `extra` is only for the apps that ask for it.
+An app takes such a card, or another app's, with `from = "<plugin or app>"` and `code`, and writes only the fields that
+differ. Where a shared card's operation is not one the app has, its repair is `claude`.
+
+Home's own cards are in `dashboard/app.toml`: about itself (`source` left out), about the account (`source =
+"cloudflare"`) and about any app (`source = "*"`, such as an app that cannot be reached). An app that can report nothing
+says why in `signals_none` instead of cards; so does a plugin.
+
+`catalog.py` refuses a card that lacks or contradicts something and writes them all to
+`dashboard/worker/src/registry-signals.ts`. `completeness.py` then finds what no card can show: a dependency whose
+failure nobody reports (Home itself reports an app it reads; another app needs a card's `dependencies`), and a new card
+without a `test`. The cards that had none when the rule came are in `tools/service-catalog/signal_baseline.json`, which
+only shrinks: `completeness.py --write-baseline` drops those that have one now. That each named test exists is checked
+where the whole repository is at hand (`//.github/scripts:generated_config_test`).
 
 ## Platform capabilities
 
@@ -520,16 +572,16 @@ One that is neither, or a poll that no longer exists, fails CI (`PLATFORM_CLOCK`
 ### What the check compares
 
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob
-in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup reports `backup_stale` among the entry's signals; a second copy is
+in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup has a `backup_stale` [card](#signals); a second copy is
 exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds, and
 one `by = "storage"` a `job` backup Storage keeps a fixed client for (`STORAGE_JOB_COPIES` in
-`tools/service-catalog/catalog.py`) with that copy's `<name>_copy_stale` among Storage's signals; every second copy of a
+`tools/service-catalog/catalog.py`) with that copy's `<name>_copy_stale` among Storage's cards; every second copy of a
 public app also has a file in the [rebuild drill](../tools/rebuild-drill/README.md)'s `apps/` that names its namespace
 (and the app, where several share one backup job), and its app stands in that drill's `BUILD.bazel`, so the copy is known
 to bring the app back on a new account; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
-`DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the entry's
-`restore_drill_failed` and `restore_drill_stale` signals or, with `job`, that CronJob; a switcher place, the app's row in its domain. A `pending`
+`DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the app's
+`restore_drill_failed` and `restore_drill_stale` cards or, with `job`, that CronJob; a switcher place, the app's row in its domain. A `pending`
 opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
@@ -544,13 +596,8 @@ that app without a list of its own: its `app.kubernetes.io/part-of` label (on th
 (lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
 the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding. Fleet's
 alerts on those workloads (a Deployment not ready, a CronJob whose last run failed) follow from their state, so a new
-workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)). An `ops_v1` VPS app lists the workload codes Fleet adds to its
-status (`workload_unready`, `workload_job_failed`, `workload_image_pull_failed`) in its `app_only_signals`, so its
-labels and the ops policy's inventory check cover them.
-
-Every code an entry lists in `app_only_signals` needs its Chinese label in Home
-([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated
-registry and fails on a code without one.
+workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)). An `ops_v1` VPS app takes Fleet's [cards](#signals) of the codes
+Fleet adds to its status (`workload_unready`, `workload_job_failed`, `workload_image_pull_failed`).
 
 The private applications follow the same rules. A private application is a directory of the private repository with an
 `app.toml` holding a top-level `target` and the same `[platform]` block (Home's tiles stay in the private catalogue).

@@ -1,0 +1,3 @@
+# Why this plugin has no cards (docs/service-catalog.md "Signals").
+id = "assistant"
+signals_none = "没有后台工作，失败时当场回答助理。"

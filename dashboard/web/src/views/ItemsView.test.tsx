@@ -214,7 +214,14 @@ describe('事项', () => {
     serve({
       ...healthy(),
       items: [
-        itemSummary({ severity: 'info', state: 'new', conclusion: null, code: 'canary_disabled', security: true }),
+        itemSummary({
+          app: 'dashboard',
+          severity: 'info',
+          state: 'new',
+          conclusion: null,
+          code: 'canary_disabled',
+          security: true,
+        }),
       ],
     });
     renderApp('#/items');

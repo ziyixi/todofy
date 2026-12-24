@@ -28,9 +28,6 @@ icon = "workflow"
 accent = "blue"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts) but `start_stuck`: only the flows that watch for changes
-# start by themselves, so that one is on Home's stage 网页监视 › 交给 Tasks.
-app_only_signals = ["access_not_configured", "maintenance_mode", "run_failed", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 42
 worker = "flows"
 position = 45
@@ -173,3 +170,31 @@ namespace = "flows-copies"
 
 [platform.restore_drill]
 by = "storage"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "login"
+code = "access_not_configured"
+
+[[signals]]
+code = "run_failed"
+name = "有自动化流程运行失败"
+loss = "now"
+loss_text = "那一次该自动做的事没有做成"
+repair = "claude"
+note = "指标是最近 7 天以失败结束的次数；其余流程和已经建好的任务不受影响。在「自动化」页面看失败运行停在哪一步、什么原因，修好后重试。"
+
+[[signals]]
+code = "start_stuck"
+name = "有自动化流程的触发检查连续失败"
+loss = "now"
+loss_text = "来源有了新变化，流程却不会开始"
+repair = "claude"
+caused_by = [
+  { source = "watch", code = "app_unreachable" },
+  { source = "watch", code = "status_unavailable" },
+  { source = "watch", code = "maintenance_mode" },
+]
+stage = "web-watch/send"
+note = "指标是两小时以上没有得到来源答复（或从来没有得到过）的流程数。看对应的来源应用（如 Watch）好不好；答复恢复后自己接着跑。"

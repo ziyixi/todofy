@@ -3,6 +3,12 @@ load("//proto/bazel:codegen.bzl", "proto_image")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "unittest_test")
 
+# The plugin's signal cards, for the catalog.
+exports_files(
+    ["plugin.toml"],
+    visibility = ["//tools:__pkg__"],
+)
+
 py_library(
     name = "compile_tools_lib",
     srcs = ["compile_tools.py"],

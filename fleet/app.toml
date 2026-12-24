@@ -25,40 +25,6 @@ icon = "server"
 accent = "slate"
 access = true
 url_path = "/"
-app_only_signals = [
-  "host_never_seen",
-  "host_stale",
-  "host_missing",
-  "daemon_k3s_inactive",
-  "daemon_k3s_failed",
-  "daemon_k3s_missing",
-  "daemon_k3s_unknown",
-  "daemon_k3s_activating",
-  "daemon_k3s_deactivating",
-  "daemon_cloudflared_inactive",
-  "daemon_cloudflared_failed",
-  "daemon_cloudflared_missing",
-  "daemon_cloudflared_unknown",
-  "daemon_cloudflared_activating",
-  "daemon_cloudflared_deactivating",
-  "daemon_ssh_inactive",
-  "daemon_ssh_failed",
-  "daemon_ssh_missing",
-  "daemon_ssh_unknown",
-  "daemon_ssh_activating",
-  "daemon_ssh_deactivating",
-  "cluster_degraded",
-  "cluster_unavailable",
-  "cluster_unknown",
-  "disk_high",
-  "memory_high",
-  "deployment_pending",
-  "host_component_outdated",
-  "workload_unready",
-  "workload_job_failed",
-  "workload_image_pull_failed",
-  "workload_inventory_incomplete",
-]
 order = 8
 worker = "fleet"
 position = 12
@@ -112,3 +78,173 @@ attempts = 1
 [plugins.programs]
 entrypoint = "FleetApi"
 access = "read"
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+code = "host_never_seen"
+name = "主机尚未报告"
+loss = "now"
+loss_text = "看不到服务器和上面的服务好不好"
+repair = "claude"
+note = "服务器从来没有交来过报告。看报告程序有没有跑起来、它的钥匙和网络。"
+
+[[signals]]
+code = "host_stale"
+name = "主机报告延迟"
+loss = "later"
+loss_text = "服务器的状态是旧的，新的故障看不出来"
+repair = "claude"
+caused_by = [{ code = "host_missing" }]
+note = "报告晚到了。看报告程序最近一次运行、它的钥匙和网络。"
+
+[[signals]]
+code = "host_missing"
+name = "主机报告中断"
+loss = "now"
+loss_text = "服务器可能停了：简报、笔记和几个私有应用会用不了"
+repair = "claude"
+note = "很久没有收到服务器的报告。先看它上面的应用从外面还能不能用：都用不了就是服务器或网络停了，还能用就是报告程序自己坏了。"
+
+[[signals]]
+codes = { daemon_k3s_inactive = "未运行", daemon_k3s_failed = "失败", daemon_k3s_missing = "缺失", daemon_k3s_activating = "启动中", daemon_k3s_deactivating = "停止中" }
+name = "系统服务 k3s {}"
+loss = "now"
+loss_text = "服务器上的服务可能都停了：简报、笔记和几个私有应用"
+repair = "owner"
+owner_step = "开着 Mac，让 Claude 从那里登录服务器，把这个系统服务重新跑起来"
+caused_by = [{ code = "host_missing" }, { code = "host_stale" }]
+note = "这是服务器最近一次报告里的状态。发布不会动服务器自己的系统服务，要登录上去看它为什么停了。"
+
+[[signals]]
+codes = { daemon_cloudflared_inactive = "未运行", daemon_cloudflared_failed = "失败", daemon_cloudflared_missing = "缺失", daemon_cloudflared_activating = "启动中", daemon_cloudflared_deactivating = "停止中" }
+name = "系统服务 cloudflared {}"
+loss = "later"
+loss_text = "Claude 登录不了服务器；上面的服务照常"
+repair = "owner"
+owner_step = "开着 Mac，让 Claude 从那里登录服务器，把这个系统服务重新跑起来"
+caused_by = [{ code = "host_missing" }, { code = "host_stale" }]
+note = "这是服务器最近一次报告里的状态。发布不会动服务器自己的系统服务，要登录上去看它为什么停了。"
+
+[[signals]]
+codes = { daemon_ssh_inactive = "未运行", daemon_ssh_failed = "失败", daemon_ssh_missing = "缺失", daemon_ssh_activating = "启动中", daemon_ssh_deactivating = "停止中" }
+name = "系统服务 ssh {}"
+loss = "later"
+loss_text = "Claude 登录不了服务器；上面的服务照常"
+repair = "owner"
+owner_step = "开着 Mac，让 Claude 从那里登录服务器，把这个系统服务重新跑起来"
+caused_by = [{ code = "host_missing" }, { code = "host_stale" }]
+note = "这是服务器最近一次报告里的状态。发布不会动服务器自己的系统服务，要登录上去看它为什么停了。"
+
+[[signals]]
+codes = { daemon_k3s_unknown = "k3s", daemon_cloudflared_unknown = "cloudflared", daemon_ssh_unknown = "ssh" }
+name = "系统服务 {} 状态未知"
+loss = "later"
+loss_text = "看不出这个系统服务好不好"
+repair = "claude"
+caused_by = [{ code = "host_missing" }, { code = "host_stale" }]
+note = "报告里读不出它的状态，不等于它停了。看报告程序最近的改动和它在服务器上读系统服务的那一步。"
+
+[[signals]]
+code = "cluster_degraded"
+name = "k3s 集群降级"
+loss = "later"
+loss_text = "服务器上有的服务可能起不来或变慢"
+repair = "claude"
+caused_by = [{ code = "cluster_unavailable" }, { code = "daemon_k3s_failed" }, { code = "host_missing" }]
+dependencies = ["platform/kubernetes", "platform/services", "platform/runtime"]
+note = "集群能用，但有部件不正常。看服务器页面里哪个部件不对。"
+
+[[signals]]
+code = "cluster_unavailable"
+name = "k3s 集群不可用"
+loss = "now"
+loss_text = "服务器上的服务可能都停了：简报、笔记和几个私有应用"
+repair = "claude"
+caused_by = [{ code = "daemon_k3s_failed" }, { code = "daemon_k3s_inactive" }, { code = "daemon_k3s_missing" }, { code = "host_missing" }]
+note = "集群的接口没有答复。看 k3s 这个系统服务、磁盘和内存。"
+
+[[signals]]
+code = "cluster_unknown"
+name = "k3s 集群状态未知"
+loss = "later"
+loss_text = "看不出服务器上的服务好不好"
+repair = "claude"
+caused_by = [{ code = "host_missing" }, { code = "host_stale" }]
+note = "报告里没有集群的状态。看报告程序的权限和它记下的错误。"
+
+[[signals]]
+code = "disk_high"
+name = "服务器磁盘使用率偏高"
+loss = "later"
+loss_text = "满了以后，服务器上的服务会写不进数据"
+repair = "claude"
+note = "看哪个卷、哪些旧镜像占得最多，改保留规则；不删数据。"
+
+[[signals]]
+code = "memory_high"
+name = "服务器内存使用率偏高"
+loss = "later"
+loss_text = "再高，服务器上的服务会被停掉重启"
+repair = "claude"
+note = "看哪个服务用得最多、最近有没有因为内存不够被重启过，再看它登记的上限。"
+
+[[signals]]
+code = "deployment_pending"
+name = "VPS 发布尚未就绪"
+loss = "later"
+loss_text = "合并的新版本还没有用上，旧版本照常在跑"
+wait_minutes = 60
+repair = "claude"
+caused_by = [
+  { code = "workload_image_pull_failed" },
+  { code = "host_missing" },
+  { source = "newsletter", code = "newsletter_unavailable" },
+  { source = "newsletter", code = "deployment_pending" },
+  { source = "codex-gateway", code = "codex_gateway_unavailable" },
+  { source = "codex-gateway", code = "deployment_pending" },
+]
+note = "发布进行中也会这样，所以先等。久了看最近一次发布里这个服务的那一步，再看它的 Pod。"
+
+[[signals]]
+code = "host_component_outdated"
+name = "VPS 的 k3s 落后于钉住版本"
+loss = "later"
+loss_text = "服务器用的还是旧版 k3s，补丁没有生效"
+wait_minutes = 1440
+repair = "claude"
+note = "比 platform/versions.json 钉住的版本旧。合并新版本后，集群里的升级任务会自己换上，发布流程会等它；一直没换上，看最近一次发布里 k3s 那一步。"
+
+[[signals]]
+code = "workload_unready"
+name = "VPS 有服务未就绪"
+loss = "now"
+loss_text = "服务器上有个服务现在用不了"
+repair = "claude"
+caused_by = [{ code = "workload_image_pull_failed" }, { code = "cluster_unavailable" }, { code = "host_missing" }]
+note = "指标是超过 10 分钟没有就绪的个数。在服务器的工作负载表里找到那一行，看它最近的发布、重启次数和就绪检查。"
+
+[[signals]]
+code = "workload_job_failed"
+name = "VPS 定时任务或新版本送达失败"
+loss = "now"
+loss_text = "服务器上有件定时的事这次没有做成"
+repair = "claude"
+caused_by = [{ code = "workload_image_pull_failed" }, { code = "cluster_unavailable" }, { code = "host_missing" }]
+note = "指标 job_ 后面是哪个任务，reason_ 是它自己记下的原因。名字以 delivery 结尾的，是合并后的新版本没有送进集群，服务还在用旧版本：看最近合并的改动和最近一次发布。下一次成功后自己恢复。"
+
+[[signals]]
+code = "workload_image_pull_failed"
+name = "VPS 有服务拉不到镜像"
+loss = "now"
+loss_text = "那个服务或定时任务起不来"
+repair = "claude"
+caused_by = [{ code = "host_missing" }]
+note = "超过 10 分钟拉不到镜像。在工作负载表里找到那一行，重新发布那个应用；不要在服务器上留一把长期的仓库钥匙。"
+
+[[signals]]
+code = "workload_inventory_incomplete"
+name = "VPS 工作负载清单不完整"
+loss = "nothing"
+repair = "self"
+note = "这一轮报告没有列全，下一轮多半就全了。"

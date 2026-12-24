@@ -27,7 +27,6 @@ group = "apps"
 icon = "mail"
 accent = "blue"
 access = true
-app_only_signals = ["backup_stale", "backup_active", "second_copy_failed", "second_copy_stale", "second_copy_missing", "second_copy_retention_held"]
 order = 1
 worker = "mail-hero"
 url_path = "/"
@@ -204,3 +203,197 @@ by = "storage"
 
 [platform.switcher]
 order = 2
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+[[signals]]
+from = "status"
+codes = ["guard_shed", "op_paused"]
+
+[[signals]]
+from = "backup"
+code = "maintenance_mode"
+stage = "mail-to-task/ingest"
+loss_text = "新邮件暂时收不进来，来信方会稍后再投"
+
+[[signals]]
+from = "backup"
+code = "backup_stale"
+caused_by = [{ code = "maintenance_mode" }]
+note = "36 小时没有完整的备份了。看备份作业记下的错误码和停在哪一步，再看存储桶的绑定。"
+
+[[signals]]
+from = "second_copy"
+code = "second_copy_stale"
+note = "Dropbox 里最新的完整副本落后 36 小时以上。看复制作业的状态和结果码。"
+
+[[signals]]
+code = "backup_active"
+name = "备份进行中"
+loss = "nothing"
+repair = "self"
+note = "备份跑完自己消失。"
+
+[[signals]]
+code = "inbound_silent"
+name = "新邮件没有进来"
+loss = "now"
+loss_text = "转发过来的邮件没有存下来，也不会变成任务"
+repair = "claude"
+caused_by = [{ code = "ingest_rejecting" }, { code = "capacity_95" }, { code = "maintenance_mode" }]
+stage = "mail-to-task/ingest"
+note = "开着转发，却 36 小时没有存下一封真邮件；有 missed 时，是 Gmail 在这段时间已经收到了至少三封。先看有没有拒收，再看来源邮箱的转发还在不在、是不是转到同一个地址；原信都还在来源邮箱里。"
+
+[[signals]]
+code = "ingest_rejecting"
+name = "今日有拒收"
+loss = "now"
+loss_text = "今天有邮件被拒在门外"
+repair = "claude"
+caused_by = [{ code = "capacity_95" }]
+stage = "mail-to-task/ingest"
+note = "指标是今天被拒的封数：到了每日封数、容量或单个发件人的份额。看数目还在不在涨，今天是一时涌进来还是来回转发成了圈。"
+
+[[signals]]
+code = "ingest_quota_80"
+name = "今日收件额度超过 80%"
+loss = "later"
+loss_text = "再来一些，今天后面的邮件会被拒收"
+repair = "self"
+stage = "mail-to-task/ingest"
+note = "额度每天重算；真的拒收了会另有一条。"
+
+[[signals]]
+code = "capacity_70"
+name = "存储容量超过 70%"
+loss = "later"
+loss_text = "再涨下去，以后会收不进新邮件"
+repair = "self"
+stage = "mail-to-task/ingest"
+note = "保留规则会自己清理到期的旧邮件；过了 85% 再请你决定。"
+
+[[signals]]
+code = "capacity_85"
+name = "存储容量超过 85%"
+loss = "later"
+loss_text = "快满了，满了就收不进新邮件"
+repair = "owner"
+owner_step = "要不要删掉更早的旧邮件；在「邮件 › 收件」的设置里能先看清单"
+caused_by = [{ code = "capacity_95" }]
+stage = "mail-to-task/ingest"
+note = "删邮件找不回来，所以只由你点头。还没处理完的邮件不会被清理。"
+
+[[signals]]
+code = "capacity_95"
+name = "存储容量超过 95%"
+loss = "now"
+loss_text = "新邮件马上收不进来"
+wait_minutes = 0
+repair = "owner"
+owner_step = "删掉更早的旧邮件；在「邮件 › 收件」的设置里能先看清单"
+stage = "mail-to-task/ingest"
+note = "删邮件找不回来，所以只由你点头。还没处理完的邮件不会被清理。"
+
+[[signals]]
+code = "parse_failed"
+name = "邮件解析失败"
+loss = "now"
+loss_text = "有几封邮件没有变成任务，原信还在"
+repair = "claude"
+stage = "mail-to-task/parse"
+note = "看这些邮件的解析错误码（needs_review 是要人看的）。原信都留着，修好解析后可以重试。"
+
+[[signals]]
+code = "pending_stale"
+name = "待处理任务积压"
+loss = "now"
+loss_text = "新邮件要晚一些才变成任务"
+repair = "claude"
+caused_by = [
+  { code = "maintenance_mode" },
+  { code = "endpoint_blocked" },
+  { code = "endpoint_paused" },
+  { code = "send_paused" },
+  { code = "force_send_paused" },
+  { code = "op_paused" },
+]
+stage = "mail-to-task/parse"
+note = "看协调器里最早的那件待办停在哪一步，和它的定时器。"
+
+[[signals]]
+code = "delivery_failed"
+name = "投递失败"
+loss = "now"
+loss_text = "有邮件没有送到「邮件 › 摘要」，不会变成任务"
+repair = "op"
+op = "retry_failed_deliveries"
+caused_by = [
+  { code = "endpoint_blocked" },
+  { source = "todofy", code = "maintenance_mode" },
+  { source = "todofy", code = "status_unavailable" },
+]
+stage = "mail-to-task/deliver"
+note = "看失败投递的错误码。内容或格式的错误不会自动重试，要先修好再投。"
+
+[[signals]]
+code = "endpoint_blocked"
+name = "投递目标已阻断"
+loss = "now"
+loss_text = "所有新邮件都不再送到「邮件 › 摘要」"
+repair = "claude"
+stage = "mail-to-task/deliver"
+note = "指标 auto_recheck 为 1 时会自己再试，先等。对方拒绝了投递用的钥匙，或答得不合约定，就先停了，免得一直撞。看阻断的原因；钥匙轮换过就核对两边是不是同一把，修好后在 Mail Hero 里解除阻断。被拒的钥匙本身要换，只有主人能换。"
+
+[[signals]]
+code = "policy_error"
+name = "策略错误"
+loss = "now"
+loss_text = "有邮件不知道该送到哪里，先停着"
+repair = "claude"
+stage = "mail-to-task/deliver"
+note = "投递规则指向的目标不存在或不允许。看是哪条规则。"
+
+[[signals]]
+code = "endpoint_paused"
+name = "投递目标已暂停"
+loss = "nothing"
+repair = "self"
+held = true
+stage = "mail-to-task/deliver"
+note = "有人在 Mail Hero 里把它暂停了；恢复后积下的邮件会接着送。"
+
+[[signals]]
+code = "force_send_paused"
+name = "强制暂停投递（部署变量）"
+loss = "nothing"
+repair = "self"
+held = true
+stage = "mail-to-task/deliver"
+note = "部署变量让投递停着；改回来后积下的邮件会接着送。"
+
+[[signals]]
+code = "send_paused"
+name = "投递已暂停（设置）"
+loss = "nothing"
+repair = "self"
+held = true
+stage = "mail-to-task/deliver"
+note = "有人在设置里把投递停了；恢复后积下的邮件会接着送。"
+
+[[signals]]
+code = "forwarding_off"
+name = "未转发（仅归档或无目标）"
+loss = "nothing"
+repair = "self"
+held = true
+stage = "mail-to-task/deliver"
+note = "现在只归档，不往外送，是设置成这样的。"
+
+[[signals]]
+code = "second_copy_retention_held"
+name = "第二副本暂停滚动保留"
+loss = "later"
+loss_text = "暂停到期后，旧快照里的邮件会被清掉"
+repair = "owner"
+owner_step = "要不要留下旧快照里的邮件；不要就等它到期自己清理"
+note = "Dropbox 里有另一条更早的快照链（迁到新账户，或协调器丢了状态），可能是那些邮件仅有的一份，所以先停 60 天不清理。指标 hold_days_left 是还剩几天。需要时按 Mail Hero 的备份文档下载并恢复。"

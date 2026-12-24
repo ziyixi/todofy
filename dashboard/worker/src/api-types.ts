@@ -20,7 +20,7 @@
  *
  * | Method                | HTTP                                  | Served by      | Budget per call                |
  * | --------------------- | ------------------------------------- | -------------- | ------------------------------ |
- * | GetRegistry           | GET  /api/v1/registry                 | Worker (no DO) | ≤ 20 KiB; ETag "<build>" → 304 |
+ * | GetRegistry           | GET  /api/v1/registry                 | Worker (no DO) | ≤ 96 KiB; ETag "<build>" → 304 |
  * | GetHomeView           | GET  /api/v1/homeView                 | DO, 1 call     | ≤ 10 KiB; ≤ 44 rows read       |
  * | GetFlowsView          | GET  /api/v1/flowsView                | DO, 1 call     | ≤ 20 KiB; ≤ 44 rows read       |
  * | GetCloudflareView     | GET  /api/v1/cloudflareView           | DO, 1 call     | ≤ 24 KiB; ≤ 44 rows read       |
@@ -92,6 +92,7 @@ import type {
   RegistryEntry,
   RegistryResource,
   RegistryWorker,
+  SignalCard as RegistrySignalCard,
   Stage,
   TileMetricDef,
 } from '@ziyixi/proto/dashboard/ui/v1/registry_wire';
@@ -161,6 +162,7 @@ export type {
   Registry,
   RegistryEntry,
   RegistryResource,
+  RegistrySignalCard,
   RegistryWorker,
   RequestWebsiteSyncResponse,
   ResourceRow,
@@ -271,8 +273,9 @@ export const BREAKDOWN_UNCLASSIFIED = 'unknown';
  */
 export const VIEW_BODY_MAX = 64 * 1024;
 export const VIEW_BODY_BUDGET = {
-  // Sixteen apps and their registered resources occupy about 16.1 KiB.
-  registry: 20 * 1024,
+  // The entries, their resources and the flows take about 20 KiB, the signal cards the rest (80 KiB on 2026-12-24).
+  // A page loads it once per release.
+  registry: 96 * 1024,
   home: 10 * 1024,
   // Six flows: 16.1 KB on the mockup day (2026-09-30), 17.4 KB in the workerd suite's full canary history with 20
   // Workers.
@@ -302,7 +305,7 @@ export const VIEW_ROWS_READ_MAX = 320;
  */
 export const VIEW_BUDGET_SOURCES = 17;
 export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET, number>> = {
-  registry: 1024,
+  registry: 4096,
   home: 256,
   flows: 0,
   cloudflare: 512,

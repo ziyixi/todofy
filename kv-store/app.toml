@@ -4,6 +4,7 @@ id = "kv-store"
 domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-kv-store"
+signals_none = "没有自己的状态入口：进程坏了由服务器页面报，备份过旧由 Storage 报。"
 
 [[entries]]
 id = "kv-store"
@@ -13,7 +14,6 @@ group = "hidden"
 icon = "server"
 accent = "slate"
 access = false
-app_only_signals = []
 order = 4
 position = 37
 # The KV service's workloads and health are part of Fleet's node status.

@@ -389,8 +389,7 @@ backup facts and re-arms or advances its alarm when needed.
 Counters: `database_ready`, `change_sequence`, available `inbox_open`, `inbox_oldest_days`, `overdue`, `completed_7d`,
 `backup_age_seconds`. Backup stale means three days without a complete backup (daily or manual),
 counted from its first step when none exists. Other signals are `gtd_stale` and `backup_failed`. Tasks stopped creating
-the weekly review task on 2026-12-07, so `review_age_days` and `review_overdue` are no longer reported (Home keeps the
-label for older statuses).
+the weekly review task on 2026-12-07, so `review_age_days` and `review_overdue` are no longer reported.
 After the Mac app's first report TaskJobs also supplies its state (`mac-app.ts`): counters `mac_app_build`,
 `mac_feed_build` (0 before a feed read succeeded) and `mac_report_age_hours`, and `mac_app_behind` once the reports
 counted six hours behind the update feed's newest release; all go away after seven days without a report.

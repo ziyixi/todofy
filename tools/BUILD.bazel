@@ -76,7 +76,7 @@ test_suite(
     ],
 )
 
-# Each app's manifest and Worker configs: tools/service-catalog/catalog.py writes them from each app.toml.
+# Each app's manifest and Worker configs, and the plugins' cards: tools/service-catalog/catalog.py writes them.
 # BEGIN service-catalog app-test-data
 APP_TEST_DATA = [
     "//api:config",
@@ -117,6 +117,19 @@ VPS_APPS = [
     "//newsletter",
     "//platform",
 ]
+
+PLUGIN_CARDS = [
+    "//packages/ai-kit:plugin.toml",
+    "//packages/backup-copy:plugin.toml",
+    "//packages/backup-kit:plugin.toml",
+    "//packages/edge-auth:plugin.toml",
+    "//packages/ops-kit:plugin.toml",
+    "//packages/settings-kit:plugin.toml",
+    "//packages/tracing:plugin.toml",
+    "//packages/worker-jobs:plugin.toml",
+    "//tools/assistant:plugin.toml",
+    "//tools/programs:plugin.toml",
+]
 # END service-catalog app-test-data
 
 # Every app's app.toml (and Worker configs), for checks that read every declaration: a new app joins by itself.
@@ -128,6 +141,13 @@ filegroup(
         "//infra/tests:__pkg__",
         "//tools:__subpackages__",
     ],
+)
+
+# The signal cards of every plugin (docs/service-catalog.md "Signals"), which the catalog adds to the apps' own.
+filegroup(
+    name = "plugin_cards",
+    srcs = PLUGIN_CARDS,
+    visibility = ["//tools:__subpackages__"],
 )
 
 # The package with each Worker's deploy-vars wrapper (and the application's own check after a release), which

@@ -5,12 +5,13 @@ import type { AppBackup } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_servi
 import watchOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-ok.json';
 import watchDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json';
 import { appBackup } from '../lib/backup';
-import { signalLabel } from '../lib/labels';
+import { signalName } from '../lib/signals';
 import { registry } from '../test/fixtures';
 import { BackupSection, healthOf, SignalsSection, StatusNotices } from './AppSections';
 
 const NOW = new Date('2026-10-01T14:05:00Z');
-const WATCH = registry().entries.find((entry) => entry.id === 'watch') as RegistryEntry;
+const REG = registry();
+const WATCH = REG.entries.find((entry) => entry.id === 'watch') as RegistryEntry;
 
 const card = (status: OpsStatus) => ({
   entry: status.app,
@@ -23,7 +24,7 @@ const card = (status: OpsStatus) => ({
 });
 
 function show(status: OpsStatus) {
-  render(<SignalsSection entry={WATCH} card={card(status)} state={undefined} now={NOW} />);
+  render(<SignalsSection reg={REG} entry={WATCH} card={card(status)} state={undefined} now={NOW} />);
 }
 
 describe("信号 on the watch app's page", () => {
@@ -39,7 +40,7 @@ describe("信号 on the watch app's page", () => {
 
   it('names its signals in Chinese, the code kept out of the text', () => {
     show(watchDegraded as unknown as OpsStatus);
-    for (const signal of watchDegraded.signals) expect(signalLabel(signal.code)).not.toBe(signal.code);
+    for (const signal of watchDegraded.signals) expect(signalName(REG, 'watch', signal.code)).not.toBe(signal.code);
     const signals = screen.getByRole('list', { name: '当前信号' });
     expect(within(signals).getByText('有监视已失效')).toBeInTheDocument();
     expect(within(signals).getByText('调度已停止')).toBeInTheDocument();
@@ -78,7 +79,7 @@ describe('备份 of an app that verifies and copies its backups', () => {
     const detail = card(status);
     render(
       <>
-        <SignalsSection entry={WATCH} card={detail} state={undefined} now={NOW} />
+        <SignalsSection reg={REG} entry={WATCH} card={detail} state={undefined} now={NOW} />
         <BackupSection backup={appBackup(detail)} extra={overview} now={NOW} />
       </>,
     );

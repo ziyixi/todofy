@@ -98,7 +98,7 @@ since included.
   second copy and the last restore with its evidence counts as `objects`; GetServiceStatus embeds it as `backup`.
 - Home's tile (ops-v1): the counter `backup_age_seconds` and `last_backup_at`; `backup_stale` (critical: no complete
   backup, scheduled or manual, for 3 days, counted from the first step while there is none) and `backup_failed`
-  (warning: the last job failed, and no job has succeeded since). Both are app-only signals (`app.toml`).
+  (warning: the last job failed, and no job has succeeded since). Both have their cards in `app.toml`.
 
 ## Second copy
 

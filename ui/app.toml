@@ -28,8 +28,6 @@ icon = "notebook-pen"
 accent = "teal"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/index.ts).
-app_only_signals = ["access_not_configured"]
 order = 36
 worker = "ui"
 position = 36
@@ -74,3 +72,8 @@ state = "stateless"
 [platform.switcher]
 order = 6
 more = true
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+[[signals]]
+from = "login"
+code = "access_not_configured"

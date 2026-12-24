@@ -3,7 +3,7 @@
  * @ziyixi/ops-kit, which checks the contract's rules before a byte leaves. Kept free of `cloudflare:workers` so Node
  * tests import it.
  *
- * Signals, each in app.toml's app_only_signals: access_not_configured (critical: it stops the owner's page, and no
+ * Signals, each a [[signals]] card of app.toml: access_not_configured (critical: it stops the owner's page, and no
  * program needs it), maintenance_mode (critical: a restore is unfinished) and the backup's and its second copy's. The
  * numbers are how many programs there are and how many calls they made in a day; which ones, and what they called, stays
  * in the app.

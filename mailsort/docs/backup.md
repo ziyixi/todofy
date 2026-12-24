@@ -88,7 +88,7 @@ scheduled. A job never rewrites or deletes a kept backup.
 
 ## Ops
 
-Home's mailsort tile reports `backup_age_seconds` and `last_backup_at`, and two app-only signals: `backup_stale`
+Home's mailsort tile reports `backup_age_seconds` and `last_backup_at`, and two signals: `backup_stale`
 (critical: no complete backup, scheduled or manual, for 3 days; before the first, 3 days after the first try) and
 `backup_failed` (warning: the last job failed). The status names the capability `op_catalog`: Home may start
 `backup_now`.

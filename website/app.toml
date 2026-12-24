@@ -3,6 +3,7 @@ version = 1
 id = "website"
 domain = "platform"
 target = "cloudflare"
+signals_none = "是静态网站，打不开由控制台的公开探测报，内容没更新由网站发布报。"
 
 [[workers]]
 # Assets-only requests are not Worker invocations; status comes from a public probe.
@@ -23,7 +24,6 @@ group = "sites"
 icon = "globe"
 accent = "violet"
 access = false
-app_only_signals = []
 order = 1
 worker = "ziyixi-website"
 # Wrangler's first Custom Domain is www, the canonical certificate boundary.

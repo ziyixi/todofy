@@ -57,7 +57,6 @@ group = "hidden"
 icon = "gauge"
 accent = "slate"
 access = true
-app_only_signals = []
 order = 1
 worker = "home"
 position = 10
@@ -479,3 +478,557 @@ by = "storage"
 
 [platform.switcher]
 order = 1
+
+# What can go wrong here, one card each (docs/service-catalog.md "Signals").
+
+# Home's findings about any app (source `*`): its reads of their status, its probes and checks of what app.toml declares.
+
+[[signals]]
+source = "*"
+code = "app_unreachable"
+name = "应用无法连接"
+loss = "now"
+loss_text = "这个应用现在可能打不开"
+repair = "op"
+op = "refresh"
+dependencies = ["personal-mcp/notes", "personal-mcp/graph", "personal-mcp/graph_review", "todofy/notes_archive", "todofy/newsletter_archive"]
+note = "控制台连着几次读不到它的状态。看绑定、它最近一次发布和它的状态入口。"
+
+[[signals]]
+source = "*"
+code = "app_down"
+name = "应用不可用"
+loss = "now"
+loss_text = "这个应用现在用不了"
+repair = "claude"
+caused_by = [{ code = "maintenance_mode" }, { code = "status_unavailable" }]
+note = "它自己说停了。看它的状态是哪里定成停的，多半另有一条说了原因。"
+
+[[signals]]
+source = "*"
+code = "app_degraded"
+name = "应用报告降级"
+loss = "now"
+loss_text = "这个应用有一部分功能不好用"
+repair = "claude"
+note = "看它状态里的错误，是哪一条让它降级。"
+
+[[signals]]
+source = "*"
+codes = { unreachable = "无法连接", http_status = "HTTP 状态异常", content_type = "响应类型不符", timeout = "请求超时", network_error = "网络错误" }
+name = "{}"
+loss = "now"
+loss_text = "从外面打不开这个网址"
+repair = "op"
+op = "refresh"
+caused_by = [{ code = "app_down" }]
+note = "控制台不登录地访问它的网址，连着失败。看那个路径、该答的状态码和最近一次发布；类型不符说明答话的不是这个应用。"
+
+[[signals]]
+source = "*"
+codes = { stale = "数据已过期", never_checked = "尚未检查", never_seen = "还没有观察到请求" }
+name = "{}"
+loss = "later"
+loss_text = "看不出这个应用现在好不好"
+repair = "op"
+op = "refresh"
+caused_by = [{ source = "dashboard", code = "tick_stale" }, { source = "dashboard", code = "usage_unavailable" }]
+note = "最近没有看过它。看控制台的定时检查、探测或用量读取为什么没有轮到它。"
+
+[[signals]]
+source = "*"
+code = "idle"
+name = "长时间没有请求"
+loss = "nothing"
+repair = "self"
+note = "最近没有人用它；有人用就消失。"
+
+[[signals]]
+source = "*"
+code = "error_rate"
+name = "错误率偏高"
+loss = "now"
+loss_text = "这个应用有一部分请求失败"
+repair = "claude"
+note = "看它最近一次发布和请求追踪里失败的请求。"
+
+[[signals]]
+source = "*"
+code = "canary_failed"
+name = "金丝雀在这一阶段失败"
+loss = "now"
+loss_text = "邮件可能变不成任务"
+repair = "claude"
+caused_by = [{ source = "dashboard", code = "canary_not_delivered" }, { source = "dashboard", code = "canary_consumer_failed" }, { source = "dashboard", code = "canary_start_failed" }]
+note = "每天寄一封假邮件走一遍全程，这一步没有过。"
+
+[[signals]]
+source = "*"
+code = "guard_apply_failed"
+name = "降载设置下发失败"
+loss = "later"
+loss_text = "额度快用完时，没能让这个应用少做一些"
+repair = "claude"
+caused_by = [{ code = "app_unreachable" }]
+note = "控制台没能让它推迟不急的工作。看它状态入口的 setGuard 答了什么。"
+
+[[signals]]
+source = "*"
+code = "capability_unreported"
+name = "声明的能力没有上报"
+loss = "later"
+loss_text = "它的备份或演练可能从来没有跑成过"
+wait_minutes = 1440
+repair = "claude"
+caused_by = [{ code = "backup_failed" }, { code = "second_copy_failed" }, { code = "restore_drill_failed" }]
+note = "app.toml 写了有这项能力（指标里是哪一项），状态里却过了期限（备份 26 小时、第二副本 3 天、演练 35 天）还没有记录：没有接上，或从来没有成功过。真的不需要，就在 app.toml 写明理由。"
+
+[[signals]]
+source = "*"
+code = "vault_copy_stale"
+name = "离线副本与在用凭据不一致"
+loss = "later"
+loss_text = "重建时拿不到这把新钥匙"
+wait_minutes = 1440
+repair = "owner"
+owner_step = "把换过的钥匙存进离线副本，刷新一次指纹"
+note = "指标是对不上的个数；只比较指纹，不读取任何值。做法在私有仓库里离线副本的说明。"
+
+# Home's own.
+
+[[signals]]
+code = "vault_copy_unchecked"
+name = "离线副本无法核对"
+loss = "later"
+loss_text = "不知道离线副本里的钥匙全不全"
+wait_minutes = 1440
+repair = "owner"
+owner_step = "按离线副本的说明刷新一次指纹"
+note = "控制台没有离线副本的指纹，或读不出来。"
+
+[[signals]]
+code = "tick_stale"
+name = "定时检查已停止"
+loss = "now"
+loss_text = "所有应用坏了都发现不了"
+wait_minutes = 0
+repair = "claude"
+note = "控制台半小时一次的检查停了。看它的定时触发、对象的闹钟和最近一轮的错误。"
+
+[[signals]]
+from = "status"
+code = "guard_shed"
+note = "额度快用完了，控制台让几个应用推迟了不急的后台工作；到时间自己恢复。"
+
+[[signals]]
+from = "backup"
+codes = ["backup_verify_failed", "backup_verify_due", "restore_drill_failed", "restore_drill_stale"]
+
+[[signals]]
+code = "usage_not_configured"
+name = "未配置用量查询令牌"
+loss = "later"
+loss_text = "额度快用完也看不出来"
+repair = "owner"
+owner_step = "在 Cloudflare 建一把只读用量的钥匙，换掉现在这把"
+note = "控制台没有读用量的钥匙。"
+
+[[signals]]
+code = "usage_unavailable"
+name = "用量数据获取失败"
+loss = "later"
+loss_text = "额度快用完也看不出来"
+repair = "op"
+op = "refresh"
+note = "指标 http_status 是 401 或 403 时，是读用量的钥匙不对；其余看用量读取的错误。"
+
+[[signals]]
+code = "config_drift"
+name = "线上配置与代码不一致"
+loss = "later"
+loss_text = "线上有东西和仓库里写的不一样，可能是被改动过"
+repair = "claude"
+note = "哪里不一样只在控制台里看，不写进公开的地方。先弄清是不是刚发布到一半，再用每日核对的 repair 改回来；碰到谁能登录、钥匙的权限，先问主人。"
+
+[[signals]]
+code = "drift_unavailable"
+name = "配置漂移检查连续失败"
+loss = "later"
+loss_text = "线上被改动了也发现不了"
+repair = "claude"
+note = "每天一次的核对连着几天没有做完。看它调用 Cloudflare 的错误。"
+
+[[signals]]
+code = "canary_start_failed"
+name = "金丝雀启动失败"
+loss = "later"
+loss_text = "不知道邮件还能不能变成任务"
+repair = "op"
+op = "canary_run"
+caused_by = [
+  { source = "mail-hero", code = "maintenance_mode" },
+  { source = "mail-hero", code = "status_unavailable" },
+  { source = "mail-hero", code = "app_unreachable" },
+]
+note = "每天寄一封假邮件走一遍全程，这次没能开始。看 Mail Hero 的 startCanary 答了什么。"
+
+[[signals]]
+code = "canary_not_delivered"
+name = "金丝雀未投递"
+loss = "now"
+loss_text = "邮件没有送到「邮件 › 摘要」，不会变成任务"
+repair = "op"
+op = "canary_run"
+caused_by = [
+  { source = "mail-hero", code = "endpoint_blocked" },
+  { source = "mail-hero", code = "delivery_failed" },
+  { source = "mail-hero", code = "app_unreachable" },
+  { source = "todofy", code = "maintenance_mode" },
+]
+note = "假邮件从 Mail Hero 出发，没有送到。看那次投递的错误码。"
+
+[[signals]]
+code = "canary_consumer_failed"
+name = "金丝雀在「邮件 › 摘要」失败"
+loss = "now"
+loss_text = "邮件送到了，但变不成任务"
+repair = "op"
+op = "canary_run"
+caused_by = [
+  { source = "todofy", code = "maintenance_mode" },
+  { source = "todofy", code = "app_unreachable" },
+  { source = "todofy", code = "gemini_budget_80" },
+  { source = "todofy", code = "gemini_budget_95" },
+  { source = "model-router", code = "maintenance_mode" },
+  { source = "model-router", code = "provider_auth_failed" },
+  { source = "model-router", code = "api_spend_limit" },
+  { source = "model-router", code = "caller_spend_limit" },
+]
+note = "假邮件送到了 Todofy，摘要没有做出来。看结果里的错误码（如 llm_quota 是模型的额度）。"
+
+[[signals]]
+code = "canary_skipped"
+name = "金丝雀已跳过（未测试链路）"
+loss = "later"
+loss_text = "邮件变任务这条路，今天没有试过"
+wait_minutes = 1440
+repair = "claude"
+caused_by = [
+  { source = "mail-hero", code = "backup_active" },
+  { source = "mail-hero", code = "send_paused" },
+  { source = "mail-hero", code = "force_send_paused" },
+  { source = "mail-hero", code = "endpoint_paused" },
+  { source = "mail-hero", code = "endpoint_blocked" },
+  { source = "mail-hero", code = "maintenance_mode" },
+  { source = "todofy", code = "processing_paused" },
+  { source = "todofy", code = "maintenance_mode" },
+]
+note = "指标名就是跳过的原因：有人让它停着、在备份、没有投递目标或缺一项能力。停着的恢复后，第二天自己再试。"
+
+[[signals]]
+code = "canary_disabled"
+name = "金丝雀已关闭"
+loss = "nothing"
+repair = "self"
+held = true
+note = "部署变量把每天的假邮件关了。"
+
+[[signals]]
+code = "ops_policy_invalid"
+name = "运维策略缺失或无效"
+loss = "later"
+loss_text = "自动维修停着，坏了没人修"
+repair = "claude"
+note = "控制台没有一份能用的运维策略。看策略的检查和最近一次设置发布。"
+
+[[signals]]
+code = "ops_out_of_window"
+name = "运维时间窗外有调用"
+loss = "later"
+loss_text = "可能有不认识的程序在用运维的连接"
+repair = "owner"
+owner_step = "在控制台看一眼这次调用是不是你的助理"
+note = "运维连接在规定的时间外又被用了一次。"
+
+[[signals]]
+code = "ops_cap_exhausted"
+name = "运维调用用完了上限"
+loss = "later"
+loss_text = "今天的自动维修停了"
+repair = "self"
+note = "每天的次数用完了，第二天重算。"
+
+[[signals]]
+code = "agent_missing"
+name = "Agent 已连续错过运维轮"
+loss = "later"
+loss_text = "助理的定时运维没有跑"
+repair = "claude"
+note = "助理连着几次没有来。看它的定时任务还在不在。"
+
+[[signals]]
+code = "connection_renewal"
+name = "连接快到期"
+loss = "later"
+loss_text = "到期后，助理连不上你的个人云"
+repair = "owner"
+owner_step = "在 claude.ai 的连接设置里重新连一次"
+note = "指标是快到期的连接数。主人重新连过后，还要把运维策略里这条连接的授权日期改成新的，提醒才消失。"
+
+[[signals]]
+code = "private_catalog_near_limit"
+name = "私有应用的登记信息快放满了"
+loss = "later"
+loss_text = "满了以后，控制台发布不了新版本"
+repair = "claude"
+note = "超过上限的四分之三了，现在一切照常。把随代码变长的清单从登记信息里拿出来，单独作为一项配置存放；不要调高上限。"
+
+[[signals]]
+code = "actions_no_runner"
+name = "GitHub 没给任务分到机器"
+loss = "later"
+loss_text = "有个任务一步都没有跑，要做的事还没做成"
+wait_minutes = 4320
+repair = "claude"
+note = "代码没有错，是 GitHub 没有空机器，macOS 上最常见。发布会隔一两个小时自己重跑，连着试三天。三天后还没有：看它要的机器种类还有没有；不改用收费的机器。"
+
+[[signals]]
+code = "actions_schedule_missed"
+name = "定时工作流超时没有运行"
+loss = "later"
+loss_text = "靠它的备份、同步或演练停了"
+repair = "claude"
+note = "指标里每个工作流后面是多少小时没有自己跑过。GitHub 的定时会晚几个小时，偶尔整次丢掉。对照它的定时配置和最近的运行。"
+
+[[signals]]
+code = "actions_workflow_disabled"
+name = "main 上有必须保持开启的工作流被停用"
+loss = "later"
+loss_text = "这个工作流管的事不再自动做"
+repair = "claude"
+note = "在 GitHub 的工作流列表里被停用或不见了。先看是谁、为什么停的：太久没有动静被 GitHub 自动停的就重新打开。"
+
+[[signals]]
+code = "actions_unavailable"
+name = "GitHub Actions 状态读取失败"
+loss = "later"
+loss_text = "发布或备份失败了也看不出来"
+wait_minutes = 360
+repair = "claude"
+note = "指标 rate_limited 为 1 是限流，会自己重试；http_status 是 401，或没有限流的 403，是只读的钥匙过期或少了权限，只有主人能换；其余看读取的错误码。"
+
+[[signals]]
+code = "actions_ci_failed"
+name = "main 上的 CI 与发布失败"
+loss = "now"
+loss_text = "合并的改动没有发布出去"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_deploy_failed"
+name = "main 上的发布控制器失败"
+loss = "now"
+loss_text = "合并的改动没有发布出去"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_deploy_state_failed"
+name = "main 上的线上状态记账失败"
+loss = "later"
+loss_text = "不知道线上跑的是哪一版"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。仓库的 Actions 变量和登记的不一样，也会在这里失败。"
+
+[[signals]]
+code = "actions_infra_auto_apply_failed"
+name = "main 上的基础设施自动应用失败"
+loss = "later"
+loss_text = "云资源的改动没有生效"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。被拦下的删除或替换要主人确认。"
+
+[[signals]]
+code = "actions_reconcile_failed"
+name = "main 上的每日核对失败"
+loss = "later"
+loss_text = "线上和代码不一致，或私有应用的新版本没有发布"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有停下的步骤（failed_step）：Require resolved infrastructure drift 是修不掉的差异，Require the private lane result 是私有发布失败。细节只在控制台里看。"
+
+[[signals]]
+code = "actions_secrets_sync_failed"
+name = "main 上的密钥同步失败"
+loss = "later"
+loss_text = "新换的钥匙没有送到应用"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。日志只写名字和错误码；钥匙的内容只在 1Password 里改。"
+
+[[signals]]
+code = "actions_settings_failed"
+name = "main 上的设置发布失败"
+loss = "later"
+loss_text = "新配置没有送到应用"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_content_config_failed"
+name = "main 上的每日简报的内容配置发布失败"
+loss = "later"
+loss_text = "简报的新设置没有送到"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_tasks_mac_failed"
+name = "main 上的「任务」的 Mac 应用发布失败"
+loss = "later"
+loss_text = "「任务」的 Mac 应用拿不到新版本"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_private_ops_failed"
+name = "main 上的私有应用定时运维失败"
+loss = "later"
+loss_text = "私有应用的定时运维没有做"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_code_backup_failed"
+name = "main 上的代码仓库备份失败"
+loss = "later"
+loss_text = "最近的代码还没有备份"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。按失败行的结果码处理（tools/code-backup/README.md）。"
+
+[[signals]]
+code = "actions_vps_drill_failed"
+name = "main 上的干净 VPS 安装演练失败"
+loss = "later"
+loss_text = "不确定服务器坏了能不能重装起来"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_account_drill_failed"
+name = "main 上的新账户重建演练失败"
+loss = "later"
+loss_text = "不确定换账户时能不能重建起来"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_dependency_audit_failed"
+name = "main 上的依赖漏洞审计失败"
+loss = "later"
+loss_text = "用到的库有漏洞也不知道"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+[[signals]]
+code = "actions_branch_cleanup_failed"
+name = "main 上的分支清理失败"
+loss = "later"
+loss_text = "旧分支没有清掉，不影响使用"
+repair = "claude"
+note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
+
+# The account's use of Cloudflare.
+
+[[signals]]
+source = "cloudflare"
+codes = { workers_requests_high = "Workers 请求", workers_cpu_ms_high = "Workers CPU 时间", d1_rows_read_high = "D1 读取行数", d1_rows_written_high = "D1 写入行数", do_requests_high = "Durable Objects 请求", do_duration_high = "Durable Objects 时长", do_rows_read_high = "Durable Objects 读取行数", do_rows_written_high = "Durable Objects 写入行数", r2_class_a_high = "R2 A 类操作", r2_class_b_high = "R2 B 类操作" }
+name = "{}用量高"
+loss = "later"
+loss_text = "用完后，所有应用会停到下个账期"
+wait_minutes = 0
+repair = "claude"
+note = "用到套餐含量的 80% 以上。在「用量」里看是谁用得最多，先让最大的那个少用；只删代码里的浪费，不停掉应用。"
+
+[[signals]]
+source = "cloudflare"
+code = "ai_neurons_high"
+name = "Workers AI 今日用量高"
+loss = "later"
+loss_text = "今天再用 Workers AI 会另外收费或失败，明天重算"
+wait_minutes = 0
+repair = "claude"
+note = "用到每天免费额度的 80% 以上。在「用量」里看是谁用得最多，只删代码里的浪费。"
+
+[[signals]]
+source = "cloudflare"
+codes = { d1_storage_high = "D1 存储（全部数据库）", do_storage_high = "Durable Objects 存储", r2_storage_high = "R2 存储" }
+name = "{}用量高"
+loss = "later"
+loss_text = "超出套餐含量，要另外收费或碰到消费上限"
+repair = "claude"
+note = "用到套餐含量的 80% 以上。在「用量」的资源表里看哪一份最大，该清理就改它的保留规则；删数据先问主人。"
+
+[[signals]]
+source = "cloudflare"
+code = "d1_database_max_high"
+name = "D1 最大单库用量高"
+loss = "later"
+loss_text = "满了以后，那个应用的新数据存不进来"
+repair = "claude"
+note = "一个数据库用到上限的 80% 以上。在「用量」的资源表里看是哪一个，改它的保留规则；删数据先问主人。"
+
+[[signals]]
+source = "cloudflare"
+code = "do_namespace_duration_high"
+name = "单个 Durable Object 命名空间时长偏高"
+loss = "later"
+loss_text = "用完后，所有应用会停到第二天"
+repair = "claude"
+caused_by = [{ code = "do_duration_high" }]
+note = "一个命名空间就占了大半的时长。看它有没有一直醒着。"
+
+[[signals]]
+source = "cloudflare"
+codes = { workers_requests_projected_high = "Workers 请求", workers_cpu_ms_projected_high = "Workers CPU 时间", d1_rows_read_projected_high = "D1 读取行数", d1_rows_written_projected_high = "D1 写入行数", do_requests_projected_high = "Durable Objects 请求", do_duration_projected_high = "Durable Objects 时长", do_rows_read_projected_high = "Durable Objects 读取行数", do_rows_written_projected_high = "Durable Objects 写入行数", r2_class_a_projected_high = "R2 A 类操作", r2_class_b_projected_high = "R2 B 类操作" }
+name = "{}预计本账期将超出上限"
+loss = "later"
+loss_text = "照这个速度，账期末所有应用会停"
+repair = "claude"
+note = "按现在的速度推算，账期结束前会超过套餐含量。在「用量」里看是谁用得最多，先让批量任务慢下来。"
+
+[[signals]]
+source = "cloudflare"
+codes = { workers_requests_exhaustion = "Workers 请求", workers_cpu_ms_exhaustion = "Workers CPU 时间", d1_rows_read_exhaustion = "D1 读取行数", d1_rows_written_exhaustion = "D1 写入行数", do_requests_exhaustion = "Durable Objects 请求", do_duration_exhaustion = "Durable Objects 时长", do_rows_read_exhaustion = "Durable Objects 读取行数", do_rows_written_exhaustion = "Durable Objects 写入行数", r2_class_a_exhaustion = "R2 A 类操作", r2_class_b_exhaustion = "R2 B 类操作" }
+name = "{}预计账期内用完"
+loss = "later"
+loss_text = "照这个速度，账期末所有应用会停"
+repair = "claude"
+note = "按近 7 天的速度，减去登记过的批量任务，账期结束前会用完；指标 days_left 是还能用几天。先让最大的那个少用；登记过的批量任务不会被自动停掉。"
+
+[[signals]]
+source = "cloudflare"
+codes = { workers_requests_anomaly = "Workers 请求", workers_cpu_ms_anomaly = "Workers CPU 时间", d1_rows_read_anomaly = "D1 读取行数", d1_rows_written_anomaly = "D1 写入行数", do_requests_anomaly = "Durable Objects 请求", do_duration_anomaly = "Durable Objects 时长", do_rows_read_anomaly = "Durable Objects 读取行数", do_rows_written_anomaly = "Durable Objects 写入行数", r2_class_a_anomaly = "R2 A 类操作", r2_class_b_anomaly = "R2 B 类操作", ai_neurons_anomaly = "Workers AI neurons " }
+name = "{}昨天用量异常偏高"
+loss = "later"
+loss_text = "一直这样，账期末额度会不够"
+wait_minutes = 0
+repair = "claude"
+note = "昨天（UTC）超过了过去四周同一星期几中位数的三倍，也没有登记的批量任务能解释。在「用量」里看那一天是谁用得最多：是预期的就登记，不是就修。"
+
+[[signals]]
+source = "cloudflare"
+codes = { d1_store_over_limit = "数据库", r2_store_over_limit = "存储桶" }
+name = "有{}超过登记的上限"
+loss = "later"
+loss_text = "数据比说好的多，以后会占满空间"
+repair = "claude"
+note = "指标里是哪一份超过了它在 app.toml 登记的大小。该清理就改它的保留规则；确实需要，就调高登记的数。"
+
+[[signals]]
+source = "cloudflare"
+code = "error_rate"
+name = "错误率偏高"
+loss = "now"
+loss_text = "有个没有登记的 Worker 在出错"
+repair = "claude"
+note = "这个 Worker 不属于任何登记的应用。在 Cloudflare 的用量里看它的名字，再看它最近一次发布。"

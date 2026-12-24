@@ -331,13 +331,6 @@ python3 tools/bazel/ci/public_names.py branch --branch <name> --base "$(git merg
 A squash commit's title repeats the pull request's. The weekly [rules audit](rules-audit.md) reads the titles that
 landed on `main` and adds the words the list lacked.
 
-On branch pushes the plan job also checks the pinned private ops policy's signal inventory against this tree
-(`ops/check_inventory.py`): every code that an `ops_v1` entry of an `app.toml` declares in `app_only_signals` must be
-in it, or Home would open an item for that code with no rule to handle it. The log shows only `OPS_INVENTORY_OK` or a
-fixed code (`OPS_INVENTORY_MISSING` with a count, `OPS_INVENTORY_CHECK_FAILED`), and a revision without the check is
-skipped. So a pull request that declares a new status code pins a private commit that lists it, with its rule, in the
-same pull request; run the script with `--list` against your checkout to see which codes are missing.
-
 The private check job restores the shared repository cache and a public Bazel action cache read-only (under main's
 save path, which is part of an entry's version, then moved to an ephemeral directory) and never saves, so unchanged
 public dependencies hit the disk cache and private outputs never reach the public Actions cache. Planning runs once in the
