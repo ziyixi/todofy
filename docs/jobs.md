@@ -185,7 +185,7 @@ for its own sake. A job has moved when its own retries, locks and catch-up are d
    CronJob is made from that, and Fleet writes its record from the CronJob's runs until the engine writes its own.
 5. Workers: the daily backups are on worker-jobs. The next job with steps to remember that has to be changed anyway
    becomes the first Workflow.
-6. Afterwards: a job may declare that releases wait for it; the framework then registers that in the platform's one
-   register of such holds, and lets go by itself at the job's limit.
+
+A release never waits for a job: one that a release cuts off goes on from its record of finished steps.
 
 The assistant's scheduled tasks and the Claude project's [scheduled runs](scheduled-runs.md) are other sets and stay so.

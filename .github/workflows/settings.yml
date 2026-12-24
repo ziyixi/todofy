@@ -69,7 +69,7 @@ jobs:
 
   # The pull request that moved the pin checked this policy with Home's own parser (private-check.yml), and the private
   # commit is on the private main (private-checkout). Home checks it again; one it refuses, such as a format that waits
-  # for its release, leaves the policy of its last release in force.
+  # for its release, leaves the last policy it accepted in force.
   home:
     name: Home
     if: github.ref == 'refs/heads/main'

@@ -851,8 +851,8 @@ def _load_worker(state: _Loading, app: str, manifest: dict, raw: object) -> None
 
 
 def _worker_secret_lists(worker: dict, app: str) -> None:
-    # Secrets every release writes again from its own inputs (Home's private registration and ops policy): still
-    # manual to the secrets map, but a rebuild makes them again, so the vault checklist leaves them out.
+    # Secrets every release writes again from its own inputs (Home's private registration): still manual to the secrets
+    # map, but a rebuild makes them again, so the vault checklist leaves them out.
     written = worker.get("release_secrets", [])
     require(
         isinstance(written, list)

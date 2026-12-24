@@ -623,8 +623,8 @@ workload, backup or drill CronJob and volume claim that no application declares.
 must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | `owner_device` | `external`,
 `vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
 marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry, but the Worker's
-`release_secrets` (a subset of `manual_secrets` that every release writes again from its own inputs, such as Home's ops
-policy and private registration parts) and its `derived_secrets` (a subset of `owner_machine_secrets` that the owner's
+`release_secrets` (a subset of `manual_secrets` that every release writes again from its own inputs, such as the parts of
+Home's private registration) and its `derived_secrets` (a subset of `owner_machine_secrets` that the owner's
 machine writes from the vault itself, Home's `VAULT_FINGERPRINTS`).
 
 Each app's Ops status reports the fingerprints of the vaulted credentials it holds (contracts/ops-v1 `credentials`), and

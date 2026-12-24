@@ -381,8 +381,8 @@ jobs:
             "$(awk -F= '$1=="release_required"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$VERIFIED"
       # The pull request gate of OPS_POLICY: the pinned private revision's compiled policy, checked with Home's own parser
-      # and registry (its private registration included) as the release step checks it, and the cards of
-      # the private apps' errors; nothing is printed or kept.
+      # and registry (its private registration included), as Home checks it when the Settings workflow writes it, and the
+      # cards of the private apps' errors; nothing is printed or kept.
       - name: Check the compiled ops policy with Home's parser and registry
         if: ${{ !inputs.verified }}
         run: |
