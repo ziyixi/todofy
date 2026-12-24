@@ -419,6 +419,28 @@ describe('retentionStep', () => {
     expect(state()).toMatchObject({ due: NOW + 2 * RETRY_MS, code: 'cut', errors: 0 });
   });
 
+  it('counts nothing as retired and deletes no folder when its batch may not start any more', async () => {
+    const dropbox = new MemoryDropbox();
+    for (const listed of daily(12)) dropbox.add('tasks-copies', listed);
+    const emptied = '/namespaces/tasks-copies/' + prefix(40).slice(0, -1);
+    dropbox.folders.add(emptied);
+    const kv = new MemoryKv();
+    const { value, started } = deps(dropbox, kv, { tasks: prefix(8) });
+    const tasks = { ...value, namespaces: new Map([['tasks-copies', 'tasks']]) };
+    const state = () => retentionState(kv).namespaces['tasks-copies'];
+    // The owner moved a batch back while the plan was being written.
+    const start = () => {
+      throw new Error('CLEANUP_PAUSED');
+    };
+    await retentionStep({ ...tasks, start }, NOW);
+    expect(state()).toMatchObject({ due: NOW + RETRY_MS, at: null, code: 'cleanup_paused', retired: 0, errors: 1 });
+    expect(dropbox.folders.has(emptied)).toBe(true);
+    await retentionStep(tasks, NOW + RETRY_MS);
+    expect(started).toHaveLength(1);
+    expect(state()).toMatchObject({ code: '', retired: 3, errors: 0 });
+    expect(dropbox.folders.has(emptied)).toBe(false);
+  });
+
   it('writes nothing on hold, retries a failure an hour later and forgets old names', async () => {
     const dropbox = new MemoryDropbox();
     dropbox.page = 7;

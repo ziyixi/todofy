@@ -326,7 +326,8 @@ export interface RetentionDeps {
   readonly proven: (app: string) => string | undefined;
   /** Creates the manifest at `key` in `namespace` (create-only) and counts its bytes. */
   readonly write: (namespace: string, key: string, body: Uint8Array) => Promise<void>;
-  /** Starts the manifest cleanup of the manifest with this id, switching the namespace's cleanup on. */
+  /** Starts the manifest cleanup of the manifest with this id, switching the namespace's cleanup on. Throws where none may
+   * start any more (the namespace rests, or another batch runs): nothing leaves then, as after any failed plan. */
   readonly start: (namespace: string, id: string, now: number) => void;
   /** Told every backup folder a plan listed, by prefix: the days the copies arrived (write-days.ts). */
   readonly listed?: (namespace: string, folders: ReadonlyMap<string, readonly ListedFile[]>) => void;
