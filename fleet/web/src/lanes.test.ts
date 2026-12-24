@@ -65,7 +65,7 @@ describe('the lanes under the load', () => {
     const found = troubles(
       [
         { observation_time: '2026-10-02T23:00:00Z', code: 'resolved_memory_high' },
-        { observation_time: '2026-10-02T22:00:00Z', code: 'release_in_progress' },
+        { observation_time: '2026-10-02T22:00:00Z', code: 'deployment_pending' },
         { observation_time: '2026-10-02T21:00:00Z', code: 'daemon_ssh_failed' },
       ],
       from,
