@@ -81,8 +81,6 @@ def load_bundle(directory: str | Path) -> dict:
             "state_root",
             "observer_node_key",
             "fleet_host",
-            "runtime_host",
-            "repository",
         },
         "BUNDLE_PROFILE_INVALID",
     )
@@ -96,13 +94,8 @@ def load_bundle(directory: str | Path) -> dict:
         and re.fullmatch(r"/(srv|var/lib)/[a-z][a-z0-9-]{0,62}", profile["state_root"]),
         "BUNDLE_PROFILE_INVALID",
     )
-    for name in ("fleet_host", "runtime_host"):
-        require(
-            isinstance(profile[name], str) and re.fullmatch(r"[a-z0-9.-]{3,253}", profile[name]),
-            "BUNDLE_PROFILE_INVALID",
-        )
     require(
-        isinstance(profile["repository"], str) and re.fullmatch(r"[a-z0-9-]+/[a-z0-9_.-]+", profile["repository"]),
+        isinstance(profile["fleet_host"], str) and re.fullmatch(r"[a-z0-9.-]{3,253}", profile["fleet_host"]),
         "BUNDLE_PROFILE_INVALID",
     )
     files = value["files"]
