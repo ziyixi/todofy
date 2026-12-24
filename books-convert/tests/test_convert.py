@@ -125,6 +125,7 @@ class Paper(unittest.TestCase):
     """Two columns are read one after the other on every page, also where that page alone would not show them."""
 
     rows: list[str]
+    text: list[str]
 
     @classmethod
     def setUpClass(cls) -> None:
