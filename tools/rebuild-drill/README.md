@@ -15,8 +15,9 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
    Todofy refuses early delivery while Storage is disconnected. The drill compares the two ledgers in both
    directions, replays a delivery and an owner decision, rejects a conflicting payload and delivers a new event.
 4. **The comparison.** Every row of every D1 database and Durable Object and every R2 object of the old account must be in
-   the new one. What does not come back is named in the app's file with the reason; anything else fails the drill, and so
-   does a name on that list that did come back. Checks that alter a restored row run after the comparison
+   the new one. What does not come back is named in the app's file with the reason; anything else fails the drill. A name
+   on that list that did come back stands in the report (`cameBack`) and fails nothing: hourly counts and receipts kept
+   for a day come back or not by the hour the drill started. Checks that alter a restored row run after the comparison
    (`afterSnapshot`). The account starts again from that same local storage.
 
 Mail Hero checks the original files, attachments, frozen payloads and delivery states. Its loopback receiver
