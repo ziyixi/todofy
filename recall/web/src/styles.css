@@ -701,17 +701,18 @@ button.session-main:focus-visible {
 }
 
 /* A narrow list (a phone): the first title takes the first line, the host, time and figures a muted second line under
-   it, and the device only when the day has another one to tell it from. The badge stands in the row's indent. */
+   it (a long host is cut), and the device follows only when the day has another one to tell it from. The badge stands
+   in the row's indent. */
 @container (width < 860px) {
   .session-line {
     flex-wrap: wrap;
-    row-gap: 0;
-    padding-left: 36px;
+    gap: 0 8px;
+    padding-left: 32px;
   }
 
   .session-line > .badge {
     order: -1;
-    margin-left: -36px;
+    margin-left: -32px;
   }
 
   .session-titles {
@@ -722,13 +723,19 @@ button.session-main:focus-visible {
     font-weight: 500;
   }
 
+  .session-device {
+    order: 1;
+  }
+
   .session-more,
   .one-device .session-device {
     display: none;
   }
 
   .session-site {
-    flex-grow: 0;
+    flex-basis: 0;
+    min-width: 5rem;
+    max-width: max-content;
     color: var(--muted);
     font-size: 13px;
     font-weight: 400;

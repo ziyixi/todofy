@@ -159,7 +159,10 @@ describe('a session row on a phone', () => {
     expect(rule('.session-line', narrow).get('flex-wrap')).toBe('wrap');
     const titles = rule('.session-titles', narrow);
     expect([titles.get('order'), titles.get('flex-basis'), titles.get('color')]).toEqual(['-1', '100%', 'var(--ink)']);
-    expect(rule('.session-site', narrow).get('color')).toBe('var(--muted)');
+    // A host is cut before the time or the figures leave its line; a second device's name comes after them.
+    const site = rule('.session-site', narrow);
+    expect([site.get('color'), site.get('flex-basis'), site.get('min-width')]).toEqual(['var(--muted)', '0', '5rem']);
+    expect(rule('.session-device', narrow).get('order')).toBe('1');
     expect(rule('.session-more,\n  .one-device .session-device', narrow).get('display')).toBe('none');
     // `display: none` of the titles hid on a phone what was read.
     expect(css).not.toMatch(/\.session-titles\s*\{[^}]*display/);
