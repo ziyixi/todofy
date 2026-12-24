@@ -1,6 +1,6 @@
 /** Same-origin owner API transport (packages/owner-client): Access cookies, JSON mutations and X-CSRF-Token: 1. */
 import { keeping } from '@ziyixi/offline-shell/quick';
-import { ApiError, sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
+import { sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 
@@ -28,6 +28,3 @@ export const api = withApiErrors(
   createHttpClient(StorageUiService, keeping(sameOriginSend(), { only: [/\/overview$/] })),
   COPY,
 );
-
-/** Whether a failure is one the owner should read, not a mistake of the page. */
-export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;

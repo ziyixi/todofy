@@ -17,7 +17,7 @@ import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { JobOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/job_overview_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import type { AttentionItem, CanaryRun, GuardView, HealthResponse, Registry } from '../src/api-types.ts';
+import type { AttentionItem, CanaryRun, GuardView, Registry } from '../src/api-types.ts';
 import { runView, newRun } from '../src/canary.ts';
 import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
@@ -302,7 +302,7 @@ describe('/health', () => {
     const { env, calls } = makeEnv();
     const response = await call(env, '/health', { jwt: null });
     expect(response.status).toBe(200);
-    expect(await response.json<HealthResponse>()).toEqual({ service: 'home', status: 'ok', build: 'abc123' });
+    expect(await response.json()).toEqual({ service: 'home', status: 'ok', build: 'abc123' });
     expectPrivate(response);
     expect(calls.views).toEqual([]);
     expect((await call(env, '/health', { method: 'POST', jwt: null })).status).toBe(405);

@@ -8,7 +8,6 @@ import subprocess
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TypedDict
 
 import binaries
 from host import directory, write_file
@@ -18,14 +17,6 @@ from config import BUNDLE_FILE_BYTES, BootstrapError, read_json, require
 
 BINARY = Path("/usr/local/bin/k3s")
 KUBECONFIG = "/etc/rancher/k3s/k3s.yaml"
-
-
-class KubectlOptions(TypedDict, total=False):
-    """kubectl's keyword options, for callers that pass them through."""
-
-    data: bytes | None
-    timeout: float
-    check: bool
 
 
 def kubectl(

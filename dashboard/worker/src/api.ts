@@ -308,10 +308,6 @@ function requiredRequestId(requestId: string): string {
   return requestId;
 }
 
-export function isReason(value: string): value is Reason {
-  return Object.hasOwn(REASONS, value);
-}
-
 /** The canaries of the registry (RunCanary's `canaries/{canary}`): only the mail flow's. */
 export const CANARY_NAMES: readonly string[] = ['canaries/mail-todofy'];
 
