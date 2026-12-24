@@ -100,7 +100,8 @@ describe('the page', () => {
     const spent = () => screen.getByText('花掉').parentElement;
     expect(spent()).toHaveTextContent('$400');
     [updateTime, cents] = ['2026-12-21T16:30:00Z', 30_000];
-    fireEvent.click(button('刷新'));
+    // Back on the page, which reads the ledger again but not its rows; 刷新 reads all there is.
+    fireEvent(window, new Event('visibilitychange'));
     await waitFor(() => expect(spent()).toHaveTextContent('$300'));
   });
 
