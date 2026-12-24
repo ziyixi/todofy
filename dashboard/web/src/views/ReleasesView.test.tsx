@@ -298,6 +298,9 @@ describe("发布's words", () => {
     expect(document.querySelector('.pc-facts')).toHaveTextContent('1 个暂缓');
     expect(screen.getByText(/手动冻结（期望 8e438df）/)).toBeInTheDocument();
     expect(screen.getByText(/耗时 42s · 闭包变更/)).toBeInTheDocument();
+    // Its commit is one of the private repository: a link into this one would lead nowhere.
+    const beta = screen.getByText(/耗时 42s · 闭包变更/).closest('tr')!;
+    expect(within(beta).getByText('8e438df').closest('a')).toBeNull();
     const details = screen.getByRole('region', { name: '明细' });
     await userEvent.setup().click(within(details).getByRole('button', { name: '私有工作流' }));
     expect(within(details).getByRole('table', { name: '私有仓库定时工作流状态' })).toHaveTextContent(

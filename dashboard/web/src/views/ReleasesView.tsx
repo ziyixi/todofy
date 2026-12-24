@@ -106,7 +106,12 @@ function Units({ registry, view, now }: { registry: Reg; view: ReleasesData; now
               {entry === null ? name : <a href={appHash(entry)}>{name}</a>}
               {KIND_LABEL[unit.kind] !== '' ? <span className="small muted">{KIND_LABEL[unit.kind]}</span> : null}
             </span>,
-            unit.source === null ? '—' : <Commit key="source" repository={repository} sha={unit.source} />,
+            unit.source === null ? (
+              '—'
+            ) : (
+              // A row the private lane wrote (it has an action) names a commit that has no page in this repository.
+              <Commit key="source" repository={unit.last_action === undefined ? repository : null} sha={unit.source} />
+            ),
             unit.verified_at === null ? (
               '—'
             ) : (
