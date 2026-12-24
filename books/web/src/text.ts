@@ -103,9 +103,46 @@ export const chapterOfBlock = (text: Text, block: string): number =>
   lastChapter(text, (chapter) => chapter.b <= blockNumber(block));
 export const chapterAt = (text: Text, letter: number): number => lastChapter(text, (chapter) => chapter.s <= letter);
 
+/** The first chapter that has something of a page of the file; the last one when none has. */
+export function chapterOfPage(text: Text, page: number): number {
+  const at = text.chapters.findIndex((chapter) => chapter.p1 >= page);
+  return at < 0 ? text.chapters.length - 1 : at;
+}
+
+/** About which page of the file a letter of the book stands on: headings and chapters say their page, a line between. */
+export function pageAt(text: Text, letter: number): number {
+  let [from, page] = [0, 1];
+  let [to, next] = [text.n, text.pages];
+  const known = (at: number, there: number): void => {
+    if (at <= letter && at >= from) [from, page] = [at, there];
+    else if (at > letter && at < to) [to, next] = [at, there];
+  };
+  for (const { s, n, p, p1 } of text.chapters) {
+    known(s, p);
+    known(s + n, p1);
+  }
+  for (const heading of text.toc) known(heading[5], heading[4]);
+  return Math.round(page + share(letter - from, to - from) * Math.max(0, next - page));
+}
+
 /** The number printed on a page of the file; null before the first numbered one. */
 export const printed = (text: Pick<Manifest, 'offset'>, page: number): number | null =>
   page - text.offset > 0 ? page - text.offset : null;
+
+/** The printed numbers a book has, from the first to the last; null when nobody knows them. */
+export function printedPages(text: Pick<Manifest, 'offset' | 'pages'>): readonly [first: number, last: number] | null {
+  const last = printed(text, text.pages);
+  return last === null ? null : [Math.max(1, 1 - text.offset), last];
+}
+
+/** Where a page of the file is among the printed ones, in words. */
+export function pageWords(text: Pick<Manifest, 'offset' | 'pages'>, page: number): string {
+  const pages = printedPages(text);
+  if (page < 1) return '去第几页';
+  if (pages === null) return `第 ${String(page)} / ${String(text.pages)} 张`;
+  const number = printed(text, page);
+  return number === null ? `正文前第 ${String(page)} 页` : `第 ${String(number)} / ${String(pages[1])} 页`;
+}
 
 export const share = (part: number, whole: number): number => (whole > 0 ? Math.min(1, Math.max(0, part / whole)) : 0);
 

@@ -4,6 +4,8 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from books_convert.contents import Entry, contents
+from books_convert.flow import Outline
 from books_convert.model import Block, Cell
 from books_convert.styles import escape, strip
 
@@ -33,7 +35,7 @@ class Written:
     """The book as the reader takes it."""
 
     chapters: list[Chapter] = field(default_factory=list)
-    contents: list[tuple[int, str, int, str, int, int]] = field(default_factory=list)
+    contents: list[Entry] = field(default_factory=list)
     search: list[tuple[int, str, int, str]] = field(default_factory=list)
 
 
@@ -191,8 +193,9 @@ def _cuts(blocks: list[Block], outlined: bool) -> int:
     return enough
 
 
-def write(blocks: list[Block], body: float, *, outlined: bool) -> Written:
-    """Rows, chapters, contents and search rows of the whole book."""
+def write(blocks: list[Block], body: float, outline: Outline, *, outlined: bool) -> Written:
+    """Rows, chapters, contents and search rows of the whole book. `outlined` says that the headings have the ranks of
+    the file's own outline."""
     for n, b in enumerate(blocks):
         b.ident = f"b{n}"
     _links(blocks)
@@ -200,6 +203,7 @@ def write(blocks: list[Block], body: float, *, outlined: bool) -> Written:
     out, cut = Written(), _cuts(blocks, outlined)
     here = Chapter("", blocks[0].page if blocks else 1)
     out.chapters.append(here)
+    places: dict[str, tuple[int, int]] = {}
     at = k = 0
     while k < len(blocks):
         b = blocks[k]
@@ -215,7 +219,6 @@ def write(blocks: list[Block], body: float, *, outlined: bool) -> Written:
             out.chapters.append(here)
         if b.kind == "h":
             here.title = here.title or (strip(b.html) if opens else "")
-            out.contents.append((b.level, strip(b.html), len(out.chapters) - 1, b.ident, b.page, at))
         run = [b]
         if b.kind == "li":
             while k + len(run) < len(blocks) and blocks[k + len(run)].kind in ("li", "more"):
@@ -223,10 +226,12 @@ def write(blocks: list[Block], body: float, *, outlined: bool) -> Written:
         here.rows.append(_list(run) if b.kind == "li" else _row(b, body))
         for one in run:
             words = _words(one)
+            places[one.ident] = (len(out.chapters) - 1, at)
             if words:
                 out.search.append((len(out.chapters) - 1, one.ident, one.page, words))
             at += len(words)
             here.letters += len(words)
             here.page_end = max(here.page_end, one.page_end)
         k += len(run)
+    out.contents = contents(blocks, outline, places)
     return out

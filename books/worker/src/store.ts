@@ -481,6 +481,15 @@ export class Store extends MeteredStore {
     this.setMeta('converter_seen', String(now));
   }
 
+  /** The newest edition of its books that a converter said it makes; 0 before the first. */
+  converterEdition(): number {
+    return Number(this.getMeta('converter_edition') ?? 0);
+  }
+
+  seeEdition(edition: number): void {
+    this.setMeta('converter_edition', String(edition));
+  }
+
   /** Puts a book in the converter's queue: its text, if it has one, stays readable. */
   enqueue(book: BookRow, now: number): void {
     // The converter's own steps name the book too, so its trace shows the wait and the work as one.

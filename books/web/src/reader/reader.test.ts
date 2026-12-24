@@ -1,5 +1,6 @@
 import { el } from '@ziyixi/ui-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanRows } from '../clean.ts';
 import { Outbox } from '../outbox.ts';
 import { Reading } from '../reading.ts';
 import type { Text } from '../text.ts';
@@ -7,7 +8,7 @@ import { LAKE, lakeText } from '../test/library.ts';
 import { serve } from '../test/server.ts';
 import { frame } from './frame.ts';
 import type { Geometry } from './geometry.ts';
-import { letterOf, type Leaf, type Spot } from './position.ts';
+import { blockIn, letterOf, pageStart, spotIn, type Leaf, type Spot } from './position.ts';
 import { Reader } from './reader.ts';
 
 /**
@@ -130,6 +131,77 @@ describe('a chapter that does not load', () => {
     await later(0);
     expect(reader.leaf?.sheet.style.transform).toBe(at);
     expect(reader.spot?.letter).toBe(30);
+  });
+
+  it('leaves the reader where they are when the line leads there', async () => {
+    const reader = reading();
+    await reader.open(PLACE);
+    screen.lost = 0;
+    await reader.goLetter(5);
+    expect([reader.leaf?.chapter, reader.page]).toEqual([1, 3]);
+    await later(2000);
+    expect(place()).toBe(70);
+  });
+});
+
+describe('two jumps in a row', () => {
+  it('end where the last one leads, whichever chapter comes first', async () => {
+    const reader = reading();
+    await reader.open(PLACE);
+    const first = reader.goLetter(5);
+    await reader.goLetter(65);
+    await first;
+    expect([reader.leaf?.chapter, reader.page]).toEqual([1, 2]);
+    await Promise.all([reader.goLetter(65), reader.goLetter(25)]);
+    expect([reader.leaf?.chapter, reader.page]).toEqual([0, 2]);
+  });
+});
+
+describe('a page of the file', () => {
+  // The first paragraph crosses into page 8, the code into page 9; the note was gathered from page 10.
+  const rows = [
+    '<p id="b2" data-p="7">01234<a class="pg" data-p="8"></a>56789</p>',
+    '<pre id="b3" data-p="8">01234567<a class="pg" data-p="9"></a>89</pre>',
+    '<ul id="b4" data-p="11"><li id="b5" data-p="11">0123456789</li><li id="b6" data-p="12">0123456789</li></ul>',
+  ];
+  const note = el('section', { class: 'notes' }, el('p', { id: 'b9', 'data-p': '10' }, '0123456789'));
+  const text = el('div', {}, cleanRows(rows, lakeText), note);
+  const leaf = { chapter: 1, text } as unknown as Leaf;
+
+  it('begins at its first block or inside the one that crosses into it', () => {
+    const start = (page: number): unknown => {
+      const spot = pageStart(lakeText, leaf, page);
+      return spot && [spot.block, spot.offset, spot.page];
+    };
+    expect([1, 7, 8, 9, 12].map(start)).toEqual([
+      ['b2', 0, 7],
+      ['b2', 0, 7],
+      ['b2', 5, 8],
+      ['b3', 8, 9],
+      ['b6', 0, 12],
+    ]);
+    // Nothing stands on page 10 but a note: the next page is where the text goes on.
+    expect(start(10)).toEqual(['b4', 0, 11]);
+    expect(start(13)).toBeNull();
+  });
+
+  it('is said of a place inside a block', () => {
+    const block = blockIn(text, 'b3') ?? expect.unreachable();
+    // Fifty letters on the sheet stand for the chapter's sixty.
+    expect(spotIn(lakeText, leaf, block, 9)).toEqual({ chapter: 1, block: 'b3', offset: 9, page: 9, letter: 63 });
+  });
+
+  it('opens where it begins, and says so', async () => {
+    const reader = reading();
+    await reader.open(PLACE);
+    // The sheets of these tests are empty: a page nobody finds is the last of its chapter.
+    await reader.goPage(3);
+    expect([reader.leaf?.chapter, reader.page]).toEqual([0, 3]);
+    expect(reader.frame.way.hidden).toBe(false);
+    reader.frame.way.click();
+    await later(0);
+    expect([reader.leaf?.chapter, reader.page]).toEqual([1, 3]);
+    expect(reader.frame.quick.jump.textContent).toBe('第 7 / 10 页');
   });
 });
 

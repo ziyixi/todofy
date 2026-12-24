@@ -21,6 +21,8 @@ export const BACKUP_FORMAT = 'books-backup-v1';
 const REVISIONS_SKIPPED = 100;
 /** `meta` rows a backup leaves out: the store's own version, which a new object has too. */
 const EXCLUDED_META = 'schema_version';
+/** What a converter that only asks for work leaves in an empty shelf: no reason to refuse a copy that comes later. */
+const NO_DATA_ROWS = { meta: "key = 'converter_edition'" };
 
 /** The owner's files as the manifest names them, once each is whole: a part on its way may still be sent again. */
 function originals(sql: SqlStorage) {
@@ -42,6 +44,7 @@ const job = sqlBackup({
   excluded: { tables: DERIVED_TABLES, meta_keys: [EXCLUDED_META] },
   order: 'key',
   rowFilters: { meta: `key != '${EXCLUDED_META}'` },
+  noDataRows: NO_DATA_ROWS,
   evidence: originals,
   around: (name, id, run) => step(`backup.${name}`, [`books-${id}`], run),
 });

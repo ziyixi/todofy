@@ -608,22 +608,20 @@ export function roundCases(): void {
       expect(real.state).toBe('approved_pending_fix');
     });
 
-    it('approves again at a fix run what a run gave back, at most the attempts allow per item, then leaves it to the owner', async () => {
+    it('approves at once what a run gave back with a new plan, at most the attempts allow per item, then leaves it to the owner', async () => {
       const h = await ready(auto(2));
       const item = await raised(h, 'synthetic_capacity');
-      const giveUp = async (now: number) => {
+      const giveUp = async (now: number, state: string) => {
         const plan = draft({ summary: text('Synthetic: change the other step.') });
         const lock = await lockOf(h, now);
         expect(await report(h, lock, item, { result: 'failed', plan }, now + MINUTE)).toMatchObject({
           ok: true,
-          item: { state: 'needs_owner' },
+          item: { state },
         });
       };
-      await giveUp(FIX);
-      // Outside a fix-run window nothing is approved; the next run's list approves it again and hands it out.
+      await giveUp(FIX, 'approved_pending_fix');
       expect(code(await h.guard.fixList('ops', FIX + 6 * HOUR))).toBe('out_of_window');
-      expect(fresh(h, item.number).state).toBe('needs_owner');
-      await giveUp(FIX + DAY);
+      await giveUp(FIX + DAY, 'needs_owner');
       // Two approvals in the attempts' window: the third stays with the owner, and a run may only explain it.
       expect(await handed(h, FIX + 2 * DAY)).toEqual([[], [item.id]]);
       expect(fresh(h, item.number)).toMatchObject({ state: 'needs_owner', approved: null });

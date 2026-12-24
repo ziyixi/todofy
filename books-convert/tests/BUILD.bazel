@@ -22,6 +22,7 @@ py_library(
 
 _MODULES = [
     "test_content",
+    "test_contents",
     "test_convert",
     "test_cut",
     "test_scan",

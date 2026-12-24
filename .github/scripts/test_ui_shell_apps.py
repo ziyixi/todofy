@@ -1,6 +1,7 @@
 """The shared app switcher (packages/ui-shell/src/apps.ts) matches each app's own app.toml (name, icon, accent) and
 Worker routes, and every app lists the same apps: each owner page gets the private apps' rows from Home's ShellApps
-(its Worker binds it and writes them into the page), and Home only makes rows a switcher can draw."""
+(its Worker binds it and writes them into the page), and Home only makes rows a switcher can draw. The owner's public
+site is a row too, but has no switcher of its own."""
 
 import re
 import sys
@@ -29,7 +30,7 @@ WRITES_ROWS = re.compile(r"\b(?:withShellApps|shellAssets|privateShellApps)\(")
 LINE = re.compile(
     r"\{ id: '(?P<id>[a-z0-9-]+)', name: '(?P<name>[^']+)', group: '(?P<group>[a-z]+)', "
     r"icon: '(?P<icon>[a-z0-9-]+)', hue: '(?P<hue>[a-z]+)', host: '(?P<host>[a-z0-9-]+)', path: '(?P<path>/[^']*)', "
-    r"order: (?P<order>\d+) \},"
+    r"order: (?P<order>\d+)(?P<more>, more: true)?(?P<site>, site: true)? \},"
 )
 
 
@@ -116,16 +117,28 @@ class UiShellApps(unittest.TestCase):
     def test_every_listed_owner_app_is_in_the_switcher(self):
         listed = {app["id"] for app in switcher_apps()}
         for entry_id, (_, entry) in entries().items():
-            if entry.get("group") == "apps":
+            if entry.get("group") in {"apps", "sites"}:
                 with self.subTest(entry=entry_id):
                     self.assertIn(entry_id, listed, "a Home app tile without a switcher line")
+
+    def test_only_a_public_site_opens_apart_from_the_owner_apps(self):
+        known = entries()
+        for app in switcher_apps():
+            with self.subTest(app=app["id"]):
+                _, entry = known[app["id"]]
+                self.assertEqual(app["site"] is not None, entry["group"] == "sites")
+                self.assertEqual(app["site"] is not None, entry["access"] is False)
 
     def test_every_page_gets_the_private_rows_from_home(self):
         """The private apps are never in apps.ts, so a page lists them only when its Worker asks Home's ShellApps and
         writes the answer into the page: every switcher app's Worker binds it (Home serves its own) and calls one of
-        @ziyixi/ui-shell/inject's writers."""
+        @ziyixi/ui-shell/inject's writers. The public site draws no switcher, and must not learn of them."""
         for app in switcher_apps():
             with self.subTest(app=app["id"]):
+                if app["site"] is not None:
+                    _, config = serving_config(app)
+                    self.assertNotIn("SHELL", {service["binding"] for service in config.get("services", [])})
+                    continue
                 path, config = serving_config(app)
                 if config["name"] == HOME_WORKER:
                     self.assertIn("class ShellApps extends WorkerEntrypoint", HOME_SHELL_TS.read_text())

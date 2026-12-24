@@ -207,6 +207,7 @@ def reuse_worker_secrets(value: dict, result: dict[str, str]) -> None:
                 "CF_ANALYTICS_TOKEN",
                 "RECEIVE_ADDRESS",
                 "OPS_FIX_GRANT_KEY",
+                "REPAIR_WAKE_TOKEN",
             }:
                 source = prefix + "_" + name
                 if source in result and result[source] != item:

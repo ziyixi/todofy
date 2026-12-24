@@ -4,7 +4,8 @@ import { sign } from '../icons.ts';
 import { clamp, pagePicture, printed } from '../text.ts';
 import type { Reader } from './reader.ts';
 
-const WIDE = '(min-width: 900px)';
+/** On a window this wide it stands beside the text. */
+export const WIDE = '(min-width: 900px)';
 
 export class Original {
   private readonly reader: Reader;
@@ -41,7 +42,7 @@ export class Original {
     );
     reader.frame.root.append(this.root);
     reader.frame.tools.original.addEventListener('click', () => this.toggle());
-    reader.frame.pageButton.addEventListener('click', () => this.toggle());
+    reader.frame.quick.original.addEventListener('click', () => this.toggle());
     this.image.addEventListener('load', () => this.image.classList.remove('waiting'));
     this.image.addEventListener('error', () => {
       if (!this.root.hidden) toast('这一页的照片没有打开，检查一下网络', { tone: 'danger' });
