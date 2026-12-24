@@ -138,7 +138,7 @@ describe('owner reminder actions', () => {
     serve(scenario, () => apiError(404, 'not_found'));
     renderApp('#/items');
     expect(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' })).toBeInTheDocument();
-    expect(screen.getByText('影响：不知道有几次发信或采编到底成没成')).toBeInTheDocument();
+    expect(screen.getByText('影响：不知道有几次发信到底成没成')).toBeInTheDocument();
     expect(screen.queryByText(/需要你|不用处理/)).toBeNull();
   });
 
