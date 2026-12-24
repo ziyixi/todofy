@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import {
   CODE_CLIENT_ID,
@@ -89,10 +88,10 @@ describe('the code backup in the status', () => {
   it('waits a day and a half for the first backup and eight days for the first drill', () => {
     expect(codeOps({ since: now - CODE_STALE_MS, at: null, drill: null }, now).signals).toEqual([]);
     expect(codeOps({ since: now - CODE_STALE_MS - 1, at: null, drill: null }, now).signals).toEqual([
-      { code: 'code_backup_stale', severity: Severity.WARNING, metrics: { has_backup: 0 } },
+      { code: 'code_backup_stale', metrics: { has_backup: 0 } },
     ]);
     expect(codeOps({ since: now - CODE_DRILL_STALE_MS - 1, at: now, drill: null }, now).signals).toEqual([
-      { code: 'code_drill_stale', severity: Severity.WARNING, metrics: { has_drill: 0 } },
+      { code: 'code_drill_stale', metrics: { has_drill: 0 } },
     ]);
   });
 
@@ -104,8 +103,8 @@ describe('the code backup in the status', () => {
     expect(codeOps({ since: 0, at: now - 37 * HOUR, drill: now - 9 * 24 * HOUR }, now)).toEqual({
       counters: { code_backup_age_hours: 37, code_drill_age_hours: 216 },
       signals: [
-        { code: 'code_backup_stale', severity: Severity.WARNING, metrics: { has_backup: 1 } },
-        { code: 'code_drill_stale', severity: Severity.WARNING, metrics: { has_drill: 1 } },
+        { code: 'code_backup_stale', metrics: { has_backup: 1 } },
+        { code: 'code_drill_stale', metrics: { has_drill: 1 } },
       ],
     });
   });

@@ -280,6 +280,29 @@ func TestAJobsRecordIsWhatItsNewestLookLeft(t *testing.T) {
 	}
 }
 
+// A daily job that looks again every hour fails each time until it can go on: it has not recovered while it looks.
+func TestTheLastRunThatEndedCountsWhileTheNextOneGoes(t *testing.T) {
+	const before, last, now = "2026-12-24T17:00:00Z", "2026-12-24T18:00:03Z", "2026-12-24T19:00:00Z"
+	running := cronJob(fakes.Object{"lastScheduleTime": now, "lastSuccessfulTime": before, "active": []any{fakes.Object{}}})
+	failed := func(started string) any { return ended("Failed", started, fakes.Object{"exitCode": 3}) }
+	byHand := ended("Succeeded", "2026-12-24T18:20:00Z", fakes.Object{"exitCode": 0, "finishedAt": "2026-12-24T18:21:00Z"})
+	for name, c := range map[string]struct {
+		failed, succeeded fakes.Object
+		want              string
+		code              int32
+	}{
+		"the one before failed":         {list(failed(last)), list(), degraded, 3},
+		"it failed before a success":    {list(failed("2026-12-24T16:00:03Z")), list(), starting, 0},
+		"one by hand succeeded since":   {list(failed(last)), list(byHand), starting, 0},
+		"only its own first try failed": {list(failed("2026-12-24T19:00:02Z")), list(), starting, 0},
+	} {
+		found, _ := inventoryOf(t, map[string]any{cronJobsKey: list(running), failedKey: c.failed, succeededKey: c.succeeded}, nil)
+		if row := found.GetJobs()[0]; row.GetState() != c.want || row.GetLastExitCode() != c.code || row.GetActiveCount() != 1 {
+			t.Errorf("%s: %v, want %s", name, row, c.want)
+		}
+	}
+}
+
 func TestAFailedScheduleSaysWhyItsNewestRunEnded(t *testing.T) {
 	const run, before = "2026-12-13T12:50:02Z", "2026-12-12T12:00:00Z"
 	schedule := cronJob(fakes.Object{"lastScheduleTime": "2026-12-13T12:50:00Z", "lastSuccessfulTime": "2026-12-12T12:58:00Z"})

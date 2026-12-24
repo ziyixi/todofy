@@ -73,6 +73,7 @@ _KIND = run_pb.RunFailure_Kind
 _ATTEMPT_KINDS = {
     "timeout": _KIND.NODE_BUDGET,
     "authentication": _KIND.MODEL_ERROR,
+    "quota": _KIND.MODEL_ERROR,
     "rate_limit": _KIND.MODEL_ERROR,
     "unavailable": _KIND.MODEL_ERROR,
     "invalid_output": _KIND.MODEL_ERROR,

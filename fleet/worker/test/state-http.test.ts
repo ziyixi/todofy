@@ -208,7 +208,7 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
       expect((await vps.status()).app).toBe(app);
       await expect(vps.setGuard({ level: 'normal', reason: '', until: null })).rejects.toThrow('invalid_input');
     }
-    // Only an app Fleet reports for (STATUS_APPS, generated from app.toml), named by the binding.
+    // Only an app Fleet reports for (the keys of SIGNALS, generated from app.toml), named by the binding.
     for (const props of [undefined, {}, { app: 'fleet' }, { app: 'mail-hero' }, { app: 1 }]) {
       await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('unavailable');
     }

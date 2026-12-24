@@ -413,6 +413,12 @@ def load(root: Path, apps: Mapping[str, dict]) -> Signals:
         if "signals_none" in manifest:
             none[app] = _silent(app, manifest, shared)
             continue
+        status = manifest["entries"][0]["status"]
+        need(
+            status["type"] == ("self" if app == HOME_APP else "ops_v1") or status.get("reason") == "binding_pending",
+            f'{app}.signals (a status of type "{status["type"]}" carries no error: give it type = "ops_v1" first, with '
+            'provider = "fleet" for a service on the VPS, or signals_none with the reason)',
+        )
         cards = _app_cards(app, manifest, shared, HOME_APP if app == HOME_APP else manifest["entries"][0]["id"])
         need(bool(cards), f"{app}.signals (no card: write one for each error, or signals_none with the reason)")
         if app == HOME_APP:
@@ -602,6 +608,31 @@ def _value(value: object) -> str:
     if isinstance(value, dict):
         return "{ " + ", ".join(f"{name}: {_value(item)}" for name, item in value.items()) + " }"
     return json.dumps(value)
+
+
+def status_files(signals: Signals, apps: Mapping[str, dict]) -> dict[str, str]:
+    """`<app>/worker/src/signals.ts`: every code the app's status may carry, each with what it costs the owner. An app
+    whose status another one answers has none: its cards stand by its name in that app's file."""
+    provider = {app: data["entries"][0]["status"].get("provider") for app, data in apps.items()}
+    files = {}
+    for app, cards in signals.emitted.items():
+        if provider[app] is not None:
+            continue
+        behind = sorted(other for other, by in provider.items() if by == app)
+        if behind:
+            body = "".join(
+                f"  {name if '-' not in name else _quoted(name)}: {{\n{_losses(signals.emitted[name], '    ')}  }},\n"
+                for name in sorted([app, *behind])
+            )
+        else:
+            body = _losses(cards, "  ")
+        head = HEADER.format(source="app.toml and its plugins")
+        files[f"{app}/worker/src/signals.ts"] = f"{head}\nexport const SIGNALS = {{\n{body}}} as const;\n"
+    return files
+
+
+def _losses(cards: Iterable[Card], indent: str) -> str:
+    return "".join(f"{indent}{card.code}: '{card.loss}',\n" for card in cards)
 
 
 HOME_FILE = "dashboard/worker/src/registry-signals.ts"

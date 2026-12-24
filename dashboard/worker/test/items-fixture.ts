@@ -50,7 +50,7 @@ export function item(overrides: Partial<Item> = {}): Item {
     severity: 'critical',
     state: 'new',
     etag: 'i1-a',
-    signature: '["critical",null,[],null]',
+    signature: '[null,[],null]',
     active: true,
     first_seen: NOW - DAY,
     opened_at: NOW - DAY,

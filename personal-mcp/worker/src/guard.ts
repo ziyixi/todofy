@@ -20,7 +20,7 @@
  * tests import it directly.
  */
 import { create } from '@ziyixi/proto/protobuf';
-import { GuardLevel, GuardStateSchema, OpsService, Severity, type GuardState } from '@ziyixi/proto/ops/v1/ops_pb';
+import { GuardLevel, GuardStateSchema, OpsService, type GuardState } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
@@ -121,13 +121,12 @@ export function applyGuard(kv: GuardKv, request: GuardRequest, now: number): wir
 
 /** The status's part of the guard: its state, and the info signal `guard_shed` (`seconds_left`, rounded up) while shed. */
 export function guardOps(shed: Shed | null, now: number) {
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] =
+  const signals: { code: 'guard_shed'; metrics: Record<string, number> }[] =
     shed === null
       ? []
       : [
           {
             code: 'guard_shed',
-            severity: Severity.INFO,
             metrics: { seconds_left: Math.max(0, Math.ceil((shed.until - now) / 1000)) },
           },
         ];

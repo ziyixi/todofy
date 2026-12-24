@@ -70,6 +70,22 @@ class MacAppChangedTest(unittest.TestCase):
         self.git("tag", f"tasks-mac-v{version}")
         self.feed.write_text(f"<sparkle:shortVersionString>{version}</sparkle:shortVersionString>")
 
+    def head(self, ref: str) -> str:
+        return subprocess.check_output(["git", "rev-parse", ref], cwd=self.root, text=True).strip()
+
+    def run_script(self, *arguments: str) -> tuple[str, str]:
+        """What the script prints, and what it writes to the step's outputs, for a push to main."""
+        output = self.feed.parent / "output"
+        output.write_text("")
+        with (
+            contextlib.chdir(self.root),
+            patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"}),
+            patch("sys.argv", ["mac_app_changed.py", *arguments, "--github-output", str(output)]),
+            contextlib.redirect_stdout(io.StringIO()) as printed,
+        ):
+            mac_app_changed.main()
+        return printed.getvalue(), output.read_text()
+
     def decide(self, ref: str = "refs/heads/main", event: str = "push") -> tuple[bool, str]:
         return mac_app_changed.decide(self.root, {"GITHUB_EVENT_NAME": event, "GITHUB_REF": ref})
 
@@ -100,6 +116,19 @@ class MacAppChangedTest(unittest.TestCase):
                 self.release(f"1.0.{number}")
                 self.assertTrue(self.decide()[0])
 
+    def test_main_compares_with_the_release_that_people_have(self) -> None:
+        self.write({"tasks/mac/Sources/App.swift": "app 2"})
+        # A run that published its release but not the feed failed; without the feed no Mac learns of that release.
+        self.git("tag", "tasks-mac-v1.0.2")
+        self.assertEqual(self.decide(), (False, "build reason=files count=1 tasks/mac/Sources/App.swift"))
+        # A release may name a later commit than the run that compares, and share it with an older release.
+        self.write({"links/worker.ts": "2"})
+        self.git("tag", "-f", "tasks-mac-v1.0.2")
+        self.release("1.0.3")
+        self.assertTrue(self.decide()[0], "two releases on one commit")
+        self.git("checkout", "-q", "--detach", "HEAD^")
+        self.assertEqual(self.decide(), (True, "unchanged base=tasks-mac-v1.0.3"))
+
     def test_a_branch_builds_only_its_own_change(self) -> None:
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.git("checkout", "-q", "-b", "topic")
@@ -119,14 +148,9 @@ class MacAppChangedTest(unittest.TestCase):
     def test_in_doubt_the_app_is_built(self) -> None:
         self.assertEqual(self.decide(event="workflow_dispatch"), (False, "build reason=by_hand"))
         self.assertEqual(self.decide("refs/heads/topic"), (False, "build reason=no_base"))
-        # A run that published its release but not the feed failed; without the feed no Mac learns of that release.
-        self.git("tag", "tasks-mac-v1.0.2")
-        self.git("tag", "-d", "tasks-mac-v1.0.1")
-        self.assertEqual(self.decide(), (False, "build reason=feed"))
         self.feed.unlink()
         self.assertEqual(self.decide(), (False, "build reason=feed"))
         self.release("1.0.3")
-        self.git("tag", "-d", "tasks-mac-v1.0.2")
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.git("checkout", "-q", "-b", "topic")
         self.write({mac_app_changed.WORKFLOW: "name: Another\n"})
@@ -136,6 +160,49 @@ class MacAppChangedTest(unittest.TestCase):
         self.assertEqual(self.decide(), (False, "build reason=generation"))
         self.git("tag", "-d", "tasks-mac-v1.0.3")
         self.assertEqual(self.decide(), (False, "build reason=no_base"))
+
+    def test_a_release_names_a_commit_that_github_accepts(self) -> None:
+        """GitHub refuses a release on a commit whose workflow files differ from main's."""
+        settings = ".github/workflows/settings.yml"
+        comment = {"proto/tasks/ui/tasks.proto": "// A task.\nmessage Task {}\n"}
+        cases: tuple[tuple[str, dict[str, str], str], ...] = (
+            ("main stands where it was", {}, "built"),
+            ("the app changed, no workflow", {"tasks/mac/Sources/App.swift": "app 3"}, "built"),
+            ("a workflow changed", {settings: "on: push\n", "links/worker.ts": "1"}, "newest"),
+            ("a workflow and a comment changed", {settings: "on: push\n", **comment}, "newest"),
+            ("a workflow and the app changed", {settings: "on: push\n", "tasks/mac/Sources/App.swift": "app 3"}, ""),
+        )
+        self.git("remote", "add", "origin", str(self.root))
+        for number, (case, files, expected) in enumerate(cases):
+            with self.subTest(case=case):
+                self.git("checkout", "-q", "-B", "main", "tasks-mac-v1.0.1")
+                self.write({"tasks/mac/Sources/App.swift": "app 2"})
+                # What the checkout action leaves: its own commit as main's, whatever main is by now.
+                self.git("update-ref", "refs/remotes/origin/main", "main")
+                self.git("branch", f"built-{number}")
+                if files:
+                    self.write(files)
+                commits = {"built": self.head(f"built-{number}"), "newest": self.head("main"), "": ""}
+                self.git("checkout", "-q", "--detach", f"built-{number}")
+                self.assertEqual(mac_app_changed.release_commit(self.root), commits[expected])
+        # Main's own run of that change builds both, because neither is released.
+        self.git("checkout", "-q", "main")
+        self.assertEqual(self.decide(), (False, "build reason=files count=1 tasks/mac/Sources/App.swift"))
+
+    def test_the_release_asks_the_script_which_commit_it_names(self) -> None:
+        release = workflow_data(ROOT / mac_app_changed.WORKFLOW)["jobs"]["release"]["steps"]
+        checkout, choose, _, publish = release
+        self.assertEqual(checkout["with"], {"fetch-depth": "0", "persist-credentials": "false"})
+        self.assertIn("mac_app_changed.py --release --github-output", choose["run"])
+        commit = f"steps.{choose['id']}.outputs.commit"
+        self.assertEqual((publish["if"], publish["env"]["TARGET"]), (f"{commit} != ''", f"${{{{ {commit} }}}}"))
+        self.git("remote", "add", "origin", str(self.root))
+        head = self.head("main")
+        for commits, line in ((head, f"MAC_APP release commit={head}"), ("", "::notice::main has a newer app: ")):
+            with self.subTest(line=line), patch.object(mac_app_changed, "release_commit", return_value=commits):
+                printed, written = self.run_script("--release")
+                self.assertEqual(written, f"commit={commits}\n")
+                self.assertTrue(printed.startswith(line), printed)
 
     def test_the_workflow_asks_the_script_before_it_takes_a_mac(self) -> None:
         jobs = workflow_data(ROOT / mac_app_changed.WORKFLOW)["jobs"]
@@ -147,17 +214,7 @@ class MacAppChangedTest(unittest.TestCase):
         )
         self.assertEqual((jobs["build"]["needs"], jobs["build"]["runs-on"]), ("inputs", "macos-26"))
         self.assertEqual(jobs["build"]["if"], "needs.inputs.outputs.unchanged != 'true'")
-        output = Path(self.feed.parent) / "output"
-        with (
-            contextlib.chdir(self.root),
-            patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"}),
-            patch("sys.argv", ["mac_app_changed.py", "--github-output", str(output)]),
-            contextlib.redirect_stdout(io.StringIO()) as printed,
-        ):
-            mac_app_changed.main()
-        self.assertEqual(
-            (output.read_text(), printed.getvalue()), ("unchanged=true\n", "MAC_APP unchanged base=tasks-mac-v1.0.1\n")
-        )
+        self.assertEqual(self.run_script(), ("MAC_APP unchanged base=tasks-mac-v1.0.1\n", "unchanged=true\n"))
 
     def test_the_names_it_leaves_out_still_exist(self) -> None:
         names = [str(path.relative_to(ROOT)) for name in mac_app_changed.INPUTS for path in (ROOT / name).rglob("*")]

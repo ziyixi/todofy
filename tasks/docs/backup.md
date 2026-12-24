@@ -30,8 +30,8 @@ secret, credential or binding to another app; "Infra apply" created the bucket (
   newest passed restore drill proved. Every other complete backup and every incomplete prefix older than the new one
   are deleted. A job never rewrites another backup; its last step, tried again after a failure, may write its own
   manifest once more.
-- Home's Tasks tile shows the last backup's age (`backup_age_seconds`), and raises `backup_stale` (critical: no
-  complete backup for 3 days) and `backup_failed` (warning: the last job failed).
+- Home's Tasks tile shows the last backup's age (`backup_age_seconds`), and raises `backup_stale` (no
+  complete backup for 3 days) and `backup_failed` (the last job failed).
 
 Owner edits continue while a job runs (about a minute), so the copy is a fuzzy snapshot: an edit made meanwhile may
 or may not be in it. The manual restore tool warns when the manifest's two change sequences differ, and it refuses a backup
@@ -90,7 +90,7 @@ Alarm copies it under its keys in `tasks-backups`, the manifest last, never whil
 
 - The jobs object's status reports `second_copy`: `not_configured` (no binding), `waiting`, `copying`, `ok` or `failed`
   with its code. Home's Tasks status reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed,
-  and the warnings `second_copy_failed` (its code counted), `second_copy_stale` (no copy of a backup from the last three
+  and `second_copy_failed` (its code counted), `second_copy_stale` (no copy of a backup from the last three
   days) and `second_copy_missing` (a check found the newest copy no longer whole). Its state is the jobs object's key
   `second_copy`, never in D1.
 - **New account.** Before its first copy the object checks the namespace (the package's

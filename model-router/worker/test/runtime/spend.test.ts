@@ -331,10 +331,10 @@ describe('Monthly spend limits and caller policies on the Router', () => {
           severity: 'warning',
           metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
         },
-        { code: 'api_spend_limit', severity: 'warning', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
+        { code: 'api_spend_limit', severity: 'critical', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
         {
           code: 'caller_spend_limit',
-          severity: 'warning',
+          severity: 'critical',
           metrics: {
             count: 3,
             caller_todofy: used('todofy', anthropic),

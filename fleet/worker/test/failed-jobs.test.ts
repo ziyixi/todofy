@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import appsFixture from '../../../contracts/fleet-report-v1/fixtures/workload_apps.json';
 import failureFixture from '../../../contracts/fleet-report-v1/fixtures/workload_job_failure.json';
+import type { App } from '../src/apps.ts';
 import { statusSnapshot } from '../src/health.ts';
 import { parseReport } from '../src/report.ts';
 
 const NOW = Date.parse('2026-10-03T00:00:00Z');
 const read = (value: unknown) => parseReport(JSON.stringify(value), 'vps', '1', NOW);
 /** The metrics of an app's `workload_job_failed` signal for a report, or undefined without one. */
-const failedJobs = (report: unknown, app: string) =>
+const failedJobs = (report: unknown, app: App) =>
   statusSnapshot(app, read(report), NOW, NOW, { publicHost: 'h' }).signals.find(
     (item) => item.code === 'workload_job_failed',
   )?.metrics;
@@ -31,7 +32,7 @@ describe('Failed job names', () => {
     });
   });
   it('says why a failed job ended in its name, with the exit code as the value', () => {
-    expect(failedJobs(failureFixture, 'sample')).toEqual({ count: 1, job_sample_backup_oom_killed: 137 });
+    expect(failedJobs(failureFixture, 'fleet')).toEqual({ count: 1, job_sample_backup_oom_killed: 137 });
     const [job] = failureFixture.workload_inventory.jobs;
     const withJobs = (...jobs: object[]) => ({
       ...failureFixture,
@@ -40,7 +41,7 @@ describe('Failed job names', () => {
     // A deadline leaves no exit code; an alias too long to carry the reason keeps its plain name.
     const deadline = { ...job, last_failure: 'deadline_exceeded', last_exit_code: undefined };
     const long = 'sample-' + 'x'.repeat(25);
-    expect(failedJobs(withJobs(deadline, { ...deadline, workload_key: long }), 'sample')).toEqual({
+    expect(failedJobs(withJobs(deadline, { ...deadline, workload_key: long }), 'fleet')).toEqual({
       count: 2,
       job_sample_backup_deadline_exceeded: 1,
       [`job_${long.replace(/-/g, '_')}`]: 1,
@@ -64,7 +65,7 @@ describe('Failed job names', () => {
       job: { name: `jobs/${alias}`, late: true, recent_runs: recent },
     });
     const metrics = (...jobs: object[]) =>
-      failedJobs({ ...failureFixture, workload_inventory: { ...failureFixture.workload_inventory, jobs } }, 'sample');
+      failedJobs({ ...failureFixture, workload_inventory: { ...failureFixture.workload_inventory, jobs } }, 'fleet');
     // The run of today has not started: the one before says why. A run that went well since ends an older reason.
     expect(
       metrics(

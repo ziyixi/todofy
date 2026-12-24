@@ -761,10 +761,11 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const ops = await harness.mf.getWorker('router-ops-probe');
     const before = (await (await ops.fetch(origin)).json()) as {
       counters: Record<string, number>;
-      signals: { code: string }[];
+      signals: { code: string; metrics: Record<string, number> }[];
     };
     expect(before.counters.interrupted).toBe(1);
-    expect(before.signals.map((signal) => signal.code)).toContain('model_execution_unknown');
+    const unknown = before.signals.find((signal) => signal.code === 'model_execution_unknown');
+    expect(unknown?.metrics).toEqual({ count: 1, oldest_minutes: 1440, provider_google: 1 });
     await harness.mf.dispatchFetch(origin + '/__test/cleanup');
     const states = Object.fromEntries(
       (await harness.db.prepare('SELECT id, state FROM requests').all<{ id: string; state: string }>()).results.map(

@@ -14,6 +14,7 @@ import { NewsletterUiService } from '@ziyixi/proto/newsletter/ui/v1/newsletter_u
 import { shellAssets, type ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import { ownerApi, ownerService, type OwnerCall, type OwnerServiceEnv } from '@ziyixi/worker-kit/owner-service';
 import { forward, ownerAssertion, upstreamOrigin } from './upstream.ts';
+import { SIGNALS } from './signals.ts';
 
 interface Env extends OwnerServiceEnv {
   readonly ASSETS: Fetcher;
@@ -58,7 +59,7 @@ async function pageServed({ ASSETS, PUBLIC_HOST }: Env): Promise<boolean> {
 }
 
 export const Ops = opsEntrypoint<Env>({
-  status: statelessStatus('newsletter-console', {
+  status: statelessStatus('newsletter-console', SIGNALS, {
     access_not_configured: service.accessProblems,
     ui_unavailable: pageServed,
     upstream_not_configured: (env) => upstreamOrigin(env.NEWSLETTER_ORIGIN) !== null,

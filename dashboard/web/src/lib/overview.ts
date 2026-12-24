@@ -194,6 +194,7 @@ const PROVIDERS: Readonly<Record<string, string>> = {
   gemini: 'Gemini',
   openai: 'OpenAI',
   workers_ai: 'Workers AI',
+  cloudflare: 'Workers AI',
   codex: 'Codex',
 };
 export const providerName = (id: string): string => (Object.hasOwn(PROVIDERS, id) ? (PROVIDERS[id] as string) : id);

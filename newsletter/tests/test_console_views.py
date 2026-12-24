@@ -79,6 +79,7 @@ def _failure(attempts, nodes=None, stop="", deadline=600):
         # Cut off at or after the run's whole deadline (600 s here).
         ("interrupted", "2026-10-28T14:10:00+00:00", KIND.RUN_DEADLINE),
         ("interrupted", "2026-10-28T14:05:00+00:00", KIND.INTERRUPTED),
+        ("quota", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("rate_limit", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("invalid_output", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("unavailable", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),

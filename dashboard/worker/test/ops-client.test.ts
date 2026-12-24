@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { OpsApp } from '../src/api-types.ts';
 import { REGISTRY } from '../src/registry.ts';
+import type { SignalCard } from '../src/signal-cards.ts';
 import mailHeroOk from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-ok.json';
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import mailHeroMaintenance from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-maintenance.json';
@@ -119,7 +120,7 @@ interface Wrapper {
 const status = (app: OpsApp, valid: unknown): Wrapper => ({
   app,
   method: 'status',
-  call: (env) => opsStatus(env, app),
+  call: (env) => opsStatus(env, app, REGISTRY.signals),
   valid,
 });
 const setGuard = (app: OpsApp, valid: unknown): Wrapper => ({
@@ -230,7 +231,7 @@ describe('only the methods of the services each app implements', () => {
   it('calls each app through the binding its registry entry names', async () => {
     for (const app of OPS_APPS) {
       const { env, calls } = recordingEnv({});
-      await opsStatus(env, app);
+      await opsStatus(env, app, REGISTRY.signals);
       expect(calls.map((call) => [call.app, call.method])).toEqual([[app, 'status']]);
     }
   });
@@ -263,7 +264,30 @@ describe('only the methods of the services each app implements', () => {
   it('reads the status of an app that joined later, but keeps only the answer of the app it called', () => {
     const newer = { ...(watchOk as Record<string, unknown>), app: 'newer-app' };
     expect(conform(OpsStatusSchema, newer)).toEqual(newer);
-    for (const app of OPS_APPS) expect(asStatus(app)(newer)).toBeNull();
+    for (const app of OPS_APPS) expect(asStatus(app, REGISTRY.signals)(newer)).toBeNull();
+  });
+
+  it('takes how bad an error is from its card, whatever the app says of it or if it says nothing', () => {
+    const cards: SignalCard[] = [
+      { source: 'watch', code: 'missed_now', name: '现在就少', loss: 'now', repair: 'claude' },
+      { source: '*', code: 'missed_later', name: '拖久了才少', loss: 'later', repair: 'claude' },
+      { source: 'watch', code: 'costs_nothing', name: '不少什么', loss: 'nothing', repair: 'self' },
+      { source: 'mail-hero', code: 'elsewhere', name: '别的应用的', loss: 'now', repair: 'claude' },
+    ];
+    const signals = [
+      { code: 'missed_now', metrics: {} },
+      { code: 'missed_later', severity: 'critical', metrics: {} },
+      { code: 'costs_nothing', severity: 'critical', metrics: {} },
+      { code: 'elsewhere', severity: 'info', metrics: {} },
+    ];
+    const read = asStatus('watch', cards)({ ...(watchOk as Record<string, unknown>), health: 'degraded', signals });
+    expect(read?.signals.map(({ code, severity }) => [code, severity])).toEqual([
+      ['missed_now', 'critical'],
+      ['missed_later', 'warning'],
+      ['costs_nothing', 'info'],
+      // No card of this app has it: Home counts it as something missed later and has the card written.
+      ['elsewhere', 'warning'],
+    ]);
   });
 
   it('lists exactly the declared methods per app', () => {
@@ -346,12 +370,12 @@ describe('error handling for every method', () => {
 describe("answers are read with the contract's rules", () => {
   it('accepts every valid fixture unchanged', () => {
     for (const status of [mailHeroOk, mailHeroDegraded, mailHeroMaintenance])
-      expect(asStatus('mail-hero')(status)).toEqual(status);
+      expect(asStatus('mail-hero', REGISTRY.signals)(status)).toEqual(status);
     for (const status of [todofyOk, todofyDegraded, statusUnavailable])
-      expect(asStatus('todofy')(status)).toEqual(status);
-    expect(asStatus('todofy')(mailHeroOk)).toBeNull();
-    for (const status of [watchOk, watchDegraded]) expect(asStatus('watch')(status)).toEqual(status);
-    expect(asStatus('watch')(todofyOk)).toBeNull();
+      expect(asStatus('todofy', REGISTRY.signals)(status)).toEqual(status);
+    expect(asStatus('todofy', REGISTRY.signals)(mailHeroOk)).toBeNull();
+    for (const status of [watchOk, watchDegraded]) expect(asStatus('watch', REGISTRY.signals)(status)).toEqual(status);
+    expect(asStatus('watch', REGISTRY.signals)(todofyOk)).toBeNull();
     for (const guard of [guardNormal, guardShedMail, guardShedTodofy, guardShedWatch])
       expect(asGuardState(guard)).toEqual(guard);
     for (const result of [startQueued, startPausedBlocked, startPausedSend, startMaintenance, startNoEndpoint]) {
@@ -380,7 +404,7 @@ describe("answers are read with the contract's rules", () => {
     eager: true,
   });
   const OUTPUTS: Readonly<Record<string, (value: unknown) => unknown>> = {
-    OpsStatus: asStatus('mail-hero'),
+    OpsStatus: asStatus('mail-hero', REGISTRY.signals),
     GuardState: asGuardState,
     StartCanaryResult: asStartCanaryResult,
     CanaryDelivery: asCanaryDelivery,
@@ -424,10 +448,10 @@ describe("answers are read with the contract's rules", () => {
       guard: { ...guardNormal, note: 'owner@example.com' },
       signals: [{ code: 'send_paused', severity: 'warning', metrics: {}, text: 'Mail from owner@example.com' }],
     };
-    const read = asStatus('mail-hero')(leaky);
+    const read = asStatus('mail-hero', REGISTRY.signals)(leaky);
     expect(read).not.toBeNull();
     expect(JSON.stringify(read)).not.toContain('owner@');
-    expect(read).toEqual({ ...mailHeroOk, signals: [{ code: 'send_paused', severity: 'warning', metrics: {} }] });
+    expect(read).toEqual({ ...mailHeroOk, signals: [{ code: 'send_paused', severity: 'info', metrics: {} }] });
   });
 
   it('reads a new waiting_code or start reason (additive within ops-v1) but never free text', () => {
@@ -444,12 +468,9 @@ describe("answers are read with the contract's rules", () => {
     expect(asStartCanaryResult({ event_id: null, state: 'paused', reason: 'owner@example.com' })).toBeNull();
     // Open only for a consumer: a producer (a strict read, the generated JSON Schema) keeps to the list.
     expect(contractErrors('CanaryResult', { state: 'processing', waiting_code: 'gemini_cooldown' })).not.toEqual([]);
-    // A new value of a closed enum (a state, a severity, a health) is refused: the flows branch on it.
-    expect(asStatus('mail-hero')({ ...mailHeroOk, health: 'fine' })).toBeNull();
+    // A new value of a closed enum (a state, a health) is refused: the flows branch on it.
+    expect(asStatus('mail-hero', REGISTRY.signals)({ ...mailHeroOk, health: 'fine' })).toBeNull();
     expect(asCanaryDelivery({ state: 'retrying', attempts: 1 })).toBeNull();
-    expect(
-      asStatus('mail-hero')({ ...mailHeroOk, signals: [{ code: 'x', severity: 'urgent', metrics: {} }] }),
-    ).toBeNull();
   });
 
   it('refuses null for every REQUIRED enum and message (non_null), so no flow meets a state it cannot branch on', async () => {
@@ -461,9 +482,8 @@ describe("answers are read with the contract's rules", () => {
     expect(asCanaryResult({ state: null })).toBeNull();
     expect(asStartCanaryResult({ event_id: null, state: null })).toBeNull();
     expect(asGuardState({ ...guardNormal, level: null })).toBeNull();
-    expect(asStatus('mail-hero')({ ...mailHeroOk, health: null })).toBeNull();
-    expect(asStatus('mail-hero')({ ...mailHeroOk, guard: null })).toBeNull();
-    expect(asStatus('mail-hero')({ ...mailHeroOk, signals: [{ code: 'x', severity: null, metrics: {} }] })).toBeNull();
+    expect(asStatus('mail-hero', REGISTRY.signals)({ ...mailHeroOk, health: null })).toBeNull();
+    expect(asStatus('mail-hero', REGISTRY.signals)({ ...mailHeroOk, guard: null })).toBeNull();
     // So the canary's tick never reads a delivery or a result without a state (applyDelivery's switch has no default).
     expect(await callOps(() => Promise.resolve({ state: null, attempts: 0 }), asCanaryDelivery)).toEqual({
       ok: false,

@@ -92,11 +92,11 @@ A drill ends `ok`, or with one reason: `no_backup`, `manifest_invalid`, `manifes
 `count_mismatch`, `integrity_failed`, or `provider_error` and `scratch_error`, which say the drill could not run rather
 than that the backup is wrong. Ops reports:
 
-- `restore_drill_failed` (warning): an app's newest drill ended with a finding other than those two, or Storage's own
+- `restore_drill_failed`: an app's newest drill ended with a finding other than those two, or Storage's own
   drill failed. A drill that ends with one of those two takes back no earlier finding: it stays until a drill runs. A new app's `no_backup` is no finding: its drill waits for the first backup and looks again every day.
   Metric `apps` counts them; `app_<app>` (1) names each app and `reason_<reason>` counts each finding (hyphens as
   underscores, within ops-v1's 12 metrics), so Home's item says which drill failed and why.
-- `restore_drill_stale` (warning, the same metrics): an app without a passed drill for 35 days, counted from its first
+- `restore_drill_stale` (the same metrics): an app without a passed drill for 35 days, counted from its first
   drill while it has none, or a new app still without a backup 3 days after its first drill (`reason_no_backup`).
 - Counters `drill_<app>_age_hours` cover up to 17 apps alongside 15 other counters (apps with their own monthly drill —
   `mailsort`, `personal-mcp`, `watch` — report `restore_drill_age_hours` on their own Ops status while Storage still

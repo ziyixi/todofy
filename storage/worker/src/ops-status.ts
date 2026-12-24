@@ -3,28 +3,28 @@
  * StorageState's own facts (state.ts) and written by ops-kit's `writeStatus`, which keeps the contract's rules. Kept free
  * of `cloudflare:workers` so Node tests import it.
  *
- * Signals: maintenance_mode (critical, while a restore is unfinished: every request is refused), backup_stale and
- * backup_failed (backup.ts), second copy status (backup-copy), provider_not_connected (warning), the newest provider error while it still occurs (newer
+ * Signals: maintenance_mode (while a restore is unfinished: every request is refused), backup_stale and
+ * backup_failed (backup.ts), second copy status (backup-copy), provider_not_connected, the newest provider error while it still occurs (newer
  * than the last success, or for a full Dropbox the last successful write): provider_connection_invalid and
- * provider_insufficient_space (critical), provider_unavailable (info: a rate limit or outage that usually passes) and
- * provider_error (warning, any other reason), quota_warning (warning, from 80% of the quota) and quota_exceeded
- * (critical, at the quota: tier-B writes are refused), scan_stale (warning: no object scan set the namespace totals
- * for SCAN_STALE_SIGNAL_MS while Dropbox is connected), and restore_drill_failed and restore_drill_stale (warning,
- * drill.ts with Storage's own drill from restore.ts; metrics `apps`, `app_<app>`, `reason_<reason>`), vps_backup_stale (warning, vps-backup.ts; metric `has_backup`),
- * vps_copy_stale (warning, vps-copy.ts), code_backup_stale and code_drill_stale (warning, code-backup.ts; metrics
- * `has_backup`, `has_drill`), copy_retention_failed (warning, copy-retention.ts: a second copy's rolling retention
- * keeps failing; metric `namespaces`) and machine_auth_refused (warning, refusals.ts: many refused application keys in
+ * provider_insufficient_space, provider_unavailable (a rate limit or outage that usually passes) and
+ * provider_error (any other reason), quota_warning (from 80% of the quota) and quota_exceeded
+ * (at the quota: tier-B writes are refused), scan_stale (no object scan set the namespace totals
+ * for SCAN_STALE_SIGNAL_MS while Dropbox is connected), and restore_drill_failed and restore_drill_stale (drill.ts
+ * with Storage's own drill from restore.ts; metrics `apps`, `app_<app>`, `reason_<reason>`), vps_backup_stale (vps-backup.ts; metric `has_backup`),
+ * vps_copy_stale (vps-copy.ts), code_backup_stale and code_drill_stale (code-backup.ts; metrics
+ * `has_backup`, `has_drill`), copy_retention_failed (copy-retention.ts: a second copy's rolling retention
+ * keeps failing; metric `namespaces`) and machine_auth_refused (refusals.ts: many refused application keys in
  * a UTC day; metric `refused`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
  * backup_age_seconds, `drill_<app>_age_hours` per app,
  * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours, copy_retention_retired and
  * second_copy_at_ms and machine_refused_today.
  */
-import { copySignals, type CopyFacts } from '@ziyixi/backup-copy';
+import { copyOps as secondCopyOps, type CopyFacts } from '@ziyixi/backup-copy';
+import { backupOps } from '@ziyixi/backup-kit';
 import { joinParts, writeStatus, type SignalFacts, type StatusPart } from '@ziyixi/ops-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type { JobReport } from '@ziyixi/worker-jobs';
-import { BACKUP_STALE_MS, backupOps, type BackupFacts } from './backup.ts';
+import { BACKUP_STALE_MS, type BackupFacts } from './backup.ts';
 import { codeOps, type CodeBackupState } from './code-backup.ts';
 import { retentionOps, type RetentionState } from './copy-retention.ts';
 import { drillOps, type DrillState, type OwnDrill } from './drill.ts';
@@ -35,6 +35,7 @@ import { kvOps, type KvBackupState } from './kv-backup.ts';
 import { kvCopyOps, type KvCopyState } from './kv-copy.ts';
 import { vpsOps, type VpsBackupState } from './vps-backup.ts';
 import { copyOps, type VpsCopyState } from './vps-copy.ts';
+import { SIGNALS } from './signals.ts';
 
 /** scan_stale: no scan set the namespace totals for this long (a week); one repeats by itself a day earlier (scan.ts). */
 export const SCAN_STALE_SIGNAL_MS = 7 * 86_400_000;
@@ -78,21 +79,24 @@ export interface StatusFacts {
   readonly retention?: RetentionState | null;
 }
 
-const PROVIDER: Readonly<Record<string, SignalFacts>> = {
-  CONNECTION_INVALID: { code: 'provider_connection_invalid', severity: Severity.CRITICAL },
-  INSUFFICIENT_SPACE: { code: 'provider_insufficient_space', severity: Severity.CRITICAL },
-  UNAVAILABLE: { code: 'provider_unavailable', severity: Severity.INFO },
+type Signal = SignalFacts<keyof typeof SIGNALS>;
+type Part = StatusPart<keyof typeof SIGNALS>;
+
+const PROVIDER: Readonly<Record<string, Signal>> = {
+  CONNECTION_INVALID: { code: 'provider_connection_invalid' },
+  INSUFFICIENT_SPACE: { code: 'provider_insufficient_space' },
+  UNAVAILABLE: { code: 'provider_unavailable' },
 };
 
 /** The newest provider error, while it still occurs. */
-function providerSignal(facts: StatusFacts, now: number): SignalFacts | null {
+function providerSignal(facts: StatusFacts, now: number): Signal | null {
   const error = facts.providerError;
   if (!facts.connected || error === null) return null;
   // A full Dropbox still answers reads, so only a later successful write shows that space was freed.
   const since = error.reason === 'INSUFFICIENT_SPACE' ? facts.lastWriteSuccess : facts.lastSuccess;
   if (error.time < since) return null;
   return {
-    ...(PROVIDER[error.reason] ?? { code: 'provider_error', severity: Severity.WARNING }),
+    ...(PROVIDER[error.reason] ?? { code: 'provider_error' }),
     metrics: { age_seconds: Math.max(Math.floor((now - error.time) / 1000), 0) },
   };
 }
@@ -101,8 +105,8 @@ function providerSignal(facts: StatusFacts, now: number): SignalFacts | null {
  * Refused keys' counters and signals, then the drill's, the VPS's, the KV store's, the code backup's and the rolling
  * retention's when known.
  */
-function optionalOps(facts: StatusFacts, now: number): StatusPart[] {
-  const parts: StatusPart[] = [];
+function optionalOps(facts: StatusFacts, now: number): Part[] {
+  const parts: Part[] = [];
   if (facts.drill !== undefined) parts.push(drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own));
   parts.push(refusedOps(facts.refused ?? null, now));
   if (facts.vps !== undefined) parts.push(vpsOps(facts.vps, now));
@@ -115,17 +119,14 @@ function optionalOps(facts: StatusFacts, now: number): StatusPart[] {
 }
 
 /** The quota over or near its limit, and, while connected, a reconciling scan that is too old or never ran. */
-function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: number): SignalFacts[] {
-  const signals: SignalFacts[] = [];
+function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: number): Signal[] {
+  const signals: Signal[] = [];
   const quotaMetrics = { used_bytes: quota.used, limit_bytes: quota.limit };
-  if (quota.state === 'exceeded')
-    signals.push({ code: 'quota_exceeded', severity: Severity.CRITICAL, metrics: quotaMetrics });
-  if (quota.state === 'warning')
-    signals.push({ code: 'quota_warning', severity: Severity.WARNING, metrics: quotaMetrics });
+  if (quota.state === 'exceeded') signals.push({ code: 'quota_exceeded', metrics: quotaMetrics });
+  if (quota.state === 'warning') signals.push({ code: 'quota_warning', metrics: quotaMetrics });
   if (connected && now - quota.reconciled > SCAN_STALE_SIGNAL_MS)
     signals.push({
       code: 'scan_stale',
-      severity: Severity.WARNING,
       metrics:
         quota.reconciled === 0
           ? { has_scan: 0 }
@@ -135,13 +136,13 @@ function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: numb
 }
 
 /** What Storage's store and its Dropbox connection say, without its backups and copies. */
-function ownPart(facts: StatusFacts, now: number): StatusPart {
+function ownPart(facts: StatusFacts, now: number): Part {
   const { connected, quota, restoring } = facts;
   const provider = providerSignal(facts, now);
   return {
     signals: [
-      ...(restoring ? [{ code: 'maintenance_mode', severity: Severity.CRITICAL }] : []),
-      ...(connected ? [] : [{ code: 'provider_not_connected', severity: Severity.WARNING }]),
+      ...(restoring ? [{ code: 'maintenance_mode' } as const] : []),
+      ...(connected ? [] : [{ code: 'provider_not_connected' } as const]),
       ...(provider === null ? [] : [provider]),
       ...quotaSignals(quota, connected, now),
     ],
@@ -159,8 +160,8 @@ function ownPart(facts: StatusFacts, now: number): StatusPart {
  * Its own backup and that one's second copy, whose backup's time stays out of the counters: ops-v1 allows 32, and the
  * drills' ages take what is left (drill.ts MAX_APP_COUNTERS).
  */
-function backupParts(facts: StatusFacts, now: number): StatusPart[] {
-  const { counters, signals } = copySignals(facts.copy, now, BACKUP_STALE_MS, Severity.WARNING);
+function backupParts(facts: StatusFacts, now: number): Part[] {
+  const { counters, signals } = secondCopyOps(facts.copy, now, BACKUP_STALE_MS);
   const at = counters.second_copy_at_ms;
   return [backupOps(facts.backup, now), { signals, counters: at === undefined ? {} : { second_copy_at_ms: at } }];
 }
@@ -169,6 +170,7 @@ function backupParts(facts: StatusFacts, now: number): StatusPart[] {
 export function storageStatus(host: string | null, read: () => StatusFacts, now = Date.now()): wire.OpsStatus {
   const frame = {
     app: 'storage',
+    cards: SIGNALS,
     now,
     host,
     milliseconds: true,

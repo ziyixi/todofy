@@ -53,12 +53,12 @@ test(
       [],
     );
 
-    // Owner pause: a warning and a mode, not a failure.
+    // Owner pause: a signal that costs nothing and a mode, so the app itself is well.
     await db.prepare('UPDATE app_settings SET send_paused=1 WHERE id=1').run();
     const paused = await ops('status', 'OpsStatus');
-    assert.equal(paused.value.health, 'degraded');
+    assert.equal(paused.value.health, 'ok');
     assert.equal(paused.value.modes.send_paused, true);
-    assert.ok(paused.value.signals.some((signal) => signal.code === 'send_paused' && signal.severity === 'warning'));
+    assert.ok(paused.value.signals.some((signal) => signal.code === 'send_paused' && signal.severity === 'info'));
     await db.prepare('UPDATE app_settings SET send_paused=0 WHERE id=1').run();
 
     // An active alert row carries its activation time into `since`.
@@ -72,7 +72,7 @@ test(
     const failed = await ops('status', 'OpsStatus');
     assert.deepEqual(
       failed.value.signals.find((signal) => signal.code === 'parse_failed'),
-      { code: 'parse_failed', severity: 'warning', metrics: { count: 1 }, since: '2026-09-28T07:00:00.000Z' },
+      { code: 'parse_failed', severity: 'critical', metrics: { count: 1 }, since: '2026-09-28T07:00:00.000Z' },
     );
 
     // setGuard: idempotent, bounded, rejects with the code only, expires by itself.

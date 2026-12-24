@@ -17,6 +17,8 @@ afterEach(async () => {
   h = undefined;
 });
 const MINUTE = 60_000;
+/** The Newsletter's records that may hide a delivery: a batch whose count rises and falls (attention-state.ts). */
+const BATCH = 'newsletter_side_effect_unknown';
 function activeHarness(): FlowHarness {
   if (h === undefined) throw new Error('synthetic harness not started');
   return h;
@@ -37,7 +39,7 @@ async function newsletter(count: number | null, hostStale = false) {
       ? [{ code: 'host_stale', severity: 'warning', metrics: {} }]
       : count === 0
         ? []
-        : [{ code: 'newsletter_unknown', severity: 'warning', metrics: { unknown_count: count ?? 0 } }],
+        : [{ code: BATCH, severity: 'warning', metrics: { count: count ?? 0 } }],
     counters: count === null ? {} : { unknown_count: count },
   });
 }
@@ -72,39 +74,34 @@ async function nextDayDigest(): Promise<string[]> {
 describe('persistent occurrence controls', () => {
   it('does not reopen a dismissed Newsletter batch on count reduction or an equal-count replacement without a new revision', async () => {
     h = await start();
-    // Current Fleet warns with newsletter_side_effect_unknown; an older Fleet still warns with newsletter_unknown.
-    const batches = { newsletter_side_effect_unknown: 'count', newsletter_unknown: 'unknown_count' };
     const observe = async (count: number, revision: number, step: number) => {
       await activeHarness().answer('newsletter', 'status', {
         value: await status('newsletter', {
           health: 'ok',
-          signals: Object.entries(count === 0 ? {} : batches).map(([code, metric]) => ({
-            code,
-            severity: 'warning',
-            metrics: { [metric]: count, unknown_revision: revision },
-          })),
+          signals:
+            count === 0 ? [] : [{ code: BATCH, severity: 'warning', metrics: { count, unknown_revision: revision } }],
           counters: { unknown_count: count, unknown_revision: revision },
         }),
       });
       await advance(step);
     };
-    const open = async () => (await home()).attention.items.filter((item) => Object.hasOwn(batches, item.code));
+    const open = async () => (await home()).attention.items.filter((item) => item.code === BATCH);
     await observe(34, 34, 0);
-    const items = await open();
-    expect(items.map((item) => item.code).sort()).toEqual(Object.keys(batches).sort());
-    for (const item of items) expect((await change(item, 'dismiss')).status).toBe(200);
+    const [item, ...others] = await open();
+    expect(others).toEqual([]);
+    expect((await change(managed(item), 'dismiss')).status).toBe(200);
     await observe(0, 34, 1);
     await observe(32, 34, 2);
     expect(await open()).toEqual([]);
     await observe(32, 35, 3);
-    expect(await open()).toHaveLength(2);
+    expect(await open()).toHaveLength(1);
   });
 
   it("dismisses across restart/views without changing facts, and leaves the next day's digest out", async () => {
     h = await start();
     await h.answer('newsletter', 'status', { value: await newsletter(32) });
     await h.tick(NOW);
-    const item = managed((await home()).attention.items.find((entry) => entry.code === 'newsletter_unknown'));
+    const item = managed((await home()).attention.items.find((entry) => entry.code === BATCH));
     await h.called();
     const id = crypto.randomUUID(),
       first = await change(item, 'dismiss', id);
@@ -119,14 +116,15 @@ describe('persistent occurrence controls', () => {
     await h.redeploy({ BUILD_SHA: 'synthetic-restart' });
     for (const view of ['home', 'flows', 'cloudflare', 'ops'] as const) {
       const result = await h.view<HomeView>(view);
-      expect(result.body?.attention.items.some((entry) => entry.code === 'newsletter_unknown')).toBe(false);
-      expect(
-        result.body?.attention.dismissed_items?.find((entry) => entry.code === 'newsletter_unknown'),
-      ).toMatchObject({ name: item.name, etag: answer.etag });
+      expect(result.body?.attention.items.some((entry) => entry.code === BATCH)).toBe(false);
+      expect(result.body?.attention.dismissed_items?.find((entry) => entry.code === BATCH)).toMatchObject({
+        name: item.name,
+        etag: answer.etag,
+      });
     }
     const before = await h.view<OpsView>('ops');
     expect(before.body?.apps.find((app) => app.entry === 'newsletter')?.status?.counters.unknown_count).toBe(32);
-    expect(before.body?.digest.items.some((entry) => entry.code === 'newsletter_unknown')).toBe(false);
+    expect(before.body?.digest.items.some((entry) => entry.code === BATCH)).toBe(false);
     // Another condition, so the next day's digest lists something beside the dismissed one it leaves out.
     await h.answer('mail-hero', 'status', {
       value: await status('mail-hero', {
@@ -136,26 +134,24 @@ describe('persistent occurrence controls', () => {
     });
     const next = await nextDayDigest();
     expect(next).toContain('mail-hero:parse_failed');
-    expect(next).not.toContain('newsletter:newsletter_unknown');
+    expect(next).not.toContain(`newsletter:${BATCH}`);
   });
 
   it('keeps the same 32 dismissed through a fresh RPC with an unavailable underlying host, then resurfaces changes', async () => {
     h = await start();
     await h.answer('newsletter', 'status', { value: await newsletter(32) });
     await h.tick(NOW);
-    const initial = managed((await home()).attention.items.find((entry) => entry.code === 'newsletter_unknown'));
+    const initial = managed((await home()).attention.items.find((entry) => entry.code === BATCH));
     const dismissed = (await (await change(initial, 'dismiss')).json()) as AttentionItem;
     await h.answer('newsletter', 'status', { value: await newsletter(null, true) });
     await advance(1);
     expect((await home()).attention.items.some((entry) => entry.code === 'host_stale')).toBe(true);
     await h.answer('newsletter', 'status', { value: await newsletter(32) });
     await advance(2);
-    expect((await home()).attention.dismissed_items?.find((entry) => entry.code === 'newsletter_unknown')?.etag).toBe(
-      dismissed.etag,
-    );
+    expect((await home()).attention.dismissed_items?.find((entry) => entry.code === BATCH)?.etag).toBe(dismissed.etag);
     await h.answer('newsletter', 'status', { value: await newsletter(33) });
     await advance(3);
-    const grown = managed((await home()).attention.items.find((entry) => entry.code === 'newsletter_unknown'));
+    const grown = managed((await home()).attention.items.find((entry) => entry.code === BATCH));
     expect(grown.etag).not.toBe(dismissed.etag);
     expect((await change(dismissed, 'dismiss')).status).toBe(409);
     await change(grown, 'dismiss');
@@ -163,14 +159,14 @@ describe('persistent occurrence controls', () => {
     await advance(4);
     await h.answer('newsletter', 'status', { value: await newsletter(33) });
     await advance(5);
-    expect((await home()).attention.items.find((entry) => entry.code === 'newsletter_unknown')).toBeDefined();
+    expect((await home()).attention.items.find((entry) => entry.code === BATCH)).toBeDefined();
   });
 
   it('an evicted old request cannot undo a newer restore', async () => {
     h = await start();
     await h.answer('newsletter', 'status', { value: await newsletter(32) });
     await h.tick(NOW);
-    const item = managed((await home()).attention.items.find((entry) => entry.code === 'newsletter_unknown'));
+    const item = managed((await home()).attention.items.find((entry) => entry.code === BATCH));
     const oldID = crypto.randomUUID(),
       closed = (await (await change(item, 'dismiss', oldID)).json()) as AttentionItem;
     for (let index = 0; index < 18; index++) expect((await change(closed, 'dismiss')).status).toBe(200);
@@ -180,7 +176,7 @@ describe('persistent occurrence controls', () => {
     expect(open.dismissed_at).toBeUndefined();
     expect(open.etag).not.toBe(closed.etag);
     expect((await change(item, 'dismiss', oldID)).status).toBe(409);
-    expect((await home()).attention.items.find((entry) => entry.code === 'newsletter_unknown')?.etag).toBe(open.etag);
+    expect((await home()).attention.items.find((entry) => entry.code === BATCH)?.etag).toBe(open.etag);
   });
 
   it("filters before the ops view's 20-item cap so later active conditions are not lost", async () => {

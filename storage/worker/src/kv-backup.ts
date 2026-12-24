@@ -8,9 +8,10 @@
  * backup is rooted and moving retired objects through the 14-day `.storage-trash/` grace period).
  * Kept free of `cloudflare:workers` so Node tests import it.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { ClientRow } from './store.ts';
 import { batchKeys, fixedClient, machineKey } from './vps-backup.ts';
+import { SIGNALS } from './signals.ts';
+import type { SignalFacts } from '@ziyixi/ops-kit';
 
 export const KV_APP = 'kv';
 export const KV_NAMESPACE = 'kv-copies';
@@ -124,16 +125,15 @@ export function parseKvManifestBytes(bytes: Uint8Array): KvManifest | null {
   }
 }
 
-/** ops-v1: `kv_backup_age_hours` once a backup committed, and `kv_backup_stale` (warning, metric `has_backup`). */
+/** ops-v1: `kv_backup_age_hours` once a backup committed, and `kv_backup_stale` (metric `has_backup`). */
 export function kvOps(state: KvBackupState | null, now: number) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (state === null) return { counters, signals };
   if (state.at !== null) counters.kv_backup_age_hours = Math.max(Math.floor((now - state.at) / 3_600_000), 0);
   if (now - (state.at ?? state.since) > KV_STALE_MS) {
     signals.push({
       code: 'kv_backup_stale',
-      severity: Severity.WARNING,
       metrics: { has_backup: state.at === null ? 0 : 1 },
     });
   }

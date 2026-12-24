@@ -373,7 +373,7 @@ failures) and `watch_paused` (when the Worker pauses a watch).
 entrypoint `Ops` answers the dashboard's service binding `WATCH` (no public route). `status()` holds counts and codes
 only, from WatchState's SQLite: `watches_active`, `watches_paused`, `watches_broken`, `watches_failing`,
 `changes_new` (counted up to 1,000 through `changes_state`), `fetches_today`, `backup_age_seconds` and
-`last_backup_at` (the daily backup, [backup.md](backup.md)); signals `backup_stale` (critical: no complete backup for 3
+`last_backup_at` (the daily backup, [backup.md](backup.md)); signals `backup_stale` (no complete backup for 3
 days), `backup_failed`, `watches_broken`,
 `scheduler_stale` (no pass for 12 hours while a watch is to be checked), `guard_shed`, and those of the backup's
 [second copy](backup.md#second-copy) and [restore drill](backup.md#the-monthly-drill); mode `maintenance` (always false). Never a
