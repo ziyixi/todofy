@@ -180,6 +180,21 @@ async function cases() {
         },
       },
     }),
+    // Two quiet hours here, and Gmail received four mails since, the first an hour ago (source-gap.ts).
+    'status/mail-missed': status({
+      coordinator: {
+        ...coordinator,
+        intake: {
+          last_saved_at: NOW - 2 * HOUR,
+          since: NOW - 100 * HOUR,
+          rejected: 0,
+          trusted: 3,
+          untrusted: 0,
+          auth_none: 0,
+        },
+      },
+      gap: { count: 4, first_at: NOW - HOUR },
+    }),
     'status/maintenance': status({ env: { ...env, MAINTENANCE_MODE: 'true' } }),
     'status/unavailable': status({ coordinator: null }),
     'status/unavailable-shed': status({ snapshot: null, coordinator: { ...coordinator, guard: shedGuard } }),
