@@ -27,7 +27,8 @@ without taking anything away, and lets the owner's side read how often each tool
 - `//personal-mcp:check`, the tests of the tables and `//handoff:check_test` pass.
 - 130 invented requests with stand-ins of the connections, asked of a small model that is given all tools at once: 128
   right with the new list, 124 with the old one, and a fifth less context at the start (38,400 tokens instead of 49,000).
-  When it looks tools up on demand both lists do equally well.
+  When it looks tools up on demand, three runs gave 307 of 390 with the new list and 315 with the old one. The one miss
+  that came back only with the new list, a new scheduled task left without its text, is fixed in `schedule_set`.
 - Two reviews, of the texts and of the code, found seven places that said too little; all are fixed.
 
 ## After release
