@@ -298,11 +298,13 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     },
     windows: {
       push: (choice) => {
+        // ‹ › of an hour's window: the hour beside it takes its entry, so Back leaves the hours in one step.
+        const beside = detail?.choice.kind === 'hour' && choice.kind === 'hour';
         const path = window.location.pathname + window.location.search;
         // A shared site link also needs a plain overview underneath it.
         if (!detail && new URLSearchParams(window.location.search).has('site')) ctx.replace('/');
-        push(path);
-        detail = { choice, depth: (detail?.depth ?? 0) + 1, scrollTop: 0 };
+        if (!beside) push(path);
+        detail = { choice, depth: (detail?.depth ?? 0) + (beside ? 0 : 1), scrollTop: 0 };
         remember(0);
       },
       close: () => {

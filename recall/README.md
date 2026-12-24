@@ -30,8 +30,9 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
 
 - **浏览记录** (`/`): when the owner read, as charts: the hours of this week, the sites read longest, two weeks of days
   by device and the latest pages, then today's timeline. Hovering names a number; a tap opens one window with that
-  hour's, day's or site's own chart and the pages in it. Back retraces those choices and returns from page detail
-  to the same window. The box on top searches.
+  hour's, day's or site's own chart and the pages in it. ‹ › in an hour's window go to the hours beside it. Back
+  retraces those choices (the hours turned with ‹ › count as one) and returns from page detail to the same window. The
+  box on top searches.
 - **时间线** (`/day/<date>`): a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus
   (a tap jumps to the hour), and the day's sessions by site with what was read there (on a phone the first title), each
   opening to its pages. After a change of local day or five minutes since the last render, returning to a visible overview or diary refreshes the dates and header. An open
