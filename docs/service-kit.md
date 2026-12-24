@@ -361,5 +361,5 @@ A release never deletes by omission: an object that is no longer generated must 
 
 Work that outlives its request (a job, a model batch, a computation on another machine) has one shape,
 [`common.operations.v1`](../proto/common/operations/v1/operations.proto): a service's own typed method starts it and
-answers an `Operation`; `GetOperation` and `CancelOperation` are the same everywhere; the result comes from the service's
-own typed method.
+answers an `Operation`, and the result comes from the service's own typed method. No service offers `GetOperation` and
+`CancelOperation` of that package yet: today operations are the runs of [jobs](jobs.md), which travel in their service's status.
