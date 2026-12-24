@@ -218,8 +218,8 @@ afterwards.
    (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 3's POST to resume. A
    failed `verification_failed` cannot resume: start again from step 2 with another new name.
 5. Afterwards, the assistant calls the same tools; its connection and Access OAuth are unchanged. Ask it to read
-   `work_context` and `work_get` again before it checkpoints, subscribe again to the events a client wants (below),
-   and check `connection_status` and Home: a new backup of the restored store appears within a minute.
+   `work_list` and `work_get` again before it checkpoints, subscribe again to the events a client wants (below),
+   and check `cloud_status` with app `personal-mcp`, and Home: a new backup of the restored store appears within a minute.
 
 ### After a restore: subscriptions and reports
 

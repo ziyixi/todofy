@@ -359,7 +359,7 @@ function tools(store: WorkStore, beforeRead: () => Promise<void>) {
   });
 }
 
-it('registers MCP tools with source refresh only on context/get and validates writes at the protocol boundary', async () => {
+it('registers MCP tools with source refresh only on what to pick up and one work, and validates writes at the protocol boundary', async () => {
   const { store } = fixture();
   const work = create(store, 80).work;
   let refreshes = 0;
@@ -369,9 +369,26 @@ it('registers MCP tools with source refresh only on context/get and validates wr
   });
   expect((await call('work_context', {})).result?.structuredContent).toHaveProperty('works');
   expect((await call('work_get', { work_id: work.id })).result?.structuredContent).toHaveProperty('work');
-  await call('work_list', {});
-  await call('work_export', {});
-  expect(refreshes).toBe(2);
+  // Without a state or a link, work_list says what to pick up now; work_context is its old name.
+  for (const name of ['work_list', 'work_context'])
+    expect((await call(name, {})).result?.structuredContent, name).toMatchObject({
+      works: [{ id: work.id, reason: 'next_action' }],
+    });
+  expect(refreshes).toBe(4);
+  for (const input of [{ state: 'open' }, { state: 'all' }])
+    expect((await call('work_list', input)).result?.structuredContent).toMatchObject({ works: [{ id: work.id }] });
+  // The handover: every record page by page, under its old name too.
+  for (const [name, input] of [
+    ['work_get', { export: true }],
+    ['work_get', { export: true, work_id: work.id }],
+    ['work_export', {}],
+  ] as const)
+    expect((await call(name, input)).result?.structuredContent, name).toMatchObject({
+      section: 'works',
+      records: [{ id: work.id }],
+    });
+  expect((await call('work_get', {})).result?.isError).toBe(true);
+  expect(refreshes).toBe(4);
   const invalid = await call('work_checkpoint', {
     work_id: work.id,
     request_id: uuid(81),

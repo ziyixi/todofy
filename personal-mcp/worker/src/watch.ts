@@ -25,61 +25,49 @@ const name = z.string().regex(/^watches\/[a-z][a-z0-9-]{0,39}$/);
 const changeName = z.string().regex(/^watches\/[a-z][a-z0-9-]{0,39}\/changes\/[a-zA-Z0-9-]+$/);
 const snapshotName = z.string().regex(/^watches\/[a-z][a-z0-9-]{0,39}\/snapshots\/[a-z0-9]{16}$/);
 const selector = z.string().min(1).max(200);
-const source = z.union([
-  z.strictObject({
-    html: z.strictObject({
-      include_selectors: z.array(selector).max(10).optional(),
-      exclude_selectors: z.array(selector).max(10).optional(),
-      keep_links: z.boolean().optional(),
-      keep_landmarks: z.boolean().optional(),
-    }),
+/** Exactly one of `kinds`, as a oneof of the proto is written; one object, which reads shorter than a choice of six. */
+const oneOf = <Kinds extends z.ZodRawShape>(kinds: Kinds) =>
+  z
+    .strictObject(kinds)
+    .partial()
+    .refine((given) => Object.values(given).filter((kind) => kind !== undefined).length === 1, 'Give exactly one.');
+const source = oneOf({
+  html: z.strictObject({
+    include_selectors: z.array(selector).max(10).optional(),
+    exclude_selectors: z.array(selector).max(10).optional(),
+    keep_links: z.boolean().optional(),
+    keep_landmarks: z.boolean().optional(),
   }),
-  z.strictObject({ feed: z.strictObject({ include_summaries: z.boolean().optional() }) }),
-  z.strictObject({ json: z.strictObject({ path: z.string().max(300) }) }),
-  z.strictObject({
-    embedded: z.strictObject({ kind: z.enum(['json_ld', 'next_data']), path: z.string().max(300).optional() }),
+  feed: z.strictObject({ include_summaries: z.boolean().optional() }),
+  json: z.strictObject({ path: z.string().max(300) }),
+  embedded: z.strictObject({ kind: z.enum(['json_ld', 'next_data']), path: z.string().max(300).optional() }),
+});
+const text = z.strictObject({ text: z.string().min(1).max(200) });
+const trigger = oneOf({
+  any_change: z.strictObject({
+    min_changed_lines: z.number().int().min(1).max(1000).default(1),
+    min_changed_percent: z.number().min(0).max(100).default(0),
   }),
-]);
-const trigger = z.union([
-  z.strictObject({
-    any_change: z.strictObject({
-      min_changed_lines: z.number().int().min(1).max(1000).default(1),
-      min_changed_percent: z.number().min(0).max(100).default(0),
-    }),
+  text_appears: text,
+  text_disappears: text,
+  new_item: z.strictObject({ min_new_items: z.number().int().min(1).max(100).default(1) }),
+  number: z.strictObject({
+    label: z.string().max(100).optional(),
+    direction: z.enum(['up', 'down']).optional(),
+    upper_threshold: z.number().optional(),
+    lower_threshold: z.number().optional(),
+    change_percent: z.number().min(0).max(10000).optional(),
   }),
-  z.strictObject({ text_appears: z.strictObject({ text: z.string().min(1).max(200) }) }),
-  z.strictObject({ text_disappears: z.strictObject({ text: z.string().min(1).max(200) }) }),
-  z.strictObject({ new_item: z.strictObject({ min_new_items: z.number().int().min(1).max(100).default(1) }) }),
-  z.strictObject({
-    number: z.strictObject({
-      label: z.string().max(100).optional(),
-      direction: z.enum(['up', 'down']).optional(),
-      upper_threshold: z.number().optional(),
-      lower_threshold: z.number().optional(),
-      change_percent: z.number().min(0).max(10000).optional(),
-    }),
-  }),
-  z.strictObject({ availability: z.strictObject({ only_when_available: z.boolean().default(true) }) }),
-]);
+  availability: z.strictObject({ only_when_available: z.boolean().default(true) }),
+});
 const settings = {
   display_name: z.string().trim().min(1).max(80),
   uri: z.url({ protocol: /^https$/ }).max(2048),
   intent: z.string().trim().min(1).max(200),
-  source: source.optional(),
-  trigger: trigger.optional(),
-  fetcher: z
-    .enum(['http', 'browser'])
-    .describe(
-      'HTTP reads text; browser also renders JavaScript and saves a viewport screenshot, subject to Watch availability and its daily browser budget.',
-    )
-    .optional(),
-  check_interval_minutes: z
-    .number()
-    .int()
-    .min(60)
-    .max(10080)
-    .describe('Minimum 60 for HTTP or 360 for browser; omitted uses the source default.')
-    .optional(),
+  source: source.describe('One of these, as in watch_preview.').optional(),
+  trigger: trigger.describe('One of these, as in watch_preview.').optional(),
+  fetcher: z.enum(['http', 'browser']).describe('As in watch_preview.').optional(),
+  check_interval_minutes: z.number().int().min(60).max(10080).describe('For browser at least 360.').optional(),
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const write = { ...readOnly, readOnlyHint: false };

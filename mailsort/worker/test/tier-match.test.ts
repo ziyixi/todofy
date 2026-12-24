@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DAY, MINUTE, SECOND } from '../src/limits.ts';
 import { senderHash } from '../src/mask.ts';
 import { Store } from '../src/store.ts';
-import { letterQueries, matchTiers } from '../src/tier-match.ts';
+import { arrivalsAfter, countArrivals, letterQueries, matchTiers } from '../src/tier-match.ts';
 import { memorySql } from './fakes/sql.ts';
 
 const T0 = Date.parse('2026-12-20T08:00:00Z');
@@ -51,6 +51,26 @@ async function find(s: Store, letters: readonly { key: string; sender: string; a
   });
   return queries === null ? null : matchTiers(s, queries);
 }
+
+describe('countArrivals', () => {
+  it('counts sorted mail that Gmail received after the time, and says when the first came', async () => {
+    const s = await store();
+    await decided(s, 'b', { sender: SHOP, at: T0 + 5 * MINUTE, label: 'p4' });
+    await decided(s, 'c', { sender: SHOP, at: T0 + 9 * MINUTE, label: 'p2' });
+    await decided(s, 'skipped', { sender: SHOP, at: T0 + 2 * MINUTE, label: null });
+    expect(countArrivals(s, T0)).toEqual({
+      arrival_count: 2,
+      first_receive_time: new Date(T0 + 5 * MINUTE).toISOString(),
+    });
+    expect(countArrivals(s, T0 + DAY)).toEqual({ arrival_count: 0 });
+  });
+
+  it('refuses a request without a time', () => {
+    expect(arrivalsAfter({ start_time: '2026-12-20T08:00:00Z' })).toBe(T0);
+    expect(arrivalsAfter({})).toBeNull();
+    expect(arrivalsAfter({ start_time: 'yesterday' })).toBeNull();
+  });
+});
 
 describe('matchTiers', () => {
   it('finds the same sender within ten minutes and leaves out every other letter', async () => {

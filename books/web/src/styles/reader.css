@@ -99,8 +99,7 @@
   visibility: hidden;
 }
 
-.run button,
-.run .seek {
+.run button {
   pointer-events: auto;
 }
 
@@ -154,15 +153,6 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
   opacity: 0.72;
-}
-
-.run .seek {
-  flex: 1;
-  min-width: 0;
-}
-
-.run .strip {
-  height: 44px;
 }
 
 /* ---- the bars ---- */
@@ -256,6 +246,16 @@
   height: 48px;
   cursor: pointer;
   touch-action: none;
+}
+
+.run .seek {
+  flex: 1;
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.run .strip {
+  height: 44px;
 }
 
 .strip-tip {

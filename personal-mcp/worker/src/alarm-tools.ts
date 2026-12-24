@@ -174,10 +174,12 @@ export function registerAlarmTools(
     {
       title: 'Change a scheduled task',
       description:
-        "Only at the owner's request, add, change or stop a task. New tasks need name and cron, or name and at for a reminder that comes once, and the channel they speak in (own, the default, is none). Omit channel to keep it. The returned alarms are the complete list: set the missing ones, each with its prompt in its channel, and stop the others. With a single conversation, use alarms_one_chat with alarm_prompt.",
+        "Only at the owner's request, add, change or stop a task. New tasks need name and cron, and then schedule_text_set for what to do, or name and at for a reminder that comes once, and the channel they speak in (own, the default, is none). Omit channel to keep it. The returned alarms are the complete list: set the missing ones, each with its prompt in its channel, and stop any other alarm that calls schedule_next. With a single conversation, use alarms_one_chat with alarm_prompt.",
       inputSchema: z.strictObject({
         task: slug,
-        channel: identifier.optional().describe('Keep the existing channel if omitted. New tasks default to own.'),
+        channel: identifier
+          .optional()
+          .describe('Letters, digits, - and _. Keep the existing channel if omitted. New tasks default to own.'),
         name: line(80).optional(),
         cron: line(120).optional(),
         at: z.iso
