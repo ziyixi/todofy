@@ -98,6 +98,8 @@ test('Select mode, Shift-click ranges and Select all drive bulk priority, label,
   await move.click();
   const search = page.getByRole('combobox', { name: 'Search projects and sections', exact: true });
   await expect(search).toBeFocused();
+  // The words for no result take no room above the results.
+  await expect(page.locator('.property-empty')).toHaveCSS('height', '0px');
   const titles = await page.getByRole('option').allTextContents();
   const first = titles.indexOf(destination.title);
   expect(titles.slice(first, first + 3)).toEqual([destination.title, section.title, nested.title]);

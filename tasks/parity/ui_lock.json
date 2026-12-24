@@ -21,7 +21,7 @@
 
   "shell": {"web": "fbca4885814a14cd", "mac": "628cab3c70427f16"},
 
-  "task.details": {"web": "58be7cd1c7964dab", "mac": "aed23b38effd152d"},
+  "task.details": {"web": "a1aff558ddb9fe75", "mac": "aed23b38effd152d", "one_sided": "web: The project list kept an empty strip for its No matching words above the results; the Mac's list has none."},
 
   "task.menu": {"web": "e525dccddd1ac414", "mac": "124327dd64b8fd2a", "one_sided": "mac: the Mac catches up with the web: Move to lists projects in the sidebar's order, subprojects under their parent"}
 }
