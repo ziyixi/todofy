@@ -178,11 +178,12 @@ export const storage: AppRebuild = {
     // The new account counts a day that began after the copy anew, and may come to the same totals.
     'StorageState namespace_days': { why: COUNTED_ON, rows: (row) => dayOf(row) > utcDay(copied) },
     // The day of the copy itself was counted on after it. An earlier one may have grown: a backup begun before midnight
-    // and ended after it is written on two days, and the next plan adds it all to the day in its name.
+    // and ended after it is written on two days, and the next plan adds it all to the day in its name. A day that only a
+    // plan put down (`counted` 0) may have come after the copy as a whole; the new account's next plan lists it again.
     'StorageState write_days': {
       why: COUNTED_ON,
       columns: ['bytes', 'last_time', 'objects'],
-      rows: (row) => dayOf(row) >= utcDay(copied),
+      rows: (row) => dayOf(row) >= utcDay(copied) || Number(row['counted']) === 0,
       came: (row) => Number(row['objects']) + Number(row['failures']) > 0,
     },
     'StorageState kv:copy_retention': 'when each namespace is planned next: anew, once a drill here proved a copy',
