@@ -1,7 +1,8 @@
 // The tier Mailsort gave a letter: the MailTiers Workers entrypoint, through a service binding, for Mail Hero's inbox. The
-// caller names letters it already holds by sender and time; the answer is their tiers and no letter's text. It changes
-// nothing, keeps nothing of the request and has no HTTP route. A refused call throws an Error whose message is an
-// ErrorCode's wire name.
+// caller names letters it already holds by sender and time; the answer is their tiers and no letter's text. It also
+// counts the mail Gmail received after a time, so that Mail Hero can tell forwarding that stopped from a quiet day. It
+// changes nothing, keeps nothing of the request and has no HTTP route. A refused call throws an Error whose message is
+// an ErrorCode's wire name.
 //
 // (-- api-linter: core::0127::http-annotation=disabled
 //     aip.dev/not-precedent: a private Workers service binding with no HTTP route. --)
@@ -22,6 +23,10 @@ service MailTiersService {
   // The tiers of a page of letters. Gmail forwards a letter with its sender unchanged, so a letter is the decision on
   // mail of the same sender that Gmail received at most ten minutes earlier; the nearest one when there are several.
   rpc MatchTiers(MatchTiersRequest) returns (MatchTiersResponse);
+
+  // How much of the sorted mail Gmail received after a time. Mail that Mailsort has not sorted yet is not counted, so
+  // the answer never overstates.
+  rpc CountArrivals(CountArrivalsRequest) returns (CountArrivalsResponse);
 }
 
 // The letters to find.
@@ -59,11 +64,25 @@ message TierMatch {
   bool archived = 3 [(google.api.field_behavior) = REQUIRED];
 }
 
-// Why MatchTiers refused a call: the thrown Error's message is the value's wire name (`invalid_input`).
+// The time to count from.
+message CountArrivalsRequest {
+  // Mail that Gmail received later than this is counted.
+  google.protobuf.Timestamp after_time = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The mail that arrived.
+message CountArrivalsResponse {
+  // At most 100 are counted.
+  int32 arrival_count = 1 [(google.api.field_behavior) = REQUIRED];
+  // When Gmail received the first of them; unset when there is none.
+  google.protobuf.Timestamp first_receive_time = 2;
+}
+
+// Why a call was refused: the thrown Error's message is the value's wire name (`invalid_input`).
 enum ErrorCode {
   // Never thrown.
   ERROR_CODE_UNSPECIFIED = 0;
-  // More than 100 letters, or one without a key, a sender or a time. A retry fails the same way.
+  // More than 100 letters, one without a key, a sender or a time, or no time to count from. A retry fails the same way.
   ERROR_CODE_INVALID_INPUT = 1;
   // The store did not answer. Ask again later.
   ERROR_CODE_UNAVAILABLE = 2;

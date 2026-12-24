@@ -3,7 +3,12 @@
  * MATCH_BEFORE_MS before the letter arrived. Two mails of one sender within minutes go to the nearest letter each.
  */
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
-import { MatchTiersRequestSchema, type MatchTiersRequest } from '@ziyixi/proto/mailsort/tiers/v1/tiers_pb';
+import {
+  CountArrivalsRequestSchema,
+  MatchTiersRequestSchema,
+  type MatchTiersRequest,
+} from '@ziyixi/proto/mailsort/tiers/v1/tiers_pb';
+import type { CountArrivalsResponse } from '@ziyixi/proto/mailsort/tiers/v1/tiers_wire';
 import { fromWire, prepareWire } from '@ziyixi/proto/wire-json';
 import { DAY, MINUTE } from './limits.ts';
 import { senderHash } from './mask.ts';
@@ -35,6 +40,7 @@ const KEY_CHARS_MAX = 100;
 const SENDER_CHARS_MAX = 320;
 
 prepareWire(MatchTiersRequestSchema);
+prepareWire(CountArrivalsRequestSchema);
 
 /** The request's letters with their senders hashed, or null when a letter lacks a key, a sender or a time. */
 export async function letterQueries(input: unknown): Promise<LetterQuery[] | null> {
@@ -97,4 +103,35 @@ export function matchTiers(store: Store, letters: readonly LetterQuery[]): Lette
     });
   }
   return letters.map((letter) => found.get(letter.key)).filter((tier) => tier !== undefined);
+}
+
+/** CountArrivals' answer on the wire. */
+export type Arrivals = CountArrivalsResponse;
+const ARRIVALS_MAX = 100;
+
+/** The request's time in epoch milliseconds, or null without one. */
+export function arrivalsAfter(input: unknown): number | null {
+  try {
+    const { afterTime } = fromWire(CountArrivalsRequestSchema, input, { strict: true }).message;
+    return afterTime === undefined ? null : timestampMs(afterTime);
+  } catch {
+    return null;
+  }
+}
+
+/** Sorted mail that Gmail received after `after`. A mail is decided after it arrives, so the index on that time bounds it. */
+export function countArrivals(store: Store, after: number): Arrivals {
+  const [row] = store.all<{ n: number; oldest: number | null }>(
+    `SELECT count(*) AS n, min(received_at) AS oldest FROM
+       (SELECT received_at FROM decisions WHERE decided_at > ? AND received_at > ? AND label_id IS NOT NULL
+        ORDER BY decided_at LIMIT ?)`,
+    after,
+    after,
+    ARRIVALS_MAX,
+  );
+  const oldest = row?.oldest ?? null;
+  return {
+    arrival_count: row?.n ?? 0,
+    ...(oldest === null ? {} : { first_receive_time: new Date(oldest).toISOString() }),
+  };
 }
