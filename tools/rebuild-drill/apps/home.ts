@@ -19,7 +19,8 @@ const reminder = ({ source, code }: { source: string; code: string }) =>
   source === 'dashboard' && code === 'usage_not_configured';
 
 /** What each round writes about the account it looks at; the rest of `state` is kept as it was. */
-const ROUND = /^(?:attention_sequence|capability_watch|digest|guard|meta|probe:.+|status:.+|usage|usage_forecast)$/u;
+const ROUND =
+  /^(?:attention_sequence|capability_watch|digest|guard|item_sightings|meta|probe:.+|status:.+|usage|usage_forecast)$/u;
 
 let saved: string[] = [];
 export const home: AppRebuild = {
