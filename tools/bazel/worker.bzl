@@ -151,7 +151,7 @@ def worker_package(
             lib,
         ] + ([
             ":node_modules/vitest",
-            # The unit tests' shared checks (owner-surface.mts), as declarations.
+            # The synthetic issuer the unit tests sign requests with (jwt.mts), as declarations.
             "//tools/worker-test:types",
         ] if has_vitest else []),
     )

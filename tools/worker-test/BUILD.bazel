@@ -7,7 +7,6 @@ load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 exports_files(
     [
         "jwt.mts",
-        "owner-surface.mts",
         "worker-test.mts",
         "wrangler-files.mts",
     ],
@@ -18,7 +17,6 @@ js_library(
     name = "lib",
     srcs = [
         "jwt.mts",
-        "owner-surface.mts",
         "worker-test.mts",
         "wrangler-files.mts",
     ],
@@ -29,7 +27,6 @@ ts_project(
     name = "types",
     srcs = [
         "jwt.mts",
-        "owner-surface.mts",
         "worker-test.mts",
         "wrangler-files.mts",
     ],
