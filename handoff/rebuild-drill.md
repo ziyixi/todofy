@@ -2,9 +2,9 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-23
+Updated: 2026-12-24
 Area: rebuild, backup, storage
-Check: owner: inspect live second copies in Home after the next scheduled runs and decide when to run a real-backup cross-account drill
+Check: owner: decide when to run a real-backup cross-account drill
 
 ## Goal
 
@@ -25,8 +25,20 @@ on `main` (see [docs/rebuild.md](../docs/rebuild.md), [docs/backup-second-copies
   synthetic rebuild drill.
 - Updated `docs/rebuild.md` and `docs/backup-second-copies.md` to match what the drills proved.
 
+## Verified live
+
+The first scheduled backups with a second copy, read on Home on 2026-12-24 at 10:00Z. Each second copy is of the backup
+named here, no app reports a backup signal, and Home lists no backup as too old or failed.
+
+| App | Backup (UTC, 12-24) | Second copy |
+| --- | --- | --- |
+| traces | 01:17:03 | 01:17:05 |
+| api | 07:19:01 | 07:19:03 |
+| books | 07:29:03 | 07:29:20 |
+| flows (its first) | 07:37:01 | 07:37:02 |
+| piano | 08:11:02 | 08:11:04 |
+| memory | 08:37:01 | 08:37:03 |
+
 ## Remaining (owner-dependent)
 
-1. Inspect the first scheduled backups and second copies of `api`, `books`, `piano`, `traces`, and newly-enabled second
-   copies on live Home after 2026-12-23 08:30 UTC.
-2. Run a rebuild from the real backups when desired. It needs the owner's Cloudflare sign-in; nothing real was read so far.
+Run a rebuild from the real backups when desired. It needs the owner's Cloudflare sign-in; nothing real was read so far.

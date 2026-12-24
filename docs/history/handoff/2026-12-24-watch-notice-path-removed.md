@@ -19,7 +19,14 @@ The second step of [flows/docs/design.md](../../../flows/docs/design.md), sectio
 
 ## Evidence
 
-- Written before the merge: one real change and one real failure from after the moment, each with one task.
+Seen live on 2026-12-24 with a temporary watch of a test page in this repository. The moment was 07:00Z.
+
+- A change confirmed at 07:01:44Z: one run of `page_changed`, which asked the model, and one task at 07:06:04Z.
+- A failure that began at 08:05:30Z and was the third in a row at 10:04:20Z: one run of `page_broken` and one task at
+  10:06:02Z.
+- Watch made no task for either. A search in Tasks for the watch's name found these two and nothing else.
+- The temporary watch and both tasks are deleted. At 10:11Z Watch's status showed no change that waits for the daily
+  digest, no unsent task and no failing watch, so this release leaves no reminder behind.
 
 ## Left open
 
