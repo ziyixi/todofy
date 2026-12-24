@@ -186,6 +186,31 @@ describe('the runs of a job that leaves its own record', () => {
     expect(all(runs)).toEqual([[NINE - DAY, 'succeeded', null]]);
   });
 
+  it('leave the last run of the CronJob that did the work before the job was there, and take the looks since', () => {
+    const runs = store();
+    const plain = (at: number) => job({ last_schedule_time: iso(at), last_success_time: iso(at + 2000) });
+    for (const at of [NINE - 30 * DAY, NINE, NINE + 5 * DAY]) runs.ingest([plain(at)], at + MINUTE);
+    const before = slot(0, { state: 'failed', error: { reason: 'job_first_seen' } });
+    runs.ingest([look(NINE + 5 * DAY + HOUR, before)], NINE + 5 * DAY + HOUR + MINUTE);
+    expect(all(runs)).toEqual([
+      [NINE, 'succeeded', null],
+      [NINE - 30 * DAY, 'succeeded', null],
+    ]);
+  });
+
+  it('touch no run of another job', () => {
+    const runs = store();
+    const plain = (key: string, at: number) =>
+      job({ workload_key: key, last_schedule_time: iso(at), last_success_time: iso(at + 2000) });
+    for (const at of [NINE, NINE + HOUR])
+      runs.ingest([plain('nightly', at), plain('nightly-2', at), plain('weekly', at)], at + MINUTE);
+    runs.ingest(
+      [look(NINE + 2 * HOUR, slot(0, { state: 'succeeded' })), plain('nightly-2', NINE + 2 * HOUR)],
+      NINE + 2 * HOUR + MINUTE,
+    );
+    expect(['nightly', 'nightly-2', 'weekly'].map((key) => runs.runs(key, 50).length)).toEqual([1, 3, 2]);
+  });
+
   it('take the place of the looks kept since the record’s oldest run', () => {
     const runs = store();
     const plain = (at: number) => job({ last_schedule_time: iso(at), last_success_time: iso(at + 2000) });

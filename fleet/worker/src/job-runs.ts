@@ -57,15 +57,16 @@ function overtaken(last: JobRun, row: WorkloadObservation, scheduled: number): P
     : { state: 'unseen', finished_at: null };
 }
 
-/** What a record says of a scheduled time that passed before the job was there: no run of it. */
+/** What a record says of a scheduled time that passed before the job was there: none of its runs. */
 const BEFORE_IT = 'job_first_seen';
+const isBefore = (run: NonNullable<JobRecord['recent_runs']>[number]): boolean => run.error?.reason === BEFORE_IT;
 
 /** The runs of a job's own record; a scheduled time that nothing was tried for yet is none. */
 function recordedRuns(job: string, record: JobRecord): JobRun[] {
   return (record.recent_runs ?? []).flatMap((run): JobRun[] => {
     const at = ms(run.create_time);
     const reason = run.error?.reason ?? null;
-    if (at === null || run.state === 'queued' || reason === BEFORE_IT) return [];
+    if (at === null || run.state === 'queued' || isBefore(run)) return [];
     const base = { job, scheduled_at: at, exit_code: null };
     // Between two tries it is under way too: its reason is why the last one failed.
     if (run.state === 'running') return [{ ...base, state: 'running', finished_at: null, reason }];
@@ -115,9 +116,13 @@ export class JobRunStore {
     this.expire(row.workload_key, observedAt);
   }
 
-  /** The runs of a job's own record. What is kept between them were looks, written while a report had no record. */
+  /**
+   * The runs of a job's own record. What is kept between them were looks, written while a report had no record; but at a
+   * time from before the job was there it is a run of the CronJob that did this work until then, so it stays.
+   */
   private ingestRecord(job: string, record: JobRecord, observedAt: number): void {
-    const times = (record.recent_runs ?? []).map((run) => ms(run.create_time)).filter((at) => at !== null);
+    const told = record.recent_runs ?? [];
+    const times = told.map((run) => ms(run.create_time)).filter((at) => at !== null);
     if (times.length === 0) return;
     // A monthly job's record goes back further than what is kept.
     const oldest = Math.max(Math.min(...times), observedAt - RUNS_KEPT_DAYS * DAY);
@@ -128,6 +133,7 @@ export class JobRunStore {
       if (!sameRun(kept.get(run.scheduled_at), run)) this.write(run);
       kept.delete(run.scheduled_at);
     }
+    for (const run of told.filter(isBefore)) kept.delete(ms(run.create_time) ?? 0);
     for (const at of kept.keys()) this.sql.exec('DELETE FROM job_runs WHERE job=? AND scheduled_at=?', job, at);
     if (!fresh) return;
     // The record tells no more how a run ended that is older than its oldest one.
