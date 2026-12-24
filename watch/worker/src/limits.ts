@@ -136,7 +136,7 @@ export const MIN_TEXT_CHARS = 20;
 /** Mojibake: at least this many U+FFFD characters and more than this share of the text. */
 export const MOJIBAKE_MIN_COUNT = 3;
 export const MOJIBAKE_RATIO = 0.01;
-/** Failed checks in a row that make a watch BROKEN (and enqueue its digest line). */
+/** Failed checks in a row that make a watch BROKEN. */
 export const BROKEN_AFTER_FAILURES = 3;
 /** A watch broken this long is paused by the Worker. */
 export const AUTO_PAUSE_AFTER_MS = 14 * DAY;

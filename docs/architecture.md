@@ -178,8 +178,8 @@ instructions. Run application commands from its own directory. Keep configuratio
   the [budgets](../dashboard/docs/limits.md). See the [current views](../dashboard/docs/design-v2.md) and
   [setup](../dashboard/docs/setup.md).
 - [Links](../links/docs/design.md) redirects anonymous visitors with one indexed read and no writes or key/target
-  logging. [Watch](../watch/docs/design.md) checks every redirect, tests against synthetic sites, keeps content out
-  of notifications and retries the frozen intent idempotently.
+  logging. [Watch](../watch/docs/design.md) checks every redirect, tests against synthetic sites and makes no task:
+  自动化 reads its changes and does.
 - [Mailsort](../mailsort/docs/design.md) uses only the closed Gmail operation list in `gmail.ts`. It never marks
   mail read or deletes mail. An explicitly authorized one-time classification setup may remove old self-owned
   labels. Only the owner writes Gmail authorization locally. Deploy leaves it alone. Use synthetic messages and

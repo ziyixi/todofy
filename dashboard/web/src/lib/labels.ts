@@ -663,6 +663,8 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   watches_failing: counter('检查失败的监视'),
   changes_new: counter('新变化'),
   fetches_today: counter('今日抓取'),
+  // flows
+  active_runs: counter('正在运行的流程'),
   // mailsort
   decided_today: counter('今日判断'),
   applied_today: counter('今日打标签'),

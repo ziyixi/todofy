@@ -464,7 +464,7 @@ Manual pauses stay separate. The list keeps its filter in `/watches?q=…`, repl
 The page saves the scroll position with that entry before leaving and restores it after the filtered rows load.
 
 - `/`: what happened, as the shared charts (`@ziyixi/ui-charts`), in one screen. A line of facts; the five steps of a
-  check (检查, 读取, 比较, 过滤, 通知) with today's numbers; which page changed on which of 28 days (two weeks on a phone), a
+  check (检查, 读取, 比较, 过滤, 提醒) with today's numbers; which page changed on which of 28 days (two weeks on a phone), a
   failed day a diamond; the latest changes; changes and noise a day; how long a read takes by method. A click opens one
   window, its chart first: a change with its diff; a page's 28 days, then the picked day's changes; a day over all pages;
   the checks a day; the pages that fail; one method's days. A pick inside changes that window, a second never opens.

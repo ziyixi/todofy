@@ -512,7 +512,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'FLOWS', guard: false },
     tile_metric: null,
-    app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'run_failed', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 42,
   },
   // END service-catalog entries

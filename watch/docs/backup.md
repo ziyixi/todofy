@@ -1,6 +1,6 @@
 # Backup and restore
 
-`WatchState` (the object `watch-v1`) holds the only copy of every watch, snapshot, change, event and task request, and
+`WatchState` (the object `watch-v1`) holds the only copy of every watch, snapshot, change and event, and
 the private bucket `watch-evidence` holds the page texts and screenshots its snapshots name. The object backs both up
 every day into its own private bucket `watch-backups` (binding `BACKUPS`), and automatically restores the latest complete backup
 into an empty object. Nothing outside the object reads that bucket; a [second copy](#second-copy) goes to Dropbox.
@@ -45,7 +45,7 @@ restore for example, backs itself up at once. An empty store (no watch and nothi
 object made after a disaster cannot push the good backups out.
 
 The job copies the tables in steps, then each file a ready snapshot names that no earlier backup copied (at most 40 a step),
-then writes the manifest. While it runs the scheduler waits (no check, delivery or cleanup) and so does every write, the
+then writes the manifest. While it runs the scheduler waits (no check or cleanup) and so does every write, the
 owner's and the private `WatchApi` binding's: the API answers `BACKUP_RUNNING` and the UI says so ("正在备份，请稍后再试"). The
 copy is therefore one moment: the rows, and the files they name. A daily job takes a few seconds, the first one in a new
 bucket a minute or two.
@@ -129,7 +129,7 @@ can replace those rows. The store backs up the new rows first. Interrupted loads
 and an exhausted attempt is retried after an hour.
 
 The restore runs inside `WatchState` (`worker/src/restore.ts`, the kit's `sqlRestore`): it reads from its own
-`BACKUPS` bucket. Automatic recovery requires an empty store (no watch, snapshot, change, event, task request or evidence index;
+`BACKUPS` bucket. Automatic recovery requires an empty store (no watch, snapshot, change, event or evidence index;
 otherwise `STORE_NOT_EMPTY`). It runs in bounded alarm steps a second apart:
 
 1. it copies every file of the manifest back into `watch-evidence`, its copy's size and SHA-256 checked first; one the bucket
@@ -159,7 +159,7 @@ path today: a recent mistake is restored from the daily backup like anything els
 - **The object's data is wrong or lost, the Worker works**: point the Worker at a new object. Change `WATCH_OBJECT` in
   `worker/src/env.ts` from `watch-v1` to `watch-v2` (then `-v3`, never a name used before); the Deploy workflow ships it
   from `main`. Every route, Ops and `WatchApi` then address the new, empty object. The old one keeps its data and stops:
-  its next alarm sees that the Worker no longer addresses it and never arms another (no check, task or backup). To go
+  its next alarm sees that the Worker no longer addresses it and never arms another (no check or backup). To go
   back, set the old name again: the first API call arms its alarm. Both objects use the same `watch-evidence`, so
   evidence the new object has pruned meanwhile is gone for the old one too (its snapshots say unavailable).
 - **The namespace or the account is gone**: deploy the Worker (`docs/rebuild.md`); its `watch-v1` is a new, empty

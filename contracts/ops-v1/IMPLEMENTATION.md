@@ -283,7 +283,7 @@ and the Alarm, the row meter and the CPU test cover it.
 `watch/app.toml` declares `pause_checks` too (T2, expires within 24 hours, no target, no daily limit, any caller). It
 pauses the scheduled checks of every watch until its `until` (§1): the scheduler takes only the watches the owner
 asked to check (`check_requested`), so no scheduled check and no pending change's confirmation runs, while the owner's
-"check now", previews, notifications to Tasks, the sweep and backups go on, and the alarm sleeps until the pause's end
+"check now", previews, the sweep and backups go on, and the alarm sleeps until the pause's end
 or the next owner check. Every run of it wakes the alarm, so the pass after a run that shortens or ends the pause arms
 the next alarm from the pause now in force. It changes no watch: a watch the owner paused stays paused at its end, one
 the owner resumes meanwhile is checked after it, and the watches it held are due at its end. The pause is three `meta`

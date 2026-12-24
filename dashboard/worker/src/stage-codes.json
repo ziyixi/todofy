@@ -6,7 +6,6 @@
     "status_unavailable"
   ],
   "flows": [
-    "run_failed",
     "start_stuck"
   ],
   "mail-hero": [
