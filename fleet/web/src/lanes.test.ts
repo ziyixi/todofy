@@ -3,7 +3,7 @@ import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wi
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import { busySpans, dayCells, lastDays, runMark, serverLanes, toRuns, troubles, type LaneSource } from './lanes.ts';
 import { toGrid } from './metrics.ts';
-import { DAY, HOUR, MINUTE, serverApps, type Run } from './server.ts';
+import { DAY, HOUR, MINUTE, serverApps, toldSince, type Run } from './server.ts';
 import { daySummary, INVENTORY, JOB_RUNS } from './test/nodes.ts';
 
 const NOW = Date.parse('2026-10-03T00:06:00Z');
@@ -98,6 +98,15 @@ describe('one cell per day', () => {
   it('tells "not recorded yet" from "did not run"', () => {
     expect(dayCells([at(1, 'succeeded')], days).map((cell) => cell.state)).toEqual(['unknown', 'ok', 'idle']);
     expect(dayCells([], days).map((cell) => cell.state)).toEqual(['unknown', 'unknown', 'unknown']);
+  });
+  it('knows the days without a run of a job that runs seldom, as far back as its own record goes', () => {
+    const drill = { workload_key: 'x', state: 'ready', readiness_probe: false } as const;
+    const recordOf = (day: number) =>
+      toldSince({ ...drill, job: { name: 'jobs/x', recent_runs: [{ create_time: new Date(day).toISOString() }] } });
+    const cells = (since: number) => dayCells([], days, since).map((cell) => cell.state);
+    expect(cells(recordOf((days[0] ?? 0) - 5 * DAY))).toEqual(['idle', 'idle', 'idle']);
+    expect(cells(recordOf((days[1] ?? 0) + HOUR))).toEqual(['unknown', 'idle', 'idle']);
+    expect(cells(toldSince(drill))).toEqual(['unknown', 'unknown', 'unknown']);
   });
   it('marks a day with some failures apart from one where all failed', () => {
     const cells = dayCells([at(0, 'failed'), at(1, 'failed'), at(1, 'succeeded')], days);

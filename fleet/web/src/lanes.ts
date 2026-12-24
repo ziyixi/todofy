@@ -253,9 +253,12 @@ export function lastDays(now: number, days: number): number[] {
   );
 }
 
-/** One job's cell per day: how its runs of that day went, and "no record" before its first recorded run. */
-export function dayCells(runs: readonly Run[], days: readonly number[]): MatrixCell[] {
-  const first = Math.min(...runs.map((run) => run.from));
+/**
+ * One job's cell per day: how its runs of that day went, and "no record" before its first recorded run, or before
+ * `since`, where its own record goes back further than `runs`.
+ */
+export function dayCells(runs: readonly Run[], days: readonly number[], since = Infinity): MatrixCell[] {
+  const first = Math.min(since, ...runs.map((run) => run.from));
   return days.map((day, index) => {
     const end = days[index + 1] ?? day + DAY;
     const own = runs.filter((run) => run.from >= day && run.from < end);

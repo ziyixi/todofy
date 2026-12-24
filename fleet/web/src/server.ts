@@ -46,6 +46,10 @@ export function lastRun({ job, last_schedule_time: run, last_success_time: succe
   };
 }
 
+/** The oldest time that a job's own record tells of; Infinity without a record. */
+export const toldSince = ({ job }: WorkloadObservation): number =>
+  Math.min(...(job?.recent_runs ?? []).map((run) => Date.parse(run.create_time ?? '')).filter(Number.isFinite));
+
 /** The jobs with recorded runs that an unread list leaves out: when they ran is known, how they stand now is not. */
 function leftOut(report: HostReport, runs: readonly Run[]): WorkloadObservation[] {
   if (listGap(report) === null) return [];

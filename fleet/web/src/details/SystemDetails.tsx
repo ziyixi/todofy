@@ -8,7 +8,7 @@ import { bytes, label, load, percent, rate, stateOf, time } from '../format.ts';
 import { dayCells, isFirst, lastDays } from '../lanes.ts';
 import { appTitle, changeWords, daemonName, daemonWords, isTunnel, jobKind, partTitle } from '../names.ts';
 import { dayAfter, dayKey } from '../links.ts';
-import { DAY, listGap, moments, serverApps, totalOf, type ServerApp } from '../server.ts';
+import { DAY, listGap, moments, serverApps, toldSince, totalOf, type ServerApp } from '../server.ts';
 import { GRID_DAYS, OBSERVER_JOB } from '../../../worker/src/limits.ts';
 import { RuntimeView } from './RuntimeView.tsx';
 import { jobRow, Rows, serviceRow, type Row, type ServerData } from './shared.tsx';
@@ -194,6 +194,7 @@ export function JobsDetail({ data, only }: { data: ServerData; only: 'all' | 'co
           cells: dayCells(
             (runs ?? []).filter((run) => run.job === item.workload_key),
             days,
+            toldSince(item),
           ),
           pickName: () => open({ kind: 'job', key: item.workload_key }),
         })),
