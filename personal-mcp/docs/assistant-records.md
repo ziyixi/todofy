@@ -26,7 +26,8 @@ by Home. None of them is registered, started or made up from here, nor the other
 3. `schedule_finish(task, outcome, code?)` is the last call, also when there was nothing to say.
 
 For [alarms](assistant-switch.md#alarms), `schedule_next({channel})` replaces the first two steps. An explicit
-channel limits due runs, owed runs and trials to that exact channel. The task that expires soonest comes first.
+channel limits due runs, owed runs and trials to that exact channel. [A reminder](#a-reminder) comes first, then the
+task that expires soonest.
 A missed run is made up at the next alarm in the same channel, and where that comes too late,
 [an alarm of its own](assistant-switch.md#alarms) is asked for. Each continuation uses the original arguments,
 including after a `schedule_finish` on another connection. A global alarm uses `schedule_next({})` throughout and
@@ -77,6 +78,40 @@ The move clears that task’s old trials so a new assistant has to prove it can 
 A task's key is its own, not an assistant's. `assistant` is a short code for whose it is now, or null when that is not
 known, which stops nothing. `assistant_take_over` moves it, and its past runs and rule stay. Only the assistant in charge
 may report a list, so the last one's cannot stop or take back a task.
+
+## A reminder
+
+What the owner wants to hear once, on one day at one time, is a task that comes once: `schedule_set` with `at` (UTC) in
+place of `cron`. It has its own answer to `once_at`; its cron only writes that minute down in the owner's zone.
+
+- **A name is enough.** Without a text of its own, the run is told to remind the owner of what the name says; the answer
+  of `schedule_set` shows those words as `work`. Under another name the text kept for it may be about something else: it
+  is dropped and handed back (`text_dropped`). A run that starts more than seven minutes late is told the planned time
+  and to say so.
+- **It ends by itself.** It is over once it was told, or once it is too late: 24 hours after its time unless the caller says
+  otherwise. From then on it is no longer `enabled`, asks for no alarm and starts no run, and a second start is told that
+  it is done. A run that was cut off is told once more, so the owner hears it twice rather than never.
+- **Its alarm** has a `date` and the instant in UTC (`at`) in place of weekdays, and rings once. Where no other alarm of
+  its channel rings within six hours, one more is asked for two hours after it, for a reminder that was missed
+  (`worker/src/reminders.ts`). Its own alarm is not listed again once its time has passed. While it is still to be told
+  after both, and no alarm of its channel comes in time, one is asked for ten minutes on. One set less than ten minutes
+  ahead has another alarm five minutes after its time, because its own may ring too early to tell it.
+- **Changed by its key.** A new `at` moves it, also after it was told; what it had missed is owed no more. `enabled: false`
+  calls it off, and one whose time is past is switched on again only with a new `at`. While it is still to come, a call
+  with another name and another time is refused: that is a second reminder, which needs its own key. A reminder never
+  becomes a task that comes again, nor the other way round.
+- **Not at once.** A task may start up to seven minutes early. A reminder that was set for a few minutes on waits at least
+  half of them, because the run that set it asks for the next task at once.
+- **Only `schedule_set` knows it.** `schedule_sync` neither stops nor changes one, and no other task is asked to fire it. A
+  trigger left behind by one that was moved or called off is told to stop. When the assistant changes, reminders go along
+  without a trial, and `assistant_take_over` answers with the alarms, because the new one has none of theirs yet. Any
+  client but that of the assistant in charge is refused one, also one whose name says nothing: the answer with its alarm
+  would go to the wrong place.
+- **One trigger per task.** An assistant that works that way sets two one-time triggers itself, at `at` and two hours later;
+  each begins with `schedule_start` and ends with `schedule_finish`. The second is told to stop once the first told it. An
+  end without a start is not recorded: it is of the time the reminder was moved away from.
+- **Room.** One that is over stays for 28 days. It then goes when the next task is added, by either call, and sooner, the
+  oldest first, when the registry's 40 places are taken.
 
 ## The memory
 
