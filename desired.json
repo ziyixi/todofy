@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "81d15731a047eaf45218a960c1002638c186ba12",
-      "observed": "98a0418e3438914b6d90ea0c147eba462f349271",
-      "state": "due"
+      "observed": "81d15731a047eaf45218a960c1002638c186ba12",
+      "state": "converged"
     },
     "books": {
       "desired": "6dc5e9a2e1469e9bce030e58db17cab1b9fbc4a6",
@@ -98,8 +98,8 @@
     },
     "private": {
       "desired": "81d15731a047eaf45218a960c1002638c186ba12",
-      "observed": "b574457975cf02fbfe83e705229574e5aff66105",
-      "state": "due"
+      "observed": "81d15731a047eaf45218a960c1002638c186ba12",
+      "state": "converged"
     },
     "recall": {
       "desired": "b574457975cf02fbfe83e705229574e5aff66105",
@@ -118,8 +118,8 @@
     },
     "tasks": {
       "desired": "81d15731a047eaf45218a960c1002638c186ba12",
-      "observed": "6dc5e9a2e1469e9bce030e58db17cab1b9fbc4a6",
-      "state": "due"
+      "observed": "81d15731a047eaf45218a960c1002638c186ba12",
+      "state": "converged"
     },
     "todofy": {
       "desired": "b574457975cf02fbfe83e705229574e5aff66105",
@@ -163,7 +163,6 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51638209581,
   "units": {
     "api": {
       "kind": "worker",
