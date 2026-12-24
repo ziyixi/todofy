@@ -10,7 +10,7 @@ const BACKUP = { status: 'ok', last_backup_at: NOW - 7_200_000, last_key: 'backu
 const read = (facts: Partial<AppFacts>) => {
   const known = {
     host: 'memory.example.test',
-    access: true,
+    accessProblems: [],
     restoring: false,
     unrestored: null,
     readDay: '2026-12-22',
@@ -33,7 +33,7 @@ it('says that nothing reads the memory any more, but not before anything did', (
 });
 
 it('names an unfinished restore, and a login that no owner request can pass', () => {
-  const troubled = read({ access: false, restoring: true });
+  const troubled = read({ accessProblems: ['access_audience'], restoring: true });
   expect(troubled.codes).toEqual(['access_not_configured', 'maintenance_mode']);
   expect(troubled.modes).toMatchObject({ maintenance: true });
 });

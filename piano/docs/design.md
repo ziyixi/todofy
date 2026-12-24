@@ -109,6 +109,6 @@ See [../web/README.md](../web/README.md).
 
 | Code | Means |
 | --- | --- |
-| `access_not_configured` | No Access application yet: nobody can open the shelf |
+| `access_not_configured` | A login setting is missing or malformed, or the local-only dev bypass is on; the metrics name which, such as `access_owner`: nobody can open the shelf |
 | `maintenance_mode` | A restore is unfinished; with `store_not_empty`: an older backup came after the first new rows ([backup.md](backup.md#restore)) |
 | `backup_*`, `second_copy_*` | The daily backup or its copy is late, failed or missing |

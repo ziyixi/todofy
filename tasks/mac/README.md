@@ -46,8 +46,10 @@ none of them changed but the pnpm catalog, and its `@bufbuild/buf` pin stayed th
 workflow. Manual runs always build.
 On `main` it signs the app with the release identity, publishes `Tasks-<version>.zip` as the GitHub
 Release `tasks-mac-v<version>` (never marked latest) and replaces `appcast.xml` on the release `tasks-mac-appcast`,
-Sparkle's update feed; re-running a run that failed in between brings the feed up to its release. The identity and
-Sparkle's key are repository secrets; without them the build is signed ad hoc and has no feed.
+Sparkle's update feed; re-running a run that failed in between brings the feed up to its release, and a run that
+publishes after a newer build never takes the feed back. When GitHub has no Mac for the build, Deploy starts it again
+for three days ([CI/CD](../../docs/ci-cd.md)). The identity and Sparkle's key are repository secrets; without them the
+build is signed ad hoc and has no feed.
 
 First install, or a manual update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`.
 The script waits for the running app and any install Sparkle started to exit, drops what Sparkle staged, and checks the

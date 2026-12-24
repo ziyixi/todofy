@@ -51,4 +51,14 @@ describe('the status of an app without data', () => {
       ['access_not_configured', Severity.CRITICAL],
     ]);
   });
+
+  it('gives what a check names as the metrics of its signal, and nothing when it names nothing', async () => {
+    const login = statelessStatus<Env>('synthetic', {
+      access_not_configured: (env) => (env.login ? [] : ['access_issuer', 'access_owner']),
+    });
+    expect(read(await login({ login: true })).signals).toEqual([]);
+    expect(read(await login({ login: false })).signals).toMatchObject([
+      { code: 'access_not_configured', metrics: { access_issuer: 1, access_owner: 1 } },
+    ]);
+  });
 });

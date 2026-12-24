@@ -9,15 +9,15 @@
  * leaves the app: the only counters are the backup's times, and there is no guard.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
-import { joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
+import { accessSignals, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { feedStale } from './ledger.ts';
 import type { StateReport } from './state.ts';
 
 export interface AppFacts extends StateReport {
-  /** Owner requests can be verified: the Access issuer, audience and owner are complete and no dev bypass refuses. */
-  readonly access: boolean;
+  /** The settings that keep every owner request from being verified; none when it can be. */
+  readonly accessProblems: readonly string[];
   /** The page's host, or null. */
   readonly host: string | null;
 }
@@ -25,7 +25,7 @@ export interface AppFacts extends StateReport {
 export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   const maintenance = facts.restoring;
   const signals = [
-    ...(facts.access ? [] : [statusSignal('access_not_configured', Severity.CRITICAL, {})]),
+    ...accessSignals(facts.accessProblems),
     ...(feedStale(facts.feedTime, now) ? [statusSignal('ledger_stale', Severity.WARNING, {})] : []),
   ];
   return writeStatus({ app: 'money', now, host: facts.host, capabilities: [], knownModes: { maintenance } }, () => ({

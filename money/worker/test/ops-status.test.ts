@@ -12,7 +12,7 @@ const NOW = Date.parse('2026-11-28T12:00:00Z');
 
 /** A ready app whose deployment binds no backup. */
 const READY: AppFacts = {
-  access: true,
+  accessProblems: [],
   feedTime: null,
   host: null,
   restoring: false,
@@ -51,10 +51,10 @@ describe('the ops-v1 status', () => {
     expect(status({ job }).jobs).toEqual([job]);
   });
 
-  it('raises access_not_configured until owner requests can be verified', () => {
-    expect(status({ access: false })).toMatchObject({
+  it('raises access_not_configured with the settings that are wrong until owner requests can be verified', () => {
+    expect(status({ accessProblems: ['access_audience'] })).toMatchObject({
       health: 'degraded',
-      signals: [{ code: 'access_not_configured', severity: 'critical' }],
+      signals: [{ code: 'access_not_configured', severity: 'critical', metrics: { access_audience: 1 } }],
       ui_url: null,
     });
   });

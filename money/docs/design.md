@@ -72,7 +72,7 @@ The `Ops` entrypoint answers ops-v1 with its signals and no number about money; 
 
 | Signal | Severity | Means |
 | --- | --- | --- |
-| `access_not_configured` | critical | The Access issuer, audience or owner is missing: nobody can open the page |
+| `access_not_configured` | critical | A login setting is missing or malformed, or the local-only dev bypass is on; the metrics name which, such as `access_owner`: nobody can open the page |
 | `maintenance_mode` | critical | A restore is unfinished: hand-overs and the page wait for it. With `store_not_empty`: an older backup came after the first new rows ([backup](backup.md#restore)) |
 | `ledger_stale` | warning | The last accepted hand-over that reached the current days is over 50 hours old: two daily runs were missed or refused. Silent before the first one |
 | `backup_stale`, `backup_failed`, `second_copy_failed`, `second_copy_missing`, `second_copy_stale` | as in every app | The [backup](backup.md) and its second copy |

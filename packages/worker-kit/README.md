@@ -16,7 +16,8 @@ What an app has besides, it names: `machine` answers paths of other programs, wh
 the login; `owner` answers paths outside the proto, such as a download, after it; `csp` replaces the pages' strict
 Content-Security-Policy. `ownerApi`'s `ready` runs before every handler and throws when the app cannot answer now
 (maintenance); its `refusal` turns the errors of the app's own modules into its reasons.
-[Mail Hero](../../mail-hero/worker/src/owner.ts) uses all of them.
+[Mail Hero](../../mail-hero/worker/src/owner.ts) uses all of them. Its `accessProblems(env)` names the settings that keep
+every owner request from being verified, for the app's Ops status.
 
 `@ziyixi/worker-kit/entrypoint` (`src/entrypoint.ts`): `apiEntrypoint({ ...API, object })` is the class such an app exports
 to let another Worker of the account, such as the owner's assistant's ([tools/assistant](../../tools/assistant/README.md))

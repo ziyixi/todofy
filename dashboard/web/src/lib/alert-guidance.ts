@@ -9,7 +9,7 @@ const guide = (explanation: string, next: string): AlertGuidance => ({ explanati
 /** A workflow on main whose last automatic run failed. */
 const ACTIONS_RUN_FAILED = guide(
   '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
-  '在 GitHub Actions 打开它在 main 上失败的那次运行，查看失败的作业；修复后重新运行它或推送修复，成功后自动恢复。',
+  '这件事项的「证据」里写了失败的任务和它停在的步骤（最多三个，GitHub 答了才有）。在 GitHub Actions 打开它在 main 上失败的那次运行，看这个步骤的日志；修复后重新运行它或推送修复，成功后自动恢复。',
 );
 
 /** The website's last content sync without a complete success. */
@@ -83,6 +83,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   actions_dependency_audit_failed: ACTIONS_RUN_FAILED,
   actions_branch_cleanup_failed: ACTIONS_RUN_FAILED,
   actions_tasks_mac_failed: ACTIONS_RUN_FAILED,
+  actions_no_runner: guide(
+    'GitHub 在大约 15 分钟里没有给这些工作流的任务分到机器，就把任务取消了：任务一步都没有跑，代码没有错，只是要它做的事还没做成。这在 macOS 机器上最常见。',
+    '不用处理：Deploy 会隔一两个小时自动重跑，连续试三天，分到机器并跑成功后自动恢复。三天后仍没有，可以在 GitHub Actions 里重跑失败的任务；不要改用收费的机器。',
+  ),
   actions_schedule_missed: guide(
     'config/github-workflows.toml 登记的定时工作流里，有的超过登记的间隔没有一次由 GitHub 自己启动的运行（手动运行不算）。GitHub 的定时触发会晚到几个小时、偶尔整次丢掉；超过间隔仍没有运行，靠它的备份、同步、核对或演练就停了。',
     '指标里每个工作流后的数字是距它上次自己启动的小时数。运维修复运行会读它的定时配置与最近运行，修不了的交给项目处理；它再次由 GitHub 自己启动后自动恢复。',
@@ -181,6 +185,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '把随代码变长的清单从登记信息里拿出来，单独作为一项配置存放，再发布控制台；低于四分之三后自动恢复。',
   ),
   backup_failed: BACKUP_MISSING,
+  access_not_configured: guide(
+    '这个应用核对登录要用的设置不全，所以谁也打不开它的网页，包括你；它在后台做的事不受影响。',
+    '指标里写了是哪一项。ACCESS_ISSUER 来自 config/cloud.toml，ACCESS_AUDIENCE 来自 config/resources.toml，由 tools/cloud-config/generate.py 写进应用的 wrangler.toml，不要手改；ACCESS_OWNER、ACCESS_OWNER_ALIASES 是发布时写入的密钥，DEV_AUTH_BYPASS 只许在本机打开。补好后重新发布这个应用，下一次巡检自动恢复。新应用的登录入口在合并后自动建好，再把它的 AUD 记进 config/resources.toml、重新生成并发布，在那之前都会是这样。',
+  ),
   maintenance_mode: guide(
     '应用停着一部分工作：部署开关让它停着，或者它正在取回、恢复自己的备份。指标写着「已有数据，备份没有恢复」时它照常在用，只是新数据先进来了，更早的备份没有进去。',
     '恢复会自己做完，不用操作。「已有数据，备份没有恢复」要决定一次：换回旧备份就按该应用的备份手册调用一次恢复（会先备份现有数据）；不换就留着新数据，这份备份过期后提醒消失。',

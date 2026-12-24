@@ -224,11 +224,21 @@ jobs:
           dir="$RUNNER_TEMP/release"
           tag="tasks-mac-v$VERSION"
           refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          # The build the feed names now. A run may publish long after the next one did (its Mac came late), so the feed
+          # only ever goes forward, and a read that failed ends the step: only GitHub's 404 says that there is no feed.
+          feed="" assets=""
+          if ! assets=$(gh api "repos/$GH_REPO/releases/tags/tasks-mac-appcast" --jq '.assets[].name' \
+            2> "$RUNNER_TEMP/feed-error") && ! grep -Fq '(HTTP 404)' "$RUNNER_TEMP/feed-error"; then
+            echo "::error::GitHub did not say which build the update feed names"
+            exit 1
+          fi
+          if grep -Fxq appcast.xml <<< "$assets"; then
+            feed=$(gh release download tasks-mac-appcast --pattern appcast.xml --output - |
+              sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p')
+          fi
           if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
             # A run that failed after creating the release left the feed behind it, so a re-run brings the feed up to
-            # this build, never back from a newer one. The feed signs this run's zip, which replaces the release's.
-            feed=$(gh release download tasks-mac-appcast --pattern appcast.xml --output - |
-              sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p') || feed=""
+            # this build. The feed signs this run's zip, which replaces the release's.
             if [ ! -f "$dir/appcast.xml" ] || [ "${feed:-0}" -ge "$BUILD_NUMBER" ]; then
               echo "::notice::$tag exists: nothing to publish"
               exit 0
@@ -246,7 +256,7 @@ jobs:
             gh release create "$tag" "$dir/Tasks-$VERSION.zip" --target "$GITHUB_SHA" --latest=false \
               --title "Tasks for Mac $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
-          if [ -f "$dir/appcast.xml" ]; then
+          if [ -f "$dir/appcast.xml" ] && [ "${feed:-0}" -le "$BUILD_NUMBER" ]; then
             if ! gh release view tasks-mac-appcast >/dev/null 2>&1; then
               gh release create tasks-mac-appcast --target "$GITHUB_SHA" --latest=false --title "Tasks for Mac update feed" \
                 --notes "Sparkle's update feed of Tasks for Mac; each version is its own tasks-mac-v release."

@@ -13,7 +13,7 @@ const DAY = 24 * HOUR;
 const BACKUP = { status: 'ok' as const, last_backup_at: NOW - HOUR, last_key: 'backups/x/', since: NOW - 9 * DAY };
 const COPY = { status: 'ok' as const, copied_at: NOW - HOUR, backup_at: NOW - HOUR, code: null, since: NOW - 9 * DAY };
 const READY: AppFacts = {
-  access: true,
+  accessProblems: [],
   host: 'books.example.test',
   restoring: false,
   unrestored: null,
@@ -53,7 +53,7 @@ describe('the ops-v1 status', () => {
 
   it('puts what stops the page first', () => {
     const late = { ...COPY, backup_at: NOW - 4 * DAY };
-    const facts = { access: false, restoring: true, copy: late };
+    const facts = { accessProblems: ['access_audience'], restoring: true, copy: late };
     expect(status(facts).signals.map(({ code }) => code)).toEqual([
       'access_not_configured',
       'maintenance_mode',

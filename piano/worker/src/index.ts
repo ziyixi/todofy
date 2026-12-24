@@ -40,7 +40,7 @@ export const PianoApi = apiEntrypoint<Env>({ ...API, object: pianoState, owner: 
 
 export const Ops = opsEntrypoint<Env>({
   status: async (env) => {
-    const facts = { access: await service.configured(env), host: env.PUBLIC_HOST ?? null };
+    const facts = { accessProblems: service.accessProblems(env), host: env.PUBLIC_HOST ?? null };
     return appStatus({ ...(await pianoState(env).report()), ...facts }, Date.now());
   },
 });

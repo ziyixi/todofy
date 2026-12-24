@@ -103,6 +103,7 @@ describe('labels', () => {
       'actions_deploy_state_failed',
       'actions_secrets_sync_failed',
       'actions_settings_failed',
+      'actions_no_runner',
       'actions_schedule_missed',
       'code_backup_stale',
       'code_drill_stale',
@@ -129,15 +130,40 @@ describe('labels', () => {
       'rate_limited',
       'workflows_disabled',
       'workflows_overdue',
+      'private_branch_cleanup_hours',
+      'workflows_waiting',
+      'waiting_hours',
+      'jobs_failed',
+      // The failed jobs and steps an item names (worker run-jobs.ts failedJobIds), shown beside its metrics.
+      'failed_job',
+      'failed_step',
+      'failed_job_2',
+      'failed_step_2',
+      'failed_job_3',
+      'failed_step_3',
     ]) {
       expect(isKnownCounter(name), name).toBe(true);
     }
-    // Every workflow Home reads (config/github-workflows.toml): its failure has a name and guidance, and a scheduled
-    // one's hours metric a name.
-    for (const { code, name, overdue_hours: hours } of actionsWorkflows.workflows) {
+    // Every workflow Home reads (config/github-workflows.toml): its failure has a name and guidance, and its hours since
+    // the last run and without a machine have names.
+    for (const { code, name } of actionsWorkflows.workflows) {
       expect(signalLabel(code), code).not.toBe(code);
       expect(alertGuidance(code, 'dashboard'), code).toBeDefined();
-      expect(isKnownCounter(`${name}_hours`), name).toBe(hours > 0);
+      for (const metric of [`${name}_hours`, `${name}_waiting_hours`]) expect(isKnownCounter(metric)).toBe(true);
+    }
+    expect(signalLabel('actions_ci_failed')).toBe('main 上的 CI 与发布失败');
+    expect(counterInfo('tasks_mac_waiting_hours').label).toBe('Tasks Mac 应用发布等机器（小时）');
+    expect(alertGuidance('actions_no_runner', 'dashboard')?.next).toContain('自动重跑');
+    // The settings packages/edge-auth's owner-app names, for whichever app reports them.
+    for (const name of [
+      'access_issuer',
+      'access_audience',
+      'access_owner',
+      'access_owner_aliases',
+      'dev_auth_bypass',
+    ] as const) {
+      expect(counterInfo(name).label).toContain(name.toUpperCase());
+      expect(alertGuidance('access_not_configured', 'money')?.next).toContain(name.toUpperCase());
     }
     expect(alertGuidance('actions_schedule_missed', 'dashboard')?.explanation).toContain('手动运行不算');
     expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' });
