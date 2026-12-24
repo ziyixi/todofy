@@ -31,3 +31,7 @@ while the owner's public site was missing and the component site could only be o
 ## After release
 
 Every owner page takes the new list with its own release. A page kept on a device shows the old one until its next load.
+
+The look at the released pages found one fault, in Tasks on a phone: More opens the side column as a sheet that starts
+lower than the wide layout's column, and the list, placed against the window, covered its own button. It now hangs under
+the button there, and `phone-layout.spec.ts` measures it.
