@@ -121,8 +121,8 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
     NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'a required secret is missing', zh: '服务缺少必需的密钥配置' },
     CSRF_FAILED: {
       code: Code.PERMISSION_DENIED,
-      message: 'the CSRF token or Origin is not valid',
-      zh: '页面安全令牌已失效，请刷新后重试',
+      message: 'the Origin, the X-CSRF-Token header or the media type is not valid',
+      zh: '请求来源或格式无效，请刷新页面后重试',
     },
     REFRESH_REQUIRED: {
       code: Code.FAILED_PRECONDITION,
