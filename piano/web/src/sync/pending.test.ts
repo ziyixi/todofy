@@ -51,6 +51,8 @@ describe('owed', () => {
     const notes = { strokes: ['stroke-0001', 'stroke-0002'], days: ['2026-12-20'] };
     expect(owed(none, piece, 'piece')).toMatchObject({ create: true, bin: null, ...notes });
     expect(owed(none, piece, 'notes')).toMatchObject({ create: false, bin: null, fields: [], ...notes });
+    // Where it was open last goes back too: the shelf takes it only when it was open there later than it knows.
+    expect(owed(none, { ...piece, place: { page: 2, x: 0, y: 0 } }, 'notes').fields).toEqual(['place']);
   });
 
   it('says whether the piece is in the bin when this device heard of it last, and what was taken away here', () => {

@@ -538,6 +538,21 @@ describe('a shelf that came back from a backup', () => {
     expect(server.row('pieces/nocturne-1').piece).toMatchObject({ title: 'Nocturne', beatsPerMinute: 72 });
   });
 
+  it('takes no title from the backup when another device turned a page first', async () => {
+    const { pad, mac, restore } = await tuesday();
+    await round(mac);
+    restore();
+    const place = { page: 2, x: 3000, y: 6000 };
+    // This one never heard of the new title, or it would give it back itself.
+    const late = await device();
+    await round(late);
+    late.store.change('nocturne-1', (piece) => ({ ...piece, place, opened: Date.now() + 1000 }));
+    await round(late);
+    for (const each of [pad, mac, late]) await round(each);
+    for (const { store } of [pad, mac, late])
+      expect(store.piece('nocturne-1')).toMatchObject({ title: 'Nocturne', bpm: 72, place });
+  });
+
   it('is not told an old title by a device that was away', async () => {
     const { pad, mac } = await tuesday();
     // The mac last heard of Monday; the backup is Tuesday's.

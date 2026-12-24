@@ -94,10 +94,14 @@ function changed(row: PieceRow, piece: Piece, fields: ReadonlySet<Field>, now: n
   return Object.assign(next, openedOf(row, piece, fields, now));
 }
 
+/** Where the piece is open has a time of its own (`openedOf`) and moves no other. */
+const OPENED: ReadonlySet<string> = new Set(['place_page', 'place_x', 'place_y', 'opened_at']);
+
 /** Keeps `next` in the place of `row`; nothing is written, and no time moves, when both say the same. */
 function keep(store: Store, row: PieceRow, next: PieceRow, now: number): PieceRow {
-  if (Object.entries(next).every(([name, value]) => row[name] === value)) return row;
-  const kept = { ...next, updated_at: now };
+  const names = Object.keys(next).filter((name) => row[name] !== next[name]);
+  if (names.length === 0) return row;
+  const kept = names.every((name) => OPENED.has(name)) ? next : { ...next, updated_at: now };
   store.putPiece(kept);
   return kept;
 }
