@@ -195,21 +195,19 @@ export interface CallArgs {
 
 export async function callMethod(args: CallArgs): Promise<NodeOutcome> {
   const { env, methodName, input, requestId, runInputLink, now } = args;
-  if (methodName.startsWith('books.')) return callBooks(env, methodName, input, requestId);
+  if (methodName.startsWith('books.')) return callBooks(env, methodName, input);
   if (methodName.startsWith('watch.')) return callWatch(env, methodName, input);
   if (methodName === 'tasks.CreateInboxTask') return callTasks(env, input, requestId, runInputLink, now);
   return { ok: false, retryable: false, failure: 'unknown_method' };
 }
 
-async function callBooks(env: Env, methodName: string, input: Fields, requestId: string): Promise<NodeOutcome> {
+async function callBooks(env: Env, methodName: string, input: Fields): Promise<NodeOutcome> {
   if (!env.BOOKS) return { ok: false, retryable: true, failure: 'books_not_configured' };
   const client = createHttpClient(BooksUiService, boundSend('books', env.BOOKS, BOOKS_WAIT_MS));
   try {
     if (methodName === 'books.CreateBook') {
-      const book = await client.createBook({
-        book: { sourceUri: asText(input['source_uri'] ?? '') },
-        bookId: requestId,
-      });
+      // Without a book_id the shelf names the book by its address, so the same link is the same book, in every run.
+      const book = await client.createBook({ book: { sourceUri: asText(input['source_uri'] ?? '') } });
       const uri = book.name.startsWith('books/') ? `https://books.ziyixi.science/#book/${book.name.slice(6)}` : '';
       return { ok: true, output: bookFields(book), ...(uri ? { uri } : {}) };
     }
@@ -262,7 +260,8 @@ async function callTasks(
   if (!env.TASKS) return { ok: false, retryable: true, failure: 'tasks_not_configured' };
   try {
     const link = trustedTaskLink(asText(input['link'] ?? ''), runInputLink);
-    const title = oneLine(inertMarkdown(asText(input['title'] ?? '')), MAX_TITLE_CHARS);
+    // Tasks shows a title as plain text, so nothing in it becomes a link and no escape would be read.
+    const title = oneLine(asText(input['title'] ?? ''), MAX_TITLE_CHARS);
     const description = buildDescription(asText(input['description'] ?? ''), link);
     const created = await within(
       'tasks',

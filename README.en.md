@@ -113,6 +113,8 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - **Publishing & launcher**: [Website](website/README.md) exports a purely static personal site from Notion; [Links](links/README.md) runs a zero-write, anti-enumeration short link redirector and owner launcher.
 3. **AI agents ([Personal MCP](personal-mcp/README.md))**
    - Managed OAuth MCP connects the personal assistant, which can be [changed at any time](personal-mcp/docs/assistant-switch.md), to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let it read and act on Home's operations inbox within policy guardrails.
+   - [Memory](memory/README.md) keeps the facts, preferences, decisions and standing arrangements an assistant should know for months. Each can be looked up and corrected, and they stay here when the assistant changes.
+   - [Automation](flows/README.md) links the apps in small steps, such as a paper's link that becomes a book, a three-sentence summary and a reading task. Each flow is drawn on its page and runs by itself, and every run can be looked up.
    - [Program entry](api/README.md) lets scripts and coding agents call the same app interfaces over HTTPS or MCP: one key per program, which can use only the methods it was given.
 4. **Control plane, budgets & resilience**
    - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, gating sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
@@ -140,7 +142,9 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | [website](website/README.md) | Static personal site built from Notion snapshots | Cloudflare |
 | [website-relay](website-relay/README.md) | Checks the site's Notion content daily or on request and asks for a release | Cloudflare |
 | [links](links/README.md) | Zero-write short link redirector and owner launcher | Cloudflare |
+| [flows](flows/README.md) | Small flows between the apps, drawn step by step, with every run on record | Cloudflare |
 | [api](api/README.md) | Program entry: apps' own methods for scripts and coding agents, one key per program | Cloudflare |
+| [memory](memory/README.md) | Long-term memory of the owner's assistants: facts, preferences, decisions, arrangements | Cloudflare |
 | [personal-mcp](personal-mcp/README.md) | Managed OAuth MCP server, work memory, and operations connections | Cloudflare |
 | [dashboard](dashboard/README.md) | Home control plane: health checks, usage, canaries, passkey ops inbox | Cloudflare |
 | [fleet](fleet/README.md) | Read-only VPS, k3s workload, host metrics, and release provenance view | Cloudflare |
