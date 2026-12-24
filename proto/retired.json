@@ -59,6 +59,7 @@
     {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT", "number": 5, "since": "2026-12-24", "reason": "the guardrails' incidents and their latches are gone: a cap ends by itself, and no round has a window"}
   ],
   "fields": [
+    {"field": "ops.v1.OpsStatus.credentials", "number": 14, "since": "2026-12-24", "reason": "the comparison of held credentials with the owner's offline copy never had the copy's side and is removed; every app and Home move together"},
     {"field": "watch.ui.v1.WatchEvent.change", "number": 4, "since": "2026-10-27", "reason": "set only on the retired rule confirmations"},
     {"field": "watch.ui.v1.Snapshot.structure_json", "number": 6, "since": "2026-10-27", "reason": "the browser accessibility tree is no longer captured; Markdown, links, metadata and the screenshot remain"},
     {"field": "ops.v1.OpsStatus.website_sync", "number": 12, "since": "2026-10-27", "reason": "website-only evidence in the shared status; Home reads it from the relay's WebsiteSync entrypoint (website.sync.v1 GetSyncStatus)"},
@@ -253,6 +254,7 @@
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "ClearOpsIncident", "since": "2026-12-24", "reason": "the guardrails' incidents and their latches are gone: a cap ends by itself, and no round has a window"}
   ],
   "messages": [
+    {"message": "ops.v1.CredentialFingerprint", "since": "2026-12-24", "reason": "used only by the retired OpsStatus.credentials"},
     {"message": "mailsort.ui.v2.GetLabelConsolidationRequest", "since": "2026-12-22", "reason": "the input of the retired GetLabelConsolidation"},
     {"message": "mailsort.ui.v2.StartLabelConsolidationRequest", "since": "2026-12-22", "reason": "the input of the retired StartLabelConsolidation"},
     {"message": "mailsort.ui.v2.ResumeLabelConsolidationRequest", "since": "2026-12-22", "reason": "the input of the retired ResumeLabelConsolidation"},

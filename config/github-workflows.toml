@@ -81,14 +81,6 @@ watch = "home"
 overdue_hours = 48
 
 [[workflow]]
-file = "infra-auto-apply.yml"
-repository = "public"
-name = "infra_auto_apply"
-purpose = "Applies infrastructure drift that removes nothing after a reconcile run found it."
-schedule = []
-watch = "home"
-
-[[workflow]]
 file = "private-deploy.yml"
 repository = "public"
 name = "private_lane"

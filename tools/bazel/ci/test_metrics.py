@@ -286,6 +286,8 @@ class WorkflowContract(unittest.TestCase):
                 self.assertEqual(metrics.classify_job(name), "recipe-check")
                 self.assertIsNone(metrics.WORKER_RELEASE_JOB.match(name))
         self.assertEqual(metrics.classify_job("Bazel (${{ matrix.group }})"), "public-check")
+        for name in ("infra deploy", "Compare the infrastructure again"):
+            self.assertEqual(metrics.classify_job(name), "infra")
         # The private lane's markers are their own private category; Private deploy keeps its historical one. CI
         # still runs the Home marker; the release marker, the private Home artifact and Private deploy are gone from
         # it and keep their categories for older runs.

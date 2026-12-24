@@ -30,13 +30,6 @@
       "event": ""
     },
     {
-      "file": "infra-auto-apply.yml",
-      "code": "actions_infra_auto_apply_failed",
-      "name": "infra_auto_apply",
-      "overdue_hours": 0,
-      "event": ""
-    },
-    {
       "file": "private-ops.yml",
       "code": "actions_private_ops_failed",
       "name": "private_ops",
@@ -112,7 +105,6 @@
     "deploy.yml",
     "deploy-state.yml",
     "personal-cloud-reconcile.yml",
-    "infra-auto-apply.yml",
     "private-deploy.yml",
     "private-ops.yml",
     "content-config.yml",

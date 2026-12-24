@@ -23,7 +23,6 @@ vitest_test(
     data = [
         ":helpers.ts",
         ":proto_test_link",
-        "//contracts:ops-v1/credential-fingerprints.json_data",
         "//packages/ops-kit:package_metadata",
         "//packages/ops-kit/src:lib",
     ],

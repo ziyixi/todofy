@@ -994,12 +994,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         for step in private_checkouts:
             self.assertEqual(step["with"]["history"], "ancestry")
             self.assertEqual(step["with"]["ssh-key"], "${{ secrets.private_ssh_key }}")
-        # A main run, and a caller that requires it, take the pinned commit only from the private main; a branch push,
-        # simulated below, takes any.
-        self.assertEqual(
-            private_checkouts[0]["with"]["branch"],
-            "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}",
-        )
+        # A caller that requires it takes the pinned commit only from the private main; CI's own check, simulated below,
+        # takes any.
+        self.assertEqual(private_checkouts[0]["with"]["branch"], "${{ inputs.require_on_main && 'main' || 'any' }}")
         self.assertEqual(private_checkouts[1]["with"]["branch"], "any")
         self.assertEqual(private_checkouts[0]["with"]["revision"], "${{ inputs.revision }}")
         self.assertEqual(private_checkouts[0]["with"]["path"], "private")
@@ -1220,20 +1217,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             for name, job in jobs.items()
             if job.get("uses") == "./.github/workflows/private-check.yml"
         }
-        self.assertEqual(
-            set(callers), {("private", "ci.yml"), ("private-order", "ci.yml"), ("plan", "private-deploy.yml")}
-        )
+        self.assertEqual(set(callers), {("private", "ci.yml"), ("plan", "private-deploy.yml")})
         self.assertEqual(ci["private"]["needs"], "private-prep")
-        # The order run checks the merge base's tree, so it neither moves the pin nor needs it on the private main.
-        self.assertEqual(
-            ci["private-order"]["with"],
-            {
-                "revision": "${{ needs.private-prep.outputs.private_sha }}",
-                "base": "${{ needs.private-prep.outputs.base }}",
-                "order": "true",
-                "slots": "${{ needs.private-prep.outputs.private_order_slots }}",
-            },
-        )
         self.assertEqual(
             ci["private"]["with"],
             {

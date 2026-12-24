@@ -31,7 +31,6 @@ import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
 import { REGISTRY } from './registry.ts';
 import { severityOf } from './signal-cards.ts';
-import { vaultCopyConditions, type CredentialReport, type VaultCopy } from './vault-copy.ts';
 import type { StoreOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 import type { ForecastDoc } from './usage-history.ts';
@@ -102,8 +101,6 @@ export interface DigestInput {
   readonly usageHistory?: Pick<ForecastDoc, 'anomalies' | 'forecasts'> | null;
   /** Its monthly restore drill's record (restore.ts): null before the first drill; absent in tests that predate it. */
   readonly drill?: DrillRecord | null;
-  /** The fingerprints of the owner's offline copy (vault-copy.ts, VAULT_FINGERPRINTS); absent in tests that predate it. */
-  readonly vaultCopy?: VaultCopy;
   /**
    * When each declared capability was first seen unreported (capability-report.ts, HomeState's `capability_watch`);
    * absent in tests that predate it.
@@ -172,7 +169,7 @@ export function candidates(input: DigestInput): Candidate[] {
   if (canary !== null) out.push(canary);
 
   appCandidates(input, out);
-  credentialCandidates(input, out);
+  capabilityCandidates(input, out);
   return out;
 }
 
@@ -205,20 +202,9 @@ function homeCandidates(input: DigestInput, out: Candidate[]): void {
   }
 }
 
-/** The offline copy's and the declared capabilities' conditions. */
-function credentialCandidates(input: DigestInput, out: Candidate[]): void {
+/** The declared capabilities' conditions. */
+function capabilityCandidates(input: DigestInput, out: Candidate[]): void {
   const { now } = input;
-  // The offline copy against the credentials each app with a fresh status holds (warnings).
-  if (input.vaultCopy !== undefined) {
-    const reports: CredentialReport[] = [];
-    for (const app of OPS_APPS) {
-      const health = input.apps[app];
-      if (health.status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS)
-        continue;
-      reports.push({ source: app, credentials: health.status.credentials ?? [] });
-    }
-    out.push(...vaultCopyConditions(input.vaultCopy, reports));
-  }
   // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
   if (input.capabilityWatch !== undefined) {
     out.push(

@@ -89,8 +89,7 @@ own scope, limits and Never list; this section replaces their branch names, trai
 7. **Land.** Branch `claude/weekly-<YYYY-MM-DD>` from `origin/main` in each repository that changes, one commit per
    part. The limits of the [minimal change contract](../.codex/README.md) count for each part's code by itself; the
    documents part changes Markdown only. A part that needs review goes into a draft pull request of its own. The
-   private pull request is pinned by the public one and merged with `merge_ready.py --private-pr <n> --pin-pr <m>
-   --merge` ([public half first](ci-cd.md#public-half-first)). Squash-merge the public one when its head's `CI gate` is
+   public one pins the private branch ([a private change](ci-cd.md#a-private-change)). Squash-merge the public one when its head's `CI gate` is
    green ([Merging a green branch](ci-cd.md#merging-a-green-branch)). When one part keeps the checks red after one
    fix, take its commit out and leave it for the next week; the others land. The squash message ends with
    `Weekly-Upkeep: <date>` and the documents part's `Doc-Upkeep:` trailer.

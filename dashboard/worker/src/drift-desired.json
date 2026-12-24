@@ -701,12 +701,6 @@
           "source": "config"
         },
         {
-          "name": "VAULT_FINGERPRINTS",
-          "type": "secret_text",
-          "source": "manual",
-          "optional": true
-        },
-        {
           "name": "WATCH",
           "type": "service",
           "source": "config"

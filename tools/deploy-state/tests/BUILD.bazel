@@ -50,6 +50,26 @@ unittest_test(
     ],
 )
 
+# On test_desired.py's fake API: whole records, one after another, as Deploy makes them.
+unittest_test(
+    name = "test_infra_unit",
+    srcs = [
+        "test_desired.py",
+        "test_infra_unit.py",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_infra_unit"],
+    deps = [
+        "//tools/deploy-state:desired",
+        "//tools/deploy-state:infra_newest",
+        "//tools/deploy-state:infra_unit",
+        "//tools/deploy-state:state",
+    ],
+)
+
 # On test_desired.py's fake API, with synthetic images in a fake registry.
 unittest_test(
     name = "test_same_content",
@@ -73,6 +93,7 @@ test_suite(
     tests = [
         ":test_desired",
         ":test_history",
+        ":test_infra_unit",
         ":test_same_content",
         ":test_state",
     ],

@@ -117,7 +117,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - [Automation](flows/README.md) links the apps in small steps, such as a paper's link that becomes a book, a three-sentence summary and a reading task. Each flow is drawn on its page and runs by itself, and every run can be looked up.
    - [Program entry](api/README.md) lets scripts and coding agents call the same app interfaces over HTTPS or MCP: one key per program, which can use only the methods it was given.
 4. **Control plane, budgets & resilience**
-   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, handles each error as its card says, and gates sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
+   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions and synthetic mail canaries, handles each error as its card says, and gates sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
 
 ---
 
@@ -170,7 +170,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | `config/` | Public cloud profile (`cloud.toml`) and generated resource IDs (`resources.toml`); no secrets | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel macros, service-catalog and config generators, `new_app.py`, machine-checked rules, and restore drills | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
 | `docs/` | Architecture, CI/CD, dependency policy, weekly doc upkeep, rebuild guide, and history archives | [Docs guide](docs/README.md) |
-| `handoff/` | Per-branch handoffs and open post-release follow-ups (`HANDOFF.md` documents the lifecycle) | [HANDOFF.md](HANDOFF.md) |
+| `handoff/` | What stays open after a merge (`HANDOFF.md` documents the process) | [HANDOFF.md](HANDOFF.md) |
 | `private/` | Private submodule mounted as `@private` (reuses parent toolchains/locks; public builds need no init) | [private/AGENTS.md](private/AGENTS.md) |
 
 ---
@@ -227,9 +227,9 @@ For local Worker execution, use local bindings, `--local` D1, and each app's `.d
 
 1. **Read first**: Start at the [AGENTS.md](AGENTS.md) index to locate the target app's `AGENTS.md`/`README.md`, then read [HANDOFF.md](HANDOFF.md) and relevant `handoff/*.md` files.
    - Multi-agent note: Codex and Antigravity read `AGENTS.md`; Claude Code reads the sibling `CLAUDE.md` (`@AGENTS.md`). Rules live only in `AGENTS.md`.
-2. **Branch & handoff**: Create a branch with a generic `handoff/<slug>.md` recording work done, remaining checks, and evidence. Update affected docs alongside code (the weekly [docs/doc-upkeep.md](docs/doc-upkeep.md) run only catches drift).
+2. **Branch & pull request**: Create a branch and open a pull request at the first push (a draft until it is ready), whose description records work done, remaining checks, and evidence. Update affected docs alongside code (the weekly [docs/doc-upkeep.md](docs/doc-upkeep.md) run only catches drift).
 3. **Check locally**: Run the affected Bazel checks. Every machine-enforced failure names its rule ID (e.g. `rule SIZE`, `rule DOCS`, `rule UI-KIT`), whose fix command lives in [tools/rules/rules.toml](tools/rules/rules.toml).
-4. **PR, merge & automatic release**: Push early to run `CI gate` (branch CI never deploys), and archive `handoff/<slug>.md` into `docs/history/handoff/` in the final commit before merging. On `main`, `CI and deploy` builds only the units the Bazel graph marks affected, the `Deploy` workflow releases them from the desired state, and same-SHA `Personal cloud reconcile` verifies live state ([docs/ci-cd.md](docs/ci-cd.md)).
+4. **PR, merge & automatic release**: Push early to run `CI gate` (branch CI never deploys). Only what stays open after the merge gets a note in `handoff/`. On `main`, `CI and deploy` builds only the units the Bazel graph marks affected, the `Deploy` workflow releases them from the desired state, and same-SHA `Personal cloud reconcile` verifies live state ([docs/ci-cd.md](docs/ci-cd.md)).
 
 ---
 

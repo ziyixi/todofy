@@ -16,7 +16,6 @@
 | 干净 VPS 安装与恢复 | GitHub 全新 Ubuntu 24.04 runner 用本提交的 bundle 与镜像运行安装器，从合成备份恢复 Newsletter，核对准入策略、Flux 和每个 VPS 服务，再装一次确认无变更；另一台 runner 验证 K3s 升级 Job（证明了什么、用了哪些替身见[干净主机演练](../tools/vps-bootstrap/drill/README.md)） | 持续演练（改安装路径或 VPS 服务的分支合并前必须通过，main 上同样路径变更时、每周）；main 上失败在 Home 告警 |
 | 应用用自己的恢复代码恢复 | Home、Personal MCP、Storage、Mailsort、Watch 每月把最新完整备份用各自的恢复代码恢复进同类的临时 Durable Object（`restore-drill-own`）：逐份核对 SHA-256 与行数、逐行读回、逐表核对行数后清空（backup-kit `drill.ts`）；Mailsort、Watch 用各自恢复代码的演练模式（Watch 只读回证据副本的 SHA-256，不写证据桶）；Model Router 每周演练自己的请求记录，Recall 每月从归档读回；Storage 另每月把它保存的各应用第二副本载入临时库核对 | 持续演练；失败或太久没有通过的演练（35 天，Model Router 7 天）在 Home 告警 |
 | 整个账户丢失后，从 Dropbox 第二副本回来 | [重建演练](../tools/rebuild-drill/README.md)在本机跑全部生产 bundle：旧账户活一天、整个删掉，新账户从空的开始，逐行比对全部 D1、Durable Object 与 R2（[结果](#从第二副本回来的结果)） | 持续演练（CI 每次相关变更）；合成数据，真实备份留待后续 |
-| vault 与在用凭据一致 | 各应用的 Ops 状态报告 app.toml 列入 vault 的凭据指纹（只有指纹，不含值；名单由 `catalog.py` 生成，漏报即检查失败），Home 每次检查与 vault 自己的指纹比对（`vault_copy_stale`、`vault_copy_unchecked`）；指纹函数的合成用例由两端共同核对 | 持续核对；Website 按其共享代码边界不报告 |
 | 真实空账户、真实新 VPS | 独立环境端到端演练（真实隧道、Storage 与个人数据） | 留待后续 |
 | 全部历史数据跨账户恢复 | 数据、密钥、冻结副作用对账 | 留待后续 |
 

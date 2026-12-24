@@ -13,7 +13,6 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { answerGetOpRun, answerRunOp, type OpRunOutcome } from './answers.ts';
-import { withSecretFingerprints, type VaultCredentials } from './credentials.ts';
 import type { GuardOutcome } from './status.ts';
 import { opsCall, type OpRun } from './wire.ts';
 
@@ -24,8 +23,6 @@ export interface OpsDeclaration<E extends object> {
    * failure is `unavailable`, and so is a binding that names nothing this app speaks for.
    */
   readonly status: (env: E, props: unknown) => Promise<wire.OpsStatus>;
-  /** The generated VAULT_CREDENTIALS: the status then carries their fingerprints, never a value. */
-  readonly credentials?: VaultCredentials<keyof E & string>;
   /** setGuard(input), for an app that keeps a guard; without it every input is refused with `invalid_input`. */
   readonly setGuard?: (env: E, input: wire.SetGuardInput) => Promise<GuardOutcome | wire.GuardState>;
   /** Capability `op_catalog`: the object that keeps the run ledger. Its input was read strictly before it is asked. */
@@ -56,13 +53,10 @@ export function opsEntrypoint<E extends object>(
   declaration: Omit<OpsDeclaration<E>, 'runs'>,
 ): Entrypoint<E, wire.OpsService>;
 export function opsEntrypoint<E extends object>(declaration: OpsDeclaration<E>): Entrypoint<E, wire.OpsService> {
-  const { credentials, runs } = declaration;
+  const { runs } = declaration;
   class Status extends WorkerEntrypoint<E> implements wire.OpsService {
     status(): Promise<wire.OpsStatus> {
-      return opsCall(async () => {
-        const status = await declaration.status(this.env, this.ctx.props);
-        return credentials === undefined ? status : await withSecretFingerprints(status, credentials, this.env);
-      }, []);
+      return opsCall(() => declaration.status(this.env, this.ctx.props), []);
     }
 
     setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {

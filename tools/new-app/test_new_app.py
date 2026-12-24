@@ -72,7 +72,7 @@ CHECKS = (
 
 def place_app_sources(root: Path) -> None:
     """What the generators look for in the existing apps' sources, which are not staged: a package.json in each of the
-    workspace's app packages and the one source that holds an app's vault-credentials or jobs region. The real ones are
+    workspace's app packages and the one source that holds an app's jobs region. The real ones are
     checked by //.github/scripts:generated_config_test."""
     sys.path.insert(0, str(root / "tools/service-catalog"))
     import catalog
@@ -81,15 +81,11 @@ def place_app_sources(root: Path) -> None:
     for package in re.findall(r'^  - "(.+)"$', region, re.MULTILINE):
         (root / package).mkdir(parents=True, exist_ok=True)
         (root / package / "package.json").write_text(json.dumps({"name": package.replace("/", "-")}))
-    marker = f"service-catalog {catalog.VAULT_CREDENTIALS_REGION}"
     loaded = catalog.load_catalog(root)
     jobs = f"  // {{}} service-catalog {catalog.JOBS_REGION}\n"
     for app, data in loaded.apps.items():
         if data["target"] != "vps" and data.get("jobs"):
             (root / app / "jobs.ts").write_text(jobs.format("BEGIN") + jobs.format("END"))
-    for row in catalog.vault_checklist(loaded):
-        if row["held_in"] in catalog.VAULT_REPORTED and row["app"] not in catalog.VAULT_REPORT_EXEMPT:
-            (root / row["app"] / "vault-credentials.ts").write_text(f"// BEGIN {marker}\n// END {marker}\n")
 
 
 def snapshot(root: Path) -> dict[str, bytes]:

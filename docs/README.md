@@ -5,7 +5,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 
 | Need / 想做什么 | Read / 从这里开始 |
 | --- | --- |
-| Pick up active work / 接手工作 | [HANDOFF](../HANDOFF.md), then [handoff/](../handoff/) and each branch's own file: merge order, remaining verification and owner actions |
+| Pick up active work / 接手工作 | [HANDOFF](../HANDOFF.md): the open pull requests, and the notes in [handoff/](../handoff/) on what stays open after a merge |
 | Learn repository rules / 协作规则 | [AGENTS](../AGENTS.md), then the target app's instructions; [size limits for unattended runs](../.codex/README.md) |
 | Understand service and data boundaries / 理解边界 | [Architecture](architecture.md) |
 | Find declared services / 查询服务声明 | [Service catalog](service-catalog.md) |
@@ -24,14 +24,15 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Write a scheduled or long job / 写定时或长任务 | [Jobs](jobs.md): the declaration, the rules both platforms follow, what was compared, the order of the move |
 | Change Cloudflare resources / 修改云资源 | [infra](../infra/README.md) |
 | Recreate or recover the cloud / 重建与恢复 | [Rebuild](rebuild.md): current steps; [verification](rebuild-verification.md): tested scope and remaining exercises; [second backup copies](backup-second-copies.md): their layout and request estimate |
-| Understand older layouts / 查迁移背景 | [History](history.md), including dated old-client compatibility and archived handoffs |
+| Understand older layouts / 查迁移背景 | [History](history.md), including dated old-client compatibility |
 
 ## Where facts belong
 
 - **README:** an introduction and useful links, not a deployment manifest or test ledger.
 - **AGENTS:** mandatory collaboration, privacy, contract and release constraints; link implementation detail.
-- **HANDOFF:** a short static root; one `handoff/<slug>.md` per in-progress branch or open follow-up; merged work
-  moves to `docs/history/handoff/`; no release ledger, run IDs or Worker versions.
+- **Pull request:** what a change does, what was checked and what is left; it is the record after the merge too.
+- **HANDOFF:** a short static root; one `handoff/<slug>.md` for each thing that stays open after a merge, deleted when
+  it is done; no release ledger, run IDs or Worker versions.
 - **deploy-state branch:** what production runs, written only by the Deploy state workflow; desired state stays on
   `main` ([CI/CD](ci-cd.md#desired-and-observed-state)).
 - **app.toml + Wrangler:** validated service declarations and committed Cloudflare configuration.
