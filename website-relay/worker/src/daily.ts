@@ -73,17 +73,21 @@ function wholeSince(runs: readonly RunSummary[]): number {
 }
 
 /**
- * The job's record for Home, as far back as GitHub's receipts and the page of runs go. A past day whose runs have left
- * the page is left out: its receipts alone do not say whether those runs failed.
+ * The job's record for Home, as far back as GitHub's receipts go. When the runs of a past day have left the page, only a
+ * receipt with nothing to publish still says how that day went: a changed content may have failed after its check.
  */
 export function dailyReport(runs: readonly RunSummary[], checks: readonly Receipt[], now: number) {
-  const checked = checks.map((check) => Date.parse(check.checkedAt ?? '')).filter(Number.isFinite);
-  const oldest = Math.max(Math.min(...checked), Math.min(wholeSince(runs), newestSlot(JOB, now) ?? now));
+  const timeOf = (check: Receipt) => Date.parse(check.checkedAt ?? '');
+  const oldest = Math.min(...checks.map(timeOf).filter(Number.isFinite));
+  const newest = newestSlot(JOB, now);
+  const since = wholeSince(runs);
+  const settled = (at: number, end: number) =>
+    checks.some((check) => check.decision === 'unchanged' && timeOf(check) >= at && timeOf(check) < end);
   const slots: Slot[] = [];
-  let at = newestSlot(JOB, now);
-  while (at !== null && at >= oldest && slots.length < REPORTED_SLOTS) {
-    slots.unshift(daySlot(runs, checks, at, now));
-    at = newestSlot(JOB, at - 1);
+  let [at, end] = [newest, Infinity];
+  for (let day = 0; day < REPORTED_SLOTS && at !== null && at >= oldest; day += 1) {
+    if (at === newest || at >= since || settled(at, end)) slots.unshift(daySlot(runs, checks, at, now));
+    [at, end] = [newestSlot(JOB, at - 1), at];
   }
   return jobReport(JOB, slots, now);
 }
