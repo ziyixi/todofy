@@ -8,6 +8,7 @@ package(default_visibility = ["//dashboard:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
+    checks = [":open_check"],
     deps = [
         "//contracts:ops-v1/fixtures",
         "//dashboard/worker/src:web_types",

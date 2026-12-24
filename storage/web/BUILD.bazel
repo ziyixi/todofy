@@ -8,6 +8,7 @@ package(default_visibility = ["//storage:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
+    checks = [":open_check"],
     # What src/model.test.ts reads the Worker's variables with.
     deps = ["//:node_modules/smol-toml"],
     vite = vite.vite_binary,

@@ -57,7 +57,8 @@ def web_package(
         out_dir = "dist",
         links_elsewhere = False,
         resolve_json_module = True,
-        compiler_options = {}):
+        compiler_options = {},
+        checks = []):
     """Declare the shared targets of `<app>/web`.
 
     A UI that holds or names more than its page and assets says so in `dist-rules.js` (tools/bundle-size/finish-dist.mjs).
@@ -70,6 +71,7 @@ def web_package(
       links_elsewhere: whether its pages link to other sites; without it an absolute address in a script fails the build.
       resolve_json_module: the tsconfig's resolveJsonModule, None when it leaves it unset (the type check must match).
       compiler_options: compiler options of the type check beyond noEmit (e.g. `paths`).
+      checks: tests that `:check` runs besides the ones every UI has (e.g. `:open_check`).
     """
     app = native.package_name().split("/")[0]
     web = "//" + app + "/web"
@@ -186,7 +188,7 @@ def web_package(
     native.test_suite(name = "typecheck_tests", tests = [":typecheck_project_typecheck_test"])
     native.test_suite(
         name = "check",
-        tests = [":lint", ":typecheck_project_typecheck_test", ":ui_check", web + "/src:check"],
+        tests = [":lint", ":typecheck_project_typecheck_test", ":ui_check", web + "/src:check"] + checks,
     )
     native.test_suite(name = "unit_tests", tags = ["unit"], tests = [web + "/src:unit_tests"])
 
