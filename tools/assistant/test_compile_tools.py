@@ -29,9 +29,9 @@ def table(*tools: dict, access: str = "read", guide: str = "", **more: object) -
 
 
 class CompileToolsTest(unittest.TestCase):
-    def refuses(self, message: str, *tools: dict, **more: object) -> None:
+    def refuses(self, message: str, *tools: dict, access: str = "read", guide: str = "", **more: object) -> None:
         with self.assertRaisesRegex(MethodsError, re.escape(message)):
-            table(*tools, **more)
+            table(*tools, access=access, guide=guide, **more)
 
     def test_a_tool_takes_its_effect_its_binding_and_its_arguments_from_the_proto(self) -> None:
         read, update, delete = table(READ, UPDATE, DELETE, access=WRITES)["tools"]
