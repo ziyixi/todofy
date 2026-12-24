@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { nextFor, registerAlarmTools, ROUND_TRIAL } from '../src/alarm-tools.ts';
+import { nextFor, registerAlarmTools } from '../src/alarm-tools.ts';
 import { alarmsFor } from '../src/alarms.ts';
 import { parseSchedule } from '../src/cron.ts';
-import { registerOpsAgentTools } from '../src/ops-agent-tools.ts';
-import { OTHER_ASSISTANT, registerScheduleFinish, runStarted } from '../src/schedule-tools.ts';
+import { registerOpsOwnerTools } from '../src/ops-owner-tools.ts';
+import { registerScheduleFinish, runStarted, TRIED_INSTRUCTIONS } from '../src/schedule-tools.ts';
 import type { Evidence } from '../src/schedules.ts';
 import { TRIAL_AGAIN_MS } from '../src/trials.ts';
 import { createToolCaller, listTools } from './harness.ts';
@@ -28,7 +28,7 @@ const listed = (task: string, cron: string, evidence: Evidence = 'checkin', vali
 const TASKS = [
   listed('morning', '30 7 * * *', 'day_brief'),
   listed('money', '30 7 * * *', 'checkin', 1440),
-  listed('round', '33 10,21 * * *', 'ops_round', 40),
+  listed('repairs', '33 10,21 * * *', 'ops_brief', 40),
   listed('week', '52 19 * * 0'),
 ];
 
@@ -183,10 +183,10 @@ it('hands out what is due, the most urgent first, each once, and a missed one wi
   const morning = START + 26 * MINUTE;
   expect(next(morning)).toMatchObject({ task: 'morning', trial: false, work: 'Synthetic morning work.' });
   done('morning', morning + MINUTE);
-  // The money task is not taken: its alarm was cut off. The next alarm does the round first, then it.
+  // The money task is not taken: its alarm was cut off. The next alarm does the ops brief first, then it.
   const late = START + 3 * HOUR + 34 * MINUTE;
-  expect(next(late)).toMatchObject({ task: 'round', due_at: '2026-12-22T18:33:00.000Z' });
-  done('round', late + 5 * MINUTE);
+  expect(next(late)).toMatchObject({ task: 'repairs', due_at: '2026-12-22T18:33:00.000Z' });
+  done('repairs', late + 5 * MINUTE);
   expect(next(late + 5 * MINUTE)).toMatchObject({ task: 'money', due_at: '2026-12-22T15:30:00.000Z' });
   // One that is under way is not handed out twice, and one that fell silent is, once more.
   expect(next(late + 6 * MINUTE)).toMatchObject({ task: null });
@@ -234,12 +234,11 @@ it('tries what is not its own yet beside the assistant that does it, and asks th
       expect(runStarted(records, 'day_brief', at, 'chatgpt')).toMatchObject({ go: true, reason: 'trial', owed: [] });
       expect(runStarted(records, 'day_brief', at, 'claude')).toMatchObject({ go: false, reason: 'done' });
     }
-    if (trial.task === 'round') expect(trial).toMatchObject({ work: ROUND_TRIAL });
     // The last one needs somebody to click: it is tried again by a later alarm, not by this one.
     const ok = index < TASKS.length - 1;
     records.trials.finish(trial.task ?? '', 'chatgpt', ok ? 'done' : 'failed', ok ? null : 'needs_approval', at);
   }
-  expect([...tried].sort()).toEqual(['money', 'morning', 'round', 'week']);
+  expect([...tried].sort()).toEqual(['money', 'morning', 'repairs', 'week']);
   expect(next(at + 10 * MINUTE)).toMatchObject({ task: null });
   expect(next(at + 10 * MINUTE).instructions).not.toContain('要现在换过来吗');
   const again = at + TRIAL_AGAIN_MS + 10 * MINUTE;
@@ -251,22 +250,16 @@ it('tries what is not its own yet beside the assistant that does it, and asks th
   expect(records.schedules.registered(again).map(({ assistant }) => assistant)).toEqual(Array(4).fill('claude'));
 });
 
-it('keeps a trial of the ops round away from Home, and takes its end only where the round writes', async () => {
+it('answers a trial of the ops brief as one, and takes its end only on the connection the brief is read on', async () => {
   const { records } = setup();
   const now = Date.now();
-  records.trials.begin('round', 'chatgpt', now);
-  let checkins = 0;
-  const home = {
-    checkin: () => {
-      checkins++;
-      return Promise.resolve(OPS_ANSWERS.checkin);
-    },
-  } as never;
+  records.trials.begin('repairs', 'chatgpt', now);
+  const home = { readBrief: () => Promise.resolve(OPS_ANSWERS.readBrief) } as never;
   const ops = createToolCaller(
-    'ops',
+    'ops-owner',
     (server) => {
-      registerOpsAgentTools(server, { HOME_OPS_AGENT: home }, records);
-      registerScheduleFinish(server, records, 'ops_agent');
+      registerOpsOwnerTools(server, { HOME_OPS_OWNER: home }, records);
+      registerScheduleFinish(server, records, 'ops_owner');
     },
     'openai-mcp',
   );
@@ -277,18 +270,17 @@ it('keeps a trial of the ops round away from Home, and takes its end only where 
     },
     'openai-mcp',
   );
-  expect((await ops('ops_checkin', { action: 'start' })).result?.structuredContent).toMatchObject({
-    ok: false,
-    code: OTHER_ASSISTANT,
+  expect((await ops('ops_brief', { mode: 'full' })).result?.structuredContent).toMatchObject({
+    generated_at: OPS_ANSWERS.readBrief.generated_at,
+    schedule: { task: 'repairs', go: true, reason: 'trial', instructions: TRIED_INSTRUCTIONS },
   });
-  expect(checkins).toBe(0);
-  const end = { task: 'round', outcome: 'done' };
+  const end = { task: 'repairs', outcome: 'done' };
   expect((await main('schedule_finish', end)).result?.structuredContent).toMatchObject({
     recorded: false,
-    use: 'ops_agent',
+    use: 'ops_owner',
   });
   expect((await ops('schedule_finish', end)).result?.structuredContent).toMatchObject({ recorded: true, trial: true });
-  expect(records.trials.of('chatgpt', now).get('round')?.state).toBe('passed');
+  expect(records.trials.of('chatgpt', now).get('repairs')?.state).toBe('passed');
 });
 
 it('hands an alarm the owner’s memory with its task, and reads none when nothing is due', async () => {
@@ -337,10 +329,10 @@ it('changes the registry as the only schedule there is, and says which alarms it
     next_at: '2026-12-22T17:00:00.000Z',
     alarms: [{ time: '07:30' }, { time: '09:00', tasks: ['money'] }, { time: '10:33' }, { time: '19:52' }, {}],
   });
-  expect(await old({ task: 'round', enabled: false })).toMatchObject({ next_at: null });
-  expect(records.schedules.registered(START).find(({ task }) => task === 'round')).toMatchObject({
+  expect(await old({ task: 'repairs', enabled: false })).toMatchObject({ next_at: null });
+  expect(records.schedules.registered(START).find(({ task }) => task === 'repairs')).toMatchObject({
     enabled: false,
-    evidence: 'ops_round',
+    evidence: 'ops_brief',
     valid_minutes: 40,
   });
   // A new one is watched from now on, and is its maker's.
@@ -382,7 +374,7 @@ it('groups from the first due time within each channel and zone, even at the ten
 function twoChannels() {
   const records = createTestRecords();
   records.schedules.sync('A', [listed('alpha', '30 7 * * *')], START, 'claude');
-  records.schedules.sync('B', [listed('beta', '30 7 * * *', 'ops_round', 90)], START, 'claude');
+  records.schedules.sync('B', [listed('beta', '30 7 * * *', 'ops_brief', 90)], START, 'claude');
   records.schedules.hand(['alpha', 'beta'], 'claude', START);
   for (const task of ['alpha', 'beta']) records.texts.set(task, `Synthetic ${task} work.`, 'claude', START);
   const now = () => START + HOUR;
@@ -494,7 +486,7 @@ it('tries only the requested channel, following use back from the other connecti
   const ops = createToolCaller(
     'ops',
     (server) => {
-      registerScheduleFinish(server, records, 'ops_agent', now);
+      registerScheduleFinish(server, records, 'ops_owner', now);
     },
     'openai-mcp',
   );
@@ -506,10 +498,10 @@ it('tries only the requested channel, following use back from the other connecti
   expect(idle['instructions']).toContain('什么都不要说');
   expect(records.trials.of('chatgpt', now()).has('beta')).toBe(false);
   const beta = await next('schedule_next', { channel: 'B' });
-  expect(beta).toMatchObject({ task: 'beta', trial: true, channel: 'B', work: ROUND_TRIAL });
+  expect(beta).toMatchObject({ task: 'beta', trial: true, channel: 'B', work: 'Synthetic beta work.' });
   expect(beta['instructions']).toMatch(/use.*schedule_next\(\{"channel":"B"\}\).*task.*null.*instructions/s);
   const end = { task: 'beta', outcome: 'done' };
-  expect(await next('schedule_finish', end)).toMatchObject({ recorded: false, use: 'ops_agent' });
+  expect(await next('schedule_finish', end)).toMatchObject({ recorded: false, use: 'ops_owner' });
   expect((await ops('schedule_finish', end)).result?.structuredContent).toMatchObject({ recorded: true, trial: true });
   const done = await next('schedule_next', { channel: 'B' });
   expect(done).toMatchObject({ task: null, channel: 'B' });
@@ -547,10 +539,10 @@ it('refuses a channel no task is in with a code, and starts nothing', async () =
   expect(() => nextFor(records, 'claude', now(), 'B')).toThrow('unknown_channel');
 });
 
-it('hands out no trial of the ops round while its text is not kept, as a real run could not be done', () => {
+it('hands out no trial of a task while its text is not kept, as a real run could not be done', () => {
   const records = createTestRecords();
-  records.schedules.sync('A', [listed('round', '33 10,21 * * *', 'ops_round', 40)], START, 'claude');
+  records.schedules.sync('A', [listed('repairs', '33 10,21 * * *', 'ops_brief', 40)], START, 'claude');
   expect(nextFor(records, 'chatgpt', START)).toMatchObject({ task: null });
-  records.texts.set('round', 'Synthetic round work.', 'claude', START);
-  expect(nextFor(records, 'chatgpt', START)).toMatchObject({ task: 'round', trial: true, work: ROUND_TRIAL });
+  records.texts.set('repairs', 'Synthetic work.', 'claude', START);
+  expect(nextFor(records, 'chatgpt', START)).toMatchObject({ task: 'repairs', trial: true, work: 'Synthetic work.' });
 });

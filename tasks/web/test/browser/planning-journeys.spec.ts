@@ -85,6 +85,25 @@ test('a weekly Bet is edited in place and saved once over its etag', async ({ pa
   ]);
 });
 
+test('a Bet pasted beyond its limit says that no characters are left, clear of the heading at any width', async ({
+  page,
+}) => {
+  const state = await stubPlanning(page, { tasks: [outcome('launch', 'Synthetic launch')] });
+  await openPlan(page, state);
+  const goals = page.getByRole('region', { name: 'Weekly goals' });
+  await goals.getByRole('button', { name: /personal goal/iu }).click();
+  await page.keyboard.insertText('Synthetic words '.repeat(12));
+  const hint = goals.locator('.plus-bet-hint');
+  await expect(hint).toHaveText('0 characters left · Enter to save · Esc to cancel');
+  for (const width of [390, 768, 1000, 1200, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const heading = (await goals.getByText('Personal bet', { exact: true }).boundingBox())!;
+    const line = (await hint.boundingBox())!;
+    expect(line.x, `${width} px`).toBeGreaterThanOrEqual(heading.x + heading.width);
+    expect(await hint.evaluate((shown) => shown.scrollWidth - shown.clientWidth, `${width} px`)).toBe(0);
+  }
+});
+
 test('a waiting task stays out of Plan, and completing its prerequisite in Focus settles it', async ({ page }) => {
   // Focus completes the step in Tasks' own D1, on Tasks' today.
   const venue = crypto.randomUUID();

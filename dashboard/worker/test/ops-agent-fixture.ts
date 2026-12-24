@@ -1,211 +1,278 @@
 /**
- * The fixture of the tests of OpsCalls and Home's self-test item (ops-agent.test.ts, ops-calls.test.ts): a harness with
- * the self-test rules and operations and OpsCalls over it, the calls of a round and a reset, synthetic plans and one
- * step of the operation queue with no app reachable.
+ * The fixture of the tests of Home's ops calls and pages (ops-agent, ops-calls, ops-brief, ops-home): a real HomeState
+ * (home-fixture.ts) under the synthetic policy, with the synthetic private registration, whose app `demo-one` has cards
+ * of its own. The repair run (`agent`) and the assistant (`owner`) call it through OpsAgentApi, each by a binding with
+ * its role; Home's pages call `state`. Nothing here is the private policy's or a private app's.
  */
-import { Switches } from '../src/guardrails/switches.ts';
-import { SELFTEST_CHANGE, withSelftest, withSelftestOps } from '../src/guardrails/selftest.ts';
-import { SELFTEST_CODE, type Item } from '../src/items/schema.ts';
-import { OpQueue } from '../src/op-queue.ts';
-import { OpsCalls, type OpsMethod, type OpsRole, type StoredReport } from '../src/ops-calls.ts';
-import { harness, MINUTE, request, ROUND, TEST_REGISTRY, type Harness } from './guardrails-fixture.ts';
-import type { JsonObject } from './ops-policy-fixture.ts';
+import privateCatalog from './fixtures/private-catalog.json';
+import type { Env } from '../src/env.ts';
+import { Ledger, type NewLedgerRow } from '../src/guardrails/ledger.ts';
+import { SWITCHES_KEY, type SwitchName, type SwitchValue } from '../src/guardrails/switches.ts';
+import type { ReadRows } from '../src/items/audit.ts';
+import { NO_EVIDENCE, type AskKind, type Evidence, type Item, type Report } from '../src/items/schema.ts';
+import { ItemStore, type ItemUpdate } from '../src/items/store.ts';
+import { OpsAgentApi } from '../src/ops-agent.ts';
+import { inboxPolicy, parseOpsPolicy } from '../src/ops-policy.ts';
+import { hashProof, purposeKey, type PasskeyPurpose } from '../src/passkeys.ts';
+import { REGISTRY } from '../src/registry.ts';
+import type { SignalCard } from '../src/signal-cards.ts';
+import type { HomeState } from '../src/state.ts';
+import { toBase64Url } from '../src/webauthn.ts';
+import { homeStore, type SqliteStore } from './backup-fixture.ts';
+import { home, policyRow } from './home-fixture.ts';
+import { at, edited, listAt, type JsonObject } from './ops-policy-fixture.ts';
 
-const REGISTRY = withSelftestOps(TEST_REGISTRY);
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
+/** The tests' instant: in the morning of a UTC day, the caps' day. */
+export const NOW = Date.parse('2026-11-28T09:40:00Z');
+export const iso = (time: number): string => new Date(time).toISOString();
+/** A request id, the `n`th. */
+export const request = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-export interface Calls {
-  readonly h: Harness;
-  readonly calls: OpsCalls;
-  /** Home's last tick, as the brief and the verification read it. */
-  tick: number | null;
-  open: boolean;
-}
+/** The private app, and where its code is. */
+export const APP = 'demo-one';
+export const ROOT = 'private/demo';
+/** A synthetic Ed25519 seed for the grants. */
+export const GRANT_KEY = '5'.repeat(64);
 
-/** A harness with the self-test rules and operations, as HomeState loads them, and OpsCalls over it. */
-export async function setUp(edit?: (value: JsonObject) => void, open = false): Promise<Calls> {
-  const h = await harness(edit, REGISTRY);
-  h.state = withSelftest(h.state);
-  const c: Calls = { h, calls: undefined as unknown as OpsCalls, tick: null, open };
-  const calls = new OpsCalls({
-    guardrails: h.guard,
-    inbox: h.items,
-    readRows: h.readRows,
-    switches: new Switches(h.docs),
-    policy: () => h.state,
-    lastTickAt: () => c.tick,
-    tickStaleMs: 75 * MINUTE,
-    report: (app) => h.docs.doc(`report:${app}`) as StoredReport | null,
-    putReport: (app, report, now) => {
-      h.docs.putDoc(`report:${app}`, report, now);
-    },
-    fixRunsOpen: open,
-  });
-  return Object.assign(c, { calls });
-}
-
-export const draftPolicy = (value: JsonObject): void => {
-  value.status = 'draft';
-};
-
-/** The lease maximum of a round checked in at ROUND (the fixture's 17 minutes): its plans are approvable from then. */
-export const LEASE_END = ROUND + 17 * MINUTE;
-
-type Answer = Record<string, unknown> & {
-  ok?: boolean;
-  code?: string | null;
-  item?: { id: string; etag: string; state: string } | null;
-};
-
-export async function call(
-  c: Calls,
-  role: OpsRole,
-  method: OpsMethod,
-  input: unknown,
-  now = ROUND + MINUTE,
-): Promise<Answer> {
-  return (await c.calls.call(role, method, input, now)) as Answer;
-}
-
-export const outcome = (answer: Answer): string => (answer.ok === true ? 'ok' : String(answer.code));
-
-/** The outcome of a call: `ok`, or the code it was refused with. */
-export const code = async (...args: Parameters<typeof call>): Promise<string> => outcome(await call(...args));
-
-export function item(answer: Answer): { id: string; etag: string; state: string } {
-  if (answer.item === null || answer.item === undefined) throw new Error(`no synthetic item: ${outcome(answer)}`);
-  return answer.item;
-}
-
-interface Round {
-  readonly lease_id: string;
-  readonly token: string;
-}
-type Target = Pick<Item, 'id' | 'etag'>;
-
-/** The agent writes `event` on `target` in its round, citing `rule` when given. */
-export const write = (
-  c: Calls,
-  round: Round,
-  { id, etag }: Target,
-  event: unknown,
-  { rule, now }: { rule?: string; now?: number } = {},
-): Promise<Answer> =>
-  call(
-    c,
-    'agent',
-    'writeItem',
-    { ...round, item_id: id, etag, ...(rule === undefined ? {} : { rule_id: rule }), event },
-    now,
-  );
-
-/** The agent runs `op` on `target` by `rule` in its round, with a plan for a proposal. */
-export const run = (
-  c: Calls,
-  round: Round,
-  { id, etag }: Target,
-  { rule, op, plan, now }: { rule: string; op: string; plan?: unknown; now?: number },
-): Promise<Answer> =>
-  call(
-    c,
-    'agent',
-    'runItemOp',
-    { ...round, item_id: id, etag, rule_id: rule, op_id: op, ...(plan === undefined ? {} : { plan }) },
-    now,
-  );
-
-/** The agent ends its round. */
-export const end = (c: Calls, round: Round, now: number): Promise<string> =>
-  code(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, now);
-
-/** The agent starts `target` and escalates it with `plan` by `rule`: the item then. */
-export async function escalate(
-  c: Calls,
-  round: Round,
-  target: Target,
-  rule: string,
-  plan: unknown,
-): Promise<{ id: string; etag: string; state: string }> {
-  const started = item(await write(c, round, target, { kind: 'start' }));
-  return item(await write(c, round, started, { kind: 'escalate', plan }, { rule }));
-}
-
-/** The owner reads item `id` and approves its first option with that read's token, as request `n`. */
-export async function approve(c: Calls, id: string, n: number, now: number): Promise<Answer> {
-  const owner = (await call(c, 'owner', 'readItem', { item_id: id }, now)).owner as {
-    etag: string;
-    approvable: { plan_id: string; fingerprint: string }[];
-    token: { token: string } | null;
-  };
-  const option = owner.approvable[0];
-  if (option === undefined || owner.token === null) throw new Error('no synthetic option');
-  const { plan_id, fingerprint } = option;
-  const decision = { kind: 'approve', plan_id, fingerprint, token: owner.token.token };
-  return call(c, 'owner', 'decide', { request_id: request(n), item_id: id, etag: owner.etag, decision }, now + MINUTE);
-}
-
-/** A reset to `scenario` by the agent in its round `by`, or by the owner, with request id `n`. */
-export async function reset(
-  c: Calls,
-  scenario: string,
-  by: Round | 'owner',
-  n = 1,
-  now = ROUND + MINUTE,
-): Promise<{ id: string; etag: string; state: string }> {
-  const input = by === 'owner' ? { request_id: request(n), scenario } : { request_id: request(n), scenario, ...by };
-  return item(await call(c, by === 'owner' ? 'owner' : 'agent', 'resetSelftest', input, now));
-}
-
-export async function lease(c: Calls, now = ROUND): Promise<Round> {
-  const answer = await call(c, 'agent', 'checkin', { action: 'start' }, now);
-  if (answer.ok !== true) throw new Error(`synthetic check-in refused: ${outcome(answer)}`);
-  return { lease_id: String(answer.lease_id), token: String(answer.token) };
-}
-
-export const PLAN = {
-  conclusion: '合成：自检。',
-  root_cause: 'Synthetic: the self-test path.',
-  consequence: 'Synthetic: nothing happens.',
-  recommendation: {
-    type: 'runtime_op',
-    op: SELFTEST_CHANGE,
-    target: 'dashboard',
-    summary: 'Synthetic: change nothing.',
+/** The private app's cards: what is missing now, what follows from it, something later, and the owner's own steps. */
+export const CARDS = {
+  demo_down: {
+    name: '合成：打不开',
+    loss: 'now',
+    loss_text: '合成：现在少一样东西',
+    repair: 'claude',
+    wait_minutes: 0,
+    note: '合成：先看它的状态',
   },
-};
-export const CODE_PLAN = {
-  ...PLAN,
-  recommendation: {
-    type: 'code_change',
-    target: 'dashboard',
-    scope: ['synthetic/app/step.ts'],
-    summary: 'Synthetic: edit nothing.',
+  demo_echo: {
+    name: '合成：跟着坏的',
+    loss: 'later',
+    loss_text: '合成：晚一点会少一样东西',
+    repair: 'claude',
+    wait_minutes: 0,
+    caused_by: [{ source: APP, code: 'demo_down' }],
   },
-};
+  demo_slow: { name: '合成：变慢了', loss: 'later', loss_text: '合成：会越来越慢', repair: 'claude', wait_minutes: 0 },
+  demo_login: {
+    name: '合成：登录过期',
+    loss: 'later',
+    loss_text: '合成：过几天收不到新内容',
+    repair: 'owner',
+    owner_step: '合成：重新登录一次',
+    wait_minutes: 0,
+  },
+  demo_key: {
+    name: '合成：钥匙失效',
+    loss: 'now',
+    loss_text: '合成：现在收不到新内容',
+    repair: 'owner',
+    owner_step: '合成：换一把钥匙',
+    wait_minutes: 0,
+  },
+} as const satisfies Readonly<Record<string, Omit<SignalCard, 'source' | 'code'>>>;
 
-/** One step of the operation queue at `now` with no app reachable: the calls it tried to make. */
-export async function queueStep(c: Calls, now: number): Promise<string[]> {
-  const tried: string[] = [];
-  const refuse = (name: string) => () => {
-    tried.push(name);
-    return Promise.reject(new Error('no call in this test'));
-  };
-  const queue = new OpQueue({
-    storage: c.h.store.storage,
-    readRows: c.h.readRows,
-    registry: TEST_REGISTRY,
-    env: { MAIL_HERO: { runOp: refuse('runOp'), getOpRun: refuse('getOpRun') } } as never,
-    inbox: c.h.items,
-    status: () => ({ capabilities: ['op_catalog'] }) as never,
-    home: { start: refuse('start'), resume: refuse('resume'), shed: refuse('shed'), unshed: refuse('unshed') },
-    policy: () => c.h.state,
-    switches: c.h.guard.switches,
+/** The synthetic policy approved, with the owner's commands the tests give. */
+function basePolicy(value: JsonObject): void {
+  value.status = 'approved';
+  const policy = at(value, 'policy');
+  policy.auto_read_only = { agent_mode: [], mcp_command: [] };
+  at(policy, 'fix_run').merges_per_day = 3;
+  at(policy, 'ops_command').ops = [
+    { app: 'home', op: 'usage_window' },
+    { app: 'mail-hero', op: 'shed' },
+  ];
+  listAt(value, 'ops').push({
+    agent_per_day: 1,
+    app: 'home',
+    effects: [],
+    op: 'usage_window',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 72,
   });
-  await queue.step(now);
-  return tried;
 }
 
-export function selftestItem(c: Calls): Item {
-  const found = c.h.items.find('dashboard', SELFTEST_CODE);
-  if (found === null) throw new Error('no synthetic self-test item');
-  return found;
+/** Home's D1 with these settings (src/settings.ts). */
+const database = (settings: Readonly<Record<string, string>>): D1Database =>
+  ({
+    prepare: () => ({
+      bind: (name: string) => ({
+        first: () => Promise.resolve(settings[name] === undefined ? null : policyRow(settings[name])),
+      }),
+    }),
+  }) as unknown as D1Database;
+
+export interface Ops {
+  readonly store: SqliteStore;
+  readonly state: HomeState;
+  /** The inbox and the ledger over the same store. */
+  readonly inbox: ItemStore;
+  readonly ledger: Ledger;
+  readonly readRows: ReadRows;
+  /** OpsAgentApi as the binding of `/ops` and of `/ops-owner` has it. */
+  readonly agent: OpsAgentApi;
+  readonly owner: OpsAgentApi;
+  /** The instant of the next call. */
+  now: number;
+}
+
+export interface OpsOptions {
+  /** Edits the policy; null: Home has none. */
+  readonly policy?: ((value: JsonObject) => void) | null;
+  /** The switches as the owner set them on Home (default: both at their highest). */
+  readonly switches?: Partial<Record<SwitchName, SwitchValue>>;
+  readonly bindings?: Readonly<Record<string, unknown>>;
+}
+
+/** OpsAgentApi of a binding with `props`, over `ops`'s HomeState. */
+export function bound(ops: Pick<Ops, 'state' | 'now'>, props: unknown): OpsAgentApi {
+  const stub: Pick<HomeState, 'opsCall'> = {
+    opsCall: (role, method, input) => ops.state.opsCall(role, method, input, ops.now),
+  };
+  const env = { HOME: { idFromName: () => ({}), get: () => stub } } as unknown as Env;
+  return new OpsAgentApi({ props } as unknown as ConstructorParameters<typeof OpsAgentApi>[0], env);
+}
+
+export async function setUp({ policy, switches, bindings }: OpsOptions = {}): Promise<Ops> {
+  const store = homeStore();
+  const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(
+    query: string,
+    ...values: SqlStorageValue[]
+  ): T[] => store.storage.sql.exec<T>(query, ...values).toArray();
+  const compiled =
+    policy === null
+      ? null
+      : await edited((value) => {
+          basePolicy(value);
+          policy?.(value);
+        });
+  const cards = Object.entries(CARDS).map(([code, card]) => ({ source: APP, code, ...card }));
+  const parsed = compiled === null ? null : await parseOpsPolicy(compiled, REGISTRY);
+  const bounds = parsed === null ? null : inboxPolicy({ status: parsed.status, policy: parsed });
+  const state = home(store, undefined, undefined, {
+    DB: database({
+      ...(compiled === null ? {} : { ops_policy: compiled }),
+      private_signals: JSON.stringify({ cards, version: 1 }),
+    }),
+    PRIVATE_CATALOG: JSON.stringify({ ...privateCatalog, fix_roots: [{ entry: APP, root: ROOT }] }),
+    ...bindings,
+  });
+  const set = { at: NOW - 30 * DAY, via: 'home', reason: 'owner' };
+  const values = { agent_mode: 'allow_t1', mcp_command: 'allow', ...switches };
+  const ops = {
+    store,
+    state,
+    readRows,
+    inbox: new ItemStore(store.storage, readRows, () => bounds),
+    ledger: new Ledger(store.storage.sql, readRows, REGISTRY),
+    now: NOW,
+  };
+  putDoc(ops, SWITCHES_KEY, {
+    agent_mode: { ...set, value: values.agent_mode },
+    mcp_command: { ...set, value: values.mcp_command },
+  });
+  return Object.assign(ops, { agent: bound(ops, { role: 'agent' }), owner: bound(ops, { role: 'owner' }) });
+}
+
+/** Writes one of HomeState's `state` documents. */
+export function putDoc({ store }: Pick<Ops, 'store'>, key: string, value: unknown): void {
+  store.storage.sql.exec(
+    'INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc',
+    key,
+    JSON.stringify(value),
+    NOW,
+  );
+}
+
+export interface Opening extends ItemUpdate {
+  readonly app?: string;
+  readonly object?: string;
+  readonly evidence?: Evidence;
+  /** When it opened (default: an hour before NOW). */
+  readonly at?: number;
+}
+
+/** An open item of the private app's `code` as the projection and the rules left it: the repair run's, unless `given`. */
+export function open({ inbox }: Pick<Ops, 'inbox'>, code: string, given: Opening = {}): Item {
+  const { app = APP, object = '', evidence = NO_EVIDENCE, at: opened = NOW - HOUR, ...changes } = given;
+  const item = inbox.create(
+    { app, code, object, severity: 'warning', signature: code, evidence, linked_to: null, linked_until: null },
+    opened,
+  );
+  return inbox.update(item, { handler: 'claude', ...changes });
+}
+
+/** The item as it is now. */
+export function current({ inbox }: Pick<Ops, 'inbox'>, { number }: Pick<Item, 'number'>): Item {
+  const item = inbox.get(number);
+  if (item === null) throw new Error('no synthetic item');
+  return item;
+}
+
+/** A repair run's report, `ago` before NOW. */
+export const report = (result: Report['result'], fields: Partial<Report> = {}, ago = HOUR): Report => ({
+  at: NOW - ago,
+  result,
+  summary: { text: '合成：看过了', agent_authored: true },
+  ...fields,
+});
+
+/** What an item with the open question `ask` has: the owner is its handler. */
+export const asking = (ask: AskKind, step: string, ago = HOUR): Pick<Item, 'handler' | 'report'> => ({
+  handler: 'owner',
+  report: report('ask', { ask, step: { text: step, agent_authored: true } }, ago),
+});
+
+/** An operation of `item` as Home started it, waiting for the queue. */
+export const run = (item: Item | null, fields: Partial<NewLedgerRow> = {}): NewLedgerRow => ({
+  run_id: 'op-synthetic-1',
+  at: NOW - 30 * MINUTE,
+  via: 'ops',
+  lease_id: null,
+  request_id: 'h-synthetic-1',
+  item: item?.number ?? null,
+  kind: 'run',
+  app: 'mail-hero',
+  op: 'backup_now',
+  tier: 'T1',
+  undo: 'idempotent',
+  target: null,
+  until: null,
+  params: {},
+  undo_of: null,
+  ...fields,
+});
+
+/** The owner's passkey proof on Home for exactly `purpose`, as a verified assertion of a registered passkey leaves it. */
+export async function prove(
+  { store }: Pick<Ops, 'store'>,
+  purpose: PasskeyPurpose,
+  until = NOW + DAY,
+): Promise<string> {
+  const { sql } = store.storage;
+  const credential = 'c3ludGhldGlj';
+  sql.exec(
+    'INSERT OR IGNORE INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES (?, ?, 0, ?, ?)',
+    credential,
+    'A'.repeat(87),
+    'laptop',
+    NOW - DAY,
+  );
+  const proof = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  sql.exec(
+    `INSERT INTO passkey_challenges (challenge_hash, ceremony, purpose, issued_at, expires_at, used_at, credential_id,
+      proof_hash, proof_expires_at) VALUES (?, 'assert', ?, ?, ?, ?, ?, ?, ?)`,
+    `challenge-${proof}`,
+    purposeKey(purpose),
+    NOW,
+    until,
+    NOW,
+    credential,
+    await hashProof(proof),
+    until,
+  );
+  return proof;
 }

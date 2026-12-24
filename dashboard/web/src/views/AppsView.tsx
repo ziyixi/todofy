@@ -36,9 +36,11 @@ import { Empty, Notice, Pill, Time } from '../components/ui';
 import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup';
 import { entryStates, metricLabel, metricValue, selfState, statusLine } from '../lib/entry-status';
 import { formatNumber, formatRelative } from '../lib/format';
-import { itemOver, countedStop, dayIndex, releasesByEntry } from '../lib/past';
+import { itemOver } from '../lib/items';
+import { countedStop, dayIndex, releasesByEntry } from '../lib/past';
 import { lastDays, LEVEL_STATE } from '../lib/overview';
 import { appGroups, appHash, entryOf, readIn, readsStatus, type Reg } from '../lib/registry';
+import { lossOf } from '../lib/signals';
 import { httpsUrl } from '../lib/url';
 import { unreadUsage } from '../lib/usage';
 import { routeHash } from '../router';
@@ -125,7 +127,13 @@ function todayOf(entry: RegistryEntry, cloudflare: CloudflareView | undefined, n
 }
 
 /** The app's own numbers in one line: its one number, today's requests, its open items and its active signals. */
-function factsOf(entry: RegistryEntry, { home, ops, cloudflare }: Read, record: AppRecord | undefined, now: Date) {
+function factsOf(
+  reg: Reg,
+  entry: RegistryEntry,
+  { home, ops, cloudflare }: Read,
+  record: AppRecord | undefined,
+  now: Date,
+) {
   const out: Fact[] = [];
   const state = home?.entries.find((candidate) => candidate.id === entry.id);
   if (entry.tile_metric !== null)
@@ -135,13 +143,13 @@ function factsOf(entry: RegistryEntry, { home, ops, cloudflare }: Read, record: 
     out.push({ name: '今天的请求', value: unread === null ? formatNumber(requests) : '—' });
   }
   const open = record?.items.filter((item) => !itemOver(item)).length;
-  out.push({ name: '未关闭事项', value: open === undefined ? '—' : formatNumber(open) });
+  out.push({ name: '没好的事项', value: open === undefined ? '—' : formatNumber(open) });
   if (readsStatus(entry, ops)) {
     const card = ops?.apps.find((candidate) => candidate.entry === entry.id);
     out.push({
       name: '活动信号',
       value: card?.status
-        ? formatNumber(card.status.signals.filter((signal) => signal.severity !== 'info').length)
+        ? formatNumber(card.status.signals.filter((signal) => lossOf(reg, entry.id, signal.code) !== 'nothing').length)
         : '—',
     });
   }
@@ -343,7 +351,7 @@ function AppPage({ reg, entry, now, ...read }: AppPageProps) {
   return (
     <article className="view view-charts" aria-labelledby="app-title">
       <AppHeader reg={reg} entry={entry} state={state} card={card} leveled={home !== undefined} now={now} />
-      <Line items={factsOf(entry, read, record.data, now)} />
+      <Line items={factsOf(reg, entry, read, record.data, now)} />
       <StatusNotices card={card} now={now} />
       <Board>
         <AppPast

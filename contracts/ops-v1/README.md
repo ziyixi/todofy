@@ -338,10 +338,10 @@ may make parsing, delivery or owner writes wait within the bound its declaration
 `backup_now`'s write lease of at most 30 minutes does; it has no business side effect (as the canary has none); and it
 changes no mode a deployment variable sets. An operation that would break one of them is T2, and
 so is one whose effect is to pause intake, delivery or processing, even one that expires. Home
-runs a T1 operation for the ops agent only under the policy's rule for the item, and a T2 one only once the owner
-approved it (through `/ops-owner` with the option's fingerprint and a one-time token, or on Home), never on the
-agent's word ([dashboard design §14](../../dashboard/docs/design.md#14-guardrails)); the app still performs every run
-itself.
+starts a T1 operation itself, when the card of an open error names it. A T2 one starts only by the owner: in the app, on
+Home with the passkey, or through `/ops-owner` when it expires and the policy lists it, never on an agent's word
+([dashboard design §12](../../dashboard/docs/design.md#12-operation-catalog),
+[§14](../../dashboard/docs/design.md#14-guardrails)); the app still performs every run itself.
 
 An operation declared `undo = "expires"` names an `until` in every run: none, or a target it does not take, is
 refused `invalid_argument`, and one beyond its `until_max_hours` `until_too_far`. A run whose `until` is after the app's

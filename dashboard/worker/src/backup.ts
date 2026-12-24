@@ -49,7 +49,7 @@ import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import type { OpsSeverity } from './api-types.ts';
-import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
+import { RETIRED_TABLES } from './guardrails/schema.ts';
 import { JOBS } from './jobs.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
 
@@ -66,17 +66,20 @@ export const BACKUP_FORMAT = 'home-backup-v1';
  * too; an older backup restores as before. 6: the usage history's usage_days
  * and usage_windows (usage-history.ts); an older backup restores with them empty, and the history starts again from
  * the next day. 7: the status history's status_days (status-days.ts); an older backup restores with it empty. 8: that
- * signing key's table is gone; an older backup restores as before.
+ * signing key's table is gone; an older backup restores as before. 9: what the errors' cards make of an item
+ * (items/schema.ts: handler, cause, openings, retry_at, report), and the ops rounds' table is gone; an older backup's
+ * items start anew (items/move.ts), and its rounds stay out.
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 /** The Alarm's next step comes this soon while something is due. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
 /**
- * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens, and the owner's
- * passkeys and their challenges (passkeys.ts). A restored store has no passkey, so one the owner removed after the
+ * Tables a backup leaves out and a restore does not fill: those of releases before the errors' cards, which only an
+ * older backup still names (guardrails/schema.ts RETIRED_TABLES), and the owner's passkeys and their challenges
+ * (passkeys.ts). A restored store has no passkey, so one the owner removed after the
  * backup never comes back; the owner registers again in a registration window (docs/backup.md).
  */
-export const EXCLUDED_TABLES: readonly string[] = [...GUARD_EXCLUDED_TABLES, ...PASSKEY_TABLES];
+export const EXCLUDED_TABLES: readonly string[] = [...RETIRED_TABLES, ...PASSKEY_TABLES];
 
 export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,

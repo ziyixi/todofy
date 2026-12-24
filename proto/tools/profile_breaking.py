@@ -488,7 +488,8 @@ def apply_reviewed_rules(
             continue
         was, now = Rules(old_file, old, previous, base_enums), Rules(file, message, field, head_enums)
         expected_before, expected_after = entry["before"], entry["after"]
-        if rule in ("format", "key_format"):
+        # JSON has no tuples: a format, a key format and a list of allowed values are tuples in Rules.
+        if rule in ("format", "key_format", "allowed"):
             expected_before, expected_after = tuple(expected_before), tuple(expected_after)
         if getattr(was, rule) != expected_before or getattr(now, rule) != expected_after:
             continue

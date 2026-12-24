@@ -4,6 +4,7 @@ package(default_visibility = ["//dashboard:__subpackages__"])
 
 worker_faults(
     d1 = "DB",
+    data = ["//dashboard/worker/test:test_support"],
     protos = [
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",

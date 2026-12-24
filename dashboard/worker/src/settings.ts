@@ -1,14 +1,11 @@
 /**
  * Settings Home reads at run time from its D1 (`settings`, migration 0001), so a value changes without a release: the
  * Settings workflow writes the row when main brings another value, and @ziyixi/settings-kit keeps the last one Home
- * took over one it cannot read or refuses. Today the ops policy, as the private generator compiles it, what a code
- * change may name in each private app's directory (fix-splits.ts), and the cards of the private apps' errors
- * (private-signals.ts).
+ * took over one it cannot read or refuses. Today the ops policy, as the private generator compiles it, and the cards of
+ * the private apps' errors (private-signals.ts).
  */
 import { PushedSetting, settingsTable, type Published } from '@ziyixi/settings-kit';
 import { within } from '@ziyixi/worker-kit/dependency';
-import { parseFixSplits, type FixSplits } from './fix-splits.ts';
-import { withSelftest } from './guardrails/selftest.ts';
 import type { InboxCondition } from './items/project.ts';
 import { parseOpsPolicy, type PolicyState } from './ops-policy.ts';
 import { withPrivateSignals } from './private-signals.ts';
@@ -20,14 +17,12 @@ const SETTINGS_WAIT_MS = 5000;
 export const SETTINGS_TTL_MS = 60_000;
 /** HomeState's own copies of the last versions it accepted, which a backup leaves out. */
 export const ACCEPTED_POLICY_KEY = 'ops_policy_accepted';
-export const ACCEPTED_SPLITS_KEY = 'fix_splits_accepted';
 export const ACCEPTED_SIGNALS_KEY = 'private_signals_accepted';
 
 /** A service uses an older version of a setting than the newest one it was given. */
 export const SETTING_REFUSED_CODE = 'setting_refused';
 
 export type PolicySetting = PushedSetting<PolicyState>;
-export type SplitsSetting = PushedSetting<FixSplits>;
 /** The registry with the private apps' cards beside the public ones. */
 export type SignalsSetting = PushedSetting<RegistryDef>;
 
@@ -58,17 +53,12 @@ function homeSetting<Value>(
   });
 }
 
-/** The ops policy, with Home's self-test rules and operations in memory only. */
+/** The ops policy. */
 export function policySetting(db: D1Database | undefined, kv: SyncKvStorage, registry: RegistryDef): PolicySetting {
   return homeSetting(db, kv, 'ops_policy', ACCEPTED_POLICY_KEY, async (body): Promise<PolicyState> => {
     const policy = await parseOpsPolicy(body, registry);
-    return withSelftest({ status: policy.status, policy });
+    return { status: policy.status, policy };
   });
-}
-
-/** What a code change may name in each private app's directory. */
-export function splitsSetting(db: D1Database | undefined, kv: SyncKvStorage): SplitsSetting {
-  return homeSetting(db, kv, 'fix_splits', ACCEPTED_SPLITS_KEY, parseFixSplits);
 }
 
 /** The cards of the private apps' errors, joined with the registry's. */
@@ -98,10 +88,7 @@ export function refusalIds(id: string, reason: string, revision: string | undefi
  * Home's own condition while it refuses the newest version of a setting, one item for all of them. A refused policy
  * without an older one in force is ops_policy_invalid's instead.
  */
-export function refusedConditions(
-  policy: PolicySetting,
-  ...others: readonly (SplitsSetting | SignalsSetting)[]
-): InboxCondition[] {
+export function refusedConditions(policy: PolicySetting, ...others: readonly SignalsSetting[]): InboxCondition[] {
   const refused = [...(policy.active === null ? [] : [policy]), ...others].flatMap(({ id, refusal }) =>
     refusal === null ? [] : [{ id, ...refusal }],
   );

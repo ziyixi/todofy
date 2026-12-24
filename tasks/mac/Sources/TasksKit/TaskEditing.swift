@@ -175,6 +175,10 @@ public final class TaskEditing {
         return await writeChild()
     }
 
+    /// Before another task is read, which may show this one: a saved task's changes are written. A new task's form is
+    /// kept only once that task is there to open (`leave`): kept before a read that fails, it would be both open and kept.
+    public func saveBeforeReading() async -> Bool { isNew ? true : await leave() }
+
     /// Runs another write of the saved task (completing it) after a typed child and the form's own changes are saved.
     public func after(_ work: () async -> TaskItem?) async {
         guard !busy, await writeChild() else { return }

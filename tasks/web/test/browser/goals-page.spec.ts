@@ -38,6 +38,11 @@ test('native Goals saves definitions, current focus and evidence notes across re
   await expect(page.locator('.goal-step')).toHaveCount(3);
   await expect(page.getByText('1 milestone confirmed', { exact: true })).toBeVisible();
   await expect(page.getByText('示例实验的范围已确定，开始准备最小基线。', { exact: true })).toBeVisible();
+  // Filled marks are round, not ovals.
+  for (const name of ['Reopen milestone 示例实验范围已确定', 'Reopen 准备公开测试样例']) {
+    const mark = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+    expect(mark.width, name).toBeCloseTo(mark.height, 1);
+  }
   await page.screenshot({
     path: testInfo.outputPath('goals-desktop.png'),
     fullPage: false,
@@ -111,6 +116,24 @@ test('native Goals saves definitions, current focus and evidence notes across re
     await request.get(`/api/tasks/v1/goalProgress?key_result_id=${fixture.selected.id}`),
   );
   expect(notes.goal_progress).toHaveLength(1);
+});
+
+test("a year without goals offers one below its text, the button's icon in line with its words", async ({
+  page,
+}, testInfo) => {
+  await page.goto('/#/goals');
+  await page.getByRole('button', { name: 'Next year', exact: true }).click();
+  const empty = page.locator('.goals-page .empty-state');
+  const button = empty.getByRole('button', { name: 'Add objective', exact: true });
+  await expect(button).toBeVisible();
+  const [text, box, icon] = [
+    (await empty.locator('p').boundingBox())!,
+    (await button.boundingBox())!,
+    (await button.locator('svg').boundingBox())!,
+  ];
+  expect(box.y - (text.y + text.height)).toBeGreaterThanOrEqual(12);
+  expect(Math.abs(icon.y + icon.height / 2 - (box.y + box.height / 2))).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('goals-empty.png'), fullPage: false });
 });
 
 test('completing linked Tasks and Steps persists without confirming the annual result or its milestones', async ({

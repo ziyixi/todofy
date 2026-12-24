@@ -11,7 +11,7 @@
  *   day before's row, or the total on the period's first day, and unknown (null) without the day before or when that
  *   day's last read was early too.
  * - `usage_windows`: windows of expected usage, registered by the owner on Home (a line or every line, from–to and the
- *   extra expected) or by Home's operation `usage_window` (the agent's or the assistant's: to the run's end, the line
+ *   extra expected) or by Home's operation `usage_window` (a card's or the assistant's: to the run's end, the line
  *   of the run's item or every line, no amount; from now, or from the day a line's anomaly item is about,
  *   windowStartOf). At most WINDOWS_OPEN_MAX open or still to come; an ended one is kept
  *   WINDOW_KEEP_DAYS. A window changes only what Home reports: it starts, stops and cancels nothing.

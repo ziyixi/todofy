@@ -10,7 +10,6 @@ import type {
   CanaryOutcome,
   CanaryPhase,
   CanaryStage,
-  OpsSeverity,
   QuotaPeriod,
   QuotaResource,
   QuotaUnit,
@@ -25,6 +24,7 @@ import type {
   StatusSourceType,
 } from '../../../worker/src/api-types.ts';
 import { formatBytesBinary, formatDuration, formatNumber } from './format';
+import type { Loss } from './signals';
 
 /** Visual tone of a status; always rendered together with a text label. */
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
@@ -73,10 +73,12 @@ export const HEALTH: Readonly<Record<string, { label: string; tone: Tone }>> = {
   down: { label: '不可用', tone: 'danger' },
 };
 
-export const SEVERITY: Readonly<Record<OpsSeverity, { label: string; tone: Tone }>> = {
-  critical: { label: '严重', tone: 'danger' },
-  warning: { label: '警告', tone: 'warn' },
-  info: { label: '提示', tone: 'info' },
+/** What an error costs the owner (signals.ts lossOf). */
+export const LOSS: Readonly<Record<Loss, { label: string; tone: Tone }>> = {
+  now: { label: '现在就有影响', tone: 'danger' },
+  later: { label: '以后才有影响', tone: 'warn' },
+  nothing: { label: '没有影响', tone: 'neutral' },
+  unknown: { label: '影响还不清楚', tone: 'info' },
 };
 
 /** The workflows Home reads on main, by their name in config/github-workflows.toml; each one's metrics follow. */

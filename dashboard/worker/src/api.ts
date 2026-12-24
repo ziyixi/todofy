@@ -22,7 +22,6 @@ import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import {
   AppRecordSchema,
   BackupOverviewSchema,
-  ClearOpsIncidentResponseSchema,
   DecideOpsItemResponseSchema,
   FinishPasskeyRegistrationResponseSchema,
   ListOpsItemsResponseSchema,
@@ -702,11 +701,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       etag: request.etag,
       kind: request.kind,
       request_id: requiredRequestId(request.requestId),
-      ...(request.planId === undefined ? {} : { plan_id: request.planId }),
-      ...(request.fingerprint === undefined ? {} : { fingerprint: request.fingerprint }),
       ...(request.proof === undefined ? {} : { proof: request.proof }),
       ...(request.until === undefined ? {} : { until: request.until }),
       ...(request.reason === undefined ? {} : { reason: request.reason }),
+      ...(request.yes === undefined ? {} : { yes: request.yes }),
+      ...(request.note === undefined ? {} : { note: request.note }),
     };
     const result = await callHome(
       () => home(ctx.env).decideOpsItem(input, requestNow(ctx.env)) as Promise<HomeAnswer<unknown>>,
@@ -750,17 +749,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
         >,
     );
     return opsAnswer(UndoOpsChangeResponseSchema, result);
-  },
-
-  async clearOpsIncident(request, ctx) {
-    const requestId = requiredRequestId(request.requestId);
-    const result = await callHome(
-      () =>
-        home(ctx.env).clearOpsIncident(request.name, request.proof, requestId, requestNow(ctx.env)) as Promise<
-          HomeAnswer<unknown>
-        >,
-    );
-    return opsAnswer(ClearOpsIncidentResponseSchema, result);
   },
 
   async getUsageHistory(request, ctx) {

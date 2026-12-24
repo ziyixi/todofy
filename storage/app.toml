@@ -229,7 +229,7 @@ name = "存储用量已达配额"
 loss = "now"
 loss_text = "应用存进 Dropbox 的普通文件被拒收，备份照常"
 repair = "owner"
-owner_step = "要不要多用一些 Dropbox 空间；不要就得删旧的"
+owner_step = "多用一些 Dropbox 空间，或者删掉旧的"
 note = "指标是已用和配额的字节数。先看哪个应用占得最多，把清理的清单给你看过再删。"
 
 [[signals]]

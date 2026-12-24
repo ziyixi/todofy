@@ -255,7 +255,7 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | `id` | The operation id Home sends (`RunOpInput.op`) |
 | `title`, `description` | The same text for people and agents, written with the code that implements it and never by an agent: what the operation does, what it pauses and what it refuses |
 | `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), `set_guard`, ops-v1's guard, or `home`, Home's own code. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it. `home` is only on Home's own entry (status `self`), which no binding reaches. A VPS app declares none: Home has no command path to the VPS |
-| `tier` | `T1` runs without an approval: it must undo itself (`idempotent` or `expires`) and be the agent's to run. `T2` needs the owner's approval. Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
+| `tier` | Home starts a `T1` operation itself, when an error's card names it: it must undo itself (`idempotent` or `expires`) and accept the caller `agent`. Only the owner starts a `T2` one, in the application or on Home, or through the assistant when it only tightens ([Home's design](../dashboard/docs/design.md#12-operation-catalog)). Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
 | `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation |
 | `effect_mode` | Optional, only with `undo = "manual"` on an entry with an `ops_v1` status: the mode of that status which is true while the run's change holds (Mailsort's `sorting_off` for `mode_off`). Home lists the run as a change in effect until it reads that mode false, whoever put the change back. Without it a run leaves nothing to put back once it ended (a batch restored, a plan switched, an application set to how it normally runs) and is never listed |
 | `target` | Optional: the kind of the application's own object a run acts on, as a `Code` (Storage's `manifest`); the value Home sends is an ops.catalog.v1 `Target`. Absent: the operation takes none |
@@ -312,8 +312,9 @@ job's own time zone. The Go package has no such slot yet, so only a job with
 ## Signals
 
 Every error an app can report has one card: what it is called, what the owner misses, who repairs it and which test
-proves it. Home's pages take every name and explanation from here. Home does not wait, join or repair by the cards yet:
-its ops policy still decides that, and a status still carries a severity of its own.
+proves it. Home's pages take every name and explanation from here, and Home waits, joins and repairs by the cards
+([Home's design](../dashboard/docs/design.md#11-incident-inbox)). A status still carries a severity: it orders the strip and
+the digest, and a shelved error opens again when it becomes critical.
 
 ```toml
 [[signals]]
@@ -332,10 +333,10 @@ test = "mail-hero/faults/mail-hero.fault.test.ts"
 
 | Field | Meaning |
 | --- | --- |
-| `loss` | What the owner is missing: something at once (`now`), something once it lasts (`later`), or nothing they would notice (`nothing`, whose repair is `self`). It is to replace a status's own severity: nobody has to feel how bad an error is |
+| `loss` | What the owner is missing: something at once (`now`), something once it lasts (`later`), or nothing they would notice (`nothing`, whose repair is `self`). It orders the inbox |
 | `repair` | `self`: it passes, nobody acts. `op`: `op` names a ready T1 [operation](#operations) of the app (`op_app`: of another one). `claude`: the repair run changes the code or the configuration. `owner`: only they can, and `owner_step` is their smallest step; for a login that is theirs, money, a permission or deleting data |
-| `wait_minutes` | How long Home is to wait first, 0 to 10080. Default 30 |
-| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, this one belongs to it (Home does not join them yet). No circles |
+| `wait_minutes` | How long Home waits first, 0 to 10080. Default 30 |
+| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, this one belongs to it. No circles |
 | `dependencies` | The app's `[[dependencies]]` whose failure this card reports, `<app>/<id>` |
 | `stage` | The flow stage that shows it, `<flow>/<stage>`. Without one only the app's own page does |
 | `held` | `true`: somebody set a switch. Shown as paused, never as a fault |
@@ -710,10 +711,8 @@ is the app's directory name or starts with it and a hyphen), read from the one e
 (`body = "ops_v1"`): `last_backup_at` for any backup, `second_copy_at_ms` for its namespace copy,
 `restore_drill_age_hours` for its own drill. A private app without such an entry has nothing Home can watch; a status
 entry no app (or two) owns fails the generation. The same step adds each entry's app directory as the parent sees it
-(`fix_roots`, `completeness.private_fix_roots`: `private/<dir>`), which Home gives the ops round as the root of a code
-change's scope for that entry's items. The paths that scope may name in a directory the private ops policy guards in
-part are no part of the catalogue: [Settings](ci-cd.md#settings) writes them (`fix_splits`,
-`tools/service-catalog/fix_splits.py`; [design §4.3](../dashboard/docs/design.md#43-repository-layout-for-fix-scopes)).
+(`fix_roots`, `completeness.private_fix_roots`: `private/<dir>`), which Home names to the repair run as the place where a change for that entry's items most likely starts
+([design §14](../dashboard/docs/design.md#14-guardrails)).
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home entries
 and Worker-to-entry mapping. [`registry-operations.ts`](../dashboard/worker/src/registry-operations.ts) supplies

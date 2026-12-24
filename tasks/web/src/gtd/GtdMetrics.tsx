@@ -1,11 +1,12 @@
 import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
+import { LOCALE } from '../dates';
 import { GTD_METRICS, GTD_METRIC_TITLES, type GtdMetric, type GtdView } from '../ui-spec';
 import { loggedTime } from './model';
 
 type Figure = { value: string; done?: number; total?: number };
 
 function figure(key: GtdMetric, report: GtdReport): Figure {
-  const count = (value: number) => value.toLocaleString();
+  const count = (value: number) => value.toLocaleString(LOCALE);
   switch (key) {
     case 'planned-tasks': {
       // Without the period's plan history there is no count to show, not a zero.
@@ -52,7 +53,7 @@ export function MetricStrip({ report, view }: { report: GtdReport; view: GtdView
             <dt>{title}</dt>
             <dd>
               {value}
-              {total !== undefined && <span>of {total.toLocaleString()}</span>}
+              {total !== undefined && <span>of {total.toLocaleString(LOCALE)}</span>}
             </dd>
             {total !== undefined && total > 0 && (
               <progress value={done} max={total} aria-label={`${title} completion`} />

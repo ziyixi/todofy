@@ -295,7 +295,7 @@ name = "分级用的 Claude 到了本月的花费上限"
 loss = "now"
 loss_text = "新邮件这个月不再自动分级"
 repair = "owner"
-owner_step = "要不要把本月的上限调高；不调就等下个月 1 号"
+owner_step = "把本月的上限调高，或者等下个月 1 号"
 caused_by = [
   { source = "model-router", code = "api_spend_limit" },
   { source = "model-router", code = "caller_spend_limit" },

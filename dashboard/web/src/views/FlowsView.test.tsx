@@ -263,7 +263,7 @@ describe('流程', () => {
     const user = await showFlows(scenario, '#/flows/mail-to-task');
     const mail_ = window_('邮件 → 任务');
     expect(within(mail_).getByRole('region', { name: '未归类的信号' })).toHaveTextContent(
-      '邮件 › 摘要：brand_new_signal',
+      '邮件 › 摘要：未登记的错误（brand_new_signal）',
     );
     await user.click(step(mail_, /生成摘要/));
     const detail = await within(mail_).findByRole('region', { name: /^生成摘要/ });

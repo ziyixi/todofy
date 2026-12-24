@@ -291,7 +291,7 @@ describe('labels', () => {
 
   it("words a run's code: the queue's own, a refusal without its full stop, a call failure, an HTTP status", () => {
     expect(runCodeLabel('daily_cap')).toBe('今天的次数已用完');
-    expect(runCodeLabel('agent_off')).toBe('Agent 模式是关闭的，Agent 不能做这个操作');
+    expect(runCodeLabel('agent_off')).toBe('自动修复是关闭的，现在不能做这个操作');
     expect(runCodeLabel('busy')).toBe('繁忙');
     expect(runCodeLabel('http_503')).toBe('HTTP 503');
     expect(runCodeLabel('endpoint_synthetic')).toBe('endpoint_synthetic');

@@ -9,7 +9,6 @@ import type { Flow, FlowState, Stage } from '../../../worker/src/api-types.ts';
 import { useReleaseHistory, useSystemOverview } from '../api/queries';
 import { freshLine, stageCount } from '../lib/flows';
 import { utcHourWithLocal } from '../lib/format';
-import { SEVERITY } from '../lib/labels';
 import { signalName } from '../lib/signals';
 import { lastDays, LEVEL_STATE, stateRuns, stretches } from '../lib/overview';
 import { releaseRun, releasesByEntry } from '../lib/past';
@@ -17,8 +16,9 @@ import { nameOf, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 import { dismissedFor, useAttention } from './AttentionActions';
 import { CanaryDays, CanaryFacts, CanaryHistory, CanaryToday } from './Canary';
+import { LossPill } from './LossPill';
 import { StageDetail } from './StageDetail';
-import { Parts, Pill } from './ui';
+import { Parts } from './ui';
 
 function CanaryBlock({ flow, state, now }: { flow: Flow; state: FlowState; now: Date }) {
   const canary = state.canary;
@@ -81,7 +81,7 @@ function Unclassified({ reg, state }: { reg: Reg; state: FlowState }) {
       <ul className="small">
         {state.unclassified.map((item) => (
           <li key={`${item.entry}:${item.code}`}>
-            <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill> {nameOf(reg, item.entry)}：
+            <LossPill reg={reg} source={item.entry} code={item.code} /> {nameOf(reg, item.entry)}：
             {signalName(reg, item.entry, item.code)}
           </li>
         ))}

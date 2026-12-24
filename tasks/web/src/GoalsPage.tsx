@@ -21,7 +21,7 @@ import type {
 import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { KeyResultSchema } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
-import { api, describeError, type Task } from './api';
+import { api, changedElsewhere, describeError, ReadAgain, type Task } from './api';
 import { useLatestRead } from './useLatestRead';
 import { clearGoalCatalogCache, loadGoalCatalog, type GoalCatalog } from './goals-client';
 import { GoalEditor, GoalFocusEditor } from './components/GoalEditor';
@@ -460,9 +460,20 @@ function useGoalsPage(selectedId: string) {
       });
       await goalSaved(saved);
     } catch (reason) {
-      result.goalRead.setError(describeError(reason));
+      result.goalRead.setError(await refusal(selectedGoal, reason));
     } finally {
       setSaving(false);
+    }
+  }
+  /** What to say of a refused change. A goal changed elsewhere is read again, so that the next change goes over it. */
+  async function refusal({ name }: KeyResult, reason: unknown) {
+    if (!changedElsewhere(reason)) return describeError(reason);
+    try {
+      const latest = await api.getKeyResult({ name });
+      result.setGoal((shown) => (shown?.id === latest.id ? latest : shown));
+      return describeError(new ReadAgain());
+    } catch (failure) {
+      return describeError(failure);
     }
   }
   function chooseObjective(next: Objective) {

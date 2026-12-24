@@ -1,7 +1,7 @@
 /**
  * `backup_verify_due` (docs/backup.md "Verification due"): Home's own inbox condition that an app's newest backup
- * verification ended VERIFY_DUE_DAYS ago or more, or that it has none while it has a complete backup, so a T1 rule of
- * the private policy can start that app's `backup_verify`. One per app whose catalog declares the operation (Home's own
+ * verification ended VERIFY_DUE_DAYS ago or more, or that it has none while it has a complete backup. Its card starts
+ * that app's `backup_verify`. One per app whose catalog declares the operation (Home's own
  * under its source `dashboard`), from what the backup overview reads (each app's last status, HomeState's KV), and only
  * while the policy is approved: a draft policy runs nothing, so its items would wait for no one. Info severity: the
  * strip and the apps' levels never show it. It is absent once a verification ends within the bound, which recovers its

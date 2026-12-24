@@ -455,13 +455,13 @@ it('makes the last run before a break up the next day, and a daily one never at 
   expect(await ring('2026-12-30 00:15', 'early')).toEqual([]);
 });
 
-it('never hands the ops round out between its two times', async () => {
+it('never hands a task with a short time to live out between its two times', async () => {
   const { assistant, channel, ring } = await setup();
   await channel('ops', ['10:33', '12:33', '21:33']);
-  const round = { task: 'round', name: 'Synthetic round', cron: zone('33 10,21 * * *'), channel: 'ops' };
-  await assistant('schedule_set', { ...round, make_up: 'rerun_unstarted', grace_minutes: 25, valid_minutes: 40 });
+  const twice = { task: 'twice', name: 'Synthetic', cron: zone('33 10,21 * * *'), channel: 'ops' };
+  await assistant('schedule_set', { ...twice, make_up: 'rerun_unstarted', grace_minutes: 25, valid_minutes: 40 });
   expect(await ring('2026-12-21 12:33', 'ops')).toEqual([]);
-  expect(await ring('2026-12-21 22:05', 'ops')).toEqual(['round']);
-  expect(await ring('2026-12-22 10:28', 'ops')).toEqual(['round']);
+  expect(await ring('2026-12-21 22:05', 'ops')).toEqual(['twice']);
+  expect(await ring('2026-12-22 10:28', 'ops')).toEqual(['twice']);
   expect(await ring('2026-12-22 12:33', 'ops')).toEqual([]);
 });

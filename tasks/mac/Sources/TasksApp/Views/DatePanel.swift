@@ -583,7 +583,7 @@ struct RepeatEditor: View {
                     var next = options
                     next.month = value
                     rule = Recurrence.write(next)
-                }), options: (1...12).map { KitOption(value: $0, title: Calendar.current.monthSymbols[$0 - 1]) }, width: 180)
+                }), options: (1...12).map { KitOption(value: $0, title: TaskDates.calendar().monthSymbols[$0 - 1]) }, width: 180)
                     .frame(width: 160)
                     .auditLabel("Month")
             }

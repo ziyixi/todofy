@@ -2,7 +2,7 @@
    (tokens.css). React wrappers in components/ui.tsx and components/status.tsx; new and rewritten pages use nothing else.
    app.css keeps the older parts' own rules (the reminders, 用量, 金丝雀) until they are rewritten.
 
-   1 card        .card (+ .card-tone-*)                     Card
+   1 card        .card                                      Card
    2 status mark .level .mark, .pill, .tag                  LevelMark, Mark, Pill
    3 table       .table, .facts                             Table, Facts
    4 button      .btn (+ .btn-group)                        Button, ButtonGroup
@@ -132,7 +132,7 @@ button {
   overflow-wrap: anywhere;
 }
 
-/* Text someone wrote (an agent's plan, the owner's relayed words): its line breaks kept, never formatted. */
+/* Text someone wrote (a repair's report, the owner's relayed words): its line breaks kept, never formatted. */
 .plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -365,12 +365,6 @@ button {
   gap: var(--space-2);
 }
 
-@container (max-width: 300px) {
-  .card-foot {
-    gap: var(--space-1) var(--space-2);
-  }
-}
-
 .card-title {
   font-size: var(--text-m);
   font-weight: 650;
@@ -378,26 +372,6 @@ button {
   overflow-wrap: anywhere;
   /* A name wraps between its words ("M-4 · / 浏览记录"), never inside one ("浏览记 / 录"). */
   word-break: keep-all;
-}
-
-.card-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-/* One thing with a severity: a hairline of its colour on the left edge. */
-.card-tone-critical {
-  border-left: 3px solid var(--danger);
-}
-
-.card-tone-warning {
-  border-left: 3px solid var(--warn);
-}
-
-.card-tone-info {
-  border-left: 3px solid var(--info);
 }
 
 @media (min-width: 720px) {
@@ -811,21 +785,9 @@ button {
   font-size: var(--text-s);
 }
 
-/* A few actions side by side, wrapping evenly (two to a row on a phone), never one left alone on a line. */
-.btn-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr));
-  gap: var(--space-2);
-}
-
-/* An action's outcome line (OpsActions ActionMessage), which may stay when the actions are gone. */
-.btn-grid:empty,
+/* An action's outcome line (OpsActions ActionMessage): no room for it while there is none. */
 .message:empty {
   display: none;
-}
-
-.btn-grid > .message:not(:empty) {
-  grid-column: 1 / -1;
 }
 
 /* A choice of one: the pressed option is the current value. */
@@ -875,6 +837,11 @@ button {
   justify-content: space-between;
   gap: 8px 14px;
   margin-bottom: 10px;
+}
+
+/* On a board of panels a choice is a row of its own. */
+.pc-board > .filters {
+  grid-column: 1 / -1;
 }
 
 .filters + .pc-records {
@@ -955,19 +922,6 @@ button {
 /* A record's actions, set off from its text above. */
 .row-actions {
   margin-top: var(--space-2);
-}
-
-/* A small heading inside a card (结论, 根因, 建议 …): one weight and colour for all of them. */
-.subhead {
-  font-size: var(--text-s);
-  font-weight: 650;
-  color: var(--fg-2);
-}
-
-.text-block {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 /* A timeline: the time in its own column. */

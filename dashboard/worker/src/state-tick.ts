@@ -69,19 +69,18 @@ import { entryState, targetOf } from './evaluate.ts';
 import { pollActions, storedActions, withFailedJobs } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollRefused, withRefusedIds, type RefusedDoc } from './refused-settings.ts';
-import { pollLayout, storedLayout } from './repo-layout.ts';
 import { refusedConditions, SETTING_REFUSED_CODE } from './settings.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
-import type { Item, Via } from './items/schema.ts';
+import type { Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
-import { securityClass } from './guardrails/gate-base.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
 import { catalogSizeConditions } from './catalog-size.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { dailyCounts } from './status-days.ts';
 import { HOME_OPERATIONS, type HomeOperation, type RunOutcome } from './op-queue.ts';
-import { POLICY_INVALID_CODE, policyConditions, type OpsPolicy } from './ops-policy.ts';
+import { NOT_YET_KEY, nextNotYet, type NotYetDoc } from './not-yet.ts';
+import { POLICY_INVALID_CODE, policyConditions } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, NEWSLETTER_BATCH_CODES, type AttentionCondition } from './attention-state.ts';
 import {
   asAnyStatus,
@@ -108,27 +107,6 @@ export function statusDue(doc: { readonly checked_at: number | null }, now: numb
 export type WebsiteSyncOutcome =
   | { readonly ok: true; readonly request: WebsiteSyncRequestResult }
   | { readonly ok: false; readonly code: 'request_id_reused' };
-
-/**
- * Whether Home may close `item` once its condition recovered and stayed away (items/project.ts): never without a valid
- * policy, never one the owner returned with a note for a new diagnosis (it waits for the round), and only once a full
- * brief read came after it opened or turned critical; a security item as any other, so that none waits on the owner
- * for a problem that went away by itself, except a security item's approved fix (items/schema.ts fixOutlived); and never
- * one a fix run holds (`held`), whose report is still to come. The brief names no item whose condition recovered
- * (items/brief.ts), so that read does not show it to the owner: it only keeps even an incident of the night on Home's
- * pages, quietly, until the owner's next report has come.
- */
-export function recoveredClosable(
-  policy: OpsPolicy | null,
-  lastFull: number | null,
-  item: Item,
-  held: ReadonlySet<number>,
-): boolean {
-  if (policy === null || held.has(item.number)) return false;
-  if (item.state === 'approved_pending_fix' && securityClass(policy, item)) return false;
-  if (item.owner_note !== null && item.owner_note.at >= item.state_at) return false;
-  return lastFull !== null && lastFull > Math.max(item.opened_at, item.critical_at ?? 0);
-}
 
 export abstract class HomeTick extends HomeOverview {
   /** RequestWebsiteSync's work (also the queue's `website_sync`): sent once under its receipt, an unconfirmed one only read again. */
@@ -487,17 +465,6 @@ export abstract class HomeTick extends HomeOverview {
     return result.outcome;
   }
 
-  /**
-   * The tick's read of the repository's layout around the guarded paths (repo-layout.ts): at most one request, its
-   * document rewritten only when it changed. Returns the outcome's code for the tick's log.
-   */
-  protected async readLayout(now: number): Promise<string> {
-    const raw = this.doc<unknown>('repo_layout');
-    const result = await pollLayout(this.env, storedLayout(raw), this.policyState?.policy ?? null, now);
-    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('repo_layout', result.doc, now);
-    return result.outcome;
-  }
-
   /** Which settings the services whose status says so refuse, and why (refused-settings.ts); one is asked a tick. */
   protected async readRefused(now: number, statuses: Readonly<Record<OpsApp, OpsStatus | null>>): Promise<void> {
     const previous = this.doc<RefusedDoc>('refused_settings') ?? {};
@@ -742,9 +709,9 @@ export abstract class HomeTick extends HomeOverview {
   /**
    * Builds raw facts, records their attention episodes and stores them as the digest's items; Home's reminder
    * dispositions apply when the items are read. Nothing is sent: the items reach the owner on Home's pages and
-   * through the attention sequence (readHome).
+   * through the attention sequence (readHome). `complete`: the inbox took them, and its rules ran on every item.
    */
-  protected runDigest(now: number, lastTickAt: number | null): { items: number } {
+  protected runDigest(now: number, lastTickAt: number | null): { items: number; complete: boolean } {
     const list = this.digestCandidates(now, lastTickAt, true);
     // Differences that wait for a new comparison keep when they were first seen: they may be back in a minute.
     const { configured, doc: drift, awaited } = this.driftInput();
@@ -758,16 +725,10 @@ export abstract class HomeTick extends HomeOverview {
         ? []
         : [
             ...policyConditions(this.policyState),
-            ...guardConditions(
-              this.guardSwitches,
-              <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
-                this.rows<T>(query, ...bindings),
-              this.policyState,
-              now,
-            ),
+            ...guardConditions(this.guardSwitches, this.wake, this.policyState, now),
             ...(this.policyState.status === 'approved' ? this.verifyDue(now) : []),
             ...renewalConditions(this.policyState, now),
-            ...refusedConditions(this.policySetting, this.splitsSetting, this.signalsSetting),
+            ...refusedConditions(this.policySetting, this.signalsSetting),
             ...catalogSizeConditions(this.privateBytes),
           ];
     // A tick runs the digest with its own time as the last tick's (state.ts tick); only its sightings count (project.ts).
@@ -775,10 +736,10 @@ export abstract class HomeTick extends HomeOverview {
       withFailedJobs([...rawItems, ...observedConditions(observed)], storedActions(this.doc<unknown>('actions'))),
       this.doc('refused_settings') ?? {},
     );
-    this.projectInbox(now, [...conditions, ...own], resolved, lastTickAt === now);
+    const complete = this.projectInbox(now, [...conditions, ...own], resolved, lastTickAt === now);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
-    return { items: this.undismissed(rawItems).length };
+    return { items: this.undismissed(rawItems).length, complete };
   }
 
   /**
@@ -796,20 +757,20 @@ export abstract class HomeTick extends HomeOverview {
 
   /**
    * The inbox's items from the digest's conditions, the strip's observed reasons and Home's own conditions of its policy
-   * and its guardrails (items/project.ts), an absent one recovered by the strip's own `resolved` (projectAttention's,
-   * with the same present conditions), the policy's once a valid policy is loaded, the guardrails' by Home's own state
-   * (guardrails/conditions.ts), a Newsletter batch's once a fresh status shows none of its own records left (the strip's
-   * rule keeps a batch for its dismissal, attention-state.ts newsletterBatchCleared). An item whose condition recovered
-   * and stayed away is closed (project.ts; recoveredClosable). It writes nothing the strip or readHome read; a
-   * failure writes nothing and the digest goes on. A condition without an open item opens it once the policy's number
-   * of later ticks saw it too (`tick`: whether a tick runs this projection).
+   * and its guardrails (items/project.ts) with the errors' cards, an absent one recovered by the strip's own `resolved`
+   * (projectAttention's, with the same present conditions), the policy's once a valid policy is loaded, the guardrails'
+   * by Home's own state (guardrails/conditions.ts), a Newsletter batch's once a fresh status shows none of its own
+   * records left (the strip's rule keeps a batch for its dismissal, attention-state.ts newsletterBatchCleared). An item
+   * whose condition recovered and stayed away is closed (project.ts; gate-repair.ts closable). A tick (`tick`) then does
+   * what the cards say (gate-repair.ts repair). It writes nothing the strip or readHome read; a failure is answered as
+   * false and the digest goes on.
    */
   private projectInbox(
     now: number,
     items: readonly InboxCondition[],
     resolved: (condition: AttentionCondition) => boolean,
     tick: boolean,
-  ): void {
+  ): boolean {
     const recovered = (app: string, code: string): boolean =>
       app === 'dashboard' && code === POLICY_INVALID_CODE
         ? (this.policyState?.policy ?? null) !== null
@@ -820,17 +781,31 @@ export abstract class HomeTick extends HomeOverview {
             : app === 'newsletter' && NEWSLETTER_BATCH_CODES.includes(code)
               ? this.newsletterBatchRecovered(code, now)
               : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
-    const policy = this.policyState?.policy ?? null;
-    const lastFull = this.inbox.lastFullRead();
-    const held = this.guardrails.leases.locked(now);
-    const closable = (item: Item): boolean => recoveredClosable(policy, lastFull, item, held);
     try {
-      const result = projectItems(this.inbox, items, now, recovered, { closable, tick });
+      const result = projectItems(this.inbox, items, now, recovered, {
+        closable: (item) => this.guardrails.closable(item, now),
+        cards: this.registry.signals,
+        notYet: this.notYet(now, items, tick),
+        tick,
+      });
       if (result.created + result.reopened + result.unavailable + result.recovered + result.held > 0)
         console.log(JSON.stringify({ event: 'items', ...result }));
+      if (!tick || this.guardrails.repair(now)) return true;
+      console.log(JSON.stringify({ event: 'items', outcome: 'repair_exception' }));
     } catch {
       console.log(JSON.stringify({ event: 'items', outcome: 'exception' }));
     }
+    return false;
+  }
+
+  /** The errors of what never worked yet (not-yet.ts); a tick brings them up to date. */
+  private notYet(now: number, present: readonly InboxCondition[], tick: boolean): ReadonlySet<string> {
+    const stored = this.doc<NotYetDoc>(NOT_YET_KEY);
+    if (!tick) return new Set(stored?.codes);
+    const probes = Object.fromEntries(this.probed.map(({ id }) => [id, this.doc<ProbeDoc>(`probe:${id}`)] as const));
+    const next = nextNotYet(stored, { registry: this.registry, present, statuses: this.statusDocs(), probes });
+    if (JSON.stringify(next) !== JSON.stringify(stored)) this.putDoc(NOT_YET_KEY, next, now);
+    return new Set(next.codes);
   }
 
   /**

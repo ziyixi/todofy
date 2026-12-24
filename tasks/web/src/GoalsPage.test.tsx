@@ -17,6 +17,7 @@ import { clearGoalCatalogCache } from './goals-client';
 import GoalsPage from './GoalsPage';
 import { readRoute } from './routes';
 import { settle } from '../test/react';
+import { outdatedWrite } from '../test/refusal';
 
 beforeAll(() => {
   // A delete confirmation is the kit's own modal dialog: in jsdom opening and closing only set the attribute.
@@ -488,6 +489,37 @@ it('reuses the latest identical quick Goal write after a lost response and chang
   });
   expect(update.mock.calls[2]?.[0]?.requestId).not.toBe(update.mock.calls[1]?.[0]?.requestId);
   expect(update.mock.calls[2]?.[0]?.etag).toBe('2');
+});
+
+it('reads a goal that changed elsewhere again, so that the next change goes over it', async () => {
+  const version = (etag: string, ...completed: boolean[]) =>
+    create(KeyResultSchema, {
+      ...results[0]!,
+      etag,
+      milestones: ['First', 'Second'].map((name, index) => ({
+        id: name,
+        title: `${name} result`,
+        completed: completed[index],
+      })),
+      $typeName: undefined,
+    });
+  const [shown, elsewhere] = [version('1', false, false), version('7', true, false)];
+  vi.mocked(api.getKeyResult).mockResolvedValueOnce(shown).mockResolvedValue(elsewhere);
+  const update = vi
+    .spyOn(api, 'updateKeyResult')
+    .mockRejectedValueOnce(outdatedWrite())
+    .mockResolvedValue(version('8', true, true));
+  mount(shown.id);
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm milestone Second result' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('It is up to date here now; try again.');
+  expect(screen.getByRole('button', { name: 'Reopen milestone First result' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm milestone Second result' }));
+  await screen.findByRole('button', { name: 'Reopen milestone Second result' });
+  expect(update.mock.calls[1]?.[0]).toMatchObject({
+    etag: '7',
+    keyResult: { milestones: [{ completed: true }, { completed: true }] },
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('uses year navigation without reading unrelated result details', async () => {

@@ -1,9 +1,9 @@
 /**
  * Home's operation queue (docs/design.md §15): the runs and undos the guardrails accepted (guardrails/ledger.ts, rows of
  * `ops_runs` written `queued`) run from HomeState's Alarm, never from the tick, a bounded batch per Alarm. Their results
- * land in the ledger, in the audit (one `run_result` row each, by the run's own connection, lease or request id and
- * rule) and on the item: its expected signals follow the run's end (items/store.ts retime), and the agent's view of the
- * item lists its runs with their verification (guardrails/verify.ts).
+ * land in the ledger, in the audit (one `run_result` row each, by the run's own connection and lease or request id) and
+ * on the item: its expected signals follow the run's end (items/store.ts retime), and the item's reads list its runs
+ * with their verification (guardrails/verify.ts).
  *
  * - An app's operation (registry method `run_op`) is an ops.catalog.v1 run (op-catalog-client.ts): runOp with Home's
  *   run id, then getOpRun on later Alarms (the first a minute later, each next one twice as long, at most POLL_MAX_MS
@@ -16,13 +16,11 @@
  *   Home's operations are its existing code paths. A start found `sent` on a later Alarm was interrupted: it is resumed
  *   only where that is safe to repeat (a shed, a website request, a canary already created), else it ends `lost`
  *   (`interrupted`) and never runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) instead.
- * - Home's synthetic self-test operations (guardrails/selftest.ts) do nothing: their runs end `succeeded` at once, with
- *   no call (an agent's is refused while the agent is off).
  * - Before any call a run is refused, with Home's code, when the registry no longer declares its operation
  *   (`not_offered`), when it was undone before it was sent (`undone`), when the declaration refuses its caller
  *   (`via_refused`), when it was accepted more than DISPATCH_MAX_AGE_MS ago (`dispatch_expired`, a send again included:
- *   an approval of hours ago does not act now), and an undo of an operation without one (`undo_not_offered`). An
- *   agent's run that has not reached its app yet, a send again included, is refused too while the agent may not act
+ *   what was asked hours ago does not act now), and an undo of an operation without one (`undo_not_offered`). A run
+ *   Home started by an error's card that has not reached its app yet, a send again included, is refused too while the agent may not act
  *   (its mode in effect below `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the
  *   policy no longer offers its operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted
  *   and not sent yet; the owner's runs and undos go on.
@@ -39,7 +37,6 @@ import { CANARY_MANUAL_PER_DAY, MAX_OUTBOUND_PER_TICK, type OpsApp } from './api
 import { BACKUP_VERIFY_OPERATION } from './backup-verify.ts';
 import { effectEnd, Ledger, numbers, type Dispatch, type LedgerRow } from './guardrails/ledger.ts';
 import { lookupOp } from './guardrails/rules.ts';
-import { isSelftestOp } from './guardrails/selftest.ts';
 import type { Switches } from './guardrails/switches.ts';
 import { recordAudit, type AuditRef, type ReadRows } from './items/audit.ts';
 import { isCode, type Via } from './items/schema.ts';
@@ -250,11 +247,10 @@ const SEND_AGAIN = 'not_found';
 type Budget = { calls: number; home: number };
 type Did = 'ended' | 'waiting' | 'deferred';
 
-/** RunOpInput.reason: why Home asks, a closed code (never a rule's id). */
+/** RunOpInput.reason: why Home asks, a closed code: the error's card, or the owner. */
 function reasonOf(row: LedgerRow): string {
   if (row.kind === 'undo') return 'owner_undo';
-  if (row.via === 'ops') return 'agent_rule';
-  return row.item === null ? 'owner_command' : 'owner_approval';
+  return row.via === 'ops' ? 'error_card' : 'owner_command';
 }
 
 /** The wait before the next look at a run the queue called `calls` times. */
@@ -262,13 +258,12 @@ export function pollDelay(calls: number): number {
   return Math.min(POLL_FIRST_MS * 2 ** Math.max(calls - 1, 0), POLL_MAX_MS);
 }
 
-/** The audit's reference of a run: its own connection, lease or request id and rule. */
+/** The audit's reference of a run: its own connection and lease or request id. */
 function refOf(row: LedgerRow): AuditRef {
   return {
     via: row.via,
     ...(row.lease_id === null ? {} : { lease_id: row.lease_id }),
     ...(row.request_id === null ? {} : { request_id: row.request_id }),
-    ...(row.rule_id === null ? {} : { rule_id: row.rule_id }),
   };
 }
 
@@ -296,7 +291,6 @@ export class OpQueue {
   }
 
   private advance(row: LedgerRow, now: number, budget: Budget): Promise<Did> | Did {
-    if (isSelftestOp(row.app, row.op)) return this.selftestStep(row, now);
     const def = this.deps.registry.operations.find(
       (operation) => operation.entry === row.app && operation.id === row.op,
     );
@@ -486,17 +480,6 @@ export class OpQueue {
       }),
       now,
     );
-  }
-
-  /**
-   * A run of Home's synthetic self-test operations (guardrails/selftest.ts): nothing to do and no call, so it ends at
-   * once, `succeeded`; the agent's not while the agent is off (`agent_off`), and an undo is not offered.
-   */
-  private selftestStep(row: LedgerRow, now: number): Did {
-    if (row.kind === 'undo') return this.end(row, { state: 'refused', code: 'undo_not_offered' }, now);
-    if (row.via === 'ops' && this.deps.switches.effective('agent_mode', this.deps.policy()) === 'off')
-      return this.end(row, { state: 'refused', code: 'agent_off' }, now);
-    return this.end(row, { state: 'succeeded', started_at: now, finished_at: now }, now);
   }
 
   // ---- the ledger, the audit and the item ---------------------------------------------------------------------

@@ -104,7 +104,7 @@ it('offers Undo for a completion from Plan or Focus, which reopens the task and 
   expect(actions.current.planRevision).toBe(reads + 1);
 });
 
-it("puts a recurring step's dates back, and the step into the day its completion settled", async () => {
+it("puts a recurring step's dates back in one write, which opens its Focus step again on the Worker", async () => {
   const task = create(TaskSchema, {
     id: 'routine',
     name: 'tasks/routine',
@@ -115,27 +115,18 @@ it("puts a recurring step's dates back, and the step into the day its completion
     etag: '1',
   });
   const update = vi.spyOn(api, 'updateTask').mockResolvedValue(create(TaskSchema, { ...task, etag: '3' }));
-  const answer = (doneTaskIds: string[]) =>
-    ({ days: [create(FocusDaySchema, { day: '2030-10-22', doneTaskIds })] }) as Awaited<
-      ReturnType<typeof api.listFocusDays>
-    >;
-  const days = vi.spyOn(api, 'listFocusDays').mockResolvedValue(answer(['routine']));
+  // Still done that day: the step that an earlier completion settled, which this Undo is not about.
+  const days = vi.spyOn(api, 'listFocusDays').mockResolvedValue({
+    days: [create(FocusDaySchema, { day: '2030-10-22', doneTaskIds: ['routine'] })],
+  } as Awaited<ReturnType<typeof api.listFocusDays>>);
   const move = vi.spyOn(api, 'moveFocusStep').mockResolvedValue({} as Awaited<ReturnType<typeof api.moveFocusStep>>);
   const actions = focusActions(task, { dueDate: '2030-10-23' });
   await act(() => actions.current.finishTask(task, crypto.randomUUID(), '2030-10-22'));
   await act(() => actions.current.undo());
   expect(update.mock.lastCall?.[0]).toMatchObject({ etag: '2', task: { dueDate: '2030-10-22' } });
-  expect(move.mock.lastCall?.[0]).toMatchObject({
-    taskId: 'routine',
-    sourceDay: '2030-10-22',
-    destinationDay: '2030-10-22',
-  });
-  // Not queued that day: only its dates go back.
-  days.mockResolvedValue(answer([]));
-  await act(() => actions.current.finishTask(task, crypto.randomUUID(), '2030-10-22'));
-  await act(() => actions.current.undo());
-  expect(update).toHaveBeenCalledTimes(2);
-  expect(move).toHaveBeenCalledOnce();
+  expect(update).toHaveBeenCalledOnce();
+  expect(days).not.toHaveBeenCalled();
+  expect(move).not.toHaveBeenCalled();
 });
 
 it('moves a group of overdue tasks to one date, with one Undo for all of them', async () => {

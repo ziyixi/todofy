@@ -1,6 +1,7 @@
 import type { OpsStatus } from '../../../worker/src/api-types.ts';
+import { LOSS } from '../lib/labels';
 import type { Reg } from '../lib/registry';
-import { signalName } from '../lib/signals';
+import { lossOf, signalName } from '../lib/signals';
 import { httpsUrl } from '../lib/url';
 import { Fact, Facts, Pill, Section, Time } from './ui';
 
@@ -28,9 +29,7 @@ export function NewsletterConfigDetails({ reg, status, now }: { reg: Reg; status
       id="newsletter-config"
       level={3}
       title="内容配置"
-      aside={
-        <Pill tone={signal?.severity === 'warning' ? 'warn' : 'neutral'}>{signalName(reg, status.app, code)}</Pill>
-      }
+      aside={<Pill tone={LOSS[lossOf(reg, status.app, code)].tone}>{signalName(reg, status.app, code)}</Pill>}
     >
       <p className="small muted">{GUIDANCE[code]}</p>
       <Facts>

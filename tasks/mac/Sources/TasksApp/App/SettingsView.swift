@@ -168,7 +168,7 @@ struct ReminderSettingsSection: View {
         parts.hour = hour
         parts.minute = 0
         let date = Calendar(identifier: .gregorian).date(from: parts) ?? Date()
-        return date.formatted(date: .omitted, time: .shortened)
+        return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: TaskDates.english))
     }
 
     private func save(_ change: (inout ReminderPlan.Values) -> Void) {

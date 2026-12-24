@@ -21,14 +21,14 @@ import {
 
 /** The base components (styles/base.css): what each renders and how it is named for assistive technology. */
 describe('base components', () => {
-  it('Card: a region named by its title, a severity as its edge class, actions beside the title', () => {
+  it('Card: a region named by its title, actions beside the title', () => {
     render(
-      <Card id="demo" title="合成卡片" tone="warning" actions={<Button>操作</Button>}>
+      <Card id="demo" title="合成卡片" actions={<Button>操作</Button>}>
         <p>内容</p>
       </Card>,
     );
     const card = screen.getByRole('region', { name: '合成卡片' });
-    expect(card).toHaveClass('card', 'card-tone-warning');
+    expect(card).toHaveClass('card');
     expect(within(card).getByRole('heading', { level: 3, name: '合成卡片' })).toHaveAttribute('id', 'demo-title');
     expect(within(card).getByRole('button', { name: '操作' })).toBeInTheDocument();
   });

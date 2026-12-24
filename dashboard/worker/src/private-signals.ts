@@ -5,6 +5,7 @@
  * whole: a text with a card Home cannot use is refused, and the last one stays in force.
  */
 import { SettingRefused } from '@ziyixi/settings-kit';
+import { STEP_MAX } from './items/schema.ts';
 import { isOpsCode } from './ops-client.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { cardOf, type SignalCard, type SignalKey } from './signal-cards.ts';
@@ -29,7 +30,8 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-const isText = (value: unknown): boolean => typeof value === 'string' && value.length > 0 && value.length <= TEXT_MAX;
+const isText = (value: unknown, max = TEXT_MAX): boolean =>
+  typeof value === 'string' && value.length > 0 && value.length <= max;
 const isKey = (value: unknown): boolean =>
   record(value) &&
   Object.keys(value).sort().join() === 'code,source' &&
@@ -49,7 +51,8 @@ const FIELDS: Readonly<Record<keyof PrivateCard, readonly [valid: (value: unknow
   wait_minutes: [(value) => Number.isInteger(value) && Number(value) >= 0 && Number(value) <= WAIT_MAX_MINUTES],
   op: [isText],
   op_app: [isText],
-  owner_step: [isText],
+  // The ops calls carry no longer one.
+  owner_step: [(value) => isText(value, STEP_MAX)],
   caused_by: [isKeys],
   explains: [isKeys],
   // A flow's stages are public.

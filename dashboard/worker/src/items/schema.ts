@@ -1,56 +1,44 @@
 /**
  * The incident inbox's tables and closed values (docs/design.md §11): `ops_items` holds one row per incident identity
  * (app + signal code + object) and `ops_audit` one row per write. Every value a caller can put into them is checked
- * here: codes, numbers, timestamps and ids by ops-v1's formats (proto/ops/v1/ops.proto); the agent's fix plan, whose
+ * here: codes, numbers, timestamps and ids by ops-v1's formats (proto/ops/v1/ops.proto); the repair run's report, whose
  * text fields are bounded and marked agent_authored; and the owner's note relayed by the assistant. The checks are
  * strict: an unknown key, a wrong type or a value over its bound refuses the whole value.
  */
 import { file_ops_v1_ops, OpsReportItemSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
 import type { OpsSeverity } from '../api-types.ts';
+import { DAY_MS } from '../time.ts';
 
 /** The states of the inbox's diagram (machine.ts has its edges). */
-export const ITEM_STATES = [
-  'new',
-  'in_progress',
-  'fixed_pending_verify',
-  'closed',
-  'harmless',
-  'needs_owner',
-  'approved_pending_fix',
-  'shelved',
-] as const;
+export const ITEM_STATES = ['new', 'in_progress', 'fixed_pending_verify', 'closed', 'harmless', 'shelved'] as const;
 export type ItemState = (typeof ITEM_STATES)[number];
-/** The states in which an item is still open (closed, harmless and shelved are not): the brief's, and an explaining item's. */
-export const OPEN_STATES: readonly ItemState[] = [
-  'new',
-  'in_progress',
-  'fixed_pending_verify',
-  'needs_owner',
-  'approved_pending_fix',
-];
-/** The connection a write came through: the agent's `/ops`, the assistant's `/ops-owner`, or Home's pages. */
+/** The states in which an item is still open (closed, harmless and shelved are not). */
+export const OPEN_STATES: readonly ItemState[] = ['new', 'in_progress', 'fixed_pending_verify'];
+/** Who has an open item now: Home's own operation, the repair run, or the owner. */
+export const HANDLERS = ['home', 'claude', 'owner'] as const;
+export type Handler = (typeof HANDLERS)[number];
+/** The connection a write came through: the repair run's `/ops`, the assistant's `/ops-owner`, or Home's pages. */
 export const VIAS = ['ops', 'ops_owner', 'home'] as const;
 export type Via = (typeof VIAS)[number];
-/** What a fix plan's option asks for. */
-export const PLAN_TYPES = ['runtime_op', 'code_change', 'owner_only'] as const;
-export type PlanType = (typeof PLAN_TYPES)[number];
+/** What a repair run may ask the owner for; everything else it does itself. */
+export const ASK_KINDS = ['money', 'access', 'delete', 'login', 'step'] as const;
+export type AskKind = (typeof ASK_KINDS)[number];
+/** The asks that are a question (yes or no); the others are a step the owner takes, or says is done. */
+export const QUESTIONS: readonly AskKind[] = ['money', 'access', 'delete'];
+/** The asks only Home takes a yes for, with the owner's passkey: wider access, and data that is gone afterwards. */
+export const HOME_ASKS: readonly AskKind[] = ['access', 'delete'];
 
-/** Rows `ops_items` keeps; at capacity a recovered item closed before the attempt window makes room (store.ts). */
+/** Rows `ops_items` keeps; at capacity a recovered item closed before the recurrence window makes room (store.ts). */
 export const ITEMS_MAX = 1024;
-/** Attempts an item keeps at most, whatever the policy's window. */
-export const ATTEMPTS_KEPT = 16;
-/** Home's synthetic self-test items (source `dashboard`): while the policy is a draft, the only ones an approval may be decided on. */
-export const SELFTEST_CODE = 'ops_selftest';
-/** Bounds of the fix plan's text fields, in characters (code points). */
-export const CONCLUSION_MAX = 160;
-export const ROOT_CAUSE_MAX = 2000;
-export const CONSEQUENCE_MAX = 500;
-export const SUMMARY_MAX = 500;
-export const ALTERNATIVES_MAX = 2;
-/** The files a code change may name, and each one's length. */
-export const SCOPE_MAX = 16;
-export const SCOPE_PATH_MAX = 160;
+/** Openings within this are recurrences; an item keeps the newest OPENINGS_KEPT of them. */
+export const RECUR_WINDOW_MS = 30 * DAY_MS;
+export const OPENINGS_KEPT = 16;
+/** So many openings within RECUR_WINDOW_MS make an error one to find the root cause of, whatever its card says. */
+export const RECURS = 3;
+/** Bounds of a report's texts, in characters (code points). */
+export const SUMMARY_MAX = 1000;
+export const STEP_MAX = 200;
 /** The owner's note relayed by the assistant. */
 export const NOTE_MAX = 500;
 /** As an ops-v1 report item's metrics; params, times, ids and codes have the same kind of bound. */
@@ -61,12 +49,18 @@ export const EXPECTS_MAX = 8;
 
 /** The items' table: its AUTOINCREMENT sequence is what a restore moves on (restore.ts). */
 export const ITEMS_TABLE = 'ops_items';
-const STATES_SQL = ITEM_STATES.map((state) => `'${state}'`).join(',');
+/** States of releases before the cards: a backup may hold rows in them, which restartItems (move.ts) maps after its restore. */
+const RETIRED_STATES = ['needs_owner', 'approved_pending_fix'];
+const STATES_SQL = [...ITEM_STATES, ...RETIRED_STATES].map((state) => `'${state}'`).join(',');
 const VIAS_SQL = VIAS.map((via) => `'${via}'`).join(',');
 /** The audit rows of Home's passkeys (../passkeys.ts PASSKEY_EVENTS), as SQL: a partial index's condition. */
 export const PASSKEY_AUDIT_OPS = "op IN ('passkey_registered', 'passkey_removed', 'passkey_proof')";
 
-/** HomeState's inbox tables (state-store.ts SCHEMA), created at every start; the backup copies them (backup.ts). */
+/**
+ * HomeState's inbox tables (state-store.ts SCHEMA), created at every start; the backup copies them (backup.ts).
+ * `attempts`, `plan` and `approved` are of releases before the cards: nothing reads them, but a restore needs every
+ * column a backup names.
+ */
 export const ITEM_SCHEMA = [
   // `number` is the item's M-<number>: AUTOINCREMENT never hands one out twice (a restore moves past the backup's too).
   `CREATE TABLE IF NOT EXISTS ${ITEMS_TABLE} (
@@ -95,6 +89,11 @@ export const ITEM_SCHEMA = [
     expects TEXT,
     linked_to INTEGER,
     linked_until INTEGER,
+    handler TEXT,
+    cause TEXT,
+    openings TEXT NOT NULL DEFAULT '[]',
+    retry_at INTEGER,
+    report TEXT CHECK (length(report) <= 8192),
     UNIQUE (app, code, object)
   )`,
   'CREATE INDEX IF NOT EXISTS ops_items_by_state ON ops_items (state, state_at)',
@@ -128,29 +127,6 @@ export interface AgentText {
 }
 /** A bounded scalar: a number, a boolean, or a code or id. */
 export type Scalar = number | boolean | string;
-/**
- * One option of a fix plan. `op` is a catalog operation for runtime_op, '' otherwise; `target` the app it concerns;
- * `scope` the repository files a code change may touch (at least one), none for the other kinds.
- */
-export interface PlanOption {
-  readonly type: PlanType;
-  readonly op: string;
-  readonly target: string;
-  readonly params: Readonly<Record<string, Scalar>>;
-  readonly scope: readonly string[];
-  readonly summary: AgentText;
-  readonly plan_id: string;
-  readonly version: number;
-  readonly fingerprint: string;
-}
-/** What every item that needs the owner carries: never only a report, always a concrete proposal. */
-export interface FixPlan {
-  readonly conclusion: AgentText;
-  readonly root_cause: AgentText;
-  readonly recommendation: PlanOption;
-  readonly alternatives: readonly PlanOption[];
-  readonly consequence: AgentText;
-}
 /** Codes, numbers, timestamps and ids only. */
 export interface Evidence {
   readonly codes: readonly string[];
@@ -164,15 +140,20 @@ export interface OwnerNote {
   readonly at: number;
   readonly relayed: true;
 }
-/** The option the owner approved, as it was then. */
-export interface Approval {
-  readonly plan_id: string;
-  readonly version: number;
-  readonly fingerprint: string;
-  readonly type: Exclude<PlanType, 'owner_only'>;
+/** How a repair ended, in the words of the run that did it. */
+export const REPORT_RESULTS = ['merged', 'explained', 'failed', 'ask'] as const;
+export type ReportResult = (typeof REPORT_RESULTS)[number];
+/** The last report on an item since it opened: what was found and done, or what only the owner can do. */
+export interface Report {
   readonly at: number;
-  /** `policy`: Home approved it by the policy's fix_run.auto_approve (../guardrails/gate.ts); absent: the owner did. */
-  readonly by?: 'policy';
+  readonly result: ReportResult;
+  readonly summary: AgentText;
+  readonly pull_request?: number;
+  /** For `ask`: what kind of thing it is, and the smallest step or the question, answered with yes or no. */
+  readonly ask?: AskKind;
+  readonly step?: AgentText;
+  /** The owner's answer to it; without one, nothing is done (the default is no). */
+  readonly answer?: { readonly yes: boolean; readonly at: number; readonly via: Exclude<Via, 'ops'> };
 }
 /**
  * A signal an operation on an item is expected to cause, until when (store.ts expect), and the run it belongs to: its
@@ -187,7 +168,7 @@ export interface Expectation {
 
 export interface Item {
   readonly number: number;
-  /** `M-<number>`: what the owner says ("批 M-17"). */
+  /** `M-<number>`: what the owner says ("M-17 先放着"). */
   readonly id: string;
   readonly app: string;
   readonly code: string;
@@ -208,16 +189,21 @@ export interface Item {
   readonly last_seen: number;
   /** When the item entered its state. */
   readonly state_at: number;
-  /** Automatic attempts within the policy's attempt window, oldest first. */
-  readonly attempts: readonly number[];
   readonly harmless_until: number | null;
   readonly shelved_until: number | null;
   /** The reason code of the last harmless verdict or close. */
   readonly reason: string | null;
   readonly evidence: Evidence;
-  readonly plan: FixPlan | null;
-  readonly approved: Approval | null;
   readonly owner_note: OwnerNote | null;
+  /** Who has it now; null for one that ended, is set aside or belongs to its cause. */
+  readonly handler: Handler | null;
+  /** The present error it follows from (`<source>/<code>`, its card's `caused_by`): that one is repaired, not this. */
+  readonly cause: string | null;
+  /** When it opened within RECUR_WINDOW_MS, oldest first. */
+  readonly openings: readonly number[];
+  /** The repair run does not get it before then: its last try failed or never came back. */
+  readonly retry_at: number | null;
+  readonly report: Report | null;
   readonly expects: readonly Expectation[];
   /** The item of the operation whose expected signal this is, while the expectation held. */
   readonly linked_to: number | null;
@@ -227,74 +213,34 @@ export interface Item {
 export const NO_EVIDENCE: Evidence = { codes: [], metrics: {}, times: {}, ids: {} };
 
 /**
- * What the inbox reads of the ops policy (../ops-policy.ts inboxPolicy): its time bounds, its rules'
- * harmless validity and when a condition opens its item. The public code holds none of these values. Without a valid
- * policy the store has none (null): it then deletes no row, records no attempt or expectation, decides no harmless
- * verdict, shelving or approval, and opens every item at its condition's first sighting.
+ * What the inbox reads of the ops policy (../ops-policy.ts inboxPolicy): how long it keeps rows and how far ahead
+ * one may be set aside. Without a valid policy the store has none (null): it then deletes no row and sets none aside.
  */
 export interface InboxPolicy {
-  /** `draft` until the owner approved the policy: approvals are then decided only on Home's self-test items (isSelftest). */
-  readonly status: 'draft' | 'approved';
   /** Closed and harmless items whose condition recovered are kept this long (the Alarm prunes them); no stored future time is further away. */
   readonly closed_item_ms: number;
   /** Audit rows are kept this long. */
   readonly audit_ms: number;
-  /** Automatic attempts count within this rolling window, across a close and a reopen. */
-  readonly attempt_window_ms: number;
-  /** The furthest ahead the owner may shelve an item. */
+  /** The furthest ahead an item may be set aside. */
   readonly shelve_max_ms: number;
-  /**
-   * How long a harmless verdict by rule `ruleId` holds on `item`; null unless that rule is the one that applies to the
-   * item and is harmless. The rule that applies is the first of the item's signal whose conditions all hold on the item's
-   * metrics (a missing metric fails) and, when it names explaining items, one of them is in `open`: the other open items
-   * (OPEN_STATES), as store.ts openCodes names them.
-   */
-  harmlessMs(
-    ruleId: string | undefined,
-    item: Pick<Item, 'app' | 'code' | 'evidence'>,
-    open: ReadonlySet<string>,
-  ): number | null;
-  /**
-   * How many ticks after the first must see a condition of `source` and `code` again before the projection opens its
-   * item, or opens again a closed item whose condition had recovered (0: at its first sighting; project.ts).
-   */
-  openAfter(source: string, code: string): number;
-  /** A condition's sightings at ticks add up while each comes within this of the one before (project.ts). */
-  readonly sighting_window_ms: number;
-}
-
-/** Whether `item` is one of Home's own self-test items: its code on Home's own source, never an app's signal of that code. */
-export function isSelftest(item: Pick<Item, 'app' | 'code'>): boolean {
-  return item.app === 'dashboard' && item.code === SELFTEST_CODE;
 }
 
 /**
  * Whether `item`'s condition has recovered: the projection saw it go away (project.ts, `active` false) on an item that
- * has a condition of its own (object '', as store.ts recoveredOpen reads it: an owner's question has none, so it is never
- * "present" and never recovers).
+ * has a condition of its own (object '': an owner's question has none, so it is never "present" and never recovers).
  */
 export function conditionRecovered(item: Pick<Item, 'active' | 'object'>): boolean {
   return !item.active && item.object === '';
 }
 
-/**
- * Whether `item`'s approved fix is no longer wanted: its condition recovered before a fix run took it, so none is handed
- * it any more and Home closes it like the others (../state-tick.ts recoveredClosable). Never a `security` item's: the
- * owner approved closing a gap, and a signal that went quiet does not show that the gap is closed.
- */
-export function fixOutlived(item: Pick<Item, 'state' | 'active' | 'object'>, security: boolean): boolean {
-  return item.state === 'approved_pending_fix' && conditionRecovered(item) && !security;
+/** Whether `item` opened often enough lately that its root cause is the thing to find. */
+export function recurs(item: Pick<Item, 'openings'>, now: number): boolean {
+  return item.openings.filter((at) => at > now - RECUR_WINDOW_MS).length >= RECURS;
 }
 
-/**
- * Whether `item` only waits for Home to close it: its condition recovered and Home has a valid policy (`policy`), without
- * which it closes nothing (../state-tick.ts recoveredClosable); of the security class or not, Home closes it by itself
- * (only a security item's approved fix still waits for its fix run: fixOutlived).
- * Nothing counts an item that awaits its close as waiting for the owner: GetOpsInbox lists it after the others
- * (../ops-home.ts), and the brief neither lists nor speaks for any recovered item (brief.ts).
- */
-export function awaitsClose(item: Pick<Item, 'active' | 'object'>, policy: boolean): boolean {
-  return conditionRecovered(item) && policy;
+/** The open question to the owner a report asked, or null: none, or answered. */
+export function openAsk(item: Pick<Item, 'report'>): Report | null {
+  return item.report?.result === 'ask' && item.report.answer === undefined ? item.report : null;
 }
 
 export function itemId(number: number): string {
@@ -325,7 +271,6 @@ export function isId(value: unknown): value is string {
 export function isTimestampText(value: unknown): value is string {
   return typeof value === 'string' && formatMatches(file_ops_v1_ops, 'Timestamp', value);
 }
-const FINGERPRINT = /^[0-9a-f]{16,64}$/;
 
 function plain(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' &&
@@ -386,97 +331,14 @@ export function isText(value: unknown, max: number, multiline = false): value is
   );
 }
 
-function agentText(value: unknown, max: number, multiline: boolean): AgentText | null {
-  const object = shaped(value, ['text', 'agent_authored']);
-  return object !== null && object.agent_authored === true && isText(object.text, max, multiline)
-    ? { text: object.text, agent_authored: true }
-    : null;
+/** Words of the repair run as Home keeps them, or null when they are not 1 to `max` characters of plain text. */
+export function agentText(text: unknown, max: number, multiline = false): AgentText | null {
+  return isText(text, max, multiline) ? { text, agent_authored: true } : null;
 }
 
 /** Bounded scalars by Code keys: an operation's parameters, an audit row's. */
 export function checkParams(value: unknown): Record<string, Scalar> | null {
   return codeMap(value, METRICS_MAX, isScalar);
-}
-
-/** A repository-relative file path: segments of letters, digits and `_.[]-`, none of them `.` or `..`. */
-const SCOPE_PATH = /^[A-Za-z0-9_.[\]-]+(\/[A-Za-z0-9_.[\]-]+)*$/;
-
-export function isScopePath(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length <= SCOPE_PATH_MAX &&
-    SCOPE_PATH.test(value) &&
-    value.split('/').every((segment) => segment !== '.' && segment !== '..')
-  );
-}
-
-/** An option's scope: distinct file paths, at most SCOPE_MAX; absent is none. */
-function checkScope(value: unknown): string[] | null {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > SCOPE_MAX || !value.every(isScopePath)) return null;
-  return new Set(value).size === value.length ? [...value] : null;
-}
-
-function checkOption(value: unknown): PlanOption | null {
-  const object = shaped(
-    value,
-    ['type', 'op', 'target', 'params', 'summary', 'plan_id', 'version', 'fingerprint'],
-    ['scope'],
-  );
-  if (object === null) return null;
-  const { type, op, target, plan_id, version, fingerprint } = object;
-  const params = checkParams(object.params);
-  const summary = agentText(object.summary, SUMMARY_MAX, true);
-  const scope = checkScope(object.scope);
-  if (
-    !PLAN_TYPES.includes(type as PlanType) ||
-    params === null ||
-    summary === null ||
-    scope === null ||
-    !isSource(target) ||
-    !isId(plan_id)
-  )
-    return null;
-  if (
-    typeof fingerprint !== 'string' ||
-    !FINGERPRINT.test(fingerprint) ||
-    !Number.isSafeInteger(version) ||
-    (version as number) < 1
-  )
-    return null;
-  // A runtime operation names its catalog operation; the other kinds name none.
-  if (type === 'runtime_op' ? !isCode(op) : op !== '') return null;
-  // A code change names the files it touches, and only a code change names any.
-  if ((type === 'code_change') !== scope.length > 0) return null;
-  return {
-    type: type as PlanType,
-    op: op as string,
-    target,
-    params,
-    scope,
-    summary,
-    plan_id,
-    version: version as number,
-    fingerprint,
-  };
-}
-
-/** A complete fix plan, or null: every field present and in its bounds, every option's id distinct. */
-export function checkPlan(value: unknown): FixPlan | null {
-  const object = shaped(value, ['conclusion', 'root_cause', 'recommendation', 'alternatives', 'consequence']);
-  if (object === null || !Array.isArray(object.alternatives) || object.alternatives.length > ALTERNATIVES_MAX)
-    return null;
-  const conclusion = agentText(object.conclusion, CONCLUSION_MAX, false);
-  const rootCause = agentText(object.root_cause, ROOT_CAUSE_MAX, true);
-  const consequence = agentText(object.consequence, CONSEQUENCE_MAX, true);
-  const recommendation = checkOption(object.recommendation);
-  const alternatives = (object.alternatives as unknown[]).map(checkOption);
-  if (conclusion === null || rootCause === null || consequence === null || recommendation === null) return null;
-  if (alternatives.some((option) => option === null)) return null;
-  const options = [recommendation, ...(alternatives as PlanOption[])];
-  if (new Set(options.map((option) => option.plan_id)).size !== options.length) return null;
-  if (new Set(options.map((option) => option.fingerprint)).size !== options.length) return null;
-  return { conclusion, root_cause: rootCause, recommendation, alternatives: alternatives as PlanOption[], consequence };
 }
 
 /** Evidence of the closed schema, or null. */

@@ -1,39 +1,26 @@
 /**
- * Home's reader of the ops policy (docs/design.md §13): the ops agent's policy as the private generator compiles it, the
- * only place the guardrails' schedules, caps, thresholds and lists live. Nothing here holds a policy value: the values
- * come from the row the Settings workflow writes (settings.ts).
+ * Home's reader of the ops policy (docs/design.md §13): what Home and the repair run may do by themselves, as the
+ * private generator compiles it, the only place the guardrails' caps, thresholds and lists live. What Home does with
+ * an error is on the error's card (signal-cards.ts), not here. Nothing here holds a policy value: the values come from
+ * the row the Settings workflow writes (settings.ts).
  *
- * The text is one compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`,
- * `reserved_apps`, `rules`, `sha256`, `status`, `version`) and `sha256` over the rest, exactly as the generator
- * serializes it, at most OPS_POLICY_MAX_BYTES, so a damaged text fails its hash. Home reads it strictly:
- * the text must be that serialization of what it parses (no other spacing, key order, escape or duplicate key), the
- * hash must match, every object is closed (an unknown field refuses the policy) and every value has its format and a
- * generic sanity bound, a rule's lists the bound the agent's view of a rule has in dashboard.ops.v1 (so that Home can
- * answer every rule it takes). The design's own limits are the generator's to enforce. Then the policy must agree with the
- * registry (crossCheck). Any refusal is the fixed OPS_POLICY_INVALID; no value is ever logged or returned.
+ * The text is one compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`,
+ * `sha256`, `status`, `version`) and `sha256` over the rest, exactly as the generator serializes it, at most
+ * OPS_POLICY_MAX_BYTES, so a damaged text fails its hash. Home reads it strictly: the text must be that serialization of
+ * what it parses (no other spacing, key order, escape or duplicate key), the hash must match, every object is closed (an
+ * unknown field refuses the policy) and every value has its format and a generic sanity bound. The design's own limits
+ * are the generator's to enforce. Then the policy must agree with the registry (crossCheck). Any refusal is the fixed
+ * OPS_POLICY_INVALID; no value is ever logged or returned. Fields of the releases before the cards (the RETIRED lists:
+ * rules, windows, rounds, approvals) are taken and ignored until the generator writes them no more.
  *
- * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the rule that
- * applies to an item (applicableRule) and the scheduled loop that takes it (loopOf), the inbox's time bounds, harmless
- * validity and debounce (inboxPolicy), the brief's thresholds, speak lists and security class (briefPolicy), and the
- * inbox item a missing or invalid policy opens (policyConditions).
+ * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the inbox's time
+ * bounds (inboxPolicy), and the inbox item a missing or invalid policy opens
+ * (policyConditions).
  */
-import { DispositionSchema, RulePlanSchema, RuleSchema } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import { fieldRules } from '@ziyixi/proto/wire-json';
-import { isSecurityCode, SPEAK_REASONS, type BriefPolicy, type SpeakReason } from './items/brief.ts';
-import {
-  isCode,
-  isId,
-  isSource,
-  isText,
-  PLAN_TYPES,
-  type InboxPolicy,
-  type Item,
-  type PlanType,
-} from './items/schema.ts';
-import { REGISTRY } from './registry.ts';
+import { isCode, isSource, isText, type InboxPolicy } from './items/schema.ts';
 import type { RegistryDef } from './registry-types.ts';
-import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
+import { DAY_MS } from './time.ts';
 
 export const OPS_POLICY_ERROR = 'OPS_POLICY_INVALID';
 /** Home's bound of the compiled text (the generator's is the same 256 KiB). */
@@ -44,28 +31,9 @@ export const POLICY_INVALID_CODE = 'ops_policy_invalid';
 /** Generic sanity bounds, far above any value the design allows: they keep arithmetic and lists finite, nothing more. */
 const INT_MAX = 100_000;
 const LIST_MAX = 512;
-const TEXT_MAX = 512;
-
-/** A list of a rule that the agent reads (ops-calls.ts ruleOf): its `max_items` in dashboard.ops.v1, within LIST_MAX. */
-function wireMax(field: Parameters<typeof fieldRules>[0]): number {
-  const max = fieldRules(field).maxItems;
-  if (max <= 0) throw new Error(`${field.parent.typeName}.${field.name} has no max_items`);
-  return Math.min(max, LIST_MAX);
-}
-
-const RULE_LISTS = {
-  signals: wireMax(RuleSchema.field.signals),
-  conditions: wireMax(RuleSchema.field.conditions),
-  explained_by: wireMax(RuleSchema.field.explainedBy),
-  explained_by_others: wireMax(RuleSchema.field.explainedByOthers),
-  expected_signals: wireMax(DispositionSchema.field.expectedSignals),
-  criteria: wireMax(DispositionSchema.field.criteria),
-  ops: wireMax(RulePlanSchema.field.ops),
-} as const;
 
 export type Tier = 'T1' | 'T2';
 export type Undo = 'expires' | 'idempotent' | 'manual';
-export type ConditionOp = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge';
 export type AgentMode = 'off' | 'read_only' | 'allow_t1';
 export type CommandSwitch = 'off' | 'read_only' | 'allow';
 
@@ -92,113 +60,17 @@ export interface PolicyOp {
   readonly planned: boolean;
 }
 
-export interface PolicyPlan {
-  readonly plan: PlanType;
-  readonly hint: string;
-  /** The T2 operations of the rule's app a `runtime_op` plan may recommend; empty for the other kinds. */
-  readonly ops: readonly string[];
-}
-
-export type Disposition =
-  | {
-      readonly kind: 't1_op';
-      readonly op: string;
-      /** The app whose operation runs: the rule's own (null) or Home's. */
-      readonly op_app: string | null;
-      readonly hours: number | null;
-      readonly verify: { readonly expect: 'cleared' | 'decreased'; readonly metric: string | null };
-      readonly expected_signals: readonly SignalRef[];
-      readonly max_attempts: number;
-      readonly then: PolicyPlan;
-    }
-  | {
-      readonly kind: 't2_proposal';
-      readonly op: string;
-      readonly op_app: string | null;
-      readonly hours: number | null;
-      readonly max_attempts: number;
-      readonly hint: string;
-    }
-  | {
-      readonly kind: 'harmless';
-      readonly criteria: readonly string[];
-      readonly validity_days: number;
-      /** The scheduled loop of the owner's project that takes its items (loopOf); null: none. */
-      readonly handler: string | null;
-    }
-  | ({ readonly kind: 'needs_owner' } & PolicyPlan);
-
-export interface PolicyCondition {
-  readonly metric: string;
-  readonly op: ConditionOp;
-  readonly value: number;
-}
-
-/** A disposition rule: for an item of `source` (`*`: any app's) and one of `signals`, what the agent may do. */
-export interface PolicyRule {
-  readonly id: string;
-  readonly app: string;
-  readonly source: string;
-  readonly security: boolean;
-  readonly signals: readonly string[];
-  /** Empty: unconditional. */
-  readonly conditions: readonly PolicyCondition[];
-  /** The open items one of which must be there: the codes of the item's own source, and other sources' items. */
-  readonly explained_by: readonly string[];
-  readonly explained_by_others: readonly SignalRef[];
-  readonly disposition: Disposition;
-}
-
-/** A source's codes (`*`: any public registry app's, after an app's own) that open after `checks` of their own. */
-export interface DebounceCodes {
-  readonly source: string;
-  readonly codes: readonly string[];
-  readonly checks: number;
-}
-
-/**
- * When the inbox opens an item (items/project.ts): once `checks` ticks after the first saw its condition again, the
- * sightings adding up while each comes within `window_hours` of the one before; `codes` give some codes another number.
- */
-export interface Debounce {
-  readonly checks: number;
-  readonly window_hours: number;
-  readonly codes: readonly DebounceCodes[];
-}
-
-export interface CheckInWindow {
-  readonly at: readonly string[];
-  readonly open_before_minutes: number;
-  readonly close_after_minutes: number;
-}
-
 /** The policy section: every field the generator writes, by name (their meaning: the private policy's README). */
 export interface PolicySection {
   readonly time_zone: string;
   readonly cap_day: 'local' | 'utc';
-  readonly windows: {
-    readonly ops_round: CheckInWindow;
-    readonly fix_run: CheckInWindow;
-    readonly duet_full: { readonly at: readonly string[] };
-    readonly duet_light: { readonly at: readonly string[] };
-  };
-  readonly lease: { readonly max_minutes: number };
   readonly fix_run: {
     readonly item_lock_max_minutes: number;
     readonly merges_per_day: number;
-    readonly ci_failures_max: number;
-    /**
-     * Whether Home approves an agent's code change itself (guardrails/gate-round.ts autoApprove): a plan whose recommendation
-     * is a code change, on an item neither of the security class nor of a rule that leaves it to the owner (ownerOnly),
-     * goes straight to the fix runs, at most the attempts' count per item within their window. Absent: false, every
-     * approval is the owner's.
-     */
-    readonly auto_approve: boolean;
     /** The owner's scheduled task Home starts when a repair waits (guardrails/wake.ts); absent: Home wakes no run. */
     readonly wake_task?: string;
   };
   readonly health: {
-    readonly agent_missing_after_missed_rounds: number;
     readonly brief_unread_after_hours: number;
     readonly home_tick_stale_after_minutes: number;
     readonly renewal_after_days: number;
@@ -207,45 +79,26 @@ export interface PolicySection {
     /** When each connection was last granted (epoch ms, the date's UTC midnight); one left out is not judged. */
     readonly connections_granted: Readonly<Partial<Record<ConnectionName, number>>>;
   };
-  readonly owner_caps: {
-    readonly total: number;
-    readonly approve_t2: number;
-    readonly approve_code_fix: number;
-    readonly close_or_shelve: number;
-  };
-  readonly agent_caps: {
-    readonly ops_per_round: number;
-    readonly ops_per_app_per_day: number;
-    readonly t1_per_day: number;
-  };
+  readonly owner_caps: { readonly total: number; readonly close_or_shelve: number };
+  readonly agent_caps: { readonly ops_per_app_per_day: number; readonly t1_per_day: number };
   readonly shelve_max_days: number;
-  readonly decision_token_minutes: number;
-  readonly attempts: { readonly window_days: number; readonly max_per_item_rule: number };
   readonly opposite_op_block_hours: number;
   readonly ops_command: { readonly pause_max_hours: number; readonly ops: readonly OpRef[] };
-  readonly harmless_validity_days: number;
-  /** Absent (an older policy): null, and every item opens at its condition's first sighting. */
-  readonly debounce: Debounce | null;
   readonly retention: { readonly audit_days: number; readonly closed_item_days: number };
   readonly defaults: { readonly agent_mode: 'off' | 'read_only'; readonly mcp_command: 'off' | 'read_only' };
   readonly auto_read_only: { readonly agent_mode: readonly string[]; readonly mcp_command: readonly string[] };
   readonly home_only: {
-    readonly changes: readonly string[];
-    readonly effects: readonly string[];
     readonly ops: readonly OpRef[];
     readonly guarded_paths: readonly string[];
   };
-  readonly speak: { readonly light: readonly SpeakReason[]; readonly full: readonly SpeakReason[] };
 }
 
 /**
- * The scheduled runs' instructions as the private policy compiled them from its prompts: Home serves the round's in
- * ReadOverview and the assistant's in ReadBrief, so a new prompt reaches the runs with a release and no one pastes it.
+ * The assistant's instructions for the daily report as the private policy compiled them: Home serves them in ReadBrief,
+ * so a new prompt reaches the assistant with a release and no one pastes it.
  */
 export interface OpsPrompts {
-  readonly ops_round: string;
-  readonly duet_full: string;
-  readonly duet_light: string;
+  readonly brief: string;
 }
 
 /** A prompt's bound in code points (the wire format Instructions). */
@@ -258,14 +111,12 @@ export interface OpsPolicy {
   readonly sha256: string;
   readonly policy: PolicySection;
   readonly ops: readonly PolicyOp[];
-  /** In table order: the first matching rule applies. */
-  readonly rules: readonly PolicyRule[];
   /**
    * The private apps that report to Home through its narrow report entrypoint (ops-report.ts), by the name their own
-   * binding gives: no operation or rule names one, and none is an app Home reaches over an Ops binding.
+   * binding gives: no operation names one, and none is an app Home reaches over an Ops binding.
    */
   readonly reserved_apps: readonly string[];
-  /** The scheduled runs' instructions; null when the policy carries none. */
+  /** The assistant's instructions; null when the policy carries none. */
   readonly prompts: OpsPrompts | null;
 }
 
@@ -376,18 +227,7 @@ function app(value: unknown): string {
   return value;
 }
 
-/** Printable ASCII. */
-function text(value: unknown): string {
-  need(typeof value === 'string' && value.length >= 1 && value.length <= TEXT_MAX && /^[ -~]+$/.test(value));
-  return value;
-}
-
 const codes = (value: unknown, min = 0, max = LIST_MAX): string[] => list(value, code, min, true, max);
-const hhmm = (value: unknown): string => {
-  need(typeof value === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value));
-  return value;
-};
-
 function timeZone(value: unknown): string {
   need(
     typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,3}$/.test(value) && value.length <= 64,
@@ -410,26 +250,14 @@ function signalRef(value: unknown): SignalRef {
   return { source: app(object.source), code: code(object.code) };
 }
 
-function checkInWindow(value: unknown): CheckInWindow {
-  const object = closed(value, ['at', 'open_before_minutes', 'close_after_minutes']);
-  return {
-    at: list(object.at, hhmm, 1, true),
-    open_before_minutes: integer(object.open_before_minutes),
-    close_after_minutes: integer(object.close_after_minutes, 1),
-  };
-}
-
-function readSlots(value: unknown): { at: string[] } {
-  return { at: list(closed(value, ['at']).at, hhmm, 1, true) };
-}
-
-/** Each named field an integer of at least `min`. */
+/** Each named field an integer of at least `min`; those of `retired` are taken and dropped. */
 function integers<K extends string>(
   value: unknown,
   names: readonly K[],
   min: Partial<Record<K, number>> = {},
+  retired: readonly string[] = [],
 ): Record<K, number> {
-  const object = closed(value, names);
+  const object = closed(value, names, retired);
   return Object.fromEntries(names.map((name) => [name, integer(object[name], min[name] ?? 0)])) as Record<K, number>;
 }
 
@@ -448,18 +276,12 @@ function grantDate(value: unknown): number {
 
 /** The health thresholds, and the connections' grant length and dates (optional: an older policy has neither). */
 function health(value: unknown): PolicySection['health'] {
-  const names = [
-    'agent_missing_after_missed_rounds',
-    'brief_unread_after_hours',
-    'home_tick_stale_after_minutes',
-    'renewal_after_days',
-  ] as const;
-  const object = closed(value, names, ['grant_days', 'connections_granted']);
+  const names = ['brief_unread_after_hours', 'home_tick_stale_after_minutes', 'renewal_after_days'] as const;
+  const object = closed(value, names, ['grant_days', 'connections_granted', 'agent_missing_after_missed_rounds']);
   const granted =
     object.connections_granted === undefined ? {} : closed(object.connections_granted, [], CONNECTION_NAMES);
   return {
     ...integers(Object.fromEntries(names.map((name) => [name, object[name]])), names, {
-      agent_missing_after_missed_rounds: 1,
       brief_unread_after_hours: 1,
       home_tick_stale_after_minutes: 1,
       renewal_after_days: 1,
@@ -474,48 +296,33 @@ function health(value: unknown): PolicySection['health'] {
 /** A scheduled task's id, which goes into the wake's URL as it stands. */
 const WAKE_TASK = /^trig_[A-Za-z0-9]{8,64}$/;
 
-/**
- * The fix runs' limits, whether Home approves an agent's code change itself (optional, false when absent), and the
- * scheduled task it starts for one (optional).
- */
+/** The repair runs' limits, and the scheduled task Home starts for one (optional). */
 function fixRun(value: unknown): PolicySection['fix_run'] {
   const object = closed(
     value,
-    ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'],
-    ['auto_approve', 'wake_task'],
+    ['item_lock_max_minutes', 'merges_per_day'],
+    ['wake_task', 'ci_failures_max', 'auto_approve'],
   );
-  const auto = object.auto_approve ?? false;
-  need(typeof auto === 'boolean');
   const task = object.wake_task;
   need(task === undefined || (typeof task === 'string' && WAKE_TASK.test(task)));
   return {
     item_lock_max_minutes: integer(object.item_lock_max_minutes, 1),
     merges_per_day: integer(object.merges_per_day),
-    ci_failures_max: integer(object.ci_failures_max, 1),
-    auto_approve: auto,
     ...(task === undefined ? {} : { wake_task: task }),
   };
 }
 
-function debounceCodes(value: unknown): DebounceCodes {
-  const object = closed(value, ['source', 'codes', 'checks']);
-  return {
-    source: object.source === '*' ? '*' : app(object.source),
-    codes: codes(object.codes, 1),
-    checks: integer(object.checks),
-  };
-}
-
-/** When items open (optional): a default number of ticks, its window, and other numbers for some codes, each code once. */
-function debounce(value: unknown): Debounce {
-  const object = closed(value, ['checks', 'window_hours'], ['codes']);
-  const entries = object.codes === undefined ? [] : list(object.codes, debounceCodes, 1);
-  const keys = entries.flatMap((entry) => entry.codes.map((name) => `${entry.source}:${name}`));
-  need(new Set(keys).size === keys.length);
-  return { checks: integer(object.checks), window_hours: integer(object.window_hours, 1), codes: entries };
-}
-
 const SWITCH_DEFAULTS = ['off', 'read_only'] as const;
+/** Fields of the policy section from before the cards. */
+const RETIRED_FIELDS = [
+  'windows',
+  'lease',
+  'decision_token_minutes',
+  'attempts',
+  'harmless_validity_days',
+  'debounce',
+  'speak',
+];
 const GUARDED_PATH = /^[A-Za-z0-9_.*-]+(\/[A-Za-z0-9_.*-]+)*$/;
 
 function section(value: unknown): PolicySection {
@@ -524,54 +331,34 @@ function section(value: unknown): PolicySection {
     [
       'time_zone',
       'cap_day',
-      'windows',
-      'lease',
       'fix_run',
       'health',
       'owner_caps',
       'agent_caps',
       'shelve_max_days',
-      'decision_token_minutes',
-      'attempts',
       'opposite_op_block_hours',
       'ops_command',
-      'harmless_validity_days',
       'retention',
       'defaults',
       'auto_read_only',
       'home_only',
-      'speak',
     ],
-    ['debounce'],
+    RETIRED_FIELDS,
   );
-  const windows = closed(object.windows, ['ops_round', 'fix_run', 'duet_full', 'duet_light']);
   const command = closed(object.ops_command, ['pause_max_hours', 'ops']);
   const defaults = closed(object.defaults, ['agent_mode', 'mcp_command']);
   const triggers = closed(object.auto_read_only, ['agent_mode', 'mcp_command']);
-  const homeOnly = closed(object.home_only, ['changes', 'effects', 'ops', 'guarded_paths']);
-  const speak = closed(object.speak, ['light', 'full']);
-  const reasons = (entries: unknown): SpeakReason[] => list(entries, (entry) => oneOf(entry, SPEAK_REASONS), 1, true);
+  const homeOnly = closed(object.home_only, ['ops', 'guarded_paths'], ['changes', 'effects']);
   return {
     time_zone: timeZone(object.time_zone),
     cap_day: oneOf(object.cap_day, ['local', 'utc'] as const),
-    windows: {
-      ops_round: checkInWindow(windows.ops_round),
-      fix_run: checkInWindow(windows.fix_run),
-      duet_full: readSlots(windows.duet_full),
-      duet_light: readSlots(windows.duet_light),
-    },
-    lease: integers(object.lease, ['max_minutes'], { max_minutes: 1 }),
     fix_run: fixRun(object.fix_run),
     health: health(object.health),
-    owner_caps: integers(object.owner_caps, ['total', 'approve_t2', 'approve_code_fix', 'close_or_shelve']),
-    agent_caps: integers(object.agent_caps, ['ops_per_round', 'ops_per_app_per_day', 't1_per_day']),
+    owner_caps: integers(object.owner_caps, ['total', 'close_or_shelve'], {}, ['approve_t2', 'approve_code_fix']),
+    agent_caps: integers(object.agent_caps, ['ops_per_app_per_day', 't1_per_day'], {}, ['ops_per_round']),
     shelve_max_days: integer(object.shelve_max_days, 1),
-    decision_token_minutes: integer(object.decision_token_minutes, 1),
-    attempts: integers(object.attempts, ['window_days', 'max_per_item_rule'], { window_days: 1 }),
     opposite_op_block_hours: integer(object.opposite_op_block_hours, 1),
     ops_command: { pause_max_hours: integer(command.pause_max_hours, 1), ops: list(command.ops, opRef, 0, true) },
-    harmless_validity_days: integer(object.harmless_validity_days, 1),
-    debounce: object.debounce === undefined ? null : debounce(object.debounce),
     retention: integers(object.retention, ['audit_days', 'closed_item_days'], { audit_days: 1, closed_item_days: 1 }),
     // A default never lets the agent or the owner's commands act: raising a switch is the owner's, on Home.
     defaults: {
@@ -580,8 +367,6 @@ function section(value: unknown): PolicySection {
     },
     auto_read_only: { agent_mode: codes(triggers.agent_mode), mcp_command: codes(triggers.mcp_command) },
     home_only: {
-      changes: codes(homeOnly.changes),
-      effects: codes(homeOnly.effects),
       ops: list(homeOnly.ops, opRef, 0, true),
       guarded_paths: list(
         homeOnly.guarded_paths,
@@ -593,7 +378,6 @@ function section(value: unknown): PolicySection {
         true,
       ),
     },
-    speak: { light: reasons(speak.light), full: reasons(speak.full) },
   };
 }
 
@@ -620,160 +404,30 @@ function operation(value: unknown): PolicyOp {
   };
 }
 
-function plan(value: unknown, kind?: 'needs_owner'): PolicyPlan {
-  const object =
-    kind === undefined ? closed(value, ['plan', 'hint'], ['ops']) : closed(value, ['kind', 'plan', 'hint'], ['ops']);
-  const type = oneOf(object.plan, PLAN_TYPES);
-  // Only a runtime_op plan names operations.
-  need(Object.hasOwn(object, 'ops') === (type === 'runtime_op'));
-  return {
-    plan: type,
-    hint: text(object.hint),
-    ops: object.ops === undefined ? [] : codes(object.ops, 1, RULE_LISTS.ops),
-  };
-}
-
-const optionalInteger = (value: unknown, min: number): number | null =>
-  value === undefined ? null : integer(value, min);
-const optionalApp = (value: unknown): string | null => (value === undefined ? null : app(value));
-
-function disposition(value: unknown): Disposition {
-  need(typeof value === 'object' && value !== null);
-  const kind = oneOf((value as Fields).kind, ['t1_op', 't2_proposal', 'harmless', 'needs_owner'] as const);
-  switch (kind) {
-    case 't1_op': {
-      const object = closed(
-        value,
-        ['kind', 'op', 'verify', 'max_attempts', 'then'],
-        ['op_app', 'hours', 'expected_signals'],
-      );
-      const verify = closed(object.verify, ['expect'], ['metric']);
-      const expect = oneOf(verify.expect, ['cleared', 'decreased'] as const);
-      // `decreased` names the metric that must fall; `cleared` none.
-      need(Object.hasOwn(verify, 'metric') === (expect === 'decreased'));
-      return {
-        kind,
-        op: code(object.op),
-        op_app: optionalApp(object.op_app),
-        hours: optionalInteger(object.hours, 1),
-        verify: { expect, metric: verify.metric === undefined ? null : code(verify.metric) },
-        expected_signals:
-          object.expected_signals === undefined
-            ? []
-            : list(object.expected_signals, signalRef, 1, true, RULE_LISTS.expected_signals),
-        max_attempts: integer(object.max_attempts, 1),
-        then: plan(object.then),
-      };
-    }
-    case 't2_proposal': {
-      const object = closed(value, ['kind', 'op', 'max_attempts', 'hint'], ['op_app', 'hours']);
-      return {
-        kind,
-        op: code(object.op),
-        op_app: optionalApp(object.op_app),
-        hours: optionalInteger(object.hours, 1),
-        max_attempts: integer(object.max_attempts, 1),
-        hint: text(object.hint),
-      };
-    }
-    case 'harmless': {
-      const object = closed(value, ['kind', 'criteria', 'validity_days'], ['handler']);
-      return {
-        kind,
-        criteria: codes(object.criteria, 1, RULE_LISTS.criteria),
-        validity_days: integer(object.validity_days, 1),
-        handler: object.handler === undefined ? null : code(object.handler),
-      };
-    }
-    case 'needs_owner':
-      return { kind, ...plan(value, kind) };
-  }
-}
-
-function condition(value: unknown): PolicyCondition {
-  const object = closed(value, ['metric', 'op', 'value']);
-  need(
-    typeof object.value === 'number' &&
-      Number.isFinite(object.value) &&
-      Math.abs(object.value) <= Number.MAX_SAFE_INTEGER,
-  );
-  return {
-    metric: code(object.metric),
-    op: oneOf(object.op, ['eq', 'ne', 'lt', 'le', 'gt', 'ge'] as const),
-    value: object.value,
-  };
-}
-
-/** Each prompt is plain text of 1 to PROMPT_MAX code points, newlines allowed, no control, format or invisible character. */
-function prompts(value: unknown): OpsPrompts {
-  const object = closed(value, ['ops_round', 'duet_full', 'duet_light']);
-  const text = (entry: unknown): string => {
-    need(isText(entry, PROMPT_MAX, true));
-    return entry;
-  };
-  return { ops_round: text(object.ops_round), duet_full: text(object.duet_full), duet_light: text(object.duet_light) };
-}
-
-function rule(value: unknown): PolicyRule {
-  const object = closed(
-    value,
-    ['id', 'app', 'source', 'security', 'signals', 'disposition'],
-    ['conditions', 'explained_by', 'explained_by_others'],
-  );
-  need(isId(object.id) && typeof object.security === 'boolean');
-  const what = disposition(object.disposition);
-  // Only a harmless verdict is explained by another open item (as the private generator holds): the agent's verdict on
-  // one item never moves another between runnable rules, each with its own attempts.
-  need((object.explained_by === undefined && object.explained_by_others === undefined) || what.kind === 'harmless');
-  return {
-    id: object.id,
-    app: app(object.app),
-    source: object.source === '*' ? '*' : app(object.source),
-    security: object.security,
-    signals: codes(object.signals, 1, RULE_LISTS.signals),
-    conditions:
-      object.conditions === undefined ? [] : list(object.conditions, condition, 1, false, RULE_LISTS.conditions),
-    explained_by: object.explained_by === undefined ? [] : codes(object.explained_by, 1, RULE_LISTS.explained_by),
-    explained_by_others:
-      object.explained_by_others === undefined
-        ? []
-        : list(object.explained_by_others, signalRef, 1, true, RULE_LISTS.explained_by_others),
-    disposition: what,
-  };
+/** The prompt is plain text of 1 to PROMPT_MAX code points, newlines allowed, no control, format or invisible character. */
+function prompts(value: unknown): OpsPrompts | null {
+  const object = closed(value, [], ['brief', 'ops_round', 'duet_full', 'duet_light']);
+  if (object.brief === undefined) return null;
+  need(isText(object.brief, PROMPT_MAX, true));
+  return { brief: object.brief };
 }
 
 // ---- the cross-check -------------------------------------------------------------------------------------------
 
-/** Home's own item sources: its own (`dashboard`), the account's (`cloudflare`) and its rules for any app (`*`). */
-const HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare', '*'];
-const SIGNAL_HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare'];
-/**
- * The apps the `*` rules cover: the public registry's entries. A private catalog's entries (its public probes) and a
- * reserved app's reports keep only rules of their own source, so their items reach the owner unless the private policy
- * names them: an any-app refresh would otherwise spend Home's operation cap on a private outage.
- */
-const ANY_APP_SOURCES: ReadonlySet<string> = new Set(REGISTRY.entries.map((entry) => entry.id));
-
-/** A debounce names sources as the rules do: Home's own, or a registry entry's. */
-function debounceSources(debounce: Debounce | null, entries: ReadonlySet<string>): void {
-  for (const entry of debounce?.codes ?? []) need(HOME_SOURCES.includes(entry.source) || entries.has(entry.source));
-}
+/** Home's own item sources: its own (`dashboard`) and the account's (`cloudflare`). */
+const HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare'];
 
 /**
  * Refuses a policy that disagrees with the registry or with itself. The apps declare the facts of their operations in
  * app.toml (REGISTRY.operations): a policy operation the registry declares must have its tier, undo and timed bound,
  * and `shed` is exactly ops-v1's guard (method `set_guard`); one it lacks must be marked `planned` (it stays not
- * offered until an app declares it). The apps and sources the rules (and the debounce's sources) name are registry
- * entries, but for Home's own sources, which only Home's rules use; an operation of an app without an entry (infrastructure) can only be planned.
- * Every operation a rule, a plan, the owner's commands or the Home-only list names is one of the policy's, a T1 rule's
- * of tier T1 and a proposal's or a runtime plan's of tier T2. A reserved app is no Home source, no app of an
- * operation or a rule, and no registry entry Home reads over its Ops binding or Home itself.
+ * offered until an app declares it); an operation of an app without an entry (infrastructure) can only be planned. Every
+ * operation the owner's commands or the Home-only list names is one of the policy's. A reserved app is no Home source, no
+ * app of an operation, and no registry entry Home reads over its Ops binding or Home itself.
  */
 export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
   const entries = new Set(registry.entries.map((entry) => entry.id));
-  const home = registry.entries.find((entry) => entry.status.type === 'self')?.id;
-  need(home !== undefined);
-  const known = (source: string): boolean => entries.has(source) || SIGNAL_HOME_SOURCES.includes(source);
+  const known = (source: string): boolean => entries.has(source) || HOME_SOURCES.includes(source);
   const byKey = new Map<string, PolicyOp>();
   for (const op of policy.ops) {
     const key = `${op.app}:${op.op}`;
@@ -793,35 +447,9 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
     );
     need((declared.method === 'set_guard') === (op.op === 'shed'));
   }
-  const operationOf = (app: string, op: string): PolicyOp => byKey.get(`${app}:${op}`) ?? refuse();
-  for (const ref of [...policy.policy.ops_command.ops, ...policy.policy.home_only.ops]) operationOf(ref.app, ref.op);
-  const runtimeOps = (target: PolicyPlan, app: string): void => {
-    for (const name of target.ops) need(operationOf(app, name).tier === 'T2');
-  };
-  const ids = new Set<string>();
-  for (const entry of policy.rules) {
-    need(!ids.has(entry.id));
-    ids.add(entry.id);
-    need(entries.has(entry.app));
-    need(HOME_SOURCES.includes(entry.source) ? entry.app === home : entries.has(entry.source));
-    // The rule's own source has its own list: named among the others it would never match (items/store.ts openCodes).
-    need(entry.explained_by_others.every(({ source }) => known(source) && source !== entry.source));
-    const { disposition: what } = entry;
-    if (what.kind === 't1_op' || what.kind === 't2_proposal') {
-      const target = operationOf(what.op_app ?? entry.app, what.op);
-      need(target.tier === (what.kind === 't1_op' ? 'T1' : 'T2'));
-    }
-    if (what.kind === 't1_op') {
-      need(what.expected_signals.every((signal) => known(signal.source)));
-      runtimeOps(what.then, entry.app);
-    }
-    if (what.kind === 'needs_owner') runtimeOps(what, entry.app);
-  }
-  debounceSources(policy.policy.debounce, entries);
-  const named = new Set([
-    ...policy.ops.map((op) => op.app),
-    ...policy.rules.flatMap((entry) => [entry.app, entry.source]),
-  ]);
+  for (const ref of [...policy.policy.ops_command.ops, ...policy.policy.home_only.ops])
+    need(byKey.has(`${ref.app}:${ref.op}`));
+  const named = new Set(policy.ops.map((op) => op.app));
   const reached = new Set(
     registry.entries
       .filter((entry) => entry.status.type === 'ops_v1' || entry.status.type === 'self')
@@ -841,8 +469,8 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
     need(canonicalJson(value) === raw);
     const object = closed(
       value,
-      ['version', 'status', 'policy', 'ops', 'rules', 'reserved_apps', 'sha256'],
-      ['prompts'],
+      ['version', 'status', 'policy', 'ops', 'reserved_apps', 'sha256'],
+      ['prompts', 'rules'],
     );
     need(object.version === 1 && typeof object.sha256 === 'string' && /^[0-9a-f]{64}$/.test(object.sha256));
     const content = { ...object };
@@ -854,7 +482,6 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
       sha256: object.sha256,
       policy: section(object.policy),
       ops: list(object.ops, operation, 1),
-      rules: list(object.rules, rule, 1),
       reserved_apps: list(object.reserved_apps, app, 0, true),
       prompts: object.prompts === undefined ? null : prompts(object.prompts),
     };
@@ -887,164 +514,27 @@ export function effectiveAgentMode(state: PolicyState, stored?: AgentMode): Agen
 
 /**
  * The owner's command switch in effect (`/ops-owner`'s writes): the stored value or the policy's default, read-only at
- * most without a valid policy. A draft does not lower it: tightening commands work; approvals are refused by the
- * inbox (items/machine.ts `policy_draft`).
+ * most without a valid policy. A draft does not lower it: tightening commands work.
  */
 export function effectiveCommandSwitch(state: PolicyState, stored?: CommandSwitch): CommandSwitch {
   if (state.policy === null) return lower(COMMAND_SWITCHES, stored ?? 'read_only', 'read_only');
   return stored ?? state.policy.policy.defaults.mcp_command;
 }
 
-/**
- * The rules an item of `source` and `code` may match, in their order: its source's own, then (a public registry app's,
- * ANY_APP_SOURCES) the `*` rules.
- */
-export function rulesFor(policy: OpsPolicy, source: string, code: string): PolicyRule[] {
-  const own = policy.rules.filter((entry) => entry.source === source && entry.signals.includes(code));
-  if (SIGNAL_HOME_SOURCES.includes(source) || !ANY_APP_SOURCES.has(source)) return own;
-  return [...own, ...policy.rules.filter((entry) => entry.source === '*' && entry.signals.includes(code))];
-}
-
-/** Whether `condition` holds on `metrics`: a metric the item does not have fails it. */
-function holds(condition: PolicyCondition, metrics: Readonly<Record<string, number>>): boolean {
-  const value = Object.hasOwn(metrics, condition.metric) ? metrics[condition.metric] : undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
-  switch (condition.op) {
-    case 'eq':
-      return value === condition.value;
-    case 'ne':
-      return value !== condition.value;
-    case 'lt':
-      return value < condition.value;
-    case 'le':
-      return value <= condition.value;
-    case 'gt':
-      return value > condition.value;
-    case 'ge':
-      return value >= condition.value;
-  }
-}
-
-/** Whether one of the items `entry` is explained by is in `open`, or it needs none. */
-function explained(entry: PolicyRule, open: ReadonlySet<string>): boolean {
-  const names = [...entry.explained_by, ...entry.explained_by_others.map(({ source, code }) => `${source}/${code}`)];
-  return names.length === 0 || names.some((name) => open.has(name));
-}
-
-/**
- * The rule that applies to an item (the private policy's rule semantics): the first of rulesFor whose conditions all
- * hold on the item's metrics and, when it names explaining items, one of those is in `open` (the other open items, as
- * items/store.ts openCodes names them); null when none does.
- */
-export function applicableRule(
-  policy: OpsPolicy,
-  item: Pick<Item, 'app' | 'code' | 'evidence'>,
-  open: ReadonlySet<string>,
-): PolicyRule | null {
-  return (
-    rulesFor(policy, item.app, item.code).find(
-      (entry) =>
-        entry.conditions.every((condition) => holds(condition, item.evidence.metrics)) && explained(entry, open),
-    ) ?? null
-  );
-}
-
-/**
- * The scheduled loop of the owner's project that takes `item` (graph_review: the link graph's daily review): the
- * handler of the harmless rule that applies to it; null when none does. Home never approves a code change for such an
- * item itself, and the brief lists it apart (handed_off): the loop, not a fix run, works on it.
- */
-export function loopOf(
-  policy: OpsPolicy,
-  item: Pick<Item, 'app' | 'code' | 'evidence'>,
-  open: ReadonlySet<string>,
-): string | null {
-  const entry = applicableRule(policy, item, open);
-  return entry?.disposition.kind === 'harmless' ? entry.disposition.handler : null;
-}
-
-/**
- * Whether `rule` leaves its items to the owner: what it asks for is a step only the owner takes (raising a spending stop,
- * renewing a credential). Home never approves a code change for such an item itself, whatever the plan recommends.
- */
-export function ownerOnly(rule: PolicyRule | null): boolean {
-  const what = rule?.disposition;
-  const plan = what?.kind === 't1_op' ? what.then.plan : what?.kind === 'needs_owner' ? what.plan : null;
-  return plan === 'owner_only';
-}
-
-/** The security class of a source's code by the rules that may cover it (any security rule makes it one); null: no rule. */
-export function securityOf(policy: OpsPolicy, source: string, code: string): boolean | null {
-  const rules = rulesFor(policy, source, code);
-  return rules.length === 0 ? null : rules.some((entry) => entry.security);
-}
-
-/**
- * The ticks a condition of `source` and `code` waits for: the number its source gives the code, else (a public registry
- * app's, as rulesFor) the number `*` gives it, else the default.
- */
-export function debounceChecks(debounce: Debounce, source: string, code: string): number {
-  const of = (named: string): number | undefined =>
-    debounce.codes.find((entry) => entry.source === named && entry.codes.includes(code))?.checks;
-  const anyApp = SIGNAL_HOME_SOURCES.includes(source) || !ANY_APP_SOURCES.has(source) ? undefined : of('*');
-  return of(source) ?? anyApp ?? debounce.checks;
-}
-
-/**
- * The inbox's bounds from a valid policy; null without one (the inbox then deletes, extends and approves nothing, and
- * opens every item at its condition's first sighting, as it does under a policy without `debounce`).
- */
+/** The inbox's bounds from a valid policy; null without one (the inbox then deletes nothing and sets nothing aside). */
 export function inboxPolicy(state: PolicyState): InboxPolicy | null {
-  const policy = state.policy;
-  if (policy === null) return null;
-  const { retention, attempts, shelve_max_days, debounce } = policy.policy;
+  if (state.policy === null) return null;
+  const { retention, shelve_max_days } = state.policy.policy;
   return {
-    status: policy.status,
     closed_item_ms: retention.closed_item_days * DAY_MS,
     audit_ms: retention.audit_days * DAY_MS,
-    attempt_window_ms: attempts.window_days * DAY_MS,
     shelve_max_ms: shelve_max_days * DAY_MS,
-    harmlessMs(ruleId, item, open) {
-      // Only the rule Home itself finds for the item: citing a later or a conditional one whose bound fails gives nothing.
-      const entry = applicableRule(policy, item, open);
-      if (entry === null || entry.id !== ruleId || entry.disposition.kind !== 'harmless') return null;
-      return entry.disposition.validity_days * DAY_MS;
-    },
-    openAfter: (source, code) => (debounce === null ? 0 : debounceChecks(debounce, source, code)),
-    sighting_window_ms: debounce === null ? 0 : debounce.window_hours * HOUR_MS,
   };
 }
 
 /**
- * The brief's thresholds, speak lists, security class and the loops that take items (loopOf). Without a valid policy:
- * Home's own tick threshold (`fallbackTickStaleMs`, the digest's tick_stale), no unread-brief reason, every reason for a
- * full read and only new critical items for a light one, every item of the security class (its rules are unknown: a
- * plan stays as hidden as the policy kept it) and no loop.
- */
-export function briefPolicy(state: PolicyState, fallbackTickStaleMs: number): BriefPolicy {
-  const policy = state.policy;
-  if (policy === null) {
-    return {
-      home_tick_stale_ms: fallbackTickStaleMs,
-      brief_unread_ms: null,
-      speak: null,
-      security: () => true,
-      loop: () => null,
-    };
-  }
-  const { health, speak } = policy.policy;
-  return {
-    home_tick_stale_ms: health.home_tick_stale_after_minutes * MINUTE_MS,
-    brief_unread_ms: health.brief_unread_after_hours * HOUR_MS,
-    speak: { full: speak.full, light: speak.light },
-    security: (source, code) => securityOf(policy, source, code) ?? isSecurityCode(code),
-    loop: (item, open) => loopOf(policy, item, open),
-  };
-}
-
-/**
- * Home's own inbox conditions of its policy: a missing or invalid one is critical (the agent is off and nothing can be
- * approved), with `missing` 1 or 0. Never part of the digest or the strip.
+ * Home's own inbox conditions of its policy: a missing or invalid one is critical (Home runs no operation and hands out no
+ * ticket), with `missing` 1 or 0. Never part of the digest or the strip.
  */
 export function policyConditions(
   state: PolicyState,

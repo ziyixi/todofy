@@ -15,7 +15,6 @@ import type { DeclaredJob } from './job-overview.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost, requestNow } from './config.ts';
-import { TICK_STALE_MS } from './digest.ts';
 import type { CapabilityReport } from './capability-report.ts';
 import { DRILL_OBJECT, homeBackup, homeDrillDue, RESTORE_RUNNING } from './restore.ts';
 import { NO_META, NO_STATUS, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
@@ -32,30 +31,22 @@ import { changesView, storedChanges } from './infra-changes.ts';
 import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { recordAudit } from './items/audit.ts';
 import { PASSKEY_SCHEMA, passkeyConfig, Passkeys, type PasskeyAuditEvent, type PasskeyPurpose } from './passkeys.ts';
+import { addCardColumns } from './items/move.ts';
 import { ItemStore } from './items/store.ts';
 import { Guardrails } from './guardrails/gate.ts';
-import { withSelftestOps } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
 import { Switches } from './guardrails/switches.ts';
 import { RepairWake } from './guardrails/wake.ts';
-import type { FixSplits } from './fix-splits.ts';
-import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type StoredReport } from './ops-calls.ts';
+import { OpsCalls, REPORT_PREFIX, type StoredReport } from './ops-calls.ts';
 import { OpsHome } from './ops-home.ts';
 import { inboxPolicy, POLICY_INVALID, POLICY_MISSING, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_SCHEMA, AttentionState, migrateAttentionSequence } from './attention-state.ts';
 import { OPS_APPS } from './ops-client.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { probeStatusDoc, type ProbeTarget } from './probe.ts';
-import {
-  policySetting,
-  signalsSetting,
-  splitsSetting,
-  type PolicySetting,
-  type SignalsSetting,
-  type SplitsSetting,
-} from './settings.ts';
+import { policySetting, signalsSetting, type PolicySetting, type SignalsSetting } from './settings.ts';
 import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
 import {
   homeCatalog,
@@ -303,7 +294,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The incident inbox (items/store.ts); no view reads it. */
   protected readonly inbox: ItemStore;
 
-  /** What the digest reads of the guardrails' switches and incidents (guardrails/conditions.ts). */
+  /** The agent mode and the assistant's command switch (guardrails/switches.ts). */
   protected readonly guardSwitches: Switches;
 
   /** The daily backup, its second copy and its check, and the restore of an empty store (restore.ts): the Alarm's steps. */
@@ -323,14 +314,8 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The pushed policy (settings.ts). */
   protected readonly policySetting: PolicySetting;
 
-  /** The pushed splits of the private apps' directories (settings.ts), for the scope of a private item's fix. */
-  protected readonly splitsSetting: SplitsSetting;
-
   /** The pushed cards of the private apps' errors (settings.ts). */
   protected readonly signalsSetting: SignalsSetting;
-
-  /** The splits in force, none before the first serialized call (loadPolicy). */
-  private fixSplits: FixSplits = {};
 
   /** The private registration's size (catalog-size.ts). */
   protected readonly privateBytes: number;
@@ -384,7 +369,6 @@ export abstract class HomeStore extends DurableObject<Env> {
     const catalog = homeCatalog(joinPrivateCatalog(env));
     this.registry = catalog.registry;
     this.policySetting = policySetting(env.DB, ctx.storage.kv, catalog.registry);
-    this.splitsSetting = splitsSetting(env.DB, ctx.storage.kv);
     this.signalsSetting = signalsSetting(env.DB, ctx.storage.kv, catalog.registry);
     this.privateBytes = catalog.privateBytes;
     this.desired = catalog.desired;
@@ -434,9 +418,6 @@ export abstract class HomeStore extends DurableObject<Env> {
       },
       actionable: (purpose, now) => this.purposeOpen(purpose, now),
     });
-    // The self-test item's synthetic operations are declared to the guardrails only (guardrails/selftest.ts); Home's
-    // pages spend the owner's passkey proofs through them.
-    const guarded = withSelftestOps(this.registry);
     this.wake = new RepairWake({
       storage: ctx.storage,
       docs,
@@ -450,9 +431,8 @@ export abstract class HomeStore extends DurableObject<Env> {
       docs,
       inbox: this.inbox,
       policy: () => this.policyState ?? POLICY_MISSING,
-      registry: guarded,
+      registry: () => this.registry,
       fixRoots: catalog.fixRoots,
-      fixSplits: () => this.fixSplits,
       proofs: this.passkeys,
       fixGrantKey: env.OPS_FIX_GRANT_KEY,
       wake: this.wake,
@@ -464,7 +444,8 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.statusDays = new StatusDays(ctx.storage.sql, readRows, tracedCounters(this.map));
     this.home = new OpsHome({
       guardrails,
-      registry: guarded,
+      registry: () => this.registry,
+      wake: this.wake,
       inbox: this.inbox,
       readRows,
       policy: () => this.policyState ?? POLICY_MISSING,
@@ -473,16 +454,15 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.calls = new OpsCalls({
       guardrails,
       inbox: this.inbox,
-      readRows,
       switches: this.guardSwitches,
       policy: () => this.policyState ?? POLICY_MISSING,
+      cards: () => this.registry.signals,
+      wake: this.wake,
       lastTickAt,
-      tickStaleMs: TICK_STALE_MS,
       report: (app) => this.doc<StoredReport>(`${REPORT_PREFIX}${app}`),
       putReport: (app, report, now) => {
         this.putDoc(`${REPORT_PREFIX}${app}`, report, now);
       },
-      fixRunsOpen: FIX_RUNS_OPEN,
       usageHeadline: (now) => headlineOf(this.todaysForecast(now)?.forecasts ?? []),
       infraChanges: (since, now) => changesView(storedChanges(this.doc<unknown>('infra_changes')), since, now),
     });
@@ -491,6 +471,7 @@ export abstract class HomeStore extends DurableObject<Env> {
       migrateAttentionSequence(ctx.storage);
       migrateCanaryId(ctx.storage);
       migrateGuardApplied(ctx.storage);
+      addCardColumns(ctx.storage, Date.now());
       dropRemovedApps(ctx.storage);
       // The one global override of releases before 2026-10-04 becomes each guarded app's own. Kept because
       // production DO state cannot be read to prove no such document is left; nothing writes one any more.
@@ -717,15 +698,10 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   /**
    * The pushed settings, before a serialized call: the ops policy's version in force (settings.ts), none only when none
-   * was ever accepted, the private apps' splits and their cards.
+   * was ever accepted, and the private apps' cards.
    */
   private async loadPolicy(): Promise<void> {
-    const [policy, splits, registry] = await Promise.all([
-      this.policySetting.current(),
-      this.splitsSetting.current(),
-      this.signalsSetting.current(),
-    ]);
-    this.fixSplits = splits ?? {};
+    const [policy, registry] = await Promise.all([this.policySetting.current(), this.signalsSetting.current()]);
     this.registry = registry ?? this.registry;
     const state = policy ?? (this.policySetting.refusal ? POLICY_INVALID : POLICY_MISSING);
     if (state === this.policyState) return;

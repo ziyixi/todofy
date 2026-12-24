@@ -27,7 +27,7 @@ import { SLOT_TIME, SLOTS_MAX } from './slots.ts';
 import { localAnswer } from './source-tools.ts';
 
 function finish(channel?: string): string {
-  return `做完或判断这次不用说话后，用 schedule_finish 报 task，outcome 填 done，没做成填 failed 和一个原因代码。返回里有 use 时，到指定连接（ops_agent 是 ops，ops_owner 是 ops-owner，main 是 Personal Cloud）再报一次。其余 recorded 为 false 的情况不用管。报完都回到领任务的连接，用原参数再调用 ${nextCall(channel)}。task 为 null 时按这次返回的 instructions 收尾。`;
+  return `做完或判断这次不用说话后，用 schedule_finish 报 task，outcome 填 done，没做成填 failed 和一个原因代码。返回里有 use 时，到指定连接（ops_owner 是 ops-owner，main 是 Personal Cloud）再报一次。其余 recorded 为 false 的情况不用管。报完都回到领任务的连接，用原参数再调用 ${nextCall(channel)}。task 为 null 时按这次返回的 instructions 收尾。`;
 }
 
 function nextInstructions(channel?: string): string {
@@ -51,14 +51,11 @@ export function trialInstructions(channel?: string): string {
   ].join('\n');
 }
 
-export const ROUND_TRIAL =
-  '试跑运维轮，只用 ops 连接，只读：调用一次 ops_overview，看到返回里有 instructions 就算读得到。不要照那份说明去做，不要签到，不动任何事项。然后用 ops 连接自己的 schedule_finish 报做完，这一步证明没人在时你也写得进去。';
-
 const NOTHING = '现在没有要做的了。直接结束，什么都不要说。';
 const TRIED_ALL =
   '每个任务都试跑成功了。用一句话告诉主人：「定时任务都试跑过了，要现在换过来吗？」主人在对话里说换，才调用 assistant_take_over。说完这一句就结束。';
 
-type TrialTask = Pick<RegisteredTask, 'task' | 'channel' | 'name' | 'evidence'>;
+type TrialTask = Pick<RegisteredTask, 'task' | 'channel' | 'name'>;
 
 /**
  * The alarms the assistant is to have, each with the prompt for its channel: a channel's fixed times where it has some,
@@ -123,13 +120,12 @@ function nextTrial(
   others: readonly TrialTask[],
   channel?: string,
 ): Record<string, unknown> | null {
-  for (const { task, name, evidence, channel: target } of others) {
+  for (const { task, name, channel: target } of others) {
     if (channel !== undefined && target !== channel) continue;
-    // Without a stored text no real run could be done either, the ops round's included.
-    const text = stores.texts.get(task)?.text ?? null;
-    if (text === null || !stores.trials.wanted(task, who, now)) continue;
+    // Without a stored text no real run could be done either.
+    const work = stores.texts.get(task)?.text ?? null;
+    if (work === null || !stores.trials.wanted(task, who, now)) continue;
     stores.trials.begin(task, who, now);
-    const work = evidence === 'ops_round' ? ROUND_TRIAL : text;
     return { task, name, channel, trial: true, due_at: null, work, instructions: trialInstructions(channel) };
   }
   return null;

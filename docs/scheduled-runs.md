@@ -11,7 +11,7 @@ jobs and the Workers' schedules, by Home. No set starts, checks or makes up anot
 | Run | When (Pacific) | Runbook |
 | --- | --- | --- |
 | `private_review` | daily 09:37 | a private application's own review loop, in the private repository |
-| `ops_fix` | daily 12:05 | the ops fix run's prompt, in the private repository |
+| `ops_fix` | daily 12:05 | the repair run's prompt, in the private repository |
 | `dependency_upgrade` | Monday 13:23 | [Dependency upgrades](dependency-upgrades.md) |
 | `weekly_upkeep` | Monday 14:47 | [the weekly upkeep](#the-weekly-upkeep): branches, CI health, rules, documents |
 | `security_recheck` | first Monday of the month 15:29 | the security recheck, in the private repository |
@@ -46,11 +46,11 @@ A scheduled task's "succeeded" only says that a thread opened. In December 2026 
    `stopped`: the run could not do its work (a tool refused, a check stayed red); the note says why. A run that waits
    for CI ends when the wait is over, not before.
 
-A slot without `begin` for an hour, or without `end` for twenty, counts as missed. A missed ops fix run is not started
+A slot without `begin` for an hour, or without `end` for twenty, counts as missed. A missed repair run is not started
 again: Home wakes one itself when a repair waits, and the next run takes what is left. Two `stopped` in a row
 are told to the coordinator. The check reads and starts only the runs of the table.
 
-**A run Home woke** ([Home's design](../dashboard/docs/design.md#14-guardrails), Waking a fix run) is the ops fix run
+**A run Home woke** ([Home's design](../dashboard/docs/design.md#14-guardrails), Waking a repair run) is the repair run
 outside its slot: its prompt arrives with a `<routine-fire-payload>` block. It is no slot of the table, so it calls
 neither `begin`, `check` nor `end`; Home's audit is its record. The daily slot stays as the fallback for a wake that
 never arrived.

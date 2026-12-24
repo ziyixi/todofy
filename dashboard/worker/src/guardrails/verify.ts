@@ -1,13 +1,12 @@
 /**
- * Whether a run did what its rule expected (docs/design.md §15; the private policy's `verify`), judged on the item's
- * condition as Home read it after the run ended, never right after the run: operations run from the Alarm
- * (../op-queue.ts), and an item's condition changes only when Home reads its source again. So a verdict waits for a tick
- * after the run's end, and for an app's item (an ops_v1 entry) for a read of that app's status after it too: a
- * successful one, or for a condition Home judges from the read itself (READ_CODES: an unreachable app) any read.
+ * Whether an operation helped (docs/design.md §15), judged on the item's condition as Home read it after the run ended,
+ * never right after the run: operations run from the Alarm (../op-queue.ts), and an item's condition changes only when
+ * Home reads its source again. So a verdict waits for a tick after the run's end, and for an app's item (an ops_v1
+ * entry) for a read of that app's status after it too: a successful one, or for a condition Home judges from the read
+ * itself (READ_CODES: an unreachable app) any read.
  *
- * - `cleared`: the item's condition is gone. `decreased`: it is gone, or its metric is below the item's metric when the
- *   run was accepted (the ledger's baseline). A run of an owner's approval is judged `cleared`.
- * - `run_failed`: the run failed, was refused or lost; `pending`: not ended, or not read again since.
+ * `passed`: the condition is gone; `failed`: it is still there; `run_failed`: the run failed, was refused or lost;
+ * `pending`: not ended, or not read again since.
  */
 import type { MetaDoc, StatusDoc } from '../docs.ts';
 import type { Item } from '../items/schema.ts';
@@ -16,11 +15,6 @@ import type { LedgerRow } from './ledger.ts';
 import type { DocStore } from './switches.ts';
 
 export type RunVerdict = 'pending' | 'passed' | 'failed' | 'run_failed';
-export interface VerifySpec {
-  readonly expect: 'cleared' | 'decreased';
-  readonly metric: string | null;
-}
-export const CLEARED: VerifySpec = { expect: 'cleared', metric: null };
 
 /**
  * The conditions of an app's item that Home judges from a status read itself, failed or not: never read, unreachable or
@@ -48,20 +42,9 @@ export function observedAfter(
   return read !== null && read > at;
 }
 
-/** The verdict of `run` on `item` under `verify`; `observed`: whether Home read the item's condition after the run ended. */
-export function runVerdict(
-  run: Pick<LedgerRow, 'state' | 'baseline'>,
-  item: Pick<Item, 'active' | 'evidence'>,
-  verify: VerifySpec,
-  observed: boolean,
-): RunVerdict {
+/** The verdict of `run` on `item`; `observed`: whether Home read the item's condition after the run ended. */
+export function runVerdict(run: Pick<LedgerRow, 'state'>, item: Pick<Item, 'active'>, observed: boolean): RunVerdict {
   if (run.state === 'failed' || run.state === 'refused' || run.state === 'lost') return 'run_failed';
   if (run.state !== 'succeeded' || !observed) return 'pending';
-  if (!item.active) return 'passed';
-  if (verify.expect !== 'decreased' || verify.metric === null) return 'failed';
-  // Own properties only: a metric's name is a Code, and `constructor` is one.
-  const metric = verify.metric;
-  const before = Object.hasOwn(run.baseline, metric) ? run.baseline[metric] : undefined;
-  const now = Object.hasOwn(item.evidence.metrics, metric) ? item.evidence.metrics[metric] : undefined;
-  return before !== undefined && now !== undefined && now < before ? 'passed' : 'failed';
+  return item.active ? 'failed' : 'passed';
 }

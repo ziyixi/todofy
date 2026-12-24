@@ -18,7 +18,8 @@ period hierarchy or automatic rollover process.
 If another client changes an objective, key result, focus or progress note while it is being edited, the first
 Save reports the conflict. Both clients read the current version, keep locally changed fields and show the latest
 values in untouched fields. Review the draft and press Save again to write it over the new etag. A change made
-meanwhile requires another review. Closing keeps the draft in memory. Cancel discards it.
+meanwhile requires another review. Closing keeps the draft in memory. Cancel discards it. A refused milestone, result
+confirmation or note deletion has no draft: the page reads the current version, and pressing again goes over it.
 
 In Plan, the link beside a Work/Personal Bet selects its KR. Text editing and Keep preserve the association;
 explicitly choosing No goal clears it. The Task editor has the same optional picker. Tasks and Subtasks choose

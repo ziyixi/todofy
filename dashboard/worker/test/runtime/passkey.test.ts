@@ -50,13 +50,8 @@ const PATHS = {
   remove: (name: string) => `/api/v1/${name}:remove`,
   inbox: '/api/v1/opsInbox',
 } as const;
-/** A synthetic plan option of an item the harness does not have: its approval cannot take a proof now. */
-const APPROVE: PasskeyPurpose = {
-  kind: 'approve',
-  item: 'M-3',
-  plan_id: 'plan-synthetic-1',
-  fingerprint: '0123456789abcdef',
-};
+/** A yes on an item the harness does not have: it cannot take a proof now. */
+const YES: PasskeyPurpose = { kind: 'decide', item: 'M-3', decision: 'yes' };
 /** A purpose whose action can always take a proof (a switch of the quota plan). */
 const PLAN: PasskeyPurpose = { kind: 'quota_plan', value: 'paid' };
 
@@ -147,7 +142,7 @@ it('registers a passkey only while the window is open, and answers a single-use 
     passkeys: [],
   });
   // No passkey yet: nothing can assert.
-  expect(await refusal(await home.post(PATHS.startAssertion, { purpose: APPROVE }))).toEqual({
+  expect(await refusal(await home.post(PATHS.startAssertion, { purpose: YES }))).toEqual({
     status: 400,
     reason: 'NO_PASSKEYS',
     code: undefined,
@@ -204,7 +199,7 @@ it('registers a passkey only while the window is open, and answers a single-use 
     { name, label: 'laptop', created_at: '2026-10-01T12:00:00.000Z', last_used_at: '2026-10-01T12:00:00.000Z' },
   ]);
   // No proof is started for an action that cannot take it now (here, an item Home does not have).
-  expect(await refusal(await home.post(PATHS.startAssertion, { purpose: APPROVE }))).toEqual({
+  expect(await refusal(await home.post(PATHS.startAssertion, { purpose: YES }))).toEqual({
     status: 400,
     reason: 'PASSKEY_PRECONDITION',
     code: 'purpose_closed',
@@ -220,9 +215,10 @@ it('registers a passkey only while the window is open, and answers a single-use 
     ).proof.purpose,
   ).toEqual(raise);
   for (const purpose of [
-    { ...APPROVE, setting: 'synthetic_switch' },
+    { ...YES, setting: 'synthetic_switch' },
     { kind: 'switch', setting: 'synthetic_switch' },
-    { ...APPROVE, item: '3' },
+    { ...YES, item: '3' },
+    { ...YES, decision: 'no' },
     { kind: 'unknown' },
   ]) {
     expect((await refusal(await home.post(PATHS.startAssertion, { purpose }))).reason, JSON.stringify(purpose)).toBe(
@@ -322,16 +318,16 @@ it('closes the window by deployment, then removes a passkey only with a proof fo
     code: undefined,
   });
   // A proof for another purpose is refused, and spent.
-  const approval = await answer<VerifyPasskeyAssertionResponse>(
+  const other = await answer<VerifyPasskeyAssertionResponse>(
     await assert(home, phone, PLAN),
     VerifyPasskeyAssertionResponseSchema,
   );
-  expect(await refusal(await home.post(PATHS.remove(name), { proof: approval.proof.proof }))).toEqual({
+  expect(await refusal(await home.post(PATHS.remove(name), { proof: other.proof.proof }))).toEqual({
     status: 403,
     reason: 'PASSKEY_REQUIRED',
     code: 'purpose_mismatch',
   });
-  expect(await refusal(await home.post(PATHS.remove(name), { proof: approval.proof.proof }))).toEqual({
+  expect(await refusal(await home.post(PATHS.remove(name), { proof: other.proof.proof }))).toEqual({
     status: 403,
     reason: 'PASSKEY_REQUIRED',
     code: 'proof_used',

@@ -7,13 +7,14 @@ import type { AppBackup, AppOperation, OpsItemSummary } from '@ziyixi/proto/dash
 import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import type { MapStop, SystemOverview, Throughput } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import { formatDayTime } from './format';
-import { SEVERITY } from './labels';
-import { itemIdOf, ITEM_STATE, RUN_STATE, VIA } from './ops-labels';
+import { handlerLine, itemOver, itemRecovered } from './items';
+import { LOSS } from './labels';
+import { itemIdOf, RUN_STATE, VIA } from './ops-labels';
 import type { Day, Stretch } from './overview';
 import type { Reg } from './registry';
 import { releases, type Release } from './release-history';
 import { shortSha, unitEntry } from './releases';
-import { signalName } from './signals';
+import { lossOf, signalName, type Loss } from './signals';
 
 const HOUR_MS = 3_600_000;
 
@@ -85,23 +86,26 @@ export function handled(throughput: Throughput | null, from: number, now: Date):
     : { unit: throughput.unit, at: days.map(({ day }) => noon(day)), values: days.map(({ value }) => value) };
 }
 
-const ENDED: ReadonlySet<string> = new Set(['closed', 'harmless']);
-
-/** An item is over when it was closed or found harmless. */
-export const itemOver = (item: Pick<OpsItemSummary, 'state'>): boolean => ENDED.has(item.state);
+const LOSS_COLOUR: Readonly<Record<Loss, TimelineRun['colour']>> = {
+  now: 'danger',
+  later: 'warn',
+  nothing: 1,
+  unknown: 1,
+};
 
 /** An item from when it opened to when it was closed, or to now. */
 export function itemRun(reg: Reg, item: OpsItemSummary, now: Date, pick: () => void): TimelineRun {
   const over = itemOver(item);
+  const loss = lossOf(reg, item.app, item.code);
   return {
     from: Date.parse(item.opened_at),
     to: over ? Date.parse(item.state_at) : now.getTime(),
-    colour: over ? 'quiet' : item.severity === 'critical' ? 'danger' : item.severity === 'warning' ? 'warn' : 1,
+    colour: over || itemRecovered(item) ? 'quiet' : LOSS_COLOUR[loss],
     tip: {
       title: `${itemIdOf(item.name)} ${signalName(reg, item.app, item.code)}`,
       rows: [
-        { name: '现在', value: ITEM_STATE[item.state].label },
-        { name: '轻重', value: SEVERITY[item.severity].label },
+        { name: over ? '结果' : '现在', value: handlerLine(reg, item) },
+        { name: '影响', value: LOSS[loss].label },
         { name: '开始', value: formatDayTime(item.opened_at, now) },
         ...(over ? [{ name: '结束', value: formatDayTime(item.state_at, now) }] : []),
       ],

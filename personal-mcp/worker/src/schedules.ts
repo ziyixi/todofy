@@ -35,9 +35,9 @@ export const MAKE_UPS = ['rerun', 'rerun_unstarted', 'none'] as const;
 export type MakeUp = (typeof MAKE_UPS)[number];
 /**
  * What tells the registry that a task runs: the task itself (`checkin`), or a call only that task makes, which the
- * server records by itself: the morning's full day_brief, the ops round's check-in and the full ops_brief.
+ * server records by itself: the morning's full day_brief and the full ops_brief.
  */
-export const EVIDENCE = ['checkin', 'day_brief', 'ops_round', 'ops_brief'] as const;
+export const EVIDENCE = ['checkin', 'day_brief', 'ops_brief'] as const;
 export type Evidence = (typeof EVIDENCE)[number];
 
 export const TASKS_MAX = 40;
@@ -177,10 +177,17 @@ const earlyFor = (row: TaskRow, times: readonly string[]): number => {
   return slot !== null && row.once_at !== null && slot <= row.once_at && slot >= row.seen_at ? EARLY_MS : earlyMs(row);
 };
 
-/** A row as it was read. One without a mark has a time that someone set, unless it is the one every task was given. */
+/**
+ * A row as it was read. One without a mark has a time that someone set, unless it is the one every task was given. One
+ * whose evidence no call gives any more has nothing left to do and is stopped: Home's ops round, in a row of an older
+ * release.
+ */
 function rowRead(row: TaskRow): TaskRow {
   const given = row.once_at === null ? RULE_DEFAULTS : REMINDER_DEFAULTS;
-  return { ...row, valid_default: row.valid_default ?? (row.valid_minutes === given.valid_minutes ? 1 : 0) };
+  const valid_default = row.valid_default ?? (row.valid_minutes === given.valid_minutes ? 1 : 0);
+  return EVIDENCE.includes(row.evidence)
+    ? { ...row, valid_default }
+    : { ...row, valid_default, enabled: 0, evidence: RULE_DEFAULTS.evidence };
 }
 
 /** Whether the run may start (again) at `now` by the task's rule. */
@@ -282,15 +289,6 @@ export class ScheduleStore {
     if (row === undefined) return null;
     const begun = this.start(row.task, now, assistant);
     return begun.reason === 'running' ? { ...begun, go: true } : begun;
-  }
-
-  /** As startBy, for a caller that is handed no owed run (the ops round). */
-  noteStart(evidence: Evidence, now: number): void {
-    const row = this.byEvidence(evidence);
-    if (row !== undefined)
-      this.storage.transactionSync(() => {
-        this.begin(row, now);
-      });
   }
 
   /**
@@ -518,12 +516,6 @@ export class ScheduleStore {
       );
       return { task: row.task, recorded: true, due_at: iso(run.due_at), outcome };
     });
-  }
-
-  /** The end the server itself saw, for the task that has `evidence`. */
-  finishBy(evidence: Evidence, outcome: 'done' | 'failed', code: string | null, now: number): void {
-    const row = this.byEvidence(evidence);
-    if (row !== undefined) this.finish(row.task, outcome, code, now);
   }
 
   /**

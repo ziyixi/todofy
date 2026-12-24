@@ -82,8 +82,8 @@ export interface PrivateCatalog {
   readonly switcher?: readonly { readonly entry: string; readonly order: number }[];
   /**
    * Each entry's app directory as the parent sees it (`private/<dir>`), which the parent's
-   * .github/scripts/private_catalog.py adds (completeness.py `private_fix_roots`): the root of a code change's scope that
-   * Home gives the ops round for an item of that entry (repo-layout.ts fixScopeOf).
+   * .github/scripts/private_catalog.py adds (completeness.py `private_fix_roots`): where a change for an item of that
+   * entry most likely belongs (repair-root.ts).
    */
   readonly fix_roots?: readonly FixRoot[];
   /**
