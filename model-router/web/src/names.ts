@@ -1,15 +1,16 @@
 /** What the pages call an application or a model, instead of its technical name. */
 import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import { appName } from '@ziyixi/ui-shell';
 import { modelName, providerLabel } from './format';
 
-/** The Router's callers with the names the owner knows, in the order their colours follow. */
+/** The Router's callers with the names the owner knows (an app's is the switcher's), in the order their colours follow. */
 const CALLER_NAMES: Readonly<Record<string, string>> = {
   'private-jobs': '私有批量任务',
-  todofy: '邮件摘要',
+  todofy: appName('todofy'),
   'private-app': '私有应用',
-  mailsort: '邮件分拣',
-  newsletter: '每日简报',
-  books: '书架',
+  mailsort: appName('mailsort'),
+  newsletter: appName('newsletter-console'),
+  books: appName('books'),
   console: '试运行',
 };
 export const CALLERS: readonly string[] = Object.keys(CALLER_NAMES);

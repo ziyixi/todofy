@@ -26,6 +26,7 @@ import {
 } from '../core/backoff.ts';
 import { ContractError, MAX_EVENT_BYTES, parseMailEvent, UUID, type MailEvent } from '../core/contract.ts';
 import { Step, type StepPoint } from '../core/metrics.ts';
+import { storedBrief } from '../core/mailbox.ts';
 import * as modelInput from '../core/model-input.ts';
 import { stableJson } from '../core/notes-archive.ts';
 import * as catalogRules from '../core/op-catalog.ts';
@@ -447,7 +448,7 @@ export class TodofyCore extends DurableObject<Env> {
         state: row.state,
         last_error_code: row.lastErrorCode,
         attempt_count: row.attemptCount,
-        task_id: row.taskId,
+        task_id: row.taskId || asStr(cached?.['task_id']),
         created_at: row.createdAt,
         updated_at: row.updatedAt,
         next_attempt_at: row.nextAttemptAt,
@@ -463,7 +464,7 @@ export class TodofyCore extends DurableObject<Env> {
       version: row.version,
       crashes: row.crashes,
       subject: event !== null ? event.subject : cachedSubject,
-      brief: cached !== null ? optStr(cached['brief']) : null,
+      brief: storedBrief(asStr(cached?.['brief']), cachedSummary) || null,
       from: event !== null && event.fromAddresses[0] !== undefined ? event.fromAddresses[0].address : null,
       summary: row.summary || cachedSummary || null,
       summary_model: row.summaryModel || cachedModel || null,

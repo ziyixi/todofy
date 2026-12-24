@@ -76,15 +76,19 @@ describe('the HTTP surface', () => {
     expect((await missing.json<{ error: { status: string } }>()).error.status).toBe('NOT_FOUND');
   });
 
-  it('answers every path of the retired API with NOT_FOUND', async () => {
+  it('answers every path of the retired API and of its retired methods with NOT_FOUND', async () => {
     for (const [method, path] of [
       ['GET', '/api/v1/labels'],
       ['POST', '/api/v1/reviewItems/x:confirm'],
       ['GET', '/api/v1'],
+      ['POST', '/api/v2/examples:rebuildEmbeddings'],
+      ['POST', '/api/v2/replayEvaluation:start'],
     ] as const) {
       const response = await h.fetch(path, {
         method,
-        ...(method === 'POST' ? { headers: { 'content-type': 'application/json', origin: ORIGIN }, body: '{}' } : {}),
+        ...(method === 'POST'
+          ? { headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-csrf-token': '1' }, body: '{}' }
+          : {}),
       });
       expect(response.status, path).toBe(404);
       expect((await response.json<{ error: { status: string } }>()).error.status).toBe('NOT_FOUND');
@@ -947,14 +951,8 @@ describe('historical priority replay', () => {
     await h.dispose();
   });
 
-  it('refuses a new replay with a clear retired-feature error and creates no job', async () => {
+  it('says that there is no result while none was kept', async () => {
     await setup();
-    const error = await rejection(h.api.startReplayEvaluation({ name: 'replayEvaluation', requestId: op() }));
-    expect(reasonOf(error)).toBe('MODEL_FEATURE_RETIRED');
-    expect((error as Error).message).toContain('historical results remain readable');
-    expect(await h.sql(`SELECT * FROM replay`)).toEqual([]);
-    expect(h.up.claude.calls).toEqual([]);
-    expect(modifies(h)).toEqual([]);
     expect(reasonOf(await rejection(h.api.getReplayEvaluation({ name: 'replayEvaluation' })))).toBe('NOT_FOUND');
   });
 
@@ -1002,9 +1000,6 @@ describe('historical priority replay', () => {
       { ownerLabel: 'labels/p2', outcome: ReplayEvaluation_Outcome.UNSURE, reason: 'model_unavailable' },
     ]);
     expect(JSON.stringify(toWire(ReplayEvaluationSchema, summary))).not.toContain('abc0000000000011');
-    expect(reasonOf(await rejection(h.api.startReplayEvaluation({ name: 'replayEvaluation', requestId: op() })))).toBe(
-      'MODEL_FEATURE_RETIRED',
-    );
     await h.step(NOW + MINUTE);
     expect(await h.sql(`SELECT * FROM replay ORDER BY message_id`)).toEqual(rows);
     expect(await h.api.getReplayEvaluation({ name: 'replayEvaluation' })).toEqual(summary);

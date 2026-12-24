@@ -51,7 +51,7 @@ import {
   type ServiceStatus,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { mountApp } from '../app.ts';
+import { mountApp, type Host } from '../app.ts';
 
 export interface Call {
   readonly method: string;
@@ -412,12 +412,13 @@ export async function mount(
   path: string,
   wait: (ms: number) => Promise<void> = () => new Promise(() => undefined),
   now: () => number = () => NOW,
+  confirm: Host['confirm'] = () => Promise.resolve(true),
 ): Promise<HTMLElement> {
   server.install();
   window.history.replaceState(null, '', path);
   const root = document.createElement('div');
   document.body.append(root);
-  await mountApp(root, { now, confirm: () => Promise.resolve(true), wait });
+  await mountApp(root, { now, confirm, wait });
   return root;
 }
 

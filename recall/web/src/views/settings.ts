@@ -83,7 +83,26 @@ interface SettingsBox {
   /** The list an addition to 网站名单 goes to; the choice outlives every painting of the card. */
   adding: List;
   /** Draws each card again from `current`, after a refused change showed that it was out of date. */
-  readonly repaint: (() => void)[];
+  readonly repaint: Map<'lists' | 'retention', () => void>;
+  /** The lists are being stored: no other change of them is taken. */
+  saving: boolean;
+  /** Settles once the change that is being stored is answered. */
+  turn: Promise<unknown>;
+  /** Reads the status again and draws the cards that count what the store holds. */
+  recount: () => void;
+}
+
+/** Stores a change after the one before it is answered: both cards share the etag, and each answer moves it on. */
+function inTurn(shared: SettingsBox, change: () => Promise<Settings | null>): Promise<Settings | null> {
+  const stored = async () => {
+    const saved = await change();
+    if (saved === null) await reload(shared);
+    else shared.current = saved;
+    return saved;
+  };
+  const answer = shared.turn.then(stored, stored);
+  shared.turn = answer;
+  return answer;
 }
 
 /** After a refused change (another tab changed the settings, or the network): both cards show what is stored now. */
@@ -93,7 +112,7 @@ async function reload(shared: SettingsBox): Promise<void> {
   } catch {
     // Painted as it was.
   }
-  for (const paint of shared.repaint) paint();
+  for (const paint of shared.repaint.values()) paint();
 }
 
 /** What the browser came back from Dropbox with (/settings?dropbox=<outcome>). */
@@ -116,16 +135,34 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
   }
   await frame(ctx.main, '设置', async (body) => {
     const [status, settings] = await Promise.all([ctx.status(), api.getSettings({ name: 'settings' })]);
-    const shared: SettingsBox = { current: settings, adding: 'siteOnly', repaint: [] };
+    const [storage, backup] = [el('div', {}), el('div', {})];
+    const paintCounts = (read: ServiceStatus) => {
+      fill(storage, storageCard(ctx, read, shared));
+      // The steps to connect hold an App key that may be half typed.
+      if (backup.firstChild === null || read.dropboxBackup?.connected === true)
+        fill(backup, backupCard(ctx, read, ctx.host.now()));
+    };
+    const shared: SettingsBox = {
+      current: settings,
+      adding: 'siteOnly',
+      repaint: new Map(),
+      saving: false,
+      turn: Promise.resolve(),
+      recount: () => {
+        // The header says when it could not be read; the numbers then stay.
+        void ctx.status().then(paintCounts, () => undefined);
+      },
+    };
+    paintCounts(status);
     const denylist = el('div', { class: 'denylist' });
     paintDenylist(ctx, denylist, shared);
-    shared.repaint.push(() => {
-      // What is typed and not added yet stays, the focus in it too.
-      const typed = denylist.querySelector('input')?.value ?? '';
-      paintDenylist(ctx, denylist, shared, denylist.contains(document.activeElement));
-      const field = denylist.querySelector('input');
-      if (field !== null) field.value = typed;
-    });
+    // What is typed and not added yet stays, the focus in it too.
+    shared.repaint.set('lists', () =>
+      paintDenylist(ctx, denylist, shared, {
+        typed: typedIn(denylist),
+        focus: denylist.contains(document.activeElement),
+      }),
+    );
     const tokens = el('div', { class: 'tokens' });
     paintTokens(ctx, tokens, status.machineTokens);
     // Two columns on a wide screen: where the records come from and go to, then what is kept.
@@ -140,12 +177,12 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
           devicesCard(ctx, status, now),
           captureDiagnosticCard(status.captureDiagnostic, status.devices, now),
           card('插件口令', '', tokens),
-          backupCard(ctx, status, now),
+          backup,
         ),
         el(
           'div',
           { class: 'stack' },
-          storageCard(ctx, status, shared),
+          storage,
           card(
             '网站名单',
             `${String(settings.siteOnlyPatterns.length + settings.denylistPatterns.length)} 条`,
@@ -377,29 +414,27 @@ function retentionBlock(ctx: ViewContext, status: ServiceStatus, shared: Setting
       paint();
       return;
     }
-    const saved = await act(
-      (requestId) =>
-        api.updateSettings({
-          settings: {
-            name: 'settings',
-            ...(next === null ? {} : { textRetentionDays: next }),
-            etag: shared.current.etag,
-          },
-          updateMask: { paths: ['text_retention_days', 'etag'] },
-          requestId,
-        }),
-      next === null ? '正文和截图会一直留在云端' : `正文和截图在云端保留 ${retentionName(next)}`,
-      () => undefined,
+    const saved = await inTurn(shared, () =>
+      act(
+        (requestId) =>
+          api.updateSettings({
+            settings: {
+              name: 'settings',
+              ...(next === null ? {} : { textRetentionDays: next }),
+              etag: shared.current.etag,
+            },
+            updateMask: { paths: ['text_retention_days', 'etag'] },
+            requestId,
+          }),
+        next === null ? '正文和截图会一直留在云端' : `正文和截图在云端保留 ${retentionName(next)}`,
+        () => undefined,
+      ),
     );
-    if (saved === null) {
-      await reload(shared);
-      return;
-    }
-    shared.current = saved;
-    paint();
+    // The card may have been drawn again since, with new counts.
+    if (saved !== null) shared.repaint.get('retention')?.();
   };
   paint();
-  shared.repaint.push(paint);
+  shared.repaint.set('retention', paint);
   return box;
 }
 
@@ -473,14 +508,16 @@ interface DenylistView {
 
 /**
  * The 网站名单 card's body: the owner's patterns of both lists with ✕, the add field and its list, the built-in lists
- * folded. After an addition the add field keeps the focus.
+ * folded. The add field starts with `typed`, and has the focus after an addition.
  */
-function paintDenylist(ctx: ViewContext, box: HTMLElement, shared: SettingsBox, focusField = false): void {
+function paintDenylist(
+  ctx: ViewContext,
+  box: HTMLElement,
+  shared: SettingsBox,
+  { typed = '', focus = false }: { readonly typed?: string; readonly focus?: boolean } = {},
+): void {
   const settings = shared.current;
-  const lists: Record<List, readonly string[]> = {
-    siteOnly: settings.siteOnlyPatterns,
-    noText: settings.denylistPatterns,
-  };
+  const lists = listsOf(settings);
   const view: DenylistView = { ctx, box, shared };
   const field = el('input', {
     type: 'text',
@@ -490,6 +527,7 @@ function paintDenylist(ctx: ViewContext, box: HTMLElement, shared: SettingsBox, 
     spellcheck: 'false',
     autocapitalize: 'none',
   });
+  field.value = typed;
   const choice = listChoice(shared);
   const add = () => {
     // A pasted address loses its scheme, query, fragment and trailing `/`; the Worker checks the rest of the pattern's
@@ -507,13 +545,12 @@ function paintDenylist(ctx: ViewContext, box: HTMLElement, shared: SettingsBox, 
       return;
     }
     // A pattern lives in one list: adding it to one takes it out of the other.
-    const without = (name: List) => lists[name].filter((item) => item !== value);
-    const next: Record<List, readonly string[]> =
+    const next = ({ siteOnly, noText }: Lists): Lists =>
       list === 'siteOnly'
-        ? { siteOnly: [...lists.siteOnly, value], noText: without('noText') }
-        : { siteOnly: without('siteOnly'), noText: [...lists.noText, value] };
+        ? { siteOnly: [...siteOnly, value], noText: without(noText, value) }
+        : { siteOnly: without(siteOnly, value), noText: [...noText, value] };
     const note = list === 'siteOnly' ? '。之前的页面仍保留，要删就点「删除这个网站的记录」。' : '';
-    void saveLists(view, next, '已添加 ' + value + '（' + LIST_NAMES[list] + '）' + note, true);
+    void saveLists(view, next, '已添加 ' + value + '（' + LIST_NAMES[list] + '）' + note, field.value);
   };
   field.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
@@ -532,45 +569,76 @@ function paintDenylist(ctx: ViewContext, box: HTMLElement, shared: SettingsBox, 
       ? el('p', { class: 'hint' }, '名单只影响以后访问的内容。之前的页面仍保留，要删就点「删除这个网站的记录」。')
       : null,
     rows.length === 0 ? null : el('ul', { class: 'patterns' }, ...rows),
-    el('div', { class: 'actions' }, textField(field), choice, kitButton('添加', add)),
+    el(
+      'div',
+      { class: 'actions' },
+      textField(field),
+      choice,
+      kitButton('添加', add, { 'data-saves': true, disabled: shared.saving }),
+    ),
     builtinLists(settings),
   );
   box
     .closest('.pc-card')
     ?.querySelector('.pc-card-meta')
     ?.replaceChildren(`${String(lists.siteOnly.length + lists.noText.length)} 条`);
-  if (focusField) field.focus();
+  if (focus) field.focus();
 }
 
-/** Store both lists, then repaint from what the Worker stored (or, when it refused, from a fresh read). */
+const typedIn = (box: HTMLElement): string => box.querySelector('input')?.value ?? '';
+
+type Lists = Readonly<Record<List, readonly string[]>>;
+
+const without = (patterns: readonly string[], gone: string) => patterns.filter((pattern) => pattern !== gone);
+
+const listsOf = (settings: Settings): Lists => ({
+  siteOnly: settings.siteOnlyPatterns,
+  noText: settings.denylistPatterns,
+});
+
+/**
+ * Store both lists as `next` makes them of the stored ones, then repaint from what the Worker stored (or, when it
+ * refused, from a fresh read). `added` is what the field held when it was added: only that leaves it, not what was typed
+ * since. Meanwhile no other change of the lists is taken.
+ */
 async function saveLists(
   view: DenylistView,
-  next: Record<List, readonly string[]>,
+  next: (lists: Lists) => Lists,
   done: string,
-  keepFocus: boolean,
+  added: string | null,
 ): Promise<void> {
   const { ctx, box, shared } = view;
-  const saved = await act(
-    (requestId) =>
-      api.updateSettings({
-        settings: {
-          name: 'settings',
-          denylistPatterns: [...next.noText],
-          siteOnlyPatterns: [...next.siteOnly],
-          etag: shared.current.etag,
-        },
-        updateMask: { paths: ['denylist_patterns', 'site_only_patterns', 'etag'] },
-        requestId,
-      }),
-    done,
-    () => undefined,
-  );
+  if (shared.saving) return;
+  shared.saving = true;
+  box.setAttribute('aria-busy', 'true');
+  for (const button of box.querySelectorAll<HTMLButtonElement>('button[data-saves]')) button.disabled = true;
+  const saved = await inTurn(shared, () => {
+    const { siteOnly, noText } = next(listsOf(shared.current));
+    return act(
+      (requestId) =>
+        api.updateSettings({
+          settings: {
+            name: 'settings',
+            denylistPatterns: [...noText],
+            siteOnlyPatterns: [...siteOnly],
+            etag: shared.current.etag,
+          },
+          updateMask: { paths: ['denylist_patterns', 'site_only_patterns', 'etag'] },
+          requestId,
+        }),
+      done,
+      () => undefined,
+    );
+  });
+  shared.saving = false;
+  box.removeAttribute('aria-busy');
   if (saved === null) {
-    await reload(shared);
+    shared.repaint.get('lists')?.();
     return;
   }
-  shared.current = saved;
-  paintDenylist(ctx, box, shared, keepFocus);
+  const typed = typedIn(box);
+  const typing = box.querySelector('input') === document.activeElement;
+  paintDenylist(ctx, box, shared, { typed: typed === added ? '' : typed, focus: added !== null || typing });
 }
 
 /** The 加到 switch, which picks the list an addition goes to. */
@@ -595,7 +663,7 @@ function listChoice(shared: SettingsBox): HTMLElement {
 }
 
 /** The owner's patterns of both lists, each with its list's name and ✕. */
-function patternRows(view: DenylistView, lists: Record<List, readonly string[]>): HTMLElement[] {
+function patternRows(view: DenylistView, lists: Lists): HTMLElement[] {
   return (['siteOnly', 'noText'] as const).flatMap((name) =>
     lists[name].map((pattern) =>
       el(
@@ -607,27 +675,22 @@ function patternRows(view: DenylistView, lists: Record<List, readonly string[]>)
           kitIcon('close'),
           `移除 ${pattern}`,
           () =>
-            void saveLists(
-              view,
-              { ...lists, [name]: lists[name].filter((item) => item !== pattern) },
-              `已移除 ${pattern}`,
-              false,
-            ),
-          { size: 's' },
+            void saveLists(view, (now) => ({ ...now, [name]: without(now[name], pattern) }), `已移除 ${pattern}`, null),
+          { size: 's', 'data-saves': true, disabled: view.shared.saving },
         ),
-        name === 'siteOnly' ? earlierPages(view.ctx, pattern) : null,
+        name === 'siteOnly' ? earlierPages(view, pattern) : null,
       ),
     ),
   );
 }
 
 /** What was recorded before a site was put on 只记网站: the way to it, and out of it. */
-function earlierPages(ctx: ViewContext, pattern: string): HTMLElement {
+function earlierPages({ ctx, shared }: DenylistView, pattern: string): HTMLElement {
   const search = {
     href: toUrl({ ...EMPTY_SEARCH, site: pattern.split('/')[0] ?? '' }),
     'aria-label': `查找 ${pattern} 的过往页面`,
   };
-  return el('div', { class: 'earlier' }, el('a', search, '查找'), forgetButton(ctx, pattern));
+  return el('div', { class: 'earlier' }, el('a', search, '查找'), forgetButton(ctx, pattern, shared.recount));
 }
 
 /** The built-in lists, folded. */

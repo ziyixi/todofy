@@ -12,6 +12,7 @@ import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { PreviewFetchSchema, type PreviewFetch } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import type { ReadConfig } from './config.ts';
 import { utcDay } from './etiquette.ts';
+import { mediaType } from './extract/charset.ts';
 import { HOST_SPACING_MS, URL_MIN_SPACING_MS } from './limits.ts';
 import { REQUESTS_PER_CHECK, type AnswerMeta, type Budget, type Obtained, type ObtainDeps } from './obtain.ts';
 
@@ -103,6 +104,7 @@ export function fetchMessage({ obtained, at, cached, nextFetch }: OwnerFetched):
     finalUri: obtained.finalUrl,
     redirectCount: obtained.redirects,
     robotsAllowed: obtained.robotsAllowed,
+    ...(obtained.kind === 'failed' ? { mimeType: mediaType(obtained.contentType ?? null) } : {}),
     fetchTime: timestampFromMs(at),
     cached,
     nextFetchTime: timestampFromMs(nextFetch),

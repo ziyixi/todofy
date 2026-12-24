@@ -78,8 +78,8 @@ id = "notes_archive"
 app = "external"
 via = "binding"
 name = "NOTES_ARCHIVE"
-attempt_ms = 30000
-deadline_ms = 30000
+attempt_ms = 110000
+deadline_ms = 110000
 attempts = 1
 
 [[dependencies]]

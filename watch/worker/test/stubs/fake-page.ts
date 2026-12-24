@@ -19,6 +19,8 @@ export interface FakeParts {
   readonly moving?: number;
   /** The answer's content type (default: HTML). */
   readonly type?: string;
+  /** The browser would save the answer: it aborts the navigation once that came. */
+  readonly saved?: boolean;
 }
 
 const base = { v: 1, id: '', cls: [], head: '', next: '', fs: 16, w: 0.2, h: 24, x: 0.5, y: 0.1 } as const;

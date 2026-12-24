@@ -3,6 +3,7 @@
  */
 import { offsetModifier, zoneFormat, zoneSegments } from '@ziyixi/proto/time-zone';
 import { DAY, HOUR } from '../core/backoff.ts';
+import { storedBrief } from '../core/mailbox.ts';
 import type {
   EventDayDict,
   EventFilter,
@@ -49,7 +50,7 @@ export function eventSummary(row: Record<string, unknown>, now: number): EventSu
       ALWAYS_ATTENTION_STATES.has(state) || (!TERMINAL_STATES.has(state) && createdAt <= now - ATTENTION_AGE_SECONDS),
     imported: Boolean(row['imported']),
     subject: asStr(row['subject']) || null,
-    brief: asStr(row['brief']) || null,
+    brief: storedBrief(asStr(row['brief']), asStr(row['head'])) || null,
   };
 }
 

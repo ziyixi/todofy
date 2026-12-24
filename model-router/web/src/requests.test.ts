@@ -103,7 +103,7 @@ describe('the columns', () => {
   const days = [bucket(iso(25)), bucket(iso(26), { app: 'mailsort', success_count: 10, failure_count: 0 })];
 
   it('are split by caller, by model or by how the calls ended', () => {
-    expect(callLegend(calls(days)).map(({ name }) => name)).toEqual(['邮件摘要', '邮件分拣']);
+    expect(callLegend(calls(days)).map(({ name }) => name)).toEqual(['邮件 › 摘要', '邮件 › 分拣']);
     expect(callLegend(calls(days, { cut: 'model' })).map(({ name }) => name)).toEqual(['Opus 5.5']);
     expect(callLegend(calls(days, { cut: 'state' }))).toEqual([
       { name: '成功', colour: 'ok' },
@@ -123,7 +123,7 @@ describe('the columns', () => {
 
   it('follow the filter of how they ended', () => {
     const filters = { ...defaultFilters(NOW), state: 'unsuccessful' as const };
-    expect(callLegend(calls(days, { filters })).map(({ name }) => name)).toEqual(['邮件摘要']);
+    expect(callLegend(calls(days, { filters })).map(({ name }) => name)).toEqual(['邮件 › 摘要']);
     expect(callLegend(calls(days, { filters, cut: 'state' })).map(({ name }) => name)).toEqual(['没有成功']);
   });
 });
@@ -152,7 +152,7 @@ describe('one line for each record', () => {
       ['10/25 周日', '10 次'],
     ]);
     expect(groups[0]?.rows[0]).toMatchObject({
-      ...{ time: '09:00', state: 'ok', name: '邮件摘要', text: '写一封邮件的摘要', kind: 'Opus 5.5', size: 0.25 },
+      ...{ time: '09:00', state: 'ok', name: '邮件 › 摘要', text: '写一封邮件的摘要', kind: 'Opus 5.5', size: 0.25 },
       ...{ figures: ['1.0 秒', '<$0.01'], href: '#/requests/00000000-0000-4000-8000-000000000001' },
     });
     expect(groups[1]?.rows[0]).toMatchObject({ state: 'danger', text: '模型服务正忙', figures: ['1.0 秒', ''] });

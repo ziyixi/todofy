@@ -253,18 +253,6 @@ service MailsortUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // Drops every stored embedding: the alarm embeds the examples again, a few per run.
-  // (-- api-linter: core::0136::http-uri-suffix=disabled
-  //     aip.dev/not-precedent: a custom method on the collection, `examples:rebuildEmbeddings`; the noun is the
-  //     collection itself. --)
-  rpc RebuildExampleEmbeddings(RebuildExampleEmbeddingsRequest) returns (RebuildExampleEmbeddingsResponse) {
-    option (google.api.http) = {
-      post: "/api/v2/examples:rebuildEmbeddings"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_SPEND;
-  }
-
   // A ledger entry (AIP-131).
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -333,22 +321,6 @@ service MailsortUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetReplayEvaluation(GetReplayEvaluationRequest) returns (ReplayEvaluation) {
     option (google.api.http) = {get: "/api/v2/{name=replayEvaluation}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // Starts a replay evaluation over the review items the owner resolved in the last 14 days, replacing the
-  // previous finished one. A running replay is returned for the same request ID; another start is refused.
-  // The alarm re-reads each mail with the read grant and decides it again
-  // without writing anything to Gmail and without making verdicts or examples. Needs a mode that reads Gmail (shadow
-  // or live) to make progress.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc StartReplayEvaluation(StartReplayEvaluationRequest) returns (ReplayEvaluation) {
-    option (google.api.http) = {
-      post: "/api/v2/{name=replayEvaluation}:start"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "name";
   }
 
@@ -758,21 +730,6 @@ message DeleteExampleRequest {
   ];
 }
 
-// Input of RebuildExampleEmbeddings.
-message RebuildExampleEmbeddingsRequest {
-  // The idempotency key (AIP-155); see MailsortUiService.
-  string request_id = 1 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Output of RebuildExampleEmbeddings.
-message RebuildExampleEmbeddingsResponse {
-  // Examples waiting for an embedding now.
-  int32 queued_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
 // Input of GetLedgerEntry.
 message GetLedgerEntryRequest {
   // ledgerEntries/{ledger_entry}.
@@ -870,20 +827,6 @@ message GetReplayEvaluationRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "sort.ziyixi.science/ReplayEvaluation"
-  ];
-}
-
-// Input of StartReplayEvaluation.
-message StartReplayEvaluationRequest {
-  // Always `replayEvaluation`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/ReplayEvaluation"
-  ];
-  // The idempotency key (AIP-155); see MailsortUiService. A repeat answers the evaluation it started.
-  string request_id = 2 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
   ];
 }
 

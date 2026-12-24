@@ -392,10 +392,14 @@ function check(box: HTMLElement, hint?: string): HTMLElement {
   return el('div', { class: 'check' }, box, hint === undefined ? null : el('span', { class: 'hint' }, hint));
 }
 
-/** A settings form: its element, and `sync` to show the draft again after code changed it. */
+/**
+ * A settings form: its element, `sync` to show the draft again after code changed it, and `syncIgnored` for its ignored
+ * lines alone, while the owner may be typing in another box.
+ */
 export interface SettingsForm {
   readonly element: HTMLElement;
   readonly sync: () => void;
+  readonly syncIgnored: () => void;
 }
 
 export interface FormOptions {
@@ -575,6 +579,12 @@ function policyFields({ draft, box, onInput }: Controls): Child[] {
 /** The settings form (without the URL, which the views place themselves). `onInput` runs after every edit. */
 export function settingsForm(draft: Draft, onInput: () => void, options: FormOptions = {}): SettingsForm {
   const form = el('div', { class: 'settings' });
+  const ignored = el('div', {});
+  const syncIgnored = () => {
+    const rows = ignoredList(draft.ignoredLines, options.onUnignore);
+    fill(ignored, ...rows);
+    ignored.hidden = rows.length === 0;
+  };
   const render = () => {
     const changed = () => {
       onInput();
@@ -617,9 +627,10 @@ export function settingsForm(draft: Draft, onInput: () => void, options: FormOpt
       labelled('提醒条件', selects.trigger),
       ...triggerFields(controls),
       ...policyFields(controls),
-      ...ignoredList(draft.ignoredLines, options.onUnignore),
+      ignored,
     );
   };
+  syncIgnored();
   render();
-  return { element: form, sync: render };
+  return { element: form, sync: render, syncIgnored };
 }

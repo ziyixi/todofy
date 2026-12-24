@@ -641,6 +641,22 @@ describe('CapturePage', () => {
     expect((await h.api.capturePage({ uri: url })).fetch?.cached).toBe(true);
   });
 
+  it('says that a file is no page, and what it is', async () => {
+    const url = 'https://files.example.com/timetable.pdf';
+    h.browser.pages.set(url, '');
+    h.browser.parts.set(url, { type: 'application/pdf', saved: true });
+    clock += DAY;
+    await h.clock(clock);
+    const answer = await h.api.capturePage({ uri: url });
+    expect(answer.failure).toBe(FailureReason.WRONG_CONTENT_TYPE);
+    expect(answer.fetch).toMatchObject({ httpStatus: 200, mimeType: 'application/pdf', finalUri: url });
+    // An aborted navigation to a page is still one that failed.
+    h.browser.parts.set(url, { saved: true });
+    clock += DAY;
+    await h.clock(clock);
+    expect((await h.api.capturePage({ uri: url })).failure).toBe(FailureReason.NETWORK_ERROR);
+  });
+
   it('keeps every rule of a check: robots.txt, addresses, and nothing of a block is previewed', async () => {
     clock += DAY;
     await h.clock(clock);

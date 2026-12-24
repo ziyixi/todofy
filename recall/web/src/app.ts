@@ -68,9 +68,9 @@ export interface ViewContext {
   readonly replace: (path: string) => void;
   /** Leaves a page's detail for the page it was opened from; `changed`: what the views kept no longer holds. */
   readonly back: (changed?: boolean) => void;
-  /** What the views kept no longer holds (a deletion on this page): Back draws them anew. */
+  /** What the views kept no longer holds (a deletion on this page): Back draws them anew, and the status is read again. */
   readonly changed: () => void;
-  /** The service status of this page view (the header's), loaded once per navigation, and again after a failure. */
+  /** The service status of this page view (the header's), loaded once per navigation, and again after a failure or a change. */
   readonly status: () => Promise<ServiceStatus>;
   /** Runs `cleanup` when the page is left (a view's document listeners). */
   readonly onLeave: (cleanup: () => void) => void;
@@ -298,6 +298,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     },
     changed: () => {
       dropViews(kept);
+      readStatus();
     },
     // A view's 重试 after a failed status asks again.
     status: () => {

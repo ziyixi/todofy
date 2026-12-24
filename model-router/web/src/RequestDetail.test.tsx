@@ -45,7 +45,7 @@ test('says what it was and how it compares, and shows each of its texts alone', 
   const own = { ...record, app: 'todofy', feature: 'todofy.mail-summary', duration_ms: 5000 };
   renderApp(detailOf(generation.name!, mockApi({ getRequest: vi.fn().mockResolvedValue(own) })));
   expect(await screen.findByText('写一封邮件的摘要，用的是 Opus 5.5，花了 5.0 秒，成功。')).toBeInTheDocument();
-  expect(screen.getByRole('dialog', { name: /^邮件摘要，/ })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: /^邮件 › 摘要，/ })).toBeInTheDocument();
   expect(screen.getByText('最近 7 天，95% 不超过')).toBeInTheDocument();
   expect(screen.getByText('读入，命中缓存')).toBeInTheDocument();
   await user.click(await show('指令'));

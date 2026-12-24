@@ -15,7 +15,7 @@ option java_multiple_files = true;
 option java_outer_classname = "ReplayProto";
 option java_package = "science.ziyixi.mailsort.ui.v2";
 
-// The latest replay evaluation and its summary. A singleton: StartReplayEvaluation replaces it. Its rows are
+// The latest replay evaluation and its summary. A singleton. No new one can start (since 2026-12-24); its rows are
 // pruned 7 days after it started.
 message ReplayEvaluation {
   option (google.api.resource) = {

@@ -46,7 +46,7 @@ function BackButton() {
 }
 
 function StatusSection({ event }: { event: MailEvent }) {
-  const error = eventError(event.errorCode);
+  const error = eventError(event);
   const id = idOf(event.name);
   return (
     <Section title="状态" aside={<StateBadge state={event.state} />}>

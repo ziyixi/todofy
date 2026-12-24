@@ -23,7 +23,7 @@ import { count, editionKind, issueDate } from './format.ts';
 import { issueHref, openBackup } from './route.ts';
 
 /** What the page stands on: the record is Newsletter's, the notes hold a copy. */
-export const AUTHORITY = '以 Newsletter 自己的记录为准，思源里的是副本：在思源里改了不会写回来，删了也不会丢。';
+export const AUTHORITY = '以 Newsletter 引擎自己的记录为准，思源里的是副本：在思源里改了不会写回来，删了也不会丢。';
 
 const NO_ISSUES: readonly ArchivedIssue[] = [];
 

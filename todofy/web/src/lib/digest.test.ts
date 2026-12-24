@@ -66,7 +66,12 @@ describe('what the 日报 page says', () => {
   it('marks failed summaries, a report that missed its morning and what is not known yet', () => {
     const failing = read(ServiceStatusSchema, overview({ active_counts: { failed_summary_count: 2 } }));
     const late = digestSteps({ status: failing, days: DAYS, reports: REPORTS }, MADE + 27 * 3_600_000);
-    expect(late[1]).toEqual({ name: '摘要', text: '2 封没写成', state: 'warn' });
+    expect(late[1]).toEqual({
+      name: '摘要',
+      text: '2 封没写成',
+      state: 'warn',
+      href: '/events?state=attention&range=all',
+    });
     expect(late[2]?.state).toBe('warn');
     expect(late[3]?.state).toBe('warn');
     const waiting = read(ServiceStatusSchema, overview({ active_counts: { pending_count: 1, summarizing_count: 2 } }));

@@ -5,6 +5,7 @@ import { PreviewFetchSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_p
 import {
   changeText,
   failureText,
+  fullAddress,
   healthGroup,
   hostOf,
   openFailureText,
@@ -26,6 +27,14 @@ describe('format', () => {
     expect(sharedUrl('#x=1&u=https%3A%2F%2Fb.example.com')).toBe('https://b.example.com');
     expect(sharedUrl('#u=%E0%A4%A')).toBe('');
     expect(sharedUrl('')).toBe('');
+  });
+
+  it('puts https:// before an address that names no scheme', () => {
+    expect(fullAddress(' a.example.com/x?y=1 ')).toBe('https://a.example.com/x?y=1');
+    expect(fullAddress('//a.example.com')).toBe('https://a.example.com');
+    expect(fullAddress('a.example.com:8080/x')).toBe('https://a.example.com:8080/x');
+    for (const same of ['https://a.example.com', 'http://a.example.com', 'ftp://a.example.com', ''])
+      expect(fullAddress(same)).toBe(same);
   });
 
   it('says times in the browser zone and relative to now', () => {

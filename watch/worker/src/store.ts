@@ -10,7 +10,7 @@
  * suppressed, then confirmed ones go first; never a pending one or the CONFIRMED_KEPT newest confirmed ones); one row
  * per host and per day; request IDs for a day; URL fetch times for URL_MIN_SPACING_MS; events for
  * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the hourly counts (activity.ts) for ACTIVITY_KEPT_MS;
- * operation runs for op-runs.ts's retention, at most MAX_RUNS started and MAX_REFUSED refused ones.
+ * operation runs for @ziyixi/ops-kit's retention, at most its MAX_RUNS started and MAX_REFUSED refused ones.
  *
  * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
  * SQLite Durable Objects, Mail Hero's included; docs/design.md §8). So the bounds are kept where they grow: after an

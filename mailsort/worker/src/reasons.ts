@@ -22,11 +22,6 @@ export type Reason = Exclude<
 
 export const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
   ...COMMON_REASONS,
-  MODEL_FEATURE_RETIRED: {
-    code: Code.FAILED_PRECONDITION,
-    message: 'this former model feature is retired; historical results remain readable',
-    zh: '旧模型回放和嵌入已停用，历史结果仍可查看',
-  },
   LABEL_EXISTS: {
     code: Code.ALREADY_EXISTS,
     message: 'a label holds this ID or name, or a deleted label held the ID',
@@ -91,11 +86,6 @@ export const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     code: Code.FAILED_PRECONDITION,
     message: 'only a blocked consolidation can resume',
     zh: '这次标签整理没有暂停，无需恢复',
-  },
-  REPLAY_ACTIVE: {
-    code: Code.FAILED_PRECONDITION,
-    message: 'a replay evaluation is already running',
-    zh: '回放评估正在运行，请等待它完成',
   },
   CONSOLIDATION_PENDING_WRITES: {
     code: Code.FAILED_PRECONDITION,

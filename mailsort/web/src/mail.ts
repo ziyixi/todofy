@@ -53,7 +53,6 @@ export type PlaceId = (typeof PLACES)[number]['id'];
 export const placeName = (id: string): string => PLACES.find((place) => place.id === id)?.name ?? '';
 export const placeOf = (id: string): MailPlace =>
   PLACES.find((place) => place.id === id)?.place ?? MailPlace.UNSPECIFIED;
-export const placeId = (value: MailPlace): string => PLACES.find(({ place }) => place === value)?.id ?? '';
 
 /** The id of `labels/p2`; a retired label counts as mail without a tier. */
 export function tierOf(label: string): string {

@@ -8,7 +8,7 @@ import { FailureReason, Watch_State, WatchHealthSchema, WatchHealth_Outcome } fr
 import { BackupRestore_State, BackupRestoreSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { PreviewWatchResponseSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { mountApp } from './app.ts';
-import { button, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
+import { button, buttons, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
 
 const text = (root: HTMLElement) => root.textContent ?? '';
 
@@ -84,7 +84,7 @@ describe('every change by time', () => {
     expect(text(document.body)).toContain('已撤销');
   });
 
-  it('都看过了 waits for the lines of the time chosen: after a failed read those of the time before still stand', async () => {
+  it('lines of the time before wait for those of the time chosen, and are gone when these cannot be read', async () => {
     const old = { detectTime: timestampFromMs(NOW - 9 * 24 * 3_600_000) };
     const server = new FakeServer(
       [watch('kettle')],
@@ -94,8 +94,21 @@ describe('every change by time', () => {
     expect([lines(root).length, button(root, '都看过了').disabled]).toEqual([1, false]);
     server.loseNextResponse = '/changes';
     button(root, '28 天').click();
-    await until(() => text(root).includes('网络异常'));
     expect([lines(root).length, button(root, '都看过了').disabled]).toEqual([1, true]);
+    await until(() => text(root).includes('网络异常'));
+    expect([lines(root).length, buttons(root, '都看过了').length]).toEqual([0, 0]);
+    button(root, '7 天').click();
+    await until(() => lines(root).length === 1);
+  });
+
+  it('keeps the lines shown when only the next page of them cannot be read', async () => {
+    const many = Array.from({ length: 23 }, (_, n) => change('kettle', `0mvg0000000001${String(n).padStart(2, '0')}`));
+    const server = new FakeServer([watch('kettle')], many);
+    const root = await mount(server, '/?range=7d');
+    server.loseNextResponse = '/changes';
+    button(root, '更多').click();
+    await until(() => text(root).includes('网络异常'));
+    expect(lines(root)).toHaveLength(20);
   });
 
   it('shows suppressed changes with their reason; ignoring a line updates the watch with the etag, and undo removes it', async () => {
@@ -127,6 +140,32 @@ describe('every change by time', () => {
 });
 
 describe('adding a watch of a whole page', () => {
+  it('previews on Enter, and reads an address typed without https:// as one with it', async () => {
+    const server = new FakeServer();
+    const asked: string[] = [];
+    server.preview = ({ uri }) => {
+      asked.push(uri);
+      return create(PreviewWatchResponseSchema, { normalizedLines: ['Price 100'] });
+    };
+    const root = await mount(server, '/new/whole');
+    type(root, 'input[type="url"]', 'shop.example.com/item');
+    root.querySelector<HTMLFormElement>('form:has(input[type="url"])')?.requestSubmit();
+    await until(() => text(root).includes('Price 100'));
+    expect(asked).toEqual(['https://shop.example.com/item']);
+    expect(root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe('https://shop.example.com/item');
+  });
+
+  it('keeps the name box while a preview ends under it', async () => {
+    const server = new FakeServer();
+    server.preview = () => create(PreviewWatchResponseSchema, { normalizedLines: ['Price 100'] });
+    const root = await mount(server, `/new/whole#u=${encodeURIComponent('https://shop.example.com/')}`);
+    button(root, '预览').click();
+    const name = root.querySelector<HTMLInputElement>('input[name="displayName"]');
+    name?.focus();
+    await until(() => text(root).includes('Price 100'));
+    expect(document.activeElement === name).toBe(true);
+  });
+
   it('prefills the URL from the fragment (/new/whole#u=…), previews, and the block list builds selectors', async () => {
     const server = new FakeServer();
     server.preview = (draft) =>

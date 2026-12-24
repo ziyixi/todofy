@@ -133,9 +133,11 @@ describe('the requests', () => {
 describe('names', () => {
   it('names a public app itself, a private one as Home does, and leaves the rest as they are', () => {
     const extra = [{ id: 'sample', name: '样例' }] as never;
-    expect(['tasks-copies', 'recall', 'sample', 'sample-data', 'other'].map((name) => appName(name, extra))).toEqual([
+    const asked = ['tasks-copies', 'recall', 'mail-hero', 'sample', 'sample-data', 'other'];
+    expect(asked.map((name) => appName(name, extra))).toEqual([
       '任务',
       '浏览记录',
+      '邮件 › 收件',
       '样例',
       '样例 data',
       'other',

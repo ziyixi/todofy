@@ -198,6 +198,12 @@ export function secondsText(seconds: number): string {
   return `${seconds >= 10 ? seconds.toFixed(0) : seconds.toFixed(1).replace(/\.0$/, '')} 秒`;
 }
 
+/** An address as it was typed, with https:// before one that names no scheme. */
+export function fullAddress(typed: string): string {
+  const text = typed.trim();
+  return text === '' || /^[a-z][a-z\d+.-]*:[/]/i.test(text) ? text : `https://${text.replace(/^\/+/, '')}`;
+}
+
 /** The URL of an add-from-phone link's fragment (`/new#u=<encoded url>`), or ''. The fragment never reaches a server. */
 export function sharedUrl(hash: string): string {
   const match = /(?:^#|&)u=([^&]*)/.exec(hash);

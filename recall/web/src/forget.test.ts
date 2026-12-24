@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { FakeServer, page, settle } from './test/fakeServer.ts';
-import { buttonNamed, open, testHost, toastText } from './test/helpers.ts';
+import { buttonNamed, open, testHost, toastText, type } from './test/helpers.ts';
 
 describe('删除这个网站的记录', () => {
   const NAME = '删除这个网站的记录';
@@ -50,6 +50,23 @@ describe('删除这个网站的记录', () => {
     expect(window.location.pathname).toBe('/search');
     expect(root.querySelector('.results')?.textContent).toContain('别的论坛');
     expect(root.querySelector('.results')?.textContent).not.toContain('论坛一');
+  });
+
+  it('counts again what the store holds, and keeps what is typed', async () => {
+    const fake = server();
+    fake.status = { pageCount: 3 };
+    fake.backup = Object.assign(fake.backup, { connected: true, pendingCount: 0 });
+    const root = await open(fake, '/settings');
+    const pages = () => root.querySelector('.kpis')?.textContent ?? '';
+    expect(pages()).toContain('页面3访问');
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="网站或网址前缀"]');
+    if (field === null) throw new Error('no field');
+    type(field, 'half.exa');
+    fake.status = { pageCount: 1 };
+    buttonNamed(root, NAME).click();
+    await settle();
+    expect(pages()).toContain('页面1访问');
+    expect([field.isConnected, field.value]).toEqual([true, 'half.exa']);
   });
 
   it('deletes nothing when the owner says no', async () => {

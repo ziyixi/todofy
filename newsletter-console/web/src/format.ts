@@ -110,7 +110,7 @@ const FAILURE_KINDS: Readonly<Record<string, string>> = {
   model_error: '模型服务出错',
   no_findings: '模型没有找到内容',
   nothing_publishable: '没有可发布内容',
-  storage: 'Newsletter 存储出错',
+  storage: 'Newsletter 引擎存储出错',
   other: '其他错误',
 };
 export const failureKind = (kind: string | undefined, code?: string): string =>
@@ -119,7 +119,7 @@ export const failureKind = (kind: string | undefined, code?: string): string =>
 /** A run's stop code (Run.stop_reason) in words, or null for a code this table does not know. */
 const STOP_REASONS: Readonly<Record<string, string>> = {
   no_publishable_content: '没有可发布内容',
-  workflow_storage: 'Newsletter 存储出错',
+  workflow_storage: 'Newsletter 引擎存储出错',
   workflow_deadline: '超出运行期限',
 };
 export const stopReason = (code: string | undefined): string | null => STOP_REASONS[code ?? ''] ?? null;
@@ -147,8 +147,8 @@ export const callState = (state: string | undefined): Word => lookup(CALL_STATES
 
 const DEPENDENCY_NAMES: Readonly<Record<string, { name: string; note: string }>> = {
   feeds: { name: '订阅源 HTTP', note: '研究员读取的订阅源' },
-  model_router: { name: 'Model Router', note: '每一次模型调用' },
-  todofy: { name: 'Todofy 个人事项', note: '可选，仅你可见' },
+  model_router: { name: '模型路由', note: '每一次模型调用' },
+  todofy: { name: '邮件 › 摘要的个人事项', note: '可选，仅你可见' },
   mail: { name: '邮件服务', note: '投递每日简报' },
   notes_archive: { name: '思源笔记', note: '存档，写在记录之后' },
 };
@@ -273,7 +273,7 @@ export const accessScope = (scope: string | undefined): string | null =>
 const PERSONAL_STATES: Readonly<Record<string, Word>> = {
   current: { label: '已读取', tone: 'ok' },
   empty: { label: '没有相关事项', tone: 'none' },
-  unavailable: { label: 'Todofy 没有可用回答', tone: 'warn' },
+  unavailable: { label: '邮件 › 摘要没有可用回答', tone: 'warn' },
   disabled: { label: '未启用', tone: 'none' },
 };
 export const personalState = (state: string | undefined): Word => lookup(PERSONAL_STATES, state, NOT_RECORDED);

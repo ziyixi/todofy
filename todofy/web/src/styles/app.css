@@ -89,10 +89,6 @@ a {
   gap: var(--space-3);
 }
 
-.page-block {
-  margin-bottom: var(--space-3);
-}
-
 /* Shell: the shared app bar (switcher and tabs, from 720 px) on top; on a phone the tabs are a fixed bottom bar. */
 
 .skip-link {

@@ -160,3 +160,12 @@ def test_a_summary_is_stored_without_a_task_and_a_duplicate_arrival_changes_noth
     worker.trigger_cron()
     assert len(gemini.calls_mentioning(event_id)) == 1
     assert worker.d1(f"SELECT count(*) AS n FROM summaries WHERE event_id='{event_id}'") == [{"n": 1}]
+
+    # A mail turned into a task has the task's ID in its summary's row; an older release kept a notice as its brief.
+    worker.d1(
+        "UPDATE summaries SET task_id = 'task-1', triaged_at = 1, brief = '正文较长：合成说明。',"
+        " summary = '合成结论。'"
+        f" WHERE event_id = '{event_id}'"
+    )
+    converted = worker.event(event_id)
+    assert converted is not None and (converted["task_id"], converted["brief"]) == ("task-1", "合成结论。")
