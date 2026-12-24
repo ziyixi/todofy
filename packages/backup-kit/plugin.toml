@@ -8,6 +8,7 @@ loss = "now"
 loss_text = "这个应用停着一部分工作，新数据可能进不来"
 wait_minutes = 120
 repair = "claude"
+test = "packages/backup-kit/test/store.test.ts"
 note = "部署开关让它停着，或者它正在取回、恢复自己的备份；恢复会自己做完。指标写着“已有数据，备份没有恢复”时照常能用，只是更早的备份没有放回去；换不换回旧备份由主人决定，不要自己恢复。"
 
 [[signals]]
@@ -18,6 +19,7 @@ loss_text = "这几天的新数据还没有备份，出事就找不回来"
 repair = "op"
 op = "backup_now"
 caused_by = [{ code = "backup_failed" }, { code = "maintenance_mode" }]
+test = "packages/backup-kit/test/write.test.ts"
 note = "三天没有完整的备份了。看备份作业记下的错误码和停在哪一步，再看存储桶的绑定。"
 
 [[signals]]
@@ -29,6 +31,7 @@ wait_minutes = 180
 repair = "op"
 op = "backup_now"
 caused_by = [{ code = "maintenance_mode" }]
+test = "packages/backup-kit/test/write.test.ts"
 note = "作业自己会再试。看它记下的错误码和停在哪一步；storage_error 是读数据、写存储桶或代码自己出错。"
 
 [[signals]]
@@ -39,6 +42,7 @@ loss = "later"
 loss_text = "最新的备份可能恢复不出来"
 repair = "claude"
 caused_by = [{ code = "backup_failed" }]
+test = "packages/backup-kit/test/verify.test.ts"
 note = "有分片缺失、大小或校验和对不上、行数不符，或者没能读完；指标是各种问题的计数。看写备份的代码；有了新的完整备份再校验一次，通过后恢复。"
 
 [[signals]]
@@ -59,6 +63,7 @@ loss = "later"
 loss_text = "真出事时，备份可能恢复不出来"
 repair = "claude"
 caused_by = [{ code = "backup_failed" }, { code = "backup_stale" }]
+test = "packages/backup-kit/test/drill.test.ts"
 note = "每月把最新备份恢复到一个临时地方逐行核对，这次没通过。指标里有结果码：backup_not_found、no_backup 是没有完整备份；分片或核对不符是备份和清单对不上。修好发布后会自己重试。"
 
 [[signals]]
@@ -69,4 +74,5 @@ loss = "later"
 loss_text = "很久没有验证过备份真能恢复"
 repair = "claude"
 caused_by = [{ code = "restore_drill_failed" }, { code = "backup_stale" }]
+test = "packages/backup-kit/test/drill.test.ts"
 note = "35 天没有一次通过的演练。看演练记录停在哪里，再看排演练的代码。"
