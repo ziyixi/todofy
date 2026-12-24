@@ -67,9 +67,37 @@ def _gutter_at(runs: list[_Run], a: float, b: float, lo: float, hi: float) -> bo
     return aligned >= 0.4 * len(east) and full_west > 0.35 and full_east > 0.35 and tall > 40
 
 
-def gutters(spans: list[Span], seen: Survey) -> list[float]:
+def _full(widths: list[float]) -> int:
+    """How many lines are about as wide as the widest."""
+    return sum(1 for width in widths if width > 0.9 * max(widths))
+
+
+def _as_elsewhere(runs: list[_Run], strips: list[tuple[float, float]]) -> list[float]:
+    """The middles of the strips that the book's other pages have, where prose stands beside them on this page too.
+
+    A page of formulas or programs, or one with a title and a caption over its columns, does not show them by itself.
+    """
+    found = []
+    for a, b in strips:
+        middle = (a + b) / 2
+        west, east = [r for r in runs if r.x1 <= b], [r for r in runs if r.x0 >= a]
+        across = sum(1 for r in runs if r.x0 < middle < r.x1)
+        prose = [_full([r.x1 - r.x0 for r in west if r.x1 > a - 3]), _full([r.x1 - r.x0 for r in east if r.x0 < b + 3])]
+        # Lines over both columns end those above them, so that a few do no harm beside two columns of prose.
+        few = 0.3 if min(prose) >= 5 else 0.12
+        if min(len(west), len(east)) >= 5 and max(prose) >= 5 and across <= few * len(runs):
+            found.append(middle)
+    return found
+
+
+def gutters(spans: list[Span], seen: Survey, page: int) -> list[float]:
     """The middles of the empty strips between a page's columns; none on a page set in one."""
     runs = [r for r in _runs(spans) if not r.mono]
+    return _own_gutters(runs, seen) or _as_elsewhere(runs, seen.strips.get((page - 1) % 2, []))
+
+
+def _own_gutters(runs: list[_Run], seen: Survey) -> list[float]:
+    """The strips that the page's own lines leave empty."""
     if len(runs) < 12:
         return []
     ordered = sorted(r.x0 for r in runs)
@@ -104,6 +132,13 @@ def gutters(spans: list[Span], seen: Survey) -> list[float]:
     return edges[1:-1]
 
 
+def _small_print(sizes: Counter[float], text: float) -> float:
+    """The size up to which letters are small beside `text`. Sizes a hair apart are one type, and stay together."""
+    edge = 0.78 * text
+    below = max((size for size in sizes if size <= edge), default=0.0)
+    return max((size for size in sizes if edge < size <= 1.02 * below), default=edge)
+
+
 def lines_between(spans: list[Span], cuts: list[float], seen: Survey) -> list[Line]:
     """The printed lines, cut at the gutters; small raised and lowered letters join the line they touch."""
     tall = [s for s in spans if is_big(s)]
@@ -113,9 +148,10 @@ def lines_between(spans: list[Span], cuts: list[float], seen: Survey) -> list[Li
     for s in spans:
         signs[s.size] += len(s.text) if s.math else 0
     limit = max(seen.body, signs.most_common(1)[0][0] if signs and signs.most_common(1)[0][1] > 2 else 0)
+    small_text, small_sign = _small_print(signs, seen.body), _small_print(signs, limit)
 
     def is_small(s: Span) -> bool:
-        return bool(s.text.strip()) and s.size <= 0.78 * (limit if s.math else seen.body)
+        return bool(s.text.strip()) and s.size <= (small_sign if s.math else small_text)
 
     big = sorted((s for s in spans if not is_small(s)), key=lambda s: (s.base, s.x0))
     small = [s for s in spans if is_small(s)]
@@ -143,7 +179,7 @@ def lines_between(spans: list[Span], cuts: list[float], seen: Survey) -> list[Li
             loose.append(s)
     for s in sorted(loose, key=lambda s: (s.base, s.x0)):
         for line in reversed(lines[-20:]):
-            if line.spans[0].size <= 0.78 * seen.body and abs(line.base - s.base) < 2.6 and not _apart(line, s, cuts):
+            if line.spans[0].size <= small_text and abs(line.base - s.base) < 2.6 and not _apart(line, s, cuts):
                 line.spans.append(s)
                 break
         else:
@@ -178,7 +214,11 @@ def _beside(line: Line, s: Span) -> bool:
 def _apart(line: Line, s: Span, cuts: list[float]) -> bool:
     """Whether a gutter runs between a line and a span with nothing printed across it."""
     x0, x1 = min(o.x0 for o in line.spans), max(o.x1 for o in line.spans)
-    return any((x1 <= g + 1 and s.x0 >= g - 1) or (s.x1 <= g + 1 and x0 >= g - 1) for g in cuts)
+    if not any((x1 <= g + 1 and s.x0 >= g - 1) or (s.x1 <= g + 1 and x0 >= g - 1) for g in cuts):
+        return False
+    # A line over both columns may have the space between two of its words just there.
+    ink = [o for o in line.spans if o.text.strip()] or line.spans
+    return max(s.x0 - max(o.x1 for o in ink), min(o.x0 for o in ink) - s.x1) > 0.7 * s.size
 
 
 def side_of(box: Box, cuts: list[float]) -> int | None:

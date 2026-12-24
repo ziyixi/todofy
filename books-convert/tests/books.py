@@ -176,6 +176,57 @@ def catalogue(path: Path) -> None:
     w.doc.save(path)
 
 
+SHORE = (
+    "Ropes were counted at dawn and hung to dry along a white wall, for no harbour keeps its ropes wet; two children "
+    "sorted bells by tone, rang each once, and put any cracked one aside until old smiths came up from town."
+)
+NEAR, FAR = (40, 202), (218, 380)
+ACROSS = "Whoever reads this line reads it from the left to the right, since it was set over both columns at once."
+
+
+def _set(page: pymupdf.Page, words: list[str], edges: tuple[int, int], y: float) -> None:
+    """Words in lines that all fill the column, but for the last."""
+    font, room, size = pymupdf.Font("tiro"), edges[1] - edges[0], 8.9
+    wide = {word: font.text_length(word, size) for word in words}
+    while words:
+        n = 1
+        while n < len(words) and sum(wide[word] for word in words[: n + 1]) + 0.25 * size * n <= room:
+            n += 1
+        line, words = words[:n], words[n:]
+        blank = (room - sum(wide[word] for word in line)) / (n - 1) if words else 0.25 * size
+        x = float(edges[0])
+        for word in line:
+            page.insert_text((x, y), word, fontsize=size, fontname="tiro")
+            x += wide[word] + blank
+        y += 1.2 * size
+
+
+def paper(path: Path) -> None:
+    """A paper in two columns. On its first page more lines run over both than elsewhere, and its last one holds the
+    references, in print that two sizes a hair apart make up, beside a program of short lines."""
+    doc = pymupdf.open()
+    first = doc.new_page(width=WIDTH, height=HEIGHT)
+    first.insert_text((90, 60), "Lamps on Rivers", fontsize=20, fontname="tibo")
+    for k in range(6):
+        _set(first, [*ACROSS.split(), *ACROSS.split()[:3]], (NEAR[0], FAR[1]), 90 + 25 * k)
+    for edges, words in ((NEAR, WORDS), (FAR, SHORE.split())):
+        _set(first, words * 2, edges, 260)
+    for k in range(1, 5):
+        page = doc.new_page(width=WIDTH, height=HEIGHT)
+        for edges, words in ((NEAR, WORDS), (FAR, SHORE.split())):
+            _set(page, (words * 5)[k:], edges, 60)
+    last = doc.new_page(width=WIDTH, height=HEIGHT)
+    for k, name in enumerate(("Heron", "Otter", "Teal", "Swan", "Crane", "Gull", "Tern")):
+        lines = ((f"{name} and others, 1901. On keeping lamps", 7.0), ("beside a river. The Boat Press.", 6.9))
+        for n, (line, size) in enumerate(lines):
+            last.insert_text((NEAR[0] + 8 * n, 60 + 20 * k + 8.4 * n), line, fontsize=size, fontname="tiro")
+    _set(last, WORDS * 2, NEAR, 230)
+    for k, step in enumerate(("while dark", "light(lamp)", "wait(hour)", "count(boats)", "ring(bell)", "note(count)")):
+        last.insert_text((FAR[0] + 10 * (k > 0), 62 + 14 * k), step, fontsize=9, fontname="tiro")
+    last.insert_text((FAR[0], 162), "end while", fontsize=9, fontname="tibo")
+    doc.save(path)
+
+
 def pictures_only(path: Path) -> None:
     """Pages of a scanned book: a picture each, and no letters."""
     pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 60, 80), False)

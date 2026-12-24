@@ -59,6 +59,9 @@ In a book with a text, a page without one stays a picture of the page. In a scan
 and one of 3,251 pages and 7,282 files took seven and a half minutes. The conversion process is capped at
 1.25 GiB (`apart.py`). The Pod also needs room for the service itself, as declared in `app.toml`.
 
+A page whose own lines do not show its columns, as one of formulas or one with a wide title and captions, is read in the
+columns that most lines of the book keep to, where prose stands beside them.
+
 For text pages, conversion and rendering use the same orientation. A short sideways page stays a searchable
 picture if the direction is uncertain. Dotted contents entries need ascending page numbers. Surrounding prose
 stays in the book. Crops are scaled to fit the WebP dimensions.
