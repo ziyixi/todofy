@@ -17,9 +17,9 @@
   },
   "months": {
     "2026-12": {
-      "total_usd": 120,
-      "providers": { "anthropic": 115, "openai": 60 },
-      "callers": { "private-jobs": { "cap_usd": 60, "yield_anthropic_usd": 95 }, "console": { "cap_usd": 4 } }
+      "total_usd": 150,
+      "providers": { "anthropic": 145, "openai": 60 },
+      "callers": { "private-jobs": { "cap_usd": 96, "yield_anthropic_usd": 130 }, "console": { "cap_usd": 4 } }
     },
     "2027-01": {
       "total_usd": 100,
