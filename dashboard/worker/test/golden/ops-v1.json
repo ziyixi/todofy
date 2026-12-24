@@ -530,17 +530,17 @@
         }
       },
       {
-        "code": "ai_quota_exhausted",
-        "severity": "warning",
-        "metrics": {
-          "deferred": 0
-        }
-      },
-      {
         "code": "breaker_tripped",
         "severity": "warning",
         "metrics": {
           "applied_today": 150
+        }
+      },
+      {
+        "code": "ai_quota_exhausted",
+        "severity": "warning",
+        "metrics": {
+          "deferred": 0
         }
       },
       {
