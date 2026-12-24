@@ -29,7 +29,7 @@ import newsletter.workflow.researcher as researcher
 
 Row = Mapping[str, Any]
 INT32_MAX = 2**31 - 1
-# Fleet's thresholds (fleet/worker/src/newsletter-config.ts).
+# Fleet's thresholds (fleet/worker/src/limits.ts).
 CONFIG_STALE = datetime.timedelta(minutes=30)
 CONFIG_FUTURE = datetime.timedelta(seconds=120)
 RUN_STATES = {
@@ -1027,7 +1027,6 @@ def usage_nodes(
                 node_id=node_id,
                 purpose=purpose,
                 usage=usage_totals(records),
-                timed_call_count=len(durations),
                 median_seconds=round(statistics.median(durations), 3)
                 if durations
                 else None,

@@ -58,7 +58,7 @@ export function chartImage(base64: string | undefined): string | null {
   return base64 && BASE64.test(base64) ? `data:image/png;base64,${base64}` : null;
 }
 
-/** The email's chart caption line (newsletter/src/newsletter/charts.py `chart_metadata`), so both say the same. */
+/** The email's chart caption line (newsletter/src/newsletter/figures.py `chart_metadata`), so both say the same. */
 export function chartMetadata(chart: EditionChart): string {
   const metric = (chart.metric ?? '').trim();
   const unit = (chart.unit ?? '').trim();

@@ -53,7 +53,6 @@ def test_the_strip_shows_each_days_scheduled_run(world):
     assert days["2026-10-29"].run == "runs/" + console_world.RUN_29
     assert days["2026-10-28"].run_state == run_pb.Run_State.BLOCKED
     assert days["2026-10-28"].stop_reason == "no_publishable_content"
-    assert days["2026-10-28"].failed_node == "selection"
     assert days["2026-10-28"].edition == ""
     assert (
         days["2026-10-27"].delivery_state
@@ -417,9 +416,7 @@ def test_the_full_edition_numbers_references_as_the_email_does(world):
     assert rendering.render_hash == edition.render_hash
 
 
-def test_unknown_counts_and_latest_delivery_agree_with_monitoring(
-    world, tmp_path
-):
+def test_unknown_counts_agree_with_monitoring(world, tmp_path):
     overview = world.reader.overview(healthy=True)
     # The monitoring snapshot records what it saw; take it on a copy.
     copy = tmp_path / "copy.sqlite3"
@@ -437,15 +434,6 @@ def test_unknown_counts_and_latest_delivery_agree_with_monitoring(
         == (observed["unknown_by_kind"])
     )
     assert overview.service.unknown_count == sum(drain["unknown"].values())
-    latest = observed["latest_delivery"]
-    assert latest is not None
-    assert overview.latest_delivery.delivery.update_time == views.timestamp(
-        latest["time"]
-    )
-    assert (
-        overview.latest_delivery.delivery.state
-        == views.DELIVERY_STATES[latest["state"]]
-    )
     assert overview.service.drain_state == (
         overview_pb.ServiceState_DrainState.ACTIVE
     )
@@ -510,7 +498,7 @@ def test_the_catalog_reads_the_active_bundle_and_recent_runs(world):
     assert catalog.config.revision_url.endswith(console_world.NEW_REVISION)
     assert [d.id for d in catalog.directions] == list(console_world.DIRECTIONS)
     assert catalog.directions[0].title == "AI / ML 候选发现"
-    assert catalog.directions[0].latest_candidate_count == 3
+    assert catalog.directions[0].latest_state == run_pb.RunNode_State.SUCCEEDED
     assert [s.id for s in catalog.sources][-1] == "synthetic-paused-feed"
     assert not catalog.sources[-1].enabled
     arxiv = catalog.sources[1]
@@ -645,7 +633,6 @@ def test_usage_sums_a_range_and_draws_every_day(world):
     week = read(
         service_pb.SummarizeModelUsageRequest(first_issue_date="2026-10-23")
     )
-    assert world.reader.overview(healthy=True).week_usage == week.totals
     everything = read(service_pb.SummarizeModelUsageRequest())
     assert everything.first_issue_date == "2026-10-24"
     assert everything.last_issue_date == "2026-10-29"
@@ -660,7 +647,6 @@ def test_usage_sums_a_range_and_draws_every_day(world):
         for n in everything.nodes
         if n.node_id == "selection" and not n.purpose
     ]
-    assert legacy[0].timed_call_count == 0
     assert legacy[0].median_seconds is None
     day = read(
         service_pb.SummarizeModelUsageRequest(

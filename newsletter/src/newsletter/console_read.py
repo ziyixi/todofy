@@ -29,7 +29,6 @@ import zoneinfo
 
 import ziyixi_proto.newsletter.ui.v1.archive_status_pb as archive_pb
 import ziyixi_proto.newsletter.ui.v1.edition_pb as edition_pb
-import ziyixi_proto.newsletter.ui.v1.model_call_pb as model_call_pb
 import ziyixi_proto.newsletter.ui.v1.newsletter_ui_service_pb as service_pb
 import ziyixi_proto.newsletter.ui.v1.overview_pb as overview_pb
 import ziyixi_proto.newsletter.ui.v1.run_pb as run_pb
@@ -54,8 +53,6 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 MAX_RUNS = 1000
 MAX_EDITIONS = 64
 MAX_CALLS = 200
-# The issue dates Overview.week_usage sums.
-WEEK_DAYS = 7
 STRIP_DAYS = 14
 # Scheduled runs a source's and a node's recent outcomes cover.
 RECENT_RUNS = 7
@@ -109,8 +106,6 @@ _SCHEDULED_FIRST = (
     f" ORDER BY {monitoring_status.IS_SCHEDULED_SQL} DESC, "
     "issue_date DESC, c.rowid DESC"
 )
-# A direction the latest run did not discover.
-_UNSEEN = (run_pb.RunNode_State.UNSPECIFIED, 0)
 _EDITION_COLUMNS = (
     "SELECT e.id, e.request_key, e.state, w.run_id, "
     "json_extract(e.body,'$.issue_date') AS issue_date, "
@@ -841,9 +836,6 @@ class ConsoleReader:
             last_issue_date=last,
             totals=views.usage_totals(records),
             nodes=tuple(views.usage_nodes(calls, definition)),
-            timed_call_count=sum(
-                views.call_seconds(record) is not None for record in records
-            ),
         )
 
     @staticmethod
@@ -948,7 +940,6 @@ class ConsoleReader:
             title=views.text(row["title"]),
             introduction=views.text(row["introduction"]),
             topics=tuple(headings),
-            section_count=len(headings),
             delivery=views.delivery(
                 state=row["delivery_state"],
                 updated_at=row["updated_at"],
@@ -1181,16 +1172,6 @@ class ConsoleReader:
 
     # The overview.
 
-    def _week_usage(self, snap: Snapshot) -> model_call_pb.UsageTotals:
-        """The 7 issue dates ending with the newest that has a run."""
-        _, newest = self._issue_dates(snap)
-        if not newest:
-            return views.usage_totals([])
-        last = datetime.date.fromisoformat(newest)
-        first = last - datetime.timedelta(days=WEEK_DAYS - 1)
-        week = self._usage(snap, first.isoformat(), newest)
-        return week.totals or views.usage_totals([])
-
     def _service(
         self, snap: Snapshot, healthy: bool
     ) -> overview_pb.ServiceState:
@@ -1313,19 +1294,6 @@ class ConsoleReader:
                 self._load_run(snap, latest_rows[0]) if latest_rows else None
             )
             latest_edition = self._latest_edition(snap)
-            delivered = (
-                snap.one(monitoring_status.LATEST_DELIVERY_SQL)
-                if snap.has("editions")
-                else None
-            )
-            delivered_rows = (
-                self._edition_rows(
-                    snap, "WHERE e.id=?", [delivered["id"]], limit=1
-                )
-                if delivered
-                else []
-            )
-            usage = self._week_usage(snap)
             message = self._run_message(snap, latest) if latest else None
             outcomes = latest.lead_sources() if latest else []
             return overview_pb.Overview(
@@ -1335,13 +1303,9 @@ class ConsoleReader:
                 engine_revision=provenance.build_sha() or "",
                 latest_run=message,
                 latest_edition=latest_edition,
-                latest_delivery=self._edition_message(snap, delivered_rows[0])
-                if delivered_rows
-                else None,
                 days=tuple(days),
                 service=self._service(snap, healthy),
                 config=self.config(now),
-                week_usage=usage,
                 dependencies=tuple(
                     views.dependencies(
                         run=self._dependency_run(latest) if latest else None,
@@ -1392,7 +1356,7 @@ class ConsoleReader:
         with self.snapshot() as snap:
             recent = self._scheduled(snap)
             history = self._history(snap)
-            discovered = self._discovered(snap, recent[0] if recent else None)
+            discovered = self._discovered(recent[0] if recent else None)
             candidates = (
                 snap.one("SELECT COUNT(*) FROM candidate_history")
                 if snap.has("candidate_history")
@@ -1442,10 +1406,9 @@ class ConsoleReader:
                         s.enabled and s.direction == identifier
                         for s in registry
                     ),
-                    latest_state=discovered.get(identifier, _UNSEEN)[0],
-                    latest_candidate_count=discovered.get(identifier, _UNSEEN)[
-                        1
-                    ],
+                    latest_state=discovered.get(
+                        identifier, run_pb.RunNode_State.UNSPECIFIED
+                    ),
                 )
                 for identifier, title, instructions in directions
             ),
@@ -1485,31 +1448,19 @@ class ConsoleReader:
             for revision, dates in ordered[:MAX_REVISIONS]
         ]
 
-    def _discovered(
-        self, snap: Snapshot, run: _Run | None
-    ) -> dict[str, tuple[run_pb.RunNode_State, int]]:
+    @staticmethod
+    def _discovered(run: _Run | None) -> dict[str, run_pb.RunNode_State]:
+        """How each direction's search stood in a run."""
         if run is None:
             return {}
         node_id = views.node_of(run.definition, "discovery")
-        result: dict[str, tuple[run_pb.RunNode_State, int]] = {}
-        for attempt in run.attempts:
-            if attempt["node_id"] != node_id or not attempt["item_id"]:
-                continue
-            count = None
-            if snap.has("workflow_artifacts"):
-                count = snap.one(
-                    "SELECT json_array_length(body,'$.candidates') "
-                    "FROM workflow_artifacts WHERE run_id=? AND node_id=? "
-                    "AND item_id=?",
-                    [run.id, node_id, attempt["item_id"]],
-                )
-            result[str(attempt["item_id"])] = (
-                views.NODE_STATES.get(
-                    str(attempt["state"]), run_pb.RunNode_State.UNSPECIFIED
-                ),
-                views.int32(count[0]) if count else 0,
+        return {
+            str(attempt["item_id"]): views.NODE_STATES.get(
+                str(attempt["state"]), run_pb.RunNode_State.UNSPECIFIED
             )
-        return result
+            for attempt in run.attempts
+            if attempt["node_id"] == node_id and attempt["item_id"]
+        }
 
     def _latest_edition(self, snap: Snapshot) -> edition_pb.Edition | None:
         """The newest daily edition, else the newest edition."""
@@ -1583,12 +1534,11 @@ def _budgets(
     for node in definition["nodes"]:
         node_id = str(node["id"])
         durations: list[float] = []
-        counted = overruns = 0
+        overruns = 0
         for run in recent:
             own = [a for a in run.attempts if a["node_id"] == node_id]
             if not own:
                 continue
-            counted += 1
             frozen = views.budget_seconds(run.definition, node_id)
             times = [
                 d
@@ -1610,7 +1560,6 @@ def _budgets(
                 if durations
                 else None,
                 recent_max_seconds=max(durations) if durations else None,
-                recent_run_count=counted,
                 overrun_count=overruns,
             )
         )
@@ -1625,5 +1574,4 @@ def _day(date: str, run: run_pb.Run) -> overview_pb.DayStatus:
         run_state=run.state,
         delivery_state=run.delivery_state,
         stop_reason=run.stop_reason,
-        failed_node=run.failure.node_id if run.failure else "",
     )

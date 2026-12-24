@@ -18,6 +18,7 @@
     "@tanstack/react-query": "catalog:",
     "@ziyixi/offline-shell": "workspace:*",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/query-kit": "workspace:*",
     "@ziyixi/ui-charts": "workspace:*",
     "@ziyixi/ui-kit": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",

@@ -74,6 +74,18 @@ describe('one part over the 14 days', () => {
     expect(sent?.cells.slice(-4).map(({ state }) => state)).toEqual(['warn', 'ok', 'danger', 'ok']);
     expect(sent?.cells[0]).toEqual({ state: 'unknown', text: '尚未运行' });
   });
+
+  it('does not say that an issue was not written while its run is waiting or at work', () => {
+    const written = (['queued', 'running', 'blocked'] as const).map((run_state) => {
+      const day = { date: '2026-10-29', status: { run: 'runs/a', run_state }, run: undefined };
+      return deliveryGrid([day], open).rows[0]?.cells[0];
+    });
+    expect(written).toEqual([
+      { state: 'unknown', text: '排队中' },
+      { state: 'unknown', text: '运行中' },
+      { state: 'danger', text: '没有写成' },
+    ]);
+  });
 });
 
 describe('one part of the newest run', () => {

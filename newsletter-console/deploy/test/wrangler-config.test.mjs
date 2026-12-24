@@ -126,7 +126,7 @@ devSettingsCase({ APP, config, values, INJECTED, secrets, declared: [], source: 
 
 compatibilityDateCase({ APP, config });
 
-test("the console's own workerd Worker runs with the production flags; the fixture beside it needs none", () => {
+test('the workerd test runs the Worker with the production flags', () => {
   const harness = readFileSync(new URL('worker/test/runtime/harness.ts', APP), 'utf8');
   const flags = [...harness.matchAll(/compatibilityFlags:\s*(\[[^\]]*\])/g)].map(([, list]) => list);
   assert.deepEqual(flags, [JSON.stringify(config.compatibility_flags).replaceAll('"', "'")]);

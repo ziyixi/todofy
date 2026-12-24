@@ -24,7 +24,7 @@ _STATE = copy_pb.ArchiveCopy_State
 _JOURNAL = ("notion_entities", "notion_versions", "notion_links")
 _OUTCOME = (
     "a.input AS sent, a.document_id AS document_id, a.outcome AS outcome, "
-    "a.attempts AS attempts, a.retry_at AS retry_at, a.error AS error, "
+    "a.retry_at AS retry_at, a.error AS error, "
     "a.updated_at AS updated_at "
 )
 _ENTITIES = (
@@ -37,7 +37,7 @@ _ENTITIES = (
 _UNSENT = _ENTITIES.replace(
     "LEFT JOIN notes_archive a ON a.key=e.key",
     "LEFT JOIN (SELECT NULL AS input, NULL AS document_id, NULL AS outcome, "
-    "0 AS attempts, 0 AS retry_at, '' AS error, 0 AS updated_at) a ON 0",
+    "0 AS retry_at, '' AS error, 0 AS updated_at) a ON 0",
 )
 
 Entity = dict[str, Any]
@@ -70,7 +70,6 @@ def copy_of(
         return copy_pb.ArchiveCopy(
             state=_STATE.RETRYING,
             error_code=views.text(entity["error"]),
-            attempt_count=views.int32(entity["attempts"]),
             next_retry_time=views.timestamp(entity["retry_at"]),
         )
     if entity["outcome"] == "skipped":
