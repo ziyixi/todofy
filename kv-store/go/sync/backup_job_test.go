@@ -236,6 +236,22 @@ func (s *jobStorage) restoredRows(t *testing.T) int {
 	return len(rows)
 }
 
+func TestBackupSendsOnlyTheChunksStorageDoesNotHave(t *testing.T) {
+	s := newJobStorage(t)
+	dir := t.TempDir()
+	jobData(t, dir)
+	s.look(t, backupJob, dir, "2026-12-21T11:35:00Z", 0)
+	stored := len(s.fake.objects)
+	_, done := s.look(t, backupJob, dir, "2026-12-22T11:35:00Z", 0)
+	// Nothing was written since but what the first backup noted for itself: those pages and the manifest are new.
+	if added := len(s.fake.objects) - stored; s.uploads != added || added >= int(done["snapshot_chunks"].(float64)) {
+		t.Errorf("%d uploads of which %d are new, with %v chunks", s.uploads, added, done["snapshot_chunks"])
+	}
+	if rows := s.restoredRows(t); rows != 21 {
+		t.Errorf("restored %d rows", rows)
+	}
+}
+
 func TestBackupKilledAtAnyRequestIsFinishedByTheNextLook(t *testing.T) {
 	whole := newJobStorage(t)
 	dir := t.TempDir()
@@ -281,7 +297,7 @@ func TestBackupWaitsOutAStorageThatRefuses(t *testing.T) {
 	jobData(t, dir)
 	s.refuse = true
 	for _, now := range []string{"2026-12-22T11:35:00Z", "2026-12-22T12:35:00Z", "2026-12-22T13:35:00Z"} {
-		if _, line := s.look(t, backupJob, dir, now, 0); line["code"] != "upload_refused" {
+		if _, line := s.look(t, backupJob, dir, now, 0); line["code"] != "list_refused" {
 			t.Fatalf("refused look: %v", line)
 		}
 	}

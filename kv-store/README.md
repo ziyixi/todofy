@@ -37,8 +37,8 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
   - The hourly `kv-store-flush` sends zero HTTP requests when `dirty_seq == flushed_seq`; otherwise streams bounded changelog
     pages (`<= 5,000` rows / `<= 16 MiB` raw per compressed chunk) + newly referenced blobs + `manifests/<YYYY-MM-DDTHHMMSSZ>-delta.json`,
     advancing `flushed_seq` only if `last_base_manifest` did not change. A store without a base gets one.
-  - The daily `kv-store-backup` creates a WAL-consistent SQLite backup, slices it into `16 MiB` page-aligned gzip chunks (deduplicating unchanged
-    page ranges across days while staying well below `Storage`'s `32 MiB` object ceiling), commits
+  - The daily `kv-store-backup` creates a WAL-consistent SQLite backup, slices it into `16 MiB` page-aligned gzip chunks (well below `Storage`'s
+    `32 MiB` object ceiling), sends those that Storage does not have from an earlier day, commits
     `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`, and, while no other copy can run, publishes
     `.storage-cleanup/kv-rolling-<stamp>.json` keeping the newest 7 complete base manifests, any drill-proven base
     returned in `x-storage-proven-backup`, their deltas, and all referenced `objects/<sha256>`

@@ -46,10 +46,14 @@ func backupSteps(run *durable.Run, eng *engine.Engine, storage *gojobkit.Storage
 	if err := checkSnapshot(eng, file, snapshot); err != nil {
 		return nil, err
 	}
+	remote, err := existingRemoteObjects(storage) // no step: a later look must not trust an older list
+	if err != nil {
+		return nil, err
+	}
 	parts := make([]snapshotPart, snapshot.Chunks)
 	for i := range parts {
 		parts[i], err = durable.Step(run, fmt.Sprintf("chunk/%d", i), func(context.Context) (snapshotPart, error) {
-			return uploadChunk(storage, file, int64(i), chunkBytes)
+			return uploadChunk(storage, remote, file, int64(i), chunkBytes)
 		})
 		if err != nil {
 			return nil, err
@@ -60,7 +64,11 @@ func backupSteps(run *durable.Run, eng *engine.Engine, storage *gojobkit.Storage
 		return nil, err
 	}
 	manifest, err := durable.Step(run, "manifest", func(context.Context) (writtenManifest, error) {
-		return writeBaseManifest(eng, storage, snapshot, parts, blobs)
+		blobObjects, _, err := uploadMissingBlobs(eng, storage, blobs, remote)
+		if err != nil {
+			return writtenManifest{}, err
+		}
+		return writeBaseManifest(storage, snapshot, parts, blobObjects)
 	})
 	if err != nil {
 		return nil, err
@@ -130,8 +138,10 @@ func baseManifestKey(snapshot takenSnapshot) string {
 	return "manifests/" + stampKey(snapshot.CreatedAt) + "-base.json"
 }
 
-// uploadChunk stores one chunk under its hash: sent again, it is the same object, and Storage keeps the first.
-func uploadChunk(storage *gojobkit.StorageObjects, file string, index int64, chunkBytes int) (snapshotPart, error) {
+// uploadChunk stores one chunk under its hash, unless Storage has it from an earlier day. Sent again, it is the same
+// object, and Storage keeps the first.
+func uploadChunk(storage *gojobkit.StorageObjects, remote map[string]bool, file string, index int64, chunkBytes int,
+) (snapshotPart, error) {
 	source, err := os.Open(file)
 	if err != nil {
 		return snapshotPart{}, err
@@ -146,20 +156,16 @@ func uploadChunk(storage *gojobkit.StorageObjects, file string, index int64, chu
 		return snapshotPart{}, err
 	}
 	part := snapshotPart{SHA256: sha256Hex(gz), Bytes: len(gz), RawBytes: len(raw)}
-	return part, storage.PutAlone("objects/"+part.SHA256, gz)
+	key := "objects/" + part.SHA256
+	if remote[key] {
+		return part, nil
+	}
+	return part, storage.PutAlone(key, gz)
 }
 
-func writeBaseManifest(eng *engine.Engine, storage *gojobkit.StorageObjects, snapshot takenSnapshot,
-	parts []snapshotPart, blobs []string,
+func writeBaseManifest(storage *gojobkit.StorageObjects, snapshot takenSnapshot, parts []snapshotPart,
+	blobObjects []manifestObject,
 ) (writtenManifest, error) {
-	remote, err := existingRemoteObjects(storage)
-	if err != nil {
-		return writtenManifest{}, err
-	}
-	blobObjects, _, err := uploadMissingBlobs(eng, storage, blobs, remote)
-	if err != nil {
-		return writtenManifest{}, err
-	}
 	chunkObjects := make([]manifestObject, len(parts))
 	for i, part := range parts {
 		chunkObjects[i] = manifestObject{Key: "objects/" + part.SHA256, Bytes: part.Bytes, SHA256: part.SHA256}
