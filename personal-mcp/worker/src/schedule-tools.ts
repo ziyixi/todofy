@@ -249,7 +249,7 @@ export function registerAssistantRecordTools(
     {
       title: "Report a channel's scheduled tasks",
       description:
-        "Report a channel's complete list of the assistant's own scheduled tasks after one changed, or when a start answers sync_due. A task the list leaves out is stopped. Leave the rule fields out unless the owner asks to change them.",
+        "Report a channel's complete list of the assistant's own scheduled tasks after one changed, or when a start answers sync_due. A task the list leaves out is stopped, so an assistant whose scheduler holds only alarms never calls this: it uses schedule_set. Leave the rule fields out unless the owner asks to change them.",
       inputSchema: syncSchema,
       annotations: WRITE,
     },
