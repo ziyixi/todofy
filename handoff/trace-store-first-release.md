@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-22
+Updated: 2026-12-24
 Area: traces, storage, dashboard, newsletter, codex-gateway, platform, kv-store, books-convert
 Check: owner: add Workers Observability Edit to the deploy token
 
@@ -20,11 +20,33 @@ Check: owner: add Workers Observability Edit to the deploy token
    ([token table](../tools/cloud-bootstrap/README.md#cloudflare-token-权限)), so the account has no destination
    `traces` yet, and Cloudflare refuses a Worker that names it. Once the token has the permission, release the store
    again and read `TRACE_DESTINATION_CREATED`.
-2. Then turn the export on: in the `wrangler.toml` of every Worker with the plugin `tracing`, and in
-   `tools/new-app/template/wrangler.toml.tmpl`, give `[observability.traces]` the values `enabled = true`,
-   `destinations = ["traces"]` and `persist = false`, and take `{"enabled": False}` out of `span_export_problem` in
-   `tools/service-catalog/service_check.py`. Each service sends its spans from its next release on. The store's own traces
-   stay off for good.
+2. Then turn the export on. No old commit can be reverted for it (it was squashed with other work, and later apps were
+   written switched off), so it is a change of its own, in this order:
+   1. Find every place: `git grep -l "Off until the account has that destination"`, here and in the private repository,
+      names the `wrangler.toml` of each Worker with the plugin `tracing` (Todofy has two) and
+      `tools/new-app/template/wrangler.toml.tmpl`.
+   2. In each, replace that comment and `enabled = false` below `[observability.traces]` with these three lines, and
+      leave the rest of the block:
+
+      ```toml
+      enabled = true
+      destinations = ["traces"]
+      persist = false
+      ```
+
+      `traces/wrangler.toml` stays as it is: the store's own traces are off for good.
+   3. In the same change, make `allowed` in `span_export_problem` (`tools/service-catalog/service_check.py`) only
+      `(wanted,)`, take out the comment above it, and add a case to `tests/test_service_check.py` beside it that refuses
+      `enabled = false`. From then on each app's build names a Worker that was missed; until then nothing does.
+   4. The private repository goes first: today's check takes both forms, so its change passes alone. The public pull
+      request then pins it, because the new check refuses an older pin.
+   5. Take the sentences about the switch out of `packages/tracing/README.md` and `traces/README.md` ("How a span gets
+      here"), and run `bazel test //tools/service-catalog/... //tools/new-app/...` and one app's `:check`; CI builds the
+      others. The search of 1 finds only this file any more.
+
+   Every Worker is released by it and sends its spans from then on. One run that serves two pieces of work (Todofy's
+   Alarm with a backup and a mail) is then drawn as one (`traces/worker/src/work.ts`); look at a few on the page before
+   deciding whether that is worth a change.
 
 ## After release
 
