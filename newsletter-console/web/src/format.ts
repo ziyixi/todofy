@@ -192,7 +192,10 @@ const ARCHIVE_ERRORS: Readonly<Record<string, string>> = {
 export const archiveError = (code: string | undefined): string | null =>
   ARCHIVE_ERRORS[code ?? ''] ?? (code ? `没有存成（${code}）` : null);
 
-/** The configuration's states in Fleet's words (fleet/web/src/details/NewsletterConfigView.tsx): change both together. */
+/**
+ * The configuration's states in the words of Fleet (fleet/web/src/details/NewsletterConfigView.tsx) and Home (the names
+ * of `newsletter_config_*` in newsletter/app.toml): change all three together.
+ */
 const CONFIG_STATES: Readonly<Record<string, Word & { readonly guidance: string }>> = {
   current: { label: '已是上次检查到的版本', tone: 'ok', guidance: '上次检查之后有没有新发布，这里还不知道。' },
   pending: { label: '等着启用', tone: 'unknown', guidance: '生效的配置和要用的不同，等下一次检查。' },
