@@ -603,11 +603,7 @@ button.hour.l5 {
   gap: var(--space-1);
 }
 
-/* On a wide screen the hour stands at the left of its sessions, and a session says what was read. */
-.session-titles {
-  display: none;
-}
-
+/* On a wide screen the hour stands at the left of its sessions, and a session's host in a column of its own. */
 @container (min-width: 860px) {
   .hour-block {
     grid-template-columns: 4.5rem minmax(0, 1fr);
@@ -624,16 +620,6 @@ button.hour.l5 {
   .session-line > .session-site {
     flex: 0 0 15rem;
   }
-
-  .session-line > .session-titles {
-    display: block;
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 
 .hour-head {
@@ -642,7 +628,7 @@ button.hour.l5 {
   font-weight: 500;
 }
 
-/* A session's row: badge, host (cut with …), time, focus and pages; the whole row opens its pages. */
+/* A session's row: badge, host and titles (each cut with …), time, focus and pages; the whole row opens its pages. */
 button.session-main {
   justify-content: flex-start;
   width: 100%;
@@ -681,6 +667,14 @@ button.session-main:focus-visible {
   white-space: nowrap;
 }
 
+.session-titles {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-time,
 .session-figures {
   flex: none;
@@ -692,23 +686,38 @@ button.session-main:focus-visible {
   font-size: 13px;
 }
 
-/* A narrow list (a phone): the host takes the first line whole, the time and figures a muted second line under it. */
-@container (max-width: 480px) {
+/* A narrow list (a phone): the first title takes the first line, the host, time and figures a muted second line under
+   it, and the device only when the day has another one to tell it from. The badge stands in the row's indent. */
+@container (width < 860px) {
   .session-line {
     flex-wrap: wrap;
     row-gap: 0;
+    padding-left: 36px;
+  }
+
+  .session-line > .badge {
+    order: -1;
+    margin-left: -36px;
+  }
+
+  .session-titles {
+    order: -1;
+    flex-basis: 100%;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .session-more,
+  .one-device .session-device {
+    display: none;
   }
 
   .session-site {
-    flex-basis: calc(100% - 36px);
-  }
-
-  .session-time {
-    margin-left: 36px;
-  }
-
-  .session-figures::before {
-    content: '· ';
+    flex-grow: 0;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 400;
   }
 }
 

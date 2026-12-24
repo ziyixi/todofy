@@ -33,8 +33,8 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
   hour's, day's or site's own chart and the pages in it. Back retraces those choices and returns from page detail
   to the same window. The box on top searches.
 - **时间线** (`/day/<date>`): a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus
-  (a tap jumps to the hour), and the day's sessions by site, each opening to its pages. After a change of local
-  day or five minutes since the last render, returning to a visible overview or diary refreshes the dates and header. An open
+  (a tap jumps to the hour), and the day's sessions by site with what was read there (on a phone the first title), each
+  opening to its pages. After a change of local day or five minutes since the last render, returning to a visible overview or diary refreshes the dates and header. An open
   window, active input or unfinished search keeps its place.
 - **查找** (`/search`): words and phrases over titles, URLs and the first 32 KiB of each page's latest text. Each result
   says when the page was read last, for how long and how often. The time chart counts each page once, at its
