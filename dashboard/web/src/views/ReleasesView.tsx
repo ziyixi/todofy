@@ -5,7 +5,7 @@ import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_histo
 import type { ReleasesView as ReleasesData, UnitRelease } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { toApiError } from '../api/client';
 import { useReleaseHistory, useReleasesView } from '../api/queries';
-import { PageUnread, ReadAgain } from '../components/PageRead';
+import { PageUnread, ReadAgain, usePageAge } from '../components/PageRead';
 import { Parts, type Part } from '../components/Parts';
 import { ReleaseBoard, ReleaseDetail, type ReleasePick } from '../components/ReleaseCharts';
 import { Empty, Notice, Pill, Row, Rows, Section, Table, Time } from '../components/ui';
@@ -288,6 +288,7 @@ export function ReleasesView({ registry, now }: { registry: Reg; now: Date }) {
   const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
   const days = useMemo(() => lastDays(at), [at]);
   const view = query.data;
+  usePageAge(view?.ledger.checked_at ?? null);
   if (view === undefined) return <PageUnread query={query} failed="读不到发布记录" />;
   const note = LEDGER_NOTE[view.ledger.status];
   const stale = query.isError ? query : past;

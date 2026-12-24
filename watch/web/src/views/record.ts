@@ -1,6 +1,7 @@
 /**
  * Every change by the time it was found (`/?range=7d`): the time is chosen over a chart of the changes a day, and those
- * found in it stand under it, one line each. A line opens its window, which marks the change read.
+ * found in it stand under it, one line each. A line opens its window, which marks the change read; 都看过了 beside those
+ * not read marks all of that time, and its toast takes it back.
  */
 import {
   chartBox,
@@ -20,7 +21,7 @@ import {
 } from '@ziyixi/ui-charts';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Change_State, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { el, emptyState, kitButton, kitLink, segmented } from '@ziyixi/ui-dom';
+import { el, emptyState, kitButton, kitLink, segmented, toast } from '@ziyixi/ui-dom';
 import {
   changeHours,
   changesWithin,
@@ -30,7 +31,7 @@ import {
   type ChangeHours,
   type History,
 } from '../activity.ts';
-import { api, errorMessage, listAllWatches } from '../api.ts';
+import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../api.ts';
 import type { ViewContext } from '../app.ts';
 import { changeText, ms, SUPPRESSION, watchIdOf } from '../format.ts';
 import { CHANGED, FILTERED, openChange, type WindowData } from './windows.ts';
@@ -145,39 +146,95 @@ function chartPanel({ days, hours }: Found, asked: Asked, choose: (next: Partial
   );
 }
 
+const rangeTimes = (span: Span) => ({ startTime: timestampFromMs(span[0]), endTime: timestampFromMs(span[1]) });
+
+/**
+ * Marks what was not read of `span` and was confirmed by `seen` as read, with 撤销 in the toast for just those; `done`
+ * shows the list anew.
+ */
+async function readAll(span: Span, seen: number, done: () => void): Promise<void> {
+  const parent = ALL_CHANGES;
+  const mark = {
+    parent,
+    ...rangeTimes(span),
+    latestResolveTime: timestampFromMs(seen),
+    requestId: newRequestId(),
+  };
+  const { names } = await withRetry(() => api.acknowledgeChanges(mark));
+  done();
+  if (names.length === 0) return;
+  const undo = async () => {
+    const back = { parent, names, requestId: newRequestId() };
+    try {
+      await withRetry(() => api.unacknowledgeChanges(back));
+      toast('已撤销');
+      done();
+    } catch (error) {
+      toast(errorMessage(error), { tone: 'danger' });
+    }
+  };
+  toast(`${String(names.length)} 处都算读过了`, { action: { label: '撤销', run: () => void undo() } });
+}
+
 /** The changes found in the time asked for, a page of them at first. `open` opens one. */
 function changeList(open: (change: Change) => void, choose: (next: Partial<Asked>) => void) {
   const box = el('div');
   let asked: Asked | null = null;
   let changes: Change[] = [];
+  /** What `changes` answer: not `asked` while that is read, nor when it could not be. */
+  let listed: Asked | null = null;
   let tail: HTMLElement | null = null;
   const paint = () => {
     if (asked === null) return;
     const { shown } = asked;
+    const aside = el(
+      'div',
+      { class: 'record-which' },
+      shown === 'new' && changes.length > 0 && allRead(asked),
+      segmented('看哪些', CHOICES, shown, (next) => choose({ shown: next })),
+    );
     box.replaceChildren(
       panel(
-        { title: '变了什么', aside: segmented('看哪些', CHOICES, shown, (next) => choose({ shown: next })) },
+        { title: '变了什么', aside },
         changes.length > 0 && records({ label: '变化', groups: recordGroups(changes, open) }),
         tail ?? (changes.length === 0 && emptyState(SHOWN[shown].none)),
       ),
     );
   };
+  /**
+   * Nobody saw what was confirmed after the lines shown: the time chosen lasts until midnight, and a change is told
+   * under the time it was found, however long its second look took.
+   */
+  const allRead = ({ span }: Asked) => {
+    const seen = Math.max(...changes.map(({ resolveTime }) => ms(resolveTime) ?? 0));
+    const link = kitLink(
+      '都看过了',
+      () => {
+        link.disabled = true;
+        readAll(span, seen, () => void (asked !== null && show({ ...asked }))).catch((error: unknown) => {
+          link.disabled = false;
+          toast(errorMessage(error), { tone: 'danger' });
+        });
+      },
+      { disabled: listed !== asked },
+    );
+    return link;
+  };
   const status = (text: string) => el('p', { class: 'status', role: 'status' }, text);
   /** Reads the first page, or the one after it; an answer to what is no longer asked is dropped. */
   const load = async (wanted: Asked, pageToken = ''): Promise<void> => {
-    const [startTime, endTime] = wanted.span.map((at) => timestampFromMs(at));
     const { filter } = SHOWN[wanted.shown];
     try {
       const page = await api.listChanges({
         parent: ALL_CHANGES,
         filter,
-        startTime,
-        endTime,
+        ...rangeTimes(wanted.span),
         pageSize: PAGE,
         pageToken,
       });
       if (asked !== wanted) return;
       changes = pageToken === '' ? page.changes : [...changes, ...page.changes];
+      listed = wanted;
       const more = () => {
         tail = status('加载中…');
         paint();
@@ -191,16 +248,17 @@ function changeList(open: (change: Change) => void, choose: (next: Partial<Asked
     box.removeAttribute('aria-busy');
     paint();
   };
+  /** The lines shown stay, paler, until the ones asked for are there. */
+  const show = (next: Asked): Promise<void> => {
+    tail = changes.length === 0 ? status('加载中…') : null;
+    asked = next;
+    box.setAttribute('aria-busy', 'true');
+    paint();
+    return load(next);
+  };
   return {
     box,
-    /** The lines shown stay, paler, until the ones asked for are there. */
-    show: (next: Asked): Promise<void> => {
-      tail = changes.length === 0 ? status('加载中…') : null;
-      asked = next;
-      box.setAttribute('aria-busy', 'true');
-      paint();
-      return load(next);
-    },
+    show,
     read: (names: readonly string[]) => {
       for (const change of changes) if (names.includes(change.name)) change.state = Change_State.ACKNOWLEDGED;
       paint();

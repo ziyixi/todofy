@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeclaredJob } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
-import { everyText, keptSince, reasonText, runsOf, standingOf, tookText } from '../lib/jobs';
+import { everyText, keptSince, reasonText, recordsReadAt, runsOf, standingOf, tookText } from '../lib/jobs';
 import { healthy, NOW } from '../test/fixtures';
 import { freezeClock, instead, onlyOnce, PATHS, renderApp, serve, shellRead } from '../test/harness';
 import { jobOverview, jobRun } from '../test/jobs-fixtures';
@@ -62,6 +62,10 @@ describe('a job in words', () => {
     expect(label(withRuns([]))).toBe('还没跑过');
     expect(label(withRuns([run({ ...open, error })]))).toBe('等着再试');
     expect(label(withRuns([run({ state: 'failed', error })]))).toBe('上次没做成');
+    // Mail Hero's snapshot after its second try: its slot is still open, and no try follows.
+    expect(label(withRuns([run({ ...open, attempt_count: 2, error: { ...error, retryable: false } })]))).toBe(
+      '上次没做成',
+    );
     expect(label(withRuns([run(open)]))).toBe('在做');
     expect(label(withRuns([run()]))).toBe('正常');
   });
@@ -105,13 +109,13 @@ describe('后台任务', () => {
     renderApp('#/jobs');
     expect(await screen.findByRole('heading', { level: 1, name: '后台任务' })).toBeInTheDocument();
     expect(facts()).toHaveTextContent('任务 5 个');
-    expect(facts()).toHaveTextContent('晚了 监视备份');
+    expect(facts()).toHaveTextContent('晚了 网页监视备份');
     expect(facts()).toHaveTextContent('看不到记录 整库备份');
     const troubles = screen.getByRole('region', { name: '不顺利的几次' });
     expect(troubles).toHaveTextContent('没做成，试了 5 次，过了时限还没做成');
     expect(troubles).toHaveTextContent('重试后做完，试了 2 次');
 
-    const mail = await openJob(user, '收件备份');
+    const mail = await openJob(user, '邮件 › 收件的快照备份');
     expect(mail).toHaveTextContent('每天 12:17');
     expect(mail).toHaveTextContent('到点后 20 小时');
     expect(mail).toHaveTextContent('9/29 12:17做完，用了 7 分钟');
@@ -137,6 +141,22 @@ describe('后台任务', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
   });
 
+  it('says in the header how old the records are, by the newest status that held one, not by when Home was read', async () => {
+    freezeClock();
+    const base = jobOverview(now);
+    const at = (hours: number) => new Date(now - hours * HOUR).toISOString();
+    // Home reads its own record with every answer.
+    const jobs = (base.jobs ?? []).map((job) =>
+      job.read_time === undefined ? job : { ...job, read_time: job.entry === 'home' ? at(0) : at(3) },
+    );
+    expect(recordsReadAt(jobs, 'home')).toBe(at(3));
+    expect(recordsReadAt([declared('home-backup')], 'home')).toBeNull();
+    serve({ ...healthy(), jobs: { ...base, jobs } });
+    renderApp('#/jobs');
+    await waitFor(() => expect(facts()).toHaveTextContent('任务 5 个'));
+    expect(screen.getByRole('button', { name: '刷新' })).toHaveAccessibleDescription(/^数据 ?3小时前/);
+  });
+
   it('says that the records could not be read again, and keeps what it has', async () => {
     freezeClock();
     const base = healthy();
@@ -160,7 +180,7 @@ describe('后台任务', () => {
     const chart = await screen.findByRole('region', { name: '最近 7 天跑得怎样' });
     // 17:00Z less seven hours is 18:00 in Shanghai.
     expect(
-      within(chart).getByRole('button', { name: /^Home 备份，9\/29 18:00.*这以前的没有保留，只留最近 8 次/ }),
+      within(chart).getByRole('button', { name: /^个人控制台备份，9\/29 18:00.*这以前的没有保留，只留最近 8 次/ }),
     ).toBeInTheDocument();
     // The daily job's eight runs fill the seven days.
     expect(within(chart).getAllByRole('button', { name: /没有保留/ })).toHaveLength(1);

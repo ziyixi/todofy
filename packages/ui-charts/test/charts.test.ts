@@ -930,9 +930,14 @@ describe('history', () => {
   it('puts many days together, and shows finer parts of the chosen time when it has them', () => {
     const many = Array.from({ length: 400 }, (_, index) => new Date(2025, 0, 1 + index).getTime());
     const values = many.map(() => 1);
-    const long = shown(null, { at: many, to: new Date(2025, 0, 401).getTime(), series: [{ name: '封', values }] });
+    const onGrain = vi.fn();
+    const all = { at: many, to: new Date(2025, 0, 401).getTime(), series: [{ name: '封', values }], onGrain };
+    const long = shown(null, all);
     expect(long.columnsOf().length).toBeLessThan(144);
     expect(long.columnsOf().at(-1)).toMatch(/，7$/);
+    expect(onGrain).toHaveBeenLastCalledWith(7);
+    shown([many[300]!, many[330]!], all);
+    expect(onGrain).toHaveBeenLastCalledWith(1);
 
     const hours = Array.from({ length: 24 }, (_, index) => new Date(2026, 11, 4, index).getTime());
     const detail = { at: hours, to: day(5), series: [{ name: '封', values: hours.map((_, index) => index) }] };

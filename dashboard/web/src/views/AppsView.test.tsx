@@ -8,9 +8,11 @@ import {
   apiError,
   freezeClock,
   installAuthenticator,
+  instead,
   json,
   openPart,
   passkeyAnswer,
+  pending,
   renderApp,
   SECRET,
   serve,
@@ -261,7 +263,7 @@ describe('应用', () => {
     await openPart('用量');
     const usage = within(screen.getByRole('region', { name: '用量' }));
     expect(usage.getByRole('table', { name: 'Worker' })).toHaveTextContent('mail-hero');
-    expect(usage.getByRole('table', { name: '存储' })).toHaveTextContent('mail-hero 邮件存储');
+    expect(usage.getByRole('table', { name: '存储' })).toHaveTextContent('邮件 › 收件的原件');
     await openPart('历史事项');
     const items = within(screen.getByRole('region', { name: '历史事项' }));
     expect(items.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(
@@ -545,6 +547,42 @@ describe('应用', () => {
         name: '立即运行金丝雀',
       }),
     ).toBeInTheDocument();
+  });
+
+  it('says of releases, items and copies it could not read that it could not, never that there are none', async () => {
+    freezeClock();
+    serve({ ...healthy(), releaseHistory: null, records: { 'mail-hero': null }, overview: null });
+    renderApp('#/apps/mail-hero');
+    await waitFor(() => expect(screen.getByRole('region', { name: '上次上线' })).toHaveTextContent('读不到'));
+    expect(screen.getByRole('region', { name: '上次上线' })).not.toHaveTextContent('没有记录到上线');
+    const weeks = screen.getByRole('region', { name: '这两周' });
+    await waitFor(() => expect(weeks).toHaveTextContent('事项读不到'));
+    expect(weeks).toHaveTextContent('上线读不到');
+    expect(weeks).not.toHaveTextContent(/(?:上线|事项)没有/);
+    expect(screen.getByRole('region', { name: '上次备份' })).toHaveTextContent('第二副本和读回校验 读不到');
+    const items = await openPart('历史事项');
+    expect(items).toHaveTextContent('无法读取事项：读取失败');
+    const backup = await openPart('备份');
+    expect(within(backup).getByText('第二副本').closest('.fact')).toHaveTextContent('第二副本读不到');
+  });
+
+  it('says that the answers are on their way while they are, not that there is nothing', async () => {
+    freezeClock();
+    serve(healthy());
+    instead(PATHS.releaseHistory, pending);
+    renderApp('#/apps/mail-hero');
+    expect(await screen.findByRole('region', { name: '上次上线' })).toHaveTextContent('读取中');
+    expect(screen.getByRole('region', { name: '这两周' })).toHaveTextContent('上线读取中');
+  });
+
+  it('counts no requests of an app before the usage was read', async () => {
+    freezeClock();
+    serve({ ...healthy(), cloudflare: analyticsUnavailable().cloudflare });
+    renderApp('#/apps/mail-hero');
+    await waitFor(() => expect(screen.getByRole('region', { name: '今天的错误' })).toHaveTextContent('还没有读到用量'));
+    expect(screen.getByRole('region', { name: '今天的错误' })).not.toHaveTextContent('次请求');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('今天的请求 —');
+    expect(await openPart('用量')).toHaveTextContent('还没有读到用量。');
   });
 
   it('says under 上次备份 that an app reports none when its status shows it does not', async () => {

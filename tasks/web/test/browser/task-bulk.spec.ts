@@ -16,6 +16,16 @@ test('Select mode, Shift-click ranges and Select all drive bulk priority, label,
     title: 'Synthetic bulk destination',
     color: '#a146ba',
   });
+  // Before its parent by sort order alone, as the flat list had it.
+  const nested = await createResource(request, 'projects', {
+    title: 'Synthetic bulk subproject',
+    parent_id: destination.id,
+    sort_order: -1,
+  });
+  const section = await createResource(request, 'sections', {
+    title: 'Synthetic bulk section',
+    project_id: destination.id,
+  });
   const label = await createResource(request, 'labels', {
     title: 'synthetic-bulk-label',
     color: '#246fe0',
@@ -83,9 +93,26 @@ test('Select mode, Shift-click ranges and Select all drive bulk priority, label,
       exact: true,
     })
     .click();
-  await pick(bar, 'Move selected tasks', destination.title);
+  // Move to… opens a single task's project picker: a search, each project's sections, then its subprojects.
+  const move = bar.getByRole('combobox', { name: 'Move selected tasks: Move to…', exact: true });
+  await move.click();
+  const search = page.getByRole('combobox', { name: 'Search projects and sections', exact: true });
+  await expect(search).toBeFocused();
+  // The words for no result take no room above the results.
+  await expect(page.locator('.property-empty')).toHaveCSS('height', '0px');
+  const titles = await page.getByRole('option').allTextContents();
+  const first = titles.indexOf(destination.title);
+  expect(titles.slice(first, first + 3)).toEqual([destination.title, section.title, nested.title]);
+  // The selected tasks may stand in several projects, so none is checked.
+  await expect(page.getByRole('option', { selected: true })).toHaveCount(0);
+  await move.click();
+  await expect(search).toHaveCount(0);
+  await move.click();
+  await search.fill('bulk section');
+  await page.getByRole('option', { name: section.title }).click();
   await expect(title(1)).toHaveCount(0);
-  for (const task of tasks.slice(0, 3)) expect((await read(task.id)).project_id).toBe(destination.id);
+  for (const task of tasks.slice(0, 3))
+    expect(await read(task.id)).toMatchObject({ project_id: destination.id, section_id: section.id });
 
   await title(4).click();
   await bar.getByRole('button', { name: 'Delete', exact: true }).click();

@@ -33,7 +33,8 @@ export interface Run {
 function kindOf({ state, attempt_count: tries = 0, error }: Operation): RunKind {
   if (state === 'succeeded') return tries > 1 ? 'retried' : 'ok';
   if (state === 'failed' || state === 'cancelled') return 'failed';
-  if (error !== undefined) return 'waiting';
+  // Not over, yet its application does not try it again by itself (Mail Hero's snapshot after its second try).
+  if (error !== undefined) return error.retryable === true ? 'waiting' : 'failed';
   return tries === 0 ? 'due' : 'running';
 }
 
@@ -86,6 +87,15 @@ export function standingOf(declared: DeclaredJob): Standing {
   return last.kind === 'running' || last.kind === 'due'
     ? { label: '在做', tone: 'info' }
     : { label: '正常', tone: 'ok' };
+}
+
+/**
+ * From when the records are: the newest status one of them came with. Home reads its own (`home`) with every answer, so
+ * they say nothing of the others; null while no other is there.
+ */
+export function recordsReadAt(jobs: readonly DeclaredJob[], home: string | undefined): string | null {
+  const times = jobs.flatMap(({ entry, read_time: at }) => (entry === home || at === undefined ? [] : [at]));
+  return times.toSorted((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
 }
 
 const REASONS: Readonly<Record<string, string>> = {

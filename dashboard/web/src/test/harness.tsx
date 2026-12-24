@@ -122,7 +122,7 @@ export function freezeClock(at: Date = NOW): void {
   vi.setSystemTime(at);
 }
 
-/** A scenario's answer to a GET of the registry, a view or the synthetic signing key; null for another path. */
+/** A scenario's answer to a GET of the registry, or a view; null for another path. */
 function viewAnswer(current: Scenario, path: string): Response | null {
   if (path === PATHS.registry) return json(current.registry);
   if (path === PATHS.home) return json(current.home);
@@ -197,7 +197,7 @@ function requestsAnswer(current: Scenario, path: string, query: URLSearchParams)
 }
 
 /**
- * Serves a scenario's GETs (registry, the four views and the synthetic signing key); anything else goes to `other` (mutations, the
+ * Serves a scenario's GETs (registry and the four views); anything else goes to `other` (mutations, the
  * refreshes) or answers NOT_FOUND. Each view may be a function, to change between requests.
  */
 export function serve(

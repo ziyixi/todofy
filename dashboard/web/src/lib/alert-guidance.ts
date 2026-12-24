@@ -33,19 +33,25 @@ const RELEASE_UNVERIFIED = guide(
 /** No new complete backup. */
 const BACKUP_MISSING = guide(
   '没有新的完整成功备份记录，部署成功不能替代数据备份。',
-  '查看应用的备份状态和安全错误码，修复后请求一次备份；成功记录同步后该问题会恢复。',
+  '查看应用的备份状态和安全错误码，修好原因；备份会自己再试，下一次每日备份也照常做，做成后该问题会恢复。',
+);
+
+/** The same of Mail Hero, whose snapshot can wait for the owner to ask for the next one. */
+const SNAPSHOT_MISSING = guide(
+  BACKUP_MISSING.explanation,
+  '查看应用的备份状态和安全错误码，修复后按 mail-hero/docs/native-backup.md 请求一次备份；成功记录同步后该问题会恢复。',
 );
 
 /** The latest backup not copied to the second copy in time. */
 const SECOND_COPY_LATE = guide(
   'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
-  '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖；storage_not_connected、storage_restoring、list_failed：新账户的应用在等 Storage 恢复完、连接 Dropbox 后取回旧副本，每小时自己再试），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
+  '按提醒里的结果码查看（caller_not_allowed：「存储」还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖；storage_not_connected、storage_restoring、list_failed：新账户的应用在等「存储」恢复完、连接 Dropbox 后取回旧副本，每小时自己再试），失败的复制一小时后从停下处重试，每份备份 3 次；还不成时，「存储」或 Dropbox 出错的每 3 小时接着试，其余的等下一份备份；复制完成后该问题恢复。',
 );
 
 /** The code repositories' backup or its drill overdue. */
 const CODE_BACKUP_LATE = guide(
-  '代码仓库的每日备份（GitHub Actions 的 code-backup 工作流，两个仓库写进 Storage 的 Dropbox 命名空间 code-copies）超过 36 小时没有完成，或超过 8 天没有一次从 Dropbox 读回恢复成功的演练。',
-  '在 GitHub Actions 打开 code-backup 在 main 上最近的运行，按失败行的结果码处理（tools/code-backup/README.md）；修好后手动运行一次，备份和演练写进 Storage 后自动恢复。',
+  '代码仓库的每日备份（GitHub Actions 的 code-backup 工作流，两个仓库写进「存储」的 Dropbox 命名空间 code-copies）超过 36 小时没有完成，或超过 8 天没有一次从 Dropbox 读回恢复成功的演练。',
+  '在 GitHub Actions 打开 code-backup 在 main 上最近的运行，按失败行的结果码处理（tools/code-backup/README.md）；修好后手动运行一次，备份和演练写进「存储」后自动恢复。',
 );
 
 /** A database or a bucket over the size its app declares. */
@@ -63,7 +69,7 @@ const RESTORE_DRILL_MISSING = guide(
 /** Mail processing or delivery records that need handling. */
 const MAIL_RECORDS_FAILED = guide(
   '邮件处理或目标投递出现了需要处理的记录。',
-  '打开邮件 › 收件查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。',
+  '打开「邮件 › 收件」查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。',
 );
 
 /** The guidance of each code that has its own, whatever its source (a code of one source is checked first). */
@@ -140,7 +146,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   ),
   host_component_outdated: guide(
     '服务器上的 k3s 比仓库 platform/versions.json 钉住的版本旧。',
-    '新版本合并后由集群里的 k3s 官方升级任务自动换上，发布流程会等它完成；一直没换上时，在 GitHub 查看最近一次发布里 k3s 那一步的结果。观察器下一轮报告会清掉这条提示。',
+    '新版本合并后由集群里的 k3s 官方升级任务自动换上，发布流程不等它；一直没换上时，打开服务器的工作负载表，看「k3s 升级送达」那一行。观察器下一轮报告会清掉这条提示。',
   ),
   workload_image_pull_failed: guide(
     '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',
@@ -164,11 +170,11 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   ),
   newsletter_delivery_accepted: guide('最近一次邮件已被邮件服务接管。', '无需操作。'),
   newsletter_paused: guide(
-    'Newsletter 正在排空或已冻结，新任务暂时不会开始。',
+    '每日简报正在排空或已冻结，新任务暂时不会开始。',
     '打开服务器查看发布阶段；确认发布完成或处理暂停原因后，通过对应发布操作恢复。',
   ),
   newsletter_unavailable: guide(
-    '最新观测未确认 Newsletter 进程可用。',
+    '最新观测未确认每日简报的进程可用。',
     '打开服务器核对 Pod、进程和当前发布；恢复服务后刷新状态。',
   ),
   host_never_seen: HOST_UNSEEN,
@@ -221,23 +227,23 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   ),
   start_stuck: guide(
     '自动化流程的定时触发源已有两小时以上没有答复（或从未答复过），暂时无法发现新变化。',
-    '检查对应上游服务（如 Watch）的状态；拉取恢复后自动消除。',
+    '检查对应上游服务（如网页监视）的状态；拉取恢复后自动消除。',
   ),
   conversion_stuck: guide(
     '书架上有书等了两小时还没转换完。已经在书架上的书照常能读。',
     '看服务器面板里书架转换的运行状态；它恢复后自己接着转，书不用重新上传。',
   ),
   mac_app_behind: guide(
-    'Mac 版 Tasks 每半小时把在用的版本报给 Tasks，Tasks 每小时读一次更新源里的最新发布：在用版本已累计落后最新发布 6 小时以上（Mac 睡眠或应用关着的时间不算）。应用每小时自己检查更新，下载后在没人用时（在后台，或 10 分钟没有操作且没开着任务详情）安装并重启，落后这么久说明它没有装上。',
-    '由运维修复运行按 Tasks 的 mac_app 记录和应用的更新代码处理；应用报告的版本赶上最新发布（或更新到更新的版本）后自动恢复，一周没有报告则不再提示。',
+    '「任务」的 Mac 应用每半小时报一次在用的版本，「任务」每小时读一次更新源里的最新发布：在用版本已累计落后最新发布 6 小时以上（Mac 睡眠或应用关着的时间不算）。它每小时自己检查更新，下载后在没人用时（在后台，或 10 分钟没有操作且没开着任务详情）安装并重启，落后这么久说明它没有装上。',
+    '由运维修复运行按「任务」的 mac_app 记录和应用的更新代码处理；应用报告的版本赶上最新发布（或更新到更新的版本）后自动恢复，一周没有报告则不再提示。',
   ),
   machine_auth_refused: guide(
-    '一天内很多请求带着不在用的 Storage 密钥，都在进入存储对象前被拒绝。',
+    '一天内很多请求带着不在用的「存储」密钥，都在进入存储对象前被拒绝。',
     '把仍用已撤销密钥的应用换成新密钥；拒绝不会触达数据。',
   ),
   second_copy_retention_held: guide(
     'Dropbox 第二副本里有比当前快照更早的另一条快照链（迁到新账户，或邮件协调器丢了状态），可能是那些邮件仅存的一份；滚动保留为此暂停 60 天，不退役它们。',
-    '需要旧邮件就在「暂停还剩」的天数内按 Mail Hero 原生备份文档从第二副本下载并恢复；不需要就等暂停结束，之后照常退役（先进回收站 14 天）。无法核对快照来源时先查 Storage 是否已发布读取接口。',
+    '需要旧邮件就在「暂停还剩」的天数内按 mail-hero/docs/native-backup.md 从第二副本下载并恢复；不需要就等暂停结束，之后照常退役（先进回收站 14 天）。无法核对快照来源时先查「存储」是否已发布读取接口。',
   ),
   vault_copy_stale: guide(
     '这个应用在用的凭据里，有的在 owner 的离线副本里没有当前值（换过密钥或重新授权后没有更新副本，或从没存进去）；换账户或服务器重建时拿不到它。只比较指纹，不读取任何值。',
@@ -249,7 +255,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   ),
   capability_unreported: guide(
     '应用在 app.toml 声明了这项能力，但它的状态过了期限（备份 26 小时、第二副本 3 天、恢复演练 35 天）仍没有对应记录：没接上，或从没成功运行过。',
-    '按指标里的能力查看应用（或 Storage）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。',
+    '按指标里的能力查看应用（或「存储」）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。',
   ),
   d1_store_over_limit: STORE_OVER_LIMIT,
   r2_store_over_limit: STORE_OVER_LIMIT,
@@ -313,11 +319,13 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     if (code === 'source_unavailable')
       return guide('个人 MCP 无法读取来源服务的当前状态。', '查看来源服务的检查状态，恢复后会继续检查。');
   }
+  const backup = code === 'backup_stale' || code === 'backup_failed';
+  if (source === 'mail-hero' && backup) return SNAPSHOT_MISSING;
   // Home's own backup has no request-a-backup operation: its Alarm retries by itself.
-  if (source === 'dashboard' && (code === 'backup_stale' || code === 'backup_failed')) {
+  if (source === 'dashboard' && backup) {
     return guide(
       'Home 自己的每日备份没有新的完整成功记录。',
-      '失败后每小时自动重试，最多 3 次，之后在下一次每日备份时再试。用 GET /api/v1/backupStatus 查看任务状态，按 dashboard/docs/backup.md 处理；完成一次备份后该问题会恢复。',
+      '失败后每小时自动重试，直到第二天的备份接替它。用 GET /api/v1/backupStatus 查看任务状态，按 dashboard/docs/backup.md 处理；完成一次备份后该问题会恢复。',
     );
   }
   return Object.hasOwn(BY_CODE, code) ? (BY_CODE[code] as AlertGuidance) : patternGuidance(code, source);

@@ -257,7 +257,7 @@
           {
             "id": "platform-runtime",
             "name": "平台运行时",
-            "description": "运行状态 API 与运维通道；由 Fleet 展示状态",
+            "description": "运行状态 API 与运维通道；由「服务器」展示状态",
             "domain": "platform",
             "group": "hidden",
             "icon": "server",
@@ -513,7 +513,7 @@
           { "script": "storage", "entry": "storage", "role": "共享文件存储", "flows": [] }
         ],
         "resources": [
-          { "id": "model-router-db", "kind": "d1", "name": "Model Router 请求元数据", "entry": "model-router" },
+          { "id": "model-router-db", "kind": "d1", "name": "模型路由的请求元数据", "entry": "model-router" },
           {
             "id": "model-router-engine",
             "kind": "do",
@@ -524,10 +524,10 @@
           {
             "id": "model-router-request-bodies",
             "kind": "r2",
-            "name": "Model Router 七天请求内容",
+            "name": "模型路由的七天请求内容",
             "entry": "model-router"
           },
-          { "id": "model-router-backups", "kind": "r2", "name": "Model Router 每日备份", "entry": "model-router" },
+          { "id": "model-router-backups", "kind": "r2", "name": "模型路由的每日备份", "entry": "model-router" },
           { "id": "infra-state", "kind": "r2", "name": "基础设施状态存储", "entry": "home" },
           { "id": "fleet-state", "kind": "do", "name": "FleetState", "entry": "fleet", "script": "fleet" },
           { "id": "mailsort-state", "kind": "do", "name": "MailsortState", "entry": "mailsort", "script": "mailsort" },
@@ -540,8 +540,8 @@
             "entry": "personal-mcp",
             "script": "personal-mcp"
           },
-          { "id": "mail-hero-db", "kind": "d1", "name": "mail-hero 主库", "entry": "mail-hero" },
-          { "id": "todofy-db", "kind": "d1", "name": "todofy 主库", "entry": "todofy" },
+          { "id": "mail-hero-db", "kind": "d1", "name": "邮件 › 收件的主库", "entry": "mail-hero" },
+          { "id": "todofy-db", "kind": "d1", "name": "邮件 › 摘要的主库", "entry": "todofy" },
           {
             "id": "mail-coordinator",
             "kind": "do",
@@ -551,23 +551,23 @@
           },
           { "id": "todofy-core-do", "kind": "do", "name": "TodofyCore", "entry": "todofy", "script": "todofy-core" },
           { "id": "home-state", "kind": "do", "name": "HomeState", "entry": "home", "script": "home" },
-          { "id": "links-db", "kind": "d1", "name": "links 短链接库", "entry": "links" },
+          { "id": "links-db", "kind": "d1", "name": "短链接库", "entry": "links" },
           { "id": "links-backup", "kind": "do", "name": "LinksBackup", "entry": "links", "script": "links" },
-          { "id": "tasks-db", "kind": "d1", "name": "Tasks 任务库", "entry": "tasks" },
+          { "id": "tasks-db", "kind": "d1", "name": "任务库", "entry": "tasks" },
           { "id": "tasks-jobs", "kind": "do", "name": "TaskJobs", "entry": "tasks", "script": "tasks" },
           { "id": "watch-state", "kind": "do", "name": "WatchState", "entry": "watch", "script": "watch" },
-          { "id": "mail-hero-store", "kind": "r2", "name": "mail-hero 邮件存储", "entry": "mail-hero" },
-          { "id": "mail-hero-backup", "kind": "r2", "name": "mail-hero 备份", "entry": "mail-hero" },
-          { "id": "todofy-backups", "kind": "r2", "name": "todofy 备份", "entry": "todofy" },
-          { "id": "recall-store", "kind": "r2", "name": "recall 正文存储", "entry": "recall" },
-          { "id": "tasks-backups", "kind": "r2", "name": "Tasks 备份", "entry": "tasks" },
-          { "id": "mailsort-backups", "kind": "r2", "name": "mailsort 备份", "entry": "mailsort" },
-          { "id": "personal-mcp-backups", "kind": "r2", "name": "Personal MCP 备份", "entry": "personal-mcp" },
-          { "id": "links-backups", "kind": "r2", "name": "links 备份", "entry": "links" },
-          { "id": "watch-evidence", "kind": "r2", "name": "Watch 页面证据与截图", "entry": "watch" },
-          { "id": "watch-backups", "kind": "r2", "name": "Watch 备份", "entry": "watch" },
-          { "id": "home-backups", "kind": "r2", "name": "Home 备份", "entry": "home" },
-          { "id": "storage-backups", "kind": "r2", "name": "Storage 备份", "entry": "storage" },
+          { "id": "mail-hero-store", "kind": "r2", "name": "邮件 › 收件的原件", "entry": "mail-hero" },
+          { "id": "mail-hero-backup", "kind": "r2", "name": "邮件 › 收件的备份", "entry": "mail-hero" },
+          { "id": "todofy-backups", "kind": "r2", "name": "邮件 › 摘要的备份", "entry": "todofy" },
+          { "id": "recall-store", "kind": "r2", "name": "浏览记录的正文", "entry": "recall" },
+          { "id": "tasks-backups", "kind": "r2", "name": "任务备份", "entry": "tasks" },
+          { "id": "mailsort-backups", "kind": "r2", "name": "邮件 › 分拣的备份", "entry": "mailsort" },
+          { "id": "personal-mcp-backups", "kind": "r2", "name": "个人 MCP 备份", "entry": "personal-mcp" },
+          { "id": "links-backups", "kind": "r2", "name": "短链接备份", "entry": "links" },
+          { "id": "watch-evidence", "kind": "r2", "name": "网页监视的证据与截图", "entry": "watch" },
+          { "id": "watch-backups", "kind": "r2", "name": "网页监视备份", "entry": "watch" },
+          { "id": "home-backups", "kind": "r2", "name": "个人控制台备份", "entry": "home" },
+          { "id": "storage-backups", "kind": "r2", "name": "存储备份", "entry": "storage" },
           { "id": "vps-backup", "kind": "r2", "name": "VPS 备份", "entry": "self-hosted" }
         ],
         "flows": [
@@ -575,7 +575,7 @@
             "id": "mail-to-task",
             "name": "邮件 → 任务",
             "group": "mail",
-            "description": "来源邮箱转发的邮件经 Mail Hero 保存、解析、投递给 Todofy，生成摘要，出现在 Tasks 的 Mail 页。",
+            "description": "来源邮箱转发的邮件经「邮件 › 收件」保存、解析、投递给「邮件 › 摘要」，生成摘要，出现在「任务」的 Mail 页。",
             "order": 1,
             "stages": [
               { "id": "forward", "name": "来源转发", "entry": null, "signals": [], "note": "来源邮箱的转发在面板之外" },
@@ -612,7 +612,7 @@
               },
               {
                 "id": "consume",
-                "name": "Todofy 摘要",
+                "name": "生成摘要",
                 "entry": "todofy",
                 "workers": ["todofy", "todofy-core"],
                 "signals": [
@@ -633,7 +633,7 @@
                 "workers": ["todofy-core"],
                 "signals": ["attention"],
                 "counters": ["attention_events"],
-                "note": "在 Tasks 的 Mail 页转成任务"
+                "note": "在「任务」的 Mail 页转成任务"
               }
             ],
             "canary": {
@@ -641,14 +641,14 @@
               "runner": "mail_todofy_v1",
               "stage_map": { "delivery": "deliver", "consumer": "consume" },
               "fresh_hours": 30,
-              "scope_note": "由 Mail Hero 直接创建合成邮件，验证投递与 Todofy 处理；不经过来源转发、收件和解析，也不创建任务。"
+              "scope_note": "由「邮件 › 收件」直接创建合成邮件，验证投递与「邮件 › 摘要」的处理；不经过来源转发、收件和解析，也不创建任务。"
             }
           },
           {
             "id": "gtd",
             "name": "GTD 循环",
             "group": "mail",
-            "description": "邮件在 Tasks 的 Mail 页转成任务后，Tasks 每日计数、每周日生成回顾任务；理清与组织在 Tasks 中手动完成。",
+            "description": "邮件在「任务」的 Mail 页转成任务后，「任务」每日计数、每周日生成回顾任务；理清与组织在「任务」中手动完成。",
             "order": 2,
             "stages": [
               {
@@ -675,7 +675,7 @@
                 "workers": ["tasks"],
                 "signals": [],
                 "counters": ["overdue"],
-                "note": "在 Tasks 中手动整理"
+                "note": "在「任务」中手动整理"
               },
               {
                 "id": "reflect",
@@ -685,7 +685,7 @@
                 "signals": ["review_overdue", "gtd_stale"],
                 "counters": ["review_age_days", "completed_7d"]
               },
-              { "id": "engage", "name": "执行", "entry": null, "signals": [], "note": "在 Tasks 中完成，面板之外" }
+              { "id": "engage", "name": "执行", "entry": null, "signals": [], "note": "在「任务」中完成，面板之外" }
             ],
             "canary": null
           },
@@ -716,12 +716,12 @@
           },
           {
             "id": "daily-newsletter",
-            "name": "每日 Newsletter",
+            "name": "每日简报",
             "group": "content",
-            "description": "每天采编并投递一次，可选读取 Todofy 个人事项；思源笔记里有存档，详情见 Newsletter 控制台。",
+            "description": "每天采编并投递一次，可选读取「邮件 › 摘要」的个人事项；思源笔记里有存档，详情见「每日简报」。",
             "order": 2,
             "stages": [
-              { "id": "report", "name": "Todofy 个人事项", "entry": "todofy", "workers": ["todofy"], "signals": [] },
+              { "id": "report", "name": "个人事项", "entry": "todofy", "workers": ["todofy"], "signals": [] },
               {
                 "id": "fetch",
                 "name": "采编与投递",
@@ -750,7 +750,7 @@
             "id": "web-watch",
             "name": "网页监视",
             "group": "content",
-            "description": "网页、订阅与接口按计划检查，确认的变化进收件箱，再由自动化在 Tasks 创建任务。",
+            "description": "网页、订阅与接口按计划检查，确认的变化进收件箱，再由自动化在「任务」创建任务。",
             "order": 3,
             "stages": [
               { "id": "source", "name": "网站", "entry": null, "signals": [], "note": "被监视的网站在面板之外" },
@@ -764,7 +764,7 @@
               { "id": "inbox", "name": "变化收件箱", "entry": "watch", "signals": [], "counters": ["changes_new"] },
               {
                 "id": "send",
-                "name": "交给 Tasks",
+                "name": "交给「任务」",
                 "entry": "flows",
                 "signals": ["start_stuck"],
                 "counters": ["active_runs"],
@@ -3536,7 +3536,7 @@
           {
             "id": "home-backup",
             "entry": "home",
-            "title": "Home 备份",
+            "title": "个人控制台备份",
             "schedule": "47 5 * * *",
             "time_zone": "Etc/UTC",
             "timeout_minutes": 30,
@@ -3625,7 +3625,7 @@
           {
             "id": "mail-backup",
             "entry": "mail-hero",
-            "title": "收件备份",
+            "title": "邮件 › 收件的快照备份",
             "schedule": "17 4 * * *",
             "time_zone": "Etc/UTC",
             "timeout_minutes": 10,
@@ -3714,7 +3714,7 @@
           {
             "id": "todofy-backup",
             "entry": "todofy",
-            "title": "摘要备份",
+            "title": "邮件 › 摘要的备份",
             "schedule": "0 10 * * *",
             "time_zone": "Etc/UTC",
             "timeout_minutes": 30,
@@ -3807,7 +3807,7 @@
           {
             "id": "watch-backup",
             "entry": "watch",
-            "title": "监视备份",
+            "title": "网页监视备份",
             "schedule": "23 11 * * *",
             "time_zone": "Etc/UTC",
             "timeout_minutes": 30,
@@ -4885,7 +4885,7 @@
           },
           {
             "id": "receive",
-            "title": "邮件收取",
+            "title": "邮件 › 收件",
             "entry": "mail-hero",
             "column": 1,
             "row": 0.5,
@@ -5098,7 +5098,7 @@
           },
           {
             "id": "summary",
-            "title": "邮件摘要",
+            "title": "邮件 › 摘要",
             "entry": "todofy",
             "column": 2,
             "row": 0,
@@ -5169,7 +5169,7 @@
           },
           {
             "id": "sort",
-            "title": "邮件分拣",
+            "title": "邮件 › 分拣",
             "entry": "mailsort",
             "column": 2,
             "row": 1,
@@ -5240,7 +5240,7 @@
           },
           {
             "id": "newsletter",
-            "title": "每日简报",
+            "title": "采编与投递",
             "entry": "newsletter",
             "column": 2,
             "row": 2,
@@ -5304,7 +5304,7 @@
           },
           {
             "id": "reading",
-            "title": "每日简报信",
+            "title": "每日简报",
             "entry": "newsletter-console",
             "column": 3,
             "row": 2,

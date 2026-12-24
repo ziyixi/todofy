@@ -1,12 +1,19 @@
-/** {{app}} while Access or its own configuration fails: the production bundle. */
-import { expect, serviceTest } from '@ziyixi/service-test';
+/** {{app}} while Home, Access or its own configuration fails: the production bundle. */
+import { blackhole, expect, expectCall, reply, serviceTest } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 
-serviceTest('shows its page to its owner', async ({ start }) => {
+serviceTest('shows its page to its owner', async ({ binding, start }) => {
+  expectCall(binding('SHELL')).willRepeatedly(reply([]));
   const page = await (await start()).fetch('/');
   expect(page.status).toBe(200);
   expect(await page.text()).toContain('<h1>');
+});
+
+serviceTest('shows its page while Home does not say which private apps there are', async ({ binding, start }) => {
+  expectCall(binding('SHELL')).willRepeatedly(blackhole());
+  const service = await start({ timeScale: 0.1 });
+  expect((await service.fetch('/', { signal: AbortSignal.timeout(5000) })).status).toBe(200);
 });
 
 serviceTest('tells Home that nobody can log in until its Access application exists', async ({ start }) => {
@@ -16,5 +23,7 @@ serviceTest('tells Home that nobody can log in until its Access application exis
   ]);
 });
 
-loginFaults('https://{{host}}/');
+loginFaults('https://{{host}}/', ({ binding }) => {
+  expectCall(binding('SHELL')).willRepeatedly(reply([]));
+});
 statusFaults('{{app}}', []);

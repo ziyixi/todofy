@@ -517,7 +517,7 @@ export function TaskWorkspace(props: Props) {
           count={selected.size}
           catalog={catalog}
           busy={busyIds.size > 0}
-          onBatch={(action, value) => batch(action, value, catalog.timeZone)}
+          onBatch={(action, value, sectionId) => batch(action, value, catalog.timeZone, sectionId)}
           onSelectAll={() => setSelected(new Set(visibleIds()))}
           onDone={stopSelecting}
         />

@@ -5,8 +5,9 @@
 // and URL and the page's digest forgotten for its latest text; the totals; no tombstone and no seq; a deleted page's
 // archived texts leaving the totals; schema 3 migrated again after a rollback wrote version 2 back.
 import { describe, expect, it } from 'vitest';
+import { forgetStep, forgetting } from '../src/forget.ts';
 import { writeIndexRow } from '../src/fts.ts';
-import { DAY, RETENTION_BATCH, TEXT_RETENTION_DEFAULT_DAYS } from '../src/limits.ts';
+import { DAY, PURGE_BATCH, RETENTION_BATCH, TEXT_RETENTION_DEFAULT_DAYS } from '../src/limits.ts';
 import { deletePage, deletePageBlobs, purgeStep, retentionStep } from '../src/retention.ts';
 import { readRetention, writeSettings } from '../src/settings.ts';
 import { hostKey, SCHEMA_VERSION, utcDay, type Store } from '../src/store.ts';
@@ -330,7 +331,7 @@ describe('deleting a page with screenshots', () => {
     deletePage(store, store.one<{ id: string }>(`SELECT id FROM pages WHERE rowid = ?`, rowid)?.id ?? '', NOW);
     // Right after the deletion: every file R2 still holds, an image beside its text, never one only Dropbox keeps.
     const atOnce = bucket();
-    await deletePageBlobs(store, atOnce.bucket, rowid);
+    await deletePageBlobs(store, atOnce.bucket, [rowid]);
     expect(atOnce.calls.map((keys) => [...keys].sort())).toEqual([
       [`blobs/2026/10/${recent}.txt.gz`, `blobs/2026/10/${recent}.webp`, `blobs/2026/10/${textOnly}.txt.gz`].sort(),
     ]);
@@ -342,6 +343,31 @@ describe('deleting a page with screenshots', () => {
     expect([store.counter('blob_bytes'), store.counter('document_count'), store.counter('archived_count')]).toEqual([
       0, 0, 0,
     ]);
+  });
+});
+
+describe('deleting many pages at once', () => {
+  it('takes the texts of every one out of R2 at once, also more than a purge step removes', async () => {
+    const store = connectedStore();
+    const rowids = [page(store), page(store)];
+    for (let i = 0; i < PURGE_BATCH + 100; i++)
+      doc(store, rowids[i % 2] ?? 0, { captureMs: NOW - i * 60_000, seq: i + 1 });
+    const r2 = bucket();
+    await deletePageBlobs(store, r2.bucket, rowids);
+    expect(new Set(r2.calls.flat()).size).toBe(PURGE_BATCH + 100);
+  });
+});
+
+describe("the alarm's part of a deleted site", () => {
+  it("counts against the day's allowance also when the pass fails right after it", async () => {
+    const store = connectedStore();
+    store.setMeta('forget_pages', JSON.stringify([page(store), page(store), page(store)]));
+    store.chargeRows(utcDay(NOW));
+    const before = store.usage(utcDay(NOW)).rows_written;
+    await forgetStep(store, bucket().bucket, transact, NOW);
+    expect(forgetting(store)).toBe(false);
+    expect(store.count(`SELECT count(*) AS n FROM pages`)).toBe(0);
+    expect(store.usage(utcDay(NOW)).rows_written - before).toBeGreaterThan(3 * 5);
   });
 });
 

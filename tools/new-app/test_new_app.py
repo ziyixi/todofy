@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -169,6 +170,16 @@ def main(target: str, files: list[str]) -> int:
             command.extend(["--needs", f"packages/{package}/{package}.needs.json"])
         if problem := check(root, command):
             problems.append(problem)
+        # test_ui_shell_apps.py's rule for every page: it asks Home for the switcher's private rows.
+        services = tomllib.loads((root / app / "wrangler.toml").read_text()).get("services", [])
+        if {"binding": "SHELL", "service": "home", "entrypoint": "ShellApps"} not in services:
+            problems.append(f"{app}/wrangler.toml does not bind Home's ShellApps")
+        if "shellAssets(" not in (root / app / "worker/src/index.ts").read_text():
+            problems.append(f"{app}'s page never writes Home's rows into it")
+        # A call no fault test expects fails it, and every page load is one.
+        faults = (root / app / "faults/service.fault.test.ts").read_text()
+        if faults.count("expectCall(binding('SHELL'))") < faults.count(".fetch('/'") + faults.count("loginFaults("):
+            problems.append(f"{app}'s fault tests load its page without expecting the call to Home")
     with ThreadPoolExecutor(2) as pool:
         problems += filter(None, pool.map(lambda command: check(root, command), CHECKS))
 

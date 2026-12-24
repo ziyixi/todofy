@@ -36,18 +36,18 @@ describe('Home Newsletter configuration details', () => {
       'datetime',
       '2026-10-02T23:45:00.000Z',
     );
-    expect(screen.getByRole('link', { name: /查看 Fleet 配置详情/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /在服务器查看配置详情/ })).toHaveAttribute(
       'href',
       'https://fleet.example.test/',
     );
     expect(screen.getByText(/未核对检查之后的新发布/)).toBeInTheDocument();
   });
   it.each([
-    ['newsletter_config_pending', 'Newsletter 配置等待激活'],
-    ['newsletter_config_failed', 'Newsletter 配置检查失败'],
-    ['newsletter_config_stale', 'Newsletter 配置检查延迟'],
-    ['newsletter_config_pinned', 'Newsletter 配置使用固定版本'],
-    ['newsletter_config_unobserved', 'Newsletter 配置尚未观测'],
+    ['newsletter_config_pending', '每日简报的配置等待激活'],
+    ['newsletter_config_failed', '每日简报的配置检查失败'],
+    ['newsletter_config_stale', '每日简报的配置检查延迟'],
+    ['newsletter_config_pinned', '每日简报的配置使用固定版本'],
+    ['newsletter_config_unobserved', '每日简报的配置尚未观测'],
   ])('shows %s without changing process or delivery wording', (code, label) => {
     render(<NewsletterConfigDetails status={status(code)} now={NOW} />);
     expect(screen.getByText(label)).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe('Home Newsletter configuration details', () => {
   });
   it('keeps legacy and unavailable source metadata visibly unobserved', () => {
     render(<NewsletterConfigDetails status={status()} now={NOW} />);
-    expect(screen.getByText('Newsletter 配置尚未观测')).toBeInTheDocument();
+    expect(screen.getByText('每日简报的配置尚未观测')).toBeInTheDocument();
     expect(screen.getAllByText('暂无观测')).toHaveLength(2);
   });
 });

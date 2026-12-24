@@ -37,11 +37,13 @@ import {
 } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import {
+  AcknowledgeChangesResponseSchema,
   CapturePageResponseSchema,
   ListChangesResponseSchema,
   ListWatchesResponseSchema,
   PreviewWatchResponseSchema,
   ServiceStatusSchema,
+  UnacknowledgeChangesResponseSchema,
   WatchUiService,
   type CapturePageRequest,
   type CapturePageResponse,
@@ -86,7 +88,7 @@ export function watch(id: string, init: MessageInitShape<typeof WatchSchema> = {
 
 /** A change fixture. */
 export function change(watchId: string, id: string, init: MessageInitShape<typeof ChangeSchema> = {}): Change {
-  return create(ChangeSchema, {
+  const made = create(ChangeSchema, {
     name: `watches/${watchId}/changes/${id}`,
     state: Change_State.CONFIRMED,
     summary: '新增 1 行，删除 1 行',
@@ -100,6 +102,10 @@ export function change(watchId: string, id: string, init: MessageInitShape<typeo
     watchDisplayName: `Watch ${watchId}`,
     ...init,
   });
+  // Decided as soon as it was found, unless a test says when.
+  if (made.state !== Change_State.PENDING_CONFIRMATION && made.detectTime !== undefined)
+    made.resolveTime ??= made.detectTime;
+  return made;
 }
 
 const CHANGE_FILTERS: Readonly<Record<string, Change_State>> = {
@@ -272,6 +278,25 @@ export class FakeServer {
           fail(Code.FAILED_PRECONDITION, 'BAD_REQUEST');
         found.state = Change_State.ACKNOWLEDGED;
         return Promise.resolve(clone(ChangeSchema, found));
+      },
+      acknowledgeChanges: ({ startTime, endTime, latestResolveTime }) => {
+        if (startTime === undefined || endTime === undefined) fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+        const [from, to] = [timestampMs(startTime), timestampMs(endTime)];
+        const seen = latestResolveTime === undefined ? Infinity : timestampMs(latestResolveTime);
+        const marked = server.changes.filter(({ state, detectTime, resolveTime }) => {
+          const at = detectTime === undefined ? 0 : timestampMs(detectTime);
+          const resolved = resolveTime === undefined ? 0 : timestampMs(resolveTime);
+          return state === Change_State.CONFIRMED && at >= from && at < to && resolved <= seen;
+        });
+        for (const item of marked) item.state = Change_State.ACKNOWLEDGED;
+        return Promise.resolve(create(AcknowledgeChangesResponseSchema, { names: marked.map(({ name }) => name) }));
+      },
+      unacknowledgeChanges: ({ names }) => {
+        const back = server.changes.filter(
+          ({ name, state }) => names.includes(name) && state === Change_State.ACKNOWLEDGED,
+        );
+        for (const item of back) item.state = Change_State.CONFIRMED;
+        return Promise.resolve(create(UnacknowledgeChangesResponseSchema, { names: back.map(({ name }) => name) }));
       },
       getServiceStatus: () => Promise.resolve(server.status()),
       getActivity: () =>

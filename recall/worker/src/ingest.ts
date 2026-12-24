@@ -323,7 +323,7 @@ function documentRow(plan: DocumentPlan, seq: number, now: number, pageRowid: nu
 // ---- planning (no database writes) ---------------------------------------------------------------------------------
 
 /** The URL's host and the paths the denylist judges (its path, a hash router's route), when it is an http(s) URL. */
-function parseUrl(url: string): { readonly host: string; readonly paths: readonly string[] } | null {
+export function parseUrl(url: string): { readonly host: string; readonly paths: readonly string[] } | null {
   if (!URL_SHAPE.test(url)) return null;
   try {
     const parsed = new URL(url);

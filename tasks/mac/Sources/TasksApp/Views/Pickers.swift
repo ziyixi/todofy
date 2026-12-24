@@ -99,19 +99,15 @@ struct ProjectSectionPicker: View {
         if !choices.contains(where: { $0.projectId == projectId && $0.sectionId == sectionId }) {
             choices.append(ProjectChoice(projectId: projectId, sectionId: sectionId, title: "Current project", icon: "folder"))
         }
-        return choices.map { choice in
-            KitOption(value: choice.id, title: choice.title, icon: choice.icon,
-                      iconColor: choice.iconColor, swatch: choice.swatch,
-                      indent: choice.indent, detail: "")
-        }
+        return choices.map(\.option)
     }
 
     var body: some View {
         KitSelect(selection: Binding(
             get: { "\(draft.projectId)|\(draft.sectionId)" },
             set: { value in
-                let parts = value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-                draft.place(projectId: parts.first ?? "", sectionId: parts.count > 1 ? parts[1] : "")
+                let place = ProjectChoice.place(value)
+                draft.place(projectId: place.projectId, sectionId: place.sectionId)
             }
         ), options: Self.options(model.catalog, projectId: draft.projectId, sectionId: draft.sectionId), plain: plain, width: 260,
         column: column)

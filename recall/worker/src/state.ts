@@ -60,6 +60,7 @@ import { documentIdOfPath } from './blobs.ts';
 import { dropboxEndpoints } from './dropbox.ts';
 import { buildSha, exportRoutesOn, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
+import { forgetStep, forgetting } from './forget.ts';
 import { indexOverBudget } from './fts.ts';
 import { ingestBatch } from './ingest.ts';
 import {
@@ -98,11 +99,12 @@ const api = new HttpTranscoder(RecallUiService, handlers, {
 /** What one alarm pass did. */
 export interface StepResult {
   readonly next: number;
+  /** Pages a press marked, or rows of deleted pages, are left for the next pass. */
   readonly purging: boolean;
   readonly demoting: boolean;
   /** The retention step moved a full batch of texts out of Cloudflare: more may wait. */
   readonly retaining: boolean;
-  /** Purges or demotions are left, but today's maintenance allowance is spent: the next daily run goes on. */
+  /** Deletions, purges or demotions are left, but today's maintenance allowance is spent: the next daily run goes on. */
   readonly deferred: boolean;
   /** The archive's pass: not connected or nothing to write, all written, work left, or waiting after a failure. */
   readonly archive: PassResult['state'];
@@ -204,14 +206,32 @@ export class RecallState extends DurableObject<Env> {
     return this.alarmWithin(WAKE_MS);
   }
 
+  /** The pass's deletions: the next pages a press marked, then a purge step. Answers whether any are left. */
+  private async deletions(now: number): Promise<boolean> {
+    if (forgetting(this.store)) {
+      await forgetStep(this.store, this.env.STORE, this.transact, now);
+      this.searches.clear();
+    }
+    return (await purgeStep(this.store, this.env.STORE, this.transact)) || forgetting(this.store);
+  }
+
+  /** Whether deletions, purges or demotions are left that a pass within the allowance would go on with. */
+  private maintenanceLeft(): boolean {
+    return (
+      forgetting(this.store) ||
+      this.store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined ||
+      indexOverBudget(this.store)
+    );
+  }
+
   override async alarm(): Promise<void> {
     await this.step(Date.now());
   }
 
   /**
-   * One alarm pass at `now`: a purge step, the small tables' cleanup, an index budget step, the archive's pass to
-   * Dropbox (and, once it wrote everything, the monthly read-back when due), then a retention step (texts past
-   * the window the archive confirmed leave Cloudflare); then the next alarm:
+   * One alarm pass at `now`: the next pages of a site to delete, a purge step, the small tables' cleanup, an index
+   * budget step, the archive's pass to Dropbox (and, once it wrote everything, the monthly read-back when due), then a
+   * retention step (texts past the window the archive confirmed leave Cloudflare); then the next alarm:
    * a minute while work is left, the archive's retry time, an hour while changes wait for the archive, else the daily
    * run. A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass, which then skips recall's own
    * backoff (never a wait Dropbox asked for), and is settled by how the pass ended (`alarm_failed` when the alarm
@@ -223,9 +243,9 @@ export class RecallState extends DurableObject<Env> {
       let result: StepResult;
       let settled = false;
       try {
-        // Purges and demotions write rows: once today's allowance is spent they wait for the next day.
+        // Deletions, purges and demotions write rows: once today's allowance is spent they wait for the next day.
         const allowed = maintenanceAllowed(this.store, now);
-        const purging = allowed && (await purgeStep(this.store, this.env.STORE, this.transact));
+        const purging = allowed && (await this.deletions(now));
         const demoting = this.transact(() => {
           this.store.prune(now);
           pruneTokens(this.store, now);
@@ -233,9 +253,7 @@ export class RecallState extends DurableObject<Env> {
           this.store.chargeRows(utcDay(now));
           return more;
         });
-        const deferred =
-          !allowed &&
-          (this.store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined || indexOverBudget(this.store));
+        const deferred = !allowed && this.maintenanceLeft();
         this.transact(() => {
           if (this.runs.begin(dropboxAllows(this.store, now))) skipBackoff(this.store);
         });

@@ -140,6 +140,32 @@ test('on a phone a pull at the top of a list reads it again', async ({ page, req
   await expect(page.getByText(task.title, { exact: true })).toBeVisible();
 });
 
+test("on a phone a row's grey line names its project, except on that project's page", async ({ page, request }) => {
+  const run = crypto.randomUUID().slice(0, 8);
+  const project = await createResource(request, 'projects', {
+    title: `Synthetic kitchen and everything that belongs to it ${run}`,
+    color: '#158fad',
+  });
+  const label = await createResource(request, 'labels', { title: `synthetic-phone-${run}`, color: '#246fe0' });
+  const facts = { label_ids: [label.id], due_date: '2046-03-05' };
+  await createResource(request, 'tasks', { ...facts, title: `Synthetic charts ${run}`, project_id: project.id });
+  await createResource(request, 'tasks', { ...facts, title: `Synthetic errand ${run}` });
+  const line = (title: string) => page.locator('.task-row', { hasText: title }).locator('.task-meta');
+  await page.goto(`/#/label/${label.id}`);
+  await expect(line(`Synthetic charts ${run}`).getByText(project.title)).toBeVisible();
+  await expect(line(`Synthetic errand ${run}`).getByText('Inbox', { exact: true })).toBeVisible();
+  // A long name is cut inside the line instead of widening the page.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.goto(`/#/project/${project.id}`);
+  await expect(line(`Synthetic charts ${run}`)).toBeVisible();
+  await expect(line(`Synthetic charts ${run}`).getByText(project.title)).toHaveCount(0);
+  // A wide row names it beside itself, once.
+  await page.setViewportSize({ width: 1100, height: 844 });
+  await page.goto(`/#/label/${label.id}`);
+  await expect(page.locator('.task-row').getByText(project.title)).toHaveCount(1);
+  await expect(line(`Synthetic charts ${run}`).getByText(project.title)).toHaveCount(0);
+});
+
 // feature: phone.safe-area
 test('the phone layout stays off on wider windows, and phone fields are large enough not to zoom', async ({ page }) => {
   await page.goto('/#/today');

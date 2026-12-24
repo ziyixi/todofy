@@ -30,11 +30,12 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
 
 - **浏览记录** (`/`): when the owner read, as charts: the hours of this week, the sites read longest, two weeks of days
   by device and the latest pages, then today's timeline. Hovering names a number; a tap opens one window with that
-  hour's, day's or site's own chart and the pages in it. Back retraces those choices and returns from page detail
-  to the same window. The box on top searches.
+  hour's, day's or site's own chart and the pages in it. ‹ › in an hour's window go to the hours beside it. Back
+  retraces those choices (the hours turned with ‹ › count as one) and returns from page detail to the same window. The
+  box on top searches.
 - **时间线** (`/day/<date>`): a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus
-  (a tap jumps to the hour), and the day's sessions by site, each opening to its pages. After a change of local
-  day or five minutes since the last render, returning to a visible overview or diary refreshes the dates and header. An open
+  (a tap jumps to the hour), and the day's sessions by site with what was read there (on a phone the first title), each
+  opening to its pages. After a change of local day or five minutes since the last render, returning to a visible overview or diary refreshes the dates and header. An open
   window, active input or unfinished search keeps its place.
 - **查找** (`/search`): words and phrases over titles, URLs and the first 32 KiB of each page's latest text. Each result
   says when the page was read last, for how long and how often. The time chart counts each page once, at its
@@ -55,7 +56,8 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
   default, or 永久; how many texts are in Cloudflare and how many only in Dropbox, and why nothing leaves while Dropbox
   is not connected or failing); and the owner's 网站名单: sites recorded by their name alone (their own banks) or without their text (the
   owner's own lists live here, never in this repository). New rules leave earlier history unchanged. The 查找 link on
-  a 只记网站 rule finds earlier pages on that host and its subdomains. Remove an individual page from its detail menu.
+  a 只记网站 rule finds earlier pages on that host and its subdomains. Remove an individual page from its detail menu,
+  or all of them with 删除这个网站的记录 under the rule.
 
 What is never recorded, and what is kept for how long, is in the design's §2 and §2.3: incognito windows, recall's own
 pages, visits under one second of focus; sensitive sites (mail, chats, banks, consoles, where API keys are made) and the
@@ -158,6 +160,6 @@ a device or restore a revoked token. See [the recovery checks](docs/design.md#73
 Fastest first: switch the extension off in `chrome://extensions`; 设置 → 插件口令 → ⋯ → 停用 (that token's uploads are refused
 within a minute; also for a leaked token, then add a new one). The shared token has 旧口令泄露：立即作废并重新生成 for a leak instead
 (a plain 重新生成 keeps the old one for 24 hours); 设置 → 备份到 Dropbox → 断开 (revokes the token at Dropbox; the files stay);
-DeletePage for something that should not have been kept (the Dropbox copy keeps its files: delete them there by hand). A
-code-only revert is the normal rollback. A Worker deletion is not a rollback or a verified restore procedure. Preserve
+DeletePage, or ForgetPages for a whole 只记网站 site, for something that should not have been kept (the Dropbox copy keeps
+its files: delete them there by hand). A code-only revert is the normal rollback. A Worker deletion is not a rollback or a verified restore procedure. Preserve
 RecallState, R2 and the archive when recovering code; see the [rebuild boundary](../docs/rebuild-verification.md).

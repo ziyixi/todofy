@@ -1,3 +1,4 @@
+import type { Catalog } from './api';
 import { dateLabel, todayDate } from './dates';
 import type { Route } from './routes';
 import { scheduledTime } from './task-schedule';
@@ -9,6 +10,12 @@ export type RowPlace = Pick<Route, 'page' | 'id'>;
 export function namesProject(projectId: string, place?: RowPlace): boolean {
   if (place?.page === 'inbox') return false;
   return place?.page !== 'project' || place.id !== projectId;
+}
+
+/** The project a row names, or Inbox, with the colour of its dot. */
+export function rowProject(catalog: Catalog, projectId: string): { title: string; color: string } {
+  const project = catalog.projects.find((item) => item.id === projectId);
+  return { title: project?.title || 'Inbox', color: project?.color || '#9a9a92' };
 }
 
 /** Whether a row names its day: not for a task due today on Today. */

@@ -3,7 +3,7 @@ import { Board, Chart, Figure, Legend, Panel, StateMark } from '@ziyixi/ui-chart
 import { LinkButton, Segmented } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
 import type { MapStop, SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
-import type { CloudflareView, EntryState, HomeView, Level, OpsView } from '../../../worker/src/api-types.ts';
+import type { CloudflareView, EntryState, Level, OpsView } from '../../../worker/src/api-types.ts';
 import { toApiError } from '../api/client';
 import {
   useBackupOverview,
@@ -11,9 +11,11 @@ import {
   useReleaseHistory,
   useReleasesView,
   useSystemOverview,
+  type useView,
 } from '../api/queries';
 import { ChecksStopped } from '../components/ChecksStopped';
 import { EntryWindow, type Picked } from '../components/EntryWindow';
+import { ReadAgain, unreadWord } from '../components/PageRead';
 import { ScheduleFigure } from '../components/ScheduleFigure';
 import { EntryIcon } from '../components/status';
 import { Button, Notice } from '../components/ui';
@@ -288,7 +290,8 @@ function QuotaFigure({ cloudflare, now }: { cloudflare: CloudflareView | undefin
 
 /** 发布: how many went live today, by day over two weeks. */
 function ReleaseFigure({ at }: { at: Date }) {
-  const history = useReleaseHistory().data;
+  const query = useReleaseHistory();
+  const history = query.data;
   const all = useMemo(() => (history === undefined ? [] : releases(history)), [history]);
   const days = useMemo(() => lastDays(at), [at]);
   const values = useMemo(() => perDay(all, days), [all, days]);
@@ -311,7 +314,7 @@ function ReleaseFigure({ at }: { at: Date }) {
       span={2}
       number={history === undefined ? '—' : String(values.at(-1) ?? 0)}
       unit="次，今天"
-      sub={lead === null ? '还没有从合并到上线的记录' : `从合并到上线，中位 ${minutes(lead)}`}
+      sub={unreadWord(query) ?? (lead === null ? '还没有从合并到上线的记录' : `从合并到上线，中位 ${minutes(lead)}`)}
       aside={<a href={routeHash({ view: 'releases' })}>发布</a>}
     >
       {history === undefined ? null : <Chart drawing={drawing} />}
@@ -376,7 +379,7 @@ const fresh = (list: readonly Backup[], at: Date): number =>
 
 /** What the page's small cards and its facts read beside the overview itself. */
 interface Around {
-  readonly home: HomeView | undefined;
+  readonly home: ReturnType<typeof useView<'home'>>;
   readonly cloudflare: CloudflareView | undefined;
   readonly ops: OpsView | undefined;
 }
@@ -388,7 +391,8 @@ interface Around {
  * opens its window.
  */
 export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; now: Date }) {
-  const { home, cloudflare, ops } = around;
+  const { cloudflare, ops } = around;
+  const home = around.home.data;
   const query = useSystemOverview();
   const units = useReleasesView(true).data;
   const own = useBackupStatus(true).data;
@@ -416,9 +420,11 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
   const levels = states === undefined ? undefined : overview.entries.map((entry) => levelOf(states, entry.id));
   const affected = affectedApps(overview.entries, levels);
   const checked = home?.refresh.last_tick_at ?? null;
+  const stale = query.isError ? query : around.home;
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">总览</h1>
+      <ReadAgain query={stale} at={stale.data?.generated_at} now={now} />
       <p className="pc-facts">
         <span>
           应用 <b>{standing(overview.entries.length, levels)}</b>

@@ -120,6 +120,28 @@ test('Task, literal Step and Routine totals retain hierarchy, estimates and true
   expect(result.tasks.find((task) => task.taskId === 'routine')?.planned).toBe(false);
 });
 
+test('a task without its own estimate shows the sum of its current Steps', async () => {
+  await fixture();
+  await harness.db.exec(
+    `UPDATE tasks SET duration_minutes=0 WHERE id='parent';
+    INSERT INTO tasks(id,title,kind,parent_id,area,duration_minutes,created_at,updated_at,deleted_at) VALUES
+      ('gone-step','Synthetic removed action','step','parent','work',40,1,1,2),
+      ('subtask','Synthetic nested outcome','task','parent','work',50,1,1,NULL);`.replace(/\n/g, ' '),
+  );
+  const estimates = async () => {
+    const { tasks } = await report();
+    const step = tasks.find((task) => task.taskId === 'step');
+    return [
+      tasks.find((task) => task.taskId === 'parent')?.durationMinutes,
+      step?.parentDurationMinutes,
+      step?.durationMinutes,
+    ];
+  };
+  expect(await estimates()).toEqual([40, 40, 25]);
+  await harness.db.prepare("UPDATE tasks SET duration_minutes=0 WHERE kind='step'").run();
+  expect(await estimates()).toEqual([0, 0, 0]);
+});
+
 test('area filtering uses current task classification and each time record saved area', async () => {
   await fixture();
   const result = await report('2030-11-01', '2030-11-07', 'work');

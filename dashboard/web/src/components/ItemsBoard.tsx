@@ -124,7 +124,7 @@ function lanesOf(reg: Reg, items: readonly OpsItemSummary[], now: Date): Timelin
 
 interface PastProps {
   reg: Reg;
-  /** The open items and the ones that ended lately. */
+  /** The open items and the ones that ended in the days shown. */
   items: readonly OpsItemSummary[];
   activity: OpsInbox['activity'];
   now: Date;
@@ -175,7 +175,7 @@ export function ItemsPast({
   return (
     <Panel
       title="这两周出过什么事"
-      note="上面是每天有几件开着，下面每条色带是一件事项从发现到关闭；点一条进它的页面"
+      note="上面是每天有几件开着，下面每条色带是一件事项从发现到关闭，已搁置的不画；点一条进它的页面"
       aside={
         <Legend
           items={[

@@ -102,9 +102,8 @@ export const LEDGER_NOTE: Readonly<
 const UNIT_ENTRY: Readonly<Record<string, string>> = { dashboard: 'home', platform: 'platform-runtime' };
 /** Units the registry has no entry of. */
 const UNIT_NAME: Readonly<Record<string, string>> = {
-  platform: 'Newsletter 与平台',
+  platform: 'Newsletter 引擎与平台',
   private: '私有应用',
-  'newsletter-console': 'Newsletter 控制台',
   'website-relay': '网站同步',
 };
 

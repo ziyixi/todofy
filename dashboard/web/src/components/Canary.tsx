@@ -52,7 +52,7 @@ function steps(run: CanaryRun): Step[] {
     { key: 'created', label: '创建', at: run.created_at, stage: null },
     { key: 'queued', label: '已排队', at: run.queued_at, stage: 'start' },
     { key: 'delivered', label: '已投递', at: run.delivered_at, stage: 'delivery' },
-    { key: 'completed', label: 'Todofy 完成', at: run.completed_at, stage: 'consumer' },
+    { key: 'completed', label: '邮件 › 摘要完成', at: run.completed_at, stage: 'consumer' },
     { key: 'finished', label: '结束', at: run.finished_at, stage: null },
   ];
 }

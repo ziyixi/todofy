@@ -145,7 +145,7 @@ export function sourceHash(reg: Reg, source: string): string | null {
   return entry === undefined ? null : appHash(entry.id);
 }
 
-/** "邮件 → 任务 › Todofy 摘要", "Mail Hero", "Worker todofy" or the source's name. */
+/** "邮件 → 任务 › 生成摘要", "邮件 › 收件", "Worker todofy" or the source's name. */
 export function targetLabel(reg: Reg, target: Target, source: string): string {
   const flow = flowOf(reg, target.flow);
   if (flow) {

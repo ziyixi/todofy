@@ -160,6 +160,52 @@ it('opens an hour minute by minute, and from it a site, in one window', async ()
   expect(text(opened())).toContain('这天没有看过');
 });
 
+it('turns an hour to the ones beside it with ‹ ›, in one step of Back', async () => {
+  const fake = server();
+  fake.visits.push(visit('guide', [['2026-10-08 23:40', '00:10']], { site: 'docs.example', title: '指南' }));
+  const root = await open(fake, '/');
+  press(mark(root, '10/9 周五 1 点'));
+  await settle();
+  const window_ = opened();
+  const turn = async (name: string) => {
+    buttonNamed(window_, name).click();
+    await settle();
+    return text(opened().querySelector('h2'));
+  };
+  expect(text(window_)).toContain('这一小时没有记录');
+  expect(await turn('前一小时')).toBe('10月9日 周五 00:00–01:00');
+  expect(text(window_)).toContain('看了 10 分，1 个网站，1 个页面');
+  // Over midnight, the button kept in hand.
+  expect(await turn('前一小时')).toBe('10月8日 周四 23:00–00:00');
+  expect(document.activeElement).toBe(buttonNamed(window_, '前一小时'));
+  expect(text(window_)).toContain('看了 20 分');
+  expect(await turn('后一小时')).toBe('10月9日 周五 00:00–01:00');
+  // A page opened from here comes back here; the next Back is the overview.
+  opened().querySelector<HTMLAnchorElement>('a.pc-chart-row')?.click();
+  await settle();
+  window.history.back();
+  await settle(65);
+  expect(text(opened().querySelector('h2'))).toBe('10月9日 周五 00:00–01:00');
+  window.history.back();
+  await settle(65);
+  expect(dialogs()).toHaveLength(0);
+  expect(window.location.pathname).toBe('/');
+});
+
+it('ends ‹ › at the first record and at the hour that runs', async () => {
+  const root = await open(server(), '/');
+  press(mark(root, '10/7 周三 21 点'));
+  await settle();
+  expect(buttonNamed(opened(), '前一小时').disabled).toBe(true);
+  expect(buttonNamed(opened(), '后一小时').disabled).toBe(false);
+  buttonNamed(opened(), '关闭').click();
+  await settle(40);
+  press(mark(root, '10/9 周五 14 点'));
+  await settle();
+  expect(buttonNamed(opened(), '后一小时').disabled).toBe(true);
+  expect(buttonNamed(opened(), '前一小时').disabled).toBe(false);
+});
+
 it('opens a day by device, and leaving for its page closes the window', async () => {
   const root = await open(server(), '/');
   press(mark(chartPanel(root, '每天看多久')!, '10/9'));

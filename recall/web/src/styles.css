@@ -483,7 +483,21 @@ a.pc-chart-row {
 .window-part {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--space-2);
+}
+
+/* An hour's figures, with ‹ and › to the hours beside it at the right. */
+.hour-turn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.hour-turn > .pc-detail-lead {
+  flex: 1 1 0;
+  margin: 0;
 }
 
 .pc-detail .pc-link {
@@ -603,11 +617,7 @@ button.hour.l5 {
   gap: var(--space-1);
 }
 
-/* On a wide screen the hour stands at the left of its sessions, and a session says what was read. */
-.session-titles {
-  display: none;
-}
-
+/* On a wide screen the hour stands at the left of its sessions, and a session's host in a column of its own. */
 @container (min-width: 860px) {
   .hour-block {
     grid-template-columns: 4.5rem minmax(0, 1fr);
@@ -624,16 +634,6 @@ button.hour.l5 {
   .session-line > .session-site {
     flex: 0 0 15rem;
   }
-
-  .session-line > .session-titles {
-    display: block;
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 
 .hour-head {
@@ -642,7 +642,7 @@ button.hour.l5 {
   font-weight: 500;
 }
 
-/* A session's row: badge, host (cut with …), time, focus and pages; the whole row opens its pages. */
+/* A session's row: badge, host and titles (each cut with …), time, focus and pages; the whole row opens its pages. */
 button.session-main {
   justify-content: flex-start;
   width: 100%;
@@ -681,6 +681,14 @@ button.session-main:focus-visible {
   white-space: nowrap;
 }
 
+.session-titles {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-time,
 .session-figures {
   flex: none;
@@ -692,23 +700,45 @@ button.session-main:focus-visible {
   font-size: 13px;
 }
 
-/* A narrow list (a phone): the host takes the first line whole, the time and figures a muted second line under it. */
-@container (max-width: 480px) {
+/* A narrow list (a phone): the first title takes the first line, the host, time and figures a muted second line under
+   it (a long host is cut), and the device follows only when the day has another one to tell it from. The badge stands
+   in the row's indent. */
+@container (width < 860px) {
   .session-line {
     flex-wrap: wrap;
-    row-gap: 0;
+    gap: 0 8px;
+    padding-left: 32px;
+  }
+
+  .session-line > .badge {
+    order: -1;
+    margin-left: -32px;
+  }
+
+  .session-titles {
+    order: -1;
+    flex-basis: 100%;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .session-device {
+    order: 1;
+  }
+
+  .session-more,
+  .one-device .session-device {
+    display: none;
   }
 
   .session-site {
-    flex-basis: calc(100% - 36px);
-  }
-
-  .session-time {
-    margin-left: 36px;
-  }
-
-  .session-figures::before {
-    content: '· ';
+    flex-basis: 0;
+    min-width: 5rem;
+    max-width: max-content;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 400;
   }
 }
 
@@ -1335,6 +1365,12 @@ h2.page-title {
   min-width: 9em;
 }
 
+.denylist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
 .patterns {
   grid-template-columns: minmax(0, 1fr);
   display: grid;
@@ -1346,6 +1382,7 @@ h2.page-title {
 
 .patterns li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -1357,6 +1394,16 @@ h2.page-title {
 .patterns .mono {
   flex: 1;
   min-width: 0;
+}
+
+/* Under a 只记网站 pattern: the way to its earlier pages, and their deletion. */
+.patterns .earlier {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-1);
+  font-size: 13px;
 }
 
 .builtin {

@@ -6,26 +6,34 @@
 import '@ziyixi/tracing/worker';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { statelessStatus } from '@ziyixi/ops-kit/stateless';
+import { shellAssets, type ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import { ownerService, type OwnerServiceEnv } from '@ziyixi/worker-kit/owner-service';
 
-type Env = OwnerServiceEnv;
+interface Env extends OwnerServiceEnv {
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
+}
 
 const PAGE = `<!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}}</title>
+</head>
 <h1>{{name}}</h1>
 <p>{{description}}</p>
 </html>
 `;
 
+const page = {
+  fetch: () => Promise.resolve(new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })),
+};
+
 const service = ownerService<Env>({
   app: '{{app}}',
   domain: '{{host}}',
-  pages: () => ({
-    fetch: () => Promise.resolve(new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })),
-  }),
+  pages: (env) => shellAssets(page, env.SHELL),
 });
 
 export const Ops = opsEntrypoint<Env>({

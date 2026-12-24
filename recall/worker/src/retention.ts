@@ -5,7 +5,8 @@
  * its totals leave its site and the running counters, and one tombstone `pages/<page id>` is committed to the feed.
  * From then on the page's visits and documents join no live page, so they are gone from the API, the search and the
  * feed at once; right after it the page's texts leave R2 (deletes are free and write no row, and the blob route reads
- * R2 without asking the object), and the alarm removes the rows later (PURGE_BATCH rows a run).
+ * R2 without asking the object), and the alarm removes the rows later (PURGE_BATCH rows a run). A whole site goes the
+ * same way, page by page (forget.ts).
  *
  * The retention window (Settings.text_retention_days) is not a deletion: Cloudflare keeps a rolling window of texts and
  * the Dropbox archive keeps every one. A snapshot captured before the window leaves R2 only when its
@@ -14,12 +15,12 @@
  * and state.json past its seq). Its document row stays, marked archived, with its seq: no tombstone, nothing in the feed
  * or the archive changes, and the blob route answers 410 for it. Pages and visits are never removed by it.
  *
- * The alarm runs once a day (ALARM_HOUR_UTC), and a minute later again while work is left: the purges, the small
- * tables' cleanup, the index budget, which moves the oldest pages' texts out of the index (their title and URL stay; R2
- * and every archive keep the text) while the index holds over INDEXED_TEXT_BUDGET_BYTES of text or the database passes
- * STORAGE_HIGH_MIB, and, after the archive's pass, the retention step. Purges, demotions and retention write rows, so
- * they stop for the day once today's rows written reach MAINTENANCE_ROW_LIMIT, leaving the rest of the daily budget to
- * uploads, and go on the next day.
+ * The alarm runs once a day (ALARM_HOUR_UTC), and a minute later again while work is left: the pages a press marked
+ * (forget.ts), the purges, the small tables' cleanup, the index budget, which moves the oldest pages' texts out of the
+ * index (their title and URL stay; R2 and every archive keep the text) while the index holds over
+ * INDEXED_TEXT_BUDGET_BYTES of text or the database passes STORAGE_HIGH_MIB, and, after the archive's pass, the
+ * retention step. Deletions, purges, demotions and retention write rows, so they stop for the day once today's rows
+ * written reach MAINTENANCE_ROW_LIMIT, leaving the rest of the daily budget to uploads, and go on the next day.
  */
 import { archiveConfirmations } from './backup.ts';
 import { deleteBlobs } from './blobs.ts';
@@ -92,14 +93,15 @@ export function deletePage(store: Store, pageId: string, now: number): number | 
 }
 
 /**
- * The R2 objects of a deleted page's texts, right after its deletion (at most PURGE_BATCH; the alarm's purge deletes
- * any left, and again those whose delete failed here). Reads only.
+ * The R2 objects of the deleted pages' texts, right after their deletion (at most PURGE_BATCH texts for each page; the
+ * alarm's purge deletes any left, and again those whose delete failed here). Reads only.
  */
-export async function deletePageBlobs(store: Store, bucket: R2Bucket, pageRowid: number): Promise<void> {
+export async function deletePageBlobs(store: Store, bucket: R2Bucket, pageRowids: readonly number[]): Promise<void> {
   const documents = store.all<Pick<DocumentRow, 'blob_path' | 'screenshot_path'>>(
-    `SELECT blob_path, screenshot_path FROM documents WHERE page_rowid = ? AND archived_ms IS NULL LIMIT ?`,
-    pageRowid,
-    PURGE_BATCH,
+    `SELECT blob_path, screenshot_path FROM documents
+     WHERE page_rowid IN (SELECT value FROM json_each(?)) AND archived_ms IS NULL LIMIT ?`,
+    JSON.stringify(pageRowids),
+    PURGE_BATCH * pageRowids.length,
   );
   if (documents.length === 0) return;
   try {
@@ -112,27 +114,30 @@ export async function deletePageBlobs(store: Store, bucket: R2Bucket, pageRowid:
   }
 }
 
-/** Whether the alarm's row-writing work (purges, demotions) may still run today. */
+/** Whether the alarm's row-writing work (deletions, purges, demotions) may still run today. */
 export function maintenanceAllowed(store: Store, now: number): boolean {
   return store.usage(utcDay(now)).rows_written < MAINTENANCE_ROW_LIMIT;
 }
 
 /**
- * One purge step: at most PURGE_BATCH rows of the oldest deleted page, its documents first (their R2 objects deleted
- * before their rows, so a failure leaves rows to try again; a text retention moved to the archive alone has none),
- * then its visits, then its purges row once nothing is left. Answers whether purges remain. The caller checks
- * maintenanceAllowed first.
+ * One purge step: at most PURGE_BATCH rows of the deleted pages, the oldest deletions first: their documents (the R2
+ * objects deleted before the rows, so a failure leaves rows to try again; a text retention moved to the archive alone
+ * has none), then their visits, then the purges row of each page nothing is left of. Answers whether purges remain.
+ * The caller checks maintenanceAllowed first.
  */
 export async function purgeStep(store: Store, bucket: R2Bucket, transact: <T>(fn: () => T) => T): Promise<boolean> {
-  const purge = store.one<{ page_rowid: number }>(
-    `SELECT page_rowid FROM purges ORDER BY started_ms, page_rowid LIMIT 1`,
+  const purges = store.all<{ page_rowid: number }>(
+    `SELECT page_rowid FROM purges ORDER BY started_ms, page_rowid LIMIT ?`,
+    PURGE_BATCH,
   );
-  if (purge === undefined) return false;
+  if (purges.length === 0) return false;
+  const pages = JSON.stringify(purges.map((purge) => purge.page_rowid));
   const documents = store.all<
     Pick<DocumentRow, 'id' | 'blob_path' | 'stored_bytes' | 'archived_ms' | 'screenshot_path' | 'screenshot_bytes'>
   >(
-    `SELECT id, blob_path, stored_bytes, archived_ms, screenshot_path, screenshot_bytes FROM documents WHERE page_rowid = ? LIMIT ?`,
-    purge.page_rowid,
+    `SELECT id, blob_path, stored_bytes, archived_ms, screenshot_path, screenshot_bytes FROM documents
+     WHERE page_rowid IN (SELECT value FROM json_each(?)) LIMIT ?`,
+    pages,
     PURGE_BATCH,
   );
   const inR2 = documents.filter((row) => row.archived_ms === null);
@@ -147,14 +152,17 @@ export async function purgeStep(store: Store, bucket: R2Bucket, transact: <T>(fn
     const room = PURGE_BATCH - documents.length;
     if (room > 0)
       store.run(
-        `DELETE FROM visits WHERE rowid IN (SELECT rowid FROM visits WHERE page_rowid = ? LIMIT ?)`,
-        purge.page_rowid,
+        `DELETE FROM visits WHERE rowid IN
+         (SELECT rowid FROM visits WHERE page_rowid IN (SELECT value FROM json_each(?)) LIMIT ?)`,
+        pages,
         room,
       );
-    const left =
-      store.one(`SELECT 1 AS x FROM documents WHERE page_rowid = ? LIMIT 1`, purge.page_rowid) ??
-      store.one(`SELECT 1 AS x FROM visits WHERE page_rowid = ? LIMIT 1`, purge.page_rowid);
-    if (left === undefined) store.run(`DELETE FROM purges WHERE page_rowid = ?`, purge.page_rowid);
+    store.run(
+      `DELETE FROM purges WHERE page_rowid IN (SELECT value FROM json_each(?))
+       AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.page_rowid = purges.page_rowid)
+       AND NOT EXISTS (SELECT 1 FROM visits v WHERE v.page_rowid = purges.page_rowid)`,
+      pages,
+    );
   });
   return store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined;
 }

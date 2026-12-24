@@ -15,6 +15,7 @@
     {"name": "run-stories", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=stories"},
     {"name": "run-calls", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=calls"},
     {"name": "run-outside", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=outside"},
+    {"name": "run-stopped", "path": "/#/runs/00000000-0000-4000-8000-000000002800"},
     {"name": "sources", "path": "/#/sources"},
     {"name": "sources-direction", "path": "/#/sources?show=01-ai-ml"},
     {"name": "sources-open", "path": "/#/sources?show=03-world&open=synthetic-world-feed"},
@@ -2174,6 +2175,27 @@
             "url": "https://example.com/world/river-delta-flood-barrier-vote-delayed",
             "direction": "03-world",
             "stage": "pooled"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/runs/00000000-0000-4000-8000-000000002800/modelCalls?page_size=200": {
+      "status": 200,
+      "body": {
+        "model_calls": [
+          {
+            "name": "runs/00000000-0000-4000-8000-000000002800/modelCalls/00000000-0000-4000-8000-000000007803",
+            "node_id": "selection",
+            "purpose": "selection",
+            "requested_model": "gpt-6.1-sol",
+            "state": "failed",
+            "failure_code": "timeout",
+            "partial": true,
+            "turn_count": 1,
+            "input_tokens": 8000,
+            "start_time": "2026-10-28T14:05:01Z",
+            "end_time": "2026-10-28T14:07:41.300Z",
+            "conversation": "conversations/00000000-0000-4000-8000-000000008803"
           }
         ]
       }

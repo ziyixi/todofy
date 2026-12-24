@@ -7,10 +7,6 @@
   margin-right: 4px;
   font-weight: 600;
 }
-/* A select is as wide as its longest option (a project name), so each is fixed and short. */
-.selection-bar select {
-  width: 90px;
-}
 .selection-divider {
   align-self: stretch;
   width: 1px;

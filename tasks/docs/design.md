@@ -110,7 +110,8 @@ shows them for that search only. The filter editor lists example queries and cou
 scheduled date, or the deadline of a task without one; `no date` asks for the scheduled date alone.
 
 A row leaves out what its page already says: its project on that project's page, and "Today" on Today, where a time still
-shows. Completed tasks start their metadata with when they were done (`parity/fixtures/list-rows.json`).
+shows. Completed tasks start their metadata with when they were done (`parity/fixtures/list-rows.json`). A phone has no
+room beside the row, so there the project ends the metadata line.
 
 Main lists also expose collapsed child branches; a branch the owner opens stays open, in every view and after a
 reload, until it is collapsed (the newest 100 in browser storage). Expansion reads the existing parent query in bounded
@@ -146,7 +147,8 @@ Shift-click adds every row between the last clicked one and this one; Select all
 expanded branches included. The bar applies one action to the whole selection: Complete, Date, Deadline,
 Priority, Add label, Move, Duplicate and Delete (confirmed). Complete, Move, Duplicate and Delete write only the
 topmost selected ancestor of a selected branch, since they carry its descendants; Date, Deadline, Priority and
-Label write each selected task, and Deadline, Priority and Label keep the selection for a next edit. The bar stays
+Label write each selected task, and Deadline, Priority and Label keep the selection for a next edit. Move opens a
+single task's project picker: projects in the sidebar's order, each with its sections. The bar stays
 busy until the view has read the new etags. A copy goes in right after its source and renumbers the siblings after
 it, so each copy in a batch starts from a fresh read. Dragging a selected row onto the sidebar while several are
 selected carries the whole selection (its preview shows the count): Today dates them, a label adds it, a project

@@ -45,7 +45,8 @@ Requests, letters, deliveries, runs: whatever piles up is one page made of the s
    again and every 15 minutes in the foreground. An explicit refresh can call `tick()` within the same day.
 2. `history` shows how many over all the time kept. Dragging an edge of its window, or its middle, chooses the time;
    so does a press on a column. `onWindow` runs once, when the hand lets go. Give it `detail` (the hours of a day) when
-   the chosen time has finer parts, and `selected` when the page's detail is about one day of them.
+   the chosen time has finer parts, and `selected` when the page's detail is about one day of them. A long time puts days
+   together in one column; `onGrain` says how many, so a title such as 每天… can follow.
 3. `Records` is one dense line for each: when, how it went, its name, what it was about, its kind, a small bar and up to
    four figures under each other, grouped by day. A line opens its `Detail`; one with its own page has an `href`.
 

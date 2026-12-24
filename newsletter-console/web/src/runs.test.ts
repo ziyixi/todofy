@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import { interfaceRows, onlyRun, runFacts, runHistory, runRows, runsIn, serviceRows } from './runs.ts';
+import { historyWords, interfaceRows, onlyRun, runFacts, runHistory, runRows, runsIn, serviceRows } from './runs.ts';
 import { BLOCKED_RUN, fixture } from './test/world.tsx';
 import { dayStart } from './times.ts';
 
@@ -25,6 +25,17 @@ describe('the runs over time', () => {
     expect(stopped).toEqual([0, 0, 0, 0, 8, 0, 0]);
   });
 
+  it('promises a day and a run only while a column is one', () => {
+    expect(historyWords(1)).toEqual({
+      title: '每天的运行用了多久',
+      note: '点一根柱子看那次运行；拖下面的窄带换时间',
+    });
+    expect(historyWords(28)).toEqual({
+      title: '每 28 天的运行一共用了多久',
+      note: '点一根柱子看那几天；拖下面的窄带换时间',
+    });
+  });
+
   it('opens the run of a day that had one, and none of a day that had several or nothing', () => {
     expect(onlyRun(runs, day('2026-10-28'))?.name).toBe(BLOCKED_RUN);
     expect(onlyRun(runs, day('2026-10-29'))).toBeUndefined();
@@ -41,8 +52,8 @@ describe('one line a run', () => {
     expect(october).toMatchObject({ title: '2026年10月', note: '7 次' });
     const [test, daily, blocked] = october!.rows;
     // Nothing called and nothing used is left empty, not written as zero.
-    expect(test).toMatchObject({ kind: '手动', figures: ['20 分', '', ''] });
-    expect(daily).toMatchObject({ state: 'ok', name: '10月29日 周四', kind: '每日', size: 1 });
+    expect(test).toMatchObject({ text: '手动，写好了，没有发出', figures: ['20 分', '', ''] });
+    expect(daily).toMatchObject({ state: 'ok', name: '10月29日 周四', text: '已发出', size: 1 });
     expect(daily?.figures).toEqual(['29 分 59 秒', '5 次', '6.6 万']);
     expect(blocked).toMatchObject({ state: 'danger' });
     expect(blocked?.text).toContain('选题超出节点预算');
@@ -70,6 +81,13 @@ describe('the engine and what it calls', () => {
     const service = { queued_count: 1, inflight_count: 2, unknown_count: 3, unknown_category_counts: {} };
     const busy = runFacts({ service }, []).map(({ name, value }) => `${name} ${value}`);
     expect(busy).toEqual(['排队 1 次', '进行中 2 次', '结果没有确认 3 条']);
+  });
+
+  it('names a newest run by hand as one', () => {
+    const newest = (trigger: Run['trigger']) =>
+      runFacts({ ...overview, latest_run: { ...overview.latest_run, trigger } }, runs)[0];
+    expect(newest('scheduled')).toEqual({ name: '10月29日', value: '已发出' });
+    expect(newest('manual')).toEqual({ name: '10月29日', value: '手动，已发出' });
   });
 
   it('never calls an engine it has not heard from healthy', () => {

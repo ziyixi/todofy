@@ -330,7 +330,8 @@ function dayView(ctx: ViewContext, day: string, spans: readonly Span[]): HTMLEle
     searchLink,
   );
 
-  const list = el('div', { class: 'day-list' });
+  const oneDevice = new Set(all.map((session) => session.deviceLabel)).size === 1;
+  const list = el('div', { class: oneDevice ? 'day-list one-device' : 'day-list' });
   const hours = hourSeconds(spans, day);
   // One Tab stop for the grid: its first hour with focus; ← → move between the hours that have some.
   const first = hours.findIndex((seconds) => seconds > 0);
@@ -415,7 +416,7 @@ function dayView(ctx: ViewContext, day: string, spans: readonly Span[]): HTMLEle
   ];
 }
 
-/** One session: badge, host, time range, focus and pages; it opens to its pages. */
+/** One session: badge, host, titles, time range, focus and pages; it opens to its pages. */
 function sessionRow(
   ctx: ViewContext,
   session: Session,
@@ -436,6 +437,7 @@ function sessionRow(
       return el('li', {}, link, el('span', { class: 'meta' }, duration(page.seconds)));
     }),
   );
+  const [title = '', ...more] = session.pages.map((page) => titleOf(page.title, page.url));
   const close = () => {
     pages.hidden = true;
     opener.setAttribute('aria-expanded', 'false');
@@ -446,11 +448,12 @@ function sessionRow(
       { class: 'session-line' },
       siteBadge(session.site, slot),
       el('span', { class: 'session-site' }, session.site.replace(/^www\./, '')),
-      // On a wide screen, what was read there; the open row lists it.
+      // What was read there; a phone has room for the first title, and the open row lists them all.
       el(
         'span',
         { class: 'meta session-titles' },
-        session.pages.map((page) => titleOf(page.title, page.url)).join('、'),
+        title,
+        ...more.map((name) => el('span', { class: 'session-more' }, `、${name}`)),
       ),
       el('span', { class: 'meta session-time' }, `${clock(session.start)}–${clock(session.end)}`),
       session.deviceLabel === ''

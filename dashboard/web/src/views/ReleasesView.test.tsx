@@ -43,7 +43,7 @@ describe('发布', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows[0]).toHaveTextContent('main 8e438df 的发布没有成功');
     expect(rows[0]).toHaveTextContent('卡住');
-    expect(rows[1]).toHaveTextContent('Newsletter 与平台');
+    expect(rows[1]).toHaveTextContent('Newsletter 引擎与平台');
     expect(rows[1]).toHaveTextContent('新版本 8e438df 正在发布');
     expect(within(table).getByRole('link', { name: '邮件 › 收件' })).toHaveAttribute('href', '#/apps/mail-hero');
     expect(within(table).getAllByRole('link', { name: '2c71a09' })[0]).toHaveAttribute(
@@ -146,6 +146,16 @@ describe('发布', () => {
     renderApp('#/releases');
     expect(await screen.findByRole('list', { name: '最新一次提交走到哪了' })).toBeInTheDocument();
     shell.arrive();
+  });
+
+  it('says in the header when Home last read the ledger, not when the apps were last checked', async () => {
+    freezeClock();
+    const view = releasesView();
+    const ledger = { ...view.ledger, checked_at: '2026-09-29T12:00:00Z' };
+    serve({ ...healthy(), releases: { ...view, ledger } });
+    renderApp('#/releases');
+    await screen.findByRole('list', { name: '最新一次提交走到哪了' });
+    expect(screen.getByRole('button', { name: '刷新' })).toHaveAccessibleDescription(/^数据 ?5小时前/);
   });
 
   it('says that the ledger, or only the history, could not be read again, and keeps what it has', async () => {

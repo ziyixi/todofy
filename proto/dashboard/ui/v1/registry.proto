@@ -251,7 +251,7 @@ message RegistryResource {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // The display name (mail-hero 主库, MailCoordinator).
+  // The display name (邮件 › 收件的主库, MailCoordinator).
   string name = 3 [(google.api.field_behavior) = REQUIRED];
   // The entry it belongs to.
   string entry = 4 [(google.api.field_behavior) = REQUIRED];

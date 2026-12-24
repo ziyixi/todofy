@@ -114,7 +114,7 @@ message GtdTaskProgress {
   string area = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Current Routine flag, or its direct parent's flag for a literal Step.
   bool routine = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Current estimate in minutes, or zero.
+  // Current estimate in minutes; without one, the sum of its current direct Steps' estimates, or zero.
   int32 duration_minutes = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Completion occurrences in the dates.
   int32 completion_count = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -130,7 +130,7 @@ message GtdTaskProgress {
   int32 completed_step_count = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Local day of the most recent completion in the period, or empty.
   string last_completed_day = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Current immediate parent's estimate in minutes, or zero.
+  // Current immediate parent's estimate in minutes, summed from its Steps as in duration_minutes, or zero.
   int32 parent_duration_minutes = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
