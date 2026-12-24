@@ -9,6 +9,7 @@ import {
   expectCall,
   fail,
   onCall,
+  reply,
   serviceTest,
   untilUtc,
   waitFor,
@@ -292,7 +293,7 @@ serviceTest('goes on with the mail while the notes application is silent', async
   modelWell(context);
   const { notes } = neighbours(context);
   onCall(notes).willByDefault(blackhole());
-  const service = await context.start({ timeScale: 0.1 });
+  const service = await context.start(HURRY);
   await summaryOfLastNight(service);
   expect((await report(service, 'summary')).status).toBe(200);
   await pass(service, undefined, 31 * MINUTE);
@@ -300,6 +301,21 @@ serviceTest('goes on with the mail while the notes application is silent', async
   await mailArrives(service);
   await pass(service, undefined, 10 * MINUTE);
   await summedUp(service);
+});
+
+serviceTest('sends the copy of a report once although the notes application writes for a minute', async (context) => {
+  modelWell(context);
+  const { notes } = neighbours(context);
+  const done = reply({ document_id: '20261222000000-abcdefg', outcome: 'created' });
+  // 3.5 s are 70 s of the core's own time: longer than a write usually takes, and still a write that ends well.
+  onCall(notes).willByDefault(delay(3500, done));
+  const service = await context.start(HURRY);
+  await summaryOfLastNight(service);
+  expect((await report(service, 'summary')).status).toBe(200);
+  await pass(service, undefined, 31 * MINUTE);
+  await notes.called();
+  await service.logged(/"notes_archive":\{"outcome":"created"\}/u);
+  expect(notes.calls).toHaveLength(1);
 });
 
 for (const [what, outage] of [
