@@ -34,19 +34,17 @@ const DAY_SLACK = 2;
 const DAY_MS = 86_400_000;
 
 export const runReportSchema = z.strictObject({
-  run: z.enum(RUN_KINDS).describe('Which scheduled run reports.'),
+  run: z.enum(RUN_KINDS),
   day: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .describe("The run's day (YYYY-MM-DD, Pacific); the first report for a run and day stands."),
+    .describe("The run's, Pacific."),
   summary: z
     .string()
     .trim()
     .min(1)
     .max(REPORT_CHARS)
-    .describe(
-      'In plain words for the owner: what the run changed (merged, fixed or reverted) and why, no approval asked.',
-    ),
+    .describe('In plain words: what the run changed and why. It asks for no approval.'),
 });
 
 export type RunReport = z.infer<typeof runReportSchema> & { reported_at: string };

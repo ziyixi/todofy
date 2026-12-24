@@ -51,6 +51,7 @@ required = ["watch.etag", "request_id"]
 | --- | --- |
 | `fields` | The fields of the request the assistant may give, dotted into a message. Every other field is refused before the app is asked. A message named whole is open with all it has, also what it gets later |
 | `required` | Fields it has to give although the proto calls them optional |
+| `words` | Shorter words for a field than its comment in the proto, by its dotted name, and `""` where the name says enough: every conversation pays for them. A table `[words]` holds for all tools of the app, a tool's own win over it, and `"watch.*"` means every field below `watch`. A name that no tool has open fails the build |
 | `untrusted = true` | The answer holds text the owner did not write: a page, a mail. Connection instructions treat it as data |
 | `own_records = true` | A call reads and writes the owner's own records alone and reaches no page and no other person (`openWorldHint` false), so an assistant need not ask the owner before each write that can be taken back |
 | `upfront = true` | The assistant has the tool from the start of a conversation, also where it looks other tools up only when it needs one (`_meta["anthropic/alwaysLoad"]`). Each such tool costs every conversation its text: only for one an assistant would not think to look for |
@@ -62,7 +63,7 @@ The proto says the rest, so the table cannot say it differently:
 | How the call is sent | `google.api.http` |
 | Reads, writes or destroys | `GET`, or `idempotency_level = NO_SIDE_EFFECTS`, reads; any other method says it with `(common.effect.v1.effect)` ([proto](../../proto/README.md#what-a-method-does)) |
 | May be sent again unchanged | A read, `idempotency_level = IDEMPOTENT`, or a `request_id` in the request |
-| The arguments' types and descriptions | The request's fields and their comments |
+| The arguments' types and descriptions | The request's fields and their comments, unless `words` says it shorter |
 | What an update changes | The fields a call gives: the field mask is filled from them and is not an argument |
 
 ## What stays written by hand

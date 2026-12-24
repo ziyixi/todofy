@@ -220,35 +220,42 @@ export function createServer(
     (params) => api.unsubscribe(params),
   );
 
+  const own = async () => ({
+    build_sha: buildSha,
+    status: await api.status(),
+    tool_calls: api.assistants.calls(Date.now()),
+  });
   server.registerTool(
     'connection_status',
     {
       title: 'Connection status',
-      description: 'The build of this connection and the state of its event delivery.',
+      description: 'Old name: connection in cloud_status with app personal-mcp.',
       inputSchema: noArguments,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
-      const result = { build_sha: buildSha, status: await api.status() };
+      const result = await own();
       return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
     },
   );
-  server.registerTool(
-    'send_test_event',
-    {
-      title: 'Send test event',
-      description: 'Send a synthetic event to active subscriptions. Keep request_id on retries.',
-      inputSchema: z.strictObject({ request_id: z.uuid() }),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    },
-    async ({ request_id }) => {
-      const result = { result: await api.emitTest(request_id) };
-      return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
-    },
-  );
+  // While the push path is frozen nothing can be subscribed, so there is nobody to send a test to.
+  if (!frozen)
+    server.registerTool(
+      'send_test_event',
+      {
+        title: 'Send test event',
+        description: 'Send a synthetic event to active subscriptions. Keep request_id on retries.',
+        inputSchema: z.strictObject({ request_id: z.uuid() }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ request_id }) => {
+        const result = { result: await api.emitTest(request_id) };
+        return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
+      },
+    );
 
   registerTaskTools(server, env, api);
-  registerContentTools(server, env);
+  registerContentTools(server, env, own);
   registerNotesTools(server, env);
   registerGraphTools(server, env);
   registerGraphReviewTools(server, env);

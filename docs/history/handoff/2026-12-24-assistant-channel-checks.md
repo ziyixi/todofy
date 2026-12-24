@@ -1,14 +1,19 @@
 # Verify the assistant's channel alarms
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-23
+Status: merged
+Updated: 2026-12-24
+Archived: 2026-12-24
 Area: personal-mcp
 Check: owner: tell the assistant to set its alarms again from the latest assistant_setup
 
-## Remaining
+## Result
 
-The alarms by channel are in use. [`assistant_setup`](../personal-mcp/docs/assistant-switch.md#alarms) now also asks for
+The owner told the assistant on 2026-12-24 and closed the item; the runs were not checked one by one.
+
+## What was to be done
+
+The alarms by channel are in use. [`assistant_setup`](../../../personal-mcp/docs/assistant-switch.md#alarms) now also asks for
 alarms that only pick up missed runs (`make_up`), and says that `alarms` is the complete list. The assistant sets the
 missing ones, each in its channel with its own prompt, keeps the ones that match and stops the others.
 

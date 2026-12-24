@@ -49,7 +49,7 @@ const FAILED: Refusal = {
 const batch = z
   .string()
   .regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, 'Use a batch from graph_reading_batches.');
-const sheet = z.number().int().min(0).max(99).describe('The sheet’s number, one of the batch’s open_sheets.');
+const sheet = z.number().int().min(0).max(99).describe('One of the batch’s open_sheets.');
 
 /** A sheet as one plain text, since rules, schema and inputs would each be escaped once more inside a JSON result. */
 function sheetText(page: GetReadingSheetResponse): string {
@@ -128,13 +128,12 @@ export function registerGraphReadingTools(server: McpServer, env: GraphReviewToo
         sheet,
         reader: z
           .string()
-          .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, 'A lower-case name: letters, digits, dots, underscores or hyphens.')
-          .describe('The model that answered.'),
+          .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, 'A lower-case name: letters, digits, dots, underscores or hyphens.'),
         answers: z
           .array(
             z.strictObject({
               call_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Use a call’s ID from graph_reading_sheet.'),
-              output: z.record(z.string(), z.unknown()).describe('The answer, a JSON object.'),
+              output: z.record(z.string(), z.unknown()),
             }),
           )
           .min(1)

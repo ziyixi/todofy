@@ -580,7 +580,7 @@ export class ScheduleStore {
   }
 
   /** The registry in short, for the assistant: each task's rule, who runs it, its next time and its last three runs. */
-  summary(now: number): Record<string, unknown> {
+  summary(now: number) {
     const { generated_at, last_sync_at } = this.view(now);
     const tasks = this.registered(now).map((task) => ({ ...task, runs: task.runs.slice(-3) }));
     return { generated_at, last_sync_at, tasks };

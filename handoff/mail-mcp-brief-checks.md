@@ -26,7 +26,7 @@ Check: owner: check a normal brief, the quiet path, and the next intake and back
 
 ## Connected reads and recovery
 
-- Verify `tasks_list` or `plan_get` through the connector with no Tasks error in `connection_status`.
+- Verify `tasks_list` or `plan_get` through the connector with no Tasks error in `cloud_status` with app `personal-mcp`.
 - Compare the next backup manifest with `SCHEMA_VERSION` in `personal-mcp/worker/src/backup.ts`. It must omit
   subscriptions and deliveries. Confirm the monthly restore drill succeeds.
 - Install the next Recall extension release after verifying its ZIP attestations. Verify Access sign-in on affected

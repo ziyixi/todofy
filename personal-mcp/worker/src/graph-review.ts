@@ -46,7 +46,7 @@ export const REPORT_CHARS = 600;
 const reviewer = z
   .string()
   .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, 'A lower-case name: letters, digits, dots, underscores or hyphens.')
-  .describe('Who judged, for example the model’s name.');
+  .describe('The model that judged, in lower case.');
 const day = z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, 'Use a pack’s day from graph_review_packs (YYYY-MM-DD).');
 
 /** The entrypoint's refusals (ErrorCode wire names), each with its own fixed message: no text of the source passes. */
@@ -80,13 +80,9 @@ const verdictEntry = z
       .enum(PROBLEMS)
       .default('none')
       .describe(
-        'What is wrong: required with not_supported. wording goes with supported only (the link or insight is right, the sentence shown for it is not); trivial is for an insight that is true and tells nothing.',
+        'Required with not_supported. wording goes with supported only: right, but the sentence shown for it is not. trivial: an insight that is true and tells nothing.',
       ),
-    note: z
-      .string()
-      .max(NOTE_CHARS)
-      .default('')
-      .describe('Why, in a line or two: what the improvement loop learns from.'),
+    note: z.string().max(NOTE_CHARS).default('').describe('Why, in a line or two.'),
   })
   .refine(
     ({ verdict, problem }) =>
