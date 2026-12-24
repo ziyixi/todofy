@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "81c6b519ba4cb6e140422accdf6707618f7cc629",
-      "observed": "b04e640286e841fc4e4f541bd12212dc9daa3eec",
-      "state": "due"
+      "observed": "81c6b519ba4cb6e140422accdf6707618f7cc629",
+      "state": "converged"
     },
     "books": {
       "desired": "b04e640286e841fc4e4f541bd12212dc9daa3eec",
@@ -83,8 +83,8 @@
     },
     "personal-mcp": {
       "desired": "81c6b519ba4cb6e140422accdf6707618f7cc629",
-      "observed": "b04e640286e841fc4e4f541bd12212dc9daa3eec",
-      "state": "due"
+      "observed": "81c6b519ba4cb6e140422accdf6707618f7cc629",
+      "state": "converged"
     },
     "piano": {
       "desired": "b04e640286e841fc4e4f541bd12212dc9daa3eec",
@@ -97,7 +97,7 @@
       "state": "converged"
     },
     "private": {
-      "desired": "81c6b519ba4cb6e140422accdf6707618f7cc629",
+      "desired": "e62e66a3176b1e1eb80647472231bd44fc7e75db",
       "observed": "8c7ad393d82834d79b3030cbd9fb7306860d57bb",
       "state": "due"
     },
@@ -156,13 +156,13 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 51527820644,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51527820644",
-    "source": "81c6b519ba4cb6e140422accdf6707618f7cc629",
-    "tree": "e525c23efa8a5c649c913f510d96bb931c70b2e0"
+    "id": 51528210919,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51528210919",
+    "source": "e62e66a3176b1e1eb80647472231bd44fc7e75db",
+    "tree": "e9b512e3a6b28af796a4dadd90daded653f02493"
   },
   "holds": [],
-  "run": 51529780802,
+  "run": 51530406792,
   "units": {
     "api": {
       "kind": "worker",
@@ -283,8 +283,8 @@
     "private": {
       "gitlink": "6f772f7ecb75d6c296c6db3cc1ea28b09649c44b",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51527820644",
-      "source": "81c6b519ba4cb6e140422accdf6707618f7cc629"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51528210919",
+      "source": "e62e66a3176b1e1eb80647472231bd44fc7e75db"
     },
     "recall": {
       "kind": "worker",
