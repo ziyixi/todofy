@@ -102,7 +102,7 @@ Its PWA and Mac app read generated APIs and bounded pages, with details loaded o
 Todoist.
 
 Todofy keeps mail/summary data. Tasks reads its private Mail entry and creates a task only on explicit conversion.
-An app sends the owner a reminder through create-only TaskInbox under its own name. For watched pages 自动化 does it.
+An app sends the owner a reminder through create-only TaskInbox under its own name; 自动化 does so for watched pages.
 Personal MCP uses its declared generic Tasks API access. A drag into a day changes the execution queue, not the real
 due date or Deadline.
 

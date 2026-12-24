@@ -99,13 +99,13 @@ export function unfinished(shot: Shot, pick: Pick): string | null {
 
 export const FIRST_ROUTINE: Routine = { minutes: 60, task: false };
 
-/** How a stored watch is looked at and told of; what the choices do not cover is null and stays as it is. */
+/** How a stored watch is looked at and told of; an interval the choices do not cover is null and stays. */
 export function routineOf({ checkIntervalMinutes, notifyPolicy }: Watch): Routine {
   const minutes = checkIntervalMinutes === 0 ? 360 : checkIntervalMinutes;
-  const told = { [Watch_NotifyPolicy.NONE]: false, [Watch_NotifyPolicy.URGENT]: true } as Readonly<
-    Partial<Record<Watch_NotifyPolicy, boolean>>
-  >;
-  return { minutes: [60, 360, 1440].includes(minutes) ? minutes : null, task: told[notifyPolicy] ?? null };
+  return {
+    minutes: [60, 360, 1440].includes(minutes) ? minutes : null,
+    task: notifyPolicy !== Watch_NotifyPolicy.NONE,
+  };
 }
 
 type WatchInit = Omit<MessageInitShape<typeof WatchSchema>, '$typeName'>;
@@ -114,7 +114,7 @@ type WatchInit = Omit<MessageInitShape<typeof WatchSchema>, '$typeName'>;
 export function routineInit({ minutes, task }: Routine): WatchInit {
   return {
     ...(minutes === null ? {} : { checkIntervalMinutes: minutes }),
-    ...(task === null ? {} : { notifyPolicy: task ? Watch_NotifyPolicy.URGENT : Watch_NotifyPolicy.NONE }),
+    notifyPolicy: task ? Watch_NotifyPolicy.DIGEST : Watch_NotifyPolicy.NONE,
   };
 }
 

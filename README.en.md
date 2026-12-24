@@ -61,7 +61,7 @@ flowchart TB
   Prog -->|HTTPS / MCP| API
 
   Mail -->|Mail API| Tasks
-  Knowledge -->|Watch create-only TaskInbox| Tasks
+  Knowledge -->|Automation makes tasks of page changes| Tasks
   MCP --> Tasks
   MCP --> Mail
   MCP --> Knowledge

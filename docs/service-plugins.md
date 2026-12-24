@@ -33,7 +33,6 @@ plugin to the apps in this repository whose app.toml names it.
 | --- | --- | --- |
 | `login` | [`packages/edge-auth`](../packages/edge-auth/README.md) | The owner's login and the checks before a change |
 | `status` | [`packages/ops-kit`](../packages/ops-kit/README.md) | Its entrypoint `Ops`: health, counters and operations for Home |
-| `notifications` | [`packages/notify-kit`](../packages/notify-kit/README.md) | Reminders for the owner, each one task in Tasks |
 | `backup` | [`packages/backup-kit`](../packages/backup-kit/README.md) | A daily backup of its rows into its own bucket, restorable |
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
 | `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md), Python [`packages/py-tracing`](../packages/py-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求追踪 |
@@ -55,20 +54,21 @@ A plugin whose code is the same for every app is declared once, in its own packa
 load("//tools/service-kit:plugin.bzl", "service_plugin")
 
 service_plugin(
-    name = "notify-kit",
-    proto = "//proto/tasks/inbox/v1",
-    code = "//packages/notify-kit/src:lib",
-    fakes = "//tools/notify/testing",
+    name = "backup-copy",
+    without_proto = "storage keeps its present interfaces for now; BackupObjects is an entrypoint of plain calls",
+    code = "//packages/backup-copy/src:lib",
+    fakes = "//tools/storage/testing",
     needs = {
-        "plugin": "notifications",
-        "resources": [{"kind": "service", "name": "TASKS", "entrypoint": "TaskInbox"}],
+        "plugin": "second_copy",
+        "resources": [{"kind": "service", "name": "BACKUP_COPIES", "entrypoint": "BackupObjects"}],
         "dependencies": [{
-            "app": "tasks",
-            "service": "tasks.inbox.v1.TaskInboxService",
-            "attempt_ms": 10000,
-            "deadline_ms": 10000,
+            "app": "storage",
+            "name": "BACKUP_COPIES",
+            "attempt_ms": 120000,
+            "deadline_ms": 120000,
             "attempts": 1,
         }],
+        "platform": ["backup", "second_copy"],
     },
     visibility = ["//visibility:public"],
 )
@@ -106,7 +106,7 @@ are for now.
 | Work of its own | A function the app calls in its alarm; it answers when it wants to run next | A subcommand's function |
 | Its own answers | An exported class, or routes the app adds | Routes on the app's `http.ServeMux` |
 
-Fakes live in `tools/<name>/testing/index.ts` (`notify` for `notifications`) with `service_fakes()` as the whole build
+Fakes live in `tools/<name>/testing/index.ts` (`storage` for `second_copy`) with `service_fakes()` as the whole build
 file; tests import them as `@ziyixi/service-test/<name>`. Workers and Go programs use the same ones.
 
 ## When it is done

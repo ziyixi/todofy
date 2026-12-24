@@ -761,9 +761,10 @@
               {
                 "id": "send",
                 "name": "交给 Tasks",
-                "entry": "watch",
-                "signals": ["notify_unsettled"],
-                "counters": ["intents_sent_today"]
+                "entry": "flows",
+                "signals": ["run_failed", "start_stuck"],
+                "counters": ["active_runs", "failed_runs"],
+                "note": "自动化的每条流程都算在内，不只网页监视的两条"
               }
             ],
             "canary": null

@@ -580,7 +580,7 @@ class DriftAcceptance(unittest.TestCase):
         fixture = self.fixture()
         original = deepcopy(fixture.values)
         fixture.schedules().append({"cron": "* * * * *"})
-        fixture.binding("TASKS")["props"] = {"source": "synthetic-private-source"}
+        fixture.binding("BACKUP_COPIES")["props"] = {"app": "synthetic-private-source"}
         fixture.values[fixture.domain_path] = []
         required, result = self.check(fixture, check_only=True)
         self.assertFalse(required)
@@ -680,7 +680,7 @@ class DriftAcceptance(unittest.TestCase):
 
     def test_bad_physical_readback_cannot_create_a_successful_deployment(self):
         fixture = self.fixture()
-        fixture.binding("TASKS")["service"] = "another-worker"
+        fixture.binding("BACKUP_COPIES")["service"] = "another-worker"
         with self.assertRaisesRegex(ReleaseError, "WORKER_CONFIGURATION_NOT_VERIFIED"):
             record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
         self.assertEqual(len(fixture.deployments), 1)

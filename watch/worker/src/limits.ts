@@ -70,8 +70,6 @@ export const CONFIRM_WINDOW_DELAYS = CONFIRM_ATTEMPTS_MAX + 1;
 export const READS_KEPT = 8;
 /** A new notified state's own second read, a minute later, teaches what moves by itself; after this it is a check. */
 export const LEARNING_MS = 10 * MINUTE;
-/** A judged page interrupts at most this often within a day; what it reports after that waits for the digest. */
-export const URGENT_PER_DAY = 2;
 
 /** Shadow mode runs this long from the write that sets it. */
 export const SHADOW_PERIOD_MS = 7 * DAY;
@@ -220,29 +218,11 @@ export const PREVIEW_LINES_MAX = 300;
 export const PREVIEW_ITEMS_MAX = 100;
 export const PREVIEW_TEXT_MAX = 300;
 
-// ---- notifications (docs/design.md §7: the outbox and the Tasks sink) ----------------------------------------------
+// ---- the private event feed (docs/design.md §7) --------------------------------------------------------------------
 
-/**
- * From this moment on 自动化 tells the owner (flows/definitions/page_changed.yaml and page_broken.yaml name the same
- * one in `start.from`): a change by when it was confirmed, a failure by its first failed check. Earlier ones stay ours.
- */
-export const TOLD_BY_FLOWS_FROM = Date.parse('2026-12-24T07:00:00Z');
-/** Settled feed history keeps this window/cap; undelivered Tasks outbox rows wait for handoff. */
+/** Events are kept this long, and at most this many. */
 export const NOTIFICATIONS_KEPT_MS = 30 * DAY;
 export const NOTIFICATIONS_MAX = 500;
-/** The daily digest is frozen at the first alarm at or after this UTC hour (07:00 in California, 22:00 in Beijing). */
-export const DIGEST_UTC_HOUR = 14;
-/**
- * The tasks this app creates per UTC day (its own budget; Tasks' TaskInbox refuses a 21st of a source with
- * daily_limit). The sink freezes an urgent task only while the tasks still open (of any day: a failure carries them
- * over) plus those created this UTC day, plus one slot for a digest not yet frozen today, stay below it: 9 urgent tasks
- * on a normal day. An urgent change past that waits for the digest, which is sent before any urgent task (tasks.ts).
- */
-export const INTENTS_PER_DAY = 10;
-/** A task's title, and each subtask's, in code points (TaskInbox allows 500 UTF-16 code units). */
-export const TASK_TITLE_MAX = 200;
-/** Subtasks of the digest's task (TaskInbox's maximum). */
-export const SUBTASKS_MAX = 30;
 /** Frozen evidence around changed lines, per side. */
 export const CONTEXT_LINES_MAX = 40;
 export const CONTEXT_JSON_MAX = 8 * 1024;

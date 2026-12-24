@@ -61,8 +61,8 @@ binding = "ASSETS"
 run_worker_first = true
 not_found_handling = "single-page-application"
 
-# One SQLite-backed object ("watch-v1"): every watch, snapshot index and change, the etiquette state, the browser ledger and
-# the notification outbox; it schedules itself with setAlarm.
+# One SQLite-backed object ("watch-v1"): every watch, snapshot index and change, the etiquette state and the browser
+# ledger; it schedules itself with setAlarm.
 [[durable_objects.bindings]]
 name = "WATCH"
 class_name = "WatchState"
@@ -87,16 +87,6 @@ bucket_name = "watch-backups"
 # Official Browser Run binding; @cloudflare/puppeteer uses nodejs_compat for the per-hop navigation policy.
 [browser]
 binding = "BROWSER"
-
-# Tasks' named entrypoint "TaskInbox" (proto/tasks/inbox/v1): the notification sink. WatchState creates the daily
-# digest and urgent changes as tasks (worker/src/tasks.ts). Least privilege: that entrypoint can only create a task with
-# its subtasks, under the source in `props`, so this app (which parses untrusted pages) can neither read, change nor
-# delete a task, nor create one as another source. Never "TasksApi" or "Ops".
-[[services]]
-binding = "TASKS"
-service = "tasks"
-entrypoint = "TaskInbox"
-props = { source = "watch" }
 
 # The second copy of the newest backup (docs/backup.md "Second copy"), into Storage's namespace that these props name
 # (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.

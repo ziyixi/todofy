@@ -258,17 +258,16 @@ Unit/golden tests and real workerd scenarios in `//todofy:check` preserve these 
 ## 3c. Watch
 
 Sources: `watch/worker/src/ops.ts` and `ops-status.ts`, over WatchState SQLite; no D1.
-`status()` reads at most 50 watches, 1,000 new changes, 500 pending notifications, indexed TaskInbox delivery counts
-and bounded meta/backup facts. The runtime read meter holds it to 1,750 rows. It re-arms a missing scheduler alarm.
+`status()` reads at most 50 watches, 1,000 new changes and bounded meta/backup facts. The runtime read meter holds it to
+1,100 rows. It re-arms a missing scheduler alarm.
 
 Counters: `watches_active`, `watches_paused`, `watches_broken`, `watches_failing`, `changes_new`, `fetches_today`,
-`notifications_pending`, `intents_open`, `intents_sent_today`, `backup_age_seconds` once known,
-`restore_drill_age_hours` once a drill passed, and the second copy's (§3l). Backup stale means three days without a
+`backup_age_seconds` once known, `restore_drill_age_hours` once a drill passed, and the second copy's (§3l). Backup stale means three days without a
 complete backup, counted from the first backup step when none exists.
 
 `watch/app.toml` declares the guard as the operation `shed`. A shed defers `scheduled_checks` only until each watch's
 last check is a day old, and defers `daily_sweep` until the
-guard ends. Owner checks, pending-change confirmation, previews, owner APIs and notifications to Tasks continue.
+guard ends. Owner checks, pending-change confirmation, previews and owner APIs continue.
 No name, URL, page text or diff leaves through Ops.
 
 With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` as the shared

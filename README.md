@@ -62,7 +62,7 @@ flowchart TB
   Prog -->|HTTPS / MCP| API
 
   Mail -->|Mail API| Tasks
-  Knowledge -->|Watch 只建不改 TaskInbox| Tasks
+  Knowledge -->|网页变化由自动化建任务| Tasks
   MCP --> Tasks
   MCP --> Mail
   MCP --> Knowledge

@@ -5,6 +5,10 @@
     "setting_refused",
     "status_unavailable"
   ],
+  "flows": [
+    "run_failed",
+    "start_stuck"
+  ],
   "mail-hero": [
     "capacity_70",
     "capacity_85",
@@ -57,7 +61,6 @@
     "processing_paused"
   ],
   "watch": [
-    "notify_unsettled",
     "scheduler_stale",
     "watches_broken"
   ]

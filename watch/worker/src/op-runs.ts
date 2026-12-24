@@ -7,11 +7,11 @@
  *
  * `backup_now` (no target, no until) is the daily backup's job for this run, marked manual. While a job copies the store
  * (seconds; a minute or two when every page text and picture is copied for the first time) the scheduler waits (no
- * check, delivery to Tasks or cleanup) and so does every write, the owner's and WatchApi's (BACKUP_RUNNING).
+ * check or cleanup) and so does every write, the owner's and WatchApi's (BACKUP_RUNNING).
  *
  * `pause_checks` (T2, no target, an until within its untilMaxHours) pauses the scheduled checks of every watch until
  * `until` (contracts/ops-v1 IMPLEMENTATION.md §1): no scheduled check and no pending change's confirmation fetch runs
- * (scheduler.ts), while the owner's "check now", previews, notifications to Tasks, the daily sweep and backups go on. It
+ * (scheduler.ts), while the owner's "check now", previews, the daily sweep and backups go on. It
  * changes no watch: a watch the owner paused stays paused when it ends, and one the owner resumes meanwhile is checked
  * after it, so its end resumes exactly the checks it paused. The pause is three rows of `meta` (PAUSE_KEYS), beside the
  * guard's; a run whose until is after now sets it in place of the pause in force (the last writer wins, sooner or

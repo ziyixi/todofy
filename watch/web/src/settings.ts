@@ -92,9 +92,8 @@ export interface Draft {
   onlyWhenAvailable: boolean;
   skipConfirmation: boolean;
   interval: number;
-  urgent: boolean;
-  /** Confirmed changes also go to Tasks' daily digest; off, they stay in the change inbox and the morning brief. */
-  digest: boolean;
+  /** 自动化 makes a task of what is worth it; off, changes stay in the change inbox and the morning brief. */
+  told: boolean;
   shadow: boolean;
   allowHttp: boolean;
   ignoreRobots: boolean;
@@ -131,8 +130,7 @@ export function emptyDraft(uri = ''): Draft {
     onlyWhenAvailable: true,
     skipConfirmation: false,
     interval: 360,
-    urgent: false,
-    digest: false,
+    told: false,
     shadow: false,
     allowHttp: false,
     ignoreRobots: false,
@@ -214,8 +212,7 @@ function policyDraft(watch: Watch) {
     skipConfirmation: watch.stability?.skipConfirmation ?? false,
     // 0 is the Worker's default (limits.ts INTERVAL): a browser's daily seconds are scarce.
     interval: watch.checkIntervalMinutes || (watch.fetcher === Watch_Fetcher.BROWSER ? 1440 : 360),
-    urgent: watch.notifyPolicy === Watch_NotifyPolicy.URGENT,
-    digest: watch.notifyPolicy === Watch_NotifyPolicy.DIGEST || watch.notifyPolicy === Watch_NotifyPolicy.UNSPECIFIED,
+    told: watch.notifyPolicy !== Watch_NotifyPolicy.NONE,
     shadow: watch.shadowMode,
     allowHttp: watch.fetchPolicy?.allowHttp ?? false,
     ignoreRobots: watch.fetchPolicy?.ignoreRobots ?? false,
@@ -319,11 +316,7 @@ export function watchOf(draft: Draft): Watch {
   });
   out.stability = Object.assign(out.stability ?? create(StabilitySchema), { skipConfirmation: draft.skipConfirmation });
   out.checkIntervalMinutes = draft.interval;
-  out.notifyPolicy = draft.urgent
-    ? Watch_NotifyPolicy.URGENT
-    : draft.digest
-      ? Watch_NotifyPolicy.DIGEST
-      : Watch_NotifyPolicy.NONE;
+  out.notifyPolicy = draft.told ? Watch_NotifyPolicy.DIGEST : Watch_NotifyPolicy.NONE;
   out.requestLocale = draft.locale.trim();
   out.fetcher = draft.fetcher === 'browser' ? Watch_Fetcher.BROWSER : Watch_Fetcher.HTTP;
   out.fetchPolicy = Object.assign(out.fetchPolicy ?? create(FetchPolicySchema), {
@@ -567,13 +560,10 @@ function policyFields({ draft, box, onInput }: Controls): Child[] {
           '默认约 1 分钟后再打开一次，只报两次都在的变化；关掉后，自己在变的内容也会报',
         )
       : null,
-    check(box('urgent', '紧急提醒'), '每次确认的变化由「自动化」建一个 Tasks 任务，写了关注点的先判断值不值得看'),
-    draft.urgent
-      ? null
-      : check(
-          box('digest', '每日摘要进 Tasks'),
-          '同样由「自动化」一个变化建一个任务；不勾时只在这里的变化列表和助理的晨报里出现',
-        ),
+    check(
+      box('told', '变了就提醒我'),
+      '由「自动化」放进 Tasks，写了关注点的先判断值不值得看；不勾时变化只在这里的变化列表和助理的晨报里出现',
+    ),
     check(box('shadow', '影子模式（7 天）'), '把会被过滤的变化也显示出来，方便调整规则'),
     check(box('maskNumbers', '数字也遮盖'), '计数器、浏览量等数字只是噪声时'),
     check(box('disableDefaultMasks', '关闭默认遮盖'), '相对时间、时间戳、随机串也算变化'),

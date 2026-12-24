@@ -3,14 +3,14 @@
 A plugin is declared once, in its own package, or by a macro that generates code for each use:
 
     service_plugin(
-        name = "notify-kit",
-        proto = "//proto/tasks/inbox/v1",
-        code = ":lib",
-        needs = {"plugin": "notifications", "dependencies": [{"app": "tasks", "service": "tasks.inbox.v1.TaskInboxService"}]},
-        fakes = "//tools/notify/testing",
+        name = "ops-kit",
+        proto = "//proto/ops/v1",
+        code = "//packages/ops-kit/src:lib",
+        needs = {"plugin": "status", "exports": ["Ops"]},
+        fakes = "//tools/status/testing",
     )
 
-and an app brings it in with `plugins = ["//packages/notify-kit"]`. The framework reads the four targets a
+and an app brings it in with `plugins = ["//packages/ops-kit"]`. The framework reads the four targets a
 plugin always has, by their names, and knows no plugin: `:<name>` (the code), `:<name>_needs` (what it needs of the
 service, as JSON), `:<name>_check` (its tests) and `:<name>_fakes` (its fakes and ready fault tests).
 """

@@ -70,7 +70,6 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
   parse_failed: ['count'],
   delivery_failed: ['count'],
   policy_error: ['count'],
-  notify_unsettled: ['open', 'failed'],
   watches_broken: ['count'],
   d1_store_over_limit: ['stores_over_limit'],
   r2_store_over_limit: ['stores_over_limit'],

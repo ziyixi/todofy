@@ -33,4 +33,4 @@ Found by reading the live state and running the engine on synthetic data, before
 
 ## Left open
 
-The cutover itself: [handoff/watch-notice-cutover.md](../../../handoff/watch-notice-cutover.md).
+The cutover itself: [2026-12-24-watch-notice-path-removed.md](2026-12-24-watch-notice-path-removed.md).
