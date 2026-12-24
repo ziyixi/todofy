@@ -93,8 +93,8 @@ describe('a tick', () => {
     };
     expect(who('endpoint_blocked')).toEqual({ handler: 'claude', cause: null });
     expect(who('delivery_failed')).toEqual({ handler: null, cause: 'mail-hero/endpoint_blocked' });
-    // The cause is repaired and this one is still there: now it is an error of its own.
-    await home(store, undefined, POLICY_RAW, reporting('delivery_failed')).tick(NOW + 2 * TICK);
+    // The cause is repaired and this one is still there an hour later: now it is an error of its own.
+    for (const n of [2, 4]) await home(store, undefined, POLICY_RAW, reporting('delivery_failed')).tick(NOW + n * TICK);
     expect(itemOf(items, 'endpoint_blocked').active).toBe(false);
     expect(who('delivery_failed').cause).toBeNull();
     expect(who('delivery_failed').handler).not.toBeNull();

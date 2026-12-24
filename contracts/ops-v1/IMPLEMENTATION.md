@@ -290,7 +290,7 @@ the owner resumes meanwhile is checked after it, and the watches it held are due
 rows (`checks_paused_run`, `checks_paused_until`, `checks_paused_since`) beside the guard's, so the daily backup holds
 them like the guard and a restore brings back a pause whose `until` has mostly passed. A run is `succeeded` at once;
 refusals: `invalid_argument` (a target, or no until) and `until_too_far` (more than 24 hours ahead); while a restore is
-unfinished it is `unavailable` like every run. `status()` reports `op_paused` (info, `seconds_left`, `since`); the
+unfinished it is `unavailable` like every run. `status()` reports `op_paused` (`seconds_left`, `since`); the
 scheduler keeps passing, so `scheduler_stale` does not rise.
 
 ## 3d. Mailsort
@@ -377,7 +377,7 @@ items, and keeps nothing: no row is written and no object put. Search, owner edi
 on, so a pause leaves nothing for the archive to catch up. The pause is three meta rows (`capture_paused_run`,
 `capture_paused_until`, `capture_paused_since`); a run's row records the `ended` count of an end run in `passes`. A run
 is `succeeded` at once and never makes `archive_sync_now` busy; refusals: `invalid_argument` (a target, or no until) and
-`until_too_far`. `status()` reports `op_paused` (info, `seconds_left`, `since`). A desktop's heartbeats are dropped
+`until_too_far`. `status()` reports `op_paused` (`seconds_left`, `since`). A desktop's heartbeats are dropped
 too, so its device row keeps its last kept upload: `device_stale` can rise during a pause and lasts until the first
 kept upload after it; the operation declares both signals.
 
@@ -422,7 +422,7 @@ codes leave it. Refusals: `invalid_argument`, `backup_unconfigured`, `backup_mis
 `failed_parts`) or `failed` with the first problem (`manifest_missing`, `manifest_invalid`, `too_many_parts`,
 `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error` after three failed steps in a row,
 `backup_unconfigured`). The status then carries `backup_verify_at_ms`, `backup_verify_ok` (1 or 0) and
-`backup_verify_backup_at_ms` (the checked backup's `last_backup_at`), and while the last verification failed the warning
+`backup_verify_backup_at_ms` (the checked backup's `last_backup_at`), and while the last verification failed the signal
 `backup_verify_failed`, whose metrics count each problem by its code.
 
 ## 3h. Personal MCP
@@ -527,7 +527,7 @@ These apps copy their newest complete backup into their Dropbox namespace throug
 [docs/backup-second-copies.md](../../docs/backup-second-copies.md)); Mail Hero's keeps only its newest seven snapshots
 there (rolling retention). Without the binding an app copies and reports nothing.
 With the binding, `status()` also carries `second_copy_at_ms` (when the newest complete copy's manifest was created)
-and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy completed, and three app-only warnings:
+and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy completed, and three app-only signals:
 `second_copy_failed` (metrics: the code of the last copy job that ended failed, while none completed after it:
 `storage_error`, `caller_not_allowed`, `quota_exceeded`, `object_too_large`, `bad_request`, `key_invalid`,
 `copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`; or what
@@ -538,11 +538,9 @@ there is none that long after the copy found its binding), and `second_copy_miss
 last complete copy that a copy job's first step found gone from the namespace or changed in size, until a later check
 finds none). Mail Hero has one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
 `hold_days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost
-its state) for 60 days before retiring them. The two counters and every warning above but Mail Hero's
-`second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's. Tasks, Personal MCP,
-Mailsort, Watch, Money, Books, Piano, Programs, Memory, Traces, Todofy and the links app take them through `copySignals`, which
-gives each warning as an ops-v1 signal of the app's own WARNING; Mail Hero maps `copyOps`' warnings to its signals
-itself (Home, not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only
+its state) for 60 days before retiring them. The two counters and every signal above but Mail Hero's
+`second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's. What each costs the
+owner is on its card (`packages/backup-copy/plugin.toml`). Each app reads only
 its object's copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and
 `second_copy_retention`) and the backup state the status already reads, no D1 and no R2. The copy runs from the app's
 own Alarm, never while a backup job or a restore runs, and never through an operation; a restore never reads it.
@@ -550,8 +548,8 @@ own Alarm, never while a backup job or a restore runs, and never through an oper
 ## Fleet, Newsletter and Codex gateway
 
 `fleet/worker/src/ops.ts` exports `Ops` (bound by Home to `FLEET`) and `VpsOps`, which Home binds once per VPS app with
-props `{ app }` (`NEWSLETTER`, `CODEX_GATEWAY`; generated from the app.toml files, and refused for an app outside the
-generated `STATUS_APPS`). Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
+props `{ app }` (`NEWSLETTER`, `CODEX_GATEWAY`; generated from the app.toml files, and refused for an app outside its
+generated `SIGNALS`). Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
 Every VPS app's status carries its own labelled workloads' `workload_unready`, `workload_job_failed` and
 `workload_image_pull_failed` with counters
 `workloads`, `workloads_unready`, `jobs_failed` (Newsletter's and the gateway's main Deployment are judged by their
@@ -562,7 +560,7 @@ counts remain unknown.
 The embedded `platform.runtime.v1` message keeps desired and verified physical release identities separate.
 A recent receipt or healthy process does not prove model execution or email delivery.
 The gateway's `/healthz` adds `login_state` from its own recent calls; the status daemon reports `invalid` as a degraded
-process, which Fleet shows as `codex_login_invalid` (warning) rather than `codex_gateway_unavailable`.
+process, which Fleet shows as `codex_login_invalid` rather than `codex_gateway_unavailable`.
 Fleet reports heartbeat and available capacity counters; Newsletter adds fresh queue/in-flight/unknown counts.
 `last_backup_at` remains null unless an actual backup observation exists.
 
@@ -593,7 +591,7 @@ are `requests_today`, `succeeded_today`, `failed_today`, `interrupted` (the stil
 `budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a row per
 caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
 `op_catalog`; there is no guard, and `setGuard` is refused with `invalid_input`. During maintenance the Router reports
-`down` and a critical `maintenance_mode` signal alongside the other observations. A caller pause alone leaves health
+`down` and the `maintenance_mode` signal alongside the other observations. A caller pause alone leaves health
 unchanged.
 
 Operation runs: RouterEngine's `backupHost` (`packages/backup-kit`) records them in `op_runs` (its own SQLite; not D1,
@@ -621,7 +619,7 @@ Home's rules explain these. The pause is in RouterEngine's own KV: no D1 stateme
 it for the calls it handles. The private callers' stateless route is held too: each isolate reads the pause from the
 engine at most once a minute, so a pause reaches it within that minute, and a failed read keeps the last answer.
 Refusals: `invalid_argument` (a target, or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end
-too). `status()` reports `op_paused` (info, `seconds_left`, `since`), and health now counts only warning and critical
+too). `status()` reports `op_paused` (`seconds_left`, `since`), and health now counts only warning and critical
 signals.
 
 ## Money

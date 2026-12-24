@@ -86,8 +86,8 @@ the database has rows and the restore marker is gone.
 ### What Home shows
 
 The 短链接 tile is the app's Ops answer (`worker/src/ops.ts`, contracts/ops-v1): `backup_age_seconds` and
-`last_backup_at` once a backup is complete, `backup_stale` (critical: no complete backup for 3 days, or 3 days after
-the first step while there is none) and `backup_failed` (warning: the last job that ended failed, or the backup's object
+`last_backup_at` once a backup is complete, `backup_stale` (no complete backup for 3 days, or 3 days after
+the first step while there is none) and `backup_failed` (the last job that ended failed, or the backup's object
 did not answer; a later job, manual, retry or daily, keeps it while it runs, until a complete backup).
 Its `capabilities` name `op_catalog`: the same entrypoint runs `backup_now` (above). Beside it Home probes
 `/robots.txt` anonymously, so a broken Custom Domain or route shows on the same tile.

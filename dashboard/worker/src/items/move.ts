@@ -22,6 +22,18 @@ const SELFTEST = "app = 'dashboard' AND code = 'ops_selftest'";
 /** The `state` documents of the ops rounds: their incidents, what they suggested, and the layout their scopes came from. */
 const ROUND_DOCS = "key IN ('ops_incidents', 'ops_suggestions', 'repo_layout')";
 
+/**
+ * A signature of releases before 2026-12-25 began with the severity (../attention-state.ts signature): without it, so
+ * that such a release's items and reminders that were set aside stay so.
+ */
+export function dropSeverity(sql: SqlStorage): void {
+  for (const table of [ITEMS_TABLE, 'attention_occurrences'])
+    sql.exec(
+      `UPDATE ${table} SET signature = json_remove(signature, '$[0]')
+      WHERE CASE WHEN json_valid(signature) THEN json_array_length(signature) = 4 ELSE 0 END`,
+    );
+}
+
 /** Starts every open item anew at `now`: no lock, plan or approval, and one opening, unless it knows its own. */
 export function restartItems(sql: SqlStorage, now: number): void {
   sql.exec(`DELETE FROM ${ITEMS_TABLE} WHERE ${SELFTEST}`);
@@ -33,6 +45,7 @@ export function restartItems(sql: SqlStorage, now: number): void {
   sql.exec(`UPDATE ${ITEMS_TABLE} SET plan = NULL, approved = NULL WHERE plan IS NOT NULL OR approved IS NOT NULL`);
   sql.exec(`UPDATE ${ITEMS_TABLE} SET openings = json_array(opened_at) WHERE openings = '[]'`);
   sql.exec('DELETE FROM ops_fix_locks');
+  dropSeverity(sql);
   sql.exec(`DELETE FROM state WHERE ${ROUND_DOCS}`);
 }
 

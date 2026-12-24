@@ -4,8 +4,8 @@
  */
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
 import { accessSignals, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { SIGNALS } from './signals.ts';
 
 export interface StateReport extends StoreReport {
   readonly flows: number;
@@ -22,12 +22,19 @@ export interface AppFacts extends StateReport {
 
 export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   return writeStatus(
-    { app: 'flows', now, host: facts.host, capabilities: [], knownModes: { maintenance: facts.restoring } },
+    {
+      app: 'flows',
+      cards: SIGNALS,
+      now,
+      host: facts.host,
+      capabilities: [],
+      knownModes: { maintenance: facts.restoring },
+    },
     () => {
       const signals = [
         ...accessSignals(facts.accessProblems),
-        ...(facts.failedRuns > 0 ? [statusSignal('run_failed', Severity.WARNING, { count: facts.failedRuns })] : []),
-        ...(facts.stuckFlows > 0 ? [statusSignal('start_stuck', Severity.WARNING, { count: facts.stuckFlows })] : []),
+        ...(facts.failedRuns > 0 ? [statusSignal('run_failed', { count: facts.failedRuns })] : []),
+        ...(facts.stuckFlows > 0 ? [statusSignal('start_stuck', { count: facts.stuckFlows })] : []),
       ];
       const own = {
         counters: {

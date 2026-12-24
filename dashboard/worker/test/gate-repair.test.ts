@@ -58,7 +58,7 @@ describe('who has an error', () => {
     expect(h.items.find('mail-hero', 'synthetic_passing')).toBeNull();
   });
 
-  it('is nobody while the error follows from another, and the repair run once that one is gone', async () => {
+  it('is nobody while the error follows from another, and the repair run an hour after that one went', async () => {
     const h = await ready();
     tick(h, NOW, ['synthetic_down', 'synthetic_echo']);
     const echo = itemOf(h, 'synthetic_echo');
@@ -67,6 +67,8 @@ describe('who has an error', () => {
     // The cause's ticket names what goes with it.
     expect(h.guard.agentItem('ops', down.id)).toMatchObject({ ok: true, joined: [{ id: echo.id }] });
     tick(h, NOW + HOUR, ['synthetic_echo']);
+    expect(itemOf(h, 'synthetic_echo')).toEqual({ ...echo, last_seen: NOW + HOUR });
+    tick(h, NOW + 2 * HOUR, ['synthetic_echo']);
     expect(itemOf(h, 'synthetic_echo')).toMatchObject({ handler: 'claude', cause: null });
   });
 

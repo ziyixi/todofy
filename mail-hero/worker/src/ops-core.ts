@@ -10,29 +10,16 @@ import {
   CanaryDelivery_State,
   CanaryDeliverySchema,
   CanaryProducerService,
-  file_ops_v1_ops,
   GuardLevel,
   GuardStateSchema,
-  Health,
   OpsStatusSchema,
-  Severity,
-  SeveritySchema,
   SignalSchema,
   StartCanaryResult_State,
   StartCanaryResultSchema,
-  type Signal,
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import {
-  fieldRules,
-  formatMatches,
-  fromWire,
-  fromWireArguments,
-  toWire,
-  wireEnum,
-  WireJsonError,
-} from '@ziyixi/proto/wire-json';
+import { fieldRules, fromWire, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { Env } from './types.ts';
 import { alertSignals, alertSnapshot, type AlertSnapshot } from './alerts.ts';
 import { sendPauseUntil } from './api-common.ts';
@@ -43,28 +30,29 @@ import { HttpError } from './security.ts';
 import { isCode, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
+import { SIGNALS } from './signals.ts';
 import type { IntakeFacts } from './intake.ts';
 import { mailMissed, sourceGap, type SourceGap } from './source-gap.ts';
 import type { RestoreFacts } from './native-restore.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import {
-  jobRecords,
   OP_CATALOG_ERROR_CODES,
   opsCall,
   opsError,
+  statusSignal,
   withSecretFingerprints,
+  writeStatus,
+  type SignalFacts,
   type StatusPart,
 } from '@ziyixi/ops-kit';
 
-type SeverityName = wire.Signal['severity'];
+type Code = keyof typeof SIGNALS;
+type Signal = SignalFacts<Code>;
 export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'] as const;
 /** Every Ops method rejects only with an ops-v1 code (getOpRun also with `not_found`); a bug or provider error, which
  * may carry SQL or URLs, is `unavailable` (packages/ops-kit). */
 export { OP_CATALOG_ERROR_CODES, opsCall };
-const SEVERITY = wireEnum(SeveritySchema, Severity);
-const RANK: Record<SeverityName, number> = { critical: 0, warning: 1, info: 2 };
 /** The contract's bounds (proto/ops/v1/ops.proto), read where they are stated. */
-const MAX_SIGNALS = fieldRules(OpsStatusSchema.field.signals).maxItems;
 const MAX_METRICS = fieldRules(SignalSchema.field.metrics).maxItems;
 const MAX_COUNTERS = fieldRules(OpsStatusSchema.field.counters).maxItems;
 /** Mail Hero's own rule for PUBLIC_HOST: a lowercase DNS name (the URL it makes must still be a contract HttpsUrl). */
@@ -78,12 +66,6 @@ export const STATUS_MAX_D1_STATEMENTS = 6;
 
 const forceSendPaused = (env: Pick<Env, 'FORCE_SEND_PAUSED'>) =>
   env.FORCE_SEND_PAUSED === 'true' || env.FORCE_SEND_PAUSED === '1';
-/** The owner UI's URL: `https://<host>/` when the host is a DNS name and the URL keeps the contract's `HttpsUrl`. */
-export function uiURL(host: unknown): string | null {
-  if (typeof host !== 'string' || !HOST.test(host)) return null;
-  const url = `https://${host}/`;
-  return formatMatches(file_ops_v1_ops, 'HttpsUrl', url) ? url : null;
-}
 function limit(value: string | undefined, fallback: number): number | null {
   const number = Number(value ?? fallback);
   return Number.isSafeInteger(number) && number >= 1 ? number : null;
@@ -142,23 +124,22 @@ export interface StatusInput {
 }
 
 /**
- * The source's own silence and the coordinator's refusals: inbound_silent while Mail Hero forwards, critical once the
- * source mailbox received mail that never came (source-gap.ts), else a warning once no real mail was saved for
- * INBOUND_SILENCE_MS (from when it began counting, before the first); ingest_rejecting once a reservation was refused
- * today.
+ * The source's own silence and the coordinator's refusals: inbound_silent while Mail Hero forwards, once the source
+ * mailbox received mail that never came (source-gap.ts), else once no real mail was saved for INBOUND_SILENCE_MS (from
+ * when it began counting, before the first); ingest_rejecting once a reservation was refused today.
  */
 function intakeSignals(
   { intake, gap }: { intake?: IntakeFacts | undefined; gap: SourceGap | null },
   forwarding: boolean,
   time: number,
-): Array<[string, SeverityName, Record<string, number>]> {
+): Signal[] {
   if (!intake) return [];
-  const out: Array<[string, SeverityName, Record<string, number>]> = [];
+  const out: Signal[] = [];
   const quiet = time - (intake.last_saved_at ?? intake.since);
   const age = { age_seconds: Math.floor(quiet / 1000) };
-  if (forwarding && mailMissed(gap, time)) out.push(['inbound_silent', 'critical', { ...age, missed: gap.count }]);
-  else if (forwarding && quiet >= INBOUND_SILENCE_MS) out.push(['inbound_silent', 'warning', age]);
-  if (intake.rejected > 0) out.push(['ingest_rejecting', 'warning', { count: intake.rejected }]);
+  if (forwarding && mailMissed(gap, time)) out.push(statusSignal('inbound_silent', { ...age, missed: gap.count }));
+  else if (forwarding && quiet >= INBOUND_SILENCE_MS) out.push(statusSignal('inbound_silent', age));
+  if (intake.rejected > 0) out.push(statusSignal('ingest_rejecting', { count: intake.rejected }));
   return out;
 }
 function intakeCounters(intake: IntakeFacts | undefined, time: number): Record<string, number> {
@@ -213,23 +194,22 @@ function ingestQuota({ coordinator, messageLimit, byteLimit }: StatusFacts): Rec
 function pauseSignal({ coordinator, time }: StatusFacts): Signal | null {
   const pause = coordinator.pause;
   if (!pause || pause.until <= time) return null;
-  return create(SignalSchema, {
+  return {
     code: 'op_paused',
-    severity: Severity.INFO,
     metrics: { seconds_left: Math.max(0, Math.ceil((pause.until - time) / 1000)) },
     since: new Date(pause.since).toISOString(),
-  });
+  };
 }
 
-/** A running restore is expected. A refused step or an explicit maintenance setting needs attention. */
-function maintenanceSignal({ maintenance, coordinator }: StatusFacts): [SeverityName, Record<string, number>] | null {
-  if (maintenance) return ['critical', {}];
+/** The maintenance setting, or a restore that runs (`restoring`) and, when a step was refused, why. */
+function maintenanceMetrics({ maintenance, coordinator }: StatusFacts): Record<string, number> | null {
+  if (maintenance) return {};
   if (!coordinator.restore?.holds) return null;
   const { code } = coordinator.restore;
-  return code === null ? ['warning', { restoring: 1 }] : ['critical', { restoring: 1, [code]: 1 }];
+  return code === null ? { restoring: 1 } : { restoring: 1, [code]: 1 };
 }
 
-/** The signals in force, most severe first, then by code. */
+/** The signals in force. */
 function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['active']>): Signal[] {
   const { time, coordinator, snapshot } = facts;
   const view: AlertSnapshot = { ...snapshot };
@@ -239,43 +219,34 @@ function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['acti
   }
   const since = new Map(active.map((row) => [row.code, timestamp(row.active_since)]));
   const signals: Signal[] = [];
-  const add = (code: string, severity: SeverityName, metrics: Record<string, unknown> = {}) => {
+  const add = (code: Code, metrics: Readonly<Record<string, unknown>> = {}) => {
     const start = since.get(code);
-    signals.push(
-      create(SignalSchema, {
-        code,
-        severity: SEVERITY.value(severity) ?? Severity.UNSPECIFIED,
-        metrics: numbers(metrics, MAX_METRICS),
-        ...(start ? { since: start } : {}),
-      }),
-    );
+    signals.push({ code, metrics: numbers(metrics, MAX_METRICS), ...(start ? { since: start } : {}) });
   };
-  for (const signal of alertSignals(view, time)) if (signal.active) add(signal.code, signal.severity, signal.metrics);
-  const maintenance = maintenanceSignal(facts);
-  if (maintenance) add('maintenance_mode', ...maintenance);
-  if (facts.forced) add('force_send_paused', 'warning');
-  if (snapshot.send_paused) add('send_paused', 'warning');
+  for (const signal of alertSignals(view, time)) if (signal.active) add(signal.code, signal.metrics);
+  const maintenance = maintenanceMetrics(facts);
+  if (maintenance) add('maintenance_mode', maintenance);
+  if (facts.forced) add('force_send_paused');
+  if (snapshot.send_paused) add('send_paused');
   const quota = ingestQuota(facts);
-  if (quota) add('ingest_quota_80', 'warning', quota);
-  if (!snapshot.forwarding) add('forwarding_off', 'info');
+  if (quota) add('ingest_quota_80', quota);
+  if (!snapshot.forwarding) add('forwarding_off');
   const source = { intake: coordinator.intake, gap: facts.gap };
-  for (const signal of intakeSignals(source, !!snapshot.forwarding && !facts.maintenance, time)) add(...signal);
-  if (coordinator.backup_active) add('backup_active', 'info');
+  signals.push(...intakeSignals(source, !!snapshot.forwarding && !facts.maintenance, time));
+  if (coordinator.backup_active) add('backup_active');
   const guard = coordinator.guard;
   if (guard.level === 'shed' && guard.until)
-    add('guard_shed', 'info', { seconds_left: Math.max(0, Math.ceil((Date.parse(guard.until) - time) / 1000)) });
+    add('guard_shed', { seconds_left: Math.max(0, Math.ceil((Date.parse(guard.until) - time) / 1000)) });
   const pause = pauseSignal(facts);
   if (pause) signals.push(pause);
-  for (const warning of facts.copies.warnings) add(warning.code, 'warning', warning.metrics);
+  signals.push(...facts.copies.signals);
   // Another lineage's snapshots held from the rolling retention: restore or download them before it ends.
   const hold = coordinator.second_copy_retention;
   if (hold && hold.until > time)
-    add('second_copy_retention_held', 'warning', {
+    add('second_copy_retention_held', {
       [hold.code]: 1,
       hold_days_left: Math.ceil((hold.until - time) / 86_400_000),
     });
-  const rank = (signal: Signal) => RANK[SEVERITY.name(signal.severity) ?? 'info'];
-  signals.sort((a, b) => rank(a) - rank(b) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   return signals;
 }
 
@@ -317,63 +288,51 @@ export function buildStatus({ time, env, coordinator, snapshot, active, gap }: S
   const maintenance = env.MAINTENANCE_MODE === 'true',
     forced = forceSendPaused(env);
   const holding = maintenance || coordinator?.restore?.holds === true;
-  const base = {
-    version: 'ops-v1',
+  const frame = {
     app: 'mail-hero',
-    generatedAt: new Date(time).toISOString(),
-    uiUrl: uiURL(env.PUBLIC_HOST) ?? undefined,
-    capabilities: [...MAIL_HERO_CAPABILITIES],
+    cards: SIGNALS,
+    now: time,
+    host: typeof env.PUBLIC_HOST === 'string' && HOST.test(env.PUBLIC_HOST) ? env.PUBLIC_HOST : null,
+    milliseconds: true,
+    capabilities: MAIL_HERO_CAPABILITIES,
+    // Modes from deployment variables only: without the reads the others are not known and are not guessed.
+    knownModes: { maintenance: holding, force_send_paused: forced },
   };
-  if (!coordinator || !snapshot || !active) {
-    // Modes from deployment variables only: the others were not read and are not guessed.
-    return toWire(
-      OpsStatusSchema,
-      create(OpsStatusSchema, {
-        ...base,
-        health: Health.DOWN,
-        modes: { maintenance: holding, force_send_paused: forced },
-        guard: guardOf(coordinator),
-        signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
-      }),
-    );
-  }
-  const facts: StatusFacts = {
-    time,
-    coordinator,
-    snapshot,
-    maintenance,
-    forced,
-    messageLimit: limit(env.INGEST_DAILY_MESSAGE_LIMIT, 300),
-    byteLimit: limit(env.INGEST_DAILY_BYTE_LIMIT, 256 * 1024 * 1024),
-    copies: secondCopyOps(coordinator.second_copy, time),
-    gap: gap ?? null,
-  };
-  const signals = statusSignals(facts, active);
-  const health =
-    maintenance || (coordinator.restore?.holds && coordinator.restore.code)
-      ? Health.DOWN
-      : signals.some((signal) => signal.severity !== Severity.INFO)
-        ? Health.DEGRADED
-        : Health.OK;
-  return toWire(
-    OpsStatusSchema,
-    create(OpsStatusSchema, {
-      ...base,
-      health,
+  return writeStatus(frame, () => {
+    const guard = guardOf(coordinator);
+    if (!coordinator || !snapshot || !active)
+      return {
+        down: true,
+        modes: frame.knownModes,
+        guard,
+        signals: [statusSignal('status_unavailable')],
+        counters: {},
+      };
+    const facts: StatusFacts = {
+      time,
+      coordinator,
+      snapshot,
+      maintenance,
+      forced,
+      messageLimit: limit(env.INGEST_DAILY_MESSAGE_LIMIT, 300),
+      byteLimit: limit(env.INGEST_DAILY_BYTE_LIMIT, 256 * 1024 * 1024),
+      copies: secondCopyOps(coordinator.second_copy, time),
+      gap: gap ?? null,
+    };
+    return {
       modes: {
-        maintenance: holding,
-        force_send_paused: forced,
+        ...frame.knownModes,
         send_paused: !!snapshot.send_paused,
         forwarding: !!snapshot.forwarding,
         backup_active: coordinator.backup_active,
       },
-      guard: guardOf(coordinator),
-      signals: signals.slice(0, MAX_SIGNALS),
+      guard,
+      signals: statusSignals(facts, active),
       counters: statusCounters(facts),
-      lastBackupAt: timestamp(snapshot.last_backup_at) ?? undefined,
-      jobs: jobRecords(coordinator.jobs),
-    }),
-  );
+      lastBackupAt: timestamp(snapshot.last_backup_at),
+      jobs: coordinator.jobs ?? [],
+    };
+  });
 }
 
 /**

@@ -332,6 +332,15 @@ export class ItemStore {
     ).map(fromRow);
   }
 
+  /** The items in any state whose condition recovered after `since` (project.ts RECOVERED_TIME) and is still away. */
+  recoveredSince(since: number): Item[] {
+    return this.readRows<ItemRow>(
+      `SELECT * FROM ops_items WHERE active = 0 AND object = ''
+      AND json_extract(evidence, '$.times.recovered') > ? ORDER BY number`,
+      new Date(since).toISOString(),
+    ).map(fromRow);
+  }
+
   /** The items in any state whose report is at or after `since`. */
   reportedSince(since: number): Item[] {
     return this.readRows<ItemRow>(

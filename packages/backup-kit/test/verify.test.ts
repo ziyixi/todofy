@@ -211,14 +211,12 @@ it('reads at most STEP_BYTES a step after its first part, and a failed read keep
 });
 
 it('reports the last verification to Ops', () => {
-  expect(verifyOps(null, 'warning')).toEqual({ counters: {}, signals: [] });
+  expect(verifyOps(null)).toEqual({ counters: {}, signals: [] });
   const passed = { finished_at: 2, backup_at: 1, code: null, failures: {} };
-  expect(verifyOps(passed, 'warning')).toEqual({
+  expect(verifyOps(passed)).toEqual({
     counters: { backup_verify_at_ms: 2, backup_verify_ok: 1, backup_verify_backup_at_ms: 1 },
     signals: [],
   });
   const failed = { ...passed, code: 'rows_mismatch', failures: { rows_mismatch: 2 } };
-  expect(verifyOps(failed, 'warning').signals).toEqual([
-    { code: 'backup_verify_failed', severity: 'warning', metrics: { rows_mismatch: 2 } },
-  ]);
+  expect(verifyOps(failed).signals).toEqual([{ code: 'backup_verify_failed', metrics: { rows_mismatch: 2 } }]);
 });

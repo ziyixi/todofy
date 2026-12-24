@@ -109,6 +109,17 @@ export function freshStatus(doc: StatusDoc | undefined, now: number): OpsStatus 
   return doc !== undefined && doc.status !== null && recent(doc.status_at, now) ? doc.status : null;
 }
 
+/** The errors that make an app `down` by themselves (packages/ops-kit writeStatus); any other is what it leaves undone. */
+const DOWN_CODES: readonly string[] = ['maintenance_mode', 'status_unavailable'];
+
+/** Why an app says it is down: the error that makes it so, else its first one that breaks something now. */
+function downReason({ signals }: OpsStatus): string {
+  const reason =
+    signals.find((signal) => DOWN_CODES.includes(signal.code)) ??
+    signals.find((signal) => signal.severity === 'critical');
+  return reason?.code ?? 'app_down';
+}
+
 /**
  * Reachability of an ops_v1 entry: never read → unknown; 2 failed polls in a row → critical, 1 →
  * warning; no status fresher than OBSERVATION_STALE_MS → unknown (`unreachable` when the last poll
@@ -126,8 +137,7 @@ function reachability(doc: StatusDoc | undefined, now: number): Verdict {
   const unread = unreadRelay(status);
   if (unread !== null) return worse(verdict, { level: 'unknown', reason: unread });
   if (status.health === 'down') {
-    const code = status.signals.find((signal) => signal.severity === 'critical')?.code ?? 'app_down';
-    verdict = worse(verdict, { level: 'critical', reason: code });
+    verdict = worse(verdict, { level: 'critical', reason: downReason(status) });
   }
   return verdict;
 }

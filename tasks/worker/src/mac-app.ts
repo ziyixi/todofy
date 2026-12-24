@@ -8,7 +8,6 @@
  *
  * The state is the jobs object's key `mac_app` (jobs.ts): not in D1, so no backup holds it and a restore leaves it.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -103,8 +102,7 @@ export function recordReport(
 }
 
 interface Signal {
-  code: string;
-  severity: Severity;
+  code: 'mac_app_behind';
   metrics: Record<string, number>;
 }
 
@@ -122,7 +120,7 @@ export function macAppOps(
   const counters = { ...builds, mac_report_age_hours: Math.max(0, Math.floor((now - state.reported_at) / HOUR_MS)) };
   if (state.behind_ms < BEHIND_LIMIT_MS) return { counters, signals: [] };
   const metrics = { behind_hours: Math.floor(state.behind_ms / HOUR_MS), ...builds };
-  return { counters, signals: [{ code: 'mac_app_behind', severity: Severity.WARNING, metrics }] };
+  return { counters, signals: [{ code: 'mac_app_behind', metrics }] };
 }
 
 /** The bytes of the feed Tasks reads at most: one item is under a kilobyte. */

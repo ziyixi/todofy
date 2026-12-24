@@ -109,6 +109,7 @@ FAILURES = frozenset(
     {
         "configuration",
         "authentication",
+        "quota",
         "rate_limit",
         "timeout",
         "unavailable",

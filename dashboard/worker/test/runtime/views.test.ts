@@ -310,23 +310,23 @@ describe('the probes and the links tile', () => {
     const failed = await status('links', {
       health: 'degraded',
       signals: [
-        { code: 'backup_stale', severity: 'critical', metrics: { age_seconds: 345_600, has_backup: 1 } },
         { code: 'backup_failed', severity: 'warning', metrics: {} },
+        { code: 'backup_stale', severity: 'warning', metrics: { age_seconds: 345_600, has_backup: 1 } },
       ],
     });
     await h.answer('links', 'status', { value: failed });
     await h.tick(NOW - MIN);
     const home = await view<HomeView>(h, 'home');
     expect(home.entries.find((e) => e.id === 'links')).toMatchObject({
-      level: 'critical',
-      reason: 'backup_stale',
+      level: 'warning',
+      reason: 'backup_failed',
       metric: null,
     });
     expect(
       home.attention.items.filter((item) => item.source === 'links').map((item) => [item.code, item.severity]),
     ).toEqual([
-      ['backup_stale', 'critical'],
       ['backup_failed', 'warning'],
+      ['backup_stale', 'warning'],
     ]);
     expect(home.flows.every((f) => f.level === 'ok')).toBe(true);
   });

@@ -46,8 +46,8 @@ binding to another app; "Infra apply" creates the bucket (`infra/storage.tf`).
   one, are deleted, with one listing and a few deletes. A store without rows (a new object
   waiting for its restore, which holds only its own cursor-signing key and perhaps rows that are no data,
   [below](#restore)) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
-- **Ops.** Storage's Ops entrypoint reports `backup_stale` (critical: no complete backup for 3 days, counted from the
-  first job while there is none) and `backup_failed` (warning: the last job failed), with `backup_age_seconds` and the
+- **Ops.** Storage's Ops entrypoint reports `backup_stale` (no complete backup for 3 days, counted from the
+  first job while there is none) and `backup_failed` (the last job failed), with `backup_age_seconds` and the
   last backup's time. `GET /api/v1/backupStatus` (GetBackupStatus of the shared `common.backup.v1.BackupService`, which
   every app with its own backup serves on its host) answers the job, the last complete backup and the last restore; the
   overview carries the same status as `backup`, and the console shows the job beside the Dropbox connection.

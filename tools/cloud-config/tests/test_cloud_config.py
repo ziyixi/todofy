@@ -770,6 +770,7 @@ NEWSLETTER_URL = "https://news.old.test/"
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source / worker["config"], destination)
         (root / "watch/worker/src").mkdir(parents=True)
+        (root / "watch/worker/src/index.ts").write_text("")
         (root / "todofy/worker/todofy").mkdir(parents=True)
         (root / "fleet/web/src").mkdir(parents=True)
         return root

@@ -39,7 +39,7 @@ const DATA_CODES = [
     'second_copy_stale',
     'second_copy_missing',
   ]),
-  ...every<DrillCondition<string>['code']>()(['restore_drill_failed', 'restore_drill_stale']),
+  ...every<DrillCondition['code']>()(['restore_drill_failed', 'restore_drill_stale']),
 ];
 
 /** The digest's own conditions about Home (digest.ts): its tick, guard, usage reads, drift check and canary. */

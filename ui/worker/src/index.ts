@@ -7,6 +7,7 @@ import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { statelessStatus } from '@ziyixi/ops-kit/stateless';
 import { shellAssets, type ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import { ownerService, type OwnerServiceEnv } from '@ziyixi/worker-kit/owner-service';
+import { SIGNALS } from './signals.ts';
 
 interface Env extends OwnerServiceEnv {
   readonly ASSETS: Fetcher;
@@ -21,7 +22,7 @@ const service = ownerService<Env>({
 });
 
 export const Ops = opsEntrypoint<Env>({
-  status: statelessStatus('ui', { access_not_configured: service.accessProblems }),
+  status: statelessStatus('ui', SIGNALS, { access_not_configured: service.accessProblems }),
 });
 
 export default { fetch: service.fetch } satisfies ExportedHandler<Env>;

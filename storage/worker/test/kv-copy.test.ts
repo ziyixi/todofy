@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { limited } from '@ziyixi/worker-kit/dependency';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { ListedFile } from '../src/copy-retention.ts';
 import { DRILL_KEY } from '../src/drill.ts';
@@ -430,6 +429,6 @@ describe('retention and cloud-side Dropbox cleanup planner', () => {
       NOW,
     );
     expect(stale.counters.kv_copy_age_hours).toBe(73);
-    expect(stale.signals).toEqual([{ code: 'kv_copy_stale', severity: Severity.WARNING, metrics: { has_copy: 1 } }]);
+    expect(stale.signals).toEqual([{ code: 'kv_copy_stale', metrics: { has_copy: 1 } }]);
   });
 });

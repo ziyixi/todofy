@@ -335,8 +335,8 @@ it('says how the connection does: its counters, a rejected subscription and the 
       last_delivery_at_ms: NOW + 500,
     },
     signals: [
-      { code: 'source_unavailable', severity: 'warning', metrics: { count: 2 } },
-      { code: 'subscription_rejected', severity: 'warning', metrics: { rpc_code: -32015 } },
+      { code: 'source_unavailable', severity: 'critical', metrics: { count: 2 } },
+      { code: 'subscription_rejected', severity: 'critical', metrics: { rpc_code: -32015 } },
     ],
   });
 });

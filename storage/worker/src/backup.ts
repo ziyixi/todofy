@@ -30,14 +30,11 @@
  *
  * Only the Alarm calls R2. Logs carry keys, counts and codes only, never row content.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   BACKUP_CONTINUE_MS,
   BACKUP_ERROR_RETRY_MS,
   BACKUP_KEEP,
   BACKUP_STEP_BYTES,
-  type BackupFacts,
-  backupOps as kitBackupOps,
   type BackupStorage,
   type StoreTable as KitStoreTable,
   sqlBackup,
@@ -123,10 +120,3 @@ export const backupStatus = backupJob.backupStatus;
 /** Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due. */
 export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<void> =>
   backupJob.runBackup(storage, bucket, now);
-
-/**
- * Ops' view (ops-status.ts): the counter backup_age_seconds and the last backup's time once there is one, the signals
- * backup_stale (critical) and backup_failed (warning, the last job failed). Nothing without the binding.
- */
-export const backupOps = (facts: BackupFacts | null, now: number) =>
-  kitBackupOps(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });

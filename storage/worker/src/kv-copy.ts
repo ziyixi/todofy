@@ -19,7 +19,6 @@
  *
  * Kept free of `cloudflare:workers` so Node tests and Lean retention contract tests import it directly.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { DrillFailure, drillState, MAX_MANIFEST_BYTES, provenBackup, readBounded, type DrillReason } from './drill.ts';
 import { inTime, type Dropbox } from './dropbox.ts';
 import { hex, providerPath, providerRoot } from './keys.ts';
@@ -36,6 +35,8 @@ import {
 } from './kv-backup.ts';
 import { objectMetadata } from './objects.ts';
 import { copyPart, retryDelay } from './vps-copy.ts';
+import { SIGNALS } from './signals.ts';
+import type { SignalFacts } from '@ziyixi/ops-kit';
 
 export const KV_COPY_ROOT = 'kv-copies/';
 export const KV_COPY_KEY = 'kv_copy';
@@ -457,17 +458,16 @@ export async function kvCopyStep(deps: KvCopyDeps, now: number): Promise<void> {
   }
 }
 
-/** ops-v1: `kv_copy_age_hours` and `kv_copy_stale` (warning, metric `has_copy`). */
+/** ops-v1: `kv_copy_age_hours` and `kv_copy_stale` (metric `has_copy`). */
 export function kvCopyOps(state: KvCopyState | null, committed: number | null, now: number) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (state === null) return { counters, signals };
   if (state.at !== null) counters.kv_copy_age_hours = Math.max(Math.floor((now - state.at) / 3_600_000), 0);
   const last = state.at ?? state.since;
   if (committed !== null && committed > last && now - last > KV_COPY_STALE_MS) {
     signals.push({
       code: 'kv_copy_stale',
-      severity: Severity.WARNING,
       metrics: { has_copy: state.at === null ? 0 : 1 },
     });
   }

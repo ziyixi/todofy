@@ -12,6 +12,7 @@ import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
 import {
   evidenceOf,
   observedConditions,
+  CAUSE_GAP_MS,
   RECOVERED_CLOSE_MS,
   reopenJoined,
   SEEN_STEP_MS,
@@ -123,7 +124,7 @@ describe('the conditions', () => {
       opened_at: NOW,
       report: report(),
     });
-    expect(items.get(1)?.signature).not.toBe(item.signature);
+    expect(items.get(1)?.signature).toBe(item.signature);
     expect(items.get(1)?.etag).not.toBe(item.etag);
     // Still critical with another signature (a semantic count): the rise keeps its time. Below critical: none.
     see(items, NOW + 2, [condition('delivery_failed', { severity: 'critical', metrics: { count: 9 } })]);
@@ -233,11 +234,41 @@ describe('an ended item', () => {
     see(items, NOW + 5, ['endpoint_blocked']);
     expect(items.get(1)).toMatchObject({ number: 1, state: 'new', opened_at: NOW + 5, active: true, reason: null });
     // Closed again while present, then a changed signature.
-    items.update(itemOf(items, 'endpoint_blocked'), { state: 'closed', state_at: NOW + 6 });
-    see(items, NOW + 7, ['endpoint_blocked']);
-    expect(items.get(1)?.state).toBe('closed');
-    see(items, NOW + 8, [condition('endpoint_blocked', { severity: 'critical' })]);
-    expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW + 8, severity: 'critical' });
+    const failed = opened(items, 'parse_failed', NOW);
+    items.update(failed, { state: 'closed', state_at: NOW + 6 });
+    see(items, NOW + 7, ['parse_failed']);
+    expect(items.get(failed.number)?.state).toBe('closed');
+    see(items, NOW + 8, [condition('parse_failed', { metrics: { count: 2 } })]);
+    expect(items.get(failed.number)).toMatchObject({ state: 'new', opened_at: NOW + 8 });
+  });
+
+  it('stays as it was set aside when only its severity is another one: that is its card’s to say', () => {
+    const { items } = inbox();
+    const aside = {
+      closed: {},
+      harmless: { harmless_until: NOW + 5 * DAY },
+      shelved: { shelved_until: NOW + 5 * DAY },
+    };
+    const codes = ['endpoint_blocked', 'capacity_70', 'backup_stale'];
+    Object.entries(aside).forEach(([state, until], n) => {
+      items.update(opened(items, codes[n] ?? '', NOW), { state: state as Item['state'], state_at: NOW, ...until });
+    });
+    const now = codes.map((code) => condition(code, { severity: 'critical' }));
+    expect(see(items, NOW + HOUR, now).reopened).toBe(0);
+    expect(codes.map((code) => itemOf(items, code)).map(({ state, severity }) => ({ state, severity }))).toEqual(
+      Object.keys(aside).map((state) => ({ state, severity: 'critical' })),
+    );
+  });
+
+  it('opens again when a free allowance that was set aside while it filled is almost used up', () => {
+    const { items } = inbox();
+    const filling = (severity: 'warning' | 'critical') =>
+      condition('d1_rows_read_high', { source: 'cloudflare', severity, metrics: { percent: 80 } });
+    see(items, NOW, [filling('warning')]);
+    const item = itemOf(items, 'd1_rows_read_high', 'cloudflare');
+    items.update(item, { state: 'harmless', state_at: NOW, harmless_until: NOW + 5 * DAY });
+    expect(see(items, NOW + HOUR, [filling('warning')]).reopened).toBe(0);
+    expect(see(items, NOW + 2 * HOUR, [filling('critical')]).reopened).toBe(1);
   });
 
   it('that was explained opens again when its condition changed, or its time is over', () => {
@@ -298,10 +329,12 @@ describe('a shelved item', () => {
 
   it('is back before its time when its condition turns critical, not for any other change', () => {
     const { items } = inbox();
-    opened(items, 'backup_stale', NOW);
-    shelve(items, 'backup_stale', NOW + 5 * DAY);
+    const used = 'd1_rows_read_high';
     const seen = (severity: InboxCondition['severity'], at: number) =>
-      see(items, at, [condition('backup_stale', { severity })]);
+      see(items, at, [condition(used, { source: 'cloudflare', severity })]);
+    seen('warning', NOW);
+    const aside = { state: 'shelved', state_at: NOW, shelved_until: NOW + 5 * DAY } as const;
+    items.update(itemOf(items, used, 'cloudflare'), aside);
     seen('info', NOW + 1);
     expect(items.get(1)).toMatchObject({ state: 'shelved', severity: 'info', critical_at: null });
     seen('critical', NOW + DAY);
@@ -313,7 +346,7 @@ describe('a shelved item', () => {
       shelved_until: null,
     });
     // One the owner set aside while it was critical stays aside until its time.
-    shelve(items, 'backup_stale', NOW + 5 * DAY);
+    items.update(itemOf(items, used, 'cloudflare'), aside);
     seen('critical', NOW + 2 * DAY);
     expect(items.get(1)?.state).toBe('shelved');
   });
@@ -428,7 +461,13 @@ describe('an error that follows from another one', () => {
     expect(itemOf(items, 'backup_failed')).toMatchObject({ state: 'new', etag });
     expect(causeAt(items, NOW + 3 * TICK, ['backup_failed', host])).toBe('fleet/host_missing');
     expect(itemOf(items, 'host_missing', 'fleet').cause).toBeNull();
-    expect(causeAt(items, NOW + 4 * TICK, ['backup_failed'])).toBeNull();
+    // Gone for a moment, also one that was explained: a daily job that looks again every hour is no failure meanwhile.
+    items.update(itemOf(items, 'host_missing', 'fleet'), { state: 'harmless', harmless_until: NOW + DAY });
+    const gone = NOW + 4 * TICK;
+    expect(causeAt(items, gone, ['backup_failed'])).toBe('fleet/host_missing');
+    expect(causeAt(items, gone + TICK, ['backup_failed', host])).toBe('fleet/host_missing');
+    expect(causeAt(items, gone + 2 * TICK, ['backup_failed'])).toBe('fleet/host_missing');
+    expect(causeAt(items, gone + 2 * TICK + CAUSE_GAP_MS, ['backup_failed'])).toBeNull();
   });
 
   it("takes the same app's error for `*`, never another app's", () => {
@@ -443,6 +482,15 @@ describe('an error that follows from another one', () => {
     const notYet = new Set(['mail-hero/maintenance_mode']);
     expect(causeAt(items, NOW, ['backup_failed', 'maintenance_mode'], { notYet })).toBeNull();
     expect(causeAt(items, NOW + TICK, ['backup_failed', 'maintenance_mode'])).toBe('mail-hero/maintenance_mode');
+  });
+
+  it('follows from a pause the owner chose too, which opens no item of its own', () => {
+    const { items } = inbox();
+    const quiet = new Set(['mail-hero/maintenance_mode']);
+    expect(causeAt(items, NOW, ['backup_failed'], { quiet })).toBe('mail-hero/maintenance_mode');
+    expect(items.find('mail-hero', 'maintenance_mode')).toBeNull();
+    expect(causeAt(items, NOW + TICK, ['backup_failed'], { quiet, notYet: quiet })).toBeNull();
+    expect(causeAt(items, NOW + 2 * TICK, ['backup_failed'])).toBeNull();
   });
 
   it("names no cause of an owner's question, nor of an item that ended", () => {

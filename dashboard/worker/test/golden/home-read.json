@@ -27,23 +27,44 @@
         "occurrence_seq": 2,
         "item": {
           "source": "watch",
-          "code": "backup_stale",
+          "code": "scheduler_stale",
           "severity": "critical",
-          "since": "2026-10-01T14:00:00.000Z",
+          "since": "2026-10-01T01:00:00Z",
           "metrics": {
-            "age_seconds": 345600,
-            "has_backup": 1
+            "hours": 13
           },
           "target": {
-            "view": "ops",
+            "view": "flows",
+            "flow": "web-watch",
+            "stage": "check",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
+          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
           "etag": "a1-*"
         }
       },
       {
         "occurrence_seq": 3,
+        "item": {
+          "source": "watch",
+          "code": "watches_broken",
+          "severity": "critical",
+          "since": "2026-09-26T14:00:00Z",
+          "metrics": {
+            "count": 2
+          },
+          "target": {
+            "view": "flows",
+            "flow": "web-watch",
+            "stage": "check",
+            "entry": "watch"
+          },
+          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
+          "etag": "a1-*"
+        }
+      },
+      {
+        "occurrence_seq": 4,
         "item": {
           "source": "todofy",
           "code": "unreachable",
@@ -60,7 +81,7 @@
         }
       },
       {
-        "occurrence_seq": 4,
+        "occurrence_seq": 5,
         "item": {
           "source": "links",
           "code": "unreachable",
@@ -77,7 +98,7 @@
         }
       },
       {
-        "occurrence_seq": 5,
+        "occurrence_seq": 6,
         "item": {
           "source": "notion-publish",
           "code": "unreachable",
@@ -94,7 +115,7 @@
         }
       },
       {
-        "occurrence_seq": 6,
+        "occurrence_seq": 7,
         "item": {
           "source": "newsletter",
           "code": "unreachable",
@@ -111,7 +132,7 @@
         }
       },
       {
-        "occurrence_seq": 7,
+        "occurrence_seq": 8,
         "item": {
           "source": "fleet",
           "code": "unreachable",
@@ -128,7 +149,7 @@
         }
       },
       {
-        "occurrence_seq": 8,
+        "occurrence_seq": 9,
         "item": {
           "source": "mailsort",
           "code": "unreachable",
@@ -145,7 +166,7 @@
         }
       },
       {
-        "occurrence_seq": 9,
+        "occurrence_seq": 10,
         "item": {
           "source": "recall",
           "code": "unreachable",
@@ -162,7 +183,7 @@
         }
       },
       {
-        "occurrence_seq": 10,
+        "occurrence_seq": 11,
         "item": {
           "source": "tasks",
           "code": "unreachable",
@@ -179,7 +200,7 @@
         }
       },
       {
-        "occurrence_seq": 11,
+        "occurrence_seq": 12,
         "item": {
           "source": "personal-mcp",
           "code": "unreachable",
@@ -196,7 +217,7 @@
         }
       },
       {
-        "occurrence_seq": 12,
+        "occurrence_seq": 13,
         "item": {
           "source": "codex-gateway",
           "code": "unreachable",
@@ -213,7 +234,7 @@
         }
       },
       {
-        "occurrence_seq": 13,
+        "occurrence_seq": 14,
         "item": {
           "source": "model-router",
           "code": "unreachable",
@@ -230,7 +251,7 @@
         }
       },
       {
-        "occurrence_seq": 14,
+        "occurrence_seq": 15,
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
@@ -245,7 +266,7 @@
         }
       },
       {
-        "occurrence_seq": 15,
+        "occurrence_seq": 16,
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
@@ -269,7 +290,7 @@
         }
       },
       {
-        "occurrence_seq": 16,
+        "occurrence_seq": 17,
         "item": {
           "source": "watch",
           "code": "backup_failed",
@@ -285,42 +306,21 @@
         }
       },
       {
-        "occurrence_seq": 17,
-        "item": {
-          "source": "watch",
-          "code": "scheduler_stale",
-          "severity": "warning",
-          "since": "2026-10-01T01:00:00Z",
-          "metrics": {
-            "hours": 13
-          },
-          "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
-            "entry": "watch"
-          },
-          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
-        }
-      },
-      {
         "occurrence_seq": 18,
         "item": {
           "source": "watch",
-          "code": "watches_broken",
+          "code": "backup_stale",
           "severity": "warning",
-          "since": "2026-09-26T14:00:00Z",
+          "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
-            "count": 2
+            "age_seconds": 345600,
+            "has_backup": 1
           },
           "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
+            "view": "ops",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
+          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
           "etag": "a1-*"
         }
       }
@@ -385,24 +385,24 @@
       {
         "id": "watch",
         "level": "critical",
-        "reason": "backup_stale",
+        "reason": "scheduler_stale",
         "checked_at": "2026-10-01T14:30:00.000Z",
         "consecutive_failures": 0,
         "top_signals": [
           {
-            "code": "backup_stale",
+            "code": "scheduler_stale",
             "severity": "critical",
-            "since": null
+            "since": "2026-10-01T01:00:00Z"
+          },
+          {
+            "code": "watches_broken",
+            "severity": "critical",
+            "since": "2026-09-26T14:00:00Z"
           },
           {
             "code": "backup_failed",
             "severity": "warning",
             "since": null
-          },
-          {
-            "code": "scheduler_stale",
-            "severity": "warning",
-            "since": "2026-10-01T01:00:00Z"
           }
         ],
         "metric": {
@@ -622,23 +622,44 @@
         "occurrence_seq": 2,
         "item": {
           "source": "watch",
-          "code": "backup_stale",
+          "code": "scheduler_stale",
           "severity": "critical",
-          "since": "2026-10-01T14:00:00.000Z",
+          "since": "2026-10-01T01:00:00Z",
           "metrics": {
-            "age_seconds": 345600,
-            "has_backup": 1
+            "hours": 13
           },
           "target": {
-            "view": "ops",
+            "view": "flows",
+            "flow": "web-watch",
+            "stage": "check",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
+          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
           "etag": "a1-*"
         }
       },
       {
-        "occurrence_seq": 14,
+        "occurrence_seq": 3,
+        "item": {
+          "source": "watch",
+          "code": "watches_broken",
+          "severity": "critical",
+          "since": "2026-09-26T14:00:00Z",
+          "metrics": {
+            "count": 2
+          },
+          "target": {
+            "view": "flows",
+            "flow": "web-watch",
+            "stage": "check",
+            "entry": "watch"
+          },
+          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
+          "etag": "a1-*"
+        }
+      },
+      {
+        "occurrence_seq": 15,
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
@@ -653,7 +674,7 @@
         }
       },
       {
-        "occurrence_seq": 15,
+        "occurrence_seq": 16,
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
@@ -677,7 +698,7 @@
         }
       },
       {
-        "occurrence_seq": 16,
+        "occurrence_seq": 17,
         "item": {
           "source": "watch",
           "code": "backup_failed",
@@ -693,42 +714,21 @@
         }
       },
       {
-        "occurrence_seq": 17,
-        "item": {
-          "source": "watch",
-          "code": "scheduler_stale",
-          "severity": "warning",
-          "since": "2026-10-01T01:00:00Z",
-          "metrics": {
-            "hours": 13
-          },
-          "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
-            "entry": "watch"
-          },
-          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
-        }
-      },
-      {
         "occurrence_seq": 18,
         "item": {
           "source": "watch",
-          "code": "watches_broken",
+          "code": "backup_stale",
           "severity": "warning",
-          "since": "2026-09-26T14:00:00Z",
+          "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
-            "count": 2
+            "age_seconds": 345600,
+            "has_backup": 1
           },
           "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
+            "view": "ops",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
+          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
           "etag": "a1-*"
         }
       },
@@ -968,23 +968,44 @@
         "occurrence_seq": 2,
         "item": {
           "source": "watch",
-          "code": "backup_stale",
+          "code": "scheduler_stale",
           "severity": "critical",
-          "since": "2026-10-01T14:00:00.000Z",
+          "since": "2026-10-01T01:00:00Z",
           "metrics": {
-            "age_seconds": 345600,
-            "has_backup": 1
+            "hours": 13
           },
           "target": {
-            "view": "ops",
+            "view": "flows",
+            "flow": "web-watch",
+            "stage": "check",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
+          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
           "etag": "a1-*"
         }
       },
       {
-        "occurrence_seq": 14,
+        "occurrence_seq": 3,
+        "item": {
+          "source": "watch",
+          "code": "watches_broken",
+          "severity": "critical",
+          "since": "2026-09-26T14:00:00Z",
+          "metrics": {
+            "count": 2
+          },
+          "target": {
+            "view": "flows",
+            "flow": "web-watch",
+            "stage": "check",
+            "entry": "watch"
+          },
+          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
+          "etag": "a1-*"
+        }
+      },
+      {
+        "occurrence_seq": 15,
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
@@ -999,7 +1020,7 @@
         }
       },
       {
-        "occurrence_seq": 15,
+        "occurrence_seq": 16,
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
@@ -1023,7 +1044,7 @@
         }
       },
       {
-        "occurrence_seq": 16,
+        "occurrence_seq": 17,
         "item": {
           "source": "watch",
           "code": "backup_failed",
@@ -1039,42 +1060,21 @@
         }
       },
       {
-        "occurrence_seq": 17,
-        "item": {
-          "source": "watch",
-          "code": "scheduler_stale",
-          "severity": "warning",
-          "since": "2026-10-01T01:00:00Z",
-          "metrics": {
-            "hours": 13
-          },
-          "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
-            "entry": "watch"
-          },
-          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
-        }
-      },
-      {
         "occurrence_seq": 18,
         "item": {
           "source": "watch",
-          "code": "watches_broken",
+          "code": "backup_stale",
           "severity": "warning",
-          "since": "2026-09-26T14:00:00Z",
+          "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
-            "count": 2
+            "age_seconds": 345600,
+            "has_backup": 1
           },
           "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
+            "view": "ops",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
+          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
           "etag": "a1-*"
         }
       },
@@ -1287,7 +1287,7 @@
         "item": {
           "source": "watch",
           "code": "watches_broken",
-          "severity": "warning",
+          "severity": "critical",
           "since": "2026-09-26T14:00:00Z",
           "metrics": {
             "count": 3
@@ -1363,24 +1363,24 @@
       {
         "id": "watch",
         "level": "critical",
-        "reason": "backup_stale",
+        "reason": "scheduler_stale",
         "checked_at": "2026-10-01T15:00:00.000Z",
         "consecutive_failures": 0,
         "top_signals": [
           {
-            "code": "backup_stale",
+            "code": "scheduler_stale",
             "severity": "critical",
-            "since": null
+            "since": "2026-10-01T01:00:00Z"
+          },
+          {
+            "code": "watches_broken",
+            "severity": "critical",
+            "since": "2026-09-26T14:00:00Z"
           },
           {
             "code": "backup_failed",
             "severity": "warning",
             "since": null
-          },
-          {
-            "code": "scheduler_stale",
-            "severity": "warning",
-            "since": "2026-10-01T01:00:00Z"
           }
         ],
         "metric": {
@@ -1578,23 +1578,24 @@
         "occurrence_seq": 2,
         "item": {
           "source": "watch",
-          "code": "backup_stale",
+          "code": "scheduler_stale",
           "severity": "critical",
-          "since": "2026-10-01T14:00:00.000Z",
+          "since": "2026-10-01T01:00:00Z",
           "metrics": {
-            "age_seconds": 345600,
-            "has_backup": 1
+            "hours": 13
           },
           "target": {
-            "view": "ops",
+            "view": "flows",
+            "flow": "web-watch",
+            "stage": "check",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
+          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
           "etag": "a1-*"
         }
       },
       {
-        "occurrence_seq": 14,
+        "occurrence_seq": 15,
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
@@ -1609,7 +1610,7 @@
         }
       },
       {
-        "occurrence_seq": 15,
+        "occurrence_seq": 16,
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
@@ -1633,7 +1634,7 @@
         }
       },
       {
-        "occurrence_seq": 16,
+        "occurrence_seq": 17,
         "item": {
           "source": "watch",
           "code": "backup_failed",
@@ -1649,22 +1650,21 @@
         }
       },
       {
-        "occurrence_seq": 17,
+        "occurrence_seq": 18,
         "item": {
           "source": "watch",
-          "code": "scheduler_stale",
+          "code": "backup_stale",
           "severity": "warning",
-          "since": "2026-10-01T01:00:00Z",
+          "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
-            "hours": 13
+            "age_seconds": 345600,
+            "has_backup": 1
           },
           "target": {
-            "view": "flows",
-            "flow": "web-watch",
-            "stage": "check",
+            "view": "ops",
             "entry": "watch"
           },
-          "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
+          "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
           "etag": "a1-*"
         }
       },
@@ -1871,7 +1871,7 @@
         "item": {
           "source": "watch",
           "code": "watches_broken",
-          "severity": "warning",
+          "severity": "critical",
           "since": "2026-09-26T14:00:00Z",
           "metrics": {
             "count": 3
@@ -1896,16 +1896,16 @@
       "source": "mail-hero",
       "code": "endpoint_blocked",
       "target": "{\"view\":\"flows\",\"flow\":\"mail-to-task\",\"stage\":\"deliver\",\"entry\":\"mail-hero\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": 1790865120000,
       "occurrence_seq": 1
     },
     {
-      "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
+      "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
       "source": "watch",
-      "code": "backup_stale",
-      "target": "{\"view\":\"ops\",\"entry\":\"watch\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "code": "scheduler_stale",
+      "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 2
     },
@@ -1914,142 +1914,142 @@
       "source": "todofy",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"todofy\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 3
+      "occurrence_seq": 4
     },
     {
       "name": "attentionItems/WyJsaW5rcyIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImxpbmtzIiwiIl0",
       "source": "links",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"links\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 4
+      "occurrence_seq": 5
     },
     {
       "name": "attentionItems/WyJub3Rpb24tcHVibGlzaCIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm5vdGlvbi1wdWJsaXNoIiwiIl0",
       "source": "notion-publish",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"notion-publish\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 5
+      "occurrence_seq": 6
     },
     {
       "name": "attentionItems/WyJuZXdzbGV0dGVyIiwidW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwibmV3c2xldHRlciIsIiJd",
       "source": "newsletter",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"newsletter\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 6
+      "occurrence_seq": 7
     },
     {
       "name": "attentionItems/WyJmbGVldCIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImZsZWV0IiwiIl0",
       "source": "fleet",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"fleet\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 7
+      "occurrence_seq": 8
     },
     {
       "name": "attentionItems/WyJtYWlsc29ydCIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm1haWxzb3J0IiwiIl0",
       "source": "mailsort",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"mailsort\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 8
+      "occurrence_seq": 9
     },
     {
       "name": "attentionItems/WyJyZWNhbGwiLCJ1bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJyZWNhbGwiLCIiXQ",
       "source": "recall",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"recall\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 9
+      "occurrence_seq": 10
     },
     {
       "name": "attentionItems/WyJ0YXNrcyIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsInRhc2tzIiwiIl0",
       "source": "tasks",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"tasks\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 10
+      "occurrence_seq": 11
     },
     {
       "name": "attentionItems/WyJwZXJzb25hbC1tY3AiLCJ1bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJwZXJzb25hbC1tY3AiLCIiXQ",
       "source": "personal-mcp",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"personal-mcp\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 11
+      "occurrence_seq": 12
     },
     {
       "name": "attentionItems/WyJjb2RleC1nYXRld2F5IiwidW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwiY29kZXgtZ2F0ZXdheSIsIiJd",
       "source": "codex-gateway",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"codex-gateway\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 12
+      "occurrence_seq": 13
     },
     {
       "name": "attentionItems/WyJtb2RlbC1yb3V0ZXIiLCJ1bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJtb2RlbC1yb3V0ZXIiLCIiXQ",
       "source": "model-router",
       "code": "unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"model-router\"}",
-      "signature": "[\"warning\",\"unknown\",[],null]",
+      "signature": "[\"unknown\",[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 13
+      "occurrence_seq": 14
     },
     {
       "name": "attentionItems/WyJkYXNoYm9hcmQiLCJ1c2FnZV9ub3RfY29uZmlndXJlZCIsImNsb3VkZmxhcmUiLCIiLCIiLCIiLCIiXQ",
       "source": "dashboard",
       "code": "usage_not_configured",
       "target": "{\"view\":\"cloudflare\"}",
-      "signature": "[\"warning\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 14
+      "occurrence_seq": 15
     },
     {
       "name": "attentionItems/WyJtYWlsLWhlcm8iLCJjYXBhY2l0eV83MCIsImZsb3dzIiwibWFpbC10by10YXNrIiwiaW5nZXN0IiwibWFpbC1oZXJvIiwiIl0",
       "source": "mail-hero",
       "code": "capacity_70",
       "target": "{\"view\":\"flows\",\"flow\":\"mail-to-task\",\"stage\":\"ingest\",\"entry\":\"mail-hero\"}",
-      "signature": "[\"warning\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
-      "occurrence_seq": 15
+      "occurrence_seq": 16
     },
     {
       "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9mYWlsZWQiLCJvcHMiLCIiLCIiLCJ3YXRjaCIsIiJd",
       "source": "watch",
       "code": "backup_failed",
       "target": "{\"view\":\"ops\",\"entry\":\"watch\"}",
-      "signature": "[\"warning\",null,[],null]",
-      "dismissed_at": null,
-      "occurrence_seq": 16
-    },
-    {
-      "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-      "source": "watch",
-      "code": "scheduler_stale",
-      "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
-      "signature": "[\"warning\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 17
+    },
+    {
+      "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
+      "source": "watch",
+      "code": "backup_stale",
+      "target": "{\"view\":\"ops\",\"entry\":\"watch\"}",
+      "signature": "[null,[],null]",
+      "dismissed_at": null,
+      "occurrence_seq": 18
     },
     {
       "name": "attentionItems/WyJjb2RleC1nYXRld2F5IiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImNvZGV4LWdhdGV3YXkiLCIiXQ",
       "source": "codex-gateway",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"codex-gateway\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 19
     },
@@ -2058,7 +2058,7 @@
       "source": "fleet",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"fleet\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 20
     },
@@ -2067,7 +2067,7 @@
       "source": "links",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"links\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 21
     },
@@ -2076,7 +2076,7 @@
       "source": "mailsort",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"mailsort\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 22
     },
@@ -2085,7 +2085,7 @@
       "source": "model-router",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"model-router\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 23
     },
@@ -2094,7 +2094,7 @@
       "source": "newsletter",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"newsletter\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 24
     },
@@ -2103,7 +2103,7 @@
       "source": "notion-publish",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"notion-publish\"}",
-      "signature": "[\"critical\",null,[],\"2026-10-01T14:30:00.000Z\"]",
+      "signature": "[null,[],\"2026-10-01T14:30:00.000Z\"]",
       "dismissed_at": null,
       "occurrence_seq": 25
     },
@@ -2112,7 +2112,7 @@
       "source": "personal-mcp",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"personal-mcp\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 26
     },
@@ -2121,7 +2121,7 @@
       "source": "recall",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"recall\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 27
     },
@@ -2130,7 +2130,7 @@
       "source": "tasks",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"tasks\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 28
     },
@@ -2139,7 +2139,7 @@
       "source": "todofy",
       "code": "app_unreachable",
       "target": "{\"view\":\"home\",\"entry\":\"todofy\"}",
-      "signature": "[\"critical\",null,[],null]",
+      "signature": "[null,[],null]",
       "dismissed_at": null,
       "occurrence_seq": 29
     },
@@ -2148,7 +2148,7 @@
       "source": "watch",
       "code": "watches_broken",
       "target": "{\"view\":\"flows\",\"flow\":\"web-watch\",\"stage\":\"check\",\"entry\":\"watch\"}",
-      "signature": "[\"warning\",null,[3],null]",
+      "signature": "[null,[3],null]",
       "dismissed_at": null,
       "occurrence_seq": 30
     }

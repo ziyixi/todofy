@@ -41,10 +41,9 @@ export function statusFaults(
   serviceTest('tells Home how it is, and refuses a guard it does not understand', async (test) => {
     others(test);
     const service = await test.start();
-    const answer = await status(service);
-    expect(answer).toMatchObject({ version: 'ops-v1', app });
-    expect(answer.health).not.toBe(Health.DOWN);
+    expect(await status(service)).toMatchObject({ version: 'ops-v1', app });
     await ready?.(service);
+    expect((await status(service)).health).not.toBe(Health.DOWN);
     await expect(service.call({ entrypoint: 'Ops' }, 'setGuard', { level: 'nonsense' })).rejects.toThrow(
       /invalid_input/u,
     );

@@ -43,12 +43,12 @@ import {
   type DrillCondition,
   type DrillRecord,
   sqlBackup,
+  verifyOps,
 } from '@ziyixi/backup-kit';
 import { backupParts } from '@ziyixi/backup-kit/host';
 import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
-import type { OpsSeverity } from './api-types.ts';
 import { RETIRED_TABLES } from './guardrails/schema.ts';
 import { JOBS } from './jobs.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
@@ -91,32 +91,30 @@ export const backupJob = sqlBackup({
   around: (name, job, run) => step(`backup.${name}`, [`home-${job}`], run),
 });
 
-const SEVERITY = { critical: 'critical', warning: 'warning' } as const satisfies Record<string, OpsSeverity>;
-
 /**
- * Home's own conditions (digest.ts, source `dashboard`), as an app's Ops reports its own: backup_stale (critical) and
- * backup_failed (warning, from a failed job until one completes), backup_verify_failed while the last verification
- * failed, second_copy_failed, second_copy_missing and second_copy_stale (warnings), and maintenance_mode (critical, its
- * metric the reason: `store_not_empty`) while an older backup is not in the rows of a Home that went on without it.
- * Nothing without the bucket.
+ * Home's own conditions (digest.ts, source `dashboard`), as an app's Ops reports its own: backup_stale and
+ * backup_failed (from a failed job until one completes), backup_verify_failed while the last verification failed,
+ * second_copy_failed, second_copy_missing and second_copy_stale, and maintenance_mode (its metric the reason:
+ * `store_not_empty`) while an older backup is not in the rows of a Home that went on without it. Nothing without the
+ * bucket.
  */
 export function backupConditions(report: StoreReport, now: number): BackupCondition[] {
-  const conditions = backupParts(report, now, SEVERITY).flatMap((part): BackupCondition[] => part.signals);
+  const parts = [...backupParts(report, now), verifyOps(report.verify)];
+  const conditions = parts.flatMap((part): BackupCondition[] => part.signals);
   const { unrestored } = report;
-  if (unrestored !== null)
-    conditions.push({ code: 'maintenance_mode', severity: SEVERITY.critical, metrics: { [unrestored.code]: 1 } });
+  if (unrestored !== null) conditions.push({ code: 'maintenance_mode', metrics: { [unrestored.code]: 1 } });
   return conditions;
 }
 /** One of them (digest.ts adds the source). */
 export type BackupCondition =
-  | ReturnType<typeof backupParts<OpsSeverity>>[number]['signals'][number]
-  | BackupSignal<'maintenance_mode', OpsSeverity>;
+  | (ReturnType<typeof backupParts>[number] | ReturnType<typeof verifyOps>)['signals'][number]
+  | BackupSignal<'maintenance_mode'>;
 
 /**
- * Home's own monthly restore drill (restore.ts drillStep; @ziyixi/backup-kit drill.ts), source `dashboard`: warnings
+ * Home's own monthly restore drill (restore.ts drillStep; @ziyixi/backup-kit drill.ts), source `dashboard`:
  * restore_drill_failed (the newest drill failed; its code is the metric, with age_hours) and restore_drill_stale (no
  * passed drill for 35 days, counted from the first drill while none has). Nothing before the first drill.
  */
-export function drillConditions(record: DrillRecord | null, now: number): DrillCondition<OpsSeverity>[] {
-  return drillOps<OpsSeverity>(record, now, SEVERITY).signals;
+export function drillConditions(record: DrillRecord | null, now: number): DrillCondition[] {
+  return drillOps(record, now).signals;
 }

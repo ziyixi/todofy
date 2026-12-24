@@ -135,7 +135,7 @@ backup holds.
 - The first drill starts after the first complete backup; a passed drill repeats 30 days later, a failed one (or a start
   the scratch refused) a day later. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be
   reached is tried again 5 minutes later and never counts as a failed drill.
-- Home's status reports `restore_drill_age_hours` once a drill passed, and the warnings `restore_drill_failed` (the newest
+- Home's status reports `restore_drill_age_hours` once a drill passed, and `restore_drill_failed` (the newest
   drill failed; its code is the metric, such as `backup_not_found`, `part_missing` or `verification_failed`) and
   `restore_drill_stale` (no passed drill for 35 days, counted from the first drill while none has passed).
 - The scratch is never routed to: it answers only the store's two drill calls, and refuses them on any other object.

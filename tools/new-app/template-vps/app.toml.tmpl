@@ -4,7 +4,8 @@ domain = "{{domain}}"
 target = "vps"
 # Its images live in the platform's package, under tags of their own (docs/service-kit.md "Releasing to the VPS").
 image = "ghcr.io/{{repository}}-platform"
-# Once it can report errors of its own, a [[signals]] card for each replaces this (docs/service-catalog.md "Signals").
+# Once it can report errors of its own, a [[signals]] card for each replaces this, and its status below becomes
+# type = "ops_v1" with provider = "fleet" (docs/service-catalog.md "Signals").
 signals_none = "没有自己的状态入口：进程坏了由服务器页面报。"
 
 # Made by tools/new_app.py. Every cross-cutting feature reads this file (docs/service-catalog.md): Home's entry, its

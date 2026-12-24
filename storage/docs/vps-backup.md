@@ -47,7 +47,7 @@ The namespace starts in tier A, as BackupObjects' namespaces do. Without the sec
 ## What Storage reports
 
 - `vps_backup_age_hours`: hours since a batch last committed a backup's `manifest.json`.
-- `vps_backup_stale` (warning, metric `has_backup`): no backup committed for 36 hours, counted from the first time
+- `vps_backup_stale` (metric `has_backup`): no backup committed for 36 hours, counted from the first time
   Storage saw the key before the first backup. Home shows it on Storage's tile.
 - Once the first backup committed, the monthly [restore drill](restore-drill.md) restores the newest one as the app
   `vps` (`drill_vps_age_hours`).

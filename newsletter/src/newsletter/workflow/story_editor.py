@@ -784,6 +784,7 @@ class StoryEditor:
         if isinstance(exc, errors.EditorError) and exc.code in {
             "authentication",
             "configuration",
+            "quota",
             "rate_limit",
         }:
             # Account-level failure: no later model job should repeat it. Any

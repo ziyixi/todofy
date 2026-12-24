@@ -83,9 +83,8 @@ export interface DrillScratch {
   drillState(): Promise<DrillState | null>;
 }
 
-export interface DrillCondition<S> {
+export interface DrillCondition {
   readonly code: 'restore_drill_failed' | 'restore_drill_stale';
-  readonly severity: S;
   readonly metrics: Record<string, number>;
 }
 
@@ -221,13 +220,13 @@ export async function drillTick(
 }
 
 /**
- * Ops' view of the drills: the counter restore_drill_age_hours once one has passed, and two warnings,
+ * Ops' view of the drills: the counter restore_drill_age_hours once one has passed, and two signals,
  * restore_drill_failed (the newest drill failed; its code is a metric) and restore_drill_stale (no passed drill for
  * DRILL_STALE_MS, counted from the first drill while none has). Nothing before the first drill.
  */
-export function drillOps<S>(record: DrillRecord | null, now: number, severity: { warning: S }, pace = MONTHLY) {
+export function drillOps(record: DrillRecord | null, now: number, pace = MONTHLY) {
   const counters: Record<string, number> = {};
-  const signals: DrillCondition<S>[] = [];
+  const signals: DrillCondition[] = [];
   if (record === null) return { counters, signals };
   const passed = record.last_passed_at;
   const hours = (since: number): number => Math.max(Math.floor((now - since) / 3_600_000), 0);
@@ -236,13 +235,11 @@ export function drillOps<S>(record: DrillRecord | null, now: number, severity: {
   if (last !== null && last.code !== '')
     signals.push({
       code: 'restore_drill_failed',
-      severity: severity.warning,
       metrics: { [last.code]: 1, age_hours: hours(last.finished_at) },
     });
   if (now - (passed ?? record.since) > pace.staleMs)
     signals.push({
       code: 'restore_drill_stale',
-      severity: severity.warning,
       metrics: passed === null ? { has_passed: 0 } : { age_hours: hours(passed), has_passed: 1 },
     });
   return { counters, signals };

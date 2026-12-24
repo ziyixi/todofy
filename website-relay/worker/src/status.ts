@@ -1,6 +1,5 @@
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { writeStatus, type SignalFacts } from '@ziyixi/ops-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { WebsiteSyncStatusSchema } from '@ziyixi/proto/website/sync/v1/sync_pb';
 import type { WebsiteSyncAttempt, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
@@ -20,6 +19,7 @@ import {
   type RunSummary,
 } from './github.ts';
 import { buildIdentity, deployments, receipts, SHA, VERSION, type Receipt } from './receipts.ts';
+import { SIGNALS } from './signals.ts';
 
 /** A receipt with its deployment's latest status, which only a displayed run needs. */
 interface SettledReceipt extends Receipt {
@@ -239,7 +239,7 @@ async function observe(env: Env, now: Date): Promise<Observation> {
 const MODES = { maintenance: false };
 /** Home reminds the owner when the last complete check is older than a day and two hours. */
 const STALE_MS = 26 * 60 * 60 * 1000;
-const UNSETTLED: Readonly<Record<string, string>> = {
+const UNSETTLED: Readonly<Record<string, keyof typeof SIGNALS>> = {
   failed: 'website_sync_failed',
   blocked: 'website_sync_blocked',
   unconfirmed: 'website_sync_unconfirmed',
@@ -254,26 +254,23 @@ const unread = ({ error_code }: WebsiteSyncStatus): boolean =>
   error_code !== undefined && !WEBSITE_CAUSES.has(error_code);
 
 /** The signal of what could not be observed, its cause as a metric (a signal carries numbers only). */
-const unobserved = (cause: string): SignalFacts => ({
+const unobserved = (cause: string): SignalFacts<keyof typeof SIGNALS> => ({
   code: ACCESS_CAUSES.has(cause) ? 'website_sync_provider_unavailable' : 'website_sync_unobserved',
-  severity: Severity.WARNING,
   metrics: { [`reason_${cause}`]: 1 },
 });
-function signalsOf(sync: WebsiteSyncStatus, now: Date): SignalFacts[] {
+function signalsOf(sync: WebsiteSyncStatus, now: Date): SignalFacts<keyof typeof SIGNALS>[] {
   const { error_code, last_check, latest_attempt } = sync;
-  const signals: SignalFacts[] = error_code === undefined ? [] : [unobserved(error_code)];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = error_code === undefined ? [] : [unobserved(error_code)];
   if (unread(sync)) return signals;
   if (!last_check || now.getTime() - Date.parse(last_check.checked_at) > STALE_MS)
     signals.push({
       code: 'website_sync_stale',
-      severity: Severity.WARNING,
       since: last_check?.checked_at ?? latest_attempt?.started_at,
     });
   const code = latest_attempt && UNSETTLED[latest_attempt.state];
   if (code)
     signals.push({
       code,
-      severity: Severity.WARNING,
       metrics: { run_id: Number(latest_attempt.run_id) },
       since: latest_attempt.started_at,
     });
@@ -283,7 +280,15 @@ function signalsOf(sync: WebsiteSyncStatus, now: Date): SignalFacts[] {
 export async function opsStatus(env: Env, now = new Date()): Promise<OpsStatus> {
   const { sync, jobs } = await observe(env, now);
   return writeStatus(
-    { app: 'notion-publish', now: now.getTime(), milliseconds: true, host: null, capabilities: [], knownModes: MODES },
+    {
+      app: 'notion-publish',
+      cards: SIGNALS,
+      now: now.getTime(),
+      milliseconds: true,
+      host: null,
+      capabilities: [],
+      knownModes: MODES,
+    },
     () => ({ modes: MODES, down: unread(sync), signals: signalsOf(sync, now), counters: {}, jobs }),
   );
 }
