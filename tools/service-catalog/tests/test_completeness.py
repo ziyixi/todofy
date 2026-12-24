@@ -521,6 +521,7 @@ metadata:
                     "name": "vps-backup",
                     "schedule": "35 11 * * *",
                     "deadline": 1800,
+                    "suspended": False,
                     "databases": ["demo", "other"],
                     "claims": [],
                     "hosts": [],
@@ -532,6 +533,7 @@ metadata:
                     "name": "demo-data",
                     "schedule": "",
                     "deadline": 0,
+                    "suspended": False,
                     "databases": [],
                     "claims": [],
                     "hosts": [],
@@ -817,7 +819,7 @@ metadata:
         fixture.write(
             "private/alpha/app.toml",
             'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n'
-            'note = "合成"\n[platform.vps]\n',
+            'note = "合成"\n[platform.vps]\n[platform.polls]\nalpha-sync = "漏一次由下一次补上"\n',
         )
         fixture.write(
             "private/alpha/k3s/kustomization.yaml",
@@ -831,17 +833,38 @@ metadata:
 
         self.assertEqual(findings(), [])
         self.assertEqual(findings(frozenset({"alpha-sync"})), [("PLATFORM_WORKLOAD_DUPLICATE", "alpha", "vps")])
-        fixture.write(
-            "private/beta/app.toml", 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n'
-        )
+        beta = 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n'
+        fixture.write("private/beta/app.toml", beta)
         fixture.write("private/beta/k3s/run.yaml", workload("CronJob", "beta-sync", "alpha"))
         self.assertEqual(findings(), [("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")])
+        fixture.write("private/beta/app.toml", beta + '[platform.polls]\nbeta-sync = "漏一次由下一次补上"\n')
         fixture.write("private/beta/k3s/run.yaml", workload("CronJob", "beta-sync", "beta"))
         self.assertEqual(findings(), [("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")])
         fixture.write("private/beta/k3s/run.yaml", workload("CronJob", "beta-sync", "beta", pods=""))
         self.assertEqual(
             findings(), [("PLATFORM_WORKLOAD_UNLABELLED", "beta", "vps"), ("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")]
         )
+
+    def test_a_private_clock_is_the_look_of_a_job_or_a_named_poll(self):
+        """Each Worker cron and CronJob of a private app, but a suspended one, which a release or a person starts."""
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        public = catalog.load_catalog(fixture.root).platform
+        app_toml = 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n[platform.vps]\n'
+        named = '[platform.polls]\n"*/5 * * * *" = "漏一次由下一次补上"\nalpha-sweep = "漏一次由下一次补上"\n'
+        cron = '[triggers]\ncrons = ["*/5 * * * *"]\n'
+        sweep = workload("CronJob", "alpha-sweep", "alpha")
+
+        def clocks(polls: str, crons: str, jobs: str) -> int:
+            fixture.write("private/alpha/app.toml", app_toml + polls)
+            fixture.write("private/alpha/wrangler.toml", f'name = "alpha"\n{crons}')
+            fixture.write("private/alpha/k3s/jobs.yaml", jobs)
+            return sum(found.code == "PLATFORM_CLOCK" for found in completeness.private_check(private, public))
+
+        self.assertEqual(clocks("", cron, sweep), 2)
+        self.assertEqual(clocks(named, cron, sweep), 0)
+        self.assertEqual(clocks(named, "", ""), 2)  # named, and gone
+        self.assertEqual(clocks("", "", sweep.replace("spec:\n", "spec:\n  suspend: true\n", 1)), 0)
 
     def test_the_cards_of_private_apps_under_the_same_rules(self):
         fixture = Fixture(self)
@@ -877,7 +900,7 @@ metadata:
             'domain = "money"\ntarget = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
             '[platform.backup]\njob = "alpha-snapshot"\n[platform.second_copy]\nnamespace = "private-backup-copies"\n'
             '[platform.restore_drill]\nby = "self"\njob = "alpha-drill"\n'
-            "[platform.switcher]\norder = 1\n"
+            '[platform.switcher]\norder = 1\n[platform.polls]\nalpha-snapshot = "合成"\nalpha-drill = "合成"\n'
             + store("volume:alpha-data", "irreplaceable")
             + store("volume:alpha-state", "irreplaceable", name="状态")
             + store("r2:BACKUPS", name="备份")
@@ -928,15 +951,22 @@ metadata:
         fixture.write(
             "private/beta/app.toml", 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n'
         )
-        # beta declares nothing on the VPS, so its job belongs to no app there either.
-        self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", "backup"), ("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")])
+        # beta declares nothing on the VPS, so its job belongs to no app there either, and no clock of its is named.
+        self.assertEqual(
+            findings(),
+            [
+                ("PLATFORM_CLOCK", "beta", "jobs"),
+                ("PLATFORM_UNOWNED", "", "backup"),
+                ("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps"),
+            ],
+        )
         (private / "beta/k3s/run.yaml").unlink()
         self.assertEqual(findings(), [])
         fixture.write(
             "private/alpha/app.toml",
             app_toml.replace(store("volume:alpha-state", "irreplaceable", name="状态"), "")
             .replace('domain = "money"', 'domain = "work"')
-            .replace("alpha-drill", "alpha-check"),
+            .replace('job = "alpha-drill"', 'job = "alpha-check"'),
         )
         self.assertEqual(
             findings(),

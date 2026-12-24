@@ -574,7 +574,8 @@ Whatever wakes an app by the clock, a cron of its Worker or a CronJob on the VPS
 "*/30 * * * *" = "巡检：漏一次由下一次补上"     # a Worker's cron line, or a CronJob's name
 ```
 
-One that is neither, or a poll that no longer exists, fails CI (`PLATFORM_CLOCK`). A job's cron is its hourly look
+One that is neither, or a poll that no longer exists, fails CI (`PLATFORM_CLOCK`), in the private applications too. A
+suspended CronJob is no clock: a release or a person starts it. A job's cron is its hourly look
 (`17 * * * *` for one due at 10:17), never its own time.
 
 ### What the check compares
