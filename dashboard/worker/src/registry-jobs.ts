@@ -26,6 +26,6 @@ export const DECLARED_JOBS: readonly DeclaredJob[] = [
   { id: 'todofy-backup', entry: 'todofy', title: '邮件 › 摘要的备份', schedule: '0 10 * * *', time_zone: 'Etc/UTC', timeout_minutes: 30, give_up_hours: 24 },
   { id: 'traces-backup', entry: 'traces', title: '请求追踪备份', schedule: '17 1 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'watch-backup', entry: 'watch', title: '网页监视备份', schedule: '23 11 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
-  { id: 'website-sync', entry: 'notion-publish', title: '网站内容检查', schedule: '17 10 * * *', time_zone: 'Etc/UTC', timeout_minutes: 1, give_up_hours: 22 },
+  { id: 'website-sync', entry: 'notion-publish', title: '网站内容检查', schedule: '17 10 * * *', time_zone: 'Etc/UTC', timeout_minutes: 15, give_up_hours: 22 },
   // END service-catalog declared-jobs
 ];

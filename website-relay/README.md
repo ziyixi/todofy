@@ -19,7 +19,8 @@ The day's check is the [job](../docs/jobs.md) `website-sync` in [`app.toml`](app
 asks GitHub's record what has happened since 10:17: a successful check settles the day, even while a
 later release runs. If no check has succeeded, the relay waits for a queued or running check. After a failure or a lost
 request it asks again, up to three runs a day. While
-GitHub cannot be read nothing is asked for, and the next look decides.
+GitHub cannot be read nothing is asked for, and the next look decides. Home's record of the job goes back as far as the
+ten newest runs do: a past day whose runs are older is left out, because a receipt does not say how its run ended.
 
 ## Configuration
 

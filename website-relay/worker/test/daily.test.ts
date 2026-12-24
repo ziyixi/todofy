@@ -57,6 +57,23 @@ describe('the record Home shows', () => {
     expect(report.recent_runs?.[1]?.end_time).toBe('2026-10-04T10:18:00.000Z');
     expect(dailyReport([], [], NOW).recent_runs).toEqual([]);
   });
+  it('leaves out a past day once its runs have left the page, and keeps today', () => {
+    const tries = [2, 3, 4].map((id) => ran(id, `2026-10-04T1${id - 2}:17:03Z`, failed));
+    // The three runs read the content and then could not publish it.
+    const checks = [2, 3, 4].map((id) => receipt(id, `2026-10-04T1${id - 2}:18:00Z`));
+    const days = (runs: RunSummary[]) =>
+      dailyReport(runs, [...checks, receipt(1, '2026-10-03T10:18:00Z')], NOW).recent_runs?.map((run) => [
+        run.create_time?.slice(0, 10),
+        run.state,
+      ]);
+    const pushes = Array.from({ length: 10 }, (_, index) => ran(20 + index, `2026-10-05T0${index}:20:00Z`));
+    const today = ran(30, '2026-10-05T10:17:03Z', { status: 'in_progress', conclusion: null });
+    expect(days([today, ...tries])).toEqual([
+      ['2026-10-05', 'running'],
+      ['2026-10-04', 'failed'],
+    ]);
+    expect(days([today, ...pushes.slice(1)])).toEqual([['2026-10-05', 'running']]);
+  });
   it('counts no run after the day’s check as a try', () => {
     const runs = [ran(3, '2026-10-05T10:40:00Z'), ran(2, '2026-10-05T10:17:03Z'), ...yesterday];
     const checks = [

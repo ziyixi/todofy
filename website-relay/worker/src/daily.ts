@@ -12,7 +12,7 @@ import { requestSync } from './request.ts';
 // prettier-ignore
 const JOBS = {
   // BEGIN service-catalog jobs
-  'website-sync': { id: 'website-sync', schedule: '17 10 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 1, giveUpHours: 22 },
+  'website-sync': { id: 'website-sync', schedule: '17 10 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 15, giveUpHours: 22 },
   // END service-catalog jobs
 } as const satisfies Readonly<Record<string, Job>>;
 const JOB = JOBS['website-sync'];
@@ -67,9 +67,18 @@ function daySlot(runs: readonly RunSummary[], checks: readonly Receipt[], at: nu
   };
 }
 
-/** The job's record for Home, as far back as GitHub's receipts go. */
+/** The time since which `runs` holds every run: a page that is not full holds them all. */
+function wholeSince(runs: readonly RunSummary[]): number {
+  return runs.length < STATUS_RUN_PAGE ? -Infinity : Math.min(...runs.map((run) => Date.parse(run.createdAt)));
+}
+
+/**
+ * The job's record for Home, as far back as GitHub's receipts and the page of runs go. A past day whose runs have left
+ * the page is left out: its receipts alone do not say whether those runs failed.
+ */
 export function dailyReport(runs: readonly RunSummary[], checks: readonly Receipt[], now: number) {
-  const oldest = Math.min(...checks.map((check) => Date.parse(check.checkedAt ?? '')).filter(Number.isFinite));
+  const checked = checks.map((check) => Date.parse(check.checkedAt ?? '')).filter(Number.isFinite);
+  const oldest = Math.max(Math.min(...checked), Math.min(wholeSince(runs), newestSlot(JOB, now) ?? now));
   const slots: Slot[] = [];
   let at = newestSlot(JOB, now);
   while (at !== null && at >= oldest && slots.length < REPORTED_SLOTS) {
