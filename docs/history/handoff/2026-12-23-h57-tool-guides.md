@@ -33,4 +33,4 @@ No live tool call was used.
 ## After release
 
 Refresh discovery, save the versioned core once and verify the natural channel deliveries as recorded in
-[the open check](../../../handoff/assistant-channel-checks.md).
+[the open check](2026-12-24-assistant-channel-checks.md).

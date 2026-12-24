@@ -265,6 +265,14 @@ it("keeps a task's text by version", async () => {
   expect(records.texts.changedSince('2999-01-01T00:00:00Z')).toEqual([]);
   expect(await old('schedule_text_get', { task: 'morning', version: 1 })).toMatchObject({ text: TEXT });
   expect(await old('schedule_text_get', { task: 'morning' })).toMatchObject({ version: 2, assistant: 'claude' });
+  // schedule_list reads the same with the task's line of the registry; alone it leaves the texts out.
+  expect(await old('schedule_list', { task: 'morning' })).toMatchObject({
+    tasks: [{ task: 'morning' }],
+    text: { version: 2, text: 'Synthetic second.' },
+  });
+  expect(await old('schedule_list', { task: 'morning', version: 1 })).toMatchObject({ text: { text: TEXT } });
+  expect(await old('schedule_list', { task: 'empty' })).toMatchObject({ tasks: [{ task: 'empty' }], text: null });
+  expect(await old('schedule_list')).not.toHaveProperty('text');
   for (let index = 0; index < TEXT_VERSIONS; index++) records.texts.set('morning', `v${String(index)}`, null, index);
   expect(await old('schedule_text_get', { task: 'morning', version: 2 })).toMatchObject({ text: null });
   for (let index = 1; index < TASK_TEXTS_MAX; index++) records.texts.set(`t-${String(index)}`, TEXT, null, index);

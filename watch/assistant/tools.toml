@@ -3,6 +3,54 @@
 # and what watches one (a date, a picture), is picked on the page's picture in Watch's own UI.
 service = "watch.ui.v1.WatchUiService"
 
+# The proto's comments are for who writes the API; an assistant needs a few words, and each conversation pays for them.
+[words]
+page_size = ""
+page_token = ""
+filter = "Words of the name or the address."
+name = ""
+request_id = ""
+refresh = "Fetch it again, at most every 15 minutes."
+watch = ""
+"watch.name" = "An existing one, to compare with what it last told."
+"watch.etag" = ""
+"watch.display_name" = "At most 80 characters."
+"watch.uri" = "https, at most 2,048 characters."
+"watch.intent" = "What the owner wants to learn, at most 200 characters."
+"watch.fetcher" = "browser also runs JavaScript and keeps a screenshot, within a daily budget."
+"watch.check_interval_minutes" = "60 to 10,080, for browser at least 360; 0: the default."
+"watch.source" = "What to read, one of these; left out: the visible text."
+"watch.source.html" = ""
+"watch.source.html.include_selectors" = "CSS: only text inside these counts. At most 10."
+"watch.source.html.exclude_selectors" = "CSS: text inside these never counts. At most 10."
+"watch.source.html.keep_links" = "A changed link counts."
+"watch.source.html.keep_landmarks" = "Navigation, header and footer count."
+"watch.source.feed" = "RSS, Atom or JSON Feed."
+"watch.source.feed.include_summaries" = ""
+"watch.source.json" = ""
+"watch.source.json.path" = "Such as $.items[*].name; empty: all of it."
+"watch.source.embedded" = "JSON-LD or Next.js data in a page."
+"watch.source.embedded.kind" = ""
+"watch.source.embedded.path" = "As json's. next_data needs one; json_ld without one reads what is for sale: name, price, availability."
+"watch.trigger" = "What counts as a change, one of these; left out: any changed line."
+"watch.trigger.any_change" = ""
+"watch.trigger.any_change.min_changed_lines" = "At most 1,000."
+"watch.trigger.any_change.min_changed_percent" = "And at least this many percent of the lines."
+"watch.trigger.text_appears" = ""
+"watch.trigger.text_appears.text" = ""
+"watch.trigger.text_disappears" = ""
+"watch.trigger.text_disappears.text" = ""
+"watch.trigger.new_item" = "Of a feed, a list or a page's lines."
+"watch.trigger.new_item.min_new_items" = "At most 100."
+"watch.trigger.number" = ""
+"watch.trigger.number.label" = "The text right before the number; empty: the first one."
+"watch.trigger.number.upper_threshold" = "Rises to it or above."
+"watch.trigger.number.lower_threshold" = "Falls to it or below."
+"watch.trigger.number.change_percent" = "Moves by at least this many percent."
+"watch.trigger.number.direction" = "With change_percent only a move this way; alone any move this way."
+"watch.trigger.availability" = "Whether a shop has it."
+"watch.trigger.availability.only_when_available" = "Only when it can be bought again."
+
 [[tools]]
 name = "watch_list"
 title = "List watches"
@@ -69,3 +117,7 @@ fields = [
   "request_id",
 ]
 required = ["watch.etag", "request_id"]
+
+[tools.words]
+watch = "Its name and etag, and only the fields to change, as in watch_preview."
+"watch.*" = ""
