@@ -86,6 +86,17 @@ describe('运行记录', () => {
     expect(rows.find((row) => row?.includes('思源笔记'))).toContain('失败 2 次');
   });
 
+  it("keeps the archive's totals apart from what the newest run called", async () => {
+    serve(world());
+    show('#/runs');
+    const groupOf = async (row: string) => {
+      const group = (await records('引擎和它调用的接口')).getByText(row).closest('section');
+      return within(group!).getByRole('heading').textContent;
+    };
+    expect(await groupOf('邮件 › 摘要的个人事项')).toBe('外部接口，最近一次运行');
+    expect(await groupOf('思源笔记')).toBe('存档，全部');
+  });
+
   it('says that nothing has run yet', async () => {
     serve(world({ [RUNS]: {} }));
     show('#/runs');

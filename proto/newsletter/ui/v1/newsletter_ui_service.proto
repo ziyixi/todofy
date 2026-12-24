@@ -235,6 +235,9 @@ message SummarizeModelUsageRequest {
 
 // Output of SummarizeModelUsage.
 message SummarizeModelUsageResponse {
+  reserved 6;
+  reserved "timed_call_count";
+
   // The range's first issue date (YYYY-MM-DD); empty when there is no run at all.
   string first_issue_date = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The range's last issue date.
@@ -246,8 +249,6 @@ message SummarizeModelUsageResponse {
   repeated ModelUsageDay days = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The range's calls per node and purpose, in the graph's order.
   repeated ModelUsageNode nodes = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The range's calls with both a start and an end time; older calls were recorded without them.
-  int32 timed_call_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of ListEditions.

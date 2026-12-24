@@ -7,8 +7,8 @@ import { openPage, useChange, useMutation } from '@ziyixi/query-kit';
 ```
 
 - **`openPage(<App />)`** shows the app in `#root` with the one QueryClient its queries share, and answers that client. A
-  read that fails is asked once more before the page says so. A page with a retry or a stale time of its own makes its
-  client itself.
+  read that fails is asked once more before the page says so. A page with a retry, a stale time or a network mode of
+  its own makes its client itself.
 - **`useMutation`** takes and returns exactly what TanStack's `useMutation` does, and a mutation always runs the
   options of the latest committed render. TanStack applies a render's options in a passive effect (`useEffect`), so a
   `mutate()` that comes after a commit but before that effect ran (a click right after a query settled, an etag

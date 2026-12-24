@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { EditionChart } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
@@ -52,6 +54,28 @@ describe("a story's own chart", () => {
       ],
     });
     expect(stepRow('读入').name).toBe('');
+  });
+
+  it('puts a box around each step, never around the row of a method', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(import.meta.dirname, 'style.css'), 'utf8');
+    document.head.append(style);
+    for (const Chart of [StoryChart, SmallChart]) {
+      const steps = chart('steps', '', point('旧方法：读入 → 写出'), point('新方法：读入 → 新：并行写'));
+      const { container, unmount } = render(<Chart chart={steps} colour={1} />);
+      const look = (selector: string) =>
+        Array.from(container.querySelectorAll(selector), (item) => {
+          const { paddingLeft, marginRight } = getComputedStyle(item);
+          return [parseFloat(paddingLeft) > 0, parseFloat(marginRight) > 0];
+        });
+      expect(look('.step-rows > li')).toEqual([
+        [false, false],
+        [false, false],
+      ]);
+      expect(look('.step-rows ol > li')[0]).toEqual([true, true]);
+      unmount();
+    }
+    style.remove();
   });
 
   it('shows the steps whole as a list, the changed one also in words', () => {

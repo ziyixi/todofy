@@ -12,6 +12,9 @@ option java_package = "science.ziyixi.newsletter.ui.v1";
 
 // The copy of one record in the notes.
 message ArchiveCopy {
+  reserved 4;
+  reserved "attempt_count";
+
   // How it stands.
   enum State {
     // Never written.
@@ -34,8 +37,6 @@ message ArchiveCopy {
   google.protobuf.Timestamp store_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The last attempt's error code; empty unless RETRYING.
   string error_code = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Failed attempts in a row.
-  int32 attempt_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When the next attempt is due; absent unless RETRYING.
   google.protobuf.Timestamp next_retry_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

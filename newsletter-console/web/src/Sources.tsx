@@ -14,11 +14,14 @@ import { configState, editorialLimit, editorialOrder, nodeState, short, sourceKi
 import { goTo, openWindow, runHref, sourcesHref, type SourcesPlace } from './route.ts';
 import {
   budgetBars,
+  countedOf,
   directionHeat,
   directionTitle,
   failedSources,
+  newestRun,
   OTHERS,
   outcomeRows,
+  pooledOf,
   revisionRows,
   SETTINGS,
   sourceColumns,
@@ -36,8 +39,9 @@ const openSource = (source: FeedSource): void =>
 const legendOf = (options: ColumnsOptions) =>
   options.series.filter(({ values }) => values.some(Boolean)).map(({ name, colour = 1 }) => ({ name, colour }));
 
-/** What a chart over the days shows until they are read. */
-function Waiting({ failed }: { failed: boolean }) {
+/** What a chart over the days shows until they are read, or when none of them has what it draws. */
+function Waiting({ read = false, failed }: { read?: boolean; failed: boolean }) {
+  if (read) return <p className="muted">最近的运行没有留下线索的去向。</p>;
   return <p className="muted">{failed ? '最近的运行暂时读不到。' : '正在读取最近的运行…'}</p>;
 }
 
@@ -49,31 +53,32 @@ interface DaysProps {
 
 function AllDirections({ catalog, days, read, failed }: DaysProps & { catalog: SourceCatalog }) {
   const grid = useMemo(() => heat(directionHeat(catalog.directions ?? [], days, goToDirection)), [catalog, days]);
-  const newest = days.findLast(({ run }) => run?.funnel?.length)?.run;
-  const today = useMemo(
+  const counted = useMemo(() => countedOf(days), [days]);
+  const when = counted?.when ?? '最近一次';
+  const leads = useMemo(
     () =>
-      newest &&
+      counted &&
       bars(
         directionBars(
-          newest,
-          '最近一次各方向的线索',
+          counted.run,
+          `${counted.when}各方向的线索`,
           (row) => (row.pooled_count ?? 0) + (row.dropped_count ?? 0),
           (row) => `${row.pooled_count ?? 0} 条进候选`,
           ({ id }) => goToDirection(id),
         ),
       ),
-    [newest],
+    [counted],
   );
   const failures = useMemo(() => failedSources(catalog, openSource), [catalog]);
   return (
     <>
-      <Facts items={sourceFacts(catalog)} />
+      <Facts items={sourceFacts(catalog, counted)} />
       <Board>
         <Panel title="每个方向每天有多少条进候选" note="颜色越深越多；点一行看这个方向">
           {read ? <Chart drawing={grid} /> : <Waiting failed={failed} />}
         </Panel>
-        <Panel title="最近一次，每个方向找到多少线索" span={failures.length > 0 ? 7 : 12}>
-          {today ? <Chart drawing={today} /> : <Waiting failed={failed} />}
+        <Panel title={`${when}，每个方向找到多少线索`} span={failures.length > 0 ? 7 : 12}>
+          {leads ? <Chart drawing={leads} /> : <Waiting read={read} failed={failed} />}
         </Panel>
         {failures.length > 0 ? (
           <Panel title="没读到的订阅源" note="点一个看它最近几次" span={5}>
@@ -119,6 +124,7 @@ function OneDirection({
   }, [days, direction.id]);
   const drawing = useMemo(() => columns(options), [options]);
   const word = direction.latest_state ? nodeState(direction.latest_state) : null;
+  const pooled = pooledOf(newestRun(days), direction.id);
   return (
     <Board>
       <Panel
@@ -128,7 +134,8 @@ function OneDirection({
       >
         <p className="direction-state">
           <StateMark state={word ? stateOf(word.tone) : 'idle'} />
-          最近一次{word ? word.label : '没有运行'}，{direction.latest_candidate_count ?? 0} 条候选
+          最近一次{word ? word.label : '没有运行'}
+          {pooled === undefined ? '' : `，${pooled} 条候选`}
         </p>
         {read ? <Chart drawing={drawing} /> : <Waiting failed={failed} />}
         {direction.instructions ? (
@@ -240,7 +247,7 @@ export function SourcesPage({ show = '', open, overview }: SourcesPlace & { over
   const recent = useQuery(recentDaysQuery);
   const days = useMemo(() => daysOf(overview.days ?? NO_DAYS, recent.data?.runs ?? []), [overview.days, recent.data]);
   const catalog = query.data;
-  const rail = useMemo(() => (catalog === undefined ? [] : sourceRail(catalog)), [catalog]);
+  const rail = useMemo(() => (catalog === undefined ? [] : sourceRail(catalog, countedOf(days)?.run)), [catalog, days]);
   if (catalog === undefined) {
     return (
       <p className={query.isPending ? 'muted' : 'notice'}>

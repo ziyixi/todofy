@@ -10,9 +10,9 @@ Fleet 只显示计数；运行、期刊与思源存档的详情在 Newsletter �
 Fleet 保留只读；提醒的关闭与恢复在 Home 管理。Newsletter 控制台的地址由本应用 `wrangler.toml` 的公开
 `NEWSLETTER_URL` 声明（`tools/cloud-config/generate.py` 按公开配置生成），UI 构建时读取；不从观察报告或另一应用的配置推断地址。
 
-Newsletter 的“内容配置”显示生效版本、摘要、上次检查目标、固定摘要、尝试与成功时间及安全错误码。
-“与上次检查目标一致”只比较这份观测中的版本和摘要，不证明检查之后没有新发布。配置检查失败或超过
-30 分钟未检查会向 Home 提醒；固定版本、等待激活与缺少旧版字段只作提示，不改变进程或每日投递结果。
+Newsletter 的“内容配置”显示生效版本、摘要、上次检查到的版本、固定摘要、尝试与成功时间及安全错误码。
+“已是上次检查到的版本”只比较这份观测中的版本和摘要，不证明检查之后没有新发布。配置检查失败或超过
+30 分钟未检查会向 Home 提醒；固定在一个版本、等着启用与缺少旧版字段只作提示，不改变进程或每日投递结果。
 Home 复用 Fleet `VpsOps.status()`（props 为 newsletter）的信号与数值时间，版本身份只在 Fleet 显示，不增加远端检查。
 
 - `worker/src/`：独立 HMAC 机器入口、Access owner API、SQLite DO 状态与 Home service bindings；`metrics.ts` 是节点遥测历史。

@@ -123,17 +123,19 @@ message ModelUsageDay {
 
 // One workflow node's calls over a range.
 message ModelUsageNode {
+  reserved 4;
+  reserved "timed_call_count";
+
   // The workflow node.
   string node_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // What its calls were for; empty for calls recorded before purposes were.
   string purpose = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Calls, failures and tokens.
   UsageTotals usage = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Calls with both a start and an end time: the durations below cover only these.
-  int32 timed_call_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The median call duration in seconds (milliseconds precision); absent without a timed call.
+  // The median duration in seconds (milliseconds precision) of the calls with both a start and an end time; absent
+  // without one.
   optional double median_seconds = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The longest call duration in seconds (milliseconds precision); absent without a timed call.
+  // The longest such duration in seconds (milliseconds precision); absent without one.
   optional double max_seconds = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The node's budget in seconds as the newest run of the range froze it; 0 when no run of the range had the node.
   int32 budget_seconds = 7 [(google.api.field_behavior) = OUTPUT_ONLY];

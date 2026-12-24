@@ -54,24 +54,24 @@ message SourceCatalog {
 // Fleet derives from them, so the console never reports another state for the same observation. Each run freezes the
 // revision in effect when it starts.
 message ConfigState {
-  // Fleet's configuration state (fleet/worker/src/newsletter-config.ts `configState`), evaluated when the view was
-  // read: the first that applies of FAILED, UNOBSERVED (no attempt, or one in the future), STALE (no attempt for 30
-  // minutes), UNOBSERVED (no active bundle), PINNED or PENDING (a pin, matched or not), UNOBSERVED (no target), and
-  // CURRENT or PENDING (the target matched or not).
+  // Fleet's configuration state (fleet/worker/src/limits.ts `configState`), evaluated when the view was read: the
+  // first that applies of FAILED, UNOBSERVED (no attempt, or one in the future), STALE (no attempt for 30 minutes),
+  // UNOBSERVED (no active bundle), PINNED or PENDING (a pin, matched or not), UNOBSERVED (no target), and CURRENT or
+  // PENDING (the target matched or not).
   enum State {
     // Never written.
     STATE_UNSPECIFIED = 0;
-    // The active bundle is the last check's target (与上次检查目标一致).
+    // The active bundle is the last check's target (已是上次检查到的版本).
     STATE_CURRENT = 1;
-    // The active bundle differs from the last check's target or from the pin (等待激活).
+    // The active bundle differs from the last check's target or from the pin (等着启用).
     STATE_PENDING = 2;
-    // The last check failed (`sync_error_code`) (配置检查失败).
+    // The last check failed (`sync_error_code`) (检查失败).
     STATE_FAILED = 3;
-    // No check for 30 minutes (配置检查延迟).
+    // No check for 30 minutes (超过 30 分钟没有检查).
     STATE_STALE = 4;
-    // The active bundle is the pinned one (固定版本).
+    // The active bundle is the pinned one (固定在一个版本).
     STATE_PINNED = 5;
-    // Not enough was observed to tell (尚未取得完整配置观测).
+    // Not enough was observed to tell (没有完整的记录).
     STATE_UNOBSERVED = 6;
   }
 
@@ -82,7 +82,7 @@ message ConfigState {
   string active_digest = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // True when the owner pinned a bundle (`pinned_digest`), so syncs do not replace it.
   bool pinned = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The revision the last successful check fetched (上次检查目标); empty before the first.
+  // The revision the last successful check fetched (上次检查到的); empty before the first.
   string wanted_revision = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When a check was last attempted, a failed one included; absent before the first.
   google.protobuf.Timestamp last_sync_attempt_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -117,6 +117,9 @@ message ConfigRevision {
 
 // One discovery direction (搜集方向): what the model is asked to look for.
 message Direction {
+  reserved 6;
+  reserved "latest_candidate_count";
+
   // The direction's ID (`01-ai-ml`, ...).
   string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its title.
@@ -127,8 +130,6 @@ message Direction {
   int32 source_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its discovery item's state in the latest scheduled run; unspecified when that run had none.
   RunNode.State latest_state = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Candidates it found in the latest scheduled run.
-  int32 latest_candidate_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One feed source of the researcher's registry.
@@ -155,6 +156,9 @@ message FeedSource {
 
 // One node's budget and how recent runs used it.
 message NodeBudget {
+  reserved 5;
+  reserved "recent_run_count";
+
   // The node.
   string node_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its budget in seconds in the active configuration; 0 for a node without one.
@@ -164,9 +168,7 @@ message NodeBudget {
   optional double recent_median_seconds = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The longest such duration (milliseconds precision); absent without one.
   optional double recent_max_seconds = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The recent runs counted (at most 7 scheduled runs).
-  int32 recent_run_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Of those, the runs in which it ran past the budget that run froze.
+  // Of the recent runs (at most 7 scheduled runs), those in which it ran past the budget that run froze.
   int32 overrun_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
