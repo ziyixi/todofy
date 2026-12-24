@@ -1,9 +1,9 @@
 # Mail that stops arriving is noticed within the hour
 
 Branch: claude/project-thread-dgfg7t
-Status: active
+Status: merged
 Updated: 2026-12-24
-Area: mail-hero
+Archived: 2026-12-24
 
 The first part of the new alarm and repair design the owner approved on 2026-12-24. Until now Mail Hero reported a dead
 intake only after 36 hours without a mail (`inbound_silent`), since the daily canary does not come through the intake.
@@ -17,7 +17,7 @@ intake only after 36 hours without a mail (`inbound_silent`), since the daily ca
   the 36 hour warning stays.
 - Tests: Mailsort's count, the gap's rules, the golden status, and a fault test that breaks the way in and mends it.
 
-## To do
+## After the release
 
-- `CI gate`, then merge. Mail Hero may be released before Mailsort: the call then fails and nothing is reported.
-- After the release: Home shows no `inbound_silent` on a normal day.
+- Mail Hero may be released before Mailsort: the call then fails and nothing is reported.
+- Home shows no `inbound_silent` on a normal day.

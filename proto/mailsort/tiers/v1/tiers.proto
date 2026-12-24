@@ -67,7 +67,7 @@ message TierMatch {
 // The time to count from.
 message CountArrivalsRequest {
   // Mail that Gmail received later than this is counted.
-  google.protobuf.Timestamp after_time = 1 [(google.api.field_behavior) = REQUIRED];
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 // The mail that arrived.

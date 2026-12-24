@@ -66,9 +66,9 @@ describe('countArrivals', () => {
   });
 
   it('refuses a request without a time', () => {
-    expect(arrivalsAfter({ after_time: '2026-12-20T08:00:00Z' })).toBe(T0);
+    expect(arrivalsAfter({ start_time: '2026-12-20T08:00:00Z' })).toBe(T0);
     expect(arrivalsAfter({})).toBeNull();
-    expect(arrivalsAfter({ after_time: 'yesterday' })).toBeNull();
+    expect(arrivalsAfter({ start_time: 'yesterday' })).toBeNull();
   });
 });
 

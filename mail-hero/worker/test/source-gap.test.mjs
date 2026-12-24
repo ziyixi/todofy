@@ -20,7 +20,7 @@ test('asks Mailsort for the mail after the last saved one, once half an hour is 
   assert.deepEqual(asked, []);
   assert.deepEqual(await sourceGap(env, intake(NOW - 2 * HOUR), NOW), { count: 4, first_at: NOW - HOUR });
   await sourceGap(env, intake(null), NOW);
-  assert.deepEqual(asked, [{ after_time: '2026-12-24T06:00:00.000Z' }, { after_time: '2026-12-23T23:00:00.000Z' }]);
+  assert.deepEqual(asked, [{ start_time: '2026-12-24T06:00:00.000Z' }, { start_time: '2026-12-23T23:00:00.000Z' }]);
 });
 
 test('knows nothing without the binding, an answer or a mail', async () => {

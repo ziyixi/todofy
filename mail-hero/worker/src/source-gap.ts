@@ -31,7 +31,7 @@ export async function sourceGap(
   const after = intake.last_saved_at ?? intake.since;
   if (time - after < MISSED_AFTER_MS) return null;
   try {
-    const asked = env.TIERS.countArrivals({ after_time: new Date(after).toISOString() });
+    const asked = env.TIERS.countArrivals({ start_time: new Date(after).toISOString() });
     const { arrival_count: count, first_receive_time: first } = await within('TIERS', NEIGHBOUR_MS, asked);
     return first === undefined ? null : { count, first_at: Date.parse(first) };
   } catch {

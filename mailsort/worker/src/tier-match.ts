@@ -112,8 +112,8 @@ const ARRIVALS_MAX = 100;
 /** The request's time in epoch milliseconds, or null without one. */
 export function arrivalsAfter(input: unknown): number | null {
   try {
-    const { afterTime } = fromWire(CountArrivalsRequestSchema, input, { strict: true }).message;
-    return afterTime === undefined ? null : timestampMs(afterTime);
+    const { startTime } = fromWire(CountArrivalsRequestSchema, input, { strict: true }).message;
+    return startTime === undefined ? null : timestampMs(startTime);
   } catch {
     return null;
   }
