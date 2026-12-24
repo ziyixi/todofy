@@ -12,6 +12,6 @@ change of either side; nothing else writes here and nothing is built from here.
 - `history.json`: the releases of the last two weeks by the `main` commit they were built from: when it was merged and
   checked, and when each unit went live.
 - `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
-  and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
+  the newest reconcile (infrastructure drift), the newest Infra apply run and Deploy's newest apply of infra/.
 - `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
   `config/github-variables.toml`.
