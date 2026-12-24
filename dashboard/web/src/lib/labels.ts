@@ -201,7 +201,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   send_paused: '投递已暂停（设置）',
   ingest_quota_80: '今日收件额度超过 80%',
   forwarding_off: '未转发（仅归档或无目标）',
-  inbound_silent: '36 小时没有收件',
+  inbound_silent: '新邮件没有进来',
   ingest_rejecting: '今日有拒收',
   // Todofy
   attention: '有需要处理的事件',

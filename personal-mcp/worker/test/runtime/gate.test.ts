@@ -510,8 +510,8 @@ it('discovers tools/events and preserves the subscription across a restart, then
   expect(input('watch_create')).toMatchObject({
     inputSchema: { properties: { request_id: { format: 'uuid' }, intent: { maxLength: 200 } } },
   });
-  expect(input('schedule_next')).toMatchObject({
-    inputSchema: { properties: { channel: { pattern: '^[A-Za-z0-9_-]{1,64}$' } } },
+  expect(input('schedule_set')).toMatchObject({
+    inputSchema: { properties: { task: { maxLength: 40, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' } } },
   });
   expect(tools.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining([
@@ -708,7 +708,22 @@ it('lists no events and refuses subscriptions while the push path is frozen, wit
     arguments: {},
     delivery: { mode: 'webhook', url: callback.url },
   });
-  expect((await call<{ tools: unknown[] }>(mf, 'tools/list')).tools.length).toBeGreaterThan(30);
+  const listed = (await call<{ tools: { name: string }[] }>(mf, 'tools/list')).tools.map((tool) => tool.name);
+  expect(listed.length).toBeGreaterThan(30);
+  // Nobody can be subscribed, so there is no event to try.
+  expect(listed).not.toContain('send_test_event');
+  // This app's own status says how the connection is, also when Home does not answer.
+  const own = await call<{ structuredContent: Record<string, unknown> }>(mf, 'tools/call', {
+    name: 'cloud_status',
+    arguments: { app: 'personal-mcp' },
+  });
+  expect(own.structuredContent).toMatchObject({
+    home: 'unavailable',
+    connection: {
+      status: { subscriptions: 0 },
+      tool_calls: { tools: [{ connection: 'main', tool: 'connection_status', calls: 1 }] },
+    },
+  });
   expect(received).toHaveLength(0);
 });
 

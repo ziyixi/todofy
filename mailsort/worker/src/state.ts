@@ -43,7 +43,7 @@ import { restore, startStoreDrill, storeDrillDue } from './restore.ts';
 import { Budget, noteTokenOk, openSession } from './session.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { senderHashesToBackfill, Store, type RowMeter } from './store.ts';
-import { matchTiers, type LetterQuery, type LetterTier } from './tier-match.ts';
+import { countArrivals, matchTiers, type Arrivals, type LetterQuery, type LetterTier } from './tier-match.ts';
 
 /**
  * The transcoder's authorize hook: nothing left to check. Only the Worker's fetch handler reaches this object, after it
@@ -366,6 +366,12 @@ export class MailsortState extends DurableObject<Env> {
   matchTiers(letters: readonly LetterQuery[]): LetterTier[] {
     if (this.waitsForBackup()) throw new Error('unavailable');
     return matchTiers(this.store, letters);
+  }
+
+  /** MailTiers (tiers.ts): how much sorted mail Gmail received after `after` (epoch ms). */
+  countArrivals(after: number): Arrivals {
+    if (this.waitsForBackup()) throw new Error('unavailable');
+    return countArrivals(this.store, after);
   }
 
   opsSetGuard(input: unknown): GuardOutcome {

@@ -17,6 +17,7 @@ import {
   expect,
   expectCall,
   fail,
+  reply,
   replyHttp,
   serviceTest,
   type RunningService,
@@ -208,6 +209,29 @@ serviceTest('lists the inbox without the notes of neighbours that are silent or 
     });
   }
 });
+
+serviceTest(
+  'says that mail stopped arriving only when Mailsort counted it, and clears with the next mail',
+  async (context) => {
+    expectCall(target(context)).willRepeatedly(replyHttp(204));
+    const service = await forwarding(context, { timeScale: 0.1 });
+    const tiers = context.binding('TIERS');
+    const missed = async () => (await status(service)).signals.some(({ code }) => code === 'inbound_silent');
+    const start = Date.now();
+    await service.advanceClock(120 * MINUTES);
+    for (const fault of [blackhole, fail]) {
+      expectCall(tiers).willRepeatedly(fault());
+      expect(await missed()).toBe(false);
+    }
+    const first = new Date(start + 10 * MINUTES).toISOString();
+    expectCall(tiers).willRepeatedly(reply({ arrival_count: 1, first_receive_time: first }));
+    expect(await missed()).toBe(false);
+    expectCall(tiers).willRepeatedly(reply({ arrival_count: 3, first_receive_time: first }));
+    expect(await missed()).toBe(true);
+    await service.receiveMail(mail('back'));
+    expect(await missed()).toBe(false);
+  },
+);
 
 loginFaults('https://mail-hero.ziyixi.science/api/v2/settings');
 programsFaults(

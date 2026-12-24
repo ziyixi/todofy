@@ -649,6 +649,21 @@ it("reads one app's cached counters, modes and signals, and names the entries Ho
   expect(client.seen).toEqual([]);
 });
 
+it('answers one app under the name of the whole status too', async () => {
+  const client = tools({ appStatus: (request) => Promise.resolve(appStatus(request.entry)) });
+  const [one, old] = [
+    await client.call('cloud_status', { app: 'tasks' }),
+    await client.call('cloud_app_status', { app: 'tasks' }),
+  ];
+  expect(one.result?.structuredContent).toEqual(old.result?.structuredContent);
+  // Nothing here knows how the connection is, so this app is read as any other.
+  expect((await client.call('cloud_status', { app: 'personal-mcp' })).result?.structuredContent).toMatchObject({
+    app: null,
+  });
+  expect((await client.call('cloud_status', { app: 'Tasks' })).result?.isError).toBe(true);
+  expect(client.homeReads).toEqual([]);
+});
+
 it("refuses a malformed app id before Home and hides Home's failure detail", async () => {
   const client = tools({ appStatus: () => Promise.reject(new Error('Synthetic private Home detail')) });
   for (const input of [{}, { app: '' }, { app: 'Tasks' }, { app: 'tasks', refresh: true }, { app: 'a'.repeat(33) }])

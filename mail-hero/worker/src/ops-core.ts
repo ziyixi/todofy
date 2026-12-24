@@ -44,6 +44,7 @@ import { isCode, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
 import type { IntakeFacts } from './intake.ts';
+import { mailMissed, sourceGap, type SourceGap } from './source-gap.ts';
 import type { RestoreFacts } from './native-restore.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import {
@@ -136,24 +137,28 @@ export interface StatusInput {
   coordinator: CoordinatorOpsStatus | null;
   snapshot: AlertSnapshot | null;
   active: Array<{ code: string; active_since: string | null }> | null;
+  /** What the source mailbox received since the last saved mail (source-gap.ts); null when not known. */
+  gap?: SourceGap | null;
 }
 
 /**
- * The source's own silence and the coordinator's refusals: inbound_silent once no real mail was saved for
- * INBOUND_SILENCE_MS while Mail Hero forwards (from when it began counting, before the first), ingest_rejecting once a
- * reservation was refused today.
+ * The source's own silence and the coordinator's refusals: inbound_silent while Mail Hero forwards, critical once the
+ * source mailbox received mail that never came (source-gap.ts), else a warning once no real mail was saved for
+ * INBOUND_SILENCE_MS (from when it began counting, before the first); ingest_rejecting once a reservation was refused
+ * today.
  */
 function intakeSignals(
-  intake: IntakeFacts | undefined,
+  { intake, gap }: { intake?: IntakeFacts | undefined; gap: SourceGap | null },
   forwarding: boolean,
   time: number,
-): Array<[string, Record<string, number>]> {
+): Array<[string, SeverityName, Record<string, number>]> {
   if (!intake) return [];
-  const out: Array<[string, Record<string, number>]> = [];
+  const out: Array<[string, SeverityName, Record<string, number>]> = [];
   const quiet = time - (intake.last_saved_at ?? intake.since);
-  if (forwarding && quiet >= INBOUND_SILENCE_MS)
-    out.push(['inbound_silent', { age_seconds: Math.floor(quiet / 1000) }]);
-  if (intake.rejected > 0) out.push(['ingest_rejecting', { count: intake.rejected }]);
+  const age = { age_seconds: Math.floor(quiet / 1000) };
+  if (forwarding && mailMissed(gap, time)) out.push(['inbound_silent', 'critical', { ...age, missed: gap.count }]);
+  else if (forwarding && quiet >= INBOUND_SILENCE_MS) out.push(['inbound_silent', 'warning', age]);
+  if (intake.rejected > 0) out.push(['ingest_rejecting', 'warning', { count: intake.rejected }]);
   return out;
 }
 function intakeCounters(intake: IntakeFacts | undefined, time: number): Record<string, number> {
@@ -186,6 +191,7 @@ interface StatusFacts {
   messageLimit: number | null;
   byteLimit: number | null;
   copies: ReturnType<typeof secondCopyOps>;
+  gap: SourceGap | null;
 }
 
 /** ingest_quota_80's metrics when today's intake reached 80% of either daily limit; null otherwise. */
@@ -252,8 +258,8 @@ function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['acti
   const quota = ingestQuota(facts);
   if (quota) add('ingest_quota_80', 'warning', quota);
   if (!snapshot.forwarding) add('forwarding_off', 'info');
-  for (const [code, metrics] of intakeSignals(coordinator.intake, !!snapshot.forwarding && !facts.maintenance, time))
-    add(code, 'warning', metrics);
+  const source = { intake: coordinator.intake, gap: facts.gap };
+  for (const signal of intakeSignals(source, !!snapshot.forwarding && !facts.maintenance, time)) add(...signal);
   if (coordinator.backup_active) add('backup_active', 'info');
   const guard = coordinator.guard;
   if (guard.level === 'shed' && guard.until)
@@ -307,7 +313,7 @@ function statusCounters({ time, coordinator, snapshot, messageLimit, byteLimit, 
 }
 
 /** Pure: health, modes, signals and counters from the bounded reads (IMPLEMENTATION.md 2.4). */
-export function buildStatus({ time, env, coordinator, snapshot, active }: StatusInput): wire.OpsStatus {
+export function buildStatus({ time, env, coordinator, snapshot, active, gap }: StatusInput): wire.OpsStatus {
   const maintenance = env.MAINTENANCE_MODE === 'true',
     forced = forceSendPaused(env);
   const holding = maintenance || coordinator?.restore?.holds === true;
@@ -340,6 +346,7 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     messageLimit: limit(env.INGEST_DAILY_MESSAGE_LIMIT, 300),
     byteLimit: limit(env.INGEST_DAILY_BYTE_LIMIT, 256 * 1024 * 1024),
     copies: secondCopyOps(coordinator.second_copy, time),
+    gap: gap ?? null,
   };
   const signals = statusSignals(facts, active);
   const health =
@@ -387,7 +394,8 @@ export const VAULT_CREDENTIALS = {
 } as const;
 // END service-catalog vault-credentials
 
-/** status(): one Durable Object request, then at most STATUS_MAX_D1_STATEMENTS bounded D1 reads, no writes. */
+/** status(): one Durable Object request, then at most STATUS_MAX_D1_STATEMENTS bounded D1 reads and one question to
+ * Mailsort, no writes. */
 export async function opsStatus(env: Env, time = Date.now()): Promise<wire.OpsStatus> {
   let coordinator: CoordinatorOpsStatus | null = null,
     snapshot: AlertSnapshot | null = null,
@@ -407,7 +415,7 @@ export async function opsStatus(env: Env, time = Date.now()): Promise<wire.OpsSt
     }
   }
   return await withSecretFingerprints(
-    buildStatus({ time, env, coordinator, snapshot, active }),
+    buildStatus({ time, env, coordinator, snapshot, active, gap: await sourceGap(env, coordinator?.intake, time) }),
     VAULT_CREDENTIALS,
     env,
   );
