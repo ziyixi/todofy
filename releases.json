@@ -181,16 +181,16 @@
       "kind": "private",
       "private_units": {
         "b1d258fae267e79d": {
-          "action": "released",
-          "desired": "e3d184fb44786e39d7947134e213fb99849dca52",
-          "reason": "changed",
+          "action": "unchanged",
+          "desired": "ca8fa4494d35b7c3c7b9e255e557aa782aa3c069",
+          "reason": "unchanged",
           "run_id": "51662149204",
           "source": "e3d184fb44786e39d7947134e213fb99849dca52",
           "verified_at": "2026-12-24T20:45:11Z"
         },
         "c034e5e1c379cbd6": {
           "action": "unchanged",
-          "desired": "e3d184fb44786e39d7947134e213fb99849dca52",
+          "desired": "ca8fa4494d35b7c3c7b9e255e557aa782aa3c069",
           "reason": "unchanged",
           "run_id": "51659638401",
           "source": "cc86828e692a2a5b4bde293d63cae96b6bee7c4c",
@@ -198,7 +198,7 @@
         },
         "c27a5a9b5d99f1e1": {
           "action": "unchanged",
-          "desired": "e3d184fb44786e39d7947134e213fb99849dca52",
+          "desired": "ca8fa4494d35b7c3c7b9e255e557aa782aa3c069",
           "reason": "unchanged",
           "run_id": "51659638401",
           "source": "cc86828e692a2a5b4bde293d63cae96b6bee7c4c",
@@ -211,16 +211,16 @@
           "conclusion": "success"
         }
       },
-      "released_source": "5cf21e21ea82b61f28a6e3ebd917aea95d6ae6f0",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51662149204",
-      "source": "5cf21e21ea82b61f28a6e3ebd917aea95d6ae6f0",
+      "released_source": "834988a04041de5eefbc82fb59573aee5be4413a",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51664914401",
+      "source": "834988a04041de5eefbc82fb59573aee5be4413a",
       "unverified": {
-        "created_at": "2026-12-24T20:51:26Z",
-        "run_id": 51664914401,
-        "source": "834988a04041de5eefbc82fb59573aee5be4413a",
+        "created_at": "2026-12-24T20:56:20Z",
+        "run_id": 51665587314,
+        "source": "0162f3a0f8ac9132333691dcec7a5b5d362c4749",
         "state": "in_progress"
       },
-      "verified_at": "2026-12-24T20:54:39Z"
+      "verified_at": "2026-12-24T21:03:41Z"
     },
     "recall": {
       "kind": "worker",
