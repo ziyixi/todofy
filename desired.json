@@ -3,18 +3,18 @@
   "convergence": {
     "api": {
       "desired": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
-      "observed": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30",
-      "state": "due"
+      "observed": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
+      "state": "converged"
     },
     "books": {
       "desired": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
-      "observed": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30",
-      "state": "due"
+      "observed": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
-      "observed": "089b3053ab59cb61368ae0a081f0a5b59a5c2bff",
-      "state": "due"
+      "observed": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
+      "state": "converged"
     },
     "codex-gateway": {
       "desired": "448756e1d44d5a22756a88552176459d8a97295c",
@@ -82,9 +82,9 @@
       "state": "converged"
     },
     "personal-mcp": {
-      "desired": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30",
+      "desired": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
       "observed": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30",
-      "state": "converged"
+      "state": "due"
     },
     "piano": {
       "desired": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30",
@@ -118,8 +118,8 @@
     },
     "tasks": {
       "desired": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
-      "observed": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30",
-      "state": "due"
+      "observed": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640",
+      "state": "converged"
     },
     "todofy": {
       "desired": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30",
@@ -152,7 +152,7 @@
       "state": "converged"
     }
   },
-  "dispatch": 50744431773,
+  "dispatch": 51612580390,
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
@@ -162,7 +162,7 @@
     "tree": "ec4ae397400a78b009ae92cb1a56ada188607431"
   },
   "holds": [],
-  "run": 51613886831,
+  "run": 51616203149,
   "units": {
     "api": {
       "kind": "worker",
@@ -261,9 +261,10 @@
       "source": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30"
     },
     "personal-mcp": {
+      "after": "2026-12-24T15:14:55Z",
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51610789403",
-      "source": "42b7acdeeaeafc5f0befa46f5cbd225356af4c30"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51612580390",
+      "source": "a8df91f1563cd9f39f1f66ad71bfd35ee4be6640"
     },
     "piano": {
       "kind": "worker",
