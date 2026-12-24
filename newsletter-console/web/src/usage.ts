@@ -43,7 +43,7 @@ export function usageHistory(
   }
   const end = new Date(dayStart(today));
   return {
-    label: '每天用了多少 tokens，按型号',
+    label: '这段时间用了多少 tokens，按型号',
     at: dates.map(dayStart),
     to: end.setDate(end.getDate() + 1),
     series: names.map((name, index) => ({

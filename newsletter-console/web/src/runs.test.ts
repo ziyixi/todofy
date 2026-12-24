@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import { interfaceRows, onlyRun, runFacts, runHistory, runRows, runsIn, serviceRows } from './runs.ts';
+import { historyWords, interfaceRows, onlyRun, runFacts, runHistory, runRows, runsIn, serviceRows } from './runs.ts';
 import { BLOCKED_RUN, fixture } from './test/world.tsx';
 import { dayStart } from './times.ts';
 
@@ -23,6 +23,17 @@ describe('the runs over time', () => {
     // A test beside the day's run is a part of the same column.
     expect(unsent).toEqual([0, 0, 5, 0, 0, 20, 0]);
     expect(stopped).toEqual([0, 0, 0, 0, 8, 0, 0]);
+  });
+
+  it('promises a day and a run only while a column is one', () => {
+    expect(historyWords(1)).toEqual({
+      title: '每天的运行用了多久',
+      note: '点一根柱子看那次运行；拖下面的窄带换时间',
+    });
+    expect(historyWords(28)).toEqual({
+      title: '每 28 天的运行一共用了多久',
+      note: '点一根柱子看那几天；拖下面的窄带换时间',
+    });
   });
 
   it('opens the run of a day that had one, and none of a day that had several or nothing', () => {

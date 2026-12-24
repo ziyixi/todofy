@@ -10,6 +10,9 @@ export const RANGES: readonly ReadyRange[] = [
 ];
 export const USUAL = '30d';
 
+/** What one column of a chart over the time stands for: 每天, or 每 7 天 where a long time puts days together. */
+export const everyWords = (days: number): string => (days === 1 ? '每天' : `每 ${days} 天`);
+
 const two = (value: number): string => String(value).padStart(2, '0');
 
 /** When an issue date begins, in ms; NaN for no date. */

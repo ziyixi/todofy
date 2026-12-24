@@ -16,7 +16,7 @@ import {
   UNKNOWN_CATEGORIES,
 } from './format.ts';
 import { dayMark, deliveryOutcome } from './outcome.ts';
-import { dateOf, datesBetween, dayStart, inSpan } from './times.ts';
+import { dateOf, datesBetween, dayStart, everyWords, inSpan } from './times.ts';
 import { endingOf, stateOf } from './today.ts';
 
 const markOf = (run: Run) =>
@@ -57,13 +57,19 @@ export function runHistory(
   });
   const end = new Date(dayStart(today));
   return {
-    label: '每天的运行用了多少分钟',
+    label: '这段时间的运行用了多少分钟',
     at: dates.map(dayStart),
     to: end.setDate(end.getDate() + 1),
     series: series.filter(({ values }) => values.some(Boolean)),
     format: (value) => `${count(Math.round(value))} 分`,
   };
 }
+
+/** The title and the note of that chart, whose columns hold `days` each: more than one is a sum, and not one run. */
+export const historyWords = (days: number): { title: string; note: string } => ({
+  title: `${everyWords(days)}的运行${days === 1 ? '' : '一共'}用了多久`,
+  note: `点一根柱子看${days === 1 ? '那次运行' : '那几天'}；拖下面的窄带换时间`,
+});
 
 /** The one run of a day, or nothing when the day had none or several. */
 export function onlyRun(runs: readonly Run[], [from, to]: Span): Run | undefined {

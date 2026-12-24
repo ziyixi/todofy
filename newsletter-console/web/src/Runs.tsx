@@ -13,7 +13,17 @@ import { read, runQuery, REFETCH_MS } from './api.ts';
 import { count, duration, idOf, issueDate, seconds, short, trigger } from './format.ts';
 import { dayMark } from './outcome.ts';
 import { issueHref, openWindow, readTime, runHref, runsHref, type RunsPlace } from './route.ts';
-import { interfaceRows, onlyRun, runFacts, runHistory, runRows, runsIn, serviceRows, todayOf } from './runs.ts';
+import {
+  historyWords,
+  interfaceRows,
+  onlyRun,
+  runFacts,
+  runHistory,
+  runRows,
+  runsIn,
+  serviceRows,
+  todayOf,
+} from './runs.ts';
 import { legendIn, RANGES, USUAL } from './times.ts';
 import { endingOf, lanesOf, sentTime, stateOf } from './today.ts';
 
@@ -71,12 +81,14 @@ interface TimeProps {
 function TimePanel({ runs, overview, range, span, found, open }: TimeProps) {
   const today = todayOf(overview);
   const options = useMemo(() => runHistory(runs, today), [runs, today]);
+  const [days, setDays] = useState(1);
   const drawing = useMemo(() => {
     const onWindow = (next: Span) => readTime(runsHref({ time: rangeOf(next) }));
     return history({
       ...options,
       window: span,
       onWindow,
+      onGrain: setDays,
       pick: (part) => {
         const only = onlyRun(runs, part);
         if (only === undefined) onWindow(part);
@@ -85,11 +97,7 @@ function TimePanel({ runs, overview, range, span, found, open }: TimeProps) {
     });
   }, [options, runs, span, open]);
   return (
-    <Panel
-      title="每天的运行用了多久"
-      note="点一根柱子看那次运行；拖下面的窄带换时间"
-      aside={<Legend items={legendIn(options, span)} />}
-    >
+    <Panel {...historyWords(days)} aside={<Legend items={legendIn(options, span)} />}>
       <div className="page-range">
         <RangeBar
           range={range}
