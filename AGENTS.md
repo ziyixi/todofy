@@ -144,7 +144,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 - Worker 的 `wrangler.toml` 顶层是唯一生产来源，不加 env 分段、keep_vars 或抢先匹配的配置，测试配置在测试旁 [规则 WRANGLER]。只用本地绑定、各应用 `.dev.vars` 与 D1 `--local`，开发禁用 `--remote`。静态非个人非秘密设置才提交，个人值用 `--secrets-file`。只在 1Password 改密钥，登记 `config/github-secrets.toml`，只由 Secrets sync 同步，GitHub 副本不手改 [规则 SECRETS]。
 - [设置快速通道](docs/ci-cd.md#settings)只限单独变更的独立设置值，运行上限写在代码里，组内 `:settings_check` 与 Lean 证明，记录在 PR，无 handoff。访问、权限、安全仍走完整流程。运维开关同步 `config/github-variables.toml`，连 BUILD_SHA 由包装器校验注入，运行时仅能收紧。禁绕过包装器。
-- 私仓先推分支再钉父 PR。须过适用的 Private order 和除 pin 等待外的检查，只用 `tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`，确认 PRIVATE_MERGE_READY、PRIVATE_MERGED，重跑父 CI 失败项。仅归档无需重钉。公开依赖先[独立合入](docs/ci-cd.md#public-half-first)，gitlink 只前进，父仓合前私有提交须已在私仓 main。
+- 私仓的改动：推私仓分支，在父 PR 里钉它的最后一个提交，一次 `CI gate` 全绿后只合父 PR，Settings 会把私仓 main 移到所钉提交（[做法](docs/ci-cd.md#a-private-change)）。不手工合进私仓 main。gitlink 只前进。并入私仓 main 时同时并入父仓 main。
 - 禁代理代批 PR、部署审核、保护规则或修改仓库、分支、环境保护。完整 CI gate 绿才 squash 精确 head。main 前进时按[合并规则](docs/ci-cd.md#merging-a-green-branch)运行 `tools/bazel/ci/merge_ready.py <head>`，MERGE_READY 直接合，冲突或同文件才合 main 后等绿重判。追踪含本次提交的最新主线，红即修，pending、cancelled 不算绿。
 - 生产只经授权 main Actions，PR 不取生产凭据。CI 构建，Deploy 按 [deploy-state](docs/ci-cd.md#desired-and-observed-state) 发布，VPS 由 Flux 核签拉取，无自动回退。保留各应用并发组与发布顺序，Tasks 等 Todofy，Home 等 Tasks，Home 也等所绑 Ops。改共享配方必须审[金丝雀覆盖](docs/ci-cd.md#what-runs)，默认只发 Newsletter console，其余使用者预检。若影响其他 Worker 发布内容或触及未覆盖路径，落地提交 trailer 必带 `Release-All: true`。更新可达性同步守卫。改配置先做 hostname guard，逐项审核主机移除和接管，不覆盖其他 Worker 或 DNS。
 - 按[发布与恢复](docs/ci-cd.md#production-ordering-and-recovery)核实际发布与同 SHA 对账，含 VPS、私有通道、资源和漂移。跳过、过期、等锁后未比对均不算成功。Worker 看发布时核验，全部比对在每日和手动 check/repair。Home 变更等下次巡检核差异，禁靠关闭提醒验收。

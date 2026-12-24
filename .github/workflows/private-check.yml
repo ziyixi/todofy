@@ -19,7 +19,9 @@ on:
         type: boolean
         required: false
         default: false
-      # The plan job checks out the pinned commit only when it is on the private main, as a main run always does.
+      # The plan job checks out the pinned commit only when it is on the private main, as every production job does. A
+      # branch run, and main's own check of a merged pin, take it wherever it is: Settings moves the private main to it
+      # after the merge.
       require_on_main:
         type: boolean
         required: false
@@ -30,14 +32,6 @@ on:
         type: string
         required: false
         default: ''
-      # The Private order run (ci.yml's `Private order`, docs/ci-cd.md "Public half first"): each job checks the pinned
-      # commit out with the merge base's public files in place of the branch's, as every other branch will check it
-      # once its private change merges, and the planner keeps only the tests whose inputs differ from the branch's own
-      # run. The jobs that judge the branch's own change (the fix-run gate, the on-main pin) skip.
-      order:
-        type: boolean
-        required: false
-        default: false
       # Whether the caller reads `release_required`. A verified run without it plans nothing: it checks the pin, and the
       # green run that verified the same tree already tested what a plan would select.
       release:
@@ -78,7 +72,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     concurrency:
-      group: ${{ fromJSON(inputs.slots || '[]')[0] || format('private-check-{0}-{1}-plan', github.run_id, inputs.order) }}
+      group: ${{ fromJSON(inputs.slots || '[]')[0] || format('private-check-{0}-plan', github.run_id) }}
       cancel-in-progress: false
       queue: max
     permissions:
@@ -129,7 +123,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: ancestry
-          branch: ${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}
+          branch: ${{ inputs.require_on_main && 'main' || 'any' }}
       - uses: ./.github/actions/private-checkout
         if: steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision
         with:
@@ -179,15 +173,6 @@ jobs:
         run: |
           test "$(git rev-parse HEAD:private)" = "$PRIVATE_REVISION"
           test "$(git -C private rev-parse HEAD)" = "$PRIVATE_REVISION"
-      # The order run's tree: a local commit holding the merge base's tree with the pinned gitlink, checked out
-      # detached (the private checkout stays). Every step after this one, the scripts the steps run and the actions
-      # they use included, reads the base's public files; the plan step names the branch's commit to the planner.
-      - name: Put the merge base's public files in place of the branch's
-        id: order
-        if: inputs.order
-        env:
-          BASE_SHA: ${{ inputs.base }}
-        run: python3 tools/bazel/ci/private_order.py tree --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
       # The pinned private revision's guarded-path check: every guarded-path entry of the ops policy must still cover a
       # tracked file of this tree or of the pinned private checkout, and a rename since the base must not leave a covered
       # file uncovered, with Home's path semantics (checked first against the shared cases file). The log gets fixed
@@ -234,7 +219,7 @@ jobs:
       # are public, against the private words of the pinned revision. The log gets fixed codes, never a word. Titles are
       # public data, so the token needs no extra permission; when they cannot be read, the name is still judged.
       - name: Keep private features out of the branch name and pull request titles
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         env:
           BASE_SHA: ${{ inputs.base }}
           BRANCH: ${{ github.ref_name }}
@@ -253,7 +238,7 @@ jobs:
       # from the branch's own pin, so a branch that moves the pin is still judged by main's gate. The log gets fixed
       # codes and counts only. A base pin without the gate fails only a fix run's own branch.
       - name: Check a fix run's change against the guarded paths and its size bounds
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         env:
           BASE_SHA: ${{ inputs.base }}
           BRANCH: ${{ github.ref_name }}
@@ -289,18 +274,10 @@ jobs:
         if: ${{ !inputs.verified }}
         run: python3 tools/service-catalog/completeness.py --private private
       # The private applications' domains and what crosses them (tools/service-catalog/domains.py, rule ISOLATION), read
-      # together with the public applications they call. The log prints finding codes only. A `Private order` run has the
-      # merge base's tools, and a base from before this check has none; the pinned run of the same push always does.
+      # together with the public applications they call. The log prints finding codes only.
       - name: Check the private applications' domains
         if: ${{ !inputs.verified }}
-        env:
-          ORDER: ${{ inputs.order }}
-        run: |
-          if [ "$ORDER" = true ] && [ ! -f tools/service-catalog/domains.py ]; then
-            echo "The merge base has no domain check."
-            exit 0
-          fi
-          python3 tools/service-catalog/domains.py --private private
+        run: python3 tools/service-catalog/domains.py --private private
       # From here to the selection: skipped in a verified run whose caller does not read `release_required`.
       - uses: ./.github/actions/setup-bazel
         if: ${{ !inputs.verified || inputs.release }}
@@ -341,17 +318,14 @@ jobs:
         env:
           BASE_SHA: ${{ inputs.base }}
           VERIFIED: ${{ inputs.verified }}
-          ORDER_HEAD: ${{ steps.order.outputs.head }}
           ANCESTOR: ${{ inputs.ancestor }}
           MERGED: ${{ inputs.merged }}
         run: |
           log="$RUNNER_TEMP/private-plan.log"
           trap 'rm -f "$log"' EXIT
           narrower=()
-          if [ -n "$ORDER_HEAD" ]; then
-            narrower=(--changed-from "$ORDER_HEAD")
           # An older pinned planner does not know the option and selects as before.
-          elif [ -n "$ANCESTOR" ] && grep -q -- --verified-ancestor private/ci/plan.py; then
+          if [ -n "$ANCESTOR" ] && grep -q -- --verified-ancestor private/ci/plan.py; then
             narrower=(--verified-ancestor "$ANCESTOR")
           elif [ -n "$MERGED" ] && grep -q -- --merged-head private/ci/plan.py; then
             # The branch of a merged head is gone; one that cannot be fetched is left out.
@@ -390,18 +364,13 @@ jobs:
             echo "The pinned private revision has no ops policy."
             exit 0
           fi
-          trap 'rm -f "$RUNNER_TEMP"/gate-{private-catalog,ops-policy,fix-splits,private-signals}.json' EXIT
+          trap 'rm -f "$RUNNER_TEMP"/gate-{private-catalog,ops-policy,private-signals}.json' EXIT
           python3 .github/scripts/private_catalog.py generate --source-root . --output "$RUNNER_TEMP/gate-private-catalog.json"
           python3 private/ops/generate.py generate --output "$RUNNER_TEMP/gate-ops-policy.json"
-          settings=("$RUNNER_TEMP/gate-ops-policy.json" "$RUNNER_TEMP/gate-private-catalog.json")
-          # An order run has the merge base's public files, whose Home may still take the split of the private directories.
-          if [ -f tools/service-catalog/fix_splits.py ]; then
-            python3 tools/service-catalog/fix_splits.py --private private --output "$RUNNER_TEMP/gate-fix-splits.json"
-            settings+=("$RUNNER_TEMP/gate-fix-splits.json")
-          fi
           python3 tools/service-catalog/signals.py --private private --output "$RUNNER_TEMP/gate-private-signals.json"
           bazel build //dashboard:ops_policy_cli "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
-          node bazel-bin/dashboard/tools/ops-policy.mjs --check "${settings[@]}" "$RUNNER_TEMP/gate-private-signals.json"
+          node bazel-bin/dashboard/tools/ops-policy.mjs --check "$RUNNER_TEMP/gate-ops-policy.json" \
+            "$RUNNER_TEMP/gate-private-catalog.json" "$RUNNER_TEMP/gate-private-signals.json"
       # The shards receive positions in the private test list, not names: the planner's own query lists every private
       # test, and the index holds that list's digest and size and the positions of the selected tests in it, in the
       # planner's order (tools/bazel/ci/private_target_index.py). The list's order and digest are keyed (HMAC-SHA256)
@@ -432,7 +401,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}
         with:
-          name: private-target-index-${{ github.sha }}${{ inputs.order && '-order' || '' }}
+          name: private-target-index-${{ github.sha }}
           path: ${{ runner.temp }}/private-target-index.json
           retention-days: 1
       # Private Bazel runs restore public action caches read-only and never save private outputs back to the public
@@ -569,7 +538,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() || failure()
         with:
-          name: private-failure-logs-${{ github.job }}${{ inputs.order && '-order' || '' }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/private-failure-logs.bin
           retention-days: 3
           if-no-files-found: ignore
@@ -581,7 +550,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     concurrency:
-      group: ${{ fromJSON(inputs.slots || '[]')[strategy.job-index] || format('private-check-{0}-{1}-shard-{2}', github.run_id, inputs.order, strategy.job-index) }} # zizmor: ignore[obfuscation] each matrix job takes its own slot
+      group: ${{ fromJSON(inputs.slots || '[]')[strategy.job-index] || format('private-check-{0}-shard-{1}', github.run_id, strategy.job-index) }} # zizmor: ignore[obfuscation] each matrix job takes its own slot
       cancel-in-progress: false
       queue: max
     permissions:
@@ -595,8 +564,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source }}
-          # The order run's tree needs the merge base's commit.
-          fetch-depth: ${{ inputs.order && '0' || '1' }}
           persist-credentials: false
       - uses: ./.github/actions/private-checkout
         with:
@@ -604,12 +571,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: commit
-          branch: ${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}
-      - name: Put the merge base's public files in place of the branch's
-        if: inputs.order
-        env:
-          BASE_SHA: ${{ inputs.base }}
-        run: python3 tools/bazel/ci/private_order.py tree --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
+          branch: any
       - uses: ./.github/actions/setup-bazel
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -641,7 +603,7 @@ jobs:
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: private-target-index-${{ github.sha }}${{ inputs.order && '-order' || '' }}
+          name: private-target-index-${{ github.sha }}
           path: ${{ runner.temp }}
       # The plan job's index names positions in the private test list: the shard runs the planner's query again, checks
       # the list's digest under the same tree id's key and writes its share of the selection, the same round robin as
@@ -781,33 +743,14 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() || failure()
         with:
-          name: private-failure-logs-${{ github.job }}${{ inputs.order && '-order' || '' }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/private-failure-logs.bin
           retention-days: 3
           if-no-files-found: ignore
 
-  # Production jobs refuse a pinned private commit that is not yet on the private main, and so does the main run's
-  # own private check. A branch push fails here first, so its gate stays red until the private change has landed.
-  pin:
-    name: Require the pinned private commit on the private main
-    if: github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/private-checkout
-        with:
-          revision: ${{ inputs.revision }}
-          path: .private-main
-          ssh-key: ${{ secrets.private_ssh_key }}
-          history: commit
-          branch: main
-
   check:
     name: Build and test pinned private sources
-    needs: [plan, shards, pin]
+    needs: [plan, shards]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -820,11 +763,8 @@ jobs:
           SHARDS_RESULT: ${{ needs.shards.result }}
           RUN_MODE: ${{ needs.plan.outputs.run_mode }}
           VERIFIED: ${{ inputs.verified }}
-          PIN_RESULT: ${{ needs.pin.result }}
-          PIN_REQUIRED: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order }}
         run: |
           test "$PLAN_RESULT" = success
           if [ "$VERIFIED" != true ] && [ "$RUN_MODE" = sharded ]; then
             test "$SHARDS_RESULT" = success
           fi
-          if [ "$PIN_REQUIRED" = true ]; then test "$PIN_RESULT" = success; fi

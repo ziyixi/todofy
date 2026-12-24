@@ -207,7 +207,6 @@ class PrivateCheckout(unittest.TestCase):
                 "private-check.yml",
                 "private-check.yml",
                 "private-check.yml",
-                "private-check.yml",
                 "private-release.yml",
                 "settings.yml",
             ],
@@ -217,21 +216,18 @@ class PrivateCheckout(unittest.TestCase):
                 self.assertEqual(set(values), {"revision", "path", "ssh-key", "history", "branch"})
                 self.assertIn(values["history"], {"commit", "ancestry"})
                 # Production callers (the private release, the administration workflow and the Home registration the
-                # release feeds), the main run's private check (which saves the caches production restores) and a branch
-                # push's pin job take only commits already on the private main branch, and so does the plan of a caller
+                # release feeds) take only commits already on the private main branch, and so does the plan of a caller
                 # that asks for it (the Private lane's, a rehearsal's included). Settings alone moves that branch to the
-                # commit first. A branch push's private check takes the pinned commit wherever it is, and the baseline
-                # is a commit the parent's main has already pinned.
+                # commit first, after the merge. CI's private check, which saves nothing production reads, takes the
+                # pinned commit wherever it is, and the baseline is a commit the parent's main has already pinned.
                 if name == "settings.yml":
                     expected = "advance"
-                elif name != "private-check.yml" or values["path"] == ".private-main":
+                elif name != "private-check.yml":
                     expected = "main"
                 elif values["path"] == "private" and values["history"] == "ancestry":
-                    expected = "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}"
-                elif values["path"] == "private":
-                    expected = "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}"
+                    expected = "${{ inputs.require_on_main && 'main' || 'any' }}"
                 else:
-                    self.assertEqual(values["path"], ".private-baseline")
+                    self.assertIn(values["path"], {"private", ".private-baseline"})
                     expected = "any"
                 self.assertEqual(values["branch"], expected)
                 # Nothing calls the administration workflow or Settings, so each reads its secret itself; only Settings,
@@ -244,10 +240,10 @@ class PrivateCheckout(unittest.TestCase):
                 self.assertIn(values["ssh-key"], own.get(name, passed))
         self.assertIn("git@github.com:" + REPOSITORY + ".git", ACTION.read_text())
 
-    def test_the_plan_takes_only_main_commits_on_main_and_when_its_caller_requires_it(self):
-        """The private check's plan job checks out the pinned commit's ancestry; a main run, and any run whose caller
-        sets require_on_main (the Private lane's plan), takes it only from the private main. The input defaults to off,
-        so a branch push's check still takes any pushed commit and leaves that to its pin job."""
+    def test_the_plan_takes_only_main_commits_when_its_caller_requires_it(self):
+        """The private check's plan job checks out the pinned commit's ancestry; a run whose caller sets
+        require_on_main (the Private lane's plan) takes it only from the private main. The input defaults to off, so
+        CI's own check, on a branch and on main, takes any pushed commit."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         declared = workflow["on"]["workflow_call"]["inputs"]["require_on_main"]
         self.assertEqual(declared, {"type": "boolean", "required": "false", "default": "false"})
@@ -257,16 +253,9 @@ class PrivateCheckout(unittest.TestCase):
             if step.get("uses") == "./.github/actions/private-checkout" and step["with"]["path"] == "private"
         )
         expression = step["with"]["branch"]
-        rows = (
-            (False, "refs/heads/main", "main"),
-            (False, "refs/heads/feature", "any"),
-            (True, "refs/heads/main", "main"),
-            (True, "refs/heads/feature", "main"),
-        )
-        for required, ref, expected in rows:
-            with self.subTest(require_on_main=required, ref=ref):
-                context = {"inputs.require_on_main": required, "github.ref": ref}
-                self.assertEqual(evaluate(expression, context), expected)
+        for required, expected in ((False, "any"), (True, "main")):
+            with self.subTest(require_on_main=required):
+                self.assertEqual(evaluate(expression, {"inputs.require_on_main": required}), expected)
 
     def test_known_hosts_are_githubs_published_keys(self):
         lines = [line.strip() for line in checkout_script().splitlines() if line.strip().startswith("github.com ")]

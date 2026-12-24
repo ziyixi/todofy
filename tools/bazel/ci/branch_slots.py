@@ -29,7 +29,7 @@ SLOTS = 16
 CROWDED_RUNS = 10
 UNFINISHED = ("queued", "in_progress")
 # The first slot of each use, from the run's own: apart, so the few jobs of a usual run do not wait for each other.
-USES = {"checks": 0, "artifacts": 5, "private": 8, "drill": 11, "private_order": 14}
+USES = {"checks": 0, "artifacts": 5, "private": 8, "drill": 11}
 
 
 def unfinished_runs(repository: str, get: Callable[[str], dict]) -> int:

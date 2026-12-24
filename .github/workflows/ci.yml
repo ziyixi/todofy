@@ -687,15 +687,13 @@ jobs:
       contents: read
       actions: read # reads the earlier runs the verification baseline comes from (releases.py baseline)
     outputs:
-      # Empty on the settings lane, which no private check reads: Private Bazel and Private order do not run.
+      # Empty on the settings lane, which no private check reads: Private Bazel does not run.
       private_sha: ${{ steps.settings.outputs.targets == '' && steps.private.outputs.sha || '' }}
       base: ${{ steps.baseline.outputs.base }}
       private_verified: ${{ steps.baseline.outputs.private_verified }}
       private_ancestor: ${{ steps.baseline.outputs.private_ancestor }}
       private_merged: ${{ steps.baseline.outputs.private_merged }}
       private_slots: ${{ steps.slots.outputs.private_slots }}
-      private_order_slots: ${{ steps.slots.outputs.private_order_slots }}
-      order: ${{ steps.order.outputs.order }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -716,19 +714,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
         run: python3 tools/bazel/ci/releases.py baseline --private-ancestor
-      # A branch push that moves the gitlink and changes public files (outside the handoff files) also gets the
-      # Private order run: the pinned commit checked with the merge base's public files (docs/ci-cd.md "Public half
-      # first"). The log gets one line with the decision and its reason.
-      - name: Decide whether the pin needs the merge base's public files check
-        id: order
-        env:
-          BASE_SHA: ${{ steps.baseline.outputs.base }}
-        run: python3 tools/bazel/ci/private_order.py required --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
       - name: Decide whether this branch's private checks share runners
         id: slots
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/bazel/ci/branch_slots.py private private_order --github-output "$GITHUB_OUTPUT"
+        run: python3 tools/bazel/ci/branch_slots.py private --github-output "$GITHUB_OUTPUT"
 
   private:
     name: Private Bazel
@@ -746,23 +736,6 @@ jobs:
       slots: ${{ needs.private-prep.outputs.private_slots }}
       # The pin moves only forward from the base's gitlink; a run without a base (a dispatch) is not checked.
       forward: when-base
-    secrets:
-      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-    permissions:
-      contents: read
-
-  # The public half first: the pinned private commit must pass with the merge base's public files before its private
-  # pull request merges, since from then on every other branch checks it with main's (docs/ci-cd.md).
-  private-order:
-    name: Private order
-    needs: private-prep
-    if: github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true'
-    uses: ./.github/workflows/private-check.yml
-    with:
-      revision: ${{ needs.private-prep.outputs.private_sha }}
-      base: ${{ needs.private-prep.outputs.base }}
-      order: true
-      slots: ${{ needs.private-prep.outputs.private_order_slots }}
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
@@ -809,7 +782,7 @@ jobs:
 
   gate:
     name: CI gate
-    needs: [changes, checks, artifacts, private-prep, private, private-order, vps-drill, vps-drill-again, new-account]
+    needs: [changes, checks, artifacts, private-prep, private, vps-drill, vps-drill-again, new-account]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -824,8 +797,6 @@ jobs:
           PRIVATE_PREP: ${{ needs.private-prep.result }}
           PRIVATE: ${{ needs.private.result }}
           HAS_PRIVATE: ${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.private_sha != '' }}
-          PRIVATE_ORDER: ${{ needs.private-order.result }}
-          HAS_PRIVATE_ORDER: ${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true' }}
           HAS_DRILL: ${{ needs.changes.outputs.vps_drill }}
           DRILL_PASSED: ${{ needs.vps-drill.outputs.passed }}
           DRILL_AGAIN: ${{ needs.vps-drill-again.result }}
@@ -839,7 +810,6 @@ jobs:
           if [ "$HAS_CHECKS" = true ]; then test "$CHECKS" = success; fi
           if [ "$HAS_ARTIFACTS" = true ]; then test "$ARTIFACTS" = success; fi
           if [ "$HAS_PRIVATE" = true ]; then test "$PRIVATE" = success; fi
-          if [ "$HAS_PRIVATE_ORDER" = true ]; then test "$PRIVATE_ORDER" = success; fi
           if [ "$HAS_DRILL" = true ] && [ "$DRILL_PASSED" != true ]; then test "$DRILL_AGAIN" = success; fi
           if [ "$HAS_ACCOUNT" = true ]; then test "$ACCOUNT" = success; fi
           # Checks and archives another run proved are not selected here; full, partial or merged reuse names that
