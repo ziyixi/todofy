@@ -41,8 +41,8 @@ describe('one line a run', () => {
     expect(october).toMatchObject({ title: '2026年10月', note: '7 次' });
     const [test, daily, blocked] = october!.rows;
     // Nothing called and nothing used is left empty, not written as zero.
-    expect(test).toMatchObject({ kind: '手动', figures: ['20 分', '', ''] });
-    expect(daily).toMatchObject({ state: 'ok', name: '10月29日 周四', kind: '每日', size: 1 });
+    expect(test).toMatchObject({ text: '手动，写好了，没有发出', figures: ['20 分', '', ''] });
+    expect(daily).toMatchObject({ state: 'ok', name: '10月29日 周四', text: '已发出', size: 1 });
     expect(daily?.figures).toEqual(['29 分 59 秒', '5 次', '6.6 万']);
     expect(blocked).toMatchObject({ state: 'danger' });
     expect(blocked?.text).toContain('选题超出节点预算');

@@ -71,6 +71,12 @@ export function onlyRun(runs: readonly Run[], [from, to]: Span): Run | undefined
   return found.length === 1 ? found[0] : undefined;
 }
 
+/** 手动，写好了，没有发出: a run that was not the day's own says so first, or a test looks like a failed issue. */
+function rowWords(run: Run): string {
+  const { trigger: begun = 'scheduled' } = run;
+  return begun === 'scheduled' ? endingOf(run) : `${trigger(begun)}，${endingOf(run)}`;
+}
+
 const tokens = (run: Run): number => (run.usage?.input_tokens ?? 0) + (run.usage?.output_tokens ?? 0);
 
 /** One line a run under its month; the bar is its time beside the longest of them. */
@@ -82,8 +88,7 @@ export function runRows(runs: readonly Run[], open: (run: Run) => void): RecordG
       id: run.name ?? '',
       state: stateOf(markOf(run).tone),
       name: issueDate(run.issue_date, true),
-      text: endingOf(run),
-      kind: trigger(run.trigger),
+      text: rowWords(run),
       ...(elapsed === undefined ? {} : { size: elapsed / longest }),
       figures: [
         elapsed === undefined ? '' : duration(elapsed),
