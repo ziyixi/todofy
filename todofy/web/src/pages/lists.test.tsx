@@ -208,6 +208,7 @@ describe('events page', () => {
     expect(router.state.location.search).toBe(`?open=${EVENT_ID}`);
     const opened = within(await screen.findByRole('dialog', { name: 'Quarterly tax reminder' }));
     expect(opened.getByText('摘要失败，写了 1 次。')).toBeVisible();
+    expect(opened.getByText(/已停止自动重试。/)).toBeVisible();
     expect(opened.getByText(EVENT_ID)).toBeVisible();
     expect(opened.getByRole('link', { name: '重试、放弃和全部经过' })).toHaveAttribute('href', `/events/${EVENT_ID}`);
   });

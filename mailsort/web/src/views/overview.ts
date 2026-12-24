@@ -264,7 +264,7 @@ export async function renderOverview(ctx: ViewContext): Promise<void> {
     ]);
     // Read again behind an open window: the address still names it, and it opens again with the new numbers.
     closeWindow();
-    const pick = mailWindow({ now, days }, (close) => {
+    const pick = mailWindow({ now, days, senders: mail.senders }, (close) => {
       closeWindow = close;
       ctx.onLeave(close);
     });
@@ -284,6 +284,6 @@ export async function renderOverview(ctx: ViewContext): Promise<void> {
       board(pathsPanel(page), arrivalsPanel(page)),
       board(daysPanel(page), sendersPanel(page)),
     );
-    openAddressed({ now, days }, pick);
+    openAddressed(days, pick);
   });
 }

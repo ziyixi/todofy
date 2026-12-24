@@ -674,7 +674,7 @@ function CallRow({ run, call }: { run: Run; call: ModelCall }) {
           const href = routerHref(name);
           return href ? (
             <a key={name} href={href} rel="noopener noreferrer">
-              在 Model Router 中查看
+              在模型路由中查看
             </a>
           ) : null;
         })}
@@ -695,7 +695,7 @@ function ModelCalls({ run }: { run: Run }) {
     <section className="card calls" aria-labelledby="calls-title">
       <header className="card-head">
         <h2 id="calls-title">模型调用</h2>
-        <p className="muted">Newsletter 自己的调用账本；Model Router 的请求记录是另一份账本，可从每行打开。</p>
+        <p className="muted">Newsletter 引擎自己的调用账本；模型路由的请求记录是另一份账本，可从每行打开。</p>
       </header>
       {calls.isPending ? <p className="muted">正在读取模型调用…</p> : null}
       {calls.isError ? <p className="muted">模型调用暂时读不到，稍后刷新。</p> : null}
@@ -813,7 +813,7 @@ export function RunPage({ id, part }: { id: string; part: RunPart }) {
         <p>
           <a href={runsHref()}>← 全部运行</a>
         </p>
-        <p className="notice">这次运行读不到：它可能不存在，或 Newsletter 暂时没有回答。</p>
+        <p className="notice">这次运行读不到：它可能不存在，或 Newsletter 引擎暂时没有回答。</p>
       </div>
     );
   }

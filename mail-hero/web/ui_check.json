@@ -191,7 +191,6 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500013",
             "tier": "p4",
-            "archived": true,
             "brief": "主分支构建通过，用了 6 分钟。"
           },
           {
@@ -202,44 +201,40 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500014",
             "tier": "p4",
-            "archived": true,
             "brief": "包裹放在前台，今天 14:05 签收。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500007",
             "tier": "p3",
-            "archived": true,
             "brief": "这个月读两本短篇集，附了购书链接。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
             "tier": "p1",
             "brief": "续租合同要在周四前回复，租金涨 2%。",
-            "has_task": true
+            "task_id": "synthetic-task-1"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500015",
             "tier": "p4",
-            "archived": true,
             "brief": "有人在合并请求下留了一条评论。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500003",
             "tier": "p2",
             "brief": "十月账单 318.20 美元，周日到期。",
-            "has_task": true
+            "task_id": "synthetic-task-1"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500016",
             "tier": "p4",
-            "archived": true,
             "brief": "订单预计周五送到。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500001",
             "tier": "p1",
             "brief": "周五下午三点的复诊改到了四点。",
-            "has_task": true
+            "task_id": "synthetic-task-1"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500004",
@@ -249,13 +244,11 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500017",
             "tier": "p4",
-            "archived": true,
             "brief": "今天下午送到。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500008",
             "tier": "p3",
-            "archived": true,
             "brief": "周六上午有修理咖啡馆，可以带小家电。"
           },
           {
@@ -266,19 +259,16 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500018",
             "tier": "p4",
-            "archived": true,
             "brief": "上周用量比前一周少 8%。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500009",
             "tier": "p3",
-            "archived": true,
             "brief": "订的两本绝版书到了，留到下周三。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500019",
             "tier": "p4",
-            "archived": true,
             "brief": "两个依赖有新的小版本。"
           },
           {
@@ -289,37 +279,31 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500020",
             "tier": "p4",
-            "archived": true,
             "brief": "年费已续到明年十一月。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500010",
             "tier": "p3",
-            "archived": true,
             "brief": "本期讲冬天怎么拍雪。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500021",
             "tier": "p4",
-            "archived": true,
             "brief": "停车 2 小时 10 分，8 美元。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500011",
             "tier": "p3",
-            "archived": true,
             "brief": "周日夜里有流星雨，凌晨两点最多。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500012",
             "tier": "p3",
-            "archived": true,
             "brief": "五道半小时能做完的晚饭。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500022",
             "tier": "p4",
-            "archived": true,
             "brief": "邀请给上周的订单写评价。"
           }
         ],
@@ -334,7 +318,6 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500013",
             "tier": "p4",
-            "archived": true,
             "brief": "主分支构建通过，用了 6 分钟。"
           },
           {
@@ -345,44 +328,40 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500014",
             "tier": "p4",
-            "archived": true,
             "brief": "包裹放在前台，今天 14:05 签收。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500007",
             "tier": "p3",
-            "archived": true,
             "brief": "这个月读两本短篇集，附了购书链接。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
             "tier": "p1",
             "brief": "续租合同要在周四前回复，租金涨 2%。",
-            "has_task": true
+            "task_id": "synthetic-task-1"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500015",
             "tier": "p4",
-            "archived": true,
             "brief": "有人在合并请求下留了一条评论。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500003",
             "tier": "p2",
             "brief": "十月账单 318.20 美元，周日到期。",
-            "has_task": true
+            "task_id": "synthetic-task-1"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500016",
             "tier": "p4",
-            "archived": true,
             "brief": "订单预计周五送到。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500001",
             "tier": "p1",
             "brief": "周五下午三点的复诊改到了四点。",
-            "has_task": true
+            "task_id": "synthetic-task-1"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500004",
@@ -392,13 +371,11 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500017",
             "tier": "p4",
-            "archived": true,
             "brief": "今天下午送到。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500008",
             "tier": "p3",
-            "archived": true,
             "brief": "周六上午有修理咖啡馆，可以带小家电。"
           },
           {
@@ -409,19 +386,16 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500018",
             "tier": "p4",
-            "archived": true,
             "brief": "上周用量比前一周少 8%。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500009",
             "tier": "p3",
-            "archived": true,
             "brief": "订的两本绝版书到了，留到下周三。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500019",
             "tier": "p4",
-            "archived": true,
             "brief": "两个依赖有新的小版本。"
           },
           {
@@ -432,37 +406,31 @@
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500020",
             "tier": "p4",
-            "archived": true,
             "brief": "年费已续到明年十一月。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500010",
             "tier": "p3",
-            "archived": true,
             "brief": "本期讲冬天怎么拍雪。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500021",
             "tier": "p4",
-            "archived": true,
             "brief": "停车 2 小时 10 分，8 美元。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500011",
             "tier": "p3",
-            "archived": true,
             "brief": "周日夜里有流星雨，凌晨两点最多。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500012",
             "tier": "p3",
-            "archived": true,
             "brief": "五道半小时能做完的晚饭。"
           },
           {
             "message": "messages/0b6b4c3e-1111-4222-8333-444455500022",
             "tier": "p4",
-            "archived": true,
             "brief": "邀请给上周的订单写评价。"
           }
         ],
@@ -478,7 +446,7 @@
             "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
             "tier": "p1",
             "brief": "续租合同要在周四前回复，租金涨 2%。",
-            "has_task": true
+            "task_id": "synthetic-task-1"
           }
         ],
         "tiers_known": true,

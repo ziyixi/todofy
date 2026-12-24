@@ -126,7 +126,7 @@ message Message {
 message MessageNote {
   // Mailsort's reading tier.
   enum Tier {
-    // No decision yet, or none was found.
+    // No decision yet, none was found, or the owner took the label off.
     TIER_UNSPECIFIED = 0;
     // 及时看: soon.
     TIER_P1 = 1;
@@ -145,12 +145,13 @@ message MessageNote {
   ];
   // The tier, the owner's correction when there is one.
   Tier tier = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Whether Mailsort moved the mail from the Gmail inbox to the archive.
-  bool archived = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Todofy's one plain sentence about the mail, at most 60 characters; empty when it has none.
   string brief = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Whether a task was made from the mail.
-  bool has_task = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The ID in Tasks of the task that was made from the mail; empty when there is none.
+  string task_id = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  reserved 3, 5;
+  reserved "archived", "has_task";
 }
 
 // The messages received on one local day.

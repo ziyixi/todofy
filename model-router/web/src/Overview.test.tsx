@@ -25,7 +25,7 @@ test('the first screen adds up the month and keeps subscription calls out of the
   expect(api.getUsage).toHaveBeenCalledWith(28);
   expect(spend.getByText('$14.0', { selector: 'b' })).toBeInTheDocument();
   expect(spend.getByText('上限 $62.0')).toBeInTheDocument();
-  expect(spend.getByRole('button', { name: /邮件摘要.*\$5\.0/ })).toBeInTheDocument();
+  expect(spend.getByRole('button', { name: /邮件 › 摘要.*\$5\.0/ })).toBeInTheDocument();
   expect(spend.getByRole('button', { name: /每日简报.*订阅/ })).toBeInTheDocument();
   expect(spend.getByRole('button', { name: /试运行.*\$0/ })).toBeInTheDocument();
   expect(screen.getByText('64 次')).toBeInTheDocument();
@@ -36,7 +36,7 @@ test('a caller whose limit counts only a part of the month says how much of it',
   const budget = { key: 'todofy', cap_microusd: 10_000_000 };
   show(answering({ caller_budgets: [{ ...budget, estimated_cost_microusd: 1_300_000 }] }));
   const spend = within(await screen.findByRole('region', { name: '本月费用花在哪' }));
-  expect(spend.getByRole('button', { name: /邮件摘要.*\$5\.0.*计入 \$1\.3 \/ \$10\.0/ })).toBeInTheDocument();
+  expect(spend.getByRole('button', { name: /邮件 › 摘要.*\$5\.0.*计入 \$1\.3 \/ \$10\.0/ })).toBeInTheDocument();
 });
 
 test('the same charts split by model', async () => {
@@ -55,7 +55,7 @@ test('a step says what stands in the way, by name', async () => {
       total_cap_microusd: 620_000_000,
     }),
   );
-  expect(await screen.findByRole('button', { name: /预算检查.*邮件摘要到上限/ })).toHaveAttribute(
+  expect(await screen.findByRole('button', { name: /预算检查.*邮件 › 摘要到上限/ })).toHaveAttribute(
     'data-state',
     'danger',
   );
@@ -78,7 +78,7 @@ test('the budget window begins with the limits that are used up, and says so', a
   const callers = limits.getAllByRole('button', { name: /上限/ }).map((bar) => bar.textContent);
   expect(callers).toEqual([
     expect.stringMatching(/私有批量任务.*到上限 \$5\.0/),
-    expect.stringMatching(/邮件摘要.*到上限 \$5\.0/),
+    expect.stringMatching(/邮件 › 摘要.*到上限 \$5\.0/),
     expect.stringMatching(/试运行(?!.*到上限).*上限 \$2\.0/),
   ]);
   expect(limits.getByText(/本月 \$14\.0，到了上限 \$14\.0/)).toBeInTheDocument();
@@ -110,8 +110,8 @@ test('an application opens in one window whose picks change it, and closing leav
   const user = userEvent.setup();
   const { api } = show();
   const spend = within(await screen.findByRole('region', { name: '本月费用花在哪' }));
-  await user.click(spend.getByRole('button', { name: /邮件摘要/ }));
-  const app = within(await screen.findByRole('dialog', { name: '邮件摘要' }));
+  await user.click(spend.getByRole('button', { name: /邮件 › 摘要/ }));
+  const app = within(await screen.findByRole('dialog', { name: '邮件 › 摘要' }));
   expect(window.location.hash).toBe('#/overview/app/todofy');
   expect(api.getUsageDetail).toHaveBeenCalledWith({
     app: 'todofy',
@@ -119,7 +119,7 @@ test('an application opens in one window whose picks change it, and closing leav
     to: Date.parse('2026-10-27T00:00:00Z'),
   });
   expect(app.getByText(/计入上限 \$5\.0 \/ \$10\.0/)).toBeInTheDocument();
-  expect(await app.findByRole('link', { name: /邮件摘要 · Opus 5\.5/ })).toHaveAttribute(
+  expect(await app.findByRole('link', { name: /邮件 › 摘要 · Opus 5\.5/ })).toHaveAttribute(
     'href',
     `#/${detail.costliest?.[0]?.generation?.name ?? ''}`,
   );
@@ -150,7 +150,7 @@ test('an address opens its day, by the hour', async () => {
 test.each([
   [
     'speed/todofy',
-    '邮件摘要的快慢和失败',
+    '邮件 › 摘要的快慢和失败',
     /最近 7 天 20 次，失败 2 次（10%）.*1\.1 秒.*4\.2 秒.*。下面是最近 28 天的。/,
   ],
   ['speed', '快慢和失败', /其中批量 40 次/],
@@ -179,7 +179,7 @@ test('a catalogue that could not be read is not called fine', async () => {
 test('a detail that cannot be read says so and keeps what the page already knew', async () => {
   window.history.replaceState(null, '', '/#/overview/app/todofy');
   show(mockApi({ getUsageDetail: vi.fn().mockRejectedValue(new Error('读取失败')) }));
-  const app = within(await screen.findByRole('dialog', { name: '邮件摘要' }));
+  const app = within(await screen.findByRole('dialog', { name: '邮件 › 摘要' }));
   expect(await app.findByRole('alert')).toHaveTextContent('读取失败');
   expect(app.getByRole('heading', { name: '每天的费用' })).toBeInTheDocument();
 });

@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { storedBrief } from '../src/core/mailbox.ts';
 import { ReportStatus } from '../src/core/report-schema.ts';
 import { ACTIVE_STATES, type Query } from '../src/core/sql/index.ts';
 import * as ledgerSql from '../src/core/sql/ledger.ts';
@@ -18,7 +19,9 @@ import * as retentionSql from '../src/core/sql/retention.ts';
 import * as viewsSql from '../src/core/sql/views.ts';
 import { EventState, ReminderState, TERMINAL_STATES } from '../src/core/vocab.ts';
 import { RETIRED_TABLES, ROW_REWRITES, LEDGER_RESTORE } from '../src/core/sql/restore.ts';
+import { eventSummary } from '../src/runtime/api.ts';
 import { BACKUP_TABLES } from '../src/runtime/backup.ts';
+import { asStr } from '../src/runtime/util.ts';
 
 const MIGRATIONS_DIR = resolve(import.meta.dirname, '../../migrations');
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
@@ -28,6 +31,8 @@ const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
 
 const SOURCE = 'mail-hero-personal';
 const HASH = '0'.repeat(64);
+/** What releases up to December 2026 kept as the brief of a mail over 48 KiB. */
+const NOTICE = '正文较长：摘要只读取了前 49152 bytes，可能遗漏尾部内容。';
 const INSERT_BOUND = /^INSERT INTO (\w+) \([^)]*\) (?:VALUES |SELECT .+ FROM json_each\(\?\))/;
 
 const SQL_MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
@@ -105,6 +110,19 @@ function insertEvent(
   const placeholders = keys.map(() => '?').join(', ');
   const values = keys.map((k) => (row[k] ?? null) as string | number | null);
   db.prepare(`INSERT INTO mail_events (${keys.join(', ')}) VALUES (${placeholders})`).run(...values);
+}
+
+function insertSummary(db: DatabaseSync, eventId: string, columns: Record<string, string | null>): void {
+  const row = { event_id: eventId, created_at: 1, subject: 's', summary: '合成。', model: 'm', ...columns };
+  const names = Object.keys(row);
+  db.prepare(`INSERT INTO summaries (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(
+    ...Object.values(row),
+  );
+}
+
+/** The newest event as the owner's list reads it. */
+function listed(db: DatabaseSync): Record<string, unknown> {
+  return db.prepare(viewsSql.RECENT_PAGE.sql).get(SOURCE, 2 ** 40, '', -1, 10) as Record<string, unknown>;
 }
 
 it('replays the exact post-backup model rewrite and skips only tables removed by shipped migrations', () => {
@@ -312,6 +330,25 @@ describe('migrations and query plans', () => {
     insertEvent(db, 'raw', 'pending', { created_at: 1, payload: '{"message":{"subject":"The letter itself"}}' });
     const row = db.prepare(viewsSql.RECENT_PAGE.sql).get(SOURCE, 2 ** 52, '', -1, 10);
     expect(row).toMatchObject({ event_id: 'raw', subject: 'The letter itself', brief: null });
+  });
+
+  it.each([
+    ['whose brief is a notice', NOTICE, `${NOTICE}\n\n账单已经寄出。请在周五前付款。`],
+    ['that never had a brief', null, '账单已经寄出。请在周五前付款。'],
+  ])('the event list and the Mail entry say the same of an older mail %s', (_name, brief, summary) => {
+    insertEvent(db, 'old', 'complete');
+    insertSummary(db, 'old', { brief, summary });
+    const mail = db.prepare(mailboxSql.ITEM.sql).get(SOURCE, 'old') as Record<string, unknown>;
+    expect(storedBrief(asStr(mail['brief']), asStr(mail['head']))).toBe('账单已经寄出。');
+    expect(eventSummary(listed(db), 300).brief).toBe('账单已经寄出。');
+  });
+
+  it("answers the task a mail became, and keeps an event's own", () => {
+    insertEvent(db, 'mail', 'complete');
+    insertSummary(db, 'mail', { task_id: 'task-1' });
+    expect(eventSummary(listed(db), 300).task_id).toBe('task-1');
+    db.exec("UPDATE mail_events SET task_id = 'task-0'");
+    expect(eventSummary(listed(db), 300).task_id).toBe('task-0');
   });
 
   it.each(QUERIES)('query %s uses its declared index', (name, query) => {

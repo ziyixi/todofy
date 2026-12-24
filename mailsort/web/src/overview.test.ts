@@ -191,6 +191,31 @@ describe('the window', () => {
     expect(address()).toBe('/overview');
   });
 
+  it('keeps the name of a sender on a day without its mail and after a failed read', async () => {
+    const server = new FakeServer();
+    const root = await open(server);
+    const title = () => dialog()?.querySelector('.pc-dialog-title')?.textContent;
+    await press('Shop', root);
+    expect(title()).toBe('Shop · 最近 28 天');
+    server.summary.senders = [];
+    await press('9/29', dialog() ?? root);
+    expect(title()).toBe('Shop · 9/29');
+    server.inspectFails = true;
+    await press('9/28', dialog() ?? root);
+    expect(title()).toBe('Shop · 9/28');
+  });
+
+  it('calls a sender without a name so only when it knows that there is none', async () => {
+    const server = new FakeServer();
+    await open(server, `/overview?sender=${'b'.repeat(16)}`);
+    expect(dialog()?.querySelector('.pc-dialog-title')?.textContent).toBe('名字已清除 · 最近 28 天');
+    window.history.replaceState(null, '', '/labels');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await settle();
+    await open(server, `/overview?sender=${'c'.repeat(16)}`);
+    expect(dialog()?.querySelector('.pc-dialog-title')?.textContent).toBe('这个发件人 · 最近 28 天');
+  });
+
   it('opens from an address, and goes when the page is left', async () => {
     const server = new FakeServer();
     await open(server, '/overview?tier=none&day=2026-10-01&hour=9');

@@ -34,7 +34,7 @@ describe('阅读: the edition from its structured body', () => {
       '研究介绍',
       '本期边界',
       '来源与核对',
-      '个人事项 · 来自 Todofy仅你可见',
+      '个人事项 · 来自邮件 › 摘要仅你可见',
     ]);
     expect(body.getByText('边界：合成边界说明。')).toBeVisible();
     expect(body.getByText('合成本期说明。')).toBeVisible();
@@ -120,7 +120,7 @@ describe('阅读: the edition from its structured body', () => {
     show(`#/issues/${ID}`);
     const personal = within((await article()).getByRole('region', { name: '今天与你有关' }));
     expect(personal.getByText('仅你可见')).toBeVisible();
-    expect(personal.getByText(/来自 Todofy/)).toBeVisible();
+    expect(personal.getByText(/来自邮件 › 摘要/)).toBeVisible();
     expect(personal.getByText('3 条来源记录', { exact: false })).toBeVisible();
     expect(personal.getByText('这一节不存进思源。')).toBeVisible();
     expect(personal.getAllByRole('listitem')).toHaveLength(2);

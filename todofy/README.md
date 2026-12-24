@@ -60,8 +60,9 @@ Replacing a damaged database that still has rows needs an explicit decision. See
 
 Each day's stored summary, with that day's recommendation, is also copied into the owner's notes: one document per UTC
 day in Todofy's own archive notebook, through the notes application's `ArchiveDocument` on the core's `NOTES_ARCHIVE`
-binding (worker/src/runtime/notes-archive.ts). The alarm loop looks at most every 30 minutes and sends only a changed copy;
-failures back off and never touch reports, the newsletter or Mail. Without the binding nothing is sent.
+binding (worker/src/runtime/notes-archive.ts). The alarm loop looks at most every 30 minutes and sends only a changed
+copy. It waits up to 110 s for the answer, because a write there may take that long; a mail that comes meanwhile is
+summarized after it. Failures back off and lose no report, newsletter or mail. Without the binding nothing is sent.
 
 CI selects actual dependencies and publishes the tested core/gateway/UI archive. The core deploys before the gateway;
 Tasks deploys afterwards. Require matching main publication and Personal cloud reconcile. See
