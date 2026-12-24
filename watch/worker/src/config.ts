@@ -20,7 +20,6 @@ import {
   EmbeddedSource_Kind,
   NumberTrigger_Direction,
   Watch_Fetcher,
-  Watch_NotifyPolicy,
   WatchSchema,
   type AnyChangeTrigger,
   type BlockSource,
@@ -119,7 +118,6 @@ export interface WatchConfig {
   readonly confirmDelayMinutes: number | null;
   readonly intervalMinutes: number;
   readonly fetcher: 'http' | 'browser';
-  readonly notify: 'digest' | 'urgent' | 'none';
   readonly locale: string;
   readonly aiIntent: string;
   readonly allowHttp: boolean;
@@ -379,11 +377,6 @@ function readFetching(watch: Watch, source: WatchConfig['source']) {
   } as const;
 }
 
-function readNotify(policy: Watch_NotifyPolicy): WatchConfig['notify'] {
-  if (policy === Watch_NotifyPolicy.NONE) return 'none';
-  return policy === Watch_NotifyPolicy.URGENT ? 'urgent' : 'digest';
-}
-
 /** A Watch's settings as a WatchConfig, or the first rule they break. */
 export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigProblem {
   const name = watch.displayName.trim();
@@ -412,7 +405,6 @@ export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigPr
     normalize,
     trigger,
     ...fetching,
-    notify: readNotify(watch.notifyPolicy),
     aiIntent,
     allowHttp,
     ignoreRobots: watch.fetchPolicy?.ignoreRobots === true,

@@ -104,7 +104,7 @@ Its PWA and Mac app read generated APIs and bounded pages, with details loaded o
 Todoist.
 
 Todofy keeps mail/summary data. Tasks reads its private Mail entry and creates a task only on explicit conversion.
-An app sends the owner a reminder through create-only TaskInbox under its own name. For watched pages 自动化 does it.
+An app sends the owner a reminder through create-only TaskInbox under its own name; 自动化 does so for watched pages.
 Personal MCP uses its declared generic Tasks API access. A drag into a day changes the execution queue, not the real
 due date or Deadline.
 
@@ -180,8 +180,8 @@ instructions. Run application commands from its own directory. Keep configuratio
   the [budgets](../dashboard/docs/limits.md). See the [current views](../dashboard/docs/design-v2.md) and
   [setup](../dashboard/docs/setup.md).
 - [Links](../links/docs/design.md) redirects anonymous visitors with one indexed read and no writes or key/target
-  logging. [Watch](../watch/docs/design.md) checks every redirect, tests against synthetic sites, keeps content out
-  of notifications and retries the frozen intent idempotently.
+  logging. [Watch](../watch/docs/design.md) checks every redirect, tests against synthetic sites and makes no task:
+  自动化 reads its changes and does.
 - [Mailsort](../mailsort/docs/design.md) uses only the closed Gmail operation list in `gmail.ts`. It never marks
   mail read or deletes mail. An explicitly authorized one-time classification setup may remove old self-owned
   labels. Only the owner writes Gmail authorization locally. Deploy leaves it alone. Use synthetic messages and

@@ -2,8 +2,7 @@
  * One scheduled check of one watch (../../docs/design.md §5): the deterministic noise pipeline from the fetch to the
  * recorded change, in order.
  *
- *   0. fetch and health gate (obtain.ts, extract/, health.ts): a failure counts toward BROKEN (3 in a row; its digest
- *      line once per run of failures) and pauses the watch after 14 days; it is never "no change";
+ *   0. fetch and health gate (obtain.ts, extract/, health.ts): a failure counts toward BROKEN (3 in a row) and pauses the watch after 14 days; it is never "no change";
  *   1. short-circuit: a 304, or the same raw bytes read with the same settings, skips the parse and the snapshot and
  *      writes only the scheduling rows (the watch and its host);
  *   2. extraction (extract/), 3. normalization and masks (content.ts, normalize.ts);
@@ -15,8 +14,8 @@
  *      failing is retried at the confirmation pace only within the window (record.ts confirmWindowMs), and after it the
  *      change is confirmed as it was seen (with a note), never dropped;
  *   7. the AI judge: off in v1 (judge.ts);
- *   8. the record (record.ts): every suppressed difference keeps its reason; a confirmed one moves the notified state
- *      and goes to the notification outbox (notify.ts). In shadow mode a difference the rules would drop is confirmed
+ *   8. the record (record.ts): every suppressed difference keeps its reason; a confirmed one moves the notified state.
+ *      In shadow mode a difference the rules would drop is confirmed
  *      anyway, with the reason it would have had.
  *
  * A difference is recorded once: the text last processed (`seen_sha`) is not evaluated again until it changes, so a page

@@ -349,7 +349,7 @@ describe('picking on a page (/new)', () => {
         source: { block: { kind: 'number', fingerprint: 'mark of 3,900 yuan', text: '3,900 yuan' } },
         trigger: { number: { direction: 'down' } },
         check_interval_minutes: 1440,
-        notify_policy: 'urgent',
+        notify_policy: 'digest',
       },
       { display_name: 'Elm Road', trigger: { picture: { min_changed_percent: 5 } } },
     ]);
@@ -425,7 +425,7 @@ describe('a watch of a picked block', () => {
     await until(() => window.location.pathname === '/watches/flat');
     const [saved] = server.mutations('/watches/flat');
     expect(new URLSearchParams(saved?.path.split('?')[1]).get('update_mask')).toBe(
-      'check_interval_minutes,display_name,source,etag',
+      'check_interval_minutes,notify_policy,display_name,source,etag',
     );
     expect(server.watches.get('watches/flat')).toMatchObject({
       displayName: 'My flat',

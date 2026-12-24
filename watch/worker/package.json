@@ -19,7 +19,6 @@
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/backup-kit": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
-    "@ziyixi/notify-kit": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/tracing": "workspace:*",

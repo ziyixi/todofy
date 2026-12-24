@@ -29,8 +29,7 @@ const NOW = Date.parse('2026-10-01T14:00:00.000Z');
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const TASKS = {} as Service;
-const env = { PUBLIC_HOST: 'watch.example.com', TASKS };
+const env = { PUBLIC_HOST: 'watch.example.com' };
 
 function store(): Store {
   const value = new Store(sqlStorage());
@@ -68,27 +67,6 @@ function change(target: Store, id: string, watchId: string, state: 'confirmed' |
   );
 }
 
-function intent(
-  target: Store,
-  id: string,
-  state: 'open' | 'recorded' | 'refused' | 'expired',
-  createdAt: number,
-  day = '2026-10-01',
-): void {
-  target.run(
-    `INSERT INTO intents (intent_id, kind, day, payload, events, state, attempts, next_at, recorded_at, created_at, updated_at)
-     VALUES (?, 'urgent', ?, '', 1, ?, 1, ?, ?, ?, ?)`,
-    id,
-    day,
-    state,
-    NOW + 5 * MINUTE,
-    // Tasks created it at once.
-    state === 'recorded' ? createdAt : null,
-    createdAt,
-    createdAt,
-  );
-}
-
 type Facts = Parameters<typeof watchStatus>[3];
 /** What the object's backup host answers with no backup yet and no second copy. */
 const NONE: StoreReport = { backup: null, verify: null, copy: null, restoring: false, unrestored: null };
@@ -119,8 +97,6 @@ function cases(): Record<string, unknown> {
   change(fresh, 'c2', 'jobs', 'confirmed');
   change(fresh, 'c3', 'jobs', 'acknowledged');
   change(fresh, 'c4', 'jobs', 'suppressed');
-  fresh.enqueue('change_confirmed', 'kettle', 'c1', 'digest', NOW - HOUR);
-  intent(fresh, 'urgent-c0', 'recorded', NOW - 3 * HOUR);
   fresh.addLedger('2026-10-01', 37);
   fresh.setMeta('last_alarm_at', String(NOW - 5 * MINUTE));
 
@@ -128,10 +104,6 @@ function cases(): Record<string, unknown> {
   watch(degraded, 'old', 'broken', 3, NOW - 3 * DAY);
   watch(degraded, 'older', 'broken', 5, NOW - 5 * DAY);
   watch(degraded, 'fine', 'active');
-  degraded.enqueue('watch_broken', 'old', null, 'digest', NOW - DAY);
-  intent(degraded, 'digest-2026-09-29', 'open', NOW - 2 * DAY, '2026-09-29');
-  intent(degraded, 'urgent-c9', 'expired', NOW - 8 * DAY, '2026-09-23');
-  degraded.run(`UPDATE intents SET updated_at = ? WHERE intent_id = 'urgent-c9'`, NOW - DAY);
   degraded.setMeta('last_alarm_at', String(NOW - 13 * HOUR));
   const shed = { level: 'shed', reason: 'do_rows_read_high', until: '2026-10-02T01:00:00Z' };
   const guarded = setGuard(degraded, shed, NOW - 30 * MINUTE);
@@ -140,7 +112,7 @@ function cases(): Record<string, unknown> {
   watch(never, 'new', 'active');
 
   const broken = store();
-  broken.run('DROP TABLE intents');
+  broken.run('DROP TABLE changes');
 
   const guards = store();
   const daily = backedUp('ok', Date.parse('2026-10-01T11:23:04Z'));
@@ -193,8 +165,7 @@ test('every answer passes the generated schema; a refusal is invalid_input', () 
 
 test('a status holds counts and codes only: never a watch name, a URL of a watched site or page text', () => {
   const text = JSON.stringify(cases());
-  for (const leak of ['合成示例', 'example.org', 'kettle', 'jobs', 'quiet', 'digest-2026', 'urgent-c'])
-    expect(text).not.toContain(leak);
+  for (const leak of ['合成示例', 'example.org', 'kettle', 'jobs', 'quiet']) expect(text).not.toContain(leak);
 });
 
 test('the guard: a shed ends at its until; the same shed keeps its set_at', () => {

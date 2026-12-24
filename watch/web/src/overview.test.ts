@@ -3,7 +3,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { ActivitySchema, ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { FailureReason, Watch_PauseReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { FailureReason, Watch_NotifyPolicy, Watch_PauseReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { expect, it } from 'vitest';
 import { historyOf } from './activity.ts';
 import { button, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
@@ -146,7 +146,6 @@ it('explains a page that was automatically stopped even when no watch is running
 
 it('says in one screen what is watched, what changed and what could not be read', async () => {
   const fake = server();
-  fake.tasks = { sentTaskCount: 1, waitingChangeCount: 2 };
   const root = await mount(fake, '/');
   const facts = root.querySelector('.pc-facts')?.textContent ?? '';
   expect(facts).toContain('在盯 3 个页面');
@@ -159,7 +158,7 @@ it('says in one screen what is watched, what changed and what could not be read'
     '2 / 3 正常',
     '今天 2 处不同',
     '1 处是噪声',
-    'Tasks 1 条，待发 2 处',
+    '3 个交给自动化',
   ]);
   expect(steps[1]?.dataset.state).toBe('warn');
   expect([...root.querySelectorAll('.pc-panel-title')].map((title) => title.textContent)).toEqual([
@@ -173,20 +172,14 @@ it('says in one screen what is watched, what changed and what could not be read'
   expect(root.querySelectorAll('.overview .unread')).toHaveLength(1);
 });
 
-it('says what became of the tasks: one that Tasks did not take is no success', async () => {
-  const told = async (tasks: FakeServer['tasks']) => {
-    const fake = server();
-    fake.tasks = tasks;
-    const step = [...(await mount(fake, '/')).querySelectorAll<HTMLElement>('.pc-step')].at(-1);
-    return [step?.querySelector('span')?.textContent, step?.dataset.state];
+it('says how many of the watched pages are told about, and that the others keep to themselves', async () => {
+  const told = async (...watches: ReturnType<typeof watch>[]) => {
+    const steps = (await mount(new FakeServer(watches), '/')).querySelectorAll<HTMLElement>('.pc-step');
+    return [...steps].at(-1)?.querySelector('span')?.textContent;
   };
-  expect(await told({ sentTaskCount: 1, waitingChangeCount: 1, unsentTaskCount: 2 })).toEqual([
-    '2 条没进 Tasks',
-    'warn',
-  ]);
-  expect(await told({ waitingChangeCount: 1 })).toEqual(['待发 1 处', 'ok']);
-  expect(await told({ sentTaskCount: 3 })).toEqual(['Tasks 3 条', 'ok']);
-  expect(await told({})).toEqual(['由自动化建任务', 'ok']);
+  const quiet = watch('quiet', { notifyPolicy: Watch_NotifyPolicy.NONE });
+  expect(await told(watch('a', { notifyPolicy: Watch_NotifyPolicy.DIGEST }), quiet)).toBe('1 个交给自动化');
+  expect(await told(quiet, watch('b', { state: Watch_State.PAUSED }))).toBe('都只记在这里');
 });
 
 it('opens a page on the day picked, in one window that a pick inside changes', async () => {

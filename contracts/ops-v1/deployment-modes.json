@@ -1,7 +1,7 @@
 {
   "mail-hero": ["maintenance", "force_send_paused"],
   "todofy": ["maintenance", "processing_paused"],
-  "watch": ["maintenance", "notifications"],
+  "watch": ["maintenance"],
   "fleet": ["maintenance"],
   "newsletter": ["maintenance"],
   "codex-gateway": ["maintenance"],

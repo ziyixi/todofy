@@ -218,7 +218,6 @@ const SIGNALS: Readonly<Record<string, string>> = {
   // the watch app
   watches_broken: '有监视已失效',
   scheduler_stale: '调度已停止',
-  notify_unsettled: '提醒交给 Tasks 未完成',
   // mailsort
   gmail_auth_failed: 'Gmail 授权失效，已停止分拣',
   gmail_not_configured: 'Gmail 尚未授权',
@@ -527,8 +526,6 @@ const MODES: Readonly<Record<string, { label: string; normal: boolean }>> = {
   backup_active: { label: '备份进行中', normal: false },
   processing_paused: { label: '暂停处理', normal: false },
   deployment_paused: { label: 'Newsletter 发布已排空或冻结', normal: false },
-  // the watch app: its reminders go to Tasks (the TASKS binding, Tasks' TaskInbox)
-  notifications: { label: '通知 Tasks', normal: true },
   mode_limited: { label: '未启用正式模式', normal: false },
 };
 
@@ -675,9 +672,8 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   watches_failing: counter('检查失败的监视'),
   changes_new: counter('新变化'),
   fetches_today: counter('今日抓取'),
-  notifications_pending: counter('待发提醒'),
-  intents_open: counter('未交给 Tasks 的提醒'),
-  intents_sent_today: counter('今日交给 Tasks'),
+  // flows
+  active_runs: counter('正在运行的流程'),
   // mailsort
   decided_today: counter('今日判断'),
   applied_today: counter('今日打标签'),
@@ -809,8 +805,6 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   used_tokens: counter('已用 token', 'tokens'),
   reserved_tokens: counter('预留 token', 'tokens'),
   budget_tokens: counter('token 预算', 'tokens'),
-  // the watch app's notify_unsettled
-  open: counter('未完成'),
   failed: counter('失败'),
   // recall's no_captures, storage_high, reads_over_budget
   visits: counter('访问'),

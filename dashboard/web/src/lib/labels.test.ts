@@ -423,11 +423,6 @@ describe('labels', () => {
     expect(signalLabel('gtd_stale')).toBe('GTD 统计超过 48 小时未更新');
   });
 
-  it("labels the watch app's hand-over to Tasks", () => {
-    expect(counterInfo('intents_sent_today').label).toBe('今日交给 Tasks');
-    expect(signalLabel('notify_unsettled')).toBe('提醒交给 Tasks 未完成');
-  });
-
   it('labels Mailsort Claude usage in dollars and tokens, with safe failure reasons', () => {
     expect(counterValue('claude_spent_usd', 3.514105)).toBe('US$ 3.51');
     expect(counterValue('claude_monthly_limit_usd', 20)).toBe('US$ 20.00');

@@ -1868,28 +1868,6 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
-  packages/notify-kit:
-    dependencies:
-      '@ziyixi/proto':
-        specifier: workspace:*
-        version: link:../../proto/ts
-      '@ziyixi/worker-kit':
-        specifier: workspace:*
-        version: link:../worker-kit
-    devDependencies:
-      '@cloudflare/workers-types':
-        specifier: 'catalog:'
-        version: 5.20261216.1
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.12
-      typescript:
-        specifier: 'catalog:'
-        version: '@typescript/typescript6@6.0.2'
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
-
   packages/offline-shell:
     devDependencies:
       '@types/node':
@@ -3371,9 +3349,6 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
-      '@ziyixi/notify-kit':
-        specifier: workspace:*
-        version: link:../../packages/notify-kit
       '@ziyixi/ops-kit':
         specifier: workspace:*
         version: link:../../packages/ops-kit

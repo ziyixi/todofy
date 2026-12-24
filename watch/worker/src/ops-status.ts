@@ -10,13 +10,11 @@
  *
  * The guard (the dashboard's 80 % rule) stretches the background work while it lasts: a scheduled check waits until
  * the watch's last check is a day old (SHED_CHECK_SPACING_MS), and the daily sweep of every watch's bounds waits for
- * the guard to end. An owner's "check now", a pending change's confirmation fetch, previews, the owner API and the
- * notifications to Tasks are never deferred.
+ * the guard to end. An owner's "check now", a pending change's confirmation fetch, previews and the owner API are never
+ * deferred.
  *
  * Rows read by status() (SQLite rows are a budget: docs/design.md §8): the watches (at most 50), the new changes
- * through `changes_state` up to NEW_CHANGES_COUNTED, the undelivered events through `notifications_pending` (at most
- * NOTIFICATIONS_MAX), the sink's open rows, those ended badly in a week and those created today (each through an index), a
- * few meta rows.
+ * through `changes_state` up to NEW_CHANGES_COUNTED, a few meta rows.
  */
 import { GuardLevel, Severity, type GuardState, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
@@ -33,7 +31,6 @@ import {
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
-import { outboxOps, type OutboxOps } from '@ziyixi/notify-kit';
 import { activePause, pauseMeta } from './op-runs.ts';
 import { publicHost, type Env } from './env.ts';
 import { utcDay } from './etiquette.ts';
@@ -52,12 +49,11 @@ export const SHED_CHECK_SPACING_MS = DAY;
 /** status() counts new changes up to this many (the count reads one index row each). */
 export const NEW_CHANGES_COUNTED = 1000;
 /**
- * The most SQLite rows one status() reads at the bounds (50 watches, NEW_CHANGES_COUNTED new changes, NOTIFICATIONS_MAX
- * undelivered events, a week of open and failed sink rows; test/runtime/ops.test.ts measured 1,709). Each counted
- * row is one index row read. The dashboard calls it every 30 minutes: 48 a day, at most 84,000 rows (1.7 % of the
- * account's 5,000,000), about 3,000 on a normal day (docs/design.md §8).
+ * The most SQLite rows one status() reads at the bounds (50 watches, NEW_CHANGES_COUNTED new changes;
+ * test/runtime/ops.test.ts measured 1,052). Each counted row is one index row read. The dashboard calls it every 30
+ * minutes: 48 a day, at most 52,800 rows (1.1 % of the account's 5,000,000; docs/design.md §8).
  */
-export const STATUS_ROWS_MAX = 1750;
+export const STATUS_ROWS_MAX = 1100;
 /** No alarm pass for this long (twice the idle interval) raises `scheduler_stale`. */
 export const SCHEDULER_STALE_MS = 2 * ALARM_IDLE_MS;
 
@@ -111,8 +107,8 @@ function watchCounts(store: Store): WatchCounts {
   return out;
 }
 
-/** The signals of the store's own state: broken watches, a stale scheduler, unsettled tasks, a shed guard, a pause. */
-function stateSignals(store: Store, now: number, watches: WatchCounts, tasks: OutboxOps, guard: GuardState): Signal[] {
+/** The signals of the store's own state: broken watches, a stale scheduler, a shed guard, a pause. */
+function stateSignals(store: Store, now: number, watches: WatchCounts, guard: GuardState): Signal[] {
   const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
   const signals: Signal[] = [];
   if (watches.broken > 0)
@@ -133,7 +129,6 @@ function stateSignals(store: Store, now: number, watches: WatchCounts, tasks: Ou
       ),
     );
   }
-  for (const item of tasks.signals) signals.push(signal(item.code, Severity.WARNING, item.metrics, item.since));
   if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
     signals.push(
       signal('guard_shed', Severity.INFO, {
@@ -152,7 +147,7 @@ function stateSignals(store: Store, now: number, watches: WatchCounts, tasks: Ou
 
 export function watchStatus(
   store: Store,
-  env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown },
+  env: Pick<Env, 'PUBLIC_HOST'>,
   now: number,
   { backup: backups, drill }: { readonly backup: StoreReport; readonly drill: DrillRecord | null },
 ): wire.OpsStatus {
@@ -162,7 +157,7 @@ export function watchStatus(
       now,
       host: publicHost(env),
       capabilities: WATCH_CAPABILITIES,
-      knownModes: { maintenance: false, notifications: env.TASKS !== undefined },
+      knownModes: { maintenance: false },
     },
     () => {
       const guard = guardMessage(store, now);
@@ -172,12 +167,8 @@ export function watchStatus(
           `SELECT count(*) AS n FROM (SELECT 1 FROM changes WHERE state = 'confirmed' LIMIT ?)`,
           NEW_CHANGES_COUNTED,
         )?.n ?? 0;
-      const pending =
-        store.one<{ n: number }>(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)?.n ?? 0;
-      // The tasks not created yet or refused (@ziyixi/notify-kit): notify_unsettled, two counters.
-      const tasks = outboxOps(store, now);
       const ledger = store.ledger(utcDay(now));
-      const signals = stateSignals(store, now, watches, tasks, guard);
+      const signals = stateSignals(store, now, watches, guard);
       // The backup and its second copy (@ziyixi/backup-kit store.ts): maintenance_mode while the store waits for a
       // restore and backup_stale (critical), backup_failed, second_copy_failed and second_copy_stale (warnings), and
       // their counters.
@@ -196,13 +187,11 @@ export function watchStatus(
         watches_failing: watches.failing,
         changes_new: newChanges,
         fetches_today: ledger.fetches,
-        notifications_pending: pending,
-        ...tasks.counters,
         ...backup.counters,
         ...drills.counters,
       };
       return {
-        modes: { maintenance: backups.restoring, notifications: env.TASKS !== undefined },
+        modes: { maintenance: backups.restoring },
         guard,
         signals,
         counters,

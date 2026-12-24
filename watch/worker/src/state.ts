@@ -41,15 +41,7 @@ import { type BackupCall, storeBackupHandlers } from '@ziyixi/backup-kit/store-a
 import { watchBackup } from './backup.ts';
 import { puppeteerRenderer, type BrowserRenderer } from './browser.ts';
 import { capture } from './capture.ts';
-import {
-  buildSha,
-  devFetch,
-  publicHost,
-  PRIVATE_API_HEADER,
-  REQUEST_ID_HEADER,
-  WATCH_OBJECT,
-  type Env,
-} from './env.ts';
+import { buildSha, devFetch, PRIVATE_API_HEADER, REQUEST_ID_HEADER, WATCH_OBJECT, type Env } from './env.ts';
 import { cleanEvidence } from './evidence.ts';
 import { supportedSelector } from './extract/html.ts';
 import type { FetchFn } from './fetcher.ts';
@@ -69,8 +61,6 @@ import { watchRestore } from './restore.ts';
 import { errorCode, runAlarm, type AlarmResult } from './scheduler.ts';
 import { HostLocks } from './host-locks.ts';
 import { Store, type RowMeter } from './store.ts';
-import { TasksSink } from './tasks.ts';
-import type { NotificationSink } from './notify.ts';
 import { setGuard, watchStatus, type GuardOutcome } from './ops-status.ts';
 import { OPERATION_TABLE, pauseHosts } from './op-runs.ts';
 import program from '../page/page.txt';
@@ -288,16 +278,6 @@ export class WatchState extends DurableObject<Env> {
     );
   }
 
-  /**
-   * The notification sink: Tasks over the TASKS binding (its TaskInbox), with links to this app's host. Without either
-   * (local development, most tests) the outbox only fills.
-   */
-  private sink(): NotificationSink | null {
-    const host = publicHost(this.env);
-    if (this.env.TASKS === undefined || host === null) return null;
-    return new TasksSink(this.store, this.env.TASKS, host);
-  }
-
   // ---- scheduling -------------------------------------------------------------------------------------------------
 
   /**
@@ -397,7 +377,6 @@ export class WatchState extends DurableObject<Env> {
         transact: this.transact,
         judge: NO_JUDGE,
         evidenceStore: this.env.EVIDENCE_STORE,
-        sink: this.sink(),
         elapsed: () => performance.now(),
       },
       now,
