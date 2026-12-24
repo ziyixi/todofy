@@ -138,14 +138,15 @@ describe('labels', () => {
   });
 
   it('labels every metric, counter and mode in the contract fixtures', () => {
-    // Every metric of their signals has a Chinese name too (the page shows none raw: components/ui.tsx Metrics).
+    // Every metric of their signals has a Chinese name too (the page shows none raw: components/ui.tsx Metrics), but the
+    // causes: an error code of the app each, for whoever repairs it. The page folds them away with the unnamed ones.
     const metrics = [
       ...mailHeroDegraded.signals,
       ...todofyDegraded.signals,
       ...watchDegraded.signals,
       ...recallDegraded.signals,
     ].flatMap((signal) => Object.keys(signal.metrics));
-    for (const name of metrics) expect(isKnownCounter(name), name).toBe(true);
+    for (const name of metrics) expect(isKnownCounter(name), name).toBe(!name.startsWith('cause_'));
     const counters = [mailHeroOk, todofyOk, watchOk, watchDegraded, recallOk, tasksOk].flatMap((status) =>
       Object.keys(status.counters),
     );
