@@ -45,7 +45,7 @@ export function registerWorkTools(
     {
       title: 'List work records',
       description:
-        'Work handed to you that goes on across conversations. Without state or link: what to pick up now, unhandled reports first; call it so at the start. Otherwise a page by state or by what they link to. sources.watch tells how current the linked watches are.',
+        'Work handed to you that goes on across conversations. Without state or link: what to pick up now, unhandled reports first; call it so at the start. Otherwise a page by state or by what they link to, open ones unless state says more. sources.watch tells how current the linked watches are.',
       inputSchema: workListSchema,
       annotations: readOnly,
     },

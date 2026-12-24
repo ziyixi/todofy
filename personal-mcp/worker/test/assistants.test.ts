@@ -142,15 +142,17 @@ it('counts successful calls by UTC day and connection, without retaining input o
     { day: '2026-12-22', connection: 'ops_agent', tool: 'test_count', calls: 1 },
     { day: '2026-12-23', connection: 'main', tool: 'test_count', calls: 1 },
   ]);
-  // The counts can be read back for the last ninety days, the most called tool first.
+  // The counts can be read back since they began, for ninety days at most, the most called tool first.
   expect(records.calls(NOW)).toEqual({
-    since: '2026-09-23',
+    since: '2026-12-22',
     tools: [
       { connection: 'main', tool: 'test_count', calls: 3, last_day: '2026-12-23' },
       { connection: 'ops_agent', tool: 'test_count', calls: 1, last_day: '2026-12-22' },
     ],
   });
-  expect(records.calls(NOW + 91 * 24 * 60 * 60 * 1000).tools).toEqual([
-    { connection: 'main', tool: 'test_count', calls: 1, last_day: '2026-12-23' },
-  ]);
+  expect(records.calls(NOW + 91 * 24 * 60 * 60 * 1000)).toEqual({
+    since: '2026-12-23',
+    tools: [{ connection: 'main', tool: 'test_count', calls: 1, last_day: '2026-12-23' }],
+  });
+  expect(new AssistantStore(createTestWorkStorage()).calls(NOW)).toEqual({ since: '2026-12-22', tools: [] });
 });

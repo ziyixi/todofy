@@ -238,12 +238,13 @@ export type OwnStatus = () => Promise<Record<string, unknown>>;
 /** Home's cached reads: every entry's state, and one app's whole status. */
 export function registerCloudReads(server: McpServer, env: Pick<ContentToolEnv, 'HOME'>, own?: OwnStatus): void {
   const app = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+  const ofOwn =
+    own === undefined ? '' : ` ${OWN_APP}: also this connection itself, its build and how often each tool was called.`;
   server.registerTool(
     'cloud_status',
     {
       title: 'Read current cloud status',
-      description:
-        "Home's cached state of every service and what needs attention now. With app (an id from that answer) one app's counters, modes, signals, guard and last backup, null when Home reads none for it. It refreshes nothing: look at the times.",
+      description: `Home's cached state of every service and what needs attention now. With app (an id from that answer) one app's counters, modes, signals, guard and last backup, null when Home reads none for it.${ofOwn} It refreshes nothing: look at the times.`,
       inputSchema: z.strictObject({ app: app.optional() }),
       annotations: readOnly,
     },

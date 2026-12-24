@@ -168,9 +168,17 @@ export class AssistantStore {
     return server;
   }
 
-  /** How often each tool was called over the last CALLS_DAYS days, the most called first. A tool not in it never was. */
+  /**
+   * How often each tool was called over the last CALLS_DAYS days, or since the counting began (a restore starts it anew),
+   * the most called first. A tool not in it was not called since then.
+   */
   calls(now: number): { since: string; tools: ToolCalls[] } {
-    const since = iso(now - CALLS_DAYS * 24 * HOUR_MS).slice(0, 10);
+    const day = (at: number) => iso(at).slice(0, 10);
+    const first = this.storage.sql
+      .exec<{ day: string | null }>('SELECT min(day) AS day FROM assistant_tool_counts')
+      .toArray()[0]?.day;
+    const [oldest, counted] = [day(now - CALLS_DAYS * 24 * HOUR_MS), first ?? day(now)];
+    const since = counted > oldest ? counted : oldest;
     const tools = this.storage.sql
       .exec<ToolCalls>(
         `SELECT connection, tool, sum(calls) AS calls, max(day) AS last_day FROM assistant_tool_counts WHERE day>=?

@@ -65,7 +65,7 @@ const finishSchema = z.strictObject({
   code: code.optional().describe('For failed, such as source_unavailable.'),
 });
 const syncSchema = z.strictObject({
-  channel: identifier,
+  channel: identifier.describe("As the assistant's own list names it: letters, digits, - and _."),
   tasks: z
     .array(
       z.strictObject({
@@ -270,7 +270,7 @@ export function registerAssistantRecordTools(
     {
       title: 'List the registered scheduled tasks',
       description:
-        "The assistant's scheduled tasks: time, rule, who runs it, next time, and how the last three runs ended. With task that one alone, and the owner's text of what it does (version: an older one).",
+        "The assistant's scheduled tasks, such as the morning brief: time, rule, who runs it, next time, and how the last three runs ended. With task that one, and text: how the owner wants it done (version: an older text).",
       inputSchema: z
         .strictObject({ task: slug.optional(), version: z.number().int().min(1).optional() })
         .refine(({ task, version }) => task !== undefined || version === undefined, 'version is of one task.'),

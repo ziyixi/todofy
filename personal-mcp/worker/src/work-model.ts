@@ -32,7 +32,7 @@ const fields = {
   checkpoint: z.string().max(4000),
   next_action: z.string().max(2000),
   waiting_for: z.string().max(2000),
-  review_at: timestamp.nullable(),
+  review_at: timestamp.nullable().describe('null clears it.'),
   result: z.string().max(4000),
   links: z.array(workLinkSchema).max(32),
 };
