@@ -114,6 +114,8 @@ describe('the way of the leads', () => {
     const leads = flowTotal(newest);
     expect(leads).toBe(11);
     const first = flow.stops.filter((stop) => stop.column === 0);
+    // No least width: a phone draws the whole way, its last column included, instead of scrolling it out of sight.
+    expect(flow.minWidth).toBeUndefined();
     expect(first.reduce((sum, stop) => sum + amount(flow, 'from', stop.id), 0)).toBe(leads);
     expect(amount(flow, 'to', 'pool')).toBeCloseTo(amount(flow, 'from', 'pool'));
   });
