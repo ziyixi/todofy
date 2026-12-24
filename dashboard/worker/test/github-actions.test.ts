@@ -3,13 +3,14 @@
  * read least recently again on each tick), what it keeps of an answer (ids, conclusion and times only), when a
  * workflow's failure is an item and when it recovers, when a scheduled workflow is overdue, the warning and backoff while
  * reads fail or are rate limited, the response bound, and nothing at all without the token. Only runs GitHub starts by
- * itself count, and a run being re-run changes nothing. Synthetic repository, token and runs.
+ * itself count, and a run being re-run changes nothing. The jobs of a failed run are github-actions-jobs.test.ts's.
+ * Synthetic repository, token and runs.
  */
 import { describe, expect, it } from 'vitest';
 import {
   ACTIONS_BACKOFF_MAX_MS,
   ACTIONS_DISABLED_CODE,
-  ACTIONS_ENABLED_WORKFLOWS,
+  ACTIONS_JOB_READS_MAX,
   ACTIONS_MAX_RESPONSE_BYTES,
   ACTIONS_OVERDUE_CODE,
   ACTIONS_READS_PER_TICK,
@@ -33,125 +34,20 @@ import { ACTIONS_CALLS_PER_TICK } from '../src/api-types.ts';
 import { signature } from '../src/attention-state.ts';
 import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
-
-const NOW = Date.parse('2026-10-01T12:00:00Z');
-const MIN = 60_000;
-const HOUR = 3_600_000;
-const ENV = { GITHUB_REPOSITORY: 'example-owner/example-repo', GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' };
-
-interface Call {
-  readonly url: string;
-  readonly init: RequestInit;
-}
-
-/** A fake fetch answering `answers` in turn (the last one repeats) and recording each request. */
-function fake(...answers: (() => Response | Promise<Response>)[]): { fetch: ActionsFetch; calls: Call[] } {
-  const calls: Call[] = [];
-  return {
-    calls,
-    fetch: (url, init) => {
-      calls.push({ url, init });
-      const answer = answers[Math.min(calls.length - 1, answers.length - 1)];
-      return answer === undefined ? Promise.reject(new Error('no answer')) : Promise.resolve(answer());
-    },
-  };
-}
-
-/** The workflow file a request reads the runs of, or `states` for the workflows' listing. */
-const fileOf = (url: string): string => /\/workflows\/([^/]+)\/runs\?/.exec(url)?.[1] ?? 'states';
-
-/**
- * A fake fetch answering by workflow file (`states` for the listing), `rest` for any other read when given, and
- * recording each request.
- */
-function byFile(
-  answers: Readonly<Record<string, () => Response>>,
-  rest?: () => Response,
-): { fetch: ActionsFetch; calls: Call[] } {
-  const calls: Call[] = [];
-  return {
-    calls,
-    fetch: (url, init) => {
-      calls.push({ url, init });
-      const answer = answers[fileOf(url)] ?? rest;
-      return answer === undefined ? Promise.reject(new Error('no answer')) : Promise.resolve(answer());
-    },
-  };
-}
-
-/** A states listing as GitHub answers it: every workflow of the repository, the watched ones `active` unless named. */
-function statesListing(states: Readonly<Record<string, string>> = {}, omit: readonly string[] = []) {
-  const files = [...ACTIONS_ENABLED_WORKFLOWS, 'infra-apply.yml'].filter((file) => !omit.includes(file));
-  return () =>
-    Response.json({
-      total_count: files.length,
-      workflows: files.map((file, index) => ({
-        id: 80_000_000 + index,
-        name: `Synthetic ${file}`,
-        path: `.github/workflows/${file}`,
-        state: states[file] ?? 'active',
-        html_url: 'https://github.com/example-owner/example-repo/actions',
-        badge_url: 'https://github.com/example-owner/example-repo/badge.svg',
-      })),
-    });
-}
-
-let created = 0;
-/**
- * A listed run as GitHub answers it, with the fields Home must never keep: by default one a push started. Its id grows
- * with its time, as GitHub's do (runs of the same time by creation).
- */
-function run(
-  conclusion: string,
-  at: number,
-  patch: Record<string, unknown> = {},
-): Record<string, unknown> & { readonly id: number } {
-  created += 1;
-  return {
-    id: Math.floor(at / 1000) * 100 + (created % 100),
-    name: 'Synthetic workflow',
-    display_title: 'A synthetic commit title',
-    event: 'push',
-    head_branch: 'main',
-    status: 'completed',
-    conclusion,
-    workflow_id: 70_000_001,
-    created_at: new Date(at - 10 * MIN).toISOString(),
-    updated_at: new Date(at).toISOString(),
-    run_started_at: new Date(at - 5 * MIN).toISOString(),
-    html_url: 'https://github.com/example-owner/example-repo/actions/runs/1',
-    logs_url: 'https://api.github.com/logs',
-    head_commit: { message: 'synthetic message' },
-    ...patch,
-  };
-}
-
-const listing =
-  (...runs: Record<string, unknown>[]) =>
-  () =>
-    Response.json({ total_count: runs.length, workflow_runs: runs });
-
-/** The answer for the workflows a test is not about: a push's success an hour before NOW. */
-const fine = (): Response => listing(run('success', NOW - HOUR))();
-
-/**
- * Ticks until every workflow was read at least once, each answering `answer` (fewer ticks when all are failing: those
- * read least recently are read again on every tick), and counts the workflows' states as listed at `at` (all enabled),
- * so that the runs alone are read here and in the ticks that follow.
- */
-async function readAll(doc: ActionsDoc, at: number, answer: (file: string) => Response): Promise<ActionsDoc> {
-  let current = doc.configured ? { ...doc, states: { ...doc.states, checked_at: at } } : doc;
-  const read = new Set<string>();
-  for (let i = 0; read.size < ACTIONS_WORKFLOWS.length && i < 2 * ACTIONS_WORKFLOWS.length; i++) {
-    const fetch: ActionsFetch = (url) => {
-      const file = fileOf(url);
-      if (file !== 'states') read.add(file);
-      return Promise.resolve(file === 'states' ? statesListing()() : answer(file));
-    };
-    current = (await pollActions(ENV, current, at + i, fetch)).doc;
-  }
-  return current.configured ? { ...current, states: { ...current.states, checked_at: at } } : current;
-}
+import {
+  ENV,
+  HOUR,
+  MIN,
+  NOW,
+  byFile,
+  fake,
+  fileOf,
+  fine,
+  listing,
+  readAll,
+  run,
+  statesListing,
+} from './github-actions-fixture.ts';
 
 describe('without the token', () => {
   it('reads nothing, keeps nothing and reports nothing', async () => {
@@ -194,7 +90,7 @@ describe('a read', () => {
     const result = await pollActions(ENV, NO_ACTIONS, NOW, fetch);
     // The read in turn, at most ACTIONS_REREADS_MAX failing workflows again, then more in turn: the budget's count.
     expect(ACTIONS_READS_PER_TICK).toBe(ACTIONS_REREADS_MAX + 1);
-    expect(ACTIONS_CALLS_PER_TICK).toBe(ACTIONS_READS_PER_TICK);
+    expect(ACTIONS_CALLS_PER_TICK).toBe(ACTIONS_READS_PER_TICK + ACTIONS_JOB_READS_MAX);
     expect(result.calls).toBe(ACTIONS_READS_PER_TICK);
     expect(result.outcome).toBe('ok');
     expect(calls).toHaveLength(ACTIONS_READS_PER_TICK);
@@ -263,8 +159,10 @@ describe('a read', () => {
     expect(doc.workflows['ci.yml']).toEqual({
       workflow_id: 70_000_001,
       checked_at: NOW,
-      run: { run_id: 12_345_678_901, conclusion: 'failure', completed_at: NOW - HOUR },
+      // Its jobs were asked for and not told.
+      run: { run_id: 12_345_678_901, conclusion: 'failure', completed_at: NOW - HOUR, jobs: null },
       failing_since: NOW - HOUR,
+      unassigned_since: null,
       // When GitHub created the run, and Home's first read of the workflow.
       started_at: NOW - HOUR - 10 * MIN,
       watched_since: NOW,
@@ -319,6 +217,7 @@ describe('a read', () => {
       checked_at: NOW + 2 * HOUR,
       run: null,
       failing_since: null,
+      unassigned_since: null,
       started_at: null,
       watched_since: NOW + 2 * HOUR,
     });
@@ -352,10 +251,10 @@ describe('a failed run', () => {
       ),
     );
     let recovered = doc;
-    for (let tick = 0; tick < Math.ceil(ACTIONS_WORKFLOWS.length / ACTIONS_CALLS_PER_TICK); tick++) {
+    for (let tick = 0; tick < Math.ceil(ACTIONS_WORKFLOWS.length / ACTIONS_READS_PER_TICK); tick++) {
       const before = later.calls.length;
       recovered = (await pollActions(ENV, recovered, NOW + HOUR + tick * 30 * MIN, later.fetch)).doc;
-      expect(later.calls.length - before).toBe(ACTIONS_CALLS_PER_TICK);
+      expect(later.calls.length - before).toBe(ACTIONS_READS_PER_TICK);
     }
     expect(new Set(later.calls.map((call) => fileOf(call.url)))).toEqual(
       new Set(ACTIONS_WORKFLOWS.map(({ file }) => file)),
@@ -594,7 +493,9 @@ describe('a failing workflow', () => {
     if (ci === undefined) throw new Error('ci.yml not read');
     const turn: ActionsDoc = { ...doc, workflows: { ...doc.workflows, 'ci.yml': { ...ci, checked_at: NOW - HOUR } } };
     const own = byFile({ 'ci.yml': listing(failed) }, fine);
-    expect((await pollActions(ENV, turn, NOW + HOUR, own.fetch)).calls).toBe(ACTIONS_READS_PER_TICK);
+    // One request more: the failed run's jobs, which no read has told yet.
+    expect((await pollActions(ENV, turn, NOW + HOUR, own.fetch)).calls).toBe(ACTIONS_READS_PER_TICK + 1);
+    expect(own.asked).toEqual([failed.id]);
     const owned = own.calls.map((call) => fileOf(call.url));
     expect(owned[0]).toBe('ci.yml');
     expect(owned.filter((file) => file === 'ci.yml')).toHaveLength(1);
@@ -602,7 +503,7 @@ describe('a failing workflow', () => {
     const due = { ...doc, states: { ...doc.states, checked_at: NOW - ACTIONS_STATES_INTERVAL_MS } };
     const both = byFile({ states: statesListing(), 'ci.yml': listing(failed) }, fine);
     const listed = await pollActions(ENV, due, NOW + HOUR, both.fetch);
-    expect(listed).toMatchObject({ calls: ACTIONS_READS_PER_TICK, outcome: 'ok' });
+    expect(listed).toMatchObject({ calls: ACTIONS_READS_PER_TICK + 1, outcome: 'ok' });
     expect(both.calls.slice(0, 2).map((call) => fileOf(call.url))).toEqual(['states', 'ci.yml']);
     expect(listed.doc.states.checked_at).toBe(NOW + HOUR);
   });
@@ -610,12 +511,13 @@ describe('a failing workflow', () => {
   it('keeps the tick within ACTIONS_CALLS_PER_TICK when every workflow fails and the listing is due', async () => {
     const failing = await readAll(NO_ACTIONS, NOW, listing(run('failure', NOW - HOUR)));
     const due = { ...failing, states: { ...failing.states, checked_at: NOW - ACTIONS_STATES_INTERVAL_MS } };
-    const { fetch, calls } = byFile({
+    const { fetch, calls, asked } = byFile({
       states: statesListing(),
       ...Object.fromEntries(ACTIONS_WORKFLOWS.map(({ file }) => [file, listing(run('failure', NOW - HOUR))])),
     });
     const result = await pollActions(ENV, due, NOW + HOUR, fetch);
     expect(result.calls).toBe(ACTIONS_CALLS_PER_TICK);
+    expect(asked).toHaveLength(ACTIONS_JOB_READS_MAX);
     expect(calls[0] === undefined ? '' : fileOf(calls[0].url)).toBe('states');
     // The failing workflows read again are those read least recently.
     const reread = calls.slice(1).map((call) => fileOf(call.url));
@@ -626,7 +528,7 @@ describe('a failing workflow', () => {
     // The next tick takes the next ones: no failing workflow waits more than a few ticks.
     const after = await pollActions(ENV, result.doc, NOW + 90 * MIN, fetch);
     expect(after.calls).toBe(ACTIONS_CALLS_PER_TICK);
-    const second = calls.slice(ACTIONS_CALLS_PER_TICK).map((call) => fileOf(call.url));
+    const second = calls.slice(ACTIONS_READS_PER_TICK).map((call) => fileOf(call.url));
     expect(second.filter((file) => reread.includes(file))).toEqual([]);
   });
 
@@ -639,7 +541,7 @@ describe('a failing workflow', () => {
     });
     const result = await pollActions(ENV, doc, NOW + 60 * MIN, next.fetch);
     expect(result).toMatchObject({
-      calls: 2,
+      calls: 3,
       outcome: 'http_502',
       doc: { consecutive_failures: 1, next_read_at: NOW + 90 * MIN, last_http_status: 502 },
     });

@@ -84,7 +84,9 @@ serviceTest('tells Home that nobody can log in until its Access application exis
   fakeBackupCopies(test.binding('BACKUP_COPIES'));
   fakeWatch(test);
   const service = await test.start({ env: { DEV_AUTH_BYPASS: 'false', ACCESS_AUDIENCE: '' } });
-  expect((await status(service)).signals).toMatchObject([{ code: 'access_not_configured' }]);
+  expect((await status(service)).signals).toMatchObject([
+    { code: 'access_not_configured', metrics: { access_audience: 1 } },
+  ]);
 });
 
 serviceTest('runs the paper flow end to end and creates one reading task with summary', async (test) => {

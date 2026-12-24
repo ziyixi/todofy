@@ -467,8 +467,7 @@ def capability(raw: object, name: str, app: str) -> dict:
         job = raw.get("job")
         require(job is None or raw["by"] == "self", f"{field} job")
         return {"opt_out": None, "by": raw["by"], "job": None if job is None else identifier(job, f"{field} job")}
-    # `group` is the private applications' until their own change drops it; nothing reads it (the domain is the group).
-    fields(raw, {"group", "order"}, {"order"}, field)
+    fields(raw, {"order"}, {"order"}, field)
     return {"opt_out": None, "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order")}
 
 
@@ -501,23 +500,14 @@ def data_stores(raw: object, field: str) -> list[dict]:
 
 
 def vps_block(raw: object, stores: list[dict] | None, profile: str, field: str) -> dict | None:
-    """The app's side of the VPS: that it has k3s workloads, and the volume claims its data lives in. An app that
-    declares its stores names the claims there; one that does not yet (a private application) lists them here."""
+    """The app's side of the VPS: that it has k3s workloads, and the volume claims its data lives in, which are the
+    `volume:` rows of its stores."""
     volumes = [row["where"].removeprefix("volume:") for row in stores or [] if row["where"].startswith("volume:")]
     if raw is None:
         if not volumes and (stores is None or profile != "vps-service"):
             return None
         raw = {}
-    raw = fields(raw, {"namespace", "volumes"}, {"volumes"} if stores is None else set(), field)
-    if stores is None:
-        volumes = raw["volumes"]
-        require(
-            isinstance(volumes, list)
-            and all(isinstance(v, str) and ID.fullmatch(v) for v in volumes)
-            and len(set(volumes)) == len(volumes),
-            f"{field} volumes",
-        )
-    require(stores is None or "volumes" not in raw, f"{field} volumes")
+    raw = fields(raw, {"namespace"}, set(), field)
     namespace = raw.get("namespace")
     if namespace is not None:
         identifier(namespace, f"{field} namespace")

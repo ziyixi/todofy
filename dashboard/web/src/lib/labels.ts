@@ -101,6 +101,25 @@ export const SEVERITY: Readonly<Record<OpsSeverity, { label: string; tone: Tone 
   info: { label: '提示', tone: 'info' },
 };
 
+/** The workflows Home reads on main, by their name in config/github-workflows.toml; each one's codes and metrics follow. */
+const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
+  ci: ' CI 与发布',
+  reconcile: '每日核对',
+  content_config: ' Newsletter 内容配置发布',
+  vps_drill: '干净 VPS 安装演练',
+  account_drill: '新账户重建演练',
+  code_backup: '代码仓库备份',
+  infra_auto_apply: '基础设施自动应用',
+  deploy_state: '线上状态记账',
+  secrets_sync: '密钥同步',
+  settings: '设置发布',
+  deploy: '发布控制器',
+  private_ops: '私有应用定时运维',
+  dependency_audit: '依赖漏洞审计',
+  branch_cleanup: '分支清理',
+  tasks_mac: ' Tasks Mac 应用发布',
+};
+
 const SIGNALS: Readonly<Record<string, string>> = {
   website_sync_stale: '网站内容检查已过期',
   website_sync_failed: '网站内容同步失败',
@@ -265,8 +284,9 @@ const SIGNALS: Readonly<Record<string, string>> = {
   quota_warning: '存储用量已达配额的 80%',
   quota_exceeded: '存储用量已达配额',
   scan_stale: '空间占用超过一周未重算',
+  // every page that takes the owner's login (packages/edge-auth owner-app)
+  access_not_configured: '网页登录的设置不全',
   // newsletter console
-  access_not_configured: '控制台访问控制未配置',
   ui_unavailable: '控制台页面不可用',
   upstream_not_configured: '控制台未配置 Newsletter 地址',
   // dashboard digest items
@@ -287,21 +307,10 @@ const SIGNALS: Readonly<Record<string, string>> = {
   ops_cap_exhausted: '运维调用用完了上限',
   ops_out_of_window: '运维时间窗外有调用',
   ops_policy_invalid: '运维策略缺失或无效',
-  actions_ci_failed: 'main 上的 CI 与发布失败',
-  actions_reconcile_failed: 'main 上的每日核对失败',
-  actions_content_config_failed: 'main 上的 Newsletter 内容配置发布失败',
-  actions_vps_drill_failed: 'main 上的干净 VPS 安装演练失败',
-  actions_account_drill_failed: 'main 上的新账户重建演练失败',
-  actions_code_backup_failed: 'main 上的代码仓库备份失败',
-  actions_infra_auto_apply_failed: 'main 上的基础设施自动应用失败',
-  actions_deploy_state_failed: 'main 上的线上状态记账失败',
-  actions_secrets_sync_failed: 'main 上的密钥同步失败',
-  actions_settings_failed: 'main 上的设置发布失败',
-  actions_deploy_failed: 'main 上的发布控制器失败',
-  actions_private_ops_failed: 'main 上的私有应用定时运维失败',
-  actions_dependency_audit_failed: 'main 上的依赖漏洞审计失败',
-  actions_branch_cleanup_failed: 'main 上的分支清理失败',
-  actions_tasks_mac_failed: 'main 上的 Tasks Mac 应用发布失败',
+  ...Object.fromEntries(
+    Object.entries(ACTIONS_WORKFLOW).map(([name, label]) => [`actions_${name}_failed`, `main 上的${label}失败`]),
+  ),
+  actions_no_runner: 'GitHub 没给任务分到机器',
   actions_schedule_missed: '定时工作流超时没有运行',
   actions_workflow_disabled: 'main 上有必须保持开启的工作流被停用',
   actions_unavailable: 'GitHub Actions 状态读取失败',
@@ -717,6 +726,12 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   auto_recheck: counter('自动复查（1 是）'),
   percent: counter('比例', 'percent'),
   capacity_accounting_available: counter('容量统计可用（1 是）'),
+  // access_not_configured's: the Worker settings that let no owner in (packages/edge-auth owner-app)
+  access_issuer: counter('ACCESS_ISSUER 缺少或不合格（1 是）'),
+  access_audience: counter('ACCESS_AUDIENCE 缺少或不合格（1 是）'),
+  access_owner: counter('ACCESS_OWNER 缺少或不合格（1 是）'),
+  access_owner_aliases: counter('ACCESS_OWNER_ALIASES 不合格（1 是）'),
+  dev_auth_bypass: counter('DEV_AUTH_BYPASS 在线上开着（1 是）'),
   // Mail Hero's pending_stale and Todofy's due_backlog; Personal MCP's subscription_rejected; the website sync's run
   oldest_age_seconds: counter('最久待处理', 'seconds'),
   rpc_code: counter('RPC 错误码', 'id'),
@@ -725,22 +740,34 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   failure: counter('失败（1 是）'),
   startup_failure: counter('未能启动（1 是）'),
   workflow_id: counter('工作流编号', 'id'),
+  failed_job: counter('失败的任务', 'id'),
+  failed_step: counter('失败的步骤', 'id'),
+  failed_job_2: counter('第 2 个失败的任务', 'id'),
+  failed_step_2: counter('第 2 个任务失败的步骤', 'id'),
+  failed_job_3: counter('第 3 个失败的任务', 'id'),
+  failed_step_3: counter('第 3 个任务失败的步骤', 'id'),
   rate_limited: counter('被限流（1 是）'),
   workflows_disabled: counter('被停用的工作流'),
   // actions_schedule_missed's metrics: how many, and each one's hours since GitHub last started it by itself, by its
   // name in config/github-workflows.toml
   workflows_overdue: counter('超时没有运行的工作流'),
-  deploy_hours: counter('发布控制器距上次运行（小时）'),
-  deploy_state_hours: counter('线上状态记账距上次运行（小时）'),
-  reconcile_hours: counter('每日核对距上次运行（小时）'),
-  private_ops_hours: counter('私有应用定时运维距上次运行（小时）'),
-  secrets_sync_hours: counter('密钥同步距上次运行（小时）'),
-  settings_hours: counter('设置发布距上次运行（小时）'),
-  code_backup_hours: counter('代码备份距上次运行（小时）'),
-  dependency_audit_hours: counter('依赖审计距上次运行（小时）'),
-  vps_drill_hours: counter('干净 VPS 演练距上次运行（小时）'),
-  account_drill_hours: counter('新账户重建演练距上次运行（小时）'),
-  branch_cleanup_hours: counter('分支清理距上次运行（小时）'),
+  ...Object.fromEntries(
+    Object.entries(ACTIONS_WORKFLOW).map(([name, label]) => [
+      `${name}_hours`,
+      counter(`${label.trim()}距上次运行（小时）`),
+    ]),
+  ),
+  // The private repository's own, which its release receipt reports (config/github-workflows.toml)
+  private_branch_cleanup_hours: counter('私有仓库分支清理距上次运行（小时）'),
+  // actions_no_runner's: how many wait for a machine of GitHub's, the longest wait, and each one's
+  workflows_waiting: counter('在等机器的工作流'),
+  waiting_hours: counter('最久等了（小时）'),
+  ...Object.fromEntries(
+    Object.entries(ACTIONS_WORKFLOW).map(([name, label]) => [
+      `${name}_waiting_hours`,
+      counter(`${label.trim()}等机器（小时）`),
+    ]),
+  ),
   // Home's own conditions (worker digest.ts, guardrails/conditions.ts and selftest.ts, ops-policy.ts)
   minutes_since: counter('距上次检查（分钟）'),
   total: counter('差异合计'),

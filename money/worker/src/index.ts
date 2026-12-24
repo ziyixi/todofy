@@ -27,7 +27,10 @@ export const MoneyUiApi = apiEntrypoint<Env>({ ...API, object: moneyState });
 export const Ops = opsEntrypoint<Env>({
   status: async (env) => {
     const report = await moneyState(env).report();
-    return appStatus({ ...report, access: await service.configured(env), host: env.PUBLIC_HOST ?? null }, Date.now());
+    return appStatus(
+      { ...report, accessProblems: service.accessProblems(env), host: env.PUBLIC_HOST ?? null },
+      Date.now(),
+    );
   },
 });
 

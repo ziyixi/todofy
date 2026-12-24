@@ -74,6 +74,7 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
   d1_store_over_limit: ['stores_over_limit'],
   r2_store_over_limit: ['stores_over_limit'],
   setting_refused: ['count'],
+  actions_no_runner: ['workflows_waiting'],
 };
 /** Newsletter record batches: a new revision means new records, a lower count alone does not. */
 export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_unknown', 'newsletter_side_effect_unknown'];

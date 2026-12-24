@@ -13,8 +13,8 @@ name: Deploy
 # (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
 # commit releases at once. Home waits for its private source's release, which the private lane does first; while the
 # private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
-# run waits out the same backoff). Each run on main also dispatches the listed workflows whose schedule GitHub skipped
-# (job `schedules`). Any other branch only reads and prints.
+# run waits out the same backoff). Each run on main also dispatches the listed workflows whose schedule GitHub skipped,
+# and starts the runs again that GitHub gave no machine (job `schedules`). Any other branch only reads and prints.
 on:
   push:
     branches: ['**']
@@ -1206,15 +1206,17 @@ jobs:
 
   # GitHub starts this repository's scheduled runs hours late and skips some. Each run on main dispatches every listed
   # workflow whose newest run that a schedule or a job token started is older than its redispatch_hours
-  # (config/github-workflows.toml); Home counts that run like a scheduled one. A failed GitHub answer is printed and
-  # passed over: Home's actions_schedule_missed stays the alarm.
+  # (config/github-workflows.toml); Home counts that run like a scheduled one. It also runs the failed jobs again of a
+  # workflow Home reads whose newest run got no machine from GitHub (about half the macOS jobs in December 2026), every
+  # hour or two for three days. A failed GitHub answer is printed and passed over: Home's actions_schedule_missed and
+  # actions_no_runner stay the alarm.
   schedules:
-    name: Start the scheduled workflows GitHub skipped
+    name: Start what GitHub skipped or gave no machine
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write # reads the listed workflows' runs and dispatches the ones whose schedule GitHub skipped
+      actions: write # reads the listed workflows' runs; dispatches one GitHub skipped, re-runs one it gave no machine
       contents: read # the workflow list and the script
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1224,7 +1226,7 @@ jobs:
           sparse-checkout: |
             /.github/scripts/redispatch.py
             /config/github-workflows.toml
-      - name: Dispatch the workflows whose schedule GitHub skipped
+      - name: Dispatch the skipped schedules and re-run the runs without a machine
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/redispatch.py

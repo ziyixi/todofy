@@ -511,11 +511,10 @@ provider content is returned. Unit and real-binding runtime tests cover the adap
 ## 3k. Newsletter console
 
 Source: `newsletter-console/worker/src/index.ts`. `status()` reports the console's own
-availability: whether an owner request can be verified (the owner surface's verifier answers a request without a
-login from its policy alone, no network), whether `NEWSLETTER_ORIGIN` is an exact https origin, and whether the page
-is served: `PUBLIC_HOST` is a plain host name (the owner surface answers 404 to every other host) and the static assets
-answer the page. Each missing one is a critical signal: `access_not_configured`, `upstream_not_configured`,
-`ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
+availability: whether an owner request can be verified (edge-auth's `problems` reads the settings alone, no network),
+whether `NEWSLETTER_ORIGIN` is an exact https origin, and whether the page is served: `PUBLIC_HOST` is a plain host name
+(the owner surface answers 404 to every other host) and the static assets answer the page. Each missing one is a critical
+signal: `access_not_configured` (whose metrics name the wrong settings), `upstream_not_configured`, `ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
 nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilities or backup (the console holds no data);
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 The tests with faults (`newsletter-console/faults/`) cover it.

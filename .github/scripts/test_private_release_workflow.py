@@ -302,7 +302,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             *cluster_only,
             "release",
             "publish",
-            "finish-worker",
             "verify",
             "infra-plan",
             "infra-apply",
@@ -424,7 +423,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "artifact-check",
             "release",
             "publish",
-            "finish-worker",
             "verify",
             "data-check",
             "restore-check",
@@ -447,7 +445,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                             "PRIVATE_ARTIFACT_CHECK"
                             if operation == "artifact-check"
                             else "PRIVATE_PUBLICATION"
-                            if operation in {"release", "publish", "finish-worker"}
+                            if operation in {"release", "publish"}
                             else "PRIVATE_OPERATION"
                         )
                         expected = f"::error::{outcome}_FAILED\n" if status else f"::notice::{outcome}_COMPLETE\n"
@@ -456,19 +454,17 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                         self.assertEqual((captured, left), (True, False))
 
     def test_an_installing_operation_refuses_to_start_without_its_secret_settings(self):
-        installing = ("release", "finish-worker")
         with tempfile.TemporaryDirectory() as directory:
-            for operation in installing:
-                for setting in ("PRIVATE_DEPLOY_VARS", "K3S_CLUSTER_CA"):
-                    with self.subTest(operation=operation, setting=setting):
-                        # GitHub passes a missing secret as an empty string.
-                        result, captured, left = self.operate(
-                            directory, operation, 0, "synthetic\n", settings={setting: ""}
-                        )
-                        self.assertEqual(result.returncode, 1)
-                        self.assertEqual(result.stdout + result.stderr, f"::error::{setting}_MISSING\n")
-                        # The entry point never ran.
-                        self.assertEqual((captured, left), (False, False))
+            for setting in ("PRIVATE_DEPLOY_VARS", "K3S_CLUSTER_CA"):
+                with self.subTest(setting=setting):
+                    # GitHub passes a missing secret as an empty string.
+                    result, captured, left = self.operate(
+                        directory, "release", 0, "synthetic\n", settings={setting: ""}
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout + result.stderr, f"::error::{setting}_MISSING\n")
+                    # The entry point never ran.
+                    self.assertEqual((captured, left), (False, False))
             # Every other operation keeps running without them, as before.
             for operation in ("k3s-check", "verify", "publish", "infra-plan"):
                 with self.subTest(operation=operation):
@@ -513,7 +509,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(self.deploy["observer-access"]["with"]["operation"], "k3s-apply")
         self.assertEqual(optional & set(self.deploy["services-tunnel-secret"]["secrets"]), {"CF_API_TOKEN"})
         self.assertEqual(self.deploy["services-tunnel-secret"]["with"]["operation"], "k3s-sync-services-tunnel")
-        settings = {"release", "finish-worker"}
+        settings = {"release"}
         infra = settings | {
             "infra-plan",
             "infra-apply",
@@ -1272,7 +1268,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_only_a_release_that_must_move_forward_checks_its_source(self):
         """private-release.yml's source defaults to the caller's commit and require_forward to false; the Private lane's
         release passes its source and true, Private operations passes the newest green commit and requires the forward
-        check exactly for the operations that write a release record (`release`, `finish-worker`), and CI's Observer
+        check exactly for the operation that writes a release record (`release`), and CI's Observer
         workload access and tunnel secret sync in Deploy pass the platform release's source and no forward check."""
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         inputs = publisher["on"]["workflow_call"]["inputs"]
@@ -1293,7 +1289,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 ("private-deploy.yml", "release"): ("${{ needs.select.outputs.source }}", "true"),
                 ("private-ops.yml", "operate"): (
                     "${{ needs.context.outputs.source }}",
-                    "${{ inputs.operation == 'release' || inputs.operation == 'finish-worker' }}",
+                    "${{ inputs.operation == 'release' }}",
                 ),
             },
         )
@@ -1301,9 +1297,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         expression = operations["jobs"]["operate"]["with"]["require_forward"]
         for operation in operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]:
             with self.subTest(operation=operation):
-                self.assertIs(
-                    evaluate(expression, {"inputs.operation": operation}), operation in ("release", "finish-worker")
-                )
+                self.assertIs(evaluate(expression, {"inputs.operation": operation}), operation == "release")
         context = operations["jobs"]["context"]
         self.assertEqual(context["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(context["outputs"]["source"], "${{ steps.source.outputs.source }}")

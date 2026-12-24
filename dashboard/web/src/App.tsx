@@ -213,7 +213,7 @@ function Page(props: TabContentProps) {
     case 'releases':
       return <ReleasesView registry={registry} now={now} />;
     case 'schedules':
-      return <SchedulesView now={now} />;
+      return <SchedulesView rhythm={route.rhythm} now={now} />;
     default:
       return <TabContent {...props} />;
   }

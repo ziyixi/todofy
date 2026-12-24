@@ -13,12 +13,15 @@
  * - An assistant whose scheduler is only an alarm holds none of the times: it asks what is due (`next`) and is handed its
  *   tasks one by one, an owed one like any other. A task is one assistant's (`assistant`) until it is handed over (`hand`).
  *
+ * - A reminder (`once_at`) is a task that comes once. Nobody has to stop it: it is over once it was told, or is too late
+ *   to be. Only `set` adds one, so no scheduler's list knows it: `sync` leaves it alone, and `offer` hands it to nobody.
+ *
  * Only the assistant's own tasks belong here. The scheduled runs of the owner's Claude projects, the GitHub workflows
  * and the apps' own crons are watched by Home and never mixed in. Every name and code is data from the assistant.
  */
 import { ProtocolError } from '@modelcontextprotocol/server';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
-import { dueBetween, lastDue, nextDue, parseSchedule, type Schedule } from './cron.ts';
+import { dueBetween, lastDue, nextDue, onceAt, parseSchedule, type Schedule } from './cron.ts';
 
 export type ScheduleStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
@@ -56,6 +59,8 @@ export const SYNC_MS = 7 * DAY_MS;
 /** A task runs at most hourly. */
 const RUNS_A_DAY = 24;
 const RULE_DEFAULTS = { make_up: 'rerun', grace_minutes: 30, valid_minutes: 12 * 60, evidence: 'checkin' } as const;
+/** A reminder told late is still better than one that never comes. */
+const REMINDER_DEFAULTS = { ...RULE_DEFAULTS, valid_minutes: 24 * 60 } as const;
 
 /** A registered task with who runs it, for the assistant's own reads. */
 export type RegisteredTask = records.ReadSchedulesResponse['tasks'][number] &
@@ -84,6 +89,8 @@ export interface TaskChange extends TaskRule {
   readonly channel?: string | undefined;
   readonly name?: string | undefined;
   readonly cron?: string | undefined;
+  /** The one time a reminder comes at, in place of a cron. */
+  readonly at?: number | undefined;
   readonly enabled?: boolean | undefined;
 }
 
@@ -104,6 +111,8 @@ type TaskRow = {
   watched_since: number | null;
   settled_to: number;
   seen_at: number;
+  /** The one time of a reminder; null for a task that comes again. */
+  once_at: number | null;
 };
 type RunRow = {
   task: string;
@@ -141,7 +150,18 @@ export interface StartAnswer {
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null): string | null => (ms === null ? null : iso(ms));
-const scheduleOf = (row: Pick<TaskRow, 'cron' | 'zone'>): Schedule => ({ cron: row.cron, zone: row.zone });
+const scheduleOf = (row: Pick<TaskRow, 'cron' | 'zone' | 'once_at'>): Schedule => ({
+  cron: row.cron,
+  zone: row.zone,
+  once: row.once_at ?? undefined,
+});
+
+/**
+ * How long before its time a task may start. A reminder for a few minutes on (「五分钟后再提醒我」) waits at least half of
+ * them: the run that set it asks for the next task at once.
+ */
+export const earlyMs = ({ once_at, seen_at }: Pick<TaskRow, 'once_at' | 'seen_at'>): number =>
+  once_at === null ? EARLY_MS : Math.min(EARLY_MS, Math.max(0, (once_at - seen_at) / 2));
 
 /** Whether the run may start (again) at `now` by the task's rule. */
 function canMakeUp(run: RunRow, makeUp: MakeUp, now: number): boolean {
@@ -180,7 +200,8 @@ export class ScheduleStore {
         watched_since INTEGER,
         settled_to INTEGER NOT NULL,
         seen_at INTEGER NOT NULL,
-        assistant TEXT
+        assistant TEXT,
+        once_at INTEGER
       );
       CREATE TABLE IF NOT EXISTS scheduled_runs (
         task TEXT NOT NULL,
@@ -198,8 +219,12 @@ export class ScheduleStore {
       );
     `);
     const columns = storage.sql.exec<{ name: string }>('PRAGMA table_info(scheduled_tasks)').toArray();
-    if (!columns.some((column) => column.name === 'assistant'))
-      storage.sql.exec('ALTER TABLE scheduled_tasks ADD COLUMN assistant TEXT');
+    for (const [name, type] of [
+      ['assistant', 'TEXT'],
+      ['once_at', 'INTEGER'],
+    ] as const)
+      if (!columns.some((column) => column.name === name))
+        storage.sql.exec(`ALTER TABLE scheduled_tasks ADD COLUMN ${name} ${type}`);
   }
 
   /** The task says it starts; the answer says whether to go on, and which other runs are owed to `assistant`. */
@@ -217,7 +242,8 @@ export class ScheduleStore {
         ...begun,
         due_at: isoOrNull(begun.due_at),
         owed: this.offer(row.task, assistant ?? row.assistant, now),
-        sync_due: now - row.seen_at > SYNC_MS,
+        // In no scheduler's list, a reminder says nothing of how old the last one is.
+        sync_due: row.once_at === null && now - row.seen_at > SYNC_MS,
       };
     });
   }
@@ -242,32 +268,47 @@ export class ScheduleStore {
       });
   }
 
-  /** Alarm dispatch needs the enabled tasks without settling runs in other channels as `registered` does. */
-  enabledTasks(): TaskRow[] {
-    return this.tasks().filter((row) => row.enabled === 1);
+  /**
+   * The enabled tasks, but for the reminders that are over. Alarm dispatch needs them without settling runs in other
+   * channels as `registered` does.
+   */
+  enabledTasks(now: number): TaskRow[] {
+    return this.tasks().filter((row) => row.enabled === 1 && !this.over(row, now));
+  }
+
+  /** What the reminder `task` is about, in its name, and the owner's zone; null for a task that comes again. */
+  reminder(task: string): Pick<TaskRow, 'name' | 'zone'> | null {
+    const { once_at, name, zone } = this.known(task);
+    return once_at === null ? null : { name, zone };
   }
 
   /**
-   * Starts the run `assistant` is to do next, of its own tasks alone: one that is due, or owed. The one that is worth
-   * making up for the shortest time goes first; null when there is none left.
+   * Starts the run `assistant` is to do next, of its own tasks alone: one that is due, or owed. A reminder goes first: it
+   * is one sentence, and tied to the minute. Then the one that is worth making up for the shortest time; null when there
+   * is none left.
    */
   next(assistant: string, now: number, channel?: string): StartAnswer | null {
     return this.storage.transactionSync(() => {
-      const open = this.enabledTasks()
+      const open = this.enabledTasks(now)
         .filter((row) => row.assistant === assistant && (channel === undefined || row.channel === channel))
         .flatMap((row) => {
-          this.settle(row, Math.max(now, lastDue(scheduleOf(row), now + EARLY_MS) ?? now));
+          this.settle(row, Math.max(now, lastDue(scheduleOf(row), now + earlyMs(row)) ?? now));
           const run = this.newest(row.task);
           const state = run === undefined ? null : stateOf(run, row.make_up, now);
           return run !== undefined && (state === 'waiting' || state === 'owed')
             ? [{ row, until: run.valid_until }]
             : [];
         })
-        .sort((a, b) => a.until - b.until)[0];
+        .sort((a, b) => Number(a.row.once_at === null) - Number(b.row.once_at === null) || a.until - b.until)[0];
       this.purge(now);
       if (open === undefined) return null;
-      // There is no list to compare with here: the registry is the schedule, and handing a task out confirms it.
-      this.storage.sql.exec('UPDATE scheduled_tasks SET seen_at=? WHERE task=?', now, open.row.task);
+      // There is no list to compare with here: the registry is the schedule, and handing a task out confirms it. A
+      // reminder keeps the time it was set at (earlyMs).
+      this.storage.sql.exec(
+        'UPDATE scheduled_tasks SET seen_at=? WHERE task=? AND once_at IS NULL',
+        now,
+        open.row.task,
+      );
       const begun = this.begin(open.row, now);
       return {
         task: open.row.task,
@@ -294,37 +335,69 @@ export class ScheduleStore {
 
   /**
    * Changes one task, or adds one, where the registry itself is the schedule and no scheduler's list says it: the new
-   * time holds from now on. Refused with a reason a caller can act on.
+   * time holds from now on, and a reminder that gets one comes again, also one that was over or called off. Refused with
+   * a reason a caller can act on.
    */
   set(change: TaskChange, assistant: string, now: number): { created: boolean; next_at: string | null } {
     return this.storage.transactionSync(() => {
       const before = this.tasks().find((row) => row.task === change.task);
       const name = change.name ?? before?.name;
-      const cron = change.cron ?? (before === undefined ? undefined : cronOf(before));
-      if (name === undefined || cron === undefined)
-        throw new ProtocolError(-32602, 'A new task needs its name and its cron.');
+      if (name === undefined || (before ?? change.cron ?? change.at) === undefined)
+        throw new ProtocolError(
+          -32602,
+          'A new task needs its name and its cron, or its name and the time it comes at.',
+        );
+      const schedule = timeOf(change, before, now);
       const defaults = before ?? { trigger_id: `own-${change.task}`, enabled: 1, channel: NO_CHANNEL, assistant };
       const entry = {
         ...change,
         name,
-        cron,
-        enabled: change.enabled ?? defaults.enabled === 1,
+        enabled: change.enabled ?? (change.at !== undefined || defaults.enabled === 1),
         trigger_id: defaults.trigger_id,
       };
-      const schedule = parseSchedule(cron);
       const reason = this.refusal(before, schedule, now);
       if (schedule === null || reason !== null)
         throw new ProtocolError(-32602, `The task was not changed: ${reason ?? 'cron_not_read'}.`);
-      if (before !== undefined) this.settle(before, now);
+      if (before !== undefined) {
+        this.settle(before, now);
+        if (change.enabled === true && change.at === undefined) this.refusePast(before, now);
+      }
       const channel = change.channel ?? defaults.channel;
       const after = this.merged(before, entry, schedule, { channel, assistant: defaults.assistant }, now);
       this.put(after);
       if (before === undefined) this.watched(after, now);
+      if (after.once_at !== null) this.reminderChanged(after, change, now);
       return {
         created: before === undefined,
         next_at: after.enabled === 1 ? isoOrNull(nextDue(schedule, now)) : null,
       };
     });
+  }
+
+  /**
+   * Makes room for `added` new tasks and names what is gone, with its runs: the reminders that were over VIEW_MS ago, and
+   * while the registry is full the oldest others that are over.
+   */
+  dropReminders(now: number, added = 1): string[] {
+    return this.storage.transactionSync(() => {
+      const rows = this.tasks();
+      const full = rows.length - (TASKS_MAX - added);
+      const gone = rows
+        .filter((row) => row.once_at !== null && (row.enabled === 0 || this.over(row, now)))
+        .sort((a, b) => (a.once_at ?? 0) - (b.once_at ?? 0))
+        .filter((row, index) => index < full || (row.once_at ?? 0) < now - VIEW_MS)
+        .map((row) => row.task);
+      for (const task of gone) {
+        this.storage.sql.exec('DELETE FROM scheduled_tasks WHERE task=?', task);
+        this.storage.sql.exec('DELETE FROM scheduled_runs WHERE task=?', task);
+      }
+      return gone;
+    });
+  }
+
+  /** How many of the tasks a scheduler lists are not registered yet. */
+  unknownOf(listed: readonly ListedTask[]): number {
+    return listed.filter((entry) => this.rowOf(entry) === undefined).length;
   }
 
   /** Which assistant `task` belongs to; null when that is not known. */
@@ -373,7 +446,8 @@ export class ScheduleStore {
 
   /**
    * The task says how it ended. That is the run under way, also when the task's next time has come meanwhile. One that
-   * was due and never said it started is taken as started now, unless an end was just told: that one is told again.
+   * was due and never said it started is taken as started now, unless an end was just told: that one is told again. Not
+   * so a reminder: an end without a start is of the time it was moved away from, and it is still to be told.
    */
   finish(key: string, outcome: 'done' | 'failed', code: string | null, now: number): Record<string, unknown> {
     return this.storage.transactionSync(() => {
@@ -382,7 +456,7 @@ export class ScheduleStore {
       let run = this.newest(row.task);
       if ((run?.starts ?? 0) === 0) {
         run = this.underWay(row.task, now);
-        if (run === undefined && !this.justEnded(row.task, now)) {
+        if (run === undefined && row.once_at === null && !this.justEnded(row.task, now)) {
           this.begin(row, now);
           run = this.newest(row.task);
         }
@@ -425,7 +499,7 @@ export class ScheduleStore {
       for (const entry of listed) {
         const before = this.rowOf(entry);
         const schedule = parseSchedule(entry.cron);
-        const reason = this.refusal(before, schedule, now);
+        const reason = (before?.once_at ?? null) !== null ? 'comes_once' : this.refusal(before, schedule, now);
         if (schedule === null || reason !== null) {
           refused.push({ trigger_id: entry.trigger_id, reason: reason ?? 'cron_not_read' });
           continue;
@@ -438,7 +512,8 @@ export class ScheduleStore {
       }
       const listedIds = new Set(listed.map((entry) => entry.trigger_id));
       const stopped = this.tasks()
-        .filter((row) => row.channel === channel && row.enabled === 1 && !listedIds.has(row.trigger_id))
+        .filter((row) => row.channel === channel && row.enabled === 1 && row.once_at === null)
+        .filter((row) => !listedIds.has(row.trigger_id))
         .map((row) => {
           this.settle(row, now);
           this.storage.sql.exec('UPDATE scheduled_tasks SET enabled=0 WHERE task=?', row.task);
@@ -453,47 +528,54 @@ export class ScheduleStore {
   view(now: number, since = now - VIEW_MS): records.ReadSchedulesResponse {
     return this.storage.transactionSync(() => {
       const rows = this.tasks();
-      const seen = rows.map((row) => row.seen_at);
+      // A reminder is in no scheduler's list, so setting one compares nothing.
+      const seen = rows.filter((row) => row.once_at === null).map((row) => row.seen_at);
+      const tasks = rows.map((row) => {
+        this.settle(row, now);
+        const enabled = row.enabled === 1 && !this.over(row, now);
+        return {
+          task: row.task,
+          name: row.name,
+          channel: row.channel,
+          cron: row.cron,
+          time_zone: row.zone,
+          enabled,
+          make_up: row.make_up,
+          grace_minutes: row.grace_minutes,
+          valid_minutes: row.valid_minutes,
+          watched_since: isoOrNull(row.watched_since),
+          next_at: enabled ? isoOrNull(nextDue(scheduleOf(row), now)) : null,
+          runs: this.runs(row.task, since).map((run) => ({
+            due_at: iso(run.due_at),
+            state: stateOf(run, row.enabled === 1 ? row.make_up : 'none', now),
+            made_up: run.made_up === 1,
+            starts: run.starts,
+            started_at: isoOrNull(run.started_at),
+            finished_at: isoOrNull(run.finished_at),
+            code: run.code,
+          })),
+          last_done_at: isoOrNull(this.lastDone(row.task)),
+          upcoming: enabled ? dueBetween(scheduleOf(row), now, now + DAY_MS).map(iso) : [],
+          ...(row.once_at === null ? {} : { once_at: iso(row.once_at) }),
+        };
+      });
       return {
         generated_at: iso(now),
         last_sync_at: seen.length === 0 ? null : iso(Math.max(...seen)),
-        tasks: rows.map((row) => {
-          this.settle(row, now);
-          return {
-            task: row.task,
-            name: row.name,
-            channel: row.channel,
-            cron: row.cron,
-            time_zone: row.zone,
-            enabled: row.enabled === 1,
-            make_up: row.make_up,
-            grace_minutes: row.grace_minutes,
-            valid_minutes: row.valid_minutes,
-            watched_since: isoOrNull(row.watched_since),
-            next_at: row.enabled === 1 ? isoOrNull(nextDue(scheduleOf(row), now)) : null,
-            runs: this.runs(row.task, since).map((run) => ({
-              due_at: iso(run.due_at),
-              state: stateOf(run, row.enabled === 1 ? row.make_up : 'none', now),
-              made_up: run.made_up === 1,
-              starts: run.starts,
-              started_at: isoOrNull(run.started_at),
-              finished_at: isoOrNull(run.finished_at),
-              code: run.code,
-            })),
-            last_done_at: isoOrNull(this.lastDone(row.task)),
-            upcoming: row.enabled === 1 ? dueBetween(scheduleOf(row), now, now + DAY_MS).map(iso) : [],
-          };
-        }),
+        // A reminder that is over is still switched on in its row.
+        tasks: tasks.toSorted((a, b) => Number(b.enabled) - Number(a.enabled)),
       };
     });
   }
 
   /** The registered tasks as `view` has them, each with its channel, its evidence and the assistant that runs it. */
   registered(now: number): RegisteredTask[] {
-    const views = new Map(this.view(now).tasks.map((task) => [task.task, task]));
-    return this.tasks().flatMap(({ task, channel, assistant, evidence }) => {
-      const view = views.get(task);
-      return view === undefined ? [] : [{ ...view, channel, assistant, evidence }];
+    const rows = new Map(this.tasks().map((row) => [row.task, row]));
+    return this.view(now).tasks.flatMap((view) => {
+      const row = rows.get(view.task);
+      return row === undefined
+        ? []
+        : [{ ...view, channel: row.channel, assistant: row.assistant, evidence: row.evidence }];
     });
   }
 
@@ -506,6 +588,40 @@ export class ScheduleStore {
 
   private tasks(): TaskRow[] {
     return this.storage.sql.exec<TaskRow>('SELECT * FROM scheduled_tasks ORDER BY enabled DESC, name, task').toArray();
+  }
+
+  /** Whether a reminder was told, also a few minutes early, or is too late to be. */
+  private over(row: TaskRow, now: number): boolean {
+    if (row.once_at === null) return false;
+    const run = this.newest(row.task);
+    if (run?.due_at !== row.once_at) return now >= row.once_at + row.valid_minutes * MINUTE_MS;
+    return !OPEN.has(stateOf(run, row.make_up, now));
+  }
+
+  /** A reminder whose time has come, and which was told or called off, is not switched on again: it would never come. */
+  private refusePast(row: TaskRow, now: number): void {
+    if (row.once_at === null || row.once_at > now || (row.enabled === 1 && !this.over(row, now))) return;
+    throw new ProtocolError(
+      -32602,
+      `The time of this reminder is past: it is ${iso(now)} now. Nothing was changed: send the new time as at.`,
+    );
+  }
+
+  /**
+   * What `change` makes of a reminder's runs. The time it was moved away from is owed no more; one it was told for early,
+   * which is not before the new time, keeps the moment it was told, else it would stand for the new one. One called off
+   * after its time, before it was told, was not missed.
+   */
+  private reminderChanged({ task, make_up }: TaskRow, { at, enabled }: TaskChange, now: number): void {
+    const { sql } = this.storage;
+    if (at !== undefined) {
+      sql.exec("DELETE FROM scheduled_runs WHERE task=? AND outcome IS NOT 'done'", task);
+      sql.exec('UPDATE OR REPLACE scheduled_runs SET due_at=finished_at WHERE task=? AND due_at>=?', task, at);
+    } else if (enabled === false) {
+      const run = this.newest(task);
+      if (run?.starts === 0 && OPEN.has(stateOf(run, make_up, now)))
+        sql.exec('DELETE FROM scheduled_runs WHERE task=? AND due_at=?', task, run.due_at);
+    }
   }
 
   private known(key: string): TaskRow {
@@ -534,12 +650,12 @@ export class ScheduleStore {
 
   private merged(
     before: TaskRow | undefined,
-    entry: ListedTask,
+    entry: Omit<ListedTask, 'cron'>,
     schedule: Schedule,
     { channel, assistant }: Pick<TaskRow, 'channel' | 'assistant'>,
     now: number,
   ): TaskRow {
-    const rule = before ?? RULE_DEFAULTS;
+    const rule = before ?? (schedule.once === undefined ? RULE_DEFAULTS : REMINDER_DEFAULTS);
     return {
       task: before?.task ?? entry.task ?? keyOf(entry.trigger_id),
       trigger_id: entry.trigger_id,
@@ -556,14 +672,15 @@ export class ScheduleStore {
       watched_since: before?.watched_since ?? null,
       settled_to: now,
       seen_at: now,
+      once_at: schedule.once ?? null,
     };
   }
 
   private put(row: TaskRow): void {
     this.storage.sql.exec(
       `INSERT OR REPLACE INTO scheduled_tasks (task, trigger_id, channel, name, cron, zone, enabled, make_up,
-        grace_minutes, valid_minutes, evidence, watched_since, settled_to, seen_at, assistant)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        grace_minutes, valid_minutes, evidence, watched_since, settled_to, seen_at, assistant, once_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       row.task,
       row.trigger_id,
       row.channel,
@@ -579,6 +696,7 @@ export class ScheduleStore {
       row.settled_to,
       row.seen_at,
       row.assistant,
+      row.once_at,
     );
   }
 
@@ -624,12 +742,16 @@ export class ScheduleStore {
 
   /**
    * Starts the run that is due by the task's time, else the newest one while it is still open: a run of the time the
-   * task had before a change is owed like any other. With neither, it is an extra run and nothing is recorded.
+   * task had before a change is owed like any other. With neither, it is an extra run and nothing is recorded; a
+   * reminder has none, so that a trigger left behind by one that was moved or called off tells nothing.
    */
   private begin(row: TaskRow, now: number): { due_at: number | null; go: boolean; reason: StartAnswer['reason'] } {
-    const extra = { due_at: null, go: true, reason: 'extra' } as const;
+    const extra =
+      row.once_at === null
+        ? ({ due_at: null, go: true, reason: 'extra' } as const)
+        : ({ due_at: null, go: false, reason: 'too_late' } as const);
     if (row.enabled === 0) return extra;
-    const last = lastDue(scheduleOf(row), now + EARLY_MS);
+    const last = lastDue(scheduleOf(row), now + earlyMs(row));
     if (last !== null && row.watched_since === null) this.watch(row, last, now);
     this.settle(row, Math.max(now, last ?? now));
     const run = this.newest(row.task);
@@ -659,7 +781,7 @@ export class ScheduleStore {
   private offer(self: string, assistant: string | null, now: number): OwedRun[] {
     const owed: (OwedRun & { until: number })[] = [];
     for (const row of this.tasks()) {
-      if (row.task === self || row.enabled === 0) continue;
+      if (row.task === self || row.enabled === 0 || row.once_at !== null) continue;
       if (assistant !== null && row.assistant !== null && row.assistant !== assistant) continue;
       this.settle(row, now);
       const run = this.newest(row.task);
@@ -731,6 +853,22 @@ export class ScheduleStore {
       .exec<RunRow>('SELECT * FROM scheduled_runs WHERE task=? ORDER BY due_at DESC LIMIT 1', task)
       .toArray()[0];
   }
+}
+
+/** The time `change` gives a task, or the one it has. A reminder stays one, and a task that comes again never ends as one. */
+function timeOf({ at, cron }: TaskChange, before: TaskRow | undefined, now: number): Schedule | null {
+  if (before !== undefined && at === undefined && cron === undefined) return scheduleOf(before);
+  const once = at !== undefined;
+  if ((once && cron !== undefined) || (before !== undefined && (before.once_at !== null) !== once))
+    throw new ProtocolError(
+      -32602,
+      'A task either comes again by its cron or comes once, and stays that. Nothing was changed: add a new task instead.',
+    );
+  if (!once) return parseSchedule(cron ?? '');
+  const schedule = onceAt(at);
+  if ((schedule.once ?? 0) <= now)
+    throw new ProtocolError(-32602, `This time is past: it is ${iso(now)} now. Nothing was changed.`);
+  return schedule;
 }
 
 /** A task's time as it is written: the zone before the five fields. */

@@ -603,7 +603,7 @@ metadata:
             DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "platform-backup"').replace(
                 'namespace = "demo-copies"', 'by = "storage"'
             )
-        ).replace(DEMO_DATA, "") + "[platform.vps]\nvolumes = []\n"
+        ).replace(DEMO_DATA, "") + "[platform.vps]\n"
         fixture.demo(platform=platform, bindings="")
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
@@ -667,8 +667,7 @@ metadata:
         fixture.write("platform/k3s/demo.yaml", workload("CronJob", "platform-backup", "demo"))
         by_storage = DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "platform-backup"').replace(DEMO_DATA, "")
         fixture.demo(
-            platform=by_storage.replace('namespace = "demo-copies"', 'by = "storage"')
-            + "[platform.vps]\nvolumes = []\n",
+            platform=by_storage.replace('namespace = "demo-copies"', 'by = "storage"') + "[platform.vps]\n",
             bindings="",
         )
         fixture.storage(
@@ -762,7 +761,7 @@ metadata:
         fixture.write(
             "private/alpha/app.toml",
             'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n'
-            'note = "合成"\n[platform.vps]\nvolumes = []\n',
+            'note = "合成"\n[platform.vps]\n',
         )
         fixture.write(
             "private/alpha/k3s/kustomization.yaml",
@@ -798,7 +797,9 @@ metadata:
             '[platform.backup]\njob = "alpha-snapshot"\n[platform.second_copy]\nnamespace = "private-backup-copies"\n'
             '[platform.restore_drill]\nby = "self"\njob = "alpha-drill"\n'
             "[platform.switcher]\norder = 1\n"
-            '[platform.vps]\nvolumes = ["alpha-data", "alpha-state"]\n'
+            + store("volume:alpha-data", "irreplaceable")
+            + store("volume:alpha-state", "irreplaceable", name="状态")
+            + store("r2:BACKUPS", name="备份")
         )
         fixture.write("private/alpha/app.toml", app_toml)
         fixture.write(
@@ -852,13 +853,14 @@ metadata:
         self.assertEqual(findings(), [])
         fixture.write(
             "private/alpha/app.toml",
-            app_toml.replace('"alpha-data", "alpha-state"', '"alpha-data"')
+            app_toml.replace(store("volume:alpha-state", "irreplaceable", name="状态"), "")
             .replace('domain = "money"', 'domain = "work"')
             .replace("alpha-drill", "alpha-check"),
         )
         self.assertEqual(
             findings(),
             [
+                ("PLATFORM_DATA_MISSING", "alpha", "data"),
                 ("PLATFORM_EVIDENCE_MISSING", "alpha", "restore_drill"),
                 ("PLATFORM_EVIDENCE_MISSING", "alpha", "switcher"),
                 ("PLATFORM_UNOWNED", "", "backup"),
@@ -877,12 +879,11 @@ metadata:
         self.assertEqual(output.getvalue(), "::error::PRIVATE_PLATFORM_INVALID\n")
 
     def test_private_switcher_places_by_order(self):
-        """Home's private catalogue gets each private app's switcher place, naming its own page entry; the `group` an
-        older private app.toml still has is not read."""
+        """Home's private catalogue gets each private app's switcher place, naming its own page entry."""
         fixture = Fixture(self)
         private = fixture.root / "private"
         base = 'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
-        fixture.write("private/alpha/app.toml", base + '[platform.switcher]\ngroup = "research"\norder = 2\n')
+        fixture.write("private/alpha/app.toml", base + "[platform.switcher]\norder = 2\n")
         fixture.write("private/beta/app.toml", base + "[platform.switcher]\norder = 1\n")
         fixture.write(
             "private/gamma/app.toml", base + '[platform.switcher]\nopt_out = "third_party_ui"\nnote = "自带界面"\n'
@@ -1016,7 +1017,7 @@ class DataStoreTests(unittest.TestCase):
         platform = (
             '[platform]\nprofile = "owner-app"\nstate = "stateless"\nnote = "只是缓存"\n'
             + store("d1:DB", "irreplaceable", kind="table")
-            + '[platform.switcher]\ngroup = "daily"\norder = 1\n'
+            + "[platform.switcher]\norder = 1\n"
         )
         fixture.demo(platform=platform, bindings=self.D1)
         self.assertEqual(fixture.findings(), [("PLATFORM_DATA_UNPROTECTED", "demo", "data")])
@@ -1035,7 +1036,7 @@ class DataStoreTests(unittest.TestCase):
         fixture.write("platform/k3s/demo.yaml", "")
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "vps")])
 
-    def test_a_private_app_is_checked_once_it_declares_a_store(self):
+    def test_a_private_app_declares_every_store(self):
         fixture = Fixture(self)
         private = fixture.root / "private"
         base = 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\nnote = "合成"\n'
@@ -1049,7 +1050,7 @@ class DataStoreTests(unittest.TestCase):
         def findings() -> list[tuple[str, str, str]]:
             return [(f.code, f.app, f.capability) for f in completeness.private_check(private, public)]
 
-        self.assertEqual(findings(), [])
+        self.assertEqual(findings(), [("PLATFORM_DATA_MISSING", "alpha", "data")] * 2)
         fixture.write("private/alpha/app.toml", base + store("d1:DB", kind="table"))
         self.assertEqual(findings(), [("PLATFORM_DATA_MISSING", "alpha", "data")])
         fixture.write("private/alpha/app.toml", base + store("d1:DB", kind="table") + store("r2:FILES", name="文件"))
@@ -1099,9 +1100,8 @@ class ShapeTests(unittest.TestCase):
         self.refused(base + '[platform.restore_drill]\nby = "nobody"\n', "demo.platform.restore_drill by")
         self.refused(base + "[platform.switcher]\nplace = 1\norder = 1\n", "demo.platform.switcher")
         self.refused(base + "[platform.switcher]\norder = 0\n", "demo.platform.switcher order")
-        self.refused(base + '[platform.vps]\nvolumes = ["Bad"]\n', "demo.platform.vps volumes")
-        self.refused(base + "[platform.vps]\n", "demo.platform.vps")
-        self.refused(base + store("volume:a") + '[platform.vps]\nvolumes = ["a"]\n', "demo.platform.vps volumes")
+        self.refused(base + '[platform.vps]\nnamespace = "Bad"\n', "demo.platform.vps namespace")
+        self.refused(base + store("volume:a") + '[platform.vps]\nvolumes = ["a"]\n', "demo.platform.vps")
         self.refused(base + "[platform.data]\nx = 1\n", "demo.platform.data")
         for bad in ("BACKUPS", "r2:", "r2:lower", "kv:NAME", "do:lower", "volume:Upper", "d1:DB/x"):
             self.refused(base + store(bad), "demo.platform.data where")

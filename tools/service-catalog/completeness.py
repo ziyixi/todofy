@@ -1122,8 +1122,7 @@ def private_evidence(app: str, platform: dict, domain: object, configs: list[dic
         findings.append(
             Finding("PLATFORM_EVIDENCE_MISSING", app, "restore_drill", "自己的演练要报 restore_drill_stale（或写 job）")
         )
-    # `domain:` until the private pages' rows drop the older `group` they still carry beside it.
-    listed = re.search(rf"\b(?:group|domain): '{domain}'", source) is not None
+    listed = re.search(rf"\bgroup: '{domain}'", source) is not None
     if switcher is not None and not (SWITCHER_EXTRA.search(source) and listed):
         findings.append(
             Finding(
@@ -1177,10 +1176,7 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
         domain = read_toml(home / "app.toml").get("domain")
         findings.extend(private_evidence(app, platform, domain, configs[app], sources[app]))
-        # An application that declares no store yet is not asked for them, so the private repository can add its
-        # declarations after this check is there.
-        if platform["data"] is not None:
-            findings.extend(data_findings(app, platform, manifest, configs[app], own_volumes))
+        findings.extend(data_findings(app, platform, manifest, configs[app], own_volumes))
     findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))
 

@@ -8,12 +8,22 @@ import type {
   ScheduledRun,
   ScheduledTask,
 } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
+import { fieldsOf, rhythmOf, weekdaysOf } from './rhythms';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 export const DAYS_SHOWN = 14;
 
-export const taskLabel = (task: ScheduledTask): string => (task.channel ? `${task.name} · ${task.channel}` : task.name);
+/** A longer channel is an id of the assistant's own, which tells the owner nothing. */
+const CHANNEL_NAME_MAX = 16;
+/** A task's channel where it is a name, not an id. */
+export const channelName = ({ channel }: ScheduledTask): string | undefined =>
+  channel !== undefined && channel.length <= CHANNEL_NAME_MAX ? channel : undefined;
+
+export function taskLabel(task: ScheduledTask): string {
+  const channel = channelName(task);
+  return channel === undefined ? task.name : `${task.name} · ${channel}`;
+}
 
 /** How a run counts on the page. */
 export type Kind = 'ok' | 'back' | 'missed' | 'owed' | 'running' | 'later';
@@ -75,13 +85,17 @@ export function dayStart(ms: number, back = 0): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() - back).valueOf();
 }
 
-/** Every known time of `tasks` from `from` on (up to `to`), oldest first: the runs, then what is still to come. */
+/**
+ * Every known time of `tasks` from `from` on (up to `to`), oldest first: the runs, then what is still to come (the next
+ * day's times, and each task's next one however far off).
+ */
 export function slotsBetween(tasks: readonly ScheduledTask[], from: number, to: number): Slot[] {
   return tasks
     .flatMap((task): Slot[] => {
       const runs = task.runs.map((run): Slot => ({ task, due: Date.parse(run.due_at), kind: kindOf(run), run }));
       const known = new Set(runs.map((slot) => slot.due));
-      const coming = task.upcoming
+      const ahead = new Set([...task.upcoming, ...(task.next_at === null ? [] : [task.next_at])]);
+      const coming = [...ahead]
         .map((at): Slot => ({ task, due: Date.parse(at), kind: 'later', run: null }))
         .filter((slot) => !known.has(slot.due));
       return [...runs, ...coming];
@@ -168,6 +182,7 @@ export function minutesOf(run: ScheduledRun, now: number): { waited: number | nu
 
 const two = (value: number): string => String(value).padStart(2, '0');
 const clockOf = (ms: number): string => `${two(new Date(ms).getHours())}:${two(new Date(ms).getMinutes())}`;
+const monthDayOf = (ms: number): string => `${new Date(ms).getMonth() + 1}/${new Date(ms).getDate()}`;
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 /** 今天 21:30, 明天 07:30, 周日 19:47, 2/1 09:30. */
@@ -176,31 +191,54 @@ export function whenNext(at: string | null, now: number): string {
   const ms = Date.parse(at);
   const days = Math.round((dayStart(ms) - dayStart(now)) / DAY_MS);
   const date = new Date(ms);
-  const day =
-    days <= 0
-      ? '今天'
-      : days === 1
-        ? '明天'
-        : days < 7
-          ? (WEEKDAYS[date.getDay()] ?? '')
-          : `${date.getMonth() + 1}/${date.getDate()}`;
+  const day = days <= 0 ? '今天' : days === 1 ? '明天' : days < 7 ? (WEEKDAYS[date.getDay()] ?? '') : monthDayOf(ms);
   return `${day} ${clockOf(ms)}`;
 }
 
-/** The task's schedule in words, in the browser's clock: 每天 10:30、21:30, 每天 5 次, 每周三 19:52, 每月 1 日 09:30. */
+/** How many days the browser's date is ahead of the date in the task's own zone at `ms`: -1, 0 or 1. */
+function dayShift(zone: string, ms: number): number {
+  const there = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(ms);
+  const date = new Date(ms);
+  const here = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round((here - Date.parse(there)) / DAY_MS);
+}
+
+const isNumber = (field: string): boolean => /^\d+$/.test(field);
+
+/**
+ * The task's schedule in words, in the browser's clock: 每天 10:30、21:30, 每天 5 次, 周一到周五 09:00, 每周一、周四 19:52,
+ * 每月 1 日 09:30, 每年 3/1 07:30, 12/27 09:00，只这一次. One it has no words for stays as it was written, such as several
+ * times on certain days.
+ */
 export function everyText(task: ScheduledTask): string {
+  if (task.once_at !== undefined) {
+    const at = Date.parse(task.once_at);
+    return `${monthDayOf(at)} ${clockOf(at)}，只这一次`;
+  }
   if (task.next_at === null) return '停了';
   const next = Date.parse(task.next_at);
-  const [, , day = '*', month = '*', weekday = '*'] = task.cron.split(' ');
-  if (month !== '*') return task.cron;
-  if (day === '*' && weekday === '*') {
+  const [minute, hour, day, month, weekday] = fieldsOf(task.cron);
+  if (day === '*' && month === '*' && weekday === '*') {
     if (task.upcoming.length > 2) return `每天 ${task.upcoming.length} 次`;
     const clocks = task.upcoming.map((at) => clockOf(Date.parse(at))).sort();
     return `每天 ${clocks.length === 0 ? clockOf(next) : clocks.join('、')}`;
   }
-  if (day === '*' && /^\d$/.test(weekday)) return `每${WEEKDAYS[new Date(next).getDay()]} ${clockOf(next)}`;
-  if (weekday === '*' && /^\d+$/.test(day)) return `每月 ${new Date(next).getDate()} 日 ${clockOf(next)}`;
-  return task.cron;
+  if (!isNumber(minute) || !isNumber(hour)) return task.cron;
+  if (month !== '*')
+    return isNumber(month) && isNumber(day) && weekday === '*'
+      ? `每年 ${monthDayOf(next)} ${clockOf(next)}`
+      : task.cron;
+  if (weekday === '*' && isNumber(day)) return `每月 ${new Date(next).getDate()} 日 ${clockOf(next)}`;
+  const days = day === '*' ? weekdaysOf(weekday) : null;
+  return days === null ? task.cron : `${weekdayWords(days, dayShift(task.time_zone, next))} ${clockOf(next)}`;
+}
+
+/** 周一到周五, 每周日, 每周一、周四: the cron's weekdays, `shift` days on. */
+function weekdayWords(days: readonly number[], shift: number): string {
+  const here = days.map((day) => (day + shift + 7) % 7).sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const names = here.map((day) => WEEKDAYS[day] ?? '');
+  const together = here.every((day, index) => index === 0 || (day + 6) % 7 === here[index - 1]);
+  return here.length > 2 && together ? `${names[0]}到${names.at(-1)}` : `每${names.join('、')}`;
 }
 
 export const MAKE_UP_WORDS: Readonly<Record<string, string>> = {
@@ -208,6 +246,24 @@ export const MAKE_UP_WORDS: Readonly<Record<string, string>> = {
   rerun_unstarted: '没开始的才补一次',
   none: '不补，下一次接上',
 };
+
+/** Whether a reminder is over, told or not; it is no longer scheduled then. */
+export const isOver = (task: ScheduledTask): boolean => rhythmOf(task) === 'once' && !task.enabled;
+
+/** Of a reminder in the minutes between its time and its start. */
+export const REMINDER_DUE = '到点了，还没提醒';
+
+/** When a task comes next, or, of a reminder whose time has come, how it went. */
+export function nextWords(task: ScheduledTask, now: number): string {
+  if (rhythmOf(task) !== 'once' || task.next_at !== null) return whenNext(task.next_at, now);
+  const run = task.runs.at(-1);
+  if (run === undefined) return '取消了';
+  const kind = kindOf(run);
+  if (kind === 'later') return REMINDER_DUE;
+  if (kind !== 'ok' && kind !== 'back') return KIND_WORDS[kind];
+  const due = Date.parse(run.due_at);
+  return `${dayStart(due) === dayStart(now) ? '今天' : monthDayOf(due)} ${clockOf(due)} 提醒过`;
+}
 
 /** The day the registry first watched a task; null before any task reported. */
 export function firstWatched(registry: ReadSchedulesResponse): number | null {
