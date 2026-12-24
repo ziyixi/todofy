@@ -23,7 +23,7 @@ Fridays, some once, and some only for missed runs.
 - The backup's schema number is 16. A row without the new mark, from an older backup or release, is read as it was meant.
 - Two independent reviews were worked in; each finding has a test in `worker/test/slots.test.ts`.
 
-What is left after the release is in `handoff/assistant-alarm-times.md`.
+What followed the release is in [its own file](2026-12-24-assistant-alarm-times.md).
 
 ## Going back
 
