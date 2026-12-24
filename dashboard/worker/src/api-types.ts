@@ -325,7 +325,8 @@ export const MAX_OUTBOUND_PER_REFRESH = 48;
  * Calls into other Workers through service bindings that one tick, refresh or Alarm makes at most (registry.ts
  * workerCallsPerTick and roomAfterGuard, op-queue.ts queueWorkerCallsPerAlarm). Cloudflare allows one request 32 Worker invocations on
  * any plan, each service binding call counting as one (Service bindings docs); two stay for Home's own Worker and
- * HomeState. A private catalog adds none: its entries are probes and links.
+ * HomeState. A private catalog adds none: its entries are probes and links. Every new Ops app adds one: with no room
+ * left, the status reads need a second invocation.
  */
 export const MAX_WORKER_CALLS = 30;
 

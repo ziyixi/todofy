@@ -176,6 +176,10 @@ def main(target: str, files: list[str]) -> int:
             problems.append(f"{app}/wrangler.toml does not bind Home's ShellApps")
         if "shellAssets(" not in (root / app / "worker/src/index.ts").read_text():
             problems.append(f"{app}'s page never writes Home's rows into it")
+        # A call no fault test expects fails it, and every page load is one.
+        faults = (root / app / "faults/service.fault.test.ts").read_text()
+        if faults.count("expectCall(binding('SHELL'))") < faults.count(".fetch('/'") + faults.count("loginFaults("):
+            problems.append(f"{app}'s fault tests load its page without expecting the call to Home")
     with ThreadPoolExecutor(2) as pool:
         problems += filter(None, pool.map(lambda command: check(root, command), CHECKS))
 
