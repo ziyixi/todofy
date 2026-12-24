@@ -7,6 +7,7 @@
     {"name": "issues", "path": "/#/issues"},
     {"name": "issues-subject", "path": "/#/issues?topic=world"},
     {"name": "story", "path": "/#/issues?open=00000000-0000-4000-8000-000000000027.1"},
+    {"name": "story-steps", "path": "/#/issues?open=00000000-0000-4000-8000-000000000027.2"},
     {"name": "issue", "path": "/#/issues/00000000-0000-4000-8000-000000000027"},
     {"name": "runs", "path": "/#/runs"},
     {"name": "runs-open", "path": "/#/runs?open=00000000-0000-4000-8000-000000002800"},
