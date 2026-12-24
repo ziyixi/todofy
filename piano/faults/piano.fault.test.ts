@@ -16,7 +16,7 @@ import {
   serviceTest,
   waitFor,
 } from '@ziyixi/service-test';
-import { backupFaults } from '@ziyixi/service-test/backup';
+import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
@@ -102,9 +102,11 @@ serviceTest('has the devices wait for a Storage without a Dropbox, for a week', 
   const add = () => addPiece(service);
   await expect(add()).rejects.toThrow();
   // What they hold now would keep the shelf's own copy from coming back.
-  await service.advanceClock(DAY);
+  await pastFirstHour(service);
   await expect(add()).rejects.toThrow();
-  await service.advanceClock(7 * DAY);
+  await service.advanceClock(6 * DAY);
+  await expect(add()).rejects.toThrow();
+  await service.advanceClock(DAY);
   await add();
   expect(await (await download(service)).text()).toBe(FILE);
 });

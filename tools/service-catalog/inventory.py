@@ -47,15 +47,20 @@ def private_catalog_input(path: str | None) -> str | None:
 
 
 def first_deploy_pending(catalog: Catalog, identities: dict[str, Any]) -> set[str]:
-    """The Workers whose Durable Object namespaces have no recorded id yet: FIRST_DEPLOY_PENDING, and on a new account,
+    """The Workers whose Durable Object namespaces have no recorded id yet: FIRST_DEPLOY_PENDING's, until every namespace
+    they bind is recorded (the release's follow-up, or on a new account bootstrap's `finalize`), and on a new account,
     whose config/resources.toml records no namespace at all (docs/rebuild.md: bootstrap's `cloud` leaves the table
     empty until `finalize` reads the first deployment's ids), every Worker that binds one. An account with any recorded
     namespace stays strict: a missing id there is a coverage error, not a pending deploy."""
-    if identities.get("durable_objects"):
-        return set(FIRST_DEPLOY_PENDING)
-    return set(FIRST_DEPLOY_PENDING) | {
-        script for script, config in catalog.configs.items() if config.get("durable_objects", {}).get("bindings")
+    recorded = identities.get("durable_objects") or {}
+    bound = {
+        script: {DO_KEYS.get(binding["class_name"]) for binding in config["durable_objects"]["bindings"]}
+        for script, config in catalog.configs.items()
+        if config.get("durable_objects", {}).get("bindings")
     }
+    if not recorded:
+        return set(FIRST_DEPLOY_PENDING) | set(bound)
+    return {script for script in FIRST_DEPLOY_PENDING if not bound.get(script, {None}) <= set(recorded)}
 
 
 def expected(root: Path = REPO) -> dict[str, list[str]]:
@@ -70,7 +75,6 @@ def expected(root: Path = REPO) -> dict[str, list[str]]:
             require(binding["class_name"] in DO_KEYS, "Durable Object inventory coverage")
             key = DO_KEYS[binding["class_name"]]
             if script in waiting:
-                require(key not in identities["durable_objects"], "first-deploy pending namespace already recorded")
                 continue
             result["do"].append(identities["durable_objects"][key])
     extras = read_toml(root / "config/account-resources.toml")

@@ -44,6 +44,8 @@ zone_id = "<目标域 ID>"
 
 将 [私有输入示例](../tools/cloud-bootstrap/example.private.json)复制到仓库外，设为 mode 600，填写 owner、收信地址、OAuth 和外部服务凭据。
 保留已有环境时用 `adopt` 模式、现有清单、原 state passphrase 和原应用密钥。旧数据不能用 `fresh` 生成的新密钥解密。
+要在新账户里恢复旧备份，先在 owner 的电脑上用私有仓库的保管库工具把原密钥加进私有输入，再把它写出的新文件交给下面的 `prepare`：
+`python3 private/ci/vault.py bootstrap-input --in <填好的私有输入> --out <新文件>`。它只输出名字，并列出保管库里缺的和还没填的。
 
 后文在仓库根目录运行。路径改成自己的值：
 

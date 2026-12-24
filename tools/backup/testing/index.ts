@@ -26,6 +26,7 @@ const NEXT_BACKUP = 47 * 60 * MINUTE;
 const DAY = 24 * 60 * MINUTE;
 const DONE = /\{"backup":\{"done":/u;
 const STEP_FAILED = /\{"backup":\{"error":.*"step":"finish"/u;
+const NO_BACKUP = /\{"restore":\{"not_started":"backup_not_found"\}\}/u;
 
 /** A new store must finish looking for its backup before a fault test can write its first row.
  * A read of a nonexistent operation answers unavailable during restore and not_found only when ready.
@@ -39,6 +40,19 @@ export async function emptyStore(service: RunningService): Promise<void> {
     );
   };
   await waitFor(read, { timeout: 10_000 });
+}
+
+/**
+ * Passes the hour in which a new store waits for Storage to say whether it holds a copy. Every store refuses its app in
+ * that hour; what an app refuses after it is the app's own wait for a Storage that has no Dropbox yet (`expecting`).
+ */
+export async function pastFirstHour(service: RunningService): Promise<void> {
+  await service.call({ entrypoint: 'Ops' }, 'status');
+  const settled = async () => {
+    await service.advanceClock(10 * MINUTE);
+    expect(service.output).toMatch(NO_BACKUP);
+  };
+  await waitFor(settled, { timeout: 10_000 });
 }
 
 export interface BackupFaults {

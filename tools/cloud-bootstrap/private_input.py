@@ -206,6 +206,7 @@ def reuse_worker_secrets(value: dict, result: dict[str, str]) -> None:
                 "REPORT_HMAC_KEY",
                 "CF_ANALYTICS_TOKEN",
                 "RECEIVE_ADDRESS",
+                "MAIL_WEBHOOK_TOKEN_SHA256",
                 "OPS_FIX_GRANT_KEY",
                 "REPAIR_WAKE_TOKEN",
             }:
@@ -242,14 +243,17 @@ def generate_missing(value: dict, result: dict[str, str]) -> None:
     integration = value.setdefault("integration_credentials", {})
     if not isinstance(integration, dict):
         raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
-    integration.setdefault("mail_webhook_token", secrets.token_urlsafe(32))
+    # A digest taken over is of the token the restored Mail Hero sends: another token beside it would open nothing.
+    if "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256" not in result:
+        integration.setdefault("mail_webhook_token", secrets.token_urlsafe(32))
     integration.setdefault("report_user", "newsletter")
     integration.setdefault("report_password", secrets.token_urlsafe(32))
     if any(not isinstance(item, str) or not item for item in integration.values()):
         raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
-    result.setdefault(
-        "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", hashlib.sha256(integration["mail_webhook_token"].encode()).hexdigest()
-    )
+    if "mail_webhook_token" in integration:
+        result.setdefault(
+            "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", hashlib.sha256(integration["mail_webhook_token"].encode()).hexdigest()
+        )
     result.setdefault(
         "TODOFY_REPORT_BASIC_AUTH_SHA256",
         hashlib.sha256((integration["report_user"] + ":" + integration["report_password"]).encode()).hexdigest(),
@@ -304,8 +308,10 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
     sys.path.insert(0, str(root / "tools/vps-bootstrap"))
     from prepare import allowed_keys
 
-    allowed = allowed_keys(root)["newsletter"]
-    newsletter = {name: item for name, item in previous.get("newsletter_env", {}).items() if name in allowed}
+    allowed = allowed_keys(root)
+    newsletter = {
+        name: item for name, item in previous.get("newsletter_env", {}).items() if name in allowed["newsletter"]
+    }
     integration = value.get("integration_credentials", {})
     if integration:
         newsletter.setdefault("TODO_API_USER", integration["report_user"])
@@ -315,7 +321,7 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
         if newsletter[variable] != configured[variable]:
             raise BootstrapError("VPS_SECRET_CONSUMER_MISMATCH")
     trigger = {
-        **previous.get("trigger_env", {}),
+        **{name: item for name, item in previous.get("trigger_env", {}).items() if name in allowed["trigger"]},
         "NEWSLETTER_EDITOR_TOKEN": newsletter["NEWSLETTER_EDITOR_TOKEN"],
         "NEWSLETTER_SEND_TOKEN": newsletter["NEWSLETTER_SEND_TOKEN"],
     }

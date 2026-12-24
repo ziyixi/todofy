@@ -23,6 +23,7 @@ import {
   logCapture,
   ownerMutationHeaders,
   probeCaller,
+  readAtOnce,
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
 
@@ -132,10 +133,12 @@ export async function startHarness(
   await mf.ready;
   const probe = probeCaller(mf, 'probe');
   const dispatch = (path: string, init: RequestInit, headers: Record<string, string>) =>
-    mf.dispatchFetch(`${ORIGIN}${path}`, {
-      ...init,
-      headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
-    } as never) as unknown as Promise<Response>;
+    readAtOnce(
+      mf.dispatchFetch(`${ORIGIN}${path}`, {
+        ...init,
+        headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
+      } as never),
+    );
   const fetch: Harness['fetch'] = (path, init = {}) =>
     dispatch(path, init, (init.method ?? 'GET') === 'GET' ? {} : ownerMutationHeaders(ORIGIN));
   const machine: Harness['machine'] = (path, init = {}, token = TOKEN) =>
@@ -164,11 +167,13 @@ export async function startHarness(
     machine,
     async completePicture(path, lease, body) {
       const caller = await mf.getWorker('probe');
-      return caller.fetch(`${ORIGIN}${path}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${TOKEN}`, 'x-lease': lease, 'content-type': 'image/jpeg' },
-        body,
-      }) as unknown as Promise<Response>;
+      return readAtOnce(
+        caller.fetch(`${ORIGIN}${path}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${TOKEN}`, 'x-lease': lease, 'content-type': 'image/jpeg' },
+          body,
+        }),
+      );
     },
     opsStatus: async () => (await probe('status', [])) as Awaited<ReturnType<Harness['opsStatus']>>,
     state: async (call, ...args) => {

@@ -16,7 +16,7 @@ import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from '../ops-answers.ts';
 import { cleanUp, mcp, startWorker, temporary } from './harness.ts';
 
 type Role = 'main' | 'ops_agent' | 'ops_owner';
-type Reply = Awaited<ReturnType<Miniflare['dispatchFetch']>>;
+type Reply = Pick<Response, 'status' | 'json' | 'text'>;
 const ROLES = ['main', 'ops_agent', 'ops_owner'] as const;
 const ISSUER = 'https://synthetic.cloudflareaccess.com';
 const HOSTS: Record<Role, string> = {

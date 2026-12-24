@@ -106,13 +106,14 @@ export class Bucket {
     this.objects.set(key, { data, meta: options });
     return Promise.resolve({});
   }
-  /** `failGets` rejects that many reads. */
+  /** `failGets` rejects that many reads, and `away` every one while it is set. */
   failGets = 0;
+  away = false;
   readonly gets: string[] = [];
   get(key: string) {
     this.gets.push(key);
-    if (this.failGets > 0) {
-      this.failGets -= 1;
+    if (this.away || this.failGets > 0) {
+      if (!this.away) this.failGets -= 1;
       return Promise.reject(new Error('synthetic R2 failure'));
     }
     const { data, meta } = this.objects.get(key) ?? {};

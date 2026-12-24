@@ -223,8 +223,12 @@ class InventoryTests(unittest.TestCase):
         with patch.object(inventory, "load_resources", return_value=resources):
             wanted = expected()
             self.assertLessEqual(set(pending()["workers"]), set(wanted["workers"]))
-            with patch.object(inventory, "FIRST_DEPLOY_PENDING", {"recall"}):
-                allowed = pending()
+        recorded = {key: value for key, value in resources["durable_objects"].items() if key != "recall-state"}
+        with (
+            patch.object(inventory, "load_resources", return_value={**resources, "durable_objects": recorded}),
+            patch.object(inventory, "FIRST_DEPLOY_PENDING", {"recall"}),
+        ):
+            allowed = pending()
         self.assertEqual(allowed, {"workers": ["recall"], "r2": ["recall-store"]})
         self.assertLessEqual(set(allowed["r2"]), set(wanted["r2"]))
         before = {kind: [name for name in names if name not in allowed.get(kind, ())] for kind, names in wanted.items()}
@@ -279,6 +283,7 @@ class InventoryTests(unittest.TestCase):
                         expected()
 
     def test_a_recorded_namespace_ends_the_pending_entry(self):
+        """A new account's `finalize` writes every id at once, while the list still names the Worker."""
         catalog = SimpleNamespace(
             configs={"demo": {"durable_objects": {"bindings": [{"class_name": "RecallState"}]}}},
             entries=[{"id": "demo"}],
@@ -291,11 +296,9 @@ class InventoryTests(unittest.TestCase):
         ):
             with patch("inventory.load_resources", return_value={"durable_objects": {}}):
                 self.assertEqual(expected()["do"], [])
-            with (
-                patch("inventory.load_resources", return_value={"durable_objects": {"recall-state": "synthetic"}}),
-                self.assertRaisesRegex(CatalogError, "first-deploy pending namespace already recorded"),
-            ):
-                expected()
+            with patch("inventory.load_resources", return_value={"durable_objects": {"recall-state": "synthetic"}}):
+                self.assertEqual(expected()["do"], ["synthetic"])
+                self.assertEqual(pending()["workers"], [])
             with (
                 patch.object(inventory, "FIRST_DEPLOY_PENDING", {"unknown"}),
                 self.assertRaisesRegex(CatalogError, "first-deploy pending Worker"),

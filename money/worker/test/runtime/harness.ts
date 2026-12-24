@@ -20,6 +20,7 @@ import {
   logCapture,
   ownerMutationHeaders,
   probeCaller,
+  readAtOnce,
   rejection,
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
@@ -125,14 +126,16 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
   await mf.ready;
   const probe = probeCaller(mf, 'probe');
   const send = (call: HttpCall) =>
-    mf.dispatchFetch(`${ORIGIN}${call.url}`, {
-      method: call.httpMethod,
-      headers: {
-        ...(call.httpMethod === 'GET' ? {} : ownerMutationHeaders(ORIGIN)),
-        ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(call.body === undefined ? {} : { body: call.body }),
-    }) as unknown as Promise<Response>;
+    readAtOnce(
+      mf.dispatchFetch(`${ORIGIN}${call.url}`, {
+        method: call.httpMethod,
+        headers: {
+          ...(call.httpMethod === 'GET' ? {} : ownerMutationHeaders(ORIGIN)),
+          ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(call.body === undefined ? {} : { body: call.body }),
+      }),
+    );
   const api = createHttpClient(MoneyUiService, send);
   // With a bucket a new ledger first looks for a backup of itself.
   for (let tries = 0; backups && tries < 100; tries++) {

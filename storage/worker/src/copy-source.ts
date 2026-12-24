@@ -6,7 +6,6 @@
 import { isRecord, type BackupObjects, type CopyDeps } from '@ziyixi/backup-copy';
 import {
   BACKUP_STEP_BYTES,
-  limitedBucket,
   MANIFEST,
   manifestParts,
   MAX_MANIFEST_BYTES,
@@ -20,7 +19,7 @@ import {
 } from '@ziyixi/backup-kit';
 import { copyDeps } from '@ziyixi/backup-kit/host';
 import { readCapped } from '@ziyixi/proto/read-capped';
-import { within } from '@ziyixi/worker-kit/dependency';
+import { limitedBucket, within } from '@ziyixi/worker-kit/dependency';
 import { BACKUP_FORMAT, backupJob, SCHEMA_VERSION, storeTables, type StoreTable } from './backup.ts';
 
 const MANIFEST_KEY = /^(backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/)manifest\.json$/;

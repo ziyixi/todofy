@@ -11,7 +11,7 @@ import {
   waitFor,
   type RunningService,
 } from '@ziyixi/service-test';
-import { backupFaults } from '@ziyixi/service-test/backup';
+import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
@@ -49,9 +49,11 @@ serviceTest('does not pass for empty while Storage has no Dropbox yet, for a wee
   expectCall(binding('BACKUP_COPIES')).willRepeatedly(fail('NOT_CONFIGURED'));
   const service = await start();
   await expect(remembered(service)).rejects.toThrow();
+  await pastFirstHour(service);
+  await expect(remembered(service)).rejects.toThrow();
   await service.advanceClock(6 * 24 * HOUR);
   await expect(remembered(service)).rejects.toThrow();
-  await service.advanceClock(2 * 24 * HOUR);
+  await service.advanceClock(24 * HOUR);
   expect(await waitFor(() => remembered(service))).toBe('');
 });
 

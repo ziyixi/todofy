@@ -23,7 +23,7 @@
  * keeps only the state, which stays unfinished for good: a scratch never serves, never backs itself up and never runs
  * the app's work, and the next drill starts over it. Logs carry keys, counts and codes only, never row content.
  */
-import { limitedBucket } from '@ziyixi/backup-copy';
+import { limitedBucket } from '@ziyixi/worker-kit/dependency';
 import { type FileSection, filesCheck, type FilesRestore, filesRestore, manifestFiles, restoreFiles } from './files.ts';
 import { LATEST, timestamp, type BackupStorage } from './job.ts';
 import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
@@ -82,6 +82,8 @@ export interface RestoreState {
   loaded: Record<string, number>;
   errors: number;
   error_code: string;
+  /** After a failed step (`errors`): when it is tried again. */
+  next_at?: number;
   verification: Verification[] | null;
 }
 
@@ -119,7 +121,10 @@ export interface SqlRestore {
   restoreState: (storage: Pick<BackupStorage, 'kv'>) => RestoreState | undefined;
   /** A restore that is not done (failed included), or any drill: the app refuses other calls and runs nothing else. */
   restoreUnfinished: (storage: Pick<BackupStorage, 'kv'>) => boolean;
-  /** When the Alarm is due for the restore: now while one runs, never while one is unfinished, null without one. */
+  /**
+   * When the Alarm is due for the restore: now while one runs, RESTORE_RETRY_MS after a step that failed, never while a
+   * failed one is unfinished, null without one.
+   */
   restoreDue: (storage: Pick<BackupStorage, 'kv'>, now: number) => number | null;
   /** Parts loaded and in the backup. */
   restoreProgress: (state: RestoreState) => { readonly loaded: number; readonly total: number };
@@ -199,7 +204,7 @@ function restoreUnfinished(storage: Pick<BackupStorage, 'kv'>): boolean {
 
 function restoreDue(storage: Pick<BackupStorage, 'kv'>, now: number): number | null {
   const state = restoreState(storage);
-  if (state?.phase === 'running') return now;
+  if (state?.phase === 'running') return state.errors > 0 ? (state.next_at ?? now) : now;
   return restoreUnfinished(storage) ? Infinity : null;
 }
 
@@ -576,6 +581,7 @@ function stepFailed(storage: BackupStorage, state: RestoreState, error: unknown,
   const latest = restoreState(storage) ?? state;
   const errors = latest.errors + 1;
   const failed = errors >= RESTORE_MAX_ERRORS;
+  const next = failed ? null : now + RESTORE_RETRY_MS;
   log({
     error: code,
     errors,
@@ -586,11 +592,11 @@ function stepFailed(storage: BackupStorage, state: RestoreState, error: unknown,
     ...latest,
     errors,
     error_code: code,
-    ...(failed ? { phase: 'failed' as const, finished_at: now } : {}),
+    ...(next === null ? { phase: 'failed' as const, finished_at: now } : { next_at: next }),
   };
   if (failed && latest.drill) wipe(storage);
   storage.kv.put(RESTORE_KEY, end);
-  return failed ? null : now + RESTORE_RETRY_MS;
+  return next;
 }
 
 async function restoreStep(

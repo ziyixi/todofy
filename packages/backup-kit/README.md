@@ -26,7 +26,8 @@ this.backup = backupHost(ctx.storage, {
   two operations and the platform capabilities.
 
 D1 statements, batches and bucket calls have a 30-second limit. Storage calls have two minutes. A failed step
-can then retry without blocking the Alarm. An app that reads the bucket itself uses `limitedBucket`.
+can then retry without blocking the Alarm. An app that reads the bucket itself uses `limitedBucket` of
+`@ziyixi/worker-kit/dependency`.
 
 The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
 no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own

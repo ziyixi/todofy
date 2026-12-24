@@ -439,7 +439,7 @@ describe('Private calls at the same time', () => {
       await seedCost(harness, cap - Math.round(1.5 * most), { app: 'private-app' });
       const first = await batch();
       expect(first.status).toBe(200);
-      const { name } = (await first.json()) as { name: string };
+      const { name } = await first.json<{ name: string }>();
       // The settlement as another isolate leaves it: only the row in D1 says the batch cost nothing.
       await harness.db
         .prepare(
