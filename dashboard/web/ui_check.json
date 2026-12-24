@@ -1,6 +1,7 @@
 {
   "origin": "https://home.test",
   "now": "2026-09-29T17:00:00.000Z",
+  "changed": ["网页监视", "网页变化"],
   "pages": [
     { "name": "home", "path": "/#/" },
     { "name": "items", "path": "/#/items" },

@@ -15,10 +15,12 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
    Todofy refuses early delivery while Storage is disconnected. The drill compares the two ledgers in both
    directions, replays a delivery and an owner decision, rejects a conflicting payload and delivers a new event.
 4. **The comparison.** Every row of every D1 database and Durable Object and every R2 object of the old account must be in
-   the new one. What does not come back is named in the app's file with the reason; anything else fails the drill. A name
-   on that list that did come back stands in the report (`cameBack`) and fails nothing: hourly counts and receipts kept
-   for a day come back or not by the hour the drill started. Checks that alter a restored row run after the comparison
-   (`afterSnapshot`). The account starts again from that same local storage.
+   the new one. What does not come back is named in the app's file with the reason (`lost`): the columns that each account
+   writes for itself, which rows may be missing (those that began after the copy, or that every account makes anew), or
+   a whole table where neither says it. Anything else fails the drill. A table on that list that came back unchanged
+   stands in the report (`cameBack`) and fails nothing: hourly counts and receipts kept for a day come back or not by
+   the hour the drill started. Checks that alter a restored row run after the comparison (`afterSnapshot`). The account
+   starts again from that same local storage.
 
 Mail Hero checks the original files, attachments, frozen payloads and delivery states. Its loopback receiver
 outlives the old account. It verifies that completed deliveries stay completed, two waiting events arrive
@@ -51,11 +53,19 @@ received before reconnection and verifies a new upload after the comparison. Rep
 
 Nothing leaves the machine: a request to a host that no fake answers is refused and logged. All data is invented.
 
-Home still wakes the other services while its own database is unavailable. The drill checks the saved usage windows.
+Home still wakes the other services while its own database is unavailable. The drill checks the saved usage windows, that
+a reminder the owner put away stays away, every ops item that was open at the copy by its number, and the availability of
+each day before it.
 
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner
 and the app needed (in the account's time) and what was gone. `old-account.log` and `new-account.log` hold the
 Workers' synthetic logs.
+
+Memory refuses a change with `RESTORE_RUNNING` until its copy is back. Then every memory has its revisions and its
+state, the deleted one stays deleted, and a new one can be saved and found. Flows starts nothing before the restore,
+although programs ask it to. Afterwards it shows the same runs, answers a repeated request with the run it already made,
+keeps the paused flow paused and polls again once the owner resumes it. Its one link goes through the bookshelf and
+Tasks, whose rows are compared like all others.
 
 Mailsort keeps its labels and prompt and sorts another message without repeating writes. Watch keeps
 the paused page and acknowledged change and processes the next change. The assistant checks both schedule
@@ -78,4 +88,6 @@ text and channel, updates an earlier checkpoint, subscribes again and receives t
   Dropbox is connected (`early`: a device that syncs, a daily hand-over), the owner's step, what shows that it works, and
   what may be lost.
 
-A new app with data adds its file in `apps/` and its Worker or VPS program in `BUILD.bazel`.
+A new app with data adds its file in `apps/` and its Worker or VPS program in `BUILD.bazel`. The platform completeness
+check ([service catalog](../../docs/service-catalog.md#what-the-check-compares)) fails for a public app with a second copy
+that has no file here or does not run here.

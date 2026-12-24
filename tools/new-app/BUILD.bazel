@@ -37,6 +37,7 @@ filegroup(
         "//tools/cloud-config:source_audit_files",
         "//tools/cloud-release:source_audit_files",
         "//tools/flux-release:source_audit_files",
+        "//tools/rebuild-drill:rebuilt_apps",
         "//tools/service-catalog:source_audit_files",
         "//tools/service-catalog/tests:catalog_regions",
     ],

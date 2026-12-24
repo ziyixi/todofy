@@ -2,7 +2,7 @@
  * What the page knows of its service: whether it answers, and whether the login has run out. The last answers the shelf
  * is drawn from are kept on this device and stand in while nothing newer comes, so that the shelf opens anywhere.
  */
-import { loginAddress } from '@ziyixi/offline-shell';
+import { goToLogin, loginAddress } from '@ziyixi/offline-shell';
 import type { HttpCall, HttpSend } from '@ziyixi/proto/http-client';
 import { wait } from './again.ts';
 import { keep, kept } from './device.ts';
@@ -58,8 +58,8 @@ export class Network {
   private calls = 0;
   private readonly answered = new Map<string, number>();
   private changed = 0;
-  /** Leaves the page for an address. */
-  leave: (address: string) => void = (address) => location.assign(address);
+  /** Leaves the page for the login, whose way back leads to where the page is now. */
+  leave: (address: string) => void = (address) => goToLogin({ address });
 
   /** Goes to renew the login, unless the page has just been there; `asked` by the owner, it always goes. */
   login(asked = false): void {

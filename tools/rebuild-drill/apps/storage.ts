@@ -14,8 +14,8 @@ import {
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { expect } from 'vitest';
-import { chosen, statusOf, type AppRebuild } from '../src/account.ts';
-import { BACKUP_FILES, type Tables } from '../src/state.ts';
+import { chosen, statusOf, utcDay, type AppRebuild } from '../src/account.ts';
+import { BACKUP_FILES } from '../src/state.ts';
 import type { Cloud } from '../src/cloud.ts';
 
 const APP = 'sample-app';
@@ -150,18 +150,15 @@ const included = chosen('REBUILD_ONLY');
 const kv = included('kv-store');
 const host = included('newsletter');
 const MIRROR = 'Local mirror progress starts afresh when the fixed client reports its next backup.';
-/** The UTC day of the copy it comes back from, made at 06:13. */
-let copiedDay = '';
-/** Whether a day began after that copy: its opening totals are in no copy. Else every day kept comes back. */
-const dayAfterCopy = (had: Tables): boolean =>
-  (had.get('StorageState namespace_days') ?? []).some((row) => (JSON.parse(row) as { day: string }).day > copiedDay);
+/** The day a row counts, UTC. */
+const dayOf = ({ day }: Readonly<Record<string, unknown>>) => String(day);
 
 export const storage: AppRebuild = {
   name: 'storage',
   namespace: 'storage-copies',
   bucket: 'STORAGE_BACKUPS',
   omitSamples: true,
-  lost: (had) => ({
+  lost: (_, copied) => ({
     ...(kv ? { 'StorageState kv:kv_copy': MIRROR } : {}),
     ...(host ? { 'StorageState kv:vps_copy': MIRROR } : {}),
     ...(kv || host
@@ -178,8 +175,16 @@ export const storage: AppRebuild = {
       'secrets of the lost account, which no backup holds (the Dropbox grant the owner makes again, the key that signs ' +
       'listing pages), and what was known of that connection; the quota comes back',
     'StorageState namespaces': COUNTED_ON,
-    ...(dayAfterCopy(had) ? { 'StorageState namespace_days': COUNTED_ON } : {}),
-    'StorageState write_days': COUNTED_ON,
+    // The new account counts a day that began after the copy anew, and may come to the same totals.
+    'StorageState namespace_days': { why: COUNTED_ON, rows: (row) => dayOf(row) > utcDay(copied) },
+    // The day of the copy itself was counted on after it. An earlier one may have grown: a backup begun before midnight
+    // and ended after it is written on two days, and the next plan adds it all to the day in its name.
+    'StorageState write_days': {
+      why: COUNTED_ON,
+      columns: ['bytes', 'last_time', 'objects'],
+      rows: (row) => dayOf(row) >= utcDay(copied),
+      came: (row) => Number(row['objects']) + Number(row['failures']) > 0,
+    },
     'StorageState kv:copy_retention': 'when each namespace is planned next: anew, once a drill here proved a copy',
     'StorageState kv:own_restore_drill': 'when its own restore was drilled last: drilled anew',
   }),
@@ -221,9 +226,6 @@ export const storage: AppRebuild = {
     const current = (await overview(account)).clients.find(({ label }) => label === LABELS.write);
     if (!current) throw new Error('missing synthetic writer');
     await owner.deleteClient({ name: current.name });
-    const copiedAt = (await statusOf(account, 'storage')).counters['second_copy_at_ms'];
-    if (!copiedAt) throw new Error('No completed Storage copy');
-    copiedDay = new Date(copiedAt).toISOString().slice(0, 10);
   },
   restored: async (account) => {
     const { modes, signals } = await statusOf(account, 'storage');

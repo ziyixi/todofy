@@ -50,6 +50,11 @@ PRIVATE_CALLER_PREFIX = "private-"
 DRILL_SOURCE = "storage/worker/src/drill.ts"
 DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)")
 DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
+# The rebuild drill (tools/rebuild-drill): each app's file names the Dropbox namespace it comes back from, and the BUILD
+# file lists the Workers and VPS programs of the account that is lost.
+REBUILD_DRILL = "tools/rebuild-drill"
+REBUILT_FIELD = re.compile(r"^  (name|namespace): '?([\w-]+)'?,$", re.MULTILINE)
+REBUILT_APPS = re.compile(r'"//%s/faults:service" % app for app in \[(.*?)\]\]', re.DOTALL)
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
 # A volume claim a workload mounts, and an in-cluster address (`http://<service>[.<namespace>...]`), whose first label
@@ -132,6 +137,19 @@ def drill_excluded(root: Path) -> frozenset[str]:
     if match is None:
         raise CatalogError(f"Invalid service catalog field: {DRILL_SOURCE} DRILL_EXCLUDED")
     return frozenset(re.findall(r"'([a-z0-9-]+)'", match.group(1)))
+
+
+def rebuilt(root: Path) -> tuple[set[str], set[str]]:
+    """What the rebuild drill gets back: the namespaces its app files name, each also as `<name>/<namespace>`, and the
+    apps whose code it runs."""
+    drill = root / REBUILD_DRILL
+    files = sorted((drill / "apps").glob("*.ts"))
+    parts = [dict(REBUILT_FIELD.findall(file.read_text(encoding="utf-8"))) for file in files]
+    named = [(part.get("name"), part["namespace"]) for part in parts if "namespace" in part]
+    namespaces = {place for name, namespace in named for place in (namespace, f"{name}/{namespace}")}
+    build = drill / "BUILD.bazel"
+    lists = REBUILT_APPS.findall(build.read_text(encoding="utf-8")) if build.is_file() else []
+    return namespaces, {name.split("/")[0] for apps in lists for name in re.findall(r'"([a-z0-9/-]+)"', apps)}
 
 
 def switcher_rows(root: Path) -> dict[str, str]:
@@ -636,6 +654,33 @@ def drill_evidence(
     return []
 
 
+def rebuild_evidence(app: str, backup: dict | None, copy: dict, drills: tuple[set[str], set[str]]) -> list[Finding]:
+    """A public second copy comes back in the rebuild drill: a file there names its namespace, and the app runs. Apps
+    may share a VPS backup job and its namespace, so there the file has to name the app too."""
+    namespace, wanted = copy["namespace"], copy["namespace"]
+    if copy["by"] == "storage":
+        job = STORAGE_JOB_COPIES.get(backup["name"]) if backup is not None and backup["form"] == "job" else None
+        if job is None:
+            return []  # copy_evidence asks for the job.
+        namespace, wanted = job["namespace"], f"{app}/{job['namespace']}"
+    namespaces, apps = drills
+    missing = []
+    if wanted not in namespaces:
+        missing.append(f"{REBUILD_DRILL}/apps/ 里一份 name: '{app}'、namespace: '{namespace}' 的文件")
+    if app not in apps:
+        missing.append(f'{REBUILD_DRILL}/BUILD.bazel 的 SERVICES 或 PROGRAMS 里的 "{app}"')
+    if not missing:
+        return []
+    return [
+        Finding(
+            "PLATFORM_EVIDENCE_MISSING",
+            app,
+            "second_copy",
+            f"有第二份副本的应用都要在重建演练里从副本回来一次，还缺{'和'.join(missing)}",
+        )
+    ]
+
+
 def undeclared_copies(app: str, copy: dict | None, configs: list[dict]) -> list[Finding]:
     """Each Storage BackupObjects binding the app's second copy does not declare."""
     return [
@@ -859,6 +904,7 @@ def check(catalog: Catalog) -> list[Finding]:
     findings: list[Finding] = []
     callers = storage_callers(root)
     excluded = drill_excluded(root)
+    drills = rebuilt(root)
     rows = switcher_rows(root)
     objects = k3s_objects(root)
     cronjobs = {o["name"]: o for o in objects if o["kind"] == "CronJob"}
@@ -885,6 +931,7 @@ def check(catalog: Catalog) -> list[Finding]:
             findings.extend(backup_evidence(catalog, app, backup, configs))
         if copy is not None:
             findings.extend(copy_evidence(catalog, app, backup=backup, copy=copy, configs=configs, callers=callers))
+            findings.extend(rebuild_evidence(app, backup, copy, drills))
         if drill is not None:
             findings.extend(
                 drill_evidence(catalog, app, backup=backup, copy=copy, drill=drill, configs=configs, excluded=excluded)
