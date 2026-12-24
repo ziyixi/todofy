@@ -155,6 +155,8 @@ final class AppModel {
 
     var timeZone: String { catalog.timeZone }
     var today: String { TaskDates.today(catalog.timeZone) }
+    /// GTD's period and area, for a return from one of its days: in memory only.
+    var gtd = GtdChoice()
     var effectiveUpcomingDate: String { upcomingDate.isEmpty ? today : upcomingDate }
     var selecting: Bool { selectMode || !selected.isEmpty }
 

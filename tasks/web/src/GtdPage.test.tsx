@@ -5,6 +5,7 @@ import { GtdReportSchema, GtdTaskProgressSchema } from '@ziyixi/proto/tasks/ui/v
 import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
 import { api } from './api';
 import GtdPage from './GtdPage';
+import { forgetGtdChoice } from './gtd/choice';
 import { dateRangeLabel, reportRange } from './gtd/model';
 import { pick, settle, shown } from '../test/react';
 
@@ -64,6 +65,7 @@ function report(startDay = '2026-10-25', endDay = '2026-10-31', area = ''): GtdR
   });
 }
 beforeEach(() => {
+  forgetGtdChoice();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-25T19:00:00Z'));
   vi.spyOn(api, 'getGtdReport').mockImplementation((input) =>
@@ -123,6 +125,32 @@ it('uses server-filtered period totals and keeps date and area when switching ta
   expect(screen.getByRole('button', { name: 'Month' })?.getAttribute('aria-pressed')).toBe('true');
   expect(shown('GTD area')).toBe('Personal');
   expect(api.getGtdReport).toHaveBeenCalledTimes(calls);
+});
+
+it('comes back to the chosen period and area after a day opened in Focus', async () => {
+  const first = render(<GtdPage {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Month' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+  pick('GTD area', 'Work');
+  first.unmount();
+  const second = render(<GtdPage {...props} />);
+  const dates = () => screen.getByRole('navigation', { name: 'GTD date range' }).textContent;
+  expect(dates()).toContain('September 2026');
+  expect(shown('GTD area')).toBe('Work');
+  // Back at the period that holds today, the page goes on with the days.
+  fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+  second.unmount();
+  vi.setSystemTime(new Date('2026-11-02T19:00:00Z'));
+  render(<GtdPage {...props} />);
+  expect(dates()).toContain('November 2026');
+  await waitFor(() =>
+    expect(api.getGtdReport).toHaveBeenLastCalledWith({
+      name: 'gtdReport',
+      startDay: '2026-11-01',
+      endDay: '2026-11-30',
+      area: 'work',
+    }),
+  );
 });
 
 it('keeps the rendered task node during refresh and never replaces a newer range with a late answer', async () => {

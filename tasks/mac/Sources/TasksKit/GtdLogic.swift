@@ -120,4 +120,33 @@ public enum GtdLogic {
     public static func planningWeekStart(_ day: String) -> String {
         TaskDates.shift(day, days: -TaskDates.weekday(day))
     }
+
+    /// The first day of the month `months` away from `date`'s.
+    public static func monthStart(_ date: String, months: Int) -> String {
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count >= 2 else { return date }
+        let total = parts[0] * 12 + (parts[1] - 1) + months
+        return String(format: "%04d-%02d-01", total / 12, total % 12 + 1)
+    }
+}
+
+/// What GTD shows: a week or month, one day of it (empty follows today) and the area (empty for all). The app keeps it
+/// in memory, as a day opens in Focus and leaves GTD (web gtd/choice.ts).
+public struct GtdChoice: Equatable, Sendable {
+    public var period = "week"
+    public var anchor = ""
+    public var area = ""
+
+    public init() {}
+
+    public var month: Bool { period == "month" }
+
+    /// Previous or Next. The period that holds today keeps no day, so it goes on with the days.
+    public mutating func move(_ direction: Int, today: String) {
+        let from = anchor.isEmpty ? today : anchor
+        let day = month ? GtdLogic.monthStart(from, months: direction) : TaskDates.shift(from, days: direction * 7)
+        let holdsToday = month ? day.prefix(7) == today.prefix(7)
+            : GtdLogic.planningWeekStart(day) == GtdLogic.planningWeekStart(today)
+        anchor = holdsToday ? "" : day
+    }
 }

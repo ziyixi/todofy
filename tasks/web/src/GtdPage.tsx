@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Select } from '@ziyixi/ui-kit';
 import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
@@ -8,6 +8,7 @@ import { useLatestRead } from './useLatestRead';
 import { todayDate } from './dates';
 import { GtdOverview, GtdCompletion } from './gtd/GtdCompletion';
 import { GtdTime } from './gtd/GtdTime';
+import { periodAnchor, useGtdChoice } from './gtd/choice';
 import { dateRangeLabel, reportRange, type GtdPeriod, type GtdTab } from './gtd/model';
 import './gtd.css';
 
@@ -40,9 +41,7 @@ export default function GtdPage({
   onOpenDay: (day: string) => void;
 }) {
   const tab: GtdTab = TABS.includes(selectedTab as GtdTab) ? (selectedTab as GtdTab) : 'overview';
-  const [period, setPeriod] = useState<GtdPeriod>('week');
-  const [anchor, setAnchor] = useState('');
-  const [area, setArea] = useState('');
+  const [{ period, anchor, area }, choose] = useGtdChoice();
   const [report, setReport] = useState<GtdReport>();
   const today = report?.today || todayDate(new Date(), timeZone || undefined);
   const date = anchor || today;
@@ -60,7 +59,8 @@ export default function GtdPage({
   });
 
   function move(direction: number) {
-    setAnchor(period === 'week' ? addDays(date, direction * 7) : monthStart(date, direction));
+    const day = period === 'week' ? addDays(date, direction * 7) : monthStart(date, direction);
+    choose({ anchor: periodAnchor(period, day, today) });
   }
   const thisPeriod =
     period === 'week' ? planningWeekStart(today) === startDay : today.slice(0, 7) === startDay.slice(0, 7);
@@ -96,12 +96,12 @@ export default function GtdPage({
       </div>
       <GtdToolbar
         period={period}
-        setPeriod={setPeriod}
+        setPeriod={(value) => choose({ period: value })}
         area={area}
-        setArea={setArea}
+        setArea={(value) => choose({ area: value })}
         range={[startDay, endDay]}
         move={move}
-        today={thisPeriod ? undefined : () => setAnchor(today)}
+        today={thisPeriod ? undefined : () => choose({ anchor: '' })}
       />
       {error && (
         <p className="error-message" role="alert">
@@ -142,9 +142,9 @@ function GtdToolbar({
   today,
 }: {
   period: GtdPeriod;
-  setPeriod: Dispatch<SetStateAction<GtdPeriod>>;
+  setPeriod: (period: GtdPeriod) => void;
   area: string;
-  setArea: Dispatch<SetStateAction<string>>;
+  setArea: (area: string) => void;
   range: readonly [string, string];
   move: (direction: number) => void;
   /** Back to the period that holds today; absent while it is shown. */
