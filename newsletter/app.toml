@@ -29,7 +29,9 @@ app = "model-router"
 service = "modelrouter.inference.v1.ModelService"
 via = "http"
 name = "NEWSLETTER_MODEL_ROUTER_URL"
-# One turn, and one model context with its one correction. Neither is asked again: a turn may have been paid for.
+# One turn, and one model context with its one correction. A turn is never asked again: it may have been paid for. A
+# context that could not be opened has run no turn, so the engine opens another every 10 s for up to 150 s (editor.py);
+# the workflow node that asks ends all of it, streamed, within deadline_ms.
 attempt_ms = 855000
 deadline_ms = 900000
 attempts = 1
