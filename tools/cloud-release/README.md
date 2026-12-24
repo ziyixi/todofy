@@ -92,6 +92,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 3. `preflight` reads Cloudflare and reports `clean`, `repairable`, or `manual_required` using
    binding names and fixed reason codes. It compares public variables, service targets,
    schedules, exposure, routes, D1/R2 identity, and recorded Durable Object namespace IDs.
+   A release or repair that would change something then waits where `config/deploy.toml` gives the app busy times
+   ([`busy_times.py`](busy_times.py), [CI/CD](../../docs/ci-cd.md#busy-times)): `preflight` answers `required=false` and
+   `busy_until`, unless `--through-busy-times` is set.
 4. On a normal release with `required=true`, `placeholders` gives each Worker this release's service bindings name
    that the account does not have yet a placeholder ([`placeholders.py`](placeholders.py)): one module that exports
    the bound entrypoints and answers 503, which the bound Worker's own release replaces. Cloudflare refuses a binding to

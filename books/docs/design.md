@@ -174,7 +174,8 @@ nothing. What was read adds to the day, so it carries a request ID and counts on
 A quiet row stands over and under the text of every page: the shelf, the contents and the menu above; the printed page,
 the whole book as a line to press or drag, and the original page below. The page number opens a field for another one
 (`web/src/reader/jump.ts`), which counts as the book prints its pages. A page begins at its first block, or inside the
-paragraph, list, code or table that crosses into it, where the converter left a mark. After a jump a button leads back for
+paragraph, list, code or table that crosses into it, where the converter left a mark. The line opens the page that it named
+under the finger. After a jump a button leads back for
 four page turns. All of it works from the files a kept book has on the device. A press in the middle of the page still
 opens the bars with everything else.
 

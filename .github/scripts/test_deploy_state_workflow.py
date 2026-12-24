@@ -18,7 +18,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from workflow_sources import workflow_data
+from workflow_sources import job_condition, workflow_data
 
 REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "deploy-state.yml"
@@ -269,6 +269,8 @@ class DeployWorkflow(unittest.TestCase):
                 "private-deploy",
                 "failed-releases",
                 "schedules",
+                "resume",
+                "observe",
             },
         )
         # The run fails while a unit waits after a failed release, with nothing but the unit names it is given.
@@ -387,7 +389,8 @@ class DeployWorkflow(unittest.TestCase):
         for key in keys:
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
         self.assertEqual(
-            {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases", "schedules"},
+            {name.removesuffix("-deploy") for name in self.jobs}
+            - {"record", "read", "failed-releases", "schedules", "resume", "observe"},
             units | {"observer-access", "services-tunnel-secret"},
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
@@ -523,6 +526,132 @@ class DeployWorkflow(unittest.TestCase):
                 if (REPO / directory / (module + ".py")).exists():
                     self.assertIn(f"{directory}/{module}.py", paths)
         self.assertIn("tools/bazel/ci/plan.py", paths)  # releases.py imports it
+
+
+class ReleasesThatWait(unittest.TestCase):
+    """A release that fell into a busy time of its unit (tools/cloud-release/busy_times.py) ends unreleased; Deploy has
+    itself started again when that time ends, and no run of Deploy waits for it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.deploy = workflow_data(DeployWorkflow.path)
+        cls.waiter = workflow_data(REPO / ".github/workflows/deploy-resume.yml")
+
+    def script(self, step: dict, environment: dict[str, str], *, refused: int = 0) -> tuple[int, list[str], str]:
+        """Runs a step's script with stand-ins: gh refuses its first `refused` calls, sleep only notes what it is asked,
+        and the clock stands at 20:00:00 UTC on 2026-12-24."""
+        with tempfile.TemporaryDirectory() as folder:
+            calls = Path(folder) / "calls"
+            stand_ins = {
+                "gh": f'echo "gh $*" >> "{calls}"\n[ "$(grep -c ^gh "{calls}")" -gt {refused} ]\n',
+                "sleep": f'echo "sleep $*" >> "{calls}"\n',
+                "date": 'case "$*" in "-u +%s") echo 1798142400 ;; *) exec /bin/date "$@" ;; esac\n',
+            }
+            for name, body in stand_ins.items():
+                (Path(folder) / name).write_text("#!/bin/sh\n" + body)
+                (Path(folder) / name).chmod(0o755)
+            env = {"PATH": folder + ":" + os.environ["PATH"], "GITHUB_REPOSITORY": "o/r", **environment}
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
+            )
+            return result.returncode, calls.read_text().splitlines() if calls.exists() else [], result.stdout
+
+    def test_deploy_starts_the_waiter_at_the_first_time_a_release_may_go_on(self):
+        job = self.deploy["jobs"]["resume"]
+        self.assertEqual(job["permissions"], {"actions": "write"})
+        workers = {name for name, other in self.deploy["jobs"].items() if "worker-release.yml" in other.get("uses", "")}
+        # Home never waits: the private lane releases it too (desired.load_config refuses it).
+        self.assertEqual(set(job["needs"]), workers - {"dashboard-deploy"})
+        context = {f"needs.{name}.outputs.busy_until": "" for name in job["needs"]}
+        main = {"github.ref": "refs/heads/main"}
+        self.assertFalse(job_condition(job, {**context, **main}))
+        context["needs.personal-mcp-deploy.outputs.busy_until"] = "2026-12-24T20:10:00Z"
+        self.assertTrue(job_condition(job, {**context, **main}))
+        self.assertFalse(job_condition(job, {**context, "github.ref": "refs/heads/feature"}))
+        [step] = job["steps"]
+        self.assertEqual(step["env"]["BUSY_UNTIL"], "${{ join(needs.*.outputs.busy_until, ' ') }}")
+        times = {"BUSY_UNTIL": "  2026-12-24T20:43:00Z  2026-12-24T20:10:00Z "}
+        dispatch = (
+            "gh api -X POST repos/o/r/actions/workflows/deploy-resume.yml/dispatches -f ref=main"
+            " -f inputs[at]=2026-12-24T20:10:00Z"
+        )
+        self.assertEqual(self.script(step, times), (0, [dispatch], ""))
+        self.assertEqual(self.script(step, times, refused=1), (0, [dispatch, "sleep 5", dispatch], ""))
+        self.assertEqual(self.script(step, times, refused=9)[0], 1)
+
+    def test_home_follows_a_release_that_waits_and_no_other_unit_does(self):
+        """Home binds Personal MCP, and a callee's new entrypoint is live first."""
+        waiting = "needs.personal-mcp-deploy.outputs.busy_until"
+        followers = {name for name, job in self.deploy["jobs"].items() if waiting in job.get("if", "")}
+        self.assertEqual(followers, {"dashboard-deploy"})
+        home = self.deploy["jobs"]["dashboard-deploy"]
+        context = {
+            "github.ref": "refs/heads/main",
+            "needs.record.result": "success",
+            "needs.record.outputs.unreleased": "",
+            "needs.record.outputs.dashboard_deploy": "true",
+            "needs.record.outputs.dashboard_private_pending": "false",
+        }
+        for name in set(home["needs"]) - {"record"}:
+            key = name.removesuffix("-deploy").replace("-", "_")
+            context |= {
+                f"needs.{name}.result": "skipped",
+                f"needs.{name}.outputs.busy_until": "",
+                f"needs.record.outputs.{key}_deploy": "false",
+            }
+        self.assertTrue(job_condition(home, context))
+        context |= {"needs.personal-mcp-deploy.result": "success", "needs.record.outputs.personal_mcp_deploy": "true"}
+        self.assertTrue(job_condition(home, context))
+        self.assertFalse(job_condition(home, {**context, waiting: "2026-12-24T20:10:00Z"}))
+
+    def test_a_run_that_a_job_token_started_has_its_releases_recorded(self):
+        job = self.deploy["jobs"]["observe"]
+        self.assertEqual((job["needs"], job["permissions"]), ("dashboard-deploy", {"actions": "write"}))
+        token = {"github.ref": "refs/heads/main", "github.event_name": "workflow_dispatch"}
+        self.assertTrue(job_condition(job, token))
+        for other in ({"github.ref": "refs/heads/feature"}, {"github.event_name": "schedule"}):
+            self.assertFalse(job_condition(job, token | other))
+        [step] = job["steps"]
+        dispatch = "gh api -X POST repos/o/r/actions/workflows/deploy-state.yml/dispatches -f ref=main"
+        self.assertEqual(self.script(step, {}), (0, [dispatch], ""))
+        self.assertEqual(self.script(step, {}, refused=9)[0], 0)
+
+    def test_the_waiter_holds_no_queue_of_deploy_and_starts_it_once(self):
+        self.assertEqual(list(self.waiter["on"]), ["workflow_dispatch"])
+        self.assertNotIn("deploy-${{", str(self.waiter["concurrency"]))
+        # The newest takes over: it comes from a Deploy run that looked at every waiting release again.
+        self.assertEqual(self.waiter["concurrency"], {"group": "deploy-resume", "cancel-in-progress": "true"})
+        [job] = self.waiter["jobs"].values()
+        self.assertEqual((job["permissions"], self.waiter["permissions"]), ({"actions": "write"}, {}))
+        self.assertNotIn("secrets.", str(self.waiter))
+        wait, start = job["steps"]
+        for at, code, slept in (
+            ("2026-12-24T20:10:00Z", 0, ["sleep 600"]),
+            ("2026-12-24T23:00:00Z", 0, ["sleep 10800"]),
+            ("2026-12-24T19:59:00Z", 0, []),
+            ("2026-12-24T23:00:01Z", 1, []),
+            ("tomorrow", 1, []),
+            ("$(id)", 1, []),
+        ):
+            with self.subTest(at=at):
+                self.assertEqual(self.script(wait, {"AT": at})[:2], (code, slept))
+        self.assertLess(3 * 60, int(job["timeout-minutes"]))
+        dispatch = "gh api -X POST repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main"
+        self.assertEqual(self.script(start, {}), (0, [dispatch], ""))
+        self.assertEqual(self.script(start, {}, refused=2)[1][-1], dispatch)
+
+    def test_only_a_person_or_an_agent_can_have_a_release_go_through(self):
+        """The input is off unless a dispatch sets it, and neither the waiter nor another run does."""
+        asked = self.deploy["on"]["workflow_dispatch"]["inputs"]["through_busy_times"]
+        self.assertEqual((asked["type"], asked["default"]), ("boolean", "false"))
+        for name, job in self.deploy["jobs"].items():
+            if "worker-release.yml" in job.get("uses", ""):
+                with self.subTest(job=name):
+                    self.assertEqual(job["with"]["through_busy_times"], "${{ inputs.through_busy_times == true }}")
+        named = {path.name for path in (REPO / ".github/workflows").glob("*.yml") if "through_busy" in path.read_text()}
+        self.assertEqual(named, {"deploy.yml", "worker-release.yml", "personal-cloud-reconcile.yml"})
+        reconcile = workflow_data(REPO / ".github/workflows/personal-cloud-reconcile.yml")["jobs"]["workers"]
+        self.assertEqual(reconcile["with"]["through_busy_times"], "${{ github.event_name == 'workflow_dispatch' }}")
 
 
 if __name__ == "__main__":

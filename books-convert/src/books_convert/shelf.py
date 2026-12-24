@@ -32,7 +32,7 @@ _READING = httpx.Timeout(limit(120), connect=limit(10))
 WHOLE_SECONDS = limit(150)
 # Raised with a change that makes the books better: the shelf then has the ones it holds converted again by themselves,
 # all but the scanned ones (books/docs/design.md "Converted files").
-EDITION = 1
+EDITION = 2
 _ROUTES = {binding.request: (binding.path_template, binding.response) for binding in pb.HTTP_BINDINGS}
 
 

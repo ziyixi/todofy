@@ -7,6 +7,7 @@ package(default_visibility = ["//personal-mcp:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 worker_code(
+    deps = ["//contracts:busy-times-v1/fixtures/busy-times.json_data"],
     npm = [
         "@modelcontextprotocol/server",
         "croner",

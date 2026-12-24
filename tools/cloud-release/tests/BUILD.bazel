@@ -16,6 +16,29 @@ unittest_test(
     modules = ["test_assets_session_retry"],
 )
 
+# The list of busy times is read from the fixture its producer's test writes too.
+unittest_test(
+    name = "test_busy_times_test",
+    srcs = ["test_busy_times.py"],
+    data = [
+        "//config:deploy.toml",
+        "//config:profile_inputs",
+        "//contracts:busy-times-v1/fixtures/busy-times.json",
+        "//tools:app_configs",
+    ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_busy_times"],
+    deps = [
+        "//tools/cloud-release:api",
+        "//tools/cloud-release:busy_times",
+        "//tools/cloud-release:control",
+    ],
+)
+
 unittest_test(
     name = "test_drift_acceptance_test",
     srcs = ["test_drift_acceptance.py"],
@@ -177,6 +200,7 @@ test_suite(
     tests = [
         ":test_artifact_test",
         ":test_assets_session_retry_test",
+        ":test_busy_times_test",
         ":test_drift_acceptance_test",
         ":test_placeholders_test",
         ":test_release_steps_test",

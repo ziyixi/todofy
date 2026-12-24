@@ -54,6 +54,8 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
   few R2 calls however many backups there are. A store without rows (a new object waiting for its restore) writes no
   backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule: a stopped job never ages out the last
   good copies.
+- **Beside them.** `busy-times.json` is no backup: the times that releases keep clear of
+  ([fixed times](assistant-switch.md#fixed-times)), written again from the registry.
 - **Ops.** Home's Personal MCP tile shows `backup_age_seconds` and `last_backup_at`, and raises `backup_stale`
   (critical: no complete backup for 3 days, counted from the first job while there is none) and `backup_failed`
   (warning: the last job failed).

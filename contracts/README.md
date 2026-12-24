@@ -9,6 +9,7 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [mail.received.v1](mail-received-v1/mail-received-v1.md) | Mail Hero → its webhook consumer (Todofy) | Mail Hero |
 | [ops-v1](ops-v1/README.md) | Application `Ops` entrypoints ↔ Home | Each application owns its answers |
 | [platform-runtime-v1](platform-runtime-v1/README.md) | Platform daemon → host observer, Deploy and the reconcile | Platform |
+| [busy-times-v1](busy-times-v1/README.md) | Personal MCP → the shared Worker release, which keeps clear of these times | Platform |
 | [fleet-report-v1](fleet-report-v1/README.md) | Host observer → Fleet | Fleet |
 | [recall-archive-v1](recall-archive-v1/README.md) | Recall → archive stores and change-feed readers | Recall |
 | [newsletter-ui-v1](newsletter-ui-v1/README.md) | Newsletter → console Worker → owner UI | Newsletter |

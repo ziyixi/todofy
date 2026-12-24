@@ -124,12 +124,19 @@ def title_of(book: Converted) -> str:
     return max(first, key=lambda head: head[0])[1][:200] if first else ""
 
 
+def _front(book: Converted, tongue: str, title: str) -> str:
+    """What to call the pages before the first heading. A book without any heading is one chapter of its own name."""
+    if len(book.written.chapters) == 1:
+        return title
+    first = next((entry for entry in book.written.contents if entry[5] <= 0), None)
+    return first[1] if first else "卷首" if tongue.startswith("zh") else "Front matter"
+
+
 def manifest(book: Converted, pages: int, cover: tuple[int, int]) -> dict[str, object]:
     """What the reader needs before it opens a chapter: the names are short because the shelf loads it whole."""
     sample = " ".join(words for _, _, _, words in book.written.search[:: max(1, len(book.written.search) // 400)])
     tongue, title = language(sample), title_of(book)
-    # The pages before the first heading; a book without any heading is one chapter of its own name.
-    front = title if len(book.written.chapters) == 1 else "卷首" if tongue.startswith("zh") else "Front matter"
+    front = _front(book, tongue, title)
     chapters = [
         {
             "f": f"c{k:03d}.json",
