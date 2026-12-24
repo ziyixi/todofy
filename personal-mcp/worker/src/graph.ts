@@ -95,9 +95,7 @@ const filterFields = {
   include_refuted: z
     .boolean()
     .default(false)
-    .describe(
-      'Also those whose evidence denies them or does not say; ended: it held once.',
-    ),
+    .describe('Also those whose evidence denies them or does not say; ended: it held once.'),
   min_confidence: z.number().min(0).max(1).optional(),
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };

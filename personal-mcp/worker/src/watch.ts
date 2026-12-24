@@ -67,13 +67,7 @@ const settings = {
   source: source.describe('One of these, as in watch_preview.').optional(),
   trigger: trigger.describe('One of these, as in watch_preview.').optional(),
   fetcher: z.enum(['http', 'browser']).describe('As in watch_preview.').optional(),
-  check_interval_minutes: z
-    .number()
-    .int()
-    .min(60)
-    .max(10080)
-    .describe('For browser at least 360.')
-    .optional(),
+  check_interval_minutes: z.number().int().min(60).max(10080).describe('For browser at least 360.').optional(),
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const write = { ...readOnly, readOnlyHint: false };

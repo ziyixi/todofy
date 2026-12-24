@@ -63,9 +63,9 @@ class CompileToolsTest(unittest.TestCase):
         self.assertEqual(update["watch"]["properties"]["intent"]["description"], "What the owner wants to learn.")
         self.assertNotIn("description", update["request_id"])
         self.assertIn("watches/{watch}", update["watch"]["properties"]["name"]["description"])
-        silent = table({**UPDATE, "words": {"watch.*": ""}}, access=WRITES, words=words)["tools"][0]
+        silent = table({**UPDATE, "words": {"watch.*": ""}}, access=WRITES, words={"watch": "It."})["tools"][0]
         fields = json.loads(silent["input_schema"])["properties"]
-        self.assertIn("description", fields["watch"])
+        self.assertEqual(fields["watch"]["description"], "It.")
         self.assertEqual([key for key, field in fields["watch"]["properties"].items() if "description" in field], [])
         self.refuses("words for watch.intent, which no tool opens", READ, words={"watch.intent": "Lost."})
         self.refuses("tool a_get: words for etag, which", {**READ, "words": {"etag": "Lost."}})

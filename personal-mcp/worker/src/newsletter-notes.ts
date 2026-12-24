@@ -54,9 +54,7 @@ export const newsletterFeedbackAddSchema = z.strictObject({
   request_id: z.uuid(),
   kind: z
     .enum(FEEDBACK_KINDS)
-    .describe(
-      'more or less of such topics; wrong: the item was inaccurate or misjudged; note: any other wish.',
-    ),
+    .describe('more or less of such topics; wrong: the item was inaccurate or misjudged; note: any other wish.'),
   text: z.string().trim().min(1).max(300),
   issue_date: z.string().regex(DATE).optional(),
   heading: z.string().trim().min(1).max(300).optional(),

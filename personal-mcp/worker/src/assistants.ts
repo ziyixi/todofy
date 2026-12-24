@@ -106,12 +106,12 @@ export async function clientOf(request: { readonly method: string; json(): Promi
 /** How many days back `calls` looks. */
 export const CALLS_DAYS = 90;
 
-export interface ToolCalls {
+export type ToolCalls = {
   connection: ConnectionRole;
   tool: string;
   calls: number;
   last_day: string;
-}
+};
 
 export class AssistantStore {
   private readonly storage: AssistantStorage;

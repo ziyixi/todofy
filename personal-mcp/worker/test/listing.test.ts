@@ -70,12 +70,17 @@ it('shows the one form of an argument that may also be empty, and every form of 
   const { properties } = shown({
     due: z.union([z.literal(''), z.iso.date()]).describe('Empty clears it.'),
     label: z.string().max(9).nullable(),
-    either: z.union([z.string(), z.number()]),
+    either: z.union([z.string().max(9), z.number().max(9)]),
   });
   expect(properties).toEqual({
     due: { type: 'string', format: 'date', description: 'Empty clears it.' },
     label: { type: 'string', maxLength: 9 },
-    either: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+    either: {
+      anyOf: [
+        { type: 'string', maxLength: 9 },
+        { type: 'number', maximum: 9 },
+      ],
+    },
   });
 });
 
@@ -90,9 +95,13 @@ it('keeps arguments whose names are words of a schema, and leaves the schema it 
 
 it('still checks a call against the whole schema', async () => {
   const register = (server: McpServer) => {
-    server.registerTool('test_read', { inputSchema: z.strictObject({ id: z.string().regex(/^[A-Za-z0-9]+$/) }) }, () => ({
-      content: [],
-    }));
+    server.registerTool(
+      'test_read',
+      { inputSchema: z.strictObject({ id: z.string().regex(/^[A-Za-z0-9]+$/) }) },
+      () => ({
+        content: [],
+      }),
+    );
     listShort(server);
   };
   const [tool] = await listTools('synthetic', register);

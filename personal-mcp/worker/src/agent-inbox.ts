@@ -50,12 +50,7 @@ export const inboxAddSchema = z.strictObject({
     .describe('The run or agent that leaves it, such as ci_health.'),
   title: z.string().trim().min(1).max(TITLE_CHARS),
   detail: z.string().trim().min(1).max(DETAIL_CHARS),
-  evidence: z
-    .string()
-    .trim()
-    .max(EVIDENCE_CHARS)
-    .default('')
-    .describe('Such as a PR number.'),
+  evidence: z.string().trim().max(EVIDENCE_CHARS).default('').describe('Such as a PR number.'),
   dedupe_key: z
     .string()
     .trim()

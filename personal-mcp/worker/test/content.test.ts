@@ -651,10 +651,15 @@ it("reads one app's cached counters, modes and signals, and names the entries Ho
 
 it('answers one app under the name of the whole status too', async () => {
   const client = tools({ appStatus: (request) => Promise.resolve(appStatus(request.entry)) });
-  const [one, old] = [await client.call('cloud_status', { app: 'tasks' }), await client.call('cloud_app_status', { app: 'tasks' })];
+  const [one, old] = [
+    await client.call('cloud_status', { app: 'tasks' }),
+    await client.call('cloud_app_status', { app: 'tasks' }),
+  ];
   expect(one.result?.structuredContent).toEqual(old.result?.structuredContent);
   // Nothing here knows how the connection is, so this app is read as any other.
-  expect((await client.call('cloud_status', { app: 'personal-mcp' })).result?.structuredContent).toMatchObject({ app: null });
+  expect((await client.call('cloud_status', { app: 'personal-mcp' })).result?.structuredContent).toMatchObject({
+    app: null,
+  });
   expect((await client.call('cloud_status', { app: 'Tasks' })).result?.isError).toBe(true);
   expect(client.homeReads).toEqual([]);
 });

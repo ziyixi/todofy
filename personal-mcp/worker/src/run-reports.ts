@@ -44,9 +44,7 @@ export const runReportSchema = z.strictObject({
     .trim()
     .min(1)
     .max(REPORT_CHARS)
-    .describe(
-      'In plain words: what the run changed and why. It asks for no approval.',
-    ),
+    .describe('In plain words: what the run changed and why. It asks for no approval.'),
 });
 
 export type RunReport = z.infer<typeof runReportSchema> & { reported_at: string };

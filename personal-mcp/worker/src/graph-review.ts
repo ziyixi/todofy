@@ -82,11 +82,7 @@ const verdictEntry = z
       .describe(
         'Required with not_supported. wording goes with supported only: right, but the sentence shown for it is not. trivial: an insight that is true and tells nothing.',
       ),
-    note: z
-      .string()
-      .max(NOTE_CHARS)
-      .default('')
-      .describe('Why, in a line or two.'),
+    note: z.string().max(NOTE_CHARS).default('').describe('Why, in a line or two.'),
   })
   .refine(
     ({ verdict, problem }) =>
