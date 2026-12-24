@@ -147,7 +147,7 @@ documentation change as release-free.
 
 The shared Worker release recipe is a facade of its own, `//tools/cloud-release:worker_recipe` (tag `recipe:worker`):
 `worker-release.yml`, the setup actions, the release program ([release.py](../tools/cloud-release/release.py)), the
-Access probe, cf-guard and the shared deploy and secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
+[probes](../tools/deploy-probes/README.md), cf-guard and the shared deploy and secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
 push changes it, only its canary, Newsletter console (`recipe-canary:worker`), is selected to release for it. Every
 other user that is not releasing for its own change runs the recipe's read-only `check_only` preflight in
 `Recipe check (<app>)` after the gate. A commit in the cumulative range whose trailer block holds exactly
@@ -163,17 +163,17 @@ The check is narrow. It proves that each user's `prepare` and `preflight` still 
 no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
 would update. An application still without a verified release passes unread: nothing of it is live, and its storage may
 not exist yet. For Model Router it also runs the read-only owner-connection check every Model Router release runs, and a
-missing connection fails it. It runs none of the shared deploy and secret helpers, `release.py`, cf-guard, the Access
-probe or `assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it
-changes what the other Workers deploy (a var or secret the shared helpers produce, a deploy flag), or when it touches
-code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
-guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
-migrations before the deploy (Home, Links, Mail Hero, Model Router, Tasks, Todofy), a deploy without static assets
-(Personal MCP, Todofy's core, Traces, Website relay), no Access paths (these four and API), the steps only one app has
-(Home's private catalog, Model Router's owner connections, Traces' export destination), the owner taken from the app's
-own secret map (`owner: null`, Model Router, Tasks), a Worker without an owner (`owner: false`, Todofy's core, Traces,
-Website relay), the `zeros` and `required` guards (API, Links, Tasks, Watch; Mailsort, Model Router, Personal MCP,
-Recall), `secrets` rows (Fleet, Home, Mail Hero), `derived` secrets (Books, Storage, Traces), `ownerOnly` secrets
+missing connection fails it. It runs none of the shared deploy and secret helpers, `release.py`, cf-guard, the probes or
+`assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it changes what the other Workers deploy (a
+var or secret the shared helpers produce, a deploy flag), or when it touches code or a branch the canary does not run.
+The canary injects only `BUILD_SHA`, names its owner, uses only the `strict` guard, deploys static assets and declares
+no D1 or Durable Object migrations, so it leaves out, among others: D1 migrations before the deploy (Home, Links, Mail
+Hero, Model Router, Tasks, Todofy), a deploy without static assets (Personal MCP, Todofy's core, Traces, Website relay),
+no Access paths (these four and API), the refusal checks of `refuses.sh` (API, Books, Storage, Traces), the steps only
+one app has (Home's private catalog, Model Router's owner connections, Traces' export destination), the owner taken from
+the app's own secret map (`owner: null`, Model Router, Tasks), a Worker without an owner (`owner: false`, Todofy's core,
+Traces, Website relay), the `zeros` and `required` guards (API, Links, Tasks, Watch; Mailsort, Model Router, Personal
+MCP, Recall), `secrets` rows (Fleet, Home, Mail Hero), `derived` secrets (Books, Storage, Traces), `ownerOnly` secrets
 (Mailsort, Recall), a toggle var (Home, Mail Hero, Mailsort, Model Router, Todofy), `BUILD_TREE` (Tasks), Durable Object
 migrations and a release of two Workers (Todofy). When unsure, add the trailer. Without it those Workers keep their
 previous deployment until they next release for a change of their own. A repair is no substitute: it runs only for a
