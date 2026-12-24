@@ -411,9 +411,9 @@ private entry point) is the source. When `require_forward` is true, a step insid
 before the source's checkout or any private action runs `.github/scripts/private_source.py forward`: the source must
 still be on `main` (`PRIVATE_SOURCE_NOT_ON_MAIN`) and be the newest released parent or descend from it
 (`PRIVATE_SOURCE_SUPERSEDED`); it prints `PRIVATE_SOURCE_FORWARD`. The Private lane's release passes its source and
-true; Private operations passes the newest green commit and requires the check for the two operations that write a
-private release record (`release` and `finish-worker`); Deploy's two callers (Observer workload access and Data-plane tunnel secret sync) pass the platform release's source
-and no forward check. So a release that waited for the lock, or a re-run of an old run, never
+true; Private operations passes the newest green commit and requires the check for `release`, the one operation that
+writes a private release record; Deploy's two callers (Observer workload access and Data-plane tunnel secret sync) pass
+the platform release's source and no forward check. So a release that waited for the lock, or a re-run of an old run, never
 puts an older pin back.
 
 Private operations and Private administration run on the newest commit on `main`'s history, up to the dispatched one,
@@ -425,7 +425,7 @@ green source instead of failing the private entry point's own CI check.
 Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
 private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster CA `K3S_CLUSTER_CA` among them) is a
 `production` secret, never a repository variable; a test keeps every variable a workflow reads on a reviewed list of
-public switches. `release` and `finish-worker` refuse to start without either setting (`PRIVATE_DEPLOY_VARS_MISSING`,
+public switches. `release` refuses to start without either setting (`PRIVATE_DEPLOY_VARS_MISSING`,
 `K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
 The jobs that reach the Kubernetes API (the four private release callers and Private administration) also pass the
 API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET` (optional: while both are empty

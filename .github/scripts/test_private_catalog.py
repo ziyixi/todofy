@@ -120,7 +120,7 @@ class PrivateCatalogue(unittest.TestCase):
         manifest = (
             'domain = "money"\ntarget = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
             '[platform.backup]\njob = "synthetic-snapshot"\n[platform.restore_drill]\nby = "self"\n'
-            '[platform.switcher]\ngroup = "research"\norder = 1\n'
+            "[platform.switcher]\norder = 1\n"
             '[[jobs]]\nid = "synthetic-snapshot"\ntitle = "示例快照"\nschedule = "40 11 * * *"\ntime_zone = "Etc/UTC"\n'
             'catch_up = "latest"\ntimeout_minutes = 60\ngive_up_hours = 20\n'
         )

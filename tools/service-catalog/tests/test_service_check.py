@@ -35,7 +35,6 @@ attempts = 1
 profile = "owner-app"
 state = "stateless"
 [platform.switcher]
-group = "daily"
 order = 1
 """
 CONFIG = """

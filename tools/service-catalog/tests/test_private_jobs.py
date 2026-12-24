@@ -7,7 +7,7 @@ from pathlib import Path
 import private_jobs
 
 PLATFORM = 'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
-PLACE = '[platform.switcher]\ngroup = "research"\norder = 1\n'
+PLACE = "[platform.switcher]\norder = 1\n"
 JOB = """
 [[jobs]]
 id = "{}"

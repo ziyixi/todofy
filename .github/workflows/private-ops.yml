@@ -17,7 +17,6 @@ on:
           - infra-apply
           - publish
           - release
-          - finish-worker
           - verify
           - data-check
           - artifact-check
@@ -87,7 +86,7 @@ jobs:
           case "$OPERATION" in
             infra-plan|infra-apply|verify|notes-infra-plan|notes-infra-apply|notes-release|graph-infra-plan|graph-infra-apply|graph-release)
               infra=true ;;
-            release|finish-worker)
+            release)
               infra=true
               settings=true ;;
           esac
@@ -107,9 +106,9 @@ jobs:
       operation: ${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}
       expect: ${{ inputs.expect }}
       manifests: ${{ inputs.manifests || 'private/k3s/manifests' }}
-      # The two operations that write a private release record refuse a source no longer on main or older than the
+      # The operation that writes a private release record refuses a source no longer on main or older than the
       # newest release (a re-run of an old run included), so a record never names an older parent than the one before.
-      require_forward: ${{ inputs.operation == 'release' || inputs.operation == 'finish-worker' }}
+      require_forward: ${{ inputs.operation == 'release' }}
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
       private_ledger_key: ${{ inputs.operation == 'release' && secrets.TODOFY_PRIVATE_LEDGER_KEY || '' }}
