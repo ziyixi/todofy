@@ -89,7 +89,6 @@
             "app_only_signals": [
               "backup_stale",
               "backup_failed",
-              "backup_disabled",
               "backup_active",
               "second_copy_failed",
               "second_copy_stale"

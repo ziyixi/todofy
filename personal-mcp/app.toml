@@ -270,6 +270,7 @@ by = "self"                    # worker/src/restore.ts: its own restore, monthly
 [[signals]]
 from = "status"
 code = "guard_shed"
+test = "tools/status/testing/index.ts"
 
 [[signals]]
 from = "backup"

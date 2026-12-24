@@ -137,6 +137,7 @@ personal = true
 [[signals]]
 from = "status"
 code = "op_paused"
+test = "tools/status/testing/index.ts"
 
 [[signals]]
 from = "backup"

@@ -89,17 +89,32 @@ interface WatchCounts {
   broken: number;
   failing: number;
   brokenSince: number | null;
+  /** Why the last check of each broken watch failed: how many watches by failure code. */
+  causes: Map<string, number>;
+}
+
+/** How many of a signal's numbers say why: the contract allows 12, and the count is one. */
+const CAUSES_SHOWN = 11;
+
+/** `watches_broken`'s numbers: how many watches, and how many for each reason, never which ones. */
+function brokenMetrics({ broken, causes }: WatchCounts): Record<string, number> {
+  const shown = [...causes].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, CAUSES_SHOWN);
+  return { count: broken, ...Object.fromEntries(shown.map(([code, count]) => [`cause_${code.toLowerCase()}`, count])) };
 }
 
 function watchCounts(store: Store): WatchCounts {
-  const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null };
-  for (const row of store.all<{ state: string; failures: number; failure_start: number | null }>(
-    `SELECT state, failures, failure_start FROM watches`,
-  )) {
+  const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null, causes: new Map() };
+  for (const row of store.all<{
+    state: string;
+    failures: number;
+    failure_start: number | null;
+    last_failure: string | null;
+  }>(`SELECT state, failures, failure_start, last_failure FROM watches`)) {
     if (row.state === 'active') out.active++;
     else if (row.state === 'paused') out.paused++;
     else if (row.state === 'broken') {
       out.broken++;
+      if (row.last_failure !== null) out.causes.set(row.last_failure, (out.causes.get(row.last_failure) ?? 0) + 1);
       if (row.failure_start !== null)
         out.brokenSince = Math.min(out.brokenSince ?? row.failure_start, row.failure_start);
     }
@@ -119,7 +134,7 @@ function stateSignals(
   const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
   const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (watches.broken > 0)
-    signals.push(signal('watches_broken', { count: watches.broken }, watches.brokenSince ?? undefined));
+    signals.push(signal('watches_broken', brokenMetrics(watches), watches.brokenSince ?? undefined));
   // The scheduler: no pass for twice the idle interval while there is something to check. status() arms a missing
   // alarm itself (state.ts), so this stays up only while passes fail or never run.
   const ranAt = Number.isFinite(lastAlarm) && lastAlarm > 0 ? lastAlarm : null;

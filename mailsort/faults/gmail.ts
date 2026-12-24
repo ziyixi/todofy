@@ -80,18 +80,25 @@ export async function readyMailbox(service: RunningService): Promise<void> {
   await service.logged(/"event":"alarm","mode":/u);
 }
 
-/** The owner sets up the four labels and turns sorting on, a mail arrives, and its hour comes. */
+/**
+ * The owner sets up the four labels and turns sorting on, by a provider or by one of the Router's models, a mail arrives,
+ * and its hour comes.
+ */
 export async function mailArrives(
   service: RunningService,
   set: Mailbox,
-  classificationProvider: ClassificationProvider = ClassificationProvider.CODEX,
+  sorter: ClassificationProvider | { readonly model: string } = ClassificationProvider.CODEX,
 ): Promise<void> {
   await readyMailbox(service);
   const owner = service.client(MailsortUiService);
   await owner.initializePriorities({ requestId: crypto.randomUUID() });
+  const [path, chosen] =
+    typeof sorter === 'object'
+      ? ['classification_model', { classificationModel: sorter.model }]
+      : ['classification_provider', { classificationProvider: sorter }];
   await owner.updateSettings({
-    settings: create(SettingsSchema, { name: 'settings', mode: Mode.LIVE, classificationProvider }),
-    updateMask: { paths: ['mode', 'classification_provider'] },
+    settings: create(SettingsSchema, { name: 'settings', mode: Mode.LIVE, ...chosen }),
+    updateMask: { paths: ['mode', path] },
     requestId: crypto.randomUUID(),
   });
   await service.logged(/"event":"alarm","mode":"live"/);

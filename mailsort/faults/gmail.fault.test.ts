@@ -16,6 +16,7 @@ import {
   type Action,
 } from '@ziyixi/service-test';
 import { answer } from '@ziyixi/service-test/ai';
+import { reported } from '@ziyixi/service-test/status';
 import { classify } from '../worker/ai/classify.ts';
 import { mailArrives, mailbox, P2, pass, sorted, unharmed } from './gmail.ts';
 
@@ -78,4 +79,5 @@ serviceTest('stops asking Google once it has refused the grant three times', asy
   expect(set.gmail.calls).toHaveLength(asked);
   const { authState } = await service.client(MailsortUiService).getServiceStatus({ name: 'serviceStatus' });
   expect(authState).toBe(ServiceStatus_AuthState.FAILED);
+  expect(await reported(service)).toContain('gmail_auth_failed');
 });

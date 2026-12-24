@@ -236,6 +236,7 @@ describe('labels', () => {
       api: ['programs', 'calls_24h'],
       traces: ['requests_24h', 'failed_requests_24h', 'archived_days'],
       flows: ['flows', 'active_runs', 'failed_runs', 'stuck_flows'],
+      watch: ['cause_http_error', 'cause_selector_miss', 'cause_internal_error'],
     };
     for (const [app, names] of Object.entries(counters))
       for (const name of names) expect(isKnownCounter(name), `${app} ${name}`).toBe(true);
