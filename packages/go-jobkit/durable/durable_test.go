@@ -276,6 +276,37 @@ func TestAskedRunThatFoundAnotherAtWorkIsMadeUpByTheNextLook(t *testing.T) {
 	w.want("12-22 a", "12-22 extra")
 }
 
+func TestAskedRunLeavesTheSlotsBeforeItOnRecord(t *testing.T) {
+	for catchUp, want := range map[string]struct {
+		done   []string
+		states string
+	}{
+		CatchUpEach: {
+			[]string{"12-18 a", "12-19 a", "12-20 a", "12-21 a", "12-21 a"},
+			"12-18 done, 12-19 done, 12-20 done, 12-21 done, 12-21 done",
+		},
+		CatchUpLatest: {
+			[]string{"12-18 a", "12-21 a"},
+			"12-18 done, 12-19 missed job_superseded, 12-20 missed job_superseded, 12-21 missed job_superseded, 12-21 done",
+		},
+	} {
+		w := newWorld(t, "2026-12-18T12:00:00Z")
+		job := daily
+		job.CatchUp, job.GiveUpHours = catchUp, 24*7
+		var out bytes.Buffer
+		asked := w.options(&out)
+		asked.Extra = true
+		for _, now := range []string{"2026-12-18T12:00:00Z", "2026-12-21T12:00:00Z"} { // a new job owes no past
+			w.now = at(now)
+			if code, err := Execute(job, w.steps("a"), asked); code != 0 || err != nil {
+				t.Fatalf("exit code %d, %v: %s", code, err, out.String())
+			}
+		}
+		w.want(want.done...)
+		expect(t, catchUp, w.states(job), want.states)
+	}
+}
+
 func TestFirstLookOwesNoPast(t *testing.T) {
 	w := newWorld(t, "2026-12-22T05:00:00Z")
 	expect(t, "look", w.look(daily, w.steps("a"))["state"], "nothing_owed")
@@ -590,6 +621,26 @@ func TestStoppedByAReleaseIsNoFailureAndIsResumed(t *testing.T) {
 	if done := outside(t, dir); !strings.HasPrefix(done, "1 2 ") || strings.Count(done, "1") != 1 {
 		t.Fatalf("work outside: %s", done)
 	}
+}
+
+func TestAskedRunThatWasStoppedSaysSo(t *testing.T) {
+	w := newWorld(t, "2026-12-22T15:02:00Z")
+	var out bytes.Buffer
+	asked := w.options(&out)
+	asked.Extra = true
+	code, err := Execute(daily, func(run *Run) (map[string]any, error) {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			return nil, err
+		}
+		<-run.Context().Done()
+		return nil, run.Context().Err()
+	}, asked)
+	if code == 0 || err != nil || !strings.Contains(out.String(), `"code":"deadline"`) {
+		t.Fatalf("exit code %d, %v: %s", code, err, out.String())
+	}
+	expect(t, "states", w.states(daily), "12-22 running")
+	w.look(daily, w.steps("a"))
+	w.want("12-22 a")
 }
 
 func TestAReleaseStartsNoOtherSlot(t *testing.T) {
