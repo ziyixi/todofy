@@ -4,7 +4,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { OpsStatus } from '../../../worker/src/api-types.ts';
 import { healthy, NOW, status, type Scenario } from '../test/fixtures';
-import { freezeClock, renderApp, serve, PATHS } from '../test/harness';
+import { apiError, freezeClock, instead, renderApp, serve, PATHS } from '../test/harness';
 import { BackupsView } from './BackupsView';
 
 /** mail-hero's backup past its age, Todofy's last job failed, the watch app reports none, Fleet unread. */
@@ -124,7 +124,7 @@ describe('备份', () => {
     expect(await openBackup(user, '邮件 › 收件')).not.toHaveTextContent(/副本|校验|演练/);
   });
 
-  it('says nothing of the copies or verifications while the overview cannot be read', async () => {
+  it('says of the copies and verifications that it cannot read them, never that there are none', async () => {
     freezeClock();
     const user = userEvent.setup();
     const calls = serve({ ...healthy(), overview: null });
@@ -134,7 +134,21 @@ describe('备份', () => {
     expect(await screen.findByText(/^读不到第二副本和读回校验的记录：/)).toBeInTheDocument();
     for (const name of ['有第二副本', '读回来校验过'])
       expect(screen.getByRole('region', { name })).toHaveTextContent(/— \/ \d+ 个应用/);
-    expect(await openBackup(user, '个人控制台')).not.toHaveTextContent(/副本|校验|演练/);
+    const own = await openBackup(user, '个人控制台');
+    for (const label of ['第二副本', '备份校验'])
+      expect(within(own).getByText(label).closest('.fact')).toHaveTextContent(`${label}读不到`);
+  });
+
+  it("says that Home's own backup could not be read, not that it is still being read", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    serve(healthy());
+    instead(PATHS.backupStatus, () => apiError(409, 'aborted', '读取失败'));
+    renderApp('#/backups');
+    await waitFor(async () => expect(await openBackup(user, '个人控制台')).toHaveTextContent('无法读取'));
+    const own = screen.getByRole('dialog', { name: '个人控制台的备份' });
+    expect(own).toHaveTextContent('这次没有读到它的备份状态。');
+    expect(own).not.toHaveTextContent('读取中');
   });
 
   it('keeps its charts as they are drawn while the clock goes on, until it reads again', async () => {

@@ -63,9 +63,12 @@ export const NO_STATUS: BackupState = {
   note: 'Home 不读这个应用的状态，看不到它的备份。',
 };
 
-/** Home's own daily backup (GetBackupStatus); undefined while it loads. */
-export function homeBackup(status: BackupStatus | undefined): BackupState {
-  if (status === undefined) return { label: '读取中', tone: 'neutral', at: null, note: null };
+/** Home's own daily backup (GetBackupStatus); undefined while it loads, or when it could not be read (`failed`). */
+export function homeBackup(status: BackupStatus | undefined, failed = false): BackupState {
+  if (status === undefined)
+    return failed
+      ? { label: '无法读取', tone: 'neutral', at: null, note: '这次没有读到它的备份状态。' }
+      : { label: '读取中', tone: 'neutral', at: null, note: null };
   const at = status.last_backup_time ?? null;
   switch (status.state) {
     case 'unconfigured':

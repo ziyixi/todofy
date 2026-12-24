@@ -114,6 +114,53 @@ describe('事项, its counts and its two weeks', () => {
     expect(calls.filter(({ path }) => path.startsWith(PATHS.items))).toHaveLength(3);
   });
 
+  it('reads the ended items on, page after page, until one ended before the days it draws', async () => {
+    freezeClock();
+    serve(healthy());
+    // As the Worker answers them: the one closed last first, the third page a month old.
+    const pages: Readonly<Record<string, { ids: number[]; state_at: string; next: string }>> = {
+      '': { ids: [9, 8], state_at: '2026-09-29T10:00:00.000Z', next: 'two' },
+      two: { ids: [7, 6], state_at: '2026-09-20T10:00:00.000Z', next: 'three' },
+      three: { ids: [5], state_at: '2026-08-20T10:00:00.000Z', next: 'four' },
+    };
+    const calls = instead(PATHS.items, (call) => {
+      const query = new URLSearchParams(call.path.split('?')[1]);
+      if (query.get('state') !== 'closed') return json({ ops_items: [], next_page_token: '' });
+      const page = pages[query.get('page_token') ?? ''];
+      if (page === undefined) return apiError(400, 'invalid_input');
+      const closed = page.ids.map((id) =>
+        itemSummary({
+          name: `opsItems/M-${String(id)}`,
+          state: 'closed',
+          active: false,
+          opened_at: page.state_at,
+          state_at: page.state_at,
+        }),
+      );
+      return json({ ops_items: closed, next_page_token: page.next });
+    });
+    renderApp('#/items');
+    for (const id of ['M-9', 'M-8', 'M-7', 'M-6'])
+      expect((await within(past()).findAllByRole('button', { name: new RegExp(`^${id} `) })).length).toBeGreaterThan(0);
+    expect(past()).toHaveTextContent('已搁置的不画');
+    expect(within(past()).queryByRole('button', { name: /^M-5 / })).toBeNull();
+    expect(calls.filter(({ path }) => path.includes('state=closed'))).toHaveLength(3);
+  });
+
+  it('draws nothing of a list it could read only in part', async () => {
+    freezeClock();
+    serve(healthy());
+    instead(PATHS.items, (call) => {
+      const query = new URLSearchParams(call.path.split('?')[1]);
+      if (query.get('page_token') !== null) return apiError(409, 'aborted', '读取失败');
+      const state = query.get('state') === 'closed' ? 'closed' : 'new';
+      return json({ ops_items: [itemSummary({ state })], next_page_token: state === 'closed' ? 'two' : '' });
+    });
+    renderApp('#/items');
+    expect(await screen.findByText('这次没有读到事项，画不出来。')).toBeInTheDocument();
+    expect(past().querySelector('svg')).toBeNull();
+  });
+
   it('says that the inbox could not be read again, and keeps what it has', async () => {
     freezeClock();
     const user = userEvent.setup();

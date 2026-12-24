@@ -81,6 +81,12 @@ describe('用量 on its first screen', () => {
     expect(screen.queryByRole('region', { name: /全部正常|需关注/ })).toBeNull();
   });
 
+  it('says that the usage was not read, never that nobody asked for anything', async () => {
+    await showCloudflare(analyticsUnavailable());
+    expect(section('请求是谁用的')).toHaveTextContent('还没有读到用量。');
+    expect(section('请求是谁用的')).not.toHaveTextContent('今天还没有请求');
+  });
+
   it("opens an allowance's window: what is used, where it is heading, its days and who used the most", async () => {
     const calls = await showCloudflare(healthy());
     const window_ = await openAllowance('Workers 请求');

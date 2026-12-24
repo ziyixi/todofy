@@ -72,7 +72,7 @@ export const PUBLIC_MAP: SystemMap = {
     { id: 'browsing', title: '你看的网页', entry: null, column: 0, row: 4, reading: VISITED },
     // The money app reports no amount and no count (its ops-status.ts), so neither stop has a reading.
     { id: 'accounts', title: '账户流水', entry: null, column: 0, row: 5 },
-    { id: 'receive', title: '邮件收取', entry: 'mail-hero', column: 1, row: 0.5, reading: RECEIVED },
+    { id: 'receive', title: '邮件 › 收件', entry: 'mail-hero', column: 1, row: 0.5, reading: RECEIVED },
     { id: 'watch', title: '网页监视', entry: 'watch', column: 1, row: 3, reading: FETCHED },
     {
       id: 'recall',
@@ -84,7 +84,7 @@ export const PUBLIC_MAP: SystemMap = {
     },
     {
       id: 'summary',
-      title: '邮件摘要',
+      title: '邮件 › 摘要',
       entry: 'todofy',
       column: 2,
       row: 0,
@@ -92,13 +92,13 @@ export const PUBLIC_MAP: SystemMap = {
     },
     {
       id: 'sort',
-      title: '邮件分拣',
+      title: '邮件 › 分拣',
       entry: 'mailsort',
       column: 2,
       row: 1,
       reading: reading('mailsort', 'decided_today', '封'),
     },
-    { id: 'newsletter', title: '每日简报', entry: 'newsletter', column: 2, row: 2, last_signal: DELIVERED },
+    { id: 'newsletter', title: '采编与投递', entry: 'newsletter', column: 2, row: 2, last_signal: DELIVERED },
     {
       id: 'tasks',
       title: '任务',
@@ -107,7 +107,7 @@ export const PUBLIC_MAP: SystemMap = {
       row: 0.5,
       reading: reading('tasks', 'inbox_open', '件在收件箱', 'gauge'),
     },
-    { id: 'reading', title: '每日简报信', entry: 'newsletter-console', column: 3, row: 2, last_signal: DELIVERED },
+    { id: 'reading', title: '每日简报', entry: 'newsletter-console', column: 3, row: 2, last_signal: DELIVERED },
     { id: 'search', title: '查找', entry: 'recall', column: 3, row: 4 },
     { id: 'money', title: '钱的流向', entry: 'money', column: 3, row: 5 },
   ],

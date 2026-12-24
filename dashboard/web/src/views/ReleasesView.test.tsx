@@ -148,6 +148,16 @@ describe('发布', () => {
     shell.arrive();
   });
 
+  it('says in the header when Home last read the ledger, not when the apps were last checked', async () => {
+    freezeClock();
+    const view = releasesView();
+    const ledger = { ...view.ledger, checked_at: '2026-09-29T12:00:00Z' };
+    serve({ ...healthy(), releases: { ...view, ledger } });
+    renderApp('#/releases');
+    await screen.findByRole('list', { name: '最新一次提交走到哪了' });
+    expect(screen.getByRole('button', { name: '刷新' })).toHaveAccessibleDescription(/^数据 ?5小时前/);
+  });
+
   it('says that the ledger, or only the history, could not be read again, and keeps what it has', async () => {
     freezeClock();
     const base = healthy();

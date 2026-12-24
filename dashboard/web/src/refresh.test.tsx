@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { VIEW_INTERVAL_MS } from './api/queries';
 import { NOW, healthy } from './test/fixtures';
-import { freezeClock, installFetch, json, renderApp, serve, PATHS } from './test/harness';
+import { apiError, freezeClock, installFetch, json, renderApp, serve, shellRead, PATHS } from './test/harness';
 
 describe('refresh', () => {
   it('keeps the data age in the top bar and says, relatively, when 刷新 works again (F4)', async () => {
@@ -123,6 +123,33 @@ describe('refresh', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     await waitFor(() => expect(inbox()).toBe(3));
+  });
+
+  it('says once on 总览 that a background update failed, of whichever answer', async () => {
+    for (const failing of [[PATHS.home], [PATHS.systemOverview], [PATHS.home, PATHS.systemOverview]]) {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+        shouldAdvanceTime: true,
+      });
+      vi.setSystemTime(NOW);
+      serve(healthy());
+      const before = globalThis.fetch;
+      let fail = false;
+      installFetch((call) =>
+        fail && failing.some((path) => call.path === path)
+          ? apiError(409, 'aborted', '读取失败')
+          : before(call.path, call.init),
+      );
+      const page = renderApp();
+      await screen.findByRole('region', { name: '整个系统现在怎么转' });
+      await shellRead();
+      expect(screen.queryByText(/自动更新失败/)).toBeNull();
+      fail = true;
+      await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS + 1_000));
+      expect(await screen.findAllByText(/自动更新失败：读取失败/)).toHaveLength(1);
+      expect(screen.getByRole('region', { name: '整个系统现在怎么转' })).toBeInTheDocument();
+      page.unmount();
+    }
   });
 
   it('keeps showing the last data when a background update fails', async () => {

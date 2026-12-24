@@ -6,6 +6,7 @@ import { useAttention } from '../components/AttentionActions';
 import { canaryDays } from '../components/Canary';
 import { FlowMap } from '../components/FlowMap';
 import { FlowWindow } from '../components/FlowWindow';
+import { NoRequests } from '../components/NoRequests';
 import { flowGroups } from '../lib/flows';
 import { between, formatDuration, formatRelative, formatUtcDay, utcDay } from '../lib/format';
 import { CANARY_OUTCOME, LEVEL } from '../lib/labels';
@@ -136,7 +137,7 @@ function Busiest({ reg, flows }: { reg: Reg; flows: readonly FlowState[] }) {
   }, [reg, flows]);
   return (
     <Panel title="今天哪几段最忙" note="UTC 的今天到现在的请求" span={4}>
-      {drawing === null ? <p className="empty">今天还没有请求。</p> : <Chart drawing={drawing} />}
+      {drawing === null ? <NoRequests /> : <Chart drawing={drawing} />}
     </Panel>
   );
 }

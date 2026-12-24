@@ -162,7 +162,7 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
       code: Code.FAILED_PRECONDITION,
       message:
         'Home waits for its backup (from Dropbox, once Storage is connected to it) or restores it; repeat after it',
-      zh: 'Home 正在取回并恢复自己的备份；要先把 Storage 连接到 Dropbox，之后会自己做完',
+      zh: 'Home 正在取回并恢复自己的备份；要先把「存储」连接到 Dropbox，之后会自己做完',
     },
     STORE_NOT_EMPTY: {
       code: Code.FAILED_PRECONDITION,

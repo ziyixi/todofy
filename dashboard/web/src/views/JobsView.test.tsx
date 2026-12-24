@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeclaredJob } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
-import { everyText, keptSince, reasonText, runsOf, standingOf, tookText } from '../lib/jobs';
+import { everyText, keptSince, reasonText, recordsReadAt, runsOf, standingOf, tookText } from '../lib/jobs';
 import { healthy, NOW } from '../test/fixtures';
 import { freezeClock, instead, onlyOnce, PATHS, renderApp, serve, shellRead } from '../test/harness';
 import { jobOverview, jobRun } from '../test/jobs-fixtures';
@@ -135,6 +135,22 @@ describe('后台任务', () => {
     renderApp('#/jobs');
     expect(await screen.findByRole('alert')).toHaveTextContent('读不到后台任务的记录：读取失败');
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  });
+
+  it('says in the header how old the records are, by the newest status that held one, not by when Home was read', async () => {
+    freezeClock();
+    const base = jobOverview(now);
+    const at = (hours: number) => new Date(now - hours * HOUR).toISOString();
+    // Home reads its own record with every answer.
+    const jobs = (base.jobs ?? []).map((job) =>
+      job.read_time === undefined ? job : { ...job, read_time: job.entry === 'home' ? at(0) : at(3) },
+    );
+    expect(recordsReadAt(jobs, 'home')).toBe(at(3));
+    expect(recordsReadAt([declared('home-backup')], 'home')).toBeNull();
+    serve({ ...healthy(), jobs: { ...base, jobs } });
+    renderApp('#/jobs');
+    await waitFor(() => expect(facts()).toHaveTextContent('任务 5 个'));
+    expect(screen.getByRole('button', { name: '刷新' })).toHaveAccessibleDescription(/^数据 ?3小时前/);
   });
 
   it('says that the records could not be read again, and keeps what it has', async () => {

@@ -14,7 +14,7 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'mail-to-task',
     name: '邮件 → 任务',
     group: 'mail',
-    description: '来源邮箱转发的邮件经 Mail Hero 保存、解析、投递给 Todofy，生成摘要，出现在 Tasks 的 Mail 页。',
+    description: '来源邮箱转发的邮件经邮件 › 收件保存、解析、投递给邮件 › 摘要，生成摘要，出现在任务 › 邮件。',
     order: 1,
     stages: [
       { id: 'forward', name: '来源转发', entry: null, signals: [], note: '来源邮箱的转发在面板之外' },
@@ -59,7 +59,7 @@ export const FLOWS: readonly FlowDef[] = [
       },
       {
         id: 'consume',
-        name: 'Todofy 摘要',
+        name: '邮件 › 摘要',
         entry: 'todofy',
         workers: ['todofy', 'todofy-core'],
         analytics: true,
@@ -74,7 +74,7 @@ export const FLOWS: readonly FlowDef[] = [
         workers: ['todofy-core'],
         signals: ['attention'],
         counters: ['attention_events'],
-        note: '在 Tasks 的 Mail 页转成任务',
+        note: '在任务 › 邮件转成任务',
       },
     ],
     canary: {
@@ -82,7 +82,7 @@ export const FLOWS: readonly FlowDef[] = [
       runner: 'mail_todofy_v1',
       stage_map: { delivery: 'deliver', consumer: 'consume' },
       fresh_hours: 30,
-      scope_note: '由 Mail Hero 直接创建合成邮件，验证投递与 Todofy 处理；不经过来源转发、收件和解析，也不创建任务。',
+      scope_note: '由邮件 › 收件直接创建合成邮件，验证投递与邮件 › 摘要的处理；不经过来源转发、收件和解析，也不创建任务。',
     },
   },
   {
@@ -93,7 +93,7 @@ export const FLOWS: readonly FlowDef[] = [
     name: 'GTD 循环',
     group: 'mail',
     description:
-      '邮件在 Tasks 的 Mail 页转成任务后，Tasks 每日计数、每周日生成回顾任务；理清与组织在 Tasks 中手动完成。',
+      '邮件在任务 › 邮件转成任务后，「任务」每日计数、每周日生成回顾任务；理清与组织在「任务」中手动完成。',
     order: 2,
     stages: [
       {
@@ -120,7 +120,7 @@ export const FLOWS: readonly FlowDef[] = [
         workers: ['tasks'],
         signals: [],
         counters: ['overdue'],
-        note: '在 Tasks 中手动整理',
+        note: '在「任务」中手动整理',
       },
       {
         id: 'reflect',
@@ -130,7 +130,7 @@ export const FLOWS: readonly FlowDef[] = [
         signals: ['review_overdue', 'gtd_stale'],
         counters: ['review_age_days', 'completed_7d'],
       },
-      { id: 'engage', name: '执行', entry: null, signals: [], note: '在 Tasks 中完成，面板之外' },
+      { id: 'engage', name: '执行', entry: null, signals: [], note: '在「任务」中完成，面板之外' },
     ],
     canary: null,
   },
@@ -164,13 +164,13 @@ export const FLOWS: readonly FlowDef[] = [
     // console); the notes keep copies, so they are no stage of this flow. Stage ids stay stable for reminders already
     // targeted at them.
     id: 'daily-newsletter',
-    name: '每日 Newsletter',
+    name: '每日简报',
     group: 'content',
     // No hour here: 后台任务 has it from the job itself.
-    description: '每天采编并投递一次，可选读取 Todofy 个人事项；思源笔记里有存档，详情见 Newsletter 控制台。',
+    description: '每天采编并投递一次，可选读取邮件 › 摘要的个人事项；思源笔记里有存档，详情见每日简报。',
     order: 2,
     stages: [
-      { id: 'report', name: 'Todofy 个人事项', entry: 'todofy', workers: ['todofy'], signals: [] },
+      { id: 'report', name: '个人事项', entry: 'todofy', workers: ['todofy'], signals: [] },
       {
         id: 'fetch',
         name: '采编与投递',
@@ -199,7 +199,7 @@ export const FLOWS: readonly FlowDef[] = [
     id: 'web-watch',
     name: '网页监视',
     group: 'content',
-    description: '网页、订阅与接口按计划检查，确认的变化进收件箱，再由自动化在 Tasks 创建任务。',
+    description: '网页、订阅与接口按计划检查，确认的变化进收件箱，再由自动化在「任务」创建任务。',
     order: 3,
     stages: [
       { id: 'source', name: '网站', entry: null, signals: [], note: '被监视的网站在面板之外' },
@@ -213,7 +213,7 @@ export const FLOWS: readonly FlowDef[] = [
       { id: 'inbox', name: '变化收件箱', entry: 'watch', signals: [], counters: ['changes_new'] },
       {
         id: 'send',
-        name: '交给 Tasks',
+        name: '交给「任务」',
         entry: 'watch',
         signals: ['notify_unsettled'],
         counters: ['intents_sent_today'],

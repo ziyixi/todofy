@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AttentionItem } from '../../../worker/src/api-types.ts';
 import { analyticsUnavailable, healthy, NOW, oneWarning, type Scenario } from '../test/fixtures';
-import { freezeClock, renderApp, serve } from '../test/harness';
+import { freezeClock, instead, onlyOnce, PATHS, renderApp, serve } from '../test/harness';
 import { itemSummary, opsInbox } from '../test/ops-fixtures';
 import { levels, systemOverview } from '../test/overview-fixtures';
 import { schedulesView } from '../test/records-fixtures';
@@ -224,6 +224,25 @@ describe('总览', () => {
     await waitFor(() => expect(facts()?.querySelectorAll('button')).toHaveLength(2));
     expect(facts()?.querySelector('button')?.textContent).toBe('短链接');
     expect(facts()).toHaveTextContent('1 个中断，2 个有小问题');
+  });
+
+  it('says of the releases that it could not read them, not that there are none', async () => {
+    await showOverview({ ...healthy(), releaseHistory: null });
+    await waitFor(() => expect(region('发布')).toHaveTextContent('读不到'));
+    expect(region('发布')).not.toHaveTextContent('还没有从合并到上线的记录');
+  });
+
+  it('says that its two weeks could not be read again, and keeps what it has', async () => {
+    freezeClock();
+    const base = healthy();
+    serve({ ...base, home: { ...base.home, refresh: { ...base.home.refresh, next_refresh_at: NOW.toISOString() } } });
+    instead(PATHS.systemOverview, onlyOnce(systemOverview));
+    renderApp();
+    await screen.findByRole('region', { name: '整个系统现在怎么转' });
+    expect(screen.queryByText(/自动更新失败/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '刷新' }));
+    expect(await screen.findByText(/自动更新失败：读取失败/)).toHaveTextContent('下面显示的是');
+    expect(region('整个系统现在怎么转')).toBeInTheDocument();
   });
 
   it('says so when it cannot be read, and reads it again on request', async () => {

@@ -6,6 +6,7 @@ import type { AppBackup } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_servi
 import { toApiError } from '../api/client';
 import { useBackupOverview, useBackupStatus } from '../api/queries';
 import { BackupExtraFacts } from '../components/AppSections';
+import { unreadWord } from '../components/PageRead';
 import { Fact, Facts, Notice, Pill, Time } from '../components/ui';
 import { appBackup, homeBackup, NOT_REPORTED, type BackupState } from '../lib/backup';
 import { formatRelative } from '../lib/format';
@@ -36,7 +37,7 @@ const BAND: Readonly<Record<Tone, Colour>> = {
 const ago = (iso: string, now: Date): number => now.getTime() - Date.parse(iso);
 
 /** Every app that reports a backup, and the others by why nothing is known of theirs. */
-function read(reg: Reg, ops: OpsView, own: Parameters<typeof homeBackup>[0], apps: readonly AppBackup[]) {
+function read(reg: Reg, ops: OpsView, own: BackupState, apps: readonly AppBackup[]) {
   const entries = appGroups(reg).flatMap(({ domain, entries: all }) =>
     all.map((entry) => ({ entry, group: domain.name })),
   );
@@ -46,8 +47,7 @@ function read(reg: Reg, ops: OpsView, own: Parameters<typeof homeBackup>[0], app
     .map(({ entry, group }): Row => ({
       entry,
       group,
-      backup:
-        entry.status_type === 'self' ? homeBackup(own) : appBackup(ops.apps.find((card) => card.entry === entry.id)),
+      backup: entry.status_type === 'self' ? own : appBackup(ops.apps.find((card) => card.entry === entry.id)),
       extra: apps.find((app) => app.entry === entry.id),
     }));
   const unread = entries.map(({ entry }) => entry).filter((entry) => !reads(entry));
@@ -179,7 +179,15 @@ function Have({
   );
 }
 
-function BackupWindow({ row, now, onClose }: { row: Row; now: Date; onClose: () => void }) {
+interface WindowProps {
+  row: Row;
+  /** In place of its copy and its verification while they are not read (unreadWord). */
+  unread: string | null;
+  now: Date;
+  onClose: () => void;
+}
+
+function BackupWindow({ row, unread, now, onClose }: WindowProps) {
   const { entry, backup, extra } = row;
   return (
     <Detail title={`${entry.name}的备份`} onClose={onClose}>
@@ -188,7 +196,7 @@ function BackupWindow({ row, now, onClose }: { row: Row; now: Date; onClose: () 
       </p>
       <Facts>
         <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
-        <BackupExtraFacts extra={extra} lastBackupAt={backup.at} now={now} />
+        <BackupExtraFacts extra={extra} unread={unread} lastBackupAt={backup.at} now={now} />
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}
       <p className="small">
@@ -207,8 +215,9 @@ function BackupWindow({ row, now, onClose }: { row: Row; now: Date; onClose: () 
 export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsView; now: Date }) {
   const status = useBackupStatus(true);
   const copies = useBackupOverview(true);
-  const own = status.data;
+  const own = useMemo(() => homeBackup(status.data, status.isError), [status.data, status.isError]);
   const apps = copies.data?.apps;
+  const unread = unreadWord(copies);
   // The charts' clock is the newest answer's: they repaint when the page reads again, not every few seconds.
   const answered = Math.max(Date.parse(ops.generated_at), status.dataUpdatedAt, copies.dataUpdatedAt);
   const at = useMemo(() => new Date(answered), [answered]);
@@ -251,14 +260,14 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
           sub="在另一家存着的一份，隔得最久的几个"
           parts={have.copied}
           total={shown.length}
-          unread={apps === undefined}
+          unread={unread !== null}
         />
         <Have
           title="读回来校验过"
           sub="把备份读回来核对，隔得最久的几个"
           parts={have.checked}
           total={shown.length}
-          unread={apps === undefined}
+          unread={unread !== null}
         />
       </Board>
       {unlisted.length === 0 ? null : (
@@ -266,7 +275,7 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
           没有画在上面的：{unlisted.map(({ why, names }) => `${why} ${names.join('、')}`).join('；')}。
         </p>
       )}
-      {row === undefined ? null : <BackupWindow row={row} now={now} onClose={() => setPicked(null)} />}
+      {row === undefined ? null : <BackupWindow row={row} unread={unread} now={now} onClose={() => setPicked(null)} />}
     </div>
   );
 }

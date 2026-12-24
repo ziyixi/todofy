@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CANARY_DISABLED_NOTE } from '../components/Canary';
 import {
+  analyticsUnavailable,
   canaryDisabled,
   canaryFailed,
   healthy,
@@ -49,6 +50,28 @@ describe('流程', () => {
     expect(region('上次走通是多久以前')).toHaveTextContent('网站发布');
     expect(region('一封测试邮件走完要多久')).toHaveTextContent('走「邮件 → 任务」');
     expect(region('今天哪几段最忙').querySelectorAll('button, [role=button]').length).toBeGreaterThan(0);
+  });
+
+  it('says that nobody asked for anything today only once the usage was read today', async () => {
+    const idle = (scenario: Scenario): Scenario => ({
+      ...scenario,
+      flows: {
+        ...scenario.flows,
+        flows: scenario.flows.flows.map((flow) => ({
+          ...flow,
+          stages: flow.stages.map((stage) =>
+            stage.analytics === null ? stage : { ...stage, analytics: { ...stage.analytics, requests: 0, errors: 0 } },
+          ),
+        })),
+      },
+    });
+    const busiest = () => screen.getByRole('region', { name: '今天哪几段最忙' });
+    await showFlows(idle(healthy()));
+    await waitFor(() => expect(busiest()).toHaveTextContent('今天还没有请求。'));
+    cleanup();
+    await showFlows(idle({ ...healthy(), cloudflare: analyticsUnavailable().cloudflare }));
+    expect(busiest()).toHaveTextContent('还没有读到用量。');
+    expect(busiest()).not.toHaveTextContent('今天还没有请求');
   });
 
   it("ends the canary's time when the mail was handled, not when Home's later check saw it", async () => {

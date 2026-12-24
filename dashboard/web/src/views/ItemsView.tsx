@@ -1,7 +1,7 @@
 import { Board, Facts as Line, Panel } from '@ziyixi/ui-charts/react';
 import { DateField, Segmented, dayOf, shiftDay } from '@ziyixi/ui-kit';
 import { ChevronLeft, ShieldAlert } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type {
   OpsInbox,
   OpsItem,
@@ -59,6 +59,7 @@ import {
   VERIFY,
   VIA,
 } from '../lib/ops-labels';
+import { lastDays } from '../lib/overview';
 import { domainsOf, nameOf, sourceHash, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 
@@ -113,17 +114,36 @@ export function ItemsView({
 const loaded = (query: ReturnType<typeof useOpsItems>): OpsItemSummary[] =>
   query.data?.pages.flatMap((page) => page.ops_items) ?? [];
 
-/** The open items and the ones that ended last, closed or harmless; undefined until all three lists are read. */
-function usePastItems(domain: ItemsShown['domain']) {
+/**
+ * Reads a list on, page after page, while its last item can still be one of the days from `from` on: those that ended
+ * come by when they did, the last one first. Whether every such item is read.
+ */
+function useReadBack(list: ReturnType<typeof useOpsItems>, from: number): boolean {
+  const { hasNextPage, isFetching, isError, fetchNextPage } = list;
+  const last = loaded(list).at(-1);
+  const more = hasNextPage && last !== undefined && Date.parse(last.state_at) >= from;
+  useEffect(() => {
+    if (more && !isFetching && !isError) void fetchNextPage();
+  }, [more, isFetching, isError, fetchNextPage]);
+  return list.data !== undefined && !more;
+}
+
+/** The open items and the ones that ended since `from`, closed or harmless; undefined until every one of them is read. */
+function usePastItems(domain: ItemsShown['domain'], from: number) {
   const open = useOpsItems({ state: null, domain }, true);
   const closed = useOpsItems({ state: 'closed', domain }, true);
   const harmless = useOpsItems({ state: 'harmless', domain }, true);
-  const items = useMemo(() => {
-    const lists = [open.data, closed.data, harmless.data];
-    return lists.some((list) => list === undefined)
-      ? undefined
-      : lists.flatMap((list) => list?.pages ?? []).flatMap((page) => page.ops_items);
-  }, [open.data, closed.data, harmless.data]);
+  // The open ones come by number, so only all of their pages are enough.
+  const whole = [useReadBack(open, 0), useReadBack(closed, from), useReadBack(harmless, from)].every(Boolean);
+  const items = useMemo(
+    () =>
+      whole
+        ? [open.data, closed.data, harmless.data]
+            .flatMap((list) => list?.pages ?? [])
+            .flatMap((page) => page.ops_items)
+        : undefined,
+    [whole, open.data, closed.data, harmless.data],
+  );
   return { items, failed: open.isError || closed.isError || harmless.isError };
 }
 
@@ -141,10 +161,10 @@ function ItemsPage({
   now: Date;
 }) {
   const data = inbox.data;
-  const past = usePastItems(shown.domain);
   // The chart's clock is the answer's: it repaints when the inbox is read again, not every few seconds.
   const generated = data?.generated_at;
   const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
+  const past = usePastItems(shown.domain, lastDays(at)[0]?.from ?? 0);
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">事项</h1>

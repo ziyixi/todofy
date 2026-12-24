@@ -20,6 +20,9 @@ export interface AppPastProps {
   readonly overview: SystemOverview | undefined;
   readonly releases: readonly Release[];
   readonly record: AppRecord | undefined;
+  /** In place of how many releases and items there were while those answers are not read (unreadWord). */
+  readonly releasesUnread: string | null;
+  readonly recordUnread: string | null;
   /** Its last complete backup, and what is known of its second copy and its verification. */
   readonly backupAt: string | null;
   readonly extra: AppBackup | undefined;
@@ -30,7 +33,8 @@ export interface AppPastProps {
 
 const times = (many: number, unit: string): string => (many === 0 ? '没有' : `${String(many)} ${unit}`);
 
-function lanesOf({ entry, overview, releases, record, backupAt, extra, now, onDay }: AppPastProps): TimelineLane[] {
+function lanesOf(props: AppPastProps): TimelineLane[] {
+  const { entry, overview, releases, record, backupAt, extra, now, onDay } = props;
   const history = overview?.entries.find(({ id }) => id === entry.id);
   const from = lastDays(now)[0]?.from ?? 0;
   const items = (record?.items ?? []).filter((item) => itemRun(item, now, () => undefined).to >= from);
@@ -47,12 +51,12 @@ function lanesOf({ entry, overview, releases, record, backupAt, extra, now, onDa
         ]),
     {
       name: '上线',
-      note: times(releases.length, '次'),
+      note: props.releasesUnread ?? times(releases.length, '次'),
       runs: releases.map((release) => releaseRun(entry.name, release, now, () => onDay(release.at))),
     },
     {
       name: '事项',
-      note: times(items.length, '件'),
+      note: props.recordUnread ?? times(items.length, '件'),
       runs: items.map((item) =>
         itemRun(item, now, () => window.location.assign(routeHash({ view: 'items', item: itemIdOf(item.name) }))),
       ),
@@ -65,13 +69,24 @@ function lanesOf({ entry, overview, releases, record, backupAt, extra, now, onDa
 }
 
 export function AppPast(props: AppPastProps) {
-  const { entry, overview, releases, record, backupAt, extra, now, onDay } = props;
+  const { entry, overview, releases, record, releasesUnread, recordUnread, backupAt, extra, now, onDay } = props;
   const amounts = useMemo(
     () => handled(countedStop(overview, entry.id)?.throughput ?? null, lastDays(now)[0]?.from ?? 0, now),
     [overview, entry, now],
   );
   const drawing = useMemo(() => {
-    const lanes = lanesOf({ entry, overview, releases, record, backupAt, extra, now, onDay });
+    const lanes = lanesOf({
+      entry,
+      overview,
+      releases,
+      record,
+      releasesUnread,
+      recordUnread,
+      backupAt,
+      extra,
+      now,
+      onDay,
+    });
     return timeline({
       label: `${entry.name}最近 14 天`,
       from: lastDays(now)[0]?.from ?? 0,
@@ -91,7 +106,7 @@ export function AppPast(props: AppPastProps) {
             },
           }),
     });
-  }, [entry, overview, releases, record, backupAt, extra, now, onDay, amounts]);
+  }, [entry, overview, releases, record, releasesUnread, recordUnread, backupAt, extra, now, onDay, amounts]);
   return (
     <Panel
       title="这两周"

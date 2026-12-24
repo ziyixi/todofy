@@ -88,6 +88,15 @@ export function standingOf(declared: DeclaredJob): Standing {
     : { label: '正常', tone: 'ok' };
 }
 
+/**
+ * From when the records are: the newest status one of them came with. Home reads its own (`home`) with every answer, so
+ * they say nothing of the others; null while no other is there.
+ */
+export function recordsReadAt(jobs: readonly DeclaredJob[], home: string | undefined): string | null {
+  const times = jobs.flatMap(({ entry, read_time: at }) => (entry === home || at === undefined ? [] : [at]));
+  return times.toSorted((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
+}
+
 const REASONS: Readonly<Record<string, string>> = {
   job_timeout: '超过一次能用的时间',
   job_too_late: '过了时限还没做成',
