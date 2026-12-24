@@ -101,7 +101,7 @@ const transaction = z.strictObject({
   type: z.enum(['REGULAR', 'INCOME', 'INTERNAL_TRANSFER']),
   category: z.string().max(80).default('').describe('The category’s name; leave it out when there is none.'),
   parent_category: z.string().max(80).default('').describe('The name of the group that holds it, when it has one.'),
-  account: z.string().min(1).max(80).describe('The account’s name.'),
+  account: z.string().max(80).default('').describe('The account’s name; leave it out when there is none.'),
   account_mask: z
     .string()
     .regex(/^[A-Za-z0-9]{0,8}$/)
@@ -113,17 +113,22 @@ const transaction = z.strictObject({
   isExcluded: z.boolean().default(false).describe('Leave it out when false.'),
 });
 
-/** The contract's row; a name is cut to the length the ledger keeps, and one the source left empty is said to be so. */
+const NAMELESS = '（无名称）';
+
+/**
+ * The contract's row; a name is cut to the length the ledger keeps, and one the source left empty is said to be so. An
+ * account the owner no longer has linked can come without its name.
+ */
 function row(entry: z.infer<typeof transaction>) {
   return {
     key: entry.id,
     day: entry.date,
-    merchant: entry.name.trim().slice(0, 200) || '（无名称）',
+    merchant: entry.name.trim().slice(0, 200) || NAMELESS,
     amount_cents: cents(entry.amount),
     kind: KINDS[entry.type],
     category: entry.category,
     parent_category: entry.parent_category,
-    account: entry.account,
+    account: entry.account.trim() || NAMELESS,
     account_ending: entry.account_mask,
     pending: entry.isPending,
     excluded: entry.isExcluded,
