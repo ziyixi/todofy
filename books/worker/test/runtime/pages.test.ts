@@ -94,6 +94,20 @@ it('leaves a book a model read alone when better books are made', async () => {
   expect(await book()).toMatchObject({ state: State.READY, readPageCount: 1 });
 });
 
+it('knows a book a model read again by its kept pages, on a shelf that forgot them', async () => {
+  await send(await claim());
+  await h.state('loseEverything');
+  await ready(h);
+  await addBook(h, A);
+  const lease = await claim();
+  await send(lease);
+  await h.converter.failBook({ lease, cause: Cause.CONVERTER });
+  await convertNext(h);
+  expect((await h.converter.claimBook({ edition: 1 })).bookId).toBe('');
+  expect(await book()).toMatchObject({ state: State.READY, readPageCount: 0 });
+  expect(asked).toHaveLength(1);
+});
+
 it('turns a wide picture’s pixels into rounded thousandths of each side, stopping at the edges', async () => {
   says = { output: JSON.stringify({ blocks: [{ ...BLOCKS[1], box: [-1, 150, 1501, 499] }] }), usage: USAGE };
   const answer = await send(await claim(), jpeg(2000, 500));

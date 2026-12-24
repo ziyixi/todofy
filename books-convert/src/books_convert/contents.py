@@ -27,10 +27,10 @@ class _Finder:
         self.taken: set[int] = set()
         self.last = 0
 
-    def _heading(self, names: set[str], page: int) -> int | None:
-        """The heading of that name on the page or beside it: whole before in part, below the last one before above."""
-        for near in (page, page + 1, page - 1):
-            heads = [k for k in self.on.get(near, ()) if self.blocks[k].kind == "h" and k not in self.taken]
+    def _heading(self, names: set[str], *pages: int) -> int | None:
+        """The heading of that name on the first of the pages: whole before in part, below the last one before above."""
+        for page in pages:
+            heads = [k for k in self.on.get(page, ()) if self.blocks[k].kind == "h" and k not in self.taken]
             heads.sort(key=lambda k: k < self.last)
             texts = {k: strip(self.blocks[k].html) for k in heads}
             for k in heads:
@@ -63,6 +63,9 @@ class _Finder:
         hit = self._heading(names, page)
         if hit is None:
             hit = self._line(names, page)
+        if hit is None:
+            # A page off, as the first page of a chapter often is.
+            hit = self._heading(names, page + 1, page - 1)
         if hit is not None:
             self.taken.add(hit)
             self.last = hit
@@ -77,11 +80,11 @@ class _Finder:
         return start, False
 
 
-def _own(blocks: Sequence[Block], outline: Outline, found: int) -> list[tuple[int, str, int]]:
-    """The outline's entries with the blocks they lead to; empty when its titles are not on the pages, but `found`
-    headings are."""
+def _own(blocks: Sequence[Block], outline: Outline, found: int) -> list[tuple[int, str, int, bool]]:
+    """The outline's entries with the blocks they lead to, and whether by name; empty when its titles are not on the
+    pages, but `found` headings are."""
     finder = _Finder(blocks)
-    out: list[tuple[int, str, int]] = []
+    out: list[tuple[int, str, int, bool]] = []
     entries = named = 0
     for page in sorted(outline.entries):
         for level, title in outline.entries[page]:
@@ -91,9 +94,9 @@ def _own(blocks: Sequence[Block], outline: Outline, found: int) -> list[tuple[in
                 continue
             at, by_name = hit
             named += by_name
-            # The page says a heading in full, with its number.
+            # The page often says a heading in full, with its number.
             printed = strip(blocks[at].html).strip() if by_name and blocks[at].kind == "h" else ""
-            out.append((level, printed if name_key(title) in key(printed) else title, at))
+            out.append((level, printed if printed and key(title) in key(printed) else title, at, by_name))
     return out if len(out) >= _FEW and (named >= entries / 3 or found < _FEW) else []
 
 
@@ -101,11 +104,11 @@ def contents(blocks: Sequence[Block], outline: Outline, places: dict[str, tuple[
     """The book's contents. `places` holds the chapter of every block and the letters before it."""
     found = [(b.level, strip(b.html), k) for k, b in enumerate(blocks) if b.kind == "h"]
     own = _own(blocks, outline, len(found))
-    rows = own or found
-    if own and len({level for level, _, _ in own}) == 1:
-        # An outline of chapters only: the headings between them stay, one level down.
-        level, named = own[0][0], {at for _, _, at in own}
-        rows = own + [(max(level + 1, deep), title, k) for deep, title, k in found if k not in named]
+    rows = [(level, title, k) for level, title, k, _ in own] or found
+    if len({level for level, _, _, _ in own}) == 1:
+        # An outline of one level, its chapters: the headings between them stay, one level down.
+        level, named = own[0][0], {k for _, _, k, by_name in own if by_name}
+        rows += [(max(level + 1, deep), title, k) for deep, title, k in found if k not in named]
     rows.sort(key=lambda row: row[2])
     return [
         (level, title, places[blocks[k].ident][0], blocks[k].ident, blocks[k].page, places[blocks[k].ident][1])

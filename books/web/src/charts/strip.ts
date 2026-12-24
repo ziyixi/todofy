@@ -29,6 +29,8 @@ export interface Seek {
   readonly go: (letter: number) => void;
   /** The chapter and page under the pointer; null when it leaves. */
   readonly tip: (at: { readonly x: number; readonly chapter: string; readonly page: number | null } | null) => void;
+  /** A drag came to nothing: the pin goes back to where the reader is. */
+  readonly stay: () => void;
 }
 
 const BAR = 6;
@@ -143,6 +145,13 @@ export function seekOn(svg: SVGSVGElement, text: Text, seek: Seek, signal: Abort
     },
     { signal },
   );
-  svg.addEventListener('pointercancel', leave, { signal });
+  svg.addEventListener(
+    'pointercancel',
+    () => {
+      leave();
+      seek.stay();
+    },
+    { signal },
+  );
   svg.addEventListener('pointerleave', () => held || seek.tip(null), { signal });
 }

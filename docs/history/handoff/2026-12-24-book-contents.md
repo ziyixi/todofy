@@ -22,6 +22,8 @@ found, so that a manual with an outline of its own got hundreds of lines too man
   The page number opens a field for another one. A page jump lands where the page begins, also inside a paragraph, a list,
   code or a table, and the number shown is the one asked for.
 - Now and then the contents marked the section before the one the reader had gone to; they go by the block now.
+- A jump to a chapter that does not load, or that a later jump overtakes, leaves the reader where they are.
+- What a converter leaves in an empty shelf by asking for work is no reason to refuse a second copy that comes late.
 
 ## Evidence
 

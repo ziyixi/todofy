@@ -5,11 +5,20 @@ import { sign } from '../icons.ts';
 import { blockNumber, covered, printed } from '../text.ts';
 import { pageForm } from './jump.ts';
 import type { PanelContext } from './panels.ts';
+import { blockIn } from './position.ts';
+import type { Reader } from './reader.ts';
 
 /** A longer list opens one branch at a time. */
 const LONG = 70;
 
 let view: 'list' | 'map' = 'list';
+
+/** The block of the text the reader is at: on the pages of a chapter's footnotes its last one, not where they are from. */
+function blockHere({ spot, leaf }: Reader): string {
+  const block = spot?.block ?? '';
+  const last = leaf && blockIn(leaf.text, block)?.closest('.notes')?.previousElementSibling;
+  return last?.id || ([...(last?.querySelectorAll('[id]') ?? [])].at(-1)?.id ?? block);
+}
 
 /** The section a block stands in, with those above it. */
 function pathTo(root: Section, block: string): ReadonlySet<Section> {
@@ -25,7 +34,7 @@ function tree(context: PanelContext): HTMLElement {
   const { reader, leave } = context;
   const { text } = reader;
   const root = sections(text);
-  const path = pathTo(root, reader.spot?.block ?? '');
+  const path = pathTo(root, blockHere(reader));
   const here = [...path].at(-1);
   const folds = text.toc.length > LONG;
 

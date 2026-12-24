@@ -46,6 +46,7 @@ function seeking(reader: Reader, { root, strip, tip }: Seeker, thin: boolean): (
       const most = page.right - from - tip.offsetWidth - TIP_EDGE;
       tip.style.left = `${String(clamp(at.x - tip.offsetWidth / 2, page.left - from + TIP_EDGE, most))}px`;
     },
+    stay: redraw,
   };
   seekOn(strip, reader.text, seek, reader.closed);
   return redraw;

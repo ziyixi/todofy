@@ -4,7 +4,8 @@ import { sign } from '../icons.ts';
 import { clamp, pagePicture, printed } from '../text.ts';
 import type { Reader } from './reader.ts';
 
-const WIDE = '(min-width: 900px)';
+/** On a window this wide it stands beside the text. */
+export const WIDE = '(min-width: 900px)';
 
 export class Original {
   private readonly reader: Reader;

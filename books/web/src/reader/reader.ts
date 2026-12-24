@@ -35,8 +35,8 @@ const DRIFT = 3000;
 /** Letters another device must be ahead before it is worth saying. */
 const FAR = 400;
 
-/** Where to go in a chapter: a spot, a page of the file, or an end. */
-type Aim = Spot | number | 'start' | 'end';
+/** Where to go in a chapter: a spot, a page of the file, a letter of the book, or an end. */
+type Aim = Spot | number | { readonly near: number } | 'start' | 'end';
 
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -167,9 +167,13 @@ export class Reader {
       const spot = pageStart(this.text, leaf, aim);
       return { page: (spot && pageFor(leaf, spot, this.geo)) ?? leaf.pages - 1, spot };
     }
-    const page = pageFor(leaf, aim, this.geo);
     const chapter = this.text.chapters[leaf.chapter];
     if (chapter === undefined) return { page: 0, spot: null };
+    if ('near' in aim) {
+      const part = share(aim.near - chapter.s, Math.max(1, chapter.n));
+      return { page: Math.floor(part * 0.9999 * leaf.pages), spot: null };
+    }
+    const page = pageFor(leaf, aim, this.geo);
     if (page !== null) {
       if (aim.letter === 0) {
         const block = blockIn(leaf.text, aim.block);
@@ -309,6 +313,8 @@ export class Reader {
   private async go(chapter: number, aim: Aim, remember = true): Promise<void> {
     if (remember && this.spot !== null) this.offer(this.spot);
     if (this.leaf?.chapter !== chapter) return this.enter(chapter, aim);
+    // A chapter still on its way was asked for before this.
+    this.entering++;
     const found = this.find(this.leaf, aim);
     this.show(found.page, false, found.spot);
   }
@@ -322,14 +328,8 @@ export class Reader {
   }
 
   /** To a letter of the book, as the strip names it. */
-  async goLetter(letter: number): Promise<void> {
-    if (this.spot !== null) this.offer(this.spot);
-    const chapter = chapterAt(this.text, letter);
-    if (this.leaf?.chapter !== chapter) await this.enter(chapter, 'start');
-    const { leaf } = this;
-    const here = this.text.chapters[chapter];
-    if (leaf === null || here === undefined) return;
-    this.show(Math.floor(share(letter - here.s, Math.max(1, here.n)) * 0.9999 * leaf.pages), false);
+  goLetter(letter: number): Promise<void> {
+    return this.go(chapterAt(this.text, letter), { near: letter });
   }
 
   /** To where a page of the file begins. */

@@ -121,8 +121,8 @@ them as a stranger's: `web/src/clean.ts` parses them in a document that runs not
 lists, and the content security policy allows no script or style but the page's own.
 
 The contents are the PDF's own outline, each entry led to the block its title stands in, or else to the top of its page
-(`books-convert/src/books_convert/contents.py`). An outline of chapters only keeps the headings found between them, one
-level down. A file without an outline, or with one whose titles are not on its pages, gets the headings found.
+(`books-convert/src/books_convert/contents.py`). An outline of one level, its chapters, keeps the headings found between
+them, one level down. A file without an outline, or with one whose titles are not on its pages, gets the headings found.
 
 A converter that makes better books than the one before says so when it asks for work (`ClaimBookRequest.edition`). At the
 first such call every converted book goes back to the queue by itself, its old text readable until the new one is there. A

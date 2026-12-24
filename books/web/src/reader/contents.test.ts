@@ -1,6 +1,8 @@
+import { el } from '@ziyixi/ui-dom';
 import { expect, it, vi } from 'vitest';
 import { lakeText } from '../test/library.ts';
 import { contentsPanel } from './contents.ts';
+import { frame } from './frame.ts';
 import type { Marks } from './marks.ts';
 import { Panels, type PanelContext } from './panels.ts';
 
@@ -23,6 +25,39 @@ it('the contents open where the reader is', () => {
   quick.contents.click();
   expect(panels.open).toBe('contents');
   expect(root.querySelector('.panel-body')?.scrollTop).toBe(500);
+});
+
+it('the contents show the end of the chapter on the pages of its footnotes', () => {
+  // jsdom has no layout to scroll in.
+  Element.prototype.scrollIntoView = vi.fn();
+  const text = document.createElement('div');
+  // The note is from the first paragraph; the text goes on to a list.
+  text.append(el('ul', {}, el('li', { id: 'b2' })), el('section', { class: 'notes' }, el('p', { id: 'b1' })));
+  const body = document.createElement('div');
+  const reader = { text: lakeText, leaf: { text }, spot: { block: 'b1' }, reading: { marks: [], spans: [] } };
+  contentsPanel(body, { reader } as unknown as PanelContext);
+  expect(body.querySelector('[aria-current]')?.textContent).toContain('Two');
+});
+
+it('Escape closes the panel, then the bars, and the focus goes back to the button that opened them', () => {
+  const parts = frame();
+  document.body.append(parts.root);
+  const closing = new AbortController();
+  const bars = vi.fn();
+  const reader = { text: lakeText, frame: parts, closed: closing.signal, spot: null, leaf: null };
+  const panels = new Panels({ ...reader, reading: { marks: [], spans: [] } } as never, {} as Marks, bars);
+  const escape = (): void => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  };
+  parts.root.toggleAttribute('data-bars', true);
+  parts.quick.contents.click();
+  escape();
+  expect(panels.open).toBeNull();
+  expect(bars).not.toHaveBeenCalled();
+  escape();
+  closing.abort();
+  expect(bars).toHaveBeenCalledExactlyOnceWith(false);
+  expect(document.activeElement).toBe(parts.quick.menu);
 });
 
 it('the contents of a book without headings are the way to a page', () => {

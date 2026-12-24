@@ -56,6 +56,15 @@ it('the card says what a page is about, goes there and closes', () => {
   expect(document.querySelector('.jump')).toBeNull();
 });
 
+it('the card gives the focus back to the button that opened it', () => {
+  const parts = frame();
+  document.body.append(parts.root);
+  jumpCard({ text: lakeText, frame: parts, spot: null } as unknown as Reader);
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(document.querySelector('.jump')).toBeNull();
+  expect(document.activeElement).toBe(parts.quick.jump);
+});
+
 it('a page is about its first heading, or the one before it', () => {
   const toc = ([5, 7, 7] as const).map((page, k) => [1, `H${String(k)}`, 0, `b${String(k)}`, page, k * 10]);
   const text = { ...lakeText, toc } as unknown as Text;

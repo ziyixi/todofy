@@ -65,4 +65,25 @@ describe('hands on the page', () => {
     for (const key of [' ', 'ArrowRight']) button?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
     expect(turn.mock.calls).toEqual([[1]]);
   });
+
+  it('leave the page alone while a panel or the original lies over it', () => {
+    const wide = vi.fn(() => ({ matches: false }));
+    vi.stubGlobal('matchMedia', wide);
+    const arrow = (): void => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    };
+    const root = stage.closest<HTMLElement>('.reader') ?? expect.unreachable();
+    const panel = document.createElement('aside');
+    panel.className = 'panel';
+    root.append(panel);
+    arrow();
+    panel.hidden = true;
+    root.dataset['original'] = 'open';
+    arrow();
+    expect(turn).not.toHaveBeenCalled();
+    // Beside the text it goes along.
+    wide.mockReturnValue({ matches: true });
+    arrow();
+    expect(turn).toHaveBeenCalledOnce();
+  });
 });

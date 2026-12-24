@@ -2,6 +2,7 @@
 import { el, typing } from '@ziyixi/ui-dom';
 import { hidePop, popAt, popBusy } from '../pop.ts';
 import type { Marks } from './marks.ts';
+import { WIDE } from './original.ts';
 import { blockIn } from './position.ts';
 import type { Reader } from './reader.ts';
 
@@ -46,6 +47,11 @@ function follow(link: HTMLAnchorElement, reader: Reader): void {
     popAt(link.getBoundingClientRect(), el('div', { class: 'footnote' }, ...note.cloneNode(true).childNodes), '脚注');
   else void reader.goBlock(block);
 }
+
+/** Whether something lies over the page: a panel, or on a narrow window the original. */
+const covered = ({ frame: { root } }: Reader): boolean =>
+  root.querySelector('.panel:not([hidden])') !== null ||
+  (root.dataset['original'] === 'open' && !matchMedia(WIDE).matches);
 
 function press(reader: Reader, marks: Marks, event: PointerEvent, bars: () => void): void {
   const target = event.target instanceof Element ? event.target : null;
@@ -181,7 +187,7 @@ export function hands(reader: Reader, marks: Marks, bars: () => void): void {
       const by = { ArrowRight: on, ArrowLeft: -on, PageDown: 1, PageUp: -1, ArrowDown: 1, ArrowUp: -1, ' ': 1 }[
         event.key
       ];
-      if (by === undefined) return;
+      if (by === undefined || covered(reader)) return;
       event.preventDefault();
       hidePop();
       reader.turn(by > 0 ? 1 : -1);

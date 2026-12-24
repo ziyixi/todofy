@@ -68,6 +68,9 @@ export function jumpCard(reader: Reader): void {
   // The keys a phone puts on the screen cover its lower half.
   const keys = matchMedia('(pointer: coarse)').matches;
   const at = keys ? { left: (innerWidth - CARD) / 2, top: innerHeight * 0.16, width: 0, height: 0 } : box;
-  popAt(at, el('div', { class: 'jump' }, form, where), '去第几页');
+  popAt(at, el('div', { class: 'jump' }, form, where), '去第几页', (reason) => {
+    if (reason !== 'outside' && document.activeElement === document.body)
+      frame.quick.jump.focus({ preventScroll: true });
+  });
   form.querySelector('input')?.focus();
 }

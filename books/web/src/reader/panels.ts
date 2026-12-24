@@ -66,7 +66,13 @@ export class Panels {
     addEventListener(
       'keydown',
       (event) => {
-        if (event.key === 'Escape' && !event.defaultPrevented) this.close();
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        if (this.open !== null) this.close();
+        else if (reader.frame.root.hasAttribute('data-bars')) {
+          bars(false);
+          // The button that opened them is there again.
+          reader.frame.quick.menu.focus({ preventScroll: true });
+        }
       },
       { signal: reader.closed },
     );

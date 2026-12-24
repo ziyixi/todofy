@@ -95,6 +95,11 @@
   height: 50px;
 }
 
+/* A message stands over the low row, not on its line. */
+html:has(.reader) .pc-toast-region {
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+}
+
 .reader[data-bars] .run {
   visibility: hidden;
 }

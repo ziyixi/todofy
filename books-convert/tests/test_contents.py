@@ -72,6 +72,26 @@ class Contents(unittest.TestCase):
             ],
         )
 
+    def test_a_title_no_page_says_takes_no_heading_away(self) -> None:
+        shown = _shown({1: [(1, "The Keeper's Book")], 2: [(1, "Boats")], 5: [(1, "Part Three")]})
+        self.assertEqual(shown[4:6], [(1, "Part Three", "b7"), (2, "2 Lights", "b7")])
+
+    def test_the_longer_name_stays(self) -> None:
+        shown = _shown({2: [(1, "Boats")], 3: [(2, "* * *")], 5: [(1, "Chapter 2. Lights"), (2, "* * *")]})
+        self.assertEqual([title for _, title, _ in shown], ["Chapter 1. Boats", "* * *", "Chapter 2. Lights", "* * *"])
+
+    def test_the_entrys_own_page_comes_before_the_next(self) -> None:
+        text = _blocks(
+            ("h", 1, "1 Boats", 1),
+            ("p", 2, "1.1. Lights. The lamp stood on the pier.", 0),
+            ("h", 3, "2 Lights", 1),
+        )
+        outline = Outline({1: [(1, "1 Boats")], 2: [(2, "1.1 Lights")], 3: [(1, "2 Lights")]})
+        shown = contents(text, outline, {block.ident: (0, 0) for block in text})
+        self.assertEqual(
+            [entry[1:4:2] for entry in shown], [("1 Boats", "b0"), ("1.1 Lights", "b1"), ("2 Lights", "b2")]
+        )
+
     def test_what_is_no_table_gives_way_to_the_headings(self) -> None:
         found = [title for _, title, _ in _shown({})]
         self.assertEqual(found[:3], ["The Keeper's Book", "Chapter 1. Boats", "Note"])

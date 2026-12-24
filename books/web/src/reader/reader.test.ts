@@ -132,6 +132,29 @@ describe('a chapter that does not load', () => {
     expect(reader.leaf?.sheet.style.transform).toBe(at);
     expect(reader.spot?.letter).toBe(30);
   });
+
+  it('leaves the reader where they are when the line leads there', async () => {
+    const reader = reading();
+    await reader.open(PLACE);
+    screen.lost = 0;
+    await reader.goLetter(5);
+    expect([reader.leaf?.chapter, reader.page]).toEqual([1, 3]);
+    await later(2000);
+    expect(place()).toBe(70);
+  });
+});
+
+describe('two jumps in a row', () => {
+  it('end where the last one leads, whichever chapter comes first', async () => {
+    const reader = reading();
+    await reader.open(PLACE);
+    const first = reader.goLetter(5);
+    await reader.goLetter(65);
+    await first;
+    expect([reader.leaf?.chapter, reader.page]).toEqual([1, 2]);
+    await Promise.all([reader.goLetter(65), reader.goLetter(25)]);
+    expect([reader.leaf?.chapter, reader.page]).toEqual([0, 2]);
+  });
 });
 
 describe('a page of the file', () => {
