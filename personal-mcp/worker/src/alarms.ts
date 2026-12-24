@@ -3,9 +3,12 @@
  * `schedule_next` hands it out. Each alarm carries the channel it wakes, so tasks can share an alarm within that
  * channel without sending one channel's work to another. A missed run waits for the next alarm of its channel: where
  * none rings while it is still worth making up, one more alarm is asked for (`make_up`), silent when nothing was missed.
+ *
+ * A channel with fixed times (slots.ts) has none of this: one alarm rings at each of them every day, whatever its tasks.
  */
-import { dueBetween, fieldsOf, nextDue, type Schedule } from './cron.ts';
+import { dueBetween, fieldsOf, nextDue, nextRound, type Schedule } from './cron.ts';
 import { RUNNING_MS } from './schedules.ts';
+import { clockText, doneAt, SLOT_ZONE } from './slots.ts';
 
 const MINUTE = 60_000;
 const DAY_MINUTES = 24 * 60;
@@ -185,23 +188,62 @@ function makeUpRings(regular: readonly RegularRing[]): Ring[] {
   return rings.sort(byPlace);
 }
 
-const clockTime = (minute: number): string =>
-  `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-
 const alarmOf = ({ channel, zone, minute, days, tasks }: Ring): Alarm => ({
   channel,
-  time: clockTime(minute),
+  time: clockText(minute),
   time_zone: zone,
   days: days.size === WEEKDAYS.length ? 'daily' : WEEKDAYS.filter((_, day) => days.has(day)),
   tasks: [...tasks].sort(),
 });
 
+/** One alarm at each of the fixed times, every day, with those of `tasks` it hands out on the days they come. */
+export function fixedAlarms(
+  slots: readonly { channel?: string | undefined; times: readonly string[] }[],
+  tasks: readonly AlarmTask[],
+  now: number,
+): Alarm[] {
+  return slots.flatMap(({ channel, times }) => {
+    const met = tasks
+      .filter((task) => task.channel === channel)
+      .flatMap(({ task, schedule }) => nextRound(schedule, now).map((due) => ({ task, time: doneAt(times, due) })));
+    return times.map((time) => ({
+      channel,
+      time,
+      time_zone: SLOT_ZONE,
+      days: 'daily' as const,
+      tasks: [...new Set(met.filter((one) => one.time === time).map(({ task }) => task))].sort(),
+    }));
+  });
+}
+
+/** `alarm`, which rings every day whatever is asked for here, as a ring that a need near it can share. */
+function fixedRing({ channel, time, time_zone, tasks }: Alarm): RegularRing {
+  const [hour = 0, minute = 0] = time.split(':').map(Number);
+  const days = new Set(WEEKDAYS.keys());
+  return { channel, zone: time_zone, minute: hour * 60 + minute, days, tasks: new Set(tasks), needs: [] };
+}
+
+/** Leaves the needs that none of `rings` meets within SHARED_MINUTES of their time; the others join theirs. */
+function unmet(all: readonly Need[], rings: readonly RegularRing[]): Need[] {
+  return all.filter((need) => {
+    const ring = rings.find(
+      ({ minute, ...place }) =>
+        samePlace({ ...place, minute }, need) && minute >= need.minute && minute - need.minute <= SHARED_MINUTES,
+    );
+    ring?.needs.push(need);
+    ring?.tasks.add(need.task);
+    return ring === undefined;
+  });
+}
+
 /**
  * The fewest alarms at which each of `tasks` is handed out within SHARED_MINUTES of its time in its channel and zone,
- * and after them those for missed runs: an assistant that can set only some sets the first ones.
+ * and after them those for missed runs: an assistant that can set only some sets the first ones. `fixed` ring anyway and
+ * come first.
  */
-export function alarmsFor(tasks: readonly AlarmTask[]): Alarm[] {
-  const regular = regularRings(tasks.flatMap(needs).sort(byPlace));
+export function alarmsFor(tasks: readonly AlarmTask[], fixed: readonly Alarm[] = []): Alarm[] {
+  const rings = fixed.map(fixedRing);
+  const regular = [...rings, ...regularRings(unmet(tasks.flatMap(needs).sort(byPlace), rings))];
   const makeUp = makeUpRings(regular).map((ring) => ({ ...alarmOf(ring), make_up: true as const }));
   return [...regular.map(alarmOf), ...makeUp];
 }
