@@ -179,7 +179,7 @@ moment after it answered.
 | Action | What the dependency does |
 | --- | --- |
 | `reply(answer)` | Answers; a proto method takes the message or a function of the request |
-| `replyError(code)`, `replyHttp(status)`, `fail(message)` | Refuses |
+| `replyError(code, reason)`, `replyHttp(status)`, `fail(message)` | Refuses. A method of an entrypoint rejects with the reason or the message; `replyHttp` and `garbage` are for calls over HTTP |
 | `fail(message, { after })` | Does what that reply does, and says it failed: the connection was lost behind a write |
 | `blackhole()` | Takes the call and never answers |
 | `blackhole({ after })` | Does what that reply does, and its answer never comes: a write that was stored unheard |

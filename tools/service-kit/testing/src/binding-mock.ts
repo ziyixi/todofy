@@ -166,9 +166,13 @@ export class BindingMocks {
         await Promise.race([sleep(action.ms, undefined, { ref: false }), this.#closed.promise]);
         held.delete(input.id);
         return this.#carryOut(action.then, input, ready);
+      // A method of an entrypoint has no status to answer with: it rejects, and ours reject with the reason.
       case 'error':
-        return httpDecision(errorAnswer(action));
+        return input.http === undefined ? { do: 'fail', message: action.reason } : httpDecision(errorAnswer(action));
       case 'http':
+        if (input.http === undefined) {
+          throw new Error('replyHttp and garbage answer over HTTP: for a method use fail(message) or reply(nonsense)');
+        }
         return httpDecision({ ...action, body: bytesOf(action.body) });
       case 'blackhole':
       case 'crash':

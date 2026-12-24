@@ -45,6 +45,8 @@ ts_source_library(
     deps = [
         ":lib",
         "//proto/storage/objects/v1:ts",
+        "//proto/tasks/inbox/v1:ts",
+        "//tools/storage/testing",
     ],
 )
 
