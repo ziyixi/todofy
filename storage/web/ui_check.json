@@ -2943,7 +2943,7 @@
             { "name": "namespaces/kv-copies", "tier": "a", "used_bytes": 300000000, "cleanup_enabled": true },
             { "name": "namespaces/mailsort-copies", "tier": "a", "used_bytes": 210000000, "cleanup_enabled": true },
             { "name": "namespaces/todofy-copies", "tier": "a", "used_bytes": 160000000, "cleanup_enabled": true },
-            { "name": "namespaces/personal-mcp-copies", "tier": "a", "used_bytes": 60000000, "cleanup_enabled": true },
+            { "name": "namespaces/personal-mcp-copies", "tier": "a", "used_bytes": 60000000, "cleanup_enabled": false },
             {
               "name": "namespaces/private-backup-copies",
               "tier": "a",
@@ -2955,6 +2955,66 @@
         },
         "cleanup_batches": [
           {
+            "namespace": "personal-mcp-copies",
+            "manifest_id": "rolling-20261003t071500z",
+            "state": "trashed",
+            "entry_count": 13,
+            "total_bytes": 8000000,
+            "moved_count": 13,
+            "create_time": "2026-10-03T07:15:00Z",
+            "purge_time": "2026-10-17T07:15:00Z"
+          },
+          {
+            "namespace": "mailsort-copies",
+            "manifest_id": "rolling-20261003t065200z",
+            "state": "trashed",
+            "entry_count": 16,
+            "total_bytes": 30000000,
+            "moved_count": 16,
+            "create_time": "2026-10-03T06:52:00Z",
+            "purge_time": "2026-10-17T06:52:00Z"
+          },
+          {
+            "namespace": "watch-copies",
+            "manifest_id": "rolling-20261003t062900z",
+            "state": "trashed",
+            "entry_count": 14,
+            "total_bytes": 50000000,
+            "moved_count": 14,
+            "create_time": "2026-10-03T06:29:00Z",
+            "purge_time": "2026-10-17T06:29:00Z"
+          },
+          {
+            "namespace": "todofy-copies",
+            "manifest_id": "rolling-20261003t060600z",
+            "state": "trashed",
+            "entry_count": 11,
+            "total_bytes": 20000000,
+            "moved_count": 11,
+            "create_time": "2026-10-03T06:06:00Z",
+            "purge_time": "2026-10-17T06:06:00Z"
+          },
+          {
+            "namespace": "tasks-copies",
+            "manifest_id": "rolling-20261003t054300z",
+            "state": "trashed",
+            "entry_count": 18,
+            "total_bytes": 140000000,
+            "moved_count": 18,
+            "create_time": "2026-10-03T05:43:00Z",
+            "purge_time": "2026-10-17T05:43:00Z"
+          },
+          {
+            "namespace": "home-copies",
+            "manifest_id": "rolling-20261003t052000z",
+            "state": "trashed",
+            "entry_count": 21,
+            "total_bytes": 90000000,
+            "moved_count": 21,
+            "create_time": "2026-10-03T05:20:00Z",
+            "purge_time": "2026-10-17T05:20:00Z"
+          },
+          {
             "namespace": "mail-hero-copies",
             "manifest_id": "retention-2026-10-02",
             "state": "trashed",
@@ -2963,6 +3023,66 @@
             "moved_count": 42,
             "create_time": "2026-10-02T19:06:00Z",
             "purge_time": "2026-10-16T19:06:00Z"
+          },
+          {
+            "namespace": "personal-mcp-copies",
+            "manifest_id": "rolling-20261002t071500z",
+            "state": "trashed",
+            "entry_count": 14,
+            "total_bytes": 9000000,
+            "moved_count": 14,
+            "create_time": "2026-10-02T07:15:00Z",
+            "purge_time": "2026-10-16T07:15:00Z"
+          },
+          {
+            "namespace": "mailsort-copies",
+            "manifest_id": "rolling-20261002t065200z",
+            "state": "trashed",
+            "entry_count": 17,
+            "total_bytes": 31000000,
+            "moved_count": 17,
+            "create_time": "2026-10-02T06:52:00Z",
+            "purge_time": "2026-10-16T06:52:00Z"
+          },
+          {
+            "namespace": "watch-copies",
+            "manifest_id": "rolling-20261002t062900z",
+            "state": "trashed",
+            "entry_count": 15,
+            "total_bytes": 51000000,
+            "moved_count": 15,
+            "create_time": "2026-10-02T06:29:00Z",
+            "purge_time": "2026-10-16T06:29:00Z"
+          },
+          {
+            "namespace": "todofy-copies",
+            "manifest_id": "rolling-20261002t060600z",
+            "state": "trashed",
+            "entry_count": 12,
+            "total_bytes": 21000000,
+            "moved_count": 12,
+            "create_time": "2026-10-02T06:06:00Z",
+            "purge_time": "2026-10-16T06:06:00Z"
+          },
+          {
+            "namespace": "tasks-copies",
+            "manifest_id": "rolling-20261002t054300z",
+            "state": "trashed",
+            "entry_count": 19,
+            "total_bytes": 141000000,
+            "moved_count": 19,
+            "create_time": "2026-10-02T05:43:00Z",
+            "purge_time": "2026-10-16T05:43:00Z"
+          },
+          {
+            "namespace": "home-copies",
+            "manifest_id": "rolling-20261002t052000z",
+            "state": "trashed",
+            "entry_count": 22,
+            "total_bytes": 91000000,
+            "moved_count": 22,
+            "create_time": "2026-10-02T05:20:00Z",
+            "purge_time": "2026-10-16T05:20:00Z"
           },
           {
             "namespace": "tasks-copies",
@@ -2975,6 +3095,66 @@
             "purge_time": "2026-10-15T19:06:00Z"
           },
           {
+            "namespace": "personal-mcp-copies",
+            "manifest_id": "rolling-20261001t071500z",
+            "state": "trashed",
+            "entry_count": 15,
+            "total_bytes": 10000000,
+            "moved_count": 15,
+            "create_time": "2026-10-01T07:15:00Z",
+            "purge_time": "2026-10-15T07:15:00Z"
+          },
+          {
+            "namespace": "mailsort-copies",
+            "manifest_id": "rolling-20261001t065200z",
+            "state": "trashed",
+            "entry_count": 18,
+            "total_bytes": 32000000,
+            "moved_count": 18,
+            "create_time": "2026-10-01T06:52:00Z",
+            "purge_time": "2026-10-15T06:52:00Z"
+          },
+          {
+            "namespace": "watch-copies",
+            "manifest_id": "rolling-20261001t062900z",
+            "state": "trashed",
+            "entry_count": 16,
+            "total_bytes": 52000000,
+            "moved_count": 16,
+            "create_time": "2026-10-01T06:29:00Z",
+            "purge_time": "2026-10-15T06:29:00Z"
+          },
+          {
+            "namespace": "todofy-copies",
+            "manifest_id": "rolling-20261001t060600z",
+            "state": "trashed",
+            "entry_count": 13,
+            "total_bytes": 22000000,
+            "moved_count": 13,
+            "create_time": "2026-10-01T06:06:00Z",
+            "purge_time": "2026-10-15T06:06:00Z"
+          },
+          {
+            "namespace": "tasks-copies",
+            "manifest_id": "rolling-20261001t054300z",
+            "state": "trashed",
+            "entry_count": 20,
+            "total_bytes": 142000000,
+            "moved_count": 20,
+            "create_time": "2026-10-01T05:43:00Z",
+            "purge_time": "2026-10-15T05:43:00Z"
+          },
+          {
+            "namespace": "home-copies",
+            "manifest_id": "rolling-20261001t052000z",
+            "state": "trashed",
+            "entry_count": 23,
+            "total_bytes": 92000000,
+            "moved_count": 23,
+            "create_time": "2026-10-01T05:20:00Z",
+            "purge_time": "2026-10-15T05:20:00Z"
+          },
+          {
             "namespace": "home-copies",
             "manifest_id": "retention-2026-09-30",
             "state": "trashed",
@@ -2983,6 +3163,66 @@
             "moved_count": 21,
             "create_time": "2026-09-30T19:06:00Z",
             "purge_time": "2026-10-14T19:06:00Z"
+          },
+          {
+            "namespace": "personal-mcp-copies",
+            "manifest_id": "rolling-20260930t071500z",
+            "state": "trashed",
+            "entry_count": 13,
+            "total_bytes": 11000000,
+            "moved_count": 13,
+            "create_time": "2026-09-30T07:15:00Z",
+            "purge_time": "2026-10-14T07:15:00Z"
+          },
+          {
+            "namespace": "mailsort-copies",
+            "manifest_id": "rolling-20260930t065200z",
+            "state": "trashed",
+            "entry_count": 16,
+            "total_bytes": 33000000,
+            "moved_count": 16,
+            "create_time": "2026-09-30T06:52:00Z",
+            "purge_time": "2026-10-14T06:52:00Z"
+          },
+          {
+            "namespace": "watch-copies",
+            "manifest_id": "rolling-20260930t062900z",
+            "state": "trashed",
+            "entry_count": 14,
+            "total_bytes": 53000000,
+            "moved_count": 14,
+            "create_time": "2026-09-30T06:29:00Z",
+            "purge_time": "2026-10-14T06:29:00Z"
+          },
+          {
+            "namespace": "todofy-copies",
+            "manifest_id": "rolling-20260930t060600z",
+            "state": "trashed",
+            "entry_count": 11,
+            "total_bytes": 23000000,
+            "moved_count": 11,
+            "create_time": "2026-09-30T06:06:00Z",
+            "purge_time": "2026-10-14T06:06:00Z"
+          },
+          {
+            "namespace": "tasks-copies",
+            "manifest_id": "rolling-20260930t054300z",
+            "state": "trashed",
+            "entry_count": 18,
+            "total_bytes": 143000000,
+            "moved_count": 18,
+            "create_time": "2026-09-30T05:43:00Z",
+            "purge_time": "2026-10-14T05:43:00Z"
+          },
+          {
+            "namespace": "home-copies",
+            "manifest_id": "rolling-20260930t052000z",
+            "state": "trashed",
+            "entry_count": 21,
+            "total_bytes": 93000000,
+            "moved_count": 21,
+            "create_time": "2026-09-30T05:20:00Z",
+            "purge_time": "2026-10-14T05:20:00Z"
           },
           {
             "namespace": "vps-copies",
@@ -2995,6 +3235,126 @@
             "purge_time": "2026-10-13T19:06:00Z"
           },
           {
+            "namespace": "personal-mcp-copies",
+            "manifest_id": "rolling-20260929t071500z",
+            "state": "trashed",
+            "entry_count": 14,
+            "total_bytes": 12000000,
+            "moved_count": 14,
+            "create_time": "2026-09-29T07:15:00Z",
+            "purge_time": "2026-10-13T07:15:00Z"
+          },
+          {
+            "namespace": "mailsort-copies",
+            "manifest_id": "rolling-20260929t065200z",
+            "state": "trashed",
+            "entry_count": 17,
+            "total_bytes": 34000000,
+            "moved_count": 17,
+            "create_time": "2026-09-29T06:52:00Z",
+            "purge_time": "2026-10-13T06:52:00Z"
+          },
+          {
+            "namespace": "watch-copies",
+            "manifest_id": "rolling-20260929t062900z",
+            "state": "trashed",
+            "entry_count": 15,
+            "total_bytes": 54000000,
+            "moved_count": 15,
+            "create_time": "2026-09-29T06:29:00Z",
+            "purge_time": "2026-10-13T06:29:00Z"
+          },
+          {
+            "namespace": "todofy-copies",
+            "manifest_id": "rolling-20260929t060600z",
+            "state": "trashed",
+            "entry_count": 12,
+            "total_bytes": 24000000,
+            "moved_count": 12,
+            "create_time": "2026-09-29T06:06:00Z",
+            "purge_time": "2026-10-13T06:06:00Z"
+          },
+          {
+            "namespace": "tasks-copies",
+            "manifest_id": "rolling-20260929t054300z",
+            "state": "trashed",
+            "entry_count": 19,
+            "total_bytes": 144000000,
+            "moved_count": 19,
+            "create_time": "2026-09-29T05:43:00Z",
+            "purge_time": "2026-10-13T05:43:00Z"
+          },
+          {
+            "namespace": "home-copies",
+            "manifest_id": "rolling-20260929t052000z",
+            "state": "trashed",
+            "entry_count": 22,
+            "total_bytes": 94000000,
+            "moved_count": 22,
+            "create_time": "2026-09-29T05:20:00Z",
+            "purge_time": "2026-10-13T05:20:00Z"
+          },
+          {
+            "namespace": "personal-mcp-copies",
+            "manifest_id": "rolling-20260928t071500z",
+            "state": "trashed",
+            "entry_count": 15,
+            "total_bytes": 13000000,
+            "moved_count": 15,
+            "create_time": "2026-09-28T07:15:00Z",
+            "purge_time": "2026-10-12T07:15:00Z"
+          },
+          {
+            "namespace": "mailsort-copies",
+            "manifest_id": "rolling-20260928t065200z",
+            "state": "trashed",
+            "entry_count": 18,
+            "total_bytes": 35000000,
+            "moved_count": 18,
+            "create_time": "2026-09-28T06:52:00Z",
+            "purge_time": "2026-10-12T06:52:00Z"
+          },
+          {
+            "namespace": "watch-copies",
+            "manifest_id": "rolling-20260928t062900z",
+            "state": "trashed",
+            "entry_count": 16,
+            "total_bytes": 55000000,
+            "moved_count": 16,
+            "create_time": "2026-09-28T06:29:00Z",
+            "purge_time": "2026-10-12T06:29:00Z"
+          },
+          {
+            "namespace": "todofy-copies",
+            "manifest_id": "rolling-20260928t060600z",
+            "state": "trashed",
+            "entry_count": 13,
+            "total_bytes": 25000000,
+            "moved_count": 13,
+            "create_time": "2026-09-28T06:06:00Z",
+            "purge_time": "2026-10-12T06:06:00Z"
+          },
+          {
+            "namespace": "tasks-copies",
+            "manifest_id": "rolling-20260928t054300z",
+            "state": "trashed",
+            "entry_count": 20,
+            "total_bytes": 145000000,
+            "moved_count": 20,
+            "create_time": "2026-09-28T05:43:00Z",
+            "purge_time": "2026-10-12T05:43:00Z"
+          },
+          {
+            "namespace": "home-copies",
+            "manifest_id": "rolling-20260928t052000z",
+            "state": "trashed",
+            "entry_count": 23,
+            "total_bytes": 95000000,
+            "moved_count": 23,
+            "create_time": "2026-09-28T05:20:00Z",
+            "purge_time": "2026-10-12T05:20:00Z"
+          },
+          {
             "namespace": "mail-hero-copies",
             "manifest_id": "retention-2026-09-27",
             "state": "trashed",
@@ -3003,6 +3363,66 @@
             "moved_count": 40,
             "create_time": "2026-09-27T19:06:00Z",
             "purge_time": "2026-10-11T19:06:00Z"
+          },
+          {
+            "namespace": "personal-mcp-copies",
+            "manifest_id": "rolling-20260927t071500z",
+            "state": "trashed",
+            "entry_count": 13,
+            "total_bytes": 14000000,
+            "moved_count": 13,
+            "create_time": "2026-09-27T07:15:00Z",
+            "purge_time": "2026-10-11T07:15:00Z"
+          },
+          {
+            "namespace": "mailsort-copies",
+            "manifest_id": "rolling-20260927t065200z",
+            "state": "trashed",
+            "entry_count": 16,
+            "total_bytes": 36000000,
+            "moved_count": 16,
+            "create_time": "2026-09-27T06:52:00Z",
+            "purge_time": "2026-10-11T06:52:00Z"
+          },
+          {
+            "namespace": "watch-copies",
+            "manifest_id": "rolling-20260927t062900z",
+            "state": "trashed",
+            "entry_count": 14,
+            "total_bytes": 56000000,
+            "moved_count": 14,
+            "create_time": "2026-09-27T06:29:00Z",
+            "purge_time": "2026-10-11T06:29:00Z"
+          },
+          {
+            "namespace": "todofy-copies",
+            "manifest_id": "rolling-20260927t060600z",
+            "state": "trashed",
+            "entry_count": 11,
+            "total_bytes": 26000000,
+            "moved_count": 11,
+            "create_time": "2026-09-27T06:06:00Z",
+            "purge_time": "2026-10-11T06:06:00Z"
+          },
+          {
+            "namespace": "tasks-copies",
+            "manifest_id": "rolling-20260927t054300z",
+            "state": "trashed",
+            "entry_count": 18,
+            "total_bytes": 146000000,
+            "moved_count": 18,
+            "create_time": "2026-09-27T05:43:00Z",
+            "purge_time": "2026-10-11T05:43:00Z"
+          },
+          {
+            "namespace": "home-copies",
+            "manifest_id": "rolling-20260927t052000z",
+            "state": "trashed",
+            "entry_count": 21,
+            "total_bytes": 96000000,
+            "moved_count": 21,
+            "create_time": "2026-09-27T05:20:00Z",
+            "purge_time": "2026-10-11T05:20:00Z"
           },
           {
             "namespace": "code-copies",

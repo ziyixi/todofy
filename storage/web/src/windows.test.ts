@@ -289,6 +289,17 @@ describe('the windows of the steps', () => {
     expect(server.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
+  it('show no day of deletion for what waits while the cleanup of its application is off', async () => {
+    const overview = overviewOf();
+    await open('step/trash', new FakeServer(overview));
+    expect(inside().querySelector('[aria-label="接下来每天永久删除多少"]')).not.toBeNull();
+    expect(words()).not.toContain('先不删');
+    for (const each of overview.quota!.namespaces) each.cleanupEnabled = false;
+    await open('step/trash', new FakeServer(overview));
+    expect(inside().querySelector('[aria-label="接下来每天永久删除多少"]')).toBeNull();
+    expect(words()).toContain('有 1 批先不删');
+  });
+
   it('leaves cleanup off after a move until the owner explicitly switches it back on', async () => {
     const overview = overviewOf();
     const namespace = overview.quota!.namespaces.find((item) => item.name === 'namespaces/tasks-copies')!;

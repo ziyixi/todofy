@@ -128,6 +128,12 @@ export function scanning(model: Model): Standing {
 export const inTrash = (batches: readonly CleanupBatch[]): CleanupBatch[] =>
   batches.filter((batch) => batch.state === Batch.TRASHED);
 
+/** Those of them that leave when their time comes: not one of a namespace whose cleanup is off. */
+export function leaving(overview: Model['overview']): CleanupBatch[] {
+  const on = new Set((overview.quota?.namespaces ?? []).filter((each) => each.cleanupEnabled).map(({ name }) => name));
+  return inTrash(overview.cleanupBatches).filter((batch) => on.has(`namespaces/${batch.namespace}`));
+}
+
 /** How many files stayed in the trash when their batch was moved back: they are kept there and never deleted. */
 export const heldFiles = (batches: readonly CleanupBatch[]): number =>
   batches.reduce((sum, batch) => sum + (batch.state === Batch.HELD ? batch.heldCount : 0), 0);
@@ -138,7 +144,9 @@ export function trash(model: Model): Standing {
   if (held > 0) return { state: 'warn', text: `${num(held)} 个文件没能移回` };
   const waiting = inTrash(batches);
   if (waiting.length === 0) return { state: 'idle', text: '空的' };
-  const next = Math.min(...waiting.map((batch) => ms(batch.purgeTime) || Number.POSITIVE_INFINITY));
+  const due = leaving(model.overview);
+  if (due.length === 0) return { state: 'ok', text: `${waiting.length} 批，先不删` };
+  const next = Math.min(...due.map((batch) => ms(batch.purgeTime) || Number.POSITIVE_INFINITY));
   return {
     state: 'ok',
     text: Number.isFinite(next) ? `${waiting.length} 批，${monthDay(next)} 起删除` : `${waiting.length} 批`,

@@ -378,8 +378,8 @@ none while an object scan runs:
    (BackupObjects `retire` answers `CLEANUP_PAUSED` while paused).
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
    its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
-   purge: the batch waits in the trash (its line says so), and the purge goes on once the next plan switches it on
-   (after a restore, once the owner does).
+   purge: the batch waits in the trash (its line says so, and the step names no day for it), and the purge goes on once
+   the next plan switches it on (after a restore, once the owner does).
 
 Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown in the
 回收站 step and the application's window: running until the batch is in the trash, then trashed (entries, bytes) or

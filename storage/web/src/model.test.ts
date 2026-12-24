@@ -2,9 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BackupCopy_DrillState as Drill } from '@ziyixi/proto/storage/ui/v1/history_pb';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
-import { bytes, percent, shortDay, utcDays } from './format.ts';
+import { bytes, DAY, percent, shortDay, utcDays } from './format.ts';
 import {
   backupDay,
   copyCell,
@@ -169,6 +170,26 @@ describe('how each step stands', () => {
     expect(scanning(usual)).toEqual({ state: 'ok', text: '3 天前对过一遍' });
     expect(trash(usual)).toEqual({ state: 'ok', text: '1 批，10/8 起删除' });
     expect(drills(usual)).toEqual({ state: 'ok', text: '2 / 3 通过' });
+  });
+
+  it('says when the trash is emptied from the namespaces whose cleanup is on alone', () => {
+    const { cleanupBatches, quota } = overviewOf();
+    const [batch] = cleanupBatches;
+    const later = {
+      ...batch,
+      namespace: 'vps-copies',
+      manifestId: 'sample-2',
+      purgeTime: timestampFromMs(NOW + 8 * DAY),
+    };
+    const batches = [batch as never, later as never];
+    const on = (...names: string[]) =>
+      model({
+        cleanupBatches: batches,
+        quota: { ...quota, namespaces: names.map((name) => ({ name, cleanupEnabled: true })) } as never,
+      });
+    expect(trash(on('namespaces/tasks-copies', 'namespaces/vps-copies')).text).toBe('2 批，10/8 起删除');
+    expect(trash(on('namespaces/vps-copies')).text).toBe('2 批，10/11 起删除');
+    expect(trash(on())).toEqual({ state: 'ok', text: '2 批，先不删' });
   });
 
   it('waits for the first day of counting before it calls a copy missing, and for the first backup of a new app', () => {
