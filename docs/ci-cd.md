@@ -50,9 +50,11 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 When GitHub finds no machine for a job within about 15 minutes, it cancels the job before its first step and the run
 fails although nothing of it ran (about half the macOS jobs in December 2026). Home reports that as `actions_no_runner`
 and not as a failed workflow, and the same Deploy job runs the failed jobs of such a run again (`RERUN_STARTED`): only
-the workflow's newest run that no person started, an hour after its first attempt and two hours after each later one,
-for three days after the run was created (`RERUN_GIVEN_UP` after that). A run in which a job failed on its machine is
-never started again by itself. No paid runner stands in for GitHub's own.
+the workflow's newest run that no person started (nothing older when that one was cancelled), an hour after its first
+attempt and two hours after each later one, for three days after the run was created (`RERUN_GIVEN_UP` after that). A run
+in which a job failed or ran out of time on its machine is never started again by itself; a gate that only started once
+the other jobs were over, and failed because of the job without a machine, does not count. No paid runner stands in for
+GitHub's own.
 
 | I want to | Use |
 | --- | --- |

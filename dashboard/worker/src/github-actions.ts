@@ -443,7 +443,8 @@ function decided(previous: ActionsWorkflowDoc, runs: readonly ListedRun[], now: 
   const start = previous.failing_since;
   const failedRun = start === null ? undefined : previous.run?.run_id;
   const goesOn = start !== null && failedRun !== undefined && (success === undefined || success.id < failedRun);
-  const since = goesOn ? Math.min(start, oldest) : oldest;
+  // Not the oldest of the answer while they go on: it may be a run that only waited for a machine.
+  const since = goesOn ? start : oldest;
   return { ...read, failing_since: since, unassigned_since: goesOn ? (previous.unassigned_since ?? null) : null };
 }
 

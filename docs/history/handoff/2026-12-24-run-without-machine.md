@@ -18,7 +18,9 @@ Archived: 2026-12-24
   `configured`); `worker-kit` and `ops-kit` carry them into the status of every app that reports the code, as metrics
   such as `access_audience`, and Home's page shows them with what to do. No value of a setting leaves the app.
 - **The Mac app's update feed.** A first publish that comes after a newer build leaves the feed alone
-  (`.github/workflows/tasks-mac.yml`); a late re-run could move it back before.
+  (`.github/workflows/tasks-mac.yml`); a late re-run could move it back before. A read of the feed that fails ends the
+  step instead of counting as no feed.
+- A test of an app's daily backup (`tools/backup/testing/index.ts`) failed when it started near that app's backup time.
 - The ops policy in the private repository knows the new code; it is pinned here.
 
 ## Evidence

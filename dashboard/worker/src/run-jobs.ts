@@ -58,9 +58,10 @@ function idOf(name: unknown): string | null {
 /**
  * The failed jobs of an answer, in GitHub's order: those that failed, or without any the ones cancelled on their machine
  * (a job at its time limit); null when the answer is not a listing of a run's jobs, or when a job is not over because the
- * run was started again. A job that failed or was cancelled on its machine is the run's own failure, unless it only
- * started once a job without a machine had ended: a gate, which fails because of that one. Jobs the page leaves out may
- * have failed by themselves, so such a run never counts as without a machine.
+ * run was started again. A job that failed or was cancelled on its machine is the run's own failure, unless it is a gate,
+ * which fails because of a job without a machine: it only started once every job that did not fail had ended. (A later
+ * leg of a matrix also starts after an earlier one ended, but beside others.) Jobs the page leaves out may have failed by
+ * themselves, so such a run never counts as without a machine.
  */
 export function runJobs(answer: unknown): RunJobs | null {
   if (!isRow(answer) || !Array.isArray(answer.jobs) || !answer.jobs.every(isRow)) return null;
@@ -68,11 +69,8 @@ export function runJobs(answer: unknown): RunJobs | null {
   if (jobs.some((job) => job.status !== 'completed')) return null;
   const failed = jobs.filter(broken);
   const stopped = jobs.filter((job) => cancelled(job) && hadRunner(job));
-  const unassigned = jobs
-    .filter((job) => cancelled(job) && !hadRunner(job) && rowsOf(job.steps).length === 0)
-    .map((job) => time(job.completed_at))
-    .sort();
-  const [ended] = unassigned;
+  const own = [...failed, ...stopped];
+  const others = jobs.filter((job) => job.conclusion !== 'skipped' && !own.includes(job));
   const shown = failed.length > 0 ? failed : stopped;
   const named = shown.slice(0, RUN_JOBS_NAMED_MAX).map(({ name, steps }) => {
     const rows = rowsOf(steps);
@@ -81,8 +79,8 @@ export function runJobs(answer: unknown): RunJobs | null {
   return {
     no_runner:
       answer.total_count === jobs.length &&
-      ended !== undefined &&
-      [...failed, ...stopped].every((job) => time(job.started_at) >= ended),
+      others.some((job) => cancelled(job) && rowsOf(job.steps).length === 0) &&
+      own.every((job) => others.every((other) => time(job.started_at) >= time(other.completed_at))),
     count: shown.length,
     named,
   };

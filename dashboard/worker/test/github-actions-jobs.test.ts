@@ -163,6 +163,21 @@ describe('the jobs of a failed run', () => {
     expect(actionsConditions(again.doc, NOW)).toMatchObject([{ code: MAC, since: own.updated_at }]);
   });
 
+  it('date a failure from its own run, not from earlier runs that only waited, however often they are read', async () => {
+    const [older, newer] = [run('failure', NOW - 6 * HOUR), run('failure', NOW - 5 * HOUR)];
+    const waits = await tick(await start(), NOW - 5.5 * HOUR, [older], noMachine);
+    const wait = await tick(waits.doc, NOW - 4 * HOUR, [newer, older], noMachine);
+    const own = run('failure', NOW - HOUR);
+    const runs = [own, newer, older];
+    const first = await tick(wait.doc, NOW, runs, broken);
+    const second = await tick(first.doc, NOW + HOUR, runs, broken);
+    const [one, two] = [first, second].map(({ doc }) => actionsConditions(doc, NOW)[0]);
+    if (one === undefined || two === undefined) throw new Error('no condition');
+    expect(one).toMatchObject({ code: MAC, since: own.updated_at });
+    expect(two).toEqual(one);
+    expect(signature(two)).toBe(signature(one));
+  });
+
   it('that wait in one more workflow are a new occurrence of the same warning', async () => {
     const { doc } = await tick(await start(), NOW, [run('failure', NOW - 5 * HOUR)], noMachine);
     const mac = doc.workflows['tasks-mac.yml'];

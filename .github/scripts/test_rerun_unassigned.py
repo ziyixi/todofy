@@ -53,7 +53,8 @@ class FakeGithub:
         if self.fail and self.fail in path:
             raise redispatch.GithubError("GITHUB_HTTP_502")
         if "/actions/workflows/" in path:
-            return {"workflow_runs": self.runs}
+            size, page = (int(path.split(f"&{name}=", 1)[1].split("&", 1)[0]) for name in ("per_page", "page"))
+            return {"workflow_runs": self.runs[(page - 1) * size : page * size]}
         number = int(path.split("/actions/runs/", 1)[1].split("/", 1)[0])
         if method == "POST":
             if (path, body) != (f"/repos/o/r/actions/runs/{number}/rerun-failed-jobs", None):
@@ -81,7 +82,7 @@ class UnassignedTest(unittest.TestCase):
 
 class RerunTest(unittest.TestCase):
     def rerun(self, github: FakeGithub, event: str = "") -> list[str]:
-        return redispatch.rerun(github, "o/r", [("mac.yml", event)], NOW)
+        return list(redispatch.rerun(github, "o/r", [("mac.yml", event)], NOW))
 
     def test_the_failed_jobs_of_a_run_without_a_machine_start_again(self) -> None:
         for jobs in (NO_MACHINE, GATE):
@@ -90,7 +91,7 @@ class RerunTest(unittest.TestCase):
             self.assertEqual(github.started, [7])
             self.assertEqual(
                 github.asked[0],
-                "/repos/o/r/actions/workflows/mac.yml/runs?branch=main&exclude_pull_requests=true&per_page=20",
+                "/repos/o/r/actions/workflows/mac.yml/runs?branch=main&exclude_pull_requests=true&per_page=20&page=1",
             )
 
     def test_an_attempt_waits_an_hour_then_two_and_three_days_are_the_end(self) -> None:
@@ -116,15 +117,25 @@ class RerunTest(unittest.TestCase):
             [run(7, "failure", event="workflow_dispatch")],
             [run(7, "failure", head_branch="topic")],
             [run(7, "failure", created_at=None)],
-            [run(8, "cancelled"), run(6, "skipped")],
+            [run(8, "cancelled"), run(7, "failure")],
+            [run(8, "skipped"), run(6, "neutral")],
         ]
         for runs in nothing:
             github = FakeGithub(runs)
             self.assertEqual((self.rerun(github), len(github.asked)), ([], 1), runs)
-        for newer in (run(8, "cancelled"), run(8, "success", event="workflow_dispatch")):
+        for newer in (run(8, "skipped"), run(8, "success", event="workflow_dispatch")):
             github = FakeGithub([newer, run(7, "failure", event="workflow_dispatch", triggering_actor=BOT)])
             self.rerun(github)
             self.assertEqual(github.started, [7])
+
+    def test_a_workflow_that_is_nearly_always_skipped_is_read_further(self) -> None:
+        size, pages = redispatch.RUNS_PER_PAGE, redispatch.RERUN_PAGES
+        for skipped, started in ((size * pages - 1, [7]), (size * pages, [])):
+            newer = [run(1000 - index, "skipped") for index in range(skipped)]
+            github = FakeGithub([*newer, run(7, "failure")])
+            self.rerun(github)
+            reads = [path for path in github.asked if "/actions/workflows/" in path]
+            self.assertEqual((github.started, len(reads)), (started, pages))
 
     def test_the_one_event_home_counts_is_the_one_asked_for(self) -> None:
         github = FakeGithub([])

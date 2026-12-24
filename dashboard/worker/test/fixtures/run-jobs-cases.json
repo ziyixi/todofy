@@ -662,6 +662,97 @@
         ]
       },
       "expected": null
+    },
+    {
+      "name": "a later leg of the matrix failed by itself after the one without a machine had ended",
+      "answer": {
+        "total_count": 4,
+        "jobs": [
+          {
+            "name": "Test (1)",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 0,
+            "started_at": "2026-12-20T10:00:21Z",
+            "completed_at": "2026-12-20T10:15:22Z",
+            "steps": []
+          },
+          {
+            "name": "Test (2)",
+            "status": "completed",
+            "conclusion": "failure",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:15:23Z",
+            "completed_at": "2026-12-20T10:18:00Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              },
+              {
+                "name": "Run the tests",
+                "status": "completed",
+                "conclusion": "failure",
+                "number": 2
+              }
+            ]
+          },
+          {
+            "name": "Test (3)",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:10:00Z",
+            "completed_at": "2026-12-20T10:25:00Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              }
+            ]
+          },
+          {
+            "name": "Gate",
+            "status": "completed",
+            "conclusion": "failure",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:25:01Z",
+            "completed_at": "2026-12-20T10:25:20Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              },
+              {
+                "name": "Read the results",
+                "status": "completed",
+                "conclusion": "failure",
+                "number": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "no_runner": false,
+        "count": 2,
+        "named": [
+          {
+            "job": "Test-2",
+            "step": "Run-the-tests"
+          },
+          {
+            "job": "Gate",
+            "step": "Read-the-results"
+          }
+        ]
+      }
     }
   ]
 }
