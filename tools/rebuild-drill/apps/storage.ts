@@ -15,7 +15,7 @@ import {
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { expect } from 'vitest';
 import { chosen, statusOf, type AppRebuild } from '../src/account.ts';
-import { BACKUP_FILES } from '../src/state.ts';
+import { BACKUP_FILES, type Tables } from '../src/state.ts';
 import type { Cloud } from '../src/cloud.ts';
 
 const APP = 'sample-app';
@@ -145,6 +145,12 @@ async function retireCopy(account: Cloud): Promise<void> {
   await account.until('the cleanup', trashed, 10 * 60_000);
 }
 
+/** Whether the old account wrote a day's totals after the UTC day of its backup. */
+const hasLaterDay = (had: Tables, backup: string): boolean => {
+  const day = backup.slice('backups/'.length, 'backups/2026-12-24'.length);
+  const rows = had.get('StorageState namespace_days') ?? [];
+  return rows.some((row) => (JSON.parse(row) as { readonly day: string }).day > day);
+};
 const COUNTED_ON = 'counts of what was written after the backup, by every app; works() reads the tiers and switches';
 const included = chosen('REBUILD_ONLY');
 const kv = included('kv-store');
@@ -156,7 +162,7 @@ export const storage: AppRebuild = {
   namespace: 'storage-copies',
   bucket: 'STORAGE_BACKUPS',
   omitSamples: true,
-  lost: {
+  lost: (had, backup) => ({
     ...(kv ? { 'StorageState kv:kv_copy': MIRROR } : {}),
     ...(host ? { 'StorageState kv:vps_copy': MIRROR } : {}),
     ...(kv || host
@@ -173,11 +179,12 @@ export const storage: AppRebuild = {
       'secrets of the lost account, which no backup holds (the Dropbox grant the owner makes again, the key that signs ' +
       'listing pages), and what was known of that connection; the quota comes back',
     'StorageState namespaces': COUNTED_ON,
-    'StorageState namespace_days': COUNTED_ON,
+    // A day's totals are written once, by the day's backup at the latest.
+    ...(hasLaterDay(had, backup) ? { 'StorageState namespace_days': COUNTED_ON } : {}),
     'StorageState write_days': COUNTED_ON,
     'StorageState kv:copy_retention': 'when each namespace is planned next: anew, once a drill here proved a copy',
     'StorageState kv:own_restore_drill': 'when its own restore was drilled last: drilled anew',
-  },
+  }),
   async fill(account) {
     const owner = console_(account);
     await createKeys(account);

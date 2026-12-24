@@ -1,17 +1,8 @@
 // @vitest-environment jsdom
 /** What a page shows of the answers it was given last, and what it does when the login has run out. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  ANSWERS,
-  Answers,
-  FAILED_AGAIN_MS,
-  KEEP_LENGTH,
-  KEEP_MOST,
-  KEEP_MS,
-  LOGIN_AGAIN_MS,
-  PACK_LENGTH,
-  keyOf,
-} from '../src/answers.ts';
+import { Answers, FAILED_AGAIN_MS, LOGIN_AGAIN_MS, PACK_LENGTH, keyOf } from '../src/answers.ts';
+import { ANSWERS, KEEP_LENGTH, KEEP_MOST, KEEP_MS } from '../src/kept.ts';
 import { LOGIN_PARAMETER, type Trip } from '../src/trip.ts';
 
 const NOTES = '/api/v1/notes';
@@ -43,8 +34,12 @@ class FakeCaches {
   delete(name: string) {
     return Promise.resolve(this.all.delete(name));
   }
-  names(): string[] {
-    return [...(this.all.get(ANSWERS)?.keys() ?? [])];
+  keys() {
+    return Promise.resolve([...this.all.keys()]);
+  }
+  /** The addresses kept for a build. */
+  names(build = 'app-1'): string[] {
+    return [...(this.all.get(`${ANSWERS} /assets/${build}.js`)?.keys() ?? [])];
   }
 }
 
@@ -94,13 +89,17 @@ async function release(): Promise<void> {
   await settle();
 }
 
-/** The page is of this build. */
-function script(name: string): void {
-  const built = document.createElement('script');
-  built.type = 'module';
-  built.src = `/assets/${name}.js`;
-  document.head.replaceChildren(built);
+/** The page is of this build. One that comes by the network has another site's script as well. */
+function script(name: string, ...others: string[]): void {
+  const scripts = [`/assets/${name}.js`, ...others].map((src) => {
+    const built = document.createElement('script');
+    built.type = 'module';
+    built.src = src;
+    return built;
+  });
+  document.head.replaceChildren(...scripts);
 }
+const NOT_OURS = 'https://statistics.test/beacon.js';
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
@@ -210,6 +209,66 @@ describe('the first read of a page load', () => {
     await slow;
     await settle(2 * FAILED_AGAIN_MS);
     expect(page.onFresh.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it('shows what it showed however often the page reads again, until it is asked for once more', async () => {
+    const PEOPLE = '/api/v1/people';
+    service.set(PEOPLE, 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
+    await settle();
+    service.set(NOTES, 'new').set(PEOPLE, 500);
+    const page = load();
+    const joined: Promise<string>[] = [];
+    page.onFresh.mockImplementationOnce(() => joined.push(page.read(), page.read(PEOPLE)));
+    held = [];
+    expect(await Promise.all([page.read(), page.read(PEOPLE)])).toEqual(['old', 'nobody']);
+    await settle(1);
+    const [noteCame, personFails] = held;
+    held = null;
+    noteCame?.();
+    await settle();
+    // The page reads again for the note while the other read is still under way, and joins it.
+    personFails?.();
+    expect(await Promise.all(joined)).toEqual(['new', 'nobody']);
+    // Nor does a read of its own say more than the page has been told.
+    expect(await page.read(PEOPLE)).toBe('nobody');
+    expect(page.onFresh.mock.calls).toEqual([[false]]);
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(page.onFresh.mock.calls).toEqual([[false], [true]]);
+    expect((await page.through(get(PEOPLE))).status).toBe(500);
+  });
+
+  it('is asked for once more alone: what came before it is not asked for a second time, however long ago', async () => {
+    const PEOPLE = '/api/v1/people';
+    service.set(PEOPLE, 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read(PEOPLE)]);
+    await settle();
+    service.set(PEOPLE, 500);
+    const page = load();
+    held = [];
+    expect(await Promise.all([page.read(), page.read(PEOPLE)])).toEqual(['old', 'nobody']);
+    await settle(1);
+    const [noteCame, personFails] = held;
+    held = null;
+    noteCame?.();
+    // A service that gives up only after a while.
+    await settle(20_000);
+    asked = [];
+    const again: Promise<string>[] = [];
+    page.onFresh.mockImplementationOnce(() => {
+      service.set(NOTES, 500).set(PEOPLE, 'somebody');
+      again.push(page.read(), page.read(PEOPLE));
+    });
+    personFails?.();
+    await settle(2 * FAILED_AGAIN_MS);
+    expect(page.onFresh.mock.calls).toEqual([[true]]);
+    expect(await Promise.all(again)).toEqual(['old', 'somebody']);
+    expect(asked).toEqual([PEOPLE]);
+    // After that every read is the service's.
+    await settle(10_000);
+    expect((await page.through(get(NOTES))).status).toBe(500);
   });
 
   it('is not one for a time that has moved on since the page opened', async () => {
@@ -363,6 +422,42 @@ describe('what is kept', () => {
     expect(await load().read()).toBe('newest');
   });
 
+  it('is shown by a page that was loaded in another way: only its own script names the build', async () => {
+    script('app-1', NOT_OURS);
+    await load().read();
+    await settle();
+    script('app-1');
+    service.set(NOTES, 'new');
+    expect(await load().read()).toBe('old');
+  });
+
+  it('stays although a tab is still open on the release before, whose own goes when a page is tidied up', async () => {
+    const earlier = load();
+    await earlier.read();
+    await settle();
+    script('app-2');
+    service.set(NOTES, 'of today');
+    await load().read();
+    await settle();
+    script('app-1');
+    await earlier.read();
+    await settle();
+    script('app-2');
+    service.set(NOTES, 'new');
+    const page = load();
+    expect(await page.read()).toBe('of today');
+    await page.answers.tidy();
+    expect([...kept.all.keys()]).toEqual([`${ANSWERS} /assets/app-2.js`]);
+    // Nor does a change leave anything of any of them.
+    script('app-1');
+    await earlier.read();
+    await settle();
+    script('app-2');
+    await page.through({ httpMethod: 'POST', url: NOTES });
+    await settle();
+    expect([...kept.all.keys()]).toEqual([]);
+  });
+
   it('is tidied up: the old and the most of too many go', async () => {
     const page = load();
     service.set('/api/v1/first', 'first');
@@ -422,6 +517,25 @@ describe('a login that has run out', () => {
     expect(await load().read()).toBe('new');
   });
 
+  it('takes nothing from a read whose copy was still being looked up', async () => {
+    const other = `${NOTES}/7`;
+    service.set(other, 'another');
+    const before = load();
+    await Promise.all([before.read(), before.read(other)]);
+    await settle();
+    access();
+    const match = kept.match.bind(kept);
+    vi.spyOn(kept, 'match').mockImplementation(async (url, options) => {
+      if (url === other) await new Promise((resolve) => setTimeout(resolve, 100));
+      return match(url, options);
+    });
+    const page = load();
+    const both = Promise.all([page.read(), page.read(other)]);
+    await settle(200);
+    expect(page.trips).toHaveLength(1);
+    expect(await both).toEqual(['old', 'another']);
+  });
+
   /** The page comes back from the login with this. */
   const back = (trip: Partial<Trip> & { readonly at?: number }): ReturnType<typeof load> => {
     history.replaceState(null, '', `/notes?${LOGIN_PARAMETER}=1`);
@@ -432,6 +546,8 @@ describe('a login that has run out', () => {
 
   it('has the page look as before behind it, until the service has given what is new', async () => {
     service.set(NOTES, 'new');
+    // It comes by the network, and the page that left came from the device.
+    script('app-1', NOT_OURS);
     held = [];
     const page = back({ answers: { [whole()]: 'old' } });
     expect(await page.read()).toBe('old');

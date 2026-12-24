@@ -6,8 +6,9 @@
  * A page never loads itself again under the owner's eyes, except to renew the login. A new release is fetched behind it
  * and is there at the next open.
  */
-import { ANSWERS, Answers, windowOpen, type KeepOptions } from './answers.ts';
+import { Answers, windowOpen, type KeepOptions } from './answers.ts';
 import { startOffline } from './index.ts';
+import { forgetTexts } from './kept.ts';
 import { scrollBack } from './trip.ts';
 
 export type { KeepOptions } from './answers.ts';
@@ -24,7 +25,7 @@ interface Queries {
 }
 
 interface Query {
-  readonly state: { readonly status: string };
+  readonly state: { readonly status: string; readonly fetchStatus: string };
   setState(state: { data: undefined; dataUpdatedAt: number }): void;
 }
 
@@ -92,13 +93,18 @@ function redrawing(draw: (failed: boolean) => Promise<void>): (failed: boolean) 
 }
 
 function reading(queries: Queries): (failed: boolean) => Promise<void> {
-  return async (failed) => {
+  const onceMore = (): void => void read(true).catch(() => undefined);
+  const read = async (failed: boolean): Promise<void> => {
     // Until every query is through, with as many tries as the app gives each.
     await queries.invalidateQueries();
     if (!failed || answers.atWork()) return;
-    for (const query of queries.getQueryCache().getAll())
-      if (query.state.status === 'error') query.setState({ data: undefined, dataUpdatedAt: 0 });
+    const all = queries.getQueryCache().getAll();
+    for (const query of all) if (query.state.status === 'error') query.setState({ data: undefined, dataUpdatedAt: 0 });
+    // Without a network nothing was asked for yet: what the page shows is judged when it is back.
+    if (all.some(({ state }) => state.fetchStatus === 'paused'))
+      window.addEventListener('online', onceMore, { once: true });
   };
+  return read;
 }
 
 /** Whether the service no longer has this script: it answers with its page, or says that there is none. */
@@ -118,8 +124,8 @@ async function lookFailed(script: string): Promise<void> {
   await answers.renewLogin(script);
   if (!(await isGone(script))) return;
   await (await navigator.serviceWorker.getRegistration())?.unregister();
-  const ours = (await caches.keys()).filter((name) => name.startsWith('offline-shell-') || name === ANSWERS);
-  await Promise.all(ours.map((name) => caches.delete(name)));
+  const shells = (await caches.keys()).filter((name) => name.startsWith('offline-shell-'));
+  await Promise.all([forgetTexts(), ...shells.map((name) => caches.delete(name))]);
 }
 
 export function startQuick({ queries, redraw, base = '/' }: QuickOptions = {}): void {

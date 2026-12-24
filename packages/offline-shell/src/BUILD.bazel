@@ -9,6 +9,7 @@ _SOURCES = [
     "again.ts",
     "answers.ts",
     "index.ts",
+    "kept.ts",
     "quick.ts",
     "shapes.ts",
     "trip.ts",

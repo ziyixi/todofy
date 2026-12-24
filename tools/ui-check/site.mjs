@@ -1,6 +1,7 @@
 // A site like production's for the check of how a page opens (open.spec.mjs): the login on another origin in front of
-// everything, as Cloudflare Access has it, the built bundle in one release or the next, and the synthetic answers of the
-// app's ui_check.json, which can be held back, fail at once or come in another writing.
+// everything, as Cloudflare Access has it, a script of another site in every page that the browser loads from here, as
+// Cloudflare adds one, the built bundle in one release or the next, and the synthetic answers of the app's ui_check.json,
+// which can be held back, fail at once or come in another writing.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
@@ -57,6 +58,7 @@ export class Site {
     for (const server of [this.app, this.access])
       await new Promise((resolve) => void server.listen(0, '127.0.0.1', resolve));
     this.origin = `http://localhost:${String(this.app.address().port)}`;
+    this.elsewhere = `http://127.0.0.1:${String(this.access.address().port)}`;
   }
 
   stop() {
@@ -80,14 +82,12 @@ export class Site {
   async answer(request, response) {
     const { pathname, search } = new URL(request.url, this.origin);
     if (!this.signedIn) {
-      const to = encodeURIComponent(request.url);
-      const { port } = this.access.address();
-      response.writeHead(302, { location: `http://127.0.0.1:${String(port)}/?to=${to}` }).end();
+      response.writeHead(302, { location: `${this.elsewhere}/?to=${encodeURIComponent(request.url)}` }).end();
       return;
     }
     const known = this.api[`${request.method} ${pathname}${search}`];
     if (known !== undefined || pathname.startsWith('/api/')) await this.answerRead(pathname, known, response);
-    else this.answerFile(pathname, response);
+    else this.answerFile(pathname, response, request.headers['sec-fetch-dest'] === 'document');
   }
 
   async answerRead(path, { status = 200, type = 'application/json', text, body = {} } = { status: 404 }, response) {
@@ -105,8 +105,8 @@ export class Site {
     response.end((text ?? JSON.stringify(body)) + (this.rewritten ? '\n' : ''));
   }
 
-  /** A file of the bundle. The next release is the same one with another name for its script. */
-  answerFile(path, response) {
+  /** A file of the bundle, `opened` as a page. The next release is the same one with another name for its script. */
+  answerFile(path, response, opened) {
     const name = path.endsWith('/') ? `${path}index.html` : path;
     const file = join(this.dist, name.replace(`${this.script}${NEXT}.js`, `${this.script}.js`));
     const wanted = this.nextRelease || !name.includes(`${this.script}${NEXT}`);
@@ -115,8 +115,14 @@ export class Site {
       return;
     }
     response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'text/plain', 'cache-control': 'no-cache' });
-    if (this.nextRelease && /\.(?:html|js|css)$/.test(file)) response.end(this.renamed(readFileSync(file, 'utf8')));
-    else response.end(readFileSync(file));
+    if (!/\.(?:html|js|css)$/.test(file)) {
+      response.end(readFileSync(file));
+      return;
+    }
+    const text = readFileSync(file, 'utf8');
+    const added = `<script type="module" src="${this.elsewhere}/statistics.js"></script></body>`;
+    const whole = opened ? text.replace('</body>', added) : text;
+    response.end(this.nextRelease ? this.renamed(whole) : whole);
   }
 
   renamed(text) {

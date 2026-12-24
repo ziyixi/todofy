@@ -4,14 +4,15 @@
  * told to read again when what came is different. Every later read, and every read after a change, is the service's.
  *
  * What is kept is the answer as it came, never what the page made of it, and only this site's pages can read it. It goes
- * with the next change the page sends, after KEEP_MS, with the next release (another build may read other fields), and as
- * soon as the service refuses a read: the login has run out, the owner signed out, or it is somebody else's. When it is
- * the login, the page takes along what was kept and has it again behind the login (trip.ts).
+ * with the next change the page sends, after a week, with the next release (kept.ts), and as soon as the service refuses a
+ * read: the login has run out, the owner signed out, or it is somebody else's. When it is the login, the page takes along
+ * what was kept and has it again behind the login (trip.ts).
  *
  * Until that first refusal, a page may show what is kept to whoever opens it. So an app names the few reads that may be
  * seen so (`only`), and any other is asked for each time: a new read is not kept until somebody has thought about it.
  * Never a mail, money, a task, what the owner wrote, read or watches.
  */
+import { allTexts, buildOfPage, forgetTexts, keepText, keptText, tidyTexts, wholeOf } from './kept.ts';
 import { backFromLogin, goToLogin, loginAddress, type Trip } from './trip.ts';
 
 /** The part of a call this file reads (`HttpCall` of @ziyixi/proto/http-client). */
@@ -26,13 +27,6 @@ export interface KeepOptions {
   readonly only: readonly RegExp[];
 }
 
-/** The cache the answers are in, whose name is not one of the service worker's (worker.ts PREFIX). */
-export const ANSWERS = 'app-answers';
-/** The longest an answer is shown after it came. */
-export const KEEP_MS = 7 * 24 * 60 * 60_000;
-/** At most this many answers, and none longer than this. */
-export const KEEP_MOST = 80;
-export const KEEP_LENGTH = 4_000_000;
 /** What the page takes along to the login is no longer than this in all: some browsers have room for little more. */
 export const PACK_LENGTH = 1_500_000;
 /** How long after telling the page to read again its reads are given what just came. */
@@ -49,8 +43,6 @@ export const LOGIN_AGAIN_MS = 60_000;
 /** How long a read waits for the login to load the page again. */
 const LEAVING_MS = 15_000;
 
-const CAME = 'x-came-at';
-const FOR_BUILD = 'x-for-build';
 const ASKED = 'app-login-asked';
 
 /** The page's storage: without one it forgets, and nothing else changes. */
@@ -69,12 +61,6 @@ function note(name: string, at: number): void {
   } catch {
     // As above.
   }
-}
-
-/** The build of the page: the name of its script, which changes with its code. */
-function buildOfPage(): string {
-  const scripts = document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]');
-  return [...scripts].map(({ src }) => new URL(src).pathname).join(' ');
 }
 
 /**
@@ -98,11 +84,6 @@ function named(url: string, nameOf: (time: string) => string): string {
   return `${path}?${parameters.toString()}`;
 }
 
-/** The whole address of what is kept, as the browser's cache has it. */
-function wholeOf(key: string): string {
-  return new URL(key, location.href).href;
-}
-
 /** Whether the service would answer after a login: Access sends the page there, or the service refuses it itself. */
 async function loginRanOut(url: string): Promise<boolean> {
   try {
@@ -112,6 +93,10 @@ async function loginRanOut(url: string): Promise<boolean> {
     return false;
   }
 }
+
+/** An answer made of a kept text. */
+const copyOf = (kept: string): Response =>
+  new Response(kept, { headers: { 'content-type': 'application/json; charset=utf-8' } });
 
 /** Whether a window is open over the page: a dialog, a menu, or a panel an app draws itself. */
 export function windowOpen(): boolean {
@@ -142,13 +127,15 @@ export class Answers {
   private readonly coming = new Map<string, Promise<Response>>();
   /** The same for the reads that are not kept, which nothing waits for. */
   private readonly passing = new Map<string, Promise<Response>>();
-  private readonly came = new Map<string, { readonly at: number; readonly answer: Response }>();
+  private readonly came = new Map<string, Response>();
   /** This page's own last read was refused for want of a login. */
   private refused = false;
   /** Goes up with every change: what was asked before it says nothing of what is true after it. */
   private changes = 0;
   private different = false;
-  /** The addresses whose kept copy the page shows although the service failed to answer since. */
+  /** The kept copies that the page was given and the service has not answered since. */
+  private readonly shown = new Map<string, string>();
+  /** The addresses of those that the service was asked for, and failed. */
   private readonly failing = new Set<string>();
   private handing = 0;
   private telling: ReturnType<typeof setTimeout> | undefined;
@@ -208,11 +195,23 @@ export class Answers {
     return first;
   }
 
-  /** What came just before the page was told to read again, for a read that it does because of that. */
+  /** What came before the page was told to read again, for a read that it does because of that. */
   private justCame(key: string): Response | undefined {
-    const last = this.came.get(key);
-    const now = Date.now();
-    return last !== undefined && now < this.handing && now - last.at < JUST_CAME_MS ? last.answer.clone() : undefined;
+    return Date.now() < this.handing ? this.came.get(key)?.clone() : undefined;
+  }
+
+  /**
+   * Has what came at hand for as long as the page may be told to read again because of what comes later. A long answer is
+   * not to stay in memory for as long as the page is open.
+   */
+  private atHand(key: string, answer: Response): void {
+    this.came.set(key, answer);
+    const look = (): void => {
+      if (this.came.get(key) !== answer) return;
+      if (this.coming.size > 0 || this.failing.size > 0 || Date.now() < this.handing) setTimeout(look, JUST_CAME_MS);
+      else this.came.delete(key);
+    };
+    setTimeout(look, JUST_CAME_MS);
   }
 
   /**
@@ -232,15 +231,31 @@ export class Answers {
     const just = this.justCame(key);
     if (just !== undefined) return just;
     const underWay = this.coming.get(key);
-    if (underWay !== undefined) return (await underWay).clone();
+    if (underWay !== undefined) return this.orShown(key, underWay);
     const first = this.isFirst(url, key);
     const coming = this.ask(key, ask, true);
-    if (!first) return (await coming).clone();
+    if (!first) return this.orShown(key, coming);
     // The service is asked while the copy is looked up, and may be the faster one.
-    const kept = await this.kept(key);
+    const { changes } = this;
+    // Another read may have been refused meanwhile, and what was kept be packed for the way to the login.
+    const kept = this.brought()[wholeOf(key)] ?? (await keptText(key)) ?? this.packed[wholeOf(key)];
     if (kept === undefined || this.came.has(key)) return (await coming).clone();
+    if (changes === this.changes) this.shown.set(key, kept);
     void this.compare(key, kept, coming);
-    return new Response(kept, { headers: { 'content-type': 'application/json; charset=utf-8' } });
+    return copyOf(kept);
+  }
+
+  /**
+   * What a read brings. When it fails while the page shows the kept copy, that copy once more: the page reads again for
+   * many reasons, and is to say what is wrong only after it was told that it is the last time (readAgain).
+   */
+  private async orShown(key: string, coming: Promise<Response>): Promise<Response> {
+    let failure: unknown;
+    const answer = await coming.catch((error: unknown) => void (failure = error));
+    const kept = this.shown.get(key);
+    if (kept !== undefined && answer?.ok !== true) return copyOf(kept);
+    if (answer === undefined) throw failure;
+    return answer.clone();
   }
 
   private ask(key: string, ask: () => Promise<Response>, kept: boolean): Promise<Response> {
@@ -248,11 +263,9 @@ export class Answers {
     const underWay = kept ? this.coming : this.passing;
     const coming = ask().then((answer) => {
       if (answer.ok && changes === this.changes) {
-        const just = { at: Date.now(), answer: answer.clone() };
-        this.came.set(key, just);
+        this.atHand(key, answer.clone());
+        this.shown.delete(key);
         this.failing.delete(key);
-        // A long answer is not to stay in memory for as long as the page is open.
-        setTimeout(() => this.came.get(key) === just && this.came.delete(key), JUST_CAME_MS);
         if (kept) void this.keep(key, answer.clone()).catch(() => undefined);
       }
       return answer;
@@ -292,7 +305,10 @@ export class Answers {
 
   private readAgain(failed: boolean): void {
     this.different = false;
-    if (failed) this.failing.clear();
+    if (failed) {
+      for (const key of this.failing) this.shown.delete(key);
+      this.failing.clear();
+    }
     this.handing = Date.now() + HAND_OVER_MS;
     this.onFresh(failed);
     this.tell();
@@ -311,34 +327,16 @@ export class Answers {
     this.changes += 1;
     this.trip = undefined;
     this.came.clear();
+    this.shown.clear();
     // Nor does a read from now on join one that was asked before it.
     this.coming.clear();
     this.passing.clear();
-    if ('caches' in globalThis) await caches.delete(ANSWERS).catch(() => undefined);
+    await forgetTexts().catch(() => undefined);
   }
 
   private async keep(key: string, answer: Response): Promise<void> {
-    if (!('caches' in globalThis)) return;
     const { changes } = this;
-    const text = await answer.text();
-    if (text.length > KEEP_LENGTH) return;
-    const cache = await caches.open(ANSWERS);
-    if (changes !== this.changes) return;
-    const headers = { [CAME]: String(Date.now()), [FOR_BUILD]: buildOfPage() };
-    await cache.put(key, new Response(text, { headers }));
-  }
-
-  /** The text kept for an address, if it may still be shown. */
-  private async kept(key: string): Promise<string | undefined> {
-    const brought = this.brought()[wholeOf(key)];
-    if (brought !== undefined) return brought;
-    if (!('caches' in globalThis)) return undefined;
-    try {
-      const answer = await caches.match(key, { cacheName: ANSWERS });
-      return answer !== undefined && isCurrent(answer) ? await answer.text() : undefined;
-    } catch {
-      return undefined;
-    }
+    await keepText(key, await answer.text(), () => changes === this.changes);
   }
 
   /** The answers from before the login; none for another build, which may read other fields. */
@@ -356,15 +354,8 @@ export class Answers {
   /** Packs all that is kept, and what the page shows first: the rest of it may be asked for only behind the login. */
   private async pack(): Promise<void> {
     this.packed = { ...this.brought() };
-    if (!('caches' in globalThis)) return;
-    const cache = await caches.open(ANSWERS);
+    const all = await allTexts();
     const shown = new Set([...this.asked].map(wholeOf));
-    const read = async (request: Request): Promise<{ readonly name: string; readonly text: string } | undefined> => {
-      const answer = await cache.match(request);
-      if (answer === undefined || !isCurrent(answer)) return undefined;
-      return { name: wholeOf(request.url), text: await answer.text() };
-    };
-    const all = (await Promise.all((await cache.keys()).map(read))).filter((one) => one !== undefined);
     all.sort((a, b) => Number(shown.has(b.name)) - Number(shown.has(a.name)));
     let room = PACK_LENGTH;
     for (const { name, text } of all) {
@@ -374,19 +365,10 @@ export class Answers {
     }
   }
 
-  /** Drops what is too old to be shown, and the oldest of too many. */
+  /** What was brought back from the login has done its work, and of what is kept the old goes. */
   async tidy(): Promise<void> {
     this.trip = undefined;
-    if (!('caches' in globalThis)) return;
-    const cache = await caches.open(ANSWERS);
-    const all: { readonly request: Request; readonly at: number }[] = [];
-    for (const request of await cache.keys()) {
-      const answer = await cache.match(request);
-      if (answer !== undefined && isCurrent(answer)) all.push({ request, at: Number(answer.headers.get(CAME)) });
-      else await cache.delete(request);
-    }
-    all.sort((a, b) => b.at - a.at);
-    for (const { request } of all.slice(KEEP_MOST)) await cache.delete(request);
+    await tidyTexts();
   }
 
   private loginIn(ms: number): void {
@@ -449,9 +431,4 @@ export class Answers {
     this.leave({ address: this.address(), build: buildOfPage(), answers: this.packed });
     return true;
   }
-}
-
-function isCurrent(answer: Response): boolean {
-  const age = Date.now() - Number(answer.headers.get(CAME));
-  return age < KEEP_MS && answer.headers.get(FOR_BUILD) === buildOfPage();
 }

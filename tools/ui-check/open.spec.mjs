@@ -37,8 +37,9 @@ test.afterEach(() => site.stop());
 /** The reads whose last answers are on the device. */
 const keptBy = (page) =>
   page.evaluate(async () => {
-    const answers = await (await globalThis.caches.open('app-answers')).keys();
-    return answers.map(({ url }) => new URL(url).pathname);
+    const names = (await globalThis.caches.keys()).filter((name) => name.startsWith('app-answers'));
+    const answers = await Promise.all(names.map(async (name) => (await globalThis.caches.open(name)).keys()));
+    return answers.flat().map(({ url }) => new URL(url).pathname);
   });
 
 /** Runs in the page: the owner scrolls down once there is something below, which the test cannot do during a login. */

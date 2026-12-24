@@ -45,7 +45,7 @@ An app uses it in one of two ways:
    ```
 
 The page never loads itself again under the owner's eyes, except to renew the login, and then it looks as it did before.
-What it does (`src/answers.ts`, `src/quick.ts`, `src/trip.ts`):
+What it does (`src/answers.ts`, `src/kept.ts`, `src/quick.ts`, `src/trip.ts`):
 
 - **The first read of an address in a page load is answered with the kept answer** while the service is asked. When what
   came differs, the page reads again and is given what just came, also for its reads that are not kept, so that none is
@@ -53,11 +53,12 @@ What it does (`src/answers.ts`, `src/quick.ts`, `src/trip.ts`):
   kept reads are there, and never while a field is in hand or an open window holds typed words. It must keep its height
   while it does (`holdHeight` of [ui-charts](../ui-charts/README.md)), or it jumps to its top.
 - **A read that failed is asked for once more** a second after the others are there, and until then the page stays as it
-  is: most failures are over by then. One that fails again does not leave the kept answer standing as if it were current:
-  that query loses its data, so that its part of the page says what is wrong, as it does without kept answers. The
-  others keep theirs.
+  is, however often it reads: most failures are over by then. The others are not asked a second time. One that fails again
+  does not leave the kept answer standing as if it were current: that query loses its data, so that its part of the page
+  says what is wrong, as it does without kept answers. If the network goes in between, that waits until it is back.
 - **What is kept is the answer as it came,** in this browser's cache of this site: 7 days at most, 80 answers. Any change
-  the page sends drops all of it, and so does a new build, since it may read other fields. A time in the address counts
+  the page sends drops all of it. Each build has a cache of its own, since another may read other fields, so a tab that is
+  still open on an earlier release takes nothing from the pages of the new one. A time in the address counts
   by its distance from now, so "the last 24 hours" is found again tomorrow, but only when the page opens and not when its
   clock moves on; a whole or half hour is where a day begins, and stays as it is.
 - **A login that ran out** is found by the page's own reads, since the page came from the device, or by its look for a

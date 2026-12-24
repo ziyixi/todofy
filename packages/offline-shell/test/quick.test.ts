@@ -15,7 +15,6 @@ const { keeping, renewLogin, scrollBack, tidy } = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/answers.ts', () => ({
-  ANSWERS: 'app-answers',
   windowOpen: () => document.querySelector('[role="dialog"]') !== null,
   Answers: class {
     onFresh = (): void => undefined;
@@ -64,7 +63,7 @@ afterEach(() => {
 describe('a page whose answers were not the last ones', () => {
   /** A page's queries, one of which cannot be read. */
   const failing = () => {
-    const query = (status: string) => ({ state: { status }, setState: vi.fn() });
+    const query = (status: string) => ({ state: { status, fetchStatus: 'idle' }, setState: vi.fn() });
     const all = { good: query('success'), bad: query('error'), new: query('pending') };
     const invalidateQueries = vi.fn(() => Promise.resolve());
     return { ...all, invalidateQueries, getQueryCache: () => ({ getAll: () => Object.values(all) }) };
@@ -95,6 +94,21 @@ describe('a page whose answers were not the last ones', () => {
     expect(queries.bad.setState).toHaveBeenCalledExactlyOnceWith(emptied);
     expect(queries.good.setState).not.toHaveBeenCalled();
     expect(queries.new.setState).not.toHaveBeenCalled();
+  });
+
+  it('judges what it shows when the network is back, if it went before the page could ask once more', async () => {
+    const queries = failing();
+    queries.new.state.fetchStatus = 'paused';
+    startQuick({ queries });
+    answers().onFresh(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queries.invalidateQueries).toHaveBeenCalledOnce();
+    queries.new.state = { status: 'error', fetchStatus: 'idle' };
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queries.new.setState).toHaveBeenCalledExactlyOnceWith(emptied);
+    window.dispatchEvent(new Event('online'));
+    expect(queries.invalidateQueries).toHaveBeenCalledTimes(2);
   });
 
   it('takes nothing from under what the owner is typing', async () => {
@@ -151,7 +165,7 @@ describe('a new release', () => {
 
   describe('that cannot be looked for', () => {
     const unregister = vi.fn(() => Promise.resolve(true));
-    const names = ['offline-shell-1', 'offline-shell-later', 'app-answers', 'of-the-app'];
+    const names = ['offline-shell-1', 'offline-shell-later', 'app-answers /app-1.js', 'of-the-app'];
     const asked = vi.fn<(script: string) => Promise<Response>>();
     let gone: string[];
 
@@ -203,7 +217,7 @@ describe('a new release', () => {
       shell().onLookFailed?.();
       await vi.advanceTimersByTimeAsync(0);
       expect(unregister).toHaveBeenCalledOnce();
-      expect(gone).toEqual(names.slice(0, 3));
+      expect(gone.sort()).toEqual(names.slice(0, 3).sort());
       expect(answers().leave).not.toHaveBeenCalled();
     });
   });

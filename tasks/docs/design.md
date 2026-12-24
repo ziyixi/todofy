@@ -602,8 +602,9 @@ only inside the encrypted push; logs carry none.
 
 A tab opened before a release keeps its old bundle. Every authenticated answer names the Worker's build
 (`BUILD_TREE`, the code tree, or `BUILD_SHA` from a release before it) in `x-tasks-build`, and the release stamps the
-web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload
-above the page, which goes on working, so nothing being typed is lost. When Tasks no longer knows a route the tab calls
+web with the same code tree. When an answer comes from another build and the tab has been open for an hour, it shows
+"Tasks was updated." with Reload above the page, which goes on working, so nothing being typed is lost. A page that did
+not come from the device shows it at once. When Tasks no longer knows a route the tab calls
 (404 "Unknown API route", or 405), the prompt takes the place of the page and its errors
 (`web/src/outdated.ts`, `shared/build.ts`).
 
