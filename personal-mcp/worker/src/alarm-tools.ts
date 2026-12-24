@@ -113,7 +113,7 @@ function slotHint(stores: AssistantRecordStores, task: string, now: number): Rec
 }
 
 const OFF_SLOT =
-  '时间照你给的存了，但 time 不在这个频道的固定时段上，会等到 done_at 那个时段才做（next_day 为 true 是第二天）。用一句话告诉主人：到时候是几点做，最近的时段 nearest 是几点，要不要改到那个点。他说改才用 schedule_set 改。';
+  '时间照你给的存了，但 time 不在这个频道的固定时段上，会等到 done_at 那个时段才做。用一句话告诉主人：到时候是几点做，最近的时段 nearest 是几点，要不要改到那个点。他说改才用 schedule_set 改。nearest_day、done_day 为 before 是前一天，after 是后一天。';
 
 /** The next task `who` is to try, started; null when each was tried just now or has no text to go by. */
 function nextTrial(

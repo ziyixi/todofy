@@ -208,7 +208,8 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
 - owner 要新加、改时间、换频道或停掉一个定时任务时，只有闹钟的，用 `schedule_set({task, …})` 改登记库。换频道时传
   `channel`，旧试跑记录会清除；新任务也要说定频道，没有频道的没有闹钟会做。返回的 `alarms` 就是该有的全部：逐条对照，一样的
   留着，缺的在对应频道用该条的 `prompt` 补上，其余会调 `schedule_next` 的闹钟都停掉。时间相同的不同频道也分开设。
-  只有一个对话的助理改用 `alarms_one_chat` 的时间，prompt 都填 `alarm_prompt`。
+  只有一个对话的助理改用 `alarms_one_chat` 的时间，prompt 都填 `alarm_prompt`；各频道的时段合在一起，所以任务可能比
+  `done_at` 更早一个闹钟就做了。
   每件任务各有一条定时的，改完把那个频道的全部定时任务用 `schedule_sync({channel, tasks})` 报一次。`make_up`、
   `grace_minutes`、`valid_minutes`、`evidence` 是登记库的规则，owner 没说要改就不传。
 - 闹钟只管到点来问，周几做什么由任务自己的 cron 决定。`schedule_list` 的 `slots` 是各频道的固定时段：每个时段一条闹钟，每天
@@ -218,8 +219,9 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
   不会跟着变，`tasks_off_slot` 是时间不在新时段上的任务。改完照返回的 `alarms` 对一遍闹钟。
 - 返回里有 `off_slot`，就是任务的时间 `time` 不在固定时段上：时间照原样存了，会等到 `done_at` 那个时段才做。用一句话告诉
   owner 会在几点做、最近的时段 `nearest` 是几点；他说改，才再用 `schedule_set` 改。
-- 漏跑的由同频道的下一个闹钟补，不用你算：每周的和只来一次的，到第二天同一时段还能补；每天的只补到当天最后一个时段；同一件
-  漏了好几次只补最近的一次，更早的记为 `missed`。owner 另外定过期限的照他的。
+- 漏跑的由同频道的下一个闹钟补，不用你算：明天还会来的（例如每天的）只补到当天最后一个时段，没有固定时段的频道是到点后
+  12 小时；明天不来的（每周、每月、只来一次）到第二天同一时段还能补。同一件漏了好几次只补最近的一次，更早的记为 `missed`。
+  owner 另外定过期限的照他的。
 - owner 说「三天后九点提醒我……」这类只来一次、有钟点的事，用 `schedule_set({task, name, at, channel})` 记成一次性提醒：
   `task` 每次用一个 `schedule_list` 里没有的新 key，`name` 写清提醒什么，`at` 是按 owner 的时区换算好的 UTC 时刻，`channel`
   是 owner 正在说话的频道。返回的 `alarms` 里带 `date` 的设成只响一次的闹钟，`at` 是同一时刻的 UTC；返回的 `work` 就是到点
@@ -246,7 +248,7 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
 - 接手之前，闹钟领到的都是试跑（`trial` 为 true）：原来那位照常在做，你做一遍证明没人在时也做得完，消息开头写「试跑」。
 - `assistant_take_over({})` 只在 owner 当场说换过来时调用：你试跑成功的任务归你，没试成的仍归原来那位。owner 说「全部换
   回去」时，由原来那位用 `all: true` 调用，全部立刻归它。什么都不删。两种都照返回的 `alarms` 和 `instructions` 当场把闹钟
-  再对一遍：主人后来新加的提醒也归你了，你还没有它们的闹钟。
+  再对一遍：主人后来新加的提醒也归你了，有固定时段的频道由已有的闹钟提醒，别的频道要补上它们的闹钟。
 - 定时运行收到 `reason: "other_assistant"`，就是这件任务现在归另一位：什么都不输出，直接结束。
 - owner 问「现在是谁在做」「接好了没有」，用 `assistant_check` 回答。
 

@@ -1,8 +1,9 @@
 # The assistant's alarms ring at fixed times
 
 Branch: claude/project-thread-cq8grk
-Status: in-progress
+Status: merged
 Updated: 2026-12-24
+Archived: 2026-12-24
 Area: personal-mcp
 
 The owner asked for this on 2026-12-24: each channel's alarms ring at the same few times every day, and what is done on which
@@ -17,15 +18,12 @@ Fridays, some once, and some only for missed runs.
   channels together. A channel without them keeps the alarms it had.
 - `schedule_set` keeps a time between two alarms as given and answers with the nearest one. `assistant_check` names such
   tasks.
-- A weekly task or one that comes once can be made up for 25 hours, a daily one until the day's last alarm, unless someone
-  set another time. Only the newest missed run is made up.
-- The backup's schema number is 16.
+- Unless someone set another time, a run whose task comes again by tomorrow can be made up until the day's last alarm, any
+  other for 25 hours. Only the newest missed run is made up.
+- The backup's schema number is 16. A row without the new mark, from an older backup or release, is read as it was meant.
+- Two independent reviews were worked in; each finding has a test in `worker/test/slots.test.ts`.
 
-## To do
-
-- `CI gate`, merge, Deploy.
-- Set the starting times of the owner's three channels with `schedule_slots_set`, and read `assistant_setup` back.
-- The assistant then sets its alarms again from `assistant_setup`, step 5, and stops the old ones.
+What is left after the release is in `handoff/assistant-alarm-times.md`.
 
 ## Going back
 

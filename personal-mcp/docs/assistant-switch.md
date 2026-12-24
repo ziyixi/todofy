@@ -48,7 +48,8 @@ stopped task changes none of them. What is done on which day is in the tasks' ow
   owner's word. It changes no task. An empty list takes the fixed times away, and the channel's alarms follow its tasks
   again ([below](#alarms-by-task-time)). The times are data in the store and its backup. The code holds none.
 - **A time between two alarms** is kept as it was given. The task is done at the next alarm, where it counts as on time.
-  `schedule_set` answers with `off_slot`: the time, the `nearest` fixed time and the one it is `done_at`.
+  `schedule_set` answers with `off_slot`: the time, the `nearest` fixed time and the one it is `done_at`. A reminder is only
+  offered times still to come.
   `assistant_check` names such tasks under `tasks_on_slot`. A task due up to two minutes after an alarm is still done at it.
 - **Missed runs** need no alarm of their own: any later one of the channel hands them out, as long as they are
   [worth making up](assistant-records.md#how-a-missed-run-is-made-up).
@@ -65,7 +66,8 @@ that was cut off counts as unfinished only then) and the end of its `valid_minut
 after that time and marked `make_up`. A run that is not worth making up for two hours gets it halfway between those 90
 minutes and its end. An alarm in another time zone does not count. A make-up alarm has the same prompt and says nothing
 when nothing was missed. These come last in the list, so that an assistant with a limited number of alarms sets the
-others first. A change of a task's time or rule can add or remove one.
+others first. A change of a task's time or rule can add or remove one. Where nobody set `valid_minutes`, they are worked out
+with 720, and with 1440 for a reminder.
 
 A task that comes once has an alarm with a `date`, which rings once ([a reminder](assistant-records.md#a-reminder)).
 

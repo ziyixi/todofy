@@ -40,13 +40,6 @@ export function parseSchedule(expression: string): Schedule | null {
 }
 
 const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
-/** A Sunday, from which a cron's fields are read in UTC: there no change of clocks moves or drops a time. */
-export const SUNDAY = Date.UTC(2023, 0, 1);
-/** With a leap day, so that every distance between two dates comes up. */
-const TWO_YEARS_MS = 731 * DAY_MS;
-const WEEK_DAYS = 7;
-const gaps = new Map<string, number>();
 
 /** The whole minute at or after `at`, once, with that minute as a cron in `zone`. */
 export function onceAt(at: number, zone = OWNER_TIME_ZONE): Schedule {
@@ -99,43 +92,25 @@ export function dueBetween(schedule: Schedule, after: number, until: number): nu
   return times.reverse();
 }
 
-/** The fewest days from one date of `schedule` to the next, whatever its time of day: 7 for a week or longer. */
-export function fewestDays(schedule: Schedule): number {
-  const [, , date = '*', month = '*', weekday = '*'] = fieldsOf(schedule);
-  const dates: Schedule = { cron: `0 0 ${date} ${month} ${weekday}`, zone: 'UTC' };
-  const known = gaps.get(dates.cron);
-  if (known !== undefined) return known;
-  let fewest = WEEK_DAYS;
-  let last = nextDue(dates, SUNDAY - 1);
-  while (last !== null && last < SUNDAY + TWO_YEARS_MS && fewest > 1) {
-    const next = nextDue(dates, last);
-    if (next !== null) fewest = Math.min(fewest, (next - last) / DAY_MS);
-    last = next;
+/** Its due times after `after`, one for each clock time it comes at. */
+export function nextRound(schedule: Schedule, after: number): number[] {
+  // The same times come on each of its days, so one that is there already ends the round.
+  const clock = new Set<string>();
+  const round: number[] = [];
+  for (let at = nextDue(schedule, after); at !== null; at = nextDue(schedule, at)) {
+    const { hour, minute } = localTime(at, schedule.zone);
+    if (clock.has(`${hour}:${minute}`)) break;
+    clock.add(`${hour}:${minute}`);
+    round.push(at);
   }
-  gaps.set(dates.cron, fewest);
-  return fewest;
+  return round;
 }
 
-/** Whether it comes on one day after another, such as daily or from Monday to Friday. */
-export const comesDaily = (schedule: Schedule): boolean => schedule.once === undefined && fewestDays(schedule) === 1;
-
-const clockMinute = (at: number, zone: string): number => {
-  const { hour, minute } = localTime(at, zone);
-  return hour * 60 + minute;
-};
-
-/** The clock times it is due at next in `zone`, as minutes of the day, in the order they come. */
-export function clockMinutes(schedule: Schedule, zone: string, after: number): number[] {
-  // The same times come on each of its days, so one that is there already ends the round.
-  const own = new Set<number>();
-  const times = new Set<number>();
-  for (let at = nextDue(schedule, after); at !== null; at = nextDue(schedule, at)) {
-    const time = clockMinute(at, schedule.zone);
-    if (own.has(time)) break;
-    own.add(time);
-    times.add(clockMinute(at, zone));
-  }
-  return [...times];
+/** Midnight in `zone`, `days` days after the one that begins the day of `at`. */
+export function midnightAfter(at: number, zone: string, days = 1): number {
+  let midnight = at;
+  for (let day = 0; day < days; day += 1) midnight = nextDue({ cron: '0 0 * * *', zone }, midnight) ?? midnight;
+  return midnight;
 }
 
 /**

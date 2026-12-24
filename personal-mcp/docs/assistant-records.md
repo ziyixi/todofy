@@ -51,18 +51,22 @@ Each task has a rule, set when it is registered:
 | `make_up` | `rerun` (never started, failed, or silent for 90 minutes after its start), `rerun_unstarted` (only when it never started), `none` | `rerun` |
 | `evidence` | The call that proves it runs: `checkin`, `day_brief`, `ops_round`, `ops_brief` | `checkin` |
 
-Where nobody set `valid_minutes`, it goes by how often the task comes (`worker/src/slots.ts`, `limitsOf`):
+Where nobody set `valid_minutes`, a run ends by when the task comes next (`worker/src/slots.ts`, `limitsOf`):
 
-- **It does not come the next day** (weekly, monthly, once): 1500, so that the same alarm of the next day still makes it
-  up. On the night the clocks go back it is an hour more, for that day has 25 hours.
-- **It comes on one day after another**: until the last [fixed time](assistant-switch.md#fixed-times) of the day it was
-  due on, with an hour for that alarm to work through its tasks. In a channel without fixed times it is 720.
+- **Not by tomorrow** (weekly, monthly, once, the Friday run of a task on weekdays): 1500 minutes, so that the same alarm
+  of the next day still makes it up. On the night the clocks go back it is an hour more, for that day has 25 hours.
+- **By tomorrow** (daily): at the last [fixed time](assistant-switch.md#fixed-times) of the day it is handed out on, with
+  an hour for that alarm to work through its tasks. In a channel without fixed times it is 720 minutes.
 
-A time that was set stays as it is, longer or shorter; `scheduled_tasks.valid_default` tells the two apart. In a channel
-with fixed times, `grace_minutes` counts from the alarm that hands the task out, and a run never ends before that.
+A time that someone set stays as it is, longer or shorter. `scheduled_tasks.valid_default` tells the two apart; in a row
+an older release wrote it is null, and the time is one nobody set when it is the number every task was given then (720, a
+reminder 1440). In a channel with fixed times, `grace_minutes` counts from the alarm that hands the run out, and one that
+waited for that alarm never ends less than an hour after it. When the fixed times or the channel change, a run that is
+still open waits for the next alarm there.
 
 Only the newest run of a task is made up. Once the task is due again, an older one that was not done stays `missed`, also
-one of the time the task had before a change. So no alarm hands out yesterday's and today's run of a daily task.
+one of the time the task had before a change, unless it was only waiting for its alarm: the new time then takes its place.
+So no alarm hands out yesterday's and today's run of a daily task.
 
 For a scheduler with one trigger per task, the next task that starts can offer another task’s owed run.
 It is handed out once in 45 minutes until it starts, so a run fired into another empty quota is fired again later, and

@@ -22,8 +22,8 @@
  */
 import { ProtocolError } from '@modelcontextprotocol/server';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
-import { comesDaily, dueBetween, lastDue, nextDue, onceAt, parseSchedule, type Schedule } from './cron.ts';
-import { defaultMinutes, limitsOf, type OffSlot, offSlots, slotFrom, SlotStore } from './slots.ts';
+import { dueBetween, lastDue, nextDue, onceAt, parseSchedule, type Schedule } from './cron.ts';
+import { limitsOf, type OffSlot, offSlots, slotFrom, slotOf, SlotStore } from './slots.ts';
 
 export type ScheduleStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
@@ -60,10 +60,10 @@ export const KEEP_MS = 120 * DAY_MS;
 export const SYNC_MS = 7 * DAY_MS;
 /** A task runs at most hourly. */
 const RUNS_A_DAY = 24;
-/** With the time a run is worth making up by how often its task comes (slots.ts `limitsOf`). */
-const RULE_DEFAULTS = { make_up: 'rerun', grace_minutes: 30, evidence: 'checkin' } as const;
-/** What that time was, for every task and for a reminder, before it went by that. */
-const OLD_VALID_MINUTES = { again: 12 * 60, once: 24 * 60 } as const;
+/** What a task is given where the caller says nothing; how long its runs are worth making up is then `limitsOf`'s. */
+const RULE_DEFAULTS = { make_up: 'rerun', grace_minutes: 30, valid_minutes: 12 * 60, evidence: 'checkin' } as const;
+/** A reminder told late is still better than one that never comes. */
+const REMINDER_DEFAULTS = { ...RULE_DEFAULTS, valid_minutes: 24 * 60 } as const;
 
 /** A registered task with who runs it, for the assistant's own reads. */
 export type RegisteredTask = records.ReadSchedulesResponse['tasks'][number] &
@@ -116,8 +116,11 @@ type TaskRow = {
   seen_at: number;
   /** The one time of a reminder; null for a task that comes again. */
   once_at: number | null;
-  /** 1 where nobody set `valid_minutes`, which then only writes down the default. */
-  valid_default: number;
+  /**
+   * 1 where nobody set `valid_minutes`: a run then ends by how often the task comes (slots.ts `limitsOf`), and only the
+   * alarms worked out from the tasks' times go by that number. Null in a row written before this was kept (`rowRead`).
+   */
+  valid_default: number | null;
 };
 type RunRow = {
   task: string;
@@ -168,6 +171,18 @@ const scheduleOf = (row: Pick<TaskRow, 'cron' | 'zone' | 'once_at'>): Schedule =
 export const earlyMs = ({ once_at, seen_at }: Pick<TaskRow, 'once_at' | 'seen_at'>): number =>
   once_at === null ? EARLY_MS : Math.min(EARLY_MS, Math.max(0, (once_at - seen_at) / 2));
 
+/** As earlyMs, with the fixed times of its channel: a reminder due at one of them that was still to ring is for that alarm. */
+const earlyFor = (row: TaskRow, times: readonly string[]): number => {
+  const slot = row.once_at === null ? null : slotOf(times, row.once_at);
+  return slot !== null && row.once_at !== null && slot <= row.once_at && slot >= row.seen_at ? EARLY_MS : earlyMs(row);
+};
+
+/** A row as it was read. One without a mark has a time that someone set, unless it is the one every task was given. */
+function rowRead(row: TaskRow): TaskRow {
+  const given = row.once_at === null ? RULE_DEFAULTS : REMINDER_DEFAULTS;
+  return { ...row, valid_default: row.valid_default ?? (row.valid_minutes === given.valid_minutes ? 1 : 0) };
+}
+
 /** Whether the run may start (again) at `now` by the task's rule. */
 function canMakeUp(run: RunRow, makeUp: MakeUp, now: number): boolean {
   if (makeUp === 'none' || now >= run.valid_until || run.starts >= STARTS_MAX) return false;
@@ -210,7 +225,7 @@ export class ScheduleStore {
         seen_at INTEGER NOT NULL,
         assistant TEXT,
         once_at INTEGER,
-        valid_default INTEGER NOT NULL DEFAULT 0
+        valid_default INTEGER
       );
       CREATE TABLE IF NOT EXISTS scheduled_runs (
         task TEXT NOT NULL,
@@ -231,25 +246,10 @@ export class ScheduleStore {
     for (const [name, type] of [
       ['assistant', 'TEXT'],
       ['once_at', 'INTEGER'],
+      ['valid_default', 'INTEGER'],
     ] as const)
       if (!columns.some((column) => column.name === name))
         storage.sql.exec(`ALTER TABLE scheduled_tasks ADD COLUMN ${name} ${type}`);
-    if (!columns.some((column) => column.name === 'valid_default')) this.addValidDefault();
-  }
-
-  /** A task that still has what every task was given is one nobody set a time for; any other keeps its own. */
-  private addValidDefault(): void {
-    const { sql } = this.storage;
-    sql.exec('ALTER TABLE scheduled_tasks ADD COLUMN valid_default INTEGER NOT NULL DEFAULT 0');
-    for (const row of this.tasks()) {
-      const old = row.once_at === null ? OLD_VALID_MINUTES.again : OLD_VALID_MINUTES.once;
-      if (row.valid_minutes === old)
-        sql.exec(
-          'UPDATE scheduled_tasks SET valid_default=1, valid_minutes=? WHERE task=?',
-          defaultMinutes(scheduleOf(row)),
-          row.task,
-        );
-    }
   }
 
   /** The task says it starts; the answer says whether to go on, and which other runs are owed to `assistant`. */
@@ -320,7 +320,7 @@ export class ScheduleStore {
       const open = this.enabledTasks(now)
         .filter((row) => row.assistant === assistant && (channel === undefined || row.channel === channel))
         .flatMap((row) => {
-          this.settle(row, Math.max(now, lastDue(scheduleOf(row), now + earlyMs(row)) ?? now));
+          this.settle(row, Math.max(now, lastDue(scheduleOf(row), now + this.early(row)) ?? now));
           const run = this.newest(row.task);
           const state = run === undefined ? null : stateOf(run, row.make_up, now);
           return run !== undefined && (state === 'waiting' || state === 'owed')
@@ -394,6 +394,7 @@ export class ScheduleStore {
       const after = this.merged(before, entry, schedule, { channel, assistant: defaults.assistant }, now);
       this.put(after);
       if (before === undefined) this.watched(after, now);
+      this.rehoused(before, after, now);
       if (after.once_at !== null) this.reminderChanged(after, change, now);
       return {
         created: before === undefined,
@@ -444,11 +445,13 @@ export class ScheduleStore {
     return this.storage.sql.exec('SELECT 1 FROM scheduled_tasks WHERE channel=?', channel).toArray().length > 0;
   }
 
-  /** Sets when the alarms of `channel` ring; what was due until now keeps the limits it had. */
+  /** Sets when the alarms of `channel` ring. What is due already waits for the next of them. */
   setSlots(channel: string, times: readonly string[], now: number): void {
     this.storage.transactionSync(() => {
-      for (const row of this.tasks()) if (row.channel === channel) this.settle(row, now);
+      const rows = this.tasks().filter((row) => row.channel === channel);
+      for (const row of rows) this.settle(row, now);
       this.slots.set(channel, times, now);
+      for (const row of rows) this.awaitAlarm(row, now);
     });
   }
 
@@ -549,6 +552,7 @@ export class ScheduleStore {
         if (before !== undefined) this.settle(before, now);
         const after = this.merged(before, entry, schedule, { channel, assistant }, now);
         this.put(after);
+        this.rehoused(before, after, now);
         if (before === undefined) registered.push(after.task);
         else if (differs(before, after)) changed.push(after.task);
       }
@@ -629,7 +633,10 @@ export class ScheduleStore {
   }
 
   private tasks(): TaskRow[] {
-    return this.storage.sql.exec<TaskRow>('SELECT * FROM scheduled_tasks ORDER BY enabled DESC, name, task').toArray();
+    return this.storage.sql
+      .exec<TaskRow>('SELECT * FROM scheduled_tasks ORDER BY enabled DESC, name, task')
+      .toArray()
+      .map(rowRead);
   }
 
   /** From when on the run of `row` due at `due` is late, and until when it is worth making up. */
@@ -637,13 +644,33 @@ export class ScheduleStore {
     return limitsOf(row, scheduleOf(row), due, this.slots.of(row.channel));
   }
 
-  /** How long after its time a run is worth making up: for a daily task with fixed times, its next run's. */
+  /** How long after its time the next run of `row` is worth making up. */
   private validMinutes(row: TaskRow, now: number): number {
     if (row.valid_default === 0) return row.valid_minutes;
-    const schedule = scheduleOf(row);
-    const due = nextDue(schedule, now);
-    if (due === null || !comesDaily(schedule) || this.slots.of(row.channel).length === 0) return row.valid_minutes;
-    return Math.round((this.limits(row, due).valid_until - due) / MINUTE_MS);
+    const due = nextDue(scheduleOf(row), now) ?? row.once_at;
+    return due === null ? row.valid_minutes : Math.round((this.limits(row, due).valid_until - due) / MINUTE_MS);
+  }
+
+  private early(row: TaskRow): number {
+    return earlyFor(row, this.slots.of(row.channel));
+  }
+
+  /** After the alarms of `row` changed: its last run, if it never started, waits for the one that now hands it out. */
+  private awaitAlarm(row: TaskRow, now: number): void {
+    const run = this.newest(row.task);
+    if (run === undefined || run.starts > 0 || !OPEN.has(stateOf(run, row.make_up, now))) return;
+    const { late_at, valid_until } = this.limits(row, run.due_at);
+    this.storage.sql.exec(
+      'UPDATE scheduled_runs SET late_at=MAX(late_at,?), valid_until=MAX(valid_until,?) WHERE task=? AND due_at=?',
+      late_at,
+      valid_until,
+      row.task,
+      run.due_at,
+    );
+  }
+
+  private rehoused(before: TaskRow | undefined, after: TaskRow, now: number): void {
+    if (before !== undefined && before.channel !== after.channel) this.awaitAlarm(after, now);
   }
 
   /** Whether a reminder was told, also a few minutes early, or is too late to be. */
@@ -684,7 +711,7 @@ export class ScheduleStore {
     const row = this.storage.sql.exec<TaskRow>('SELECT * FROM scheduled_tasks WHERE task=?', key).toArray()[0];
     if (row === undefined)
       throw new ProtocolError(-32602, 'No scheduled task is registered under this key. Read schedule_list.');
-    return row;
+    return rowRead(row);
   }
 
   private byEvidence(evidence: Evidence): TaskRow | undefined {
@@ -711,8 +738,7 @@ export class ScheduleStore {
     { channel, assistant }: Pick<TaskRow, 'channel' | 'assistant'>,
     now: number,
   ): TaskRow {
-    const rule = before ?? RULE_DEFAULTS;
-    const valid = entry.valid_minutes ?? (before?.valid_default === 0 ? before.valid_minutes : undefined);
+    const rule = before ?? (schedule.once === undefined ? RULE_DEFAULTS : REMINDER_DEFAULTS);
     return {
       task: before?.task ?? entry.task ?? keyOf(entry.trigger_id),
       trigger_id: entry.trigger_id,
@@ -724,8 +750,8 @@ export class ScheduleStore {
       enabled: entry.enabled ? 1 : 0,
       make_up: entry.make_up ?? rule.make_up,
       grace_minutes: entry.grace_minutes ?? rule.grace_minutes,
-      valid_minutes: valid ?? defaultMinutes(schedule),
-      valid_default: valid === undefined ? 1 : 0,
+      valid_minutes: entry.valid_minutes ?? rule.valid_minutes,
+      valid_default: entry.valid_minutes === undefined ? (before?.valid_default ?? 1) : 0,
       evidence: entry.evidence ?? rule.evidence,
       watched_since: before?.watched_since ?? null,
       settled_to: now,
@@ -786,10 +812,15 @@ export class ScheduleStore {
     this.storage.sql.exec('UPDATE scheduled_tasks SET settled_to=? WHERE task=?', until, row.task);
   }
 
-  /** Once `task` is due again, a run before it is not made up any more, also one of the time it had before a change. */
+  /**
+   * Once `task` is due again, a run before it is not made up any more, also one of the time it had before a change. One
+   * that was still waiting for its alarm then was never late: the new time took its place.
+   */
   private supersede(task: string, due: number): void {
-    this.storage.sql.exec(
-      `UPDATE scheduled_runs SET late_at=MIN(late_at,?), valid_until=MIN(valid_until,?)
+    const { sql } = this.storage;
+    sql.exec('DELETE FROM scheduled_runs WHERE task=? AND due_at<? AND starts=0 AND late_at>?', task, due, due);
+    sql.exec(
+      `UPDATE scheduled_runs SET late_at=MIN(late_at,?), valid_until=?
        WHERE task=? AND due_at<? AND valid_until>? AND outcome IS NOT 'done'`,
       due,
       due,
@@ -824,7 +855,7 @@ export class ScheduleStore {
         ? ({ due_at: null, go: true, reason: 'extra' } as const)
         : ({ due_at: null, go: false, reason: 'too_late' } as const);
     if (row.enabled === 0) return extra;
-    const last = lastDue(scheduleOf(row), now + earlyMs(row));
+    const last = lastDue(scheduleOf(row), now + this.early(row));
     if (last !== null && row.watched_since === null) this.watch(row, last, now);
     this.settle(row, Math.max(now, last ?? now));
     const run = this.newest(row.task);

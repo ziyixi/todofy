@@ -1,30 +1,40 @@
 /**
  * The fixed times of day at which a channel's alarms ring (docs/assistant-switch.md "Fixed times"). The owner sets them, so
  * they are kept here and never in the code: one alarm at each time, every day, and what is due on which day is left to
- * the tasks' own crons. A task is handed out at its slot, the first one at or after its time, so whether it is late is
+ * the tasks' own crons. A run is handed out at its slot, the first one at or after its time, so whether it is late is
  * counted from there (`limitsOf`). A channel without any has alarms worked out from its tasks' times (alarms.ts).
  */
 import { ProtocolError } from '@modelcontextprotocol/server';
-import { clockLater, clockMinutes, comesDaily, lastDue, nextDue, OWNER_TIME_ZONE, type Schedule } from './cron.ts';
+import {
+  clockLater,
+  lastDue,
+  localTime,
+  midnightAfter,
+  nextDue,
+  nextRound,
+  OWNER_TIME_ZONE,
+  type Schedule,
+} from './cron.ts';
 
 export type SlotStorage = Pick<DurableObjectStorage, 'sql'>;
 
 const MINUTE_MS = 60_000;
-const DAY_MINUTES = 24 * 60;
 export const SLOT_ZONE = OWNER_TIME_ZONE;
 /** Of one channel. */
 export const SLOTS_MAX = 24;
 export const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** An alarm may ring this much too early (alarms.ts DRIFT_MINUTES). */
+const EARLY_RING_MINUTES = 5;
 /**
- * A task due this many minutes after a slot is surely handed out there: it may start seven minutes early
- * (schedules.ts EARLY_MS), while the alarm may ring five too early (alarms.ts DRIFT_MINUTES).
+ * A run due this many minutes after a slot is surely handed out there: it may start seven minutes early
+ * (schedules.ts EARLY_MS), while the alarm may ring five too early.
  */
 export const SLOT_SPARE_MINUTES = 2;
-/** The day's last alarm may ring late, and works through its tasks one by one. */
-export const LAST_SLOT_MINUTES = 60;
-/** How long after its time a run is worth making up where nobody said: one day's until the next day's come. */
+/** An alarm may ring late, and works through its tasks one by one: what waited for it is still handed out so long after. */
+export const LATE_RING_MINUTES = 60;
+/** How long after its time a run is worth making up where nobody said, and the next one comes by tomorrow. */
 export const DAILY_VALID_MINUTES = 12 * 60;
-/** And that of a task that does not come tomorrow: until the same time of the next day, with an hour to spare. */
+/** And where it does not: until the same time of the next day, with an hour to spare. */
 export const RARE_VALID_MINUTES = 25 * 60;
 
 export interface ChannelSlots {
@@ -76,91 +86,100 @@ export class SlotStore {
   }
 }
 
-const minuteOf = (time: string): number => {
-  const [hour = 0, minute = 0] = time.split(':').map(Number);
-  return hour * 60 + minute;
+/** HH:MM of a minute of the day. */
+export const clockText = (minute: number): string =>
+  [Math.floor(minute / 60), minute % 60].map((part) => String(part).padStart(2, '0')).join(':');
+/** HH:MM of the instant `at`. */
+const clockTime = (at: number): string => {
+  const { hour, minute } = localTime(at, SLOT_ZONE);
+  return clockText(hour * 60 + minute);
 };
-export const clockTime = (minute: number): string =>
-  `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-
-/** The slot that hands out what is due at `minute` of the day: past the last one, the next day's first. */
-export function slotAt(times: readonly string[], minute: number): string | undefined {
-  return times.find((time) => minuteOf(time) + SLOT_SPARE_MINUTES >= minute) ?? times[0];
-}
 
 const daily = (time: string): Schedule => {
-  const minute = minuteOf(time);
-  return { cron: `${minute % 60} ${Math.floor(minute / 60)} * * *`, zone: SLOT_ZONE };
+  const [hour = 0, minute = 0] = time.split(':').map(Number);
+  return { cron: `${minute} ${hour} * * *`, zone: SLOT_ZONE };
 };
+/** The first of `times` after `at`; Infinity without any. */
+const slotAfter = (times: readonly string[], at: number): number =>
+  Math.min(...times.flatMap((time) => nextDue(daily(time), at) ?? []));
 
-/** When the alarm rings that hands out what is due at `due`: `due` itself where there is no slot, or just before it. */
-export function slotFrom(times: readonly string[], due: number): number {
-  const after = due - SLOT_SPARE_MINUTES * MINUTE_MS - 1;
-  const rings = times.flatMap((time) => nextDue(daily(time), after) ?? []);
-  return rings.length === 0 ? due : Math.max(due, Math.min(...rings));
+/** The slot that hands out what is due at `due`, which may be up to SLOT_SPARE_MINUTES before it; null without any. */
+export function slotOf(times: readonly string[], due: number): number | null {
+  return times.length === 0 ? null : slotAfter(times, due - SLOT_SPARE_MINUTES * MINUTE_MS - 1);
 }
 
-/** The last slot of the day `due` is on, which may be before it. */
-function lastSlot(times: readonly string[], due: number): number {
-  const midnight = nextDue({ cron: '0 0 * * *', zone: SLOT_ZONE }, due) ?? due;
-  return Math.max(...times.flatMap((time) => lastDue(daily(time), midnight - 1) ?? []));
-}
+/** The clock time at which what is due at `due` is done. */
+export const doneAt = (times: readonly string[], due: number): string => clockTime(slotOf(times, due) ?? due);
+
+/** From when on what is due at `due` waits for no alarm any more. */
+export const slotFrom = (times: readonly string[], due: number): number => Math.max(due, slotOf(times, due) ?? due);
 
 /** The registry's rule for how long a run is worth making up. */
 export interface Limits {
   readonly grace_minutes: number;
   readonly valid_minutes: number;
-  /** 1 where nobody set `valid_minutes`: it then goes by how often the task comes. */
-  readonly valid_default: number;
+  /** 1 where nobody set `valid_minutes`: it then goes by when the task comes next. */
+  readonly valid_default: number | null;
 }
 
-export const defaultMinutes = (schedule: Schedule): number =>
-  comesDaily(schedule) ? DAILY_VALID_MINUTES : RARE_VALID_MINUTES;
+/** Until the last alarm of the day it is handed out on has done its work, and before one of the next day can ring. */
+function dayEnd(times: readonly string[], due: number): number {
+  const midnight = midnightAfter(slotFrom(times, due), SLOT_ZONE);
+  const last = Math.max(...times.flatMap((time) => lastDue(daily(time), midnight - 1) ?? []));
+  return Math.min(last + LATE_RING_MINUTES * MINUTE_MS, slotAfter(times, last) - EARLY_RING_MINUTES * MINUTE_MS);
+}
 
-function defaultEnd(schedule: Schedule, due: number, times: readonly string[]): number {
-  if (!comesDaily(schedule)) return clockLater(due, RARE_VALID_MINUTES, SLOT_ZONE);
-  if (times.length === 0) return due + DAILY_VALID_MINUTES * MINUTE_MS;
-  return lastSlot(times, due) + LAST_SLOT_MINUTES * MINUTE_MS;
+/** The end of a run nobody set one for: that of its day where the next one comes by tomorrow, else a day and an hour. */
+function defaultEnd(due: number, next: number, times: readonly string[]): number {
+  if (next >= midnightAfter(due, SLOT_ZONE, 2)) return clockLater(due, RARE_VALID_MINUTES, SLOT_ZONE);
+  return times.length === 0 ? due + DAILY_VALID_MINUTES * MINUTE_MS : dayEnd(times, due);
 }
 
 /**
- * From when on the run due at `due` is late, and until when it is worth doing: never past the task's next time, and with
- * fixed times never before the slot that hands it out.
+ * From when on the run due at `due` is late, and until when it is worth doing: never past the task's next time, and one
+ * that waits for a slot not before the alarm there had its time.
  */
 export function limitsOf(rule: Limits, schedule: Schedule, due: number, times: readonly string[]) {
-  const late = slotFrom(times, due) + rule.grace_minutes * MINUTE_MS;
-  const end = rule.valid_default === 1 ? defaultEnd(schedule, due, times) : due + rule.valid_minutes * MINUTE_MS;
-  const valid_until = Math.min(
-    times.length === 0 ? end : Math.max(end, late),
-    nextDue(schedule, due) ?? Number.POSITIVE_INFINITY,
-  );
-  return { late_at: Math.min(late, valid_until), valid_until };
+  const next = nextDue(schedule, due) ?? Number.POSITIVE_INFINITY;
+  const slot = slotFrom(times, due);
+  const end = rule.valid_default === 1 ? defaultEnd(due, next, times) : due + rule.valid_minutes * MINUTE_MS;
+  const waited = slot > due ? slot + LATE_RING_MINUTES * MINUTE_MS : end;
+  const valid_until = Math.min(Math.max(end, waited), next);
+  return { late_at: Math.min(slot + rule.grace_minutes * MINUTE_MS, valid_until), valid_until };
 }
 
 /** A time of a task between two slots. */
 export interface OffSlot {
   time: string;
-  /** The slot closest to it, before or after. */
+  /** The slot closest to it, before or after; for a reminder, of those still to come. */
   nearest: string;
+  /** Only there when that is not on the same day. */
+  nearest_day?: 'before' | 'after';
   /** The slot that hands it out as it stands. */
   done_at: string;
-  /** Only there when that is the day after. */
-  next_day?: true;
+  /** Only there when that is not on the same day. */
+  done_day?: 'after';
 }
 
 /** The times of `schedule` that are not a slot, in the slots' zone; none without fixed times. */
 export function offSlots(schedule: Schedule, times: readonly string[], now: number): OffSlot[] {
   if (times.length === 0) return [];
-  return clockMinutes(schedule, SLOT_ZONE, now)
-    .filter((minute) => !times.includes(clockTime(minute)))
-    .map((minute) => {
-      const away = (time: string): number => {
-        const distance = Math.abs(minuteOf(time) - minute);
-        return Math.min(distance, DAY_MINUTES - distance);
+  const { once } = schedule;
+  return (once === undefined ? nextRound(schedule, now) : [once])
+    .filter((due) => !times.includes(clockTime(due)))
+    .map((due) => {
+      // A reminder cannot be moved to a time that is past, nor wait for an alarm that has rung.
+      const done = Math.max(slotOf(times, due) ?? due, once === undefined ? 0 : slotAfter(times, now));
+      const before = Math.max(...times.flatMap((time) => lastDue(daily(time), due) ?? []));
+      const nearest = due - before < Math.abs(done - due) && (once === undefined || before > now) ? before : done;
+      const midnight = midnightAfter(due, SLOT_ZONE);
+      return {
+        time: clockTime(due),
+        nearest: clockTime(nearest),
+        ...(nearest >= midnight ? { nearest_day: 'after' as const } : {}),
+        ...(midnightAfter(nearest, SLOT_ZONE) < midnight ? { nearest_day: 'before' as const } : {}),
+        done_at: clockTime(done),
+        ...(done >= midnight ? { done_day: 'after' as const } : {}),
       };
-      const nearest = times.reduce((best, time) => (away(time) <= away(best) ? time : best));
-      const done_at = slotAt(times, minute) ?? nearest;
-      const next_day = minuteOf(done_at) + SLOT_SPARE_MINUTES < minute;
-      return { time: clockTime(minute), nearest, done_at, ...(next_day ? { next_day } : {}) };
     });
 }

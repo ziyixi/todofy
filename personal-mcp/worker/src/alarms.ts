@@ -6,15 +6,19 @@
  *
  * A channel with fixed times (slots.ts) has none of this: one alarm rings at each of them every day, whatever its tasks.
  */
-import { clockMinutes, dueBetween, fewestDays, fieldsOf, type Schedule, SUNDAY } from './cron.ts';
+import { dueBetween, fieldsOf, nextDue, nextRound, type Schedule } from './cron.ts';
 import { RUNNING_MS } from './schedules.ts';
-import { clockTime, SLOT_ZONE, slotAt } from './slots.ts';
+import { clockText, doneAt, SLOT_ZONE } from './slots.ts';
 
 const MINUTE = 60_000;
 const DAY_MINUTES = 24 * 60;
 const WEEK_DAYS = 7;
 const WEEK_MINUTES = WEEK_DAYS * DAY_MINUTES;
 const DAY_MS = DAY_MINUTES * MINUTE;
+/** A Sunday, from which a cron's fields are read in UTC: there no change of clocks moves or drops a time. */
+const SUNDAY = Date.UTC(2023, 0, 1);
+/** With a leap day, so that every distance between two dates comes up. */
+const TWO_YEARS_MS = 731 * DAY_MS;
 /** Tasks due within this many minutes of the first one share the alarm of the last of them. */
 export const SHARED_MINUTES = 10;
 /** A run that was cut off counts as unfinished only after this, so an earlier alarm finds nothing to make up. */
@@ -82,17 +86,29 @@ interface RegularRing extends Ring {
 const minutesOf = (cron: string, days: number): number[] =>
   dueBetween({ cron, zone: 'UTC' }, SUNDAY - 1, SUNDAY + days * DAY_MS - 1).map((at) => (at - SUNDAY) / MINUTE);
 
+/** The fewest days from one date of `cron` to the next; no run is worth making up for more than a week. */
+function fewestDays(cron: string): number {
+  const dates: Schedule = { cron, zone: 'UTC' };
+  let fewest = WEEK_DAYS;
+  let last = nextDue(dates, SUNDAY - 1);
+  while (last !== null && last < SUNDAY + TWO_YEARS_MS && fewest > 1) {
+    const next = nextDue(dates, last);
+    if (next !== null) fewest = Math.min(fewest, (next - last) / DAY_MS);
+    last = next;
+  }
+  return fewest;
+}
+
 /** Each clock time a task is due at. One that comes on no fixed weekday, such as a monthly one, may come on any. */
 function needs({ task, schedule, channel, valid_minutes = 0 }: AlarmTask): Need[] {
-  const [minute = '*', hour = '*', date = '*', , weekday = '*'] = fieldsOf(schedule);
+  const [minute = '*', hour = '*', date = '*', month = '*', weekday = '*'] = fieldsOf(schedule);
   const minutes = minutesOf(`${minute} 0 * * *`, 1);
   const times = minutesOf(`0 ${hour} * * *`, 1).flatMap((start) => minutes.map((past) => start + past));
   const fixed = date === '*' && !/[#L]/i.test(weekday);
   const days = fixed
     ? minutesOf(`0 0 * * ${weekday}`, WEEK_DAYS).map((start) => start / DAY_MINUTES)
     : [...WEEKDAYS.keys()];
-  // No run is worth making up for more than a week.
-  const fewest = fixed ? null : fewestDays(schedule);
+  const fewest = fixed ? null : fewestDays(`0 0 ${date} ${month} ${weekday}`);
   /** How many days on the task comes next, by day. */
   const waits = days.map(
     (day, index) => [day, fewest ?? (days[index + 1] ?? (days[0] ?? 0) + WEEK_DAYS) - day] as const,
@@ -174,7 +190,7 @@ function makeUpRings(regular: readonly RegularRing[]): Ring[] {
 
 const alarmOf = ({ channel, zone, minute, days, tasks }: Ring): Alarm => ({
   channel,
-  time: clockTime(minute),
+  time: clockText(minute),
   time_zone: zone,
   days: days.size === WEEKDAYS.length ? 'daily' : WEEKDAYS.filter((_, day) => days.has(day)),
   tasks: [...tasks].sort(),
@@ -189,9 +205,7 @@ export function fixedAlarms(
   return slots.flatMap(({ channel, times }) => {
     const met = tasks
       .filter((task) => task.channel === channel)
-      .flatMap(({ task, schedule }) =>
-        clockMinutes(schedule, SLOT_ZONE, now).map((minute) => ({ task, time: slotAt(times, minute) })),
-      );
+      .flatMap(({ task, schedule }) => nextRound(schedule, now).map((due) => ({ task, time: doneAt(times, due) })));
     return times.map((time) => ({
       channel,
       time,

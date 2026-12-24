@@ -5,7 +5,7 @@ import { type Alarm, alarmPrompt, DRIFT_MINUTES } from '../src/alarms.ts';
 import { registerAssistantTools } from '../src/assistant-tools.ts';
 import { registerAssistantRecordTools } from '../src/schedule-tools.ts';
 import { EARLY_MS, ScheduleStore } from '../src/schedules.ts';
-import { SLOT_SPARE_MINUTES, slotAt } from '../src/slots.ts';
+import { doneAt, SLOT_SPARE_MINUTES } from '../src/slots.ts';
 import { createTestWorkStorage, createToolCaller } from './harness.ts';
 import { createTestRecords } from './records.ts';
 
@@ -268,7 +268,7 @@ it('keeps a time between two alarms, says which is nearest and does the task on 
     cron: zone('30 23 * * *'),
     channel: 'day',
   });
-  expect(night['off_slot']).toEqual([{ time: '23:30', nearest: '22:00', done_at: '07:30', next_day: true }]);
+  expect(night['off_slot']).toEqual([{ time: '23:30', nearest: '22:00', done_at: '07:30', done_day: 'after' }]);
   expect(await ring('2026-12-22 07:30')).toEqual(['late']);
 
   // A time in another zone is read on the owner's clock; one on an alarm says nothing, nor does another change.
@@ -362,10 +362,106 @@ it('reads a registry that was written before there were any', () => {
 
 it('takes a task for met by a slot only where its alarm may not ring too early for it', () => {
   expect(SLOT_SPARE_MINUTES).toBe(EARLY_MS / MINUTE - DRIFT_MINUTES);
-  expect(
-    ['07:30', '07:32', '07:33', '23:59'].map((time) => {
-      const [hour = 0, minute = 0] = time.split(':').map(Number);
-      return slotAt(MONEY_SLOTS, hour * 60 + minute);
-    }),
-  ).toEqual(['07:30', '07:30', '12:00', '07:30']);
+  const done = (time: string) => doneAt(MONEY_SLOTS, Date.parse(`2026-12-21T${time}:00-08:00`));
+  expect(['07:30', '07:32', '07:33', '23:59'].map(done)).toEqual(['07:30', '07:30', '12:00', '07:30']);
+});
+
+it('tells a reminder set just before an alarm at that alarm, also when it rings a little early', async () => {
+  const { assistant, at, ring } = await setup();
+  const call = { task: 'call', name: 'Synthetic call', at: '2026-12-21T20:00:00Z', channel: 'day' };
+  at('2026-12-21 11:52');
+  await assistant('schedule_set', call);
+  expect(await ring('2026-12-21 11:55')).toEqual(['call']);
+  // One for a few minutes on, set after the alarm rang, waits for the next: the run that set it asks on at once.
+  at('2026-12-21 12:01');
+  const soon = await assistant('schedule_set', { ...call, task: 'soon', at: '2026-12-21T20:02:00Z' });
+  expect(soon['off_slot']).toEqual([{ time: '12:02', nearest: '15:00', done_at: '15:00' }]);
+  expect(await ring('2026-12-21 12:01')).toEqual([]);
+  expect(await ring('2026-12-21 15:00')).toEqual(['soon']);
+});
+
+it('offers a reminder only a time that is still to come', async () => {
+  const { assistant, at } = await setup();
+  at('2026-12-21 12:30');
+  const call = { task: 'call', name: 'Synthetic call', at: '2026-12-21T21:00:00Z', channel: 'day' };
+  expect((await assistant('schedule_set', call))['off_slot']).toEqual([
+    { time: '13:00', nearest: '15:00', done_at: '15:00' },
+  ]);
+  const later = { ...call, at: '2026-12-22T00:00:00Z' };
+  expect((await assistant('schedule_set', later))['off_slot']).toEqual([
+    { time: '16:00', nearest: '15:00', done_at: '19:00' },
+  ]);
+  // A nearest time across midnight says on which day it is.
+  const night = { task: 'night', name: 'Night', cron: zone('30 0 * * 5'), channel: 'day' };
+  expect((await assistant('schedule_set', night))['off_slot']).toEqual([
+    { time: '00:30', nearest: '22:00', nearest_day: 'before', done_at: '07:30' },
+  ]);
+});
+
+it('lets a run that waits for its alarm wait for the new one when the times or the channel change', async () => {
+  const evening = { task: 'eve', name: 'Synthetic evening', cron: zone('0 21 * * *'), channel: 'day' };
+  const slots = await setup();
+  await slots.assistant('schedule_set', evening);
+  slots.at('2026-12-21 21:30');
+  await slots.assistant('schedule_slots_set', { channel: 'day', times: ['07:30', '23:30'] });
+  expect(await slots.ring('2026-12-21 23:30')).toEqual(['eve']);
+
+  const moved = await setup();
+  await moved.channel('late', ['08:00', '23:30']);
+  await moved.assistant('schedule_set', evening);
+  moved.at('2026-12-21 21:30');
+  await moved.assistant('schedule_set', { task: 'eve', channel: 'late' });
+  expect(await moved.ring('2026-12-21 22:00')).toEqual([]);
+  expect(await moved.ring('2026-12-21 23:30', 'late')).toEqual(['eve']);
+
+  // One that is never made up waits too, unless it was missed already.
+  const once = await setup();
+  await once.assistant('schedule_set', { ...evening, cron: zone('0 9 * * *'), make_up: 'none' });
+  await once.assistant('schedule_set', { ...evening, task: 'gone', cron: zone('30 8 * * *'), make_up: 'none' });
+  once.at('2026-12-21 10:00');
+  await once.assistant('schedule_slots_set', { channel: 'day', times: ['08:30', '13:00'] });
+  expect(await once.ring('2026-12-21 13:00')).toEqual(['eve']);
+  expect(once.runs('gone')).toEqual([['2026-12-21T16:30:00.000Z', 'missed']]);
+});
+
+it('counts no miss for a waiting run whose task was moved onto the alarm', async () => {
+  const { assistant, at, ring, runs } = await setup();
+  await assistant('schedule_set', { ...daily, cron: zone('0 9 * * *') });
+  at('2026-12-21 10:00');
+  await assistant('schedule_set', { task: 'brief', cron: zone('0 12 * * *') });
+  expect(await ring('2026-12-21 12:00')).toEqual(['brief']);
+  expect(runs('brief')).toEqual([['2026-12-21T20:00:00.000Z', 'done']]);
+});
+
+it('hands a task due after the last alarm out the next morning, however late that rings', async () => {
+  const { assistant, ring } = await setup();
+  await assistant('schedule_set', { ...daily, cron: zone('30 23 * * *'), grace_minutes: 1 });
+  expect(await ring('2026-12-21 22:00')).toEqual([]);
+  expect(await ring('2026-12-22 08:10')).toEqual(['brief']);
+});
+
+it('makes the last run before a break up the next day, and a daily one never at an alarm of the next day', async () => {
+  const { assistant, ring, channel } = await setup();
+  await assistant('schedule_set', { ...daily, task: 'weekend', cron: zone('0 19 * * 0,6') });
+  await assistant('schedule_set', { ...daily, task: 'weekdays', cron: zone('0 19 * * 1-5') });
+  // Monday was missed and Tuesday comes: it is over. Friday and Sunday were, and nothing comes the day after.
+  expect(await ring('2026-12-22 07:30')).toEqual([]);
+  expect(await ring('2026-12-26 07:30')).toEqual(['weekdays']);
+  expect(await ring('2026-12-27 07:30')).toEqual([]);
+  expect(await ring('2026-12-28 07:30')).toEqual(['weekend']);
+
+  await channel('early', ['00:15', '12:00', '23:30']);
+  await assistant('schedule_set', { ...daily, task: 'noon', cron: zone('0 12 * * *'), channel: 'early' });
+  expect(await ring('2026-12-30 00:15', 'early')).toEqual([]);
+});
+
+it('never hands the ops round out between its two times', async () => {
+  const { assistant, channel, ring } = await setup();
+  await channel('ops', ['10:33', '12:33', '21:33']);
+  const round = { task: 'round', name: 'Synthetic round', cron: zone('33 10,21 * * *'), channel: 'ops' };
+  await assistant('schedule_set', { ...round, make_up: 'rerun_unstarted', grace_minutes: 25, valid_minutes: 40 });
+  expect(await ring('2026-12-21 12:33', 'ops')).toEqual([]);
+  expect(await ring('2026-12-21 22:05', 'ops')).toEqual(['round']);
+  expect(await ring('2026-12-22 10:28', 'ops')).toEqual(['round']);
+  expect(await ring('2026-12-22 12:33', 'ops')).toEqual([]);
 });
