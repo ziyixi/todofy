@@ -1,3 +1,4 @@
+import type { Drawing } from '@ziyixi/ui-charts';
 import { Board, Chart, Facts, Figure, Legend, Panel, Steps, useDayClock } from '@ziyixi/ui-charts/react';
 import { LinkButton } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
@@ -25,6 +26,13 @@ const NO_DAYS: readonly MetricDay[] = [];
 
 type EventDays = ReturnType<typeof useEventDays>;
 
+/** The mail's chart waits and fails by itself: the report beside it never does. */
+function MailChart({ mail, drawing }: { mail: EventDays; drawing: Drawing }) {
+  if (mail.isPending) return <Loading />;
+  if (mail.isError) return <ErrorPanel error={mail.error} onRetry={() => void mail.refetch()} />;
+  return <Chart drawing={drawing} />;
+}
+
 /** The numbers 事件 has under the same name; a day opens there, where its mail is listed. */
 function MailPanel({ mail }: { mail: EventDays }) {
   const navigate = useNavigate();
@@ -41,11 +49,7 @@ function MailPanel({ mail }: { mail: EventDays }) {
       span={8}
       aside={<Legend items={bins.series.map(({ name, colour = 'neutral' }) => ({ name, colour }))} />}
     >
-      {mail.isError ? (
-        <ErrorPanel error={mail.error} onRetry={() => void mail.refetch()} />
-      ) : (
-        <Chart drawing={drawing} />
-      )}
+      <MailChart mail={mail} drawing={drawing} />
     </Panel>
   );
 }
@@ -210,7 +214,7 @@ export function DigestPage() {
         items={digestSteps({ status: overview.data, days, reports: reports.data }, reports.dataUpdatedAt)}
       />
       {metrics.isError ? <ErrorPanel error={metrics.error} onRetry={() => void metrics.refetch()} /> : null}
-      {reports.isPending || metrics.isPending || mail.isPending ? (
+      {reports.isPending || metrics.isPending ? (
         <Loading />
       ) : reports.isError ? (
         <ErrorPanel error={reports.error} onRetry={() => void reports.refetch()} />

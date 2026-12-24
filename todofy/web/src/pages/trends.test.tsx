@@ -152,6 +152,18 @@ describe('每天的邮件 on 日报', () => {
     expect(router.state.location.pathname + router.state.location.search).toBe('/events?range=2026-09-28_2026-09-28');
   });
 
+  it('keeps the report on the page while the mail is still being counted', async () => {
+    const { fetchMock } = mockApi({ 'GET /api/v1/latestReports': { name: 'latestReports' } });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      return url.includes(':summarize') ? new Promise<Response>(() => undefined) : answer(input, init);
+    });
+    renderApp('/digest');
+    expect(await screen.findByText(/还没有日报/)).toBeVisible();
+    expect(within(screen.getByRole('region', { name: '每天的邮件' })).getByRole('status')).toBeVisible();
+  });
+
   it('says in its own place when the mail could not be counted', async () => {
     mockApi({
       'GET /api/v1/latestReports': { name: 'latestReports' },
