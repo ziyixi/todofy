@@ -1,29 +1,14 @@
 /** The server's reports and the owner's page while Access or Home fails and over a restart: the production bundle. */
-import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { FleetUiService } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import { Health } from '@ziyixi/proto/ops/v1/ops_pb';
 import { blackhole, expect, expectCall, serviceTest, type RunningService } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
-
-const HEALTHY = readFileSync(new URL('../../contracts/fleet-report-v1/fixtures/healthy.json', import.meta.url), 'utf8');
-const KEY = 'd'.repeat(64);
+import { healthy, send } from './report.ts';
 
 /** The observer's report of this moment, signed with `key`. */
-function report(service: RunningService, key = KEY): Promise<Response> {
-  const body = HEALTHY.replaceAll('2026-10-03T00:00:00Z', new Date().toISOString());
-  return service.fetch('/api/internal/fleet/v1/receipt', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-fleet-key-id': 'primary',
-      'x-fleet-signature': createHmac('sha256', Buffer.from(key, 'hex')).update(body).digest('hex'),
-    },
-    body,
-  });
-}
+const report = (service: RunningService, key?: string): Promise<Response> => send(service, healthy(), key);
 
 const codes = async (service: RunningService): Promise<string[]> =>
   (await status(service)).signals.map(({ code }) => code);
