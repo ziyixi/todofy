@@ -523,13 +523,12 @@ class Files(unittest.TestCase):
                     self.assertEqual(service["service"], "personal-mcp")
                 if expected == "TracesApi":
                     self.assertEqual(service["service"], "traces")
-        # The watch app parses untrusted pages: it reaches Tasks only through the create-only TaskInbox, bound to its
-        # own source, never through TasksApi or Ops (until 2026-10-21 it bound Todofy's Intents, now deleted), and
-        # Storage only through BackupObjects for its backup's second copy; Home only through the read-only ShellApps.
+        # The watch app parses untrusted pages: it reaches no app that holds the owner's data (自动化 reads it and makes
+        # the tasks), Storage only through BackupObjects for its backup's second copy, and Home only through the
+        # read-only ShellApps.
         self.assertEqual(
             load(PRODUCTION["watch"])["services"],
             [
-                {"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "watch"}},
                 {
                     "binding": "BACKUP_COPIES",
                     "service": "storage",

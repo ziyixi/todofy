@@ -7,7 +7,7 @@ import { bars, board, chartBox, columns, facts, legend, monthDay, panel, steps, 
 import type { Step, TimelineLane, TimelineRun } from '@ziyixi/ui-charts';
 import { el, emptyState, kitButton, kitLink } from '@ziyixi/ui-dom';
 import { Change_State, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { Watch_PauseReason, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { Watch_NotifyPolicy, Watch_PauseReason, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import {
   averageSeconds,
@@ -76,18 +76,12 @@ function pace(watches: readonly Watch[]): string {
   return intervals.length === 1 ? first : `${first}到${intervals.at(-1) ?? ''}`;
 }
 
-/** What became of today's tasks: written, waiting for the daily digest, or not taken by Tasks. */
-function notifyStep({
-  sentTaskCount,
-  waitingChangeCount,
-  unsentTaskCount,
-}: ServiceStatus): Pick<Step, 'text' | 'state'> {
-  if (unsentTaskCount > 0) return { text: `${String(unsentTaskCount)} 条没进 Tasks`, state: 'warn' };
-  const parts = [
-    ...(sentTaskCount > 0 ? [`Tasks ${String(sentTaskCount)} 条`] : []),
-    ...(waitingChangeCount > 0 ? [`待发 ${String(waitingChangeCount)} 处`] : []),
-  ];
-  return { text: parts.join('，') || '由自动化建任务' };
+/** How many of the watched pages 自动化 tells the owner about; the others only keep their changes here. */
+function toldText(watches: readonly Watch[]): string {
+  const told = watches.filter(
+    ({ state, notifyPolicy }) => state !== Watch_State.PAUSED && notifyPolicy !== Watch_NotifyPolicy.NONE,
+  );
+  return told.length === 0 ? '都只记在这里' : `${String(told.length)} 个交给自动化`;
 }
 
 function stepStrip(data: OverviewData, windows: WindowData, stopped: number): HTMLElement {
@@ -113,7 +107,7 @@ function stepStrip(data: OverviewData, windows: WindowData, stopped: number): HT
     },
     { name: '比较', text: some(changed + filtered, `今天 ${String(changed + filtered)} 处不同`), pick: openToday },
     { name: '过滤', text: some(filtered, `${String(filtered)} 处是噪声`), pick: openToday },
-    { name: '通知', ...notifyStep(service), pick: openToday },
+    { name: '提醒', text: toldText(data.watches), pick: openToday },
   ];
   return steps('一次检查经过的步骤', items);
 }

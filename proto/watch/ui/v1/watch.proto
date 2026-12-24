@@ -52,15 +52,16 @@ message Watch {
     FETCHER_BROWSER = 2;
   }
 
-  // How a confirmed change reaches the owner (step W3; until then only the change inbox shows it).
+  // Whether the owner is told of a confirmed change. This app shows it in the change inbox; the app `flows` reads this
+  // value and makes the task (flows/definitions/page_changed.yaml, page_broken.yaml).
   enum NotifyPolicy {
     // Not set: read as DIGEST on input, never written.
     NOTIFY_POLICY_UNSPECIFIED = 0;
-    // In the daily digest.
+    // Told: a task, once the change looks worth it by the watch's `intent`.
     NOTIFY_POLICY_DIGEST = 1;
-    // At once, on its own.
+    // Read as DIGEST: it came at once while DIGEST waited for a daily digest.
     NOTIFY_POLICY_URGENT = 2;
-    // Keep changes and the private event feed without creating Tasks notifications.
+    // Not told: only the change inbox and the private event feed hold its changes and failures.
     NOTIFY_POLICY_NONE = 3;
   }
 
@@ -78,7 +79,7 @@ message Watch {
   // CreateWatch `watch_id`, or one the Worker makes.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
   // The owner's name for the watch: 1 to 80 characters. The only text of a watch that later steps may show
-  // outside this app (a digest line).
+  // outside this app (a task's title).
   string display_name = 2 [(google.api.field_behavior) = REQUIRED];
   // The page: an absolute `https:` URL (`http:` only with `fetch_policy.allow_http`) of at most 2,048
   // characters, without user name, password or port, whose host is a name (never an IP address, `localhost`
@@ -98,7 +99,7 @@ message Watch {
   int32 check_interval_minutes = 8 [(google.api.field_behavior) = OPTIONAL];
   // How the page is fetched (HTTP when unspecified).
   Fetcher fetcher = 9 [(google.api.field_behavior) = OPTIONAL];
-  // How a confirmed change reaches the owner (DIGEST when unspecified).
+  // Whether the owner is told of a confirmed change (DIGEST when unspecified).
   NotifyPolicy notify_policy = 10 [(google.api.field_behavior) = OPTIONAL];
   // The Accept-Language every request sends (the Durable Object runs in one place, so the page's language
   // must not depend on it): a header value of at most 100 characters; empty: `zh-CN,zh;q=0.9,en;q=0.8`.

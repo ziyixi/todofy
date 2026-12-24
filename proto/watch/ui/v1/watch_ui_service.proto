@@ -687,15 +687,10 @@ message ServiceStatus {
   // (-- api-linter: core::0215::foreign-type-reference=disabled
   //     aip.dev/not-precedent: the backup status every app answers alike is common.backup.v1's own (AIP-213). --)
   common.backup.v1.BackupStatus backup = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Tasks written to the owner's Tasks today (UTC).
-  int32 sent_task_count = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Confirmed changes that wait for the next daily digest to become a task.
-  int32 waiting_change_count = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Tasks that Tasks has not taken: tried and still to be sent again, or refused or given up today (UTC).
-  int32 unsent_task_count = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  reserved 17, 18, 19, 20;
+  reserved 17, 18, 19, 20, 22, 23, 24;
   reserved "last_backup_time", "last_backup", "backup_failed", "restore";
+  reserved "sent_task_count", "waiting_change_count", "unsent_task_count";
 }
 
 // Input of PollWatchEvents. Only the private WatchApi binding may call this method.

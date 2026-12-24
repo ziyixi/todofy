@@ -60,9 +60,9 @@ browser ──Access──▶ Worker "watch" (fetch)
   earlier than a given day), `picture` (the share of a picture block that looks different: its only trigger).
 - `stability`: the confirmation fetch (HTML and picked blocks only: a minute later by default, or 15 to 120 minutes) or
   `skip_confirmation`.
-- `check_interval_minutes`, `fetcher` (HTTP or BROWSER), `notify_policy` (DIGEST, URGENT, or NONE; the UI saves a
-  new watch as NONE, so its changes stay in the change inbox and the assistant's morning brief unless the owner ticks the
-  Tasks digest or urgent),
+- `check_interval_minutes`, `fetcher` (HTTP or BROWSER), `notify_policy` (DIGEST: 自动化 may make a task of a change; NONE: it
+  makes none; URGENT is an old value that reads as DIGEST; the UI saves a new watch as NONE, so its changes stay in the
+  change inbox and the assistant's morning brief unless the owner ticks 变了就提醒我),
   `request_locale` (the Accept-Language, default `zh-CN,zh;q=0.9,en;q=0.8`: the object runs in one place, so the
   page's language must not depend on it), `ai` (refused when enabled), `fetch_policy`, `shadow_mode`.
 
@@ -163,9 +163,8 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    page, mojibake, robots.txt, rate limiting, a timeout, a network error, too large, a refused redirect, a parse
    error, a missing trigger value, a picked block that is not surely found (`BLOCK_LOST`), the JS quota and an unexpected error of the check after its fetch
    (`INTERNAL_ERROR`) are all failures, never "no change". Three in a row make the
-   watch BROKEN and put one `watch_broken` event in the outbox (always DIGEST: a broken page is never urgent); 14
-   days of failures pause it (`BROKEN_TOO_LONG`, one `watch_paused` event). A success makes it ACTIVE again, and so
-   does an edit of what it reads (its block picked again): its health then waits for the first check of that.
+   watch BROKEN and record one `watch_broken` event; 14 days of failures, at least three, pause it (`BROKEN_TOO_LONG`,
+   one `watch_paused` event). A success makes it ACTIVE again, and so does an edit of what it reads (its block picked again): its health then waits for the first check of that.
 1. **Short-circuit**: a 304, or the same raw bytes (SHA-256) read with the same settings (the check hash), writes
    only the scheduling rows.
 2. **Extraction** per source (W). Feeds and JSON give items with keys (a feed item's guid, id or link; a JSON
@@ -210,11 +209,9 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    never a flicker.
 7. **AI judge**: off in v1 (`judge.ts`); `ai.enabled` is refused. The interface may only drop a change the rules
    confirmed, never confirm one they suppressed.
-8. **Record and notify**: every suppressed difference is kept with its reason (`BELOW_THRESHOLD`, `TRIGGER_NOT_MET`,
-   `FLICKER`, and the judge's three) for the owner to look at; a confirmed one moves the notified state and goes to the outbox
-   with the watch's policy. Only for changes from before `TOLD_BY_FLOWS_FROM` (§7), a judged watch that already
-   reported twice within a day waits for the digest from the third report on, also when it is URGENT
-   (`URGENT_PER_DAY`).
+8. **Record**: every suppressed difference is kept with its reason (`BELOW_THRESHOLD`, `TRIGGER_NOT_MET`,
+   `FLICKER`, and the judge's three) for the owner to look at; a confirmed one moves the notified state
+   and is in the change list.
    **Shadow mode** (W, 7 days from the write that sets it) confirms what the rules would drop, with the reason it
    would have had (`Change.shadow`), so the owner can see what a rule drops before relying on it.
 
@@ -322,8 +319,8 @@ not memory.
 ## 6. WatchState's storage
 
 `worker/src/store.ts`, on `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta and the AIP-155 request
-log); regular history is pruned, while an undelivered outbox row stays until Tasks accepts it.
-The schema includes the delivery inbox, immutable change context, private evidence indexes and
+log); history is pruned.
+The schema includes immutable change context, private evidence indexes and
 `backup_evidence` ([backup.md](backup.md): every table but `previews`, `captures` and that record is backed up). After an alarm the watches whose checks may have added rows are pruned
 (`pruneWatches`, through the `(watch_id, state, id)` index: only that watch's rows are read); the global tables at
 most once an hour and every watch once per UTC day (`pruneGlobal`).
@@ -340,94 +337,50 @@ most once an hour and every watch once per UTC day (`pruneGlobal`).
 | `captures` | CapturePage's stored pages: the picture and the gzipped blocks, at most 1.9 MB a row | 4 rows, 15 minutes |
 | `blocks` | where a watched block was last found (selector, fingerprint), whether plain requests or the browser read it, and when the browser looks again | one row per watch |
 | `url_fetches` | when each URL was last requested (a check, a preview or a capture), and the time before | 15 minutes |
-| `notifications` | ordinary outbox and evidence feed | settled history: 30 days, at most 500 rows; undelivered Tasks notifications retained until handoff |
+| `notifications` | the private event feed | 30 days, at most 500 rows |
 | `evidence_snapshots` | private R2 capture addresses and hashes | 20 recent captures per watch, plus current rule references |
 | `evidence_deletions` | private object keys awaiting cleanup | drained in batches of 20 by the existing Alarm |
-| `intents` | the sink's inbox (§7): each row's ID, kind, day, state, attempts, code; its frozen request until Tasks created it | 30 days (at most 10 a day) |
 | `watch_hours`, `check_hours` | the overview's counts per UTC hour: a watch's changes confirmed and suppressed and its failed checks; per read method the checks, the failures, the answers and the milliseconds they took. Numbers only | 36 days, pruned with the global tables |
 | `backup_evidence` | the backup kit's record of the files the daily backup copied into `watch-backups`, with their SHA-256 ([backup.md](backup.md)) | the copies the kept backups name (30 scheduled, the newest manual one) |
 
 A check that finds nothing new writes a few rows (the watch, its host, the URL's fetch time); the day's request count
 is written once per alarm. The schema version in `meta` advances through explicit migration steps.
 
-## 7. Bindings, notifications
+## 7. Bindings, and who tells the owner
 
 Bindings (`wrangler.toml`, `worker/src/env.ts`): `WATCH` (the object), `ASSETS`, `EVIDENCE_STORE` (private R2),
 `BACKUPS` (private R2, the daily backups: [backup.md](backup.md)), `BACKUP_COPIES` (Storage's `BackupObjects`, their
 [second copy](backup.md#second-copy)), `BROWSER` (Browser Run: tier 3 of §4), `SHELL` (Home's `ShellApps`, the private
-rows of the app switcher), `TASKS` (Tasks' `TaskInbox` entrypoint with `props = { source = "watch" }`: it creates tasks
-of this source only, and never reads, changes or deletes one; the notification sink); vars `PUBLIC_HOST`
+rows of the app switcher); vars `PUBLIC_HOST`
 (`watch.ziyixi.science`, the CSRF origin), `ACCESS_ISSUER`, `ACCESS_AUDIENCE`, and `BUILD_SHA` at deploy; secrets
 `ACCESS_OWNER`, `ACCESS_OWNER_ALIASES` (the dashboard's owner, as for the links app). Local development and tests only:
 `DEV_AUTH_BYPASS`, `DEV_MANUAL_ALARMS` (no alarm is armed; a clock the tests set; `/__dev/clock` and `/__dev/step` over
 loopback), `DEV_FAKE_UPSTREAM` (every page request goes to a loopback server of synthetic sites),
 `DEV_FETCH_TIMEOUT_MS`. The committed config never sets a `DEV_` var (`test_wrangler_configs.py`).
 
-Since `TOLD_BY_FLOWS_FROM` (`worker/src/limits.ts`) the owner's tasks about watched pages come from 自动化
-([flows/docs/design.md](../../flows/docs/design.md), section 8): its flows list the changes and the watches here. A change
-confirmed, or a failure whose first failed check came, at or after that time makes no task here: its outbox row is written as
-already delivered. The change stays in the change list (`ListChanges`), the failure also in the private feed. What follows is
-for the events from before it.
+Watch tells nobody. The owner's tasks about watched pages come from 自动化
+([flows/docs/design.md](../../flows/docs/design.md), section 8): its flows list the changes (`ListChanges`) and the watches
+(`ListWatches`) every 5 minutes, let a small model judge a change by the watch's `intent`, and make a task that holds only
+the owner's name of the watch and a link to it here. Watch gives them the `notify_policy` (NONE: no task) and keeps every
+change in the change list, which is always how the owner sees what changed. The page's first screen says how many watches
+are told about.
 
-Notifications (`worker/src/notify.ts`): an outbox filled in the same transaction as the state it reports:
-
-- `change_confirmed` with the watch's policy (`digest` or `urgent`);
-- `watch_broken` (always `digest`), once per run of failures;
-- `watch_paused` (always `digest`), when the Worker pauses a watch.
-
-An event carries IDs, a kind and a policy only. A `NotificationSink` takes events over synchronously, in the
-transaction that marks them delivered, into its own durable inbox (so an event is never lost and never sent twice
-whatever fails afterwards), then sends from that inbox after the transaction. `pendingCounts` is what ops-v1 reports.
-
-The sink (`worker/src/tasks.ts`) is Tasks' `TaskInbox` entrypoint over the `TASKS` service binding (least privilege: `createInboxTask`
-for source `watch` only; `proto/tasks/inbox/v1`):
-
-- **The digest**: once a UTC day, at the first alarm from 14:00 UTC (`DIGEST_UTC_HOUR`; the alarm wakes for it),
-  every pending event of both policies becomes one task `digest-<day>` with one subtask per watch (past 30 watches,
-  the last one names how many more). A BROKEN or auto-paused watch is only ever in the digest. A day with nothing
-  pending sends nothing.
-- **Urgent changes**: each watch with a change confirmed on an URGENT watch gets its own task in the alarm that
-  confirmed it, as `urgent-<change id>` (the watch's first change's ID). This app creates at most 10 tasks a UTC day
-  (`INTENTS_PER_DAY`; TaskInbox itself refuses a 21st of a source with `daily_limit`), so an urgent task is frozen
-  only while the rows still open (of any day: a failure carries them over) plus those created today, plus one slot for
-  a digest not yet frozen today, stay below 10: nine on a normal day. An urgent change past that waits for the digest.
-  When the digest is frozen, every open row Tasks surely never created (never sent, or every answer was
-  `daily_limit`) is folded into it (its events join the digest, it ends `superseded`), and the digest is sent before
-  any urgent task. A row whose answer was lost may already have its task and is never folded (it could repeat one).
-- **What a task says**: only the owner's display name of the watch, the trigger type with a count (`数值 2 次变化`)
-  or its trouble (`检查失效`, `已自动暂停`), and a link to the watch in this app,
-  `https://watch.ziyixi.science/watches/<id>`. Never the page's text, a watched URL or a change summary: page content
-  is untrusted (a page could address an assistant that reads the owner's tasks), and a watched URL leaves the object
-  only through the owner API. A name is made one line (control characters and separators become spaces) and cut to
-  200 code points. A name that holds the watched URL, its origin, its host or a parent domain of it is replaced by
-  `监视 <id>` (`tasks.ts` `taskName`), and the UI never derives a name from the URL: the owner types it before saving
-  (a shared `/new#u=` link's host is not the owner's text).
-- **Delivery**: the shared outbox ([packages/notify-kit](../../packages/notify-kit/README.md)). Each request is frozen
-  in `intents` with the events it took and sent with exactly those bytes until Tasks answers, so a lost answer never
-  makes a second task; its retries, limits, retention, status facts and logs are the package's. The digest goes first.
-- **What the owner sees of it**: `serviceStatus` counts the tasks written today, the confirmed changes that wait for the
-  digest, and what Tasks did not take (tried and still open, or refused or given up today); the first screen's step 通知
-  says so, the last one as a warning (`tasks.ts` `taskCounts`).
-
-Without the binding (local development, most workerd tests) there is no sink and the outbox only fills; the change
-inbox is always how the owner sees what changed.
+What Watch itself records for a reader is the private event feed below: a changed reading, `watch_broken` (once per run of
+failures) and `watch_paused` (when the Worker pauses a watch).
 
 **ops-v1** (`worker/src/ops.ts`, `worker/src/ops-status.ts`; `contracts/ops-v1` IMPLEMENTATION.md §3c): the named
 entrypoint `Ops` answers the dashboard's service binding `WATCH` (no public route). `status()` holds counts and codes
 only, from WatchState's SQLite: `watches_active`, `watches_paused`, `watches_broken`, `watches_failing`,
-`changes_new` (counted up to 1,000 through `changes_state`), `fetches_today`, `notifications_pending`, `intents_open`
-(frozen, the task not created yet), `intents_sent_today` (created in Tasks this UTC day), `backup_age_seconds` and
+`changes_new` (counted up to 1,000 through `changes_state`), `fetches_today`, `backup_age_seconds` and
 `last_backup_at` (the daily backup, [backup.md](backup.md)); signals `backup_stale` (critical: no complete backup for 3
 days), `backup_failed`, `watches_broken`,
-`scheduler_stale` (no pass for 12 hours while a watch is to be checked), `notify_unsettled` (a task still not created a
-day after it was frozen, or one given up or refused this week), `guard_shed`, and those of the backup's
-[second copy](backup.md#second-copy) and [restore drill](backup.md#the-monthly-drill); modes `maintenance` (always false) and
-`notifications` (the TASKS binding is configured). Never a
+`scheduler_stale` (no pass for 12 hours while a watch is to be checked), `guard_shed`, and those of the backup's
+[second copy](backup.md#second-copy) and [restore drill](backup.md#the-monthly-drill); mode `maintenance` (always false). Never a
 watch's name, URL, page text or a diff. Its one write: it arms the alarm when none is set, so the dashboard's tick
 (every 30 minutes) restarts a lost scheduler. `setGuard()` (the dashboard's 80 % rule, capability `guard`) defers
 `scheduled_checks` (a scheduled check waits until the watch's last check is a day old: every watch is still checked
 daily) and `daily_sweep` (the sweep of every watch's bounds waits for the shed's end); an owner's check, a pending
-change's confirmation, previews, the owner API and the notifications go on. With capability `op_catalog` the same
+change's confirmation, previews and the owner API go on. With capability `op_catalog` the same
 entrypoint answers ops.catalog.v1 (`worker/src/op-runs.ts`): `runOp` and `getOpRun` of `backup_now`, a manual run of
 the daily backup's job whose ledger is WatchState's table `op_runs` ([backup.md](backup.md) "Manual backups"), and of
 `pause_checks`, a pause of every scheduled check until its `until` (at most 24 hours; an `until` at or before now ends
@@ -446,16 +399,14 @@ changing the work goal does not reset the deterministic comparison. The assistan
 the current work goal, recording relevance and reasons in the work log. The Worker still decides only its existing
 rules and confirmation. A semantic decision never alters baseline, ignored lines or `Change.classifier`.
 
-`NotifyPolicy.NONE` retains checks and the change inbox without creating Tasks. `enqueue` still inserts the same
-immutable event, settling its unused Tasks delivery at creation. Health transitions respect NONE too. The feed
-reads all event rows, including those delivered to Tasks; it does not consume `delivered_at`. Existing watches
-continue to default to DIGEST.
+`NotifyPolicy.NONE` retains checks, the change inbox and the feed's events; 自动化 then makes no task, neither of a change
+nor of a failure. Existing watches continue to default to DIGEST.
 
 `PollWatchEvents` starts from an explicit baseline and returns ascending transition sequences, a persistent opaque
 cursor and `has_more`; each page contains at most 100 events and no page content. It carries reading-evidence
-changes (inserted when a capture is saved; see Page evidence) and health transitions, never the rule
-confirmations of Tasks' outbox. The SQLite autoincrement sequence retains the head after deletion; pruning records
-the highest expired sequence. A cursor below that floor fails as `CURSOR_EXPIRED` instead of silently skipping
+changes (inserted when a capture is saved; see Page evidence) and health transitions, never the rule's
+confirmed changes (`ListChanges` has them). The SQLite autoincrement sequence retains the head after deletion; pruning
+records the highest expired sequence. A cursor below that floor fails as `CURSOR_EXPIRED` instead of silently skipping
 history. Retention stays at 30 days or 500 events; the private reader then takes a new baseline and reports the gap
 as unknown history (the changes stay readable through `ListChanges`).
 
@@ -513,7 +464,7 @@ Manual pauses stay separate. The list keeps its filter in `/watches?q=…`, repl
 The page saves the scroll position with that entry before leaving and restores it after the filtered rows load.
 
 - `/`: what happened, as the shared charts (`@ziyixi/ui-charts`), in one screen. A line of facts; the five steps of a
-  check (检查, 读取, 比较, 过滤, 通知) with today's numbers; which page changed on which of 28 days (two weeks on a phone), a
+  check (检查, 读取, 比较, 过滤, 提醒) with today's numbers; which page changed on which of 28 days (two weeks on a phone), a
   failed day a diamond; the latest changes; changes and noise a day; how long a read takes by method. A click opens one
   window, its chart first: a change with its diff; a page's 28 days, then the picked day's changes; a day over all pages;
   the checks a day; the pages that fail; one method's days. A pick inside changes that window, a second never opens.
@@ -583,7 +534,7 @@ All hermetic: synthetic content only, the only network is loopback, clocks are i
   settings and hashes, the fetch with a stub (redirects, the hop gate, caps, per-request timers), the browser ledger,
   the dev rewrite.
 - Faults (`//watch/faults:check`, [service kit](../../docs/service-kit.md#tests-with-faults)): the production bundle with its
-  real alarms while a site, the evidence or the backup bucket, Tasks, Storage or Home never answers; the other checks go on.
+  real alarms while a site, the evidence or the backup bucket, Storage or Home never answers; the other checks go on.
 - Workerd (`//watch:check`): Miniflare runs the bundled Worker with a real SQLite WatchState; every request it
   makes goes to `test/fake-sites.ts` through the outbound service, a proxy Worker that streams each body as it is read
   (`test/runtime/fake-net.ts`: a body written ahead of a busy WatchState into Miniflare's loopback connection crawled
@@ -617,8 +568,8 @@ SQLite's `evidence_snapshots` indexes immutable text object addresses and conten
 a capture compared equal reuses the latest ready snapshot. The comparison is the title and Markdown after the default
 masks, with link and image query strings removed, plus the image bytes; capture time, URI, links and metadata are
 stored but not compared, so per-request tokens never wake the assistant. A changed text or image creates a candidate even when
-an ordinary rule would suppress it. The private feed returns only those candidates and health, never the ordinary rule
-confirmations (Tasks' outbox). Notifications carry refs only; the paired snapshots are read through the authenticated
+an ordinary rule would suppress it. The private feed returns only those candidates and health, never the ordinary rule's
+confirmed changes. Events carry refs only; the paired snapshots are read through the authenticated
 API, not refetched from today's page.
 
 The latest 20 reading captures per watch and the rule baseline/previous/pending references are retained.

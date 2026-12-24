@@ -66,7 +66,6 @@ import { changeMessage, watchMessage, withBackoff } from './model.ts';
 import type { Comparison } from './preview.ts';
 import { REASONS, watchError } from './reasons.ts';
 import type { ChangeStateName, Store, WatchRow } from './store.ts';
-import { taskCounts } from './tasks.ts';
 
 /** What every handler gets from WatchState. */
 export interface ApiContext {
@@ -674,7 +673,6 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
   const ledger = ctx.store.ledger(utcDay(ctx.now));
   const alarm = await ctx.alarmAt();
   const lastAlarm = ctx.store.getMeta('last_alarm_at');
-  const tasks = taskCounts(ctx.store, ctx.now);
   return create(ServiceStatusSchema, {
     name: 'serviceStatus',
     activeWatchCount: rows.filter((row) => row.state === 'active').length,
@@ -683,9 +681,6 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     newChangeCount: counts.confirmed,
     pendingChangeCount: counts.pending,
     suppressedChangeCount: counts.suppressed,
-    sentTaskCount: tasks.sent,
-    waitingChangeCount: tasks.waiting,
-    unsentTaskCount: tasks.unsent,
     browserEnabled: ctx.configEnv.browserEnabled,
     browserUsedMs: ledger.browser_ms,
     browserLimitMs: BROWSER_DAILY_MS,

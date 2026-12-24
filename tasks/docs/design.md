@@ -22,7 +22,7 @@ binding may only read Tasks; a `read-write` one may also write; both also have t
 `todofy.mail.v1`, passed on as for the page, since programs call Tasks through such a binding
 ([programs](../../tools/programs/README.md)); an `mcp` one may call only the methods Personal MCP's
 tools use (`worker/src/binding-access.ts`, kept equal to those calls by a CI test); other bindings are rejected.
-An app creates tasks through `TaskInbox` (the reminders of `packages/notify-kit`; Watch today): it binds it under its
+An app creates tasks through `TaskInbox` (自动化 today): it binds it under its
 own Worker's name, or `private-app` for a private application. Tasks lists no callers, so a new one changes nothing
 here; `.github/scripts/ops_bindings.py` holds every config to its own name.
 Todofy does not bind Tasks.

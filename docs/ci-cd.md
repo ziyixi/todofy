@@ -1009,8 +1009,8 @@ code to write a GitHub secret [规则 SECRETS].
 Publishing is restricted to `main`, after the gate, under each application's existing production lock. A Worker
 release waits for the release of every other unit one of its Workers binds (a service binding or a Durable Object
 another script hosts), so a callee's new entrypoint is live first: Model Router precedes its callers, Todofy precedes
-Tasks, Tasks precedes Watch, Storage precedes the apps that bind its `BackupObjects`, and Home waits for every app it
-binds. A binding that closes a cycle (one [rebuild_order.py](../tools/service-catalog/rebuild_order.py) would deploy as
+Tasks, Tasks and Watch precede 自动化, Storage precedes the apps that bind its `BackupObjects`, and Home waits for every
+app it binds. A binding that closes a cycle (one [rebuild_order.py](../tools/service-catalog/rebuild_order.py) would deploy as
 a placeholder) does not order. The plain Worker release jobs are generated from the bindings
 ([ci_jobs.py](../tools/service-catalog/ci_jobs.py)) into `deploy.yml` (regions `controlled-deploys` and
 `controlled-outputs`), with the VPS releases no binding names (`ci_jobs.VPS_WAITS`). A new app's job appears when
@@ -1031,7 +1031,7 @@ Every release unit, as generated:
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` |
 | `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books`, `piano`, `api`, `memory`, `flows` |
 | `links` | `links-deploy`, generated | `storage`, `ui` |
-| `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` |
+| `watch` | `watch-deploy`, generated | `storage`, `ui` |
 | `website-relay` | `website-relay-deploy`, generated | `ui` |
 | `website` | hand-written: a static site published by the website repository's workflow | `ui` |
 | `fleet` | `fleet-deploy`, generated | `ui` |

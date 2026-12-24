@@ -8,8 +8,7 @@
  *     synthetic websites, through ./fake-net.ts, which streams each body to the reader as it reads (never ahead of it);
  *     nothing leaves the process tree;
  *   - a fake ASSETS binding (the UI's page) and, when asked, a fake BROWSER binding (each render's page, through
- *     fake-net too, played by the production renderer on a synthetic launcher: ../stubs/browser-state.ts), and the
- *     TASKS binding to "tasks", a stub of Tasks' `TaskInbox` entrypoint (../stubs/tasks-stub.ts);
+ *     fake-net too, played by the production renderer on a synthetic launcher: ../stubs/browser-state.ts);
  *   - when asked, the private buckets EVIDENCE_STORE and BACKUPS, persisted in wrangler's own layout under `persistTo`, so
  *     `wrangler r2 object get --local --persist-to <persistTo>` reads them (tools/backup-restore.ts).
  * DEV_MANUAL_ALARMS=true: no alarm is ever armed and the tests drive the scheduler with explicit clocks; the owner is
@@ -107,8 +106,6 @@ export interface HarnessOptions {
   readonly bindings?: Record<string, string>;
   /** Bind a fake BROWSER, rendered through puppeteerRenderer on a synthetic launcher (../stubs/browser-state.ts). */
   readonly browser?: boolean;
-  /** Bind TASKS to the stub of Tasks' TaskInbox entrypoint (the notification sink is then on). */
-  readonly tasks?: boolean;
   /** Extra outbound routes by URL (the Access certs endpoint), before FakeSites. */
   readonly routes?: Map<string, () => Response>;
   /** Opens workerd's DevTools inspector on this port (./cpu.test.ts). */
@@ -128,19 +125,6 @@ export interface Harness {
   readonly browser: FakeBrowser;
   /** The Worker's log lines (console output). */
   readonly logs: string[];
-  /** What the TaskInbox stub answers next (`tasks: true`; ../stubs/tasks-stub.ts Scenario). */
-  tasks(scenario: { create?: 'create' | 'throw' | 'lose' | 'daily_limit'; day?: string }): Promise<void>;
-  /** The request IDs sent since the last call, every task created (its request) and the inputs refused (`tasks: true`). */
-  tasksState(): Promise<{
-    invalid: number;
-    calls: string[];
-    tasks: {
-      request_id: string;
-      title: string;
-      description?: string;
-      subtasks?: { title: string; description?: string }[];
-    }[];
-  }>;
   /**
    * A WatchState addressed by another name than the Worker's: its armed alarm, after an owner API call when `call` (which
    * arms one when none is set).
@@ -195,7 +179,6 @@ export interface Harness {
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const temp = options.persistTo ?? (await mkdtemp(join(tmpdir(), 'watch-runtime-')));
   const script = await workerBundle(options.browser === true ? 'test/stubs/browser-state.ts' : 'src/index.ts');
-  const tasksScript = options.tasks === true ? await workerBundle('test/stubs/tasks-stub.ts') : '';
   const sites = new FakeSites();
   const browser: FakeBrowser = {
     pages: new Map(),
@@ -274,18 +257,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           serviceBindings: {
             ASSETS: () => new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }),
             ...(options.browser === true ? { BROWSER: FAKE_BROWSER_WORKER } : {}),
-            // As watch/wrangler.toml binds it: Tasks' TaskInbox entrypoint, for source watch only.
-            ...(options.tasks === true
-              ? { TASKS: { name: 'tasks', entrypoint: 'TaskInbox', props: { source: 'watch' } } }
-              : {}),
             ...copies,
           },
           bindings,
           outboundService: FAKE_NET_WORKER,
         },
-        ...(options.tasks === true
-          ? [{ name: 'tasks', modules: true, script: tasksScript, compatibilityDate: COMPATIBILITY_DATE }]
-          : []),
         ...(options.copies === true
           ? [
               {
@@ -399,16 +375,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     opsSetGuard: (input) => probe('ops_guard', [input]),
     opsRunOp: (input) => probe('ops_run', [input]),
     opsGetOpRun: (runId) => probe('ops_get', [runId]),
-    async tasks(scenario) {
-      const response = await (
-        await mf.getWorker('tasks')
-      ).fetch('http://stub/__scenario', { method: 'POST', body: JSON.stringify(scenario) });
-      if (response.status !== 204) throw new Error('tasks scenario');
-    },
-    async tasksState() {
-      const response = await (await mf.getWorker('tasks')).fetch('http://stub/__state');
-      return (await response.json()) as Awaited<ReturnType<Harness['tasksState']>>;
-    },
     api: createHttpClient(WatchUiService, send),
     backup: createHttpClient(BackupService, send),
     async serviceFetch(path, init = {}, access = 'read-write') {

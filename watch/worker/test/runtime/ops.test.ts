@@ -63,12 +63,11 @@ describe('the Ops entrypoint (manual alarms)', () => {
     expect(status.app).toBe('watch');
     expect(status.health).toBe('ok');
     expect(status.capabilities).toEqual(['guard', 'op_catalog']);
-    expect(status.modes).toEqual({ maintenance: false, notifications: false });
+    expect(status.modes).toEqual({ maintenance: false });
     expect(status.counters).toMatchObject({
       watches_active: 1,
       watches_broken: 0,
       changes_new: 1,
-      notifications_pending: 1,
     });
     const text = JSON.stringify(status);
     for (const leak of ['水壶', 'shop.example.org', 'kettle', 'dollars']) expect(text).not.toContain(leak);
@@ -220,8 +219,7 @@ describe('the Ops entrypoint (manual alarms)', () => {
   });
 
   it('status() reads at most STATUS_ROWS_MAX rows at the bounds (SQLite rows are a budget, docs/design.md §8)', async () => {
-    // The bounds: 50 watches, 1,000 new changes and more, 500 undelivered events, 300 intents of 30 days (a week of
-    // them unsettled or ended badly, as many recorded today as Todofy allows).
+    // The bounds: 50 watches, 1,000 new changes and more.
     const at = T0 + 20 * DAY + 12 * HOUR;
     await h.clock(at);
     await h.sql(
@@ -238,30 +236,6 @@ describe('the Ops entrypoint (manual alarms)', () => {
        SELECT printf('bound%05d', i), 'bound' || (1 + i % 50), CASE WHEN i <= 1100 THEN 'confirmed' ELSE 'acknowledged' END, 'any_change', 's', 1, 0, '', ? FROM n`,
       at - HOUR,
     );
-    await h.sql(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
-       INSERT INTO notifications (kind, watch_id, change_id, policy, created_at, delivered_at)
-       SELECT 'change_confirmed', 'bound' || (1 + i % 50), printf('bound%05d', i), 'digest', ?, CASE WHEN i <= 500 THEN NULL ELSE ? END FROM n`,
-      at - HOUR,
-      at - HOUR,
-    );
-    // 300 sink rows: 70 open (a week of carried-over ones), 70 ended badly this week, 10 created today, the rest
-    // settled before.
-    await h.sql(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
-       INSERT INTO intents (intent_id, kind, day, payload, events, state, attempts, next_at, last_code, recorded_at, created_at, updated_at)
-       SELECT 'urgent-bound' || i, 'urgent', '2026-10-21', '', 1,
-              CASE WHEN i <= 70 THEN 'open' WHEN i <= 140 THEN 'expired' ELSE 'recorded' END,
-              1, ?, CASE WHEN i <= 70 THEN 'unavailable' ELSE 'created' END,
-              CASE WHEN i > 140 AND i <= 150 THEN ? - 3600000 WHEN i > 150 THEN ? - 10 * 86400000 END,
-              ? - (i % 30) * 86400000, CASE WHEN i > 70 AND i <= 140 THEN ? - 86400000 ELSE ? - 20 * 86400000 END FROM n`,
-      at + HOUR,
-      at,
-      at,
-      at,
-      at,
-      at,
-    );
     await h.rows();
     const status = (await h.opsStatus()) as { counters: Record<string, number>; signals: { code: string }[] };
     const { read, written } = await h.rows();
@@ -270,14 +244,10 @@ describe('the Ops entrypoint (manual alarms)', () => {
       watches_active: 45,
       watches_broken: 5,
       changes_new: 1000,
-      notifications_pending: 500,
-      intents_open: 70,
-      intents_sent_today: 10,
     });
-    expect(status.signals.map((signal) => signal.code)).toContain('notify_unsettled');
     expect(read).toBeLessThanOrEqual(STATUS_ROWS_MAX);
     expect(written).toBe(0);
-    for (const table of ['watches', 'changes', 'notifications', 'intents']) await h.sql(`DELETE FROM ${table}`);
+    for (const table of ['watches', 'changes']) await h.sql(`DELETE FROM ${table}`);
   });
 
   it('an input the contract refuses rejects with invalid_input', async () => {

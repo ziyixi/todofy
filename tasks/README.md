@@ -33,7 +33,7 @@ Worker 自己发 Web Push（[设计](docs/design.md#reminders)），iPhone 需�
 ## 边界和维护
 
 Worker/D1 是权威状态；前端只用根 proto API。任务、规划属性和依赖共享同一个资源/etag。列表分页且有索引，
-计时动画不轮询服务器。应用用 create-only TaskInbox 发提醒（来源是绑定里写的应用自己的名字，Tasks 不列名单；现在是 Watch 和一个私有应用）；私人 MCP 用声明的 TasksApi 权限。
+计时动画不轮询服务器。应用用 create-only TaskInbox 发提醒（来源是绑定里写的应用自己的名字，Tasks 不列名单；现在是自动化和一个私有应用）；私人 MCP 用声明的 TasksApi 权限。
 
 新账户的空数据库会从最新完整备份[自动恢复](docs/backup.md#automatic-account-recovery)。恢复期间请稍后再读写任务。
 已有任务数据的数据库不会被自动覆盖。

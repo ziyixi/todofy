@@ -108,7 +108,7 @@ describe('the registry', () => {
     const known = contractSignals();
     expect(known['mail-hero']).toContain('endpoint_blocked');
     expect(known.todofy).toContain('gemini_budget_80');
-    expect(known.watch).toContain('notify_unsettled');
+    expect(known.watch).toContain('watches_broken');
     expect(known.recall).toContain('archive_behind');
     expect(validateRegistry(REGISTRY, { knownSignals: known })).toEqual([]);
   });

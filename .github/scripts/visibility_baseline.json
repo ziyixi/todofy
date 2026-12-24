@@ -19,7 +19,6 @@
     "packages/go-service": 2,
     "packages/go-tracing": 3,
     "packages/model-router-client": 12,
-    "packages/notify-kit": 4,
     "packages/offline-shell": 1,
     "packages/ops-kit": 5,
     "packages/owner-client": 5,

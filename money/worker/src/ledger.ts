@@ -77,18 +77,23 @@ function added(entries: readonly Entry[]): { readonly income: number; readonly s
   return { income, spending };
 }
 
+/** Whether the source counts it: its spending passes over what has no category. */
+const categorised = (entry: Entry) => entry.kind !== Kind.SPENDING || entry.category !== '';
+
 /**
  * How the transactions disagree with the source's totals, or null. The source leaves an excluded category out of its
- * totals in some views and counts it in others, so either reading is accepted, but one reading for both totals.
+ * totals in some views and counts it in others, and it leaves spending without a category out, so any of these readings
+ * is accepted, but one reading for both totals.
  */
 export function totalsProblem(
   entries: readonly Entry[],
   totals: Pick<LedgerTotals, 'transactionCount' | 'incomeCents' | 'spendingCents'>,
 ): 'count_differs' | 'income_differs' | 'spending_differs' | null {
   if (entries.length !== totals.transactionCount) return 'count_differs';
-  const readings = [added(entries), added(entries.filter((entry) => !entry.excluded))].filter(
-    (reading) => reading.income === totals.incomeCents,
-  );
+  const counted = entries.filter((entry) => !entry.excluded);
+  const readings = [entries, counted, entries.filter(categorised), counted.filter(categorised)]
+    .map(added)
+    .filter((reading) => reading.income === totals.incomeCents);
   if (readings.length === 0) return 'income_differs';
   return readings.some((reading) => reading.spending === totals.spendingCents) ? null : 'spending_differs';
 }

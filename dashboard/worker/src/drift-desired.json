@@ -2332,11 +2332,6 @@
           "source": "config"
         },
         {
-          "name": "TASKS",
-          "type": "service",
-          "source": "config"
-        },
-        {
           "name": "WATCH",
           "type": "durable_object_namespace",
           "source": "config"
