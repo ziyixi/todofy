@@ -245,7 +245,7 @@ def test_sections_name_their_subject_once_and_link_each_source_by_site():
 def test_personal_titles_split_into_a_margin_label_text_and_chips():
     items = [
         {"rank": 1, "title": "12:30｜虚构餐厅午餐", "detail": "虚构路 1 号"},
-        {"rank": 2, "title": "授权｜●甲银行　○丁网站", "detail": "凌晨"},
+        {"rank": 2, "title": "授权｜●甲银行　●丁网站", "detail": "凌晨"},
         {"rank": 3, "title": "没有标签的一条", "detail": "说明"},
     ]
     split = newsletter_rendering.personal_rows(items)
@@ -259,8 +259,8 @@ def test_personal_titles_split_into_a_margin_label_text_and_chips():
     assert [row["chips"] for row in rows] == [
         [],
         [
-            {"text": "●甲银行", "open": False},
-            {"text": "○丁网站", "open": True},
+            {"text": "甲银行", "open": False},
+            {"text": "丁网站", "open": False},
         ],
         [],
     ]

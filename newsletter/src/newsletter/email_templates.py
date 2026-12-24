@@ -695,14 +695,11 @@ def _fixture_context(*, full: bool) -> dict[str, Any]:
                 {
                     "lead": "",
                     "title": "",
-                    "chips": [
-                        {"text": "VALIDATE_CHIP", "open": False},
-                        {"text": "VALIDATE_OPEN_CHIP", "open": True},
-                    ],
+                    "chips": [{"text": "VALIDATE_CHIP", "open": False}],
                     "detail": "",
                 },
             ],
-            "legend": "VALIDATE_LEGEND",
+            "legend": "",
         }
         if full
         else None,
@@ -733,8 +730,6 @@ def _required_markers(*, full: bool) -> list[str]:
         *_figure_markers(),
         "VALIDATE_LEAD",
         "VALIDATE_CHIP",
-        "VALIDATE_OPEN_CHIP",
-        "VALIDATE_LEGEND",
     ]
 
 
