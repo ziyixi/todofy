@@ -2650,16 +2650,14 @@
             "title": "AI / ML 候选发现",
             "instructions": "# AI / ML 候选发现\n\n合成方向：只用于控制台测试。\n",
             "source_count": 2,
-            "latest_state": "succeeded",
-            "latest_candidate_count": 3
+            "latest_state": "succeeded"
           },
           {
             "id": "03-world",
             "title": "世界简报",
             "instructions": "# 世界简报\n\n合成方向：只用于控制台测试。\n",
             "source_count": 1,
-            "latest_state": "succeeded",
-            "latest_candidate_count": 1
+            "latest_state": "succeeded"
           }
         ],
         "sources": [

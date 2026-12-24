@@ -498,7 +498,7 @@ def test_the_catalog_reads_the_active_bundle_and_recent_runs(world):
     assert catalog.config.revision_url.endswith(console_world.NEW_REVISION)
     assert [d.id for d in catalog.directions] == list(console_world.DIRECTIONS)
     assert catalog.directions[0].title == "AI / ML 候选发现"
-    assert catalog.directions[0].latest_candidate_count == 3
+    assert catalog.directions[0].latest_state == run_pb.RunNode_State.SUCCEEDED
     assert [s.id for s in catalog.sources][-1] == "synthetic-paused-feed"
     assert not catalog.sources[-1].enabled
     arxiv = catalog.sources[1]

@@ -106,8 +106,6 @@ _SCHEDULED_FIRST = (
     f" ORDER BY {monitoring_status.IS_SCHEDULED_SQL} DESC, "
     "issue_date DESC, c.rowid DESC"
 )
-# A direction the latest run did not discover.
-_UNSEEN = (run_pb.RunNode_State.UNSPECIFIED, 0)
 _EDITION_COLUMNS = (
     "SELECT e.id, e.request_key, e.state, w.run_id, "
     "json_extract(e.body,'$.issue_date') AS issue_date, "
@@ -1358,7 +1356,7 @@ class ConsoleReader:
         with self.snapshot() as snap:
             recent = self._scheduled(snap)
             history = self._history(snap)
-            discovered = self._discovered(snap, recent[0] if recent else None)
+            discovered = self._discovered(recent[0] if recent else None)
             candidates = (
                 snap.one("SELECT COUNT(*) FROM candidate_history")
                 if snap.has("candidate_history")
@@ -1408,10 +1406,9 @@ class ConsoleReader:
                         s.enabled and s.direction == identifier
                         for s in registry
                     ),
-                    latest_state=discovered.get(identifier, _UNSEEN)[0],
-                    latest_candidate_count=discovered.get(identifier, _UNSEEN)[
-                        1
-                    ],
+                    latest_state=discovered.get(
+                        identifier, run_pb.RunNode_State.UNSPECIFIED
+                    ),
                 )
                 for identifier, title, instructions in directions
             ),
@@ -1451,31 +1448,19 @@ class ConsoleReader:
             for revision, dates in ordered[:MAX_REVISIONS]
         ]
 
-    def _discovered(
-        self, snap: Snapshot, run: _Run | None
-    ) -> dict[str, tuple[run_pb.RunNode_State, int]]:
+    @staticmethod
+    def _discovered(run: _Run | None) -> dict[str, run_pb.RunNode_State]:
+        """How each direction's search stood in a run."""
         if run is None:
             return {}
         node_id = views.node_of(run.definition, "discovery")
-        result: dict[str, tuple[run_pb.RunNode_State, int]] = {}
-        for attempt in run.attempts:
-            if attempt["node_id"] != node_id or not attempt["item_id"]:
-                continue
-            count = None
-            if snap.has("workflow_artifacts"):
-                count = snap.one(
-                    "SELECT json_array_length(body,'$.candidates') "
-                    "FROM workflow_artifacts WHERE run_id=? AND node_id=? "
-                    "AND item_id=?",
-                    [run.id, node_id, attempt["item_id"]],
-                )
-            result[str(attempt["item_id"])] = (
-                views.NODE_STATES.get(
-                    str(attempt["state"]), run_pb.RunNode_State.UNSPECIFIED
-                ),
-                views.int32(count[0]) if count else 0,
+        return {
+            str(attempt["item_id"]): views.NODE_STATES.get(
+                str(attempt["state"]), run_pb.RunNode_State.UNSPECIFIED
             )
-        return result
+            for attempt in run.attempts
+            if attempt["node_id"] == node_id and attempt["item_id"]
+        }
 
     def _latest_edition(self, snap: Snapshot) -> edition_pb.Edition | None:
         """The newest daily edition, else the newest edition."""

@@ -27,6 +27,7 @@ describe('来源', () => {
     expect((await rail()).getByRole('link', { name: /AI/ })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByRole('heading', { name: 'AI / ML 候选发现' })).toBeVisible();
     expect(await screen.findByRole('group', { name: 'AI方向每天的线索' })).toBeVisible();
+    expect(screen.getByText(/^最近一次完成，2 条候选$/)).toBeVisible();
     expect(screen.getByRole('group', { name: '来源最近几次的情况' })).toBeVisible();
     expect(screen.getByText(/合成方向：只用于控制台测试。/)).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: '每个方向每天进候选的条数' })).toBeNull();

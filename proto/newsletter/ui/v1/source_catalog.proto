@@ -117,6 +117,9 @@ message ConfigRevision {
 
 // One discovery direction (搜集方向): what the model is asked to look for.
 message Direction {
+  reserved 6;
+  reserved "latest_candidate_count";
+
   // The direction's ID (`01-ai-ml`, ...).
   string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its title.
@@ -127,8 +130,6 @@ message Direction {
   int32 source_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its discovery item's state in the latest scheduled run; unspecified when that run had none.
   RunNode.State latest_state = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Candidates it found in the latest scheduled run.
-  int32 latest_candidate_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One feed source of the researcher's registry.

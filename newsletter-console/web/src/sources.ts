@@ -1,7 +1,7 @@
 /** 来源: where a run's leads come from, all directions at once and one at a time. Pure functions. */
 import type { BarsOptions, ColumnsOptions, Fact, HeatOptions, RecordGroup, Share, State } from '@ziyixi/ui-charts';
 import type { RailGroup } from '@ziyixi/ui-charts/react';
-import type { SourceOutcome } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
+import type { Run, SourceOutcome } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import type {
   ConfigRevision,
   Direction,
@@ -29,6 +29,19 @@ import { dayLabels, stateOf, type Day } from './today.ts';
 export const SETTINGS = 'config';
 export const OTHERS = 'others';
 
+/** The newest run that has said where its leads went, whose counts the whole page shows. */
+export const newestWithLeads = (days: readonly Day[]): Run | undefined =>
+  days.findLast(({ run }) => run?.funnel?.length)?.run;
+
+/** 候选, as on the first screen: how many of a direction's leads a run took into the pool; nothing without a record. */
+export function pooledOf(run: Run | undefined, direction: string | undefined): number | undefined {
+  const row = run?.funnel?.find((each) => each.direction === direction);
+  return row && (row.pooled_count ?? 0);
+}
+
+/** A source a run only checks itself against: it gives no leads, and the run does not count it among its feeds. */
+const isReference = (source: FeedSource): boolean => source.kind === 'current_events';
+
 /** What a source's newest run made of it; nothing for one that is switched off or was never read. */
 const latestOf = (source: FeedSource): SourceOutcome | undefined => (source.enabled ? source.recent?.[0] : undefined);
 const failing = (source: FeedSource): boolean => (latestOf(source)?.code ?? 'ok') !== 'ok';
@@ -48,15 +61,18 @@ export function directionState(direction: Direction, sources: readonly FeedSourc
   return own === 'ok' && sources.some(failing) ? 'warn' : own;
 }
 
-/** The list beside the page: every direction with how it stands, then the settings. */
-export function sourceRail(catalog: SourceCatalog): RailGroup[] {
-  const directions = (catalog.directions ?? []).map((direction) => ({
-    id: direction.id ?? '',
-    name: directionName(direction.id),
-    href: sourcesHref({ show: direction.id ?? '' }),
-    state: directionState(direction, sourcesOf(catalog, direction.id ?? '')),
-    text: `${direction.latest_candidate_count ?? 0} 条`,
-  }));
+/** The list beside the page: every direction with how it stands and what `newest` took from it, then the settings. */
+export function sourceRail(catalog: SourceCatalog, newest: Run | undefined): RailGroup[] {
+  const directions = (catalog.directions ?? []).map((direction) => {
+    const pooled = pooledOf(newest, direction.id);
+    return {
+      id: direction.id ?? '',
+      name: directionName(direction.id),
+      href: sourcesHref({ show: direction.id ?? '' }),
+      state: directionState(direction, sourcesOf(catalog, direction.id ?? '')),
+      ...(pooled === undefined ? {} : { text: `${pooled} 条` }),
+    };
+  });
   const others = sourcesOf(catalog, OTHERS);
   const rest = others.length === 0 ? [] : [{ id: OTHERS, name: '不属于方向的', href: sourcesHref({ show: OTHERS }) }];
   return [
@@ -65,19 +81,18 @@ export function sourceRail(catalog: SourceCatalog): RailGroup[] {
   ];
 }
 
-/** The line over the page about all of them. */
-export function sourceFacts(catalog: SourceCatalog): Fact[] {
-  const enabled = (catalog.sources ?? []).filter((source) => source.enabled);
-  const failed = enabled.filter(failing).length;
-  const directions = catalog.directions ?? [];
-  const candidates = directions.reduce((sum, { latest_candidate_count: many }) => sum + (many ?? 0), 0);
+/** The line over the page about all of them; `newest` is the run the bars under it show. */
+export function sourceFacts(catalog: SourceCatalog, newest: Run | undefined): Fact[] {
+  const feeds = (catalog.sources ?? []).filter((source) => source.enabled && !isReference(source));
+  const failed = feeds.filter(failing).length;
+  const pooled = newest?.funnel?.reduce((sum, { pooled_count: many }) => sum + (many ?? 0), 0);
   const personal = catalog.personal_input;
   const read = personal?.last_fetch_time ? `最近读于 ${time(personal.last_fetch_time, true)}` : '还没有读过';
   const personalWords = personal?.last_error_code ? `没读到（${personal.last_error_code}）` : read;
   return [
-    { name: '订阅源', value: `${enabled.length} 个${failed > 0 ? `，${failed} 个没读到` : '，都读到了'}` },
-    { name: '方向', value: `${directions.length} 个` },
-    { name: '最近一次找到', value: `${count(candidates)} 条候选` },
+    { name: '订阅源', value: `${feeds.length} 个${failed > 0 ? `，${failed} 个没读到` : '，都读到了'}` },
+    { name: '方向', value: `${catalog.directions?.length ?? 0} 个` },
+    ...(pooled === undefined ? [] : [{ name: '最近一次', value: `${count(pooled)} 条候选` }]),
     { name: '个人事项', value: personal?.enabled ? personalWords : '没有启用' },
     { name: '记住不再写的', value: `${count(catalog.history_candidate_count ?? 0)} 条` },
   ];
@@ -93,9 +108,7 @@ export function directionHeat(
     label: '每个方向每天进候选的条数',
     rows: directions.map((direction) => directionName(direction.id)),
     columns: dayLabels(days),
-    values: directions.map(({ id }) =>
-      days.map(({ run }) => run?.funnel?.find((row) => row.direction === id)?.pooled_count ?? null),
-    ),
+    values: directions.map(({ id }) => days.map(({ run }) => pooledOf(run, id) ?? null)),
     height: directions.length * 30 + 22,
     unit: ' 条',
     every: 2,
@@ -129,7 +142,7 @@ export function failedSources(catalog: SourceCatalog, open: (source: FeedSource)
     id: source.id ?? '',
     state: 'danger' as const,
     name: source.display_name || (source.id ?? ''),
-    text: sourceCode(latestOf(source)?.code).label,
+    text: `${sourceCode(latestOf(source)?.code).label}${isReference(source) ? '，只用来核对' : ''}`,
     figures: [shortDate(latestOf(source)?.issue_date)],
     pick: () => open(source),
   }));
@@ -164,7 +177,7 @@ export const outcomeRows = (source: FeedSource): RecordGroup[] => [
       id: outcome.issue_date ?? '',
       state: stateOf(sourceCode(outcome.code).tone),
       name: issueDate(outcome.issue_date, true),
-      text: outcomeText(outcome, source.kind === 'current_events'),
+      text: outcomeText(outcome, isReference(source)),
     })),
   },
 ];

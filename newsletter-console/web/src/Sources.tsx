@@ -17,8 +17,10 @@ import {
   directionHeat,
   directionTitle,
   failedSources,
+  newestWithLeads,
   OTHERS,
   outcomeRows,
+  pooledOf,
   revisionRows,
   SETTINGS,
   sourceColumns,
@@ -49,7 +51,7 @@ interface DaysProps {
 
 function AllDirections({ catalog, days, read, failed }: DaysProps & { catalog: SourceCatalog }) {
   const grid = useMemo(() => heat(directionHeat(catalog.directions ?? [], days, goToDirection)), [catalog, days]);
-  const newest = days.findLast(({ run }) => run?.funnel?.length)?.run;
+  const newest = newestWithLeads(days);
   const today = useMemo(
     () =>
       newest &&
@@ -67,7 +69,7 @@ function AllDirections({ catalog, days, read, failed }: DaysProps & { catalog: S
   const failures = useMemo(() => failedSources(catalog, openSource), [catalog]);
   return (
     <>
-      <Facts items={sourceFacts(catalog)} />
+      <Facts items={sourceFacts(catalog, newest)} />
       <Board>
         <Panel title="每个方向每天有多少条进候选" note="颜色越深越多；点一行看这个方向">
           {read ? <Chart drawing={grid} /> : <Waiting failed={failed} />}
@@ -119,6 +121,7 @@ function OneDirection({
   }, [days, direction.id]);
   const drawing = useMemo(() => columns(options), [options]);
   const word = direction.latest_state ? nodeState(direction.latest_state) : null;
+  const pooled = pooledOf(newestWithLeads(days), direction.id);
   return (
     <Board>
       <Panel
@@ -128,7 +131,8 @@ function OneDirection({
       >
         <p className="direction-state">
           <StateMark state={word ? stateOf(word.tone) : 'idle'} />
-          最近一次{word ? word.label : '没有运行'}，{direction.latest_candidate_count ?? 0} 条候选
+          最近一次{word ? word.label : '没有运行'}
+          {pooled === undefined ? '' : `，${pooled} 条候选`}
         </p>
         {read ? <Chart drawing={drawing} /> : <Waiting failed={failed} />}
         {direction.instructions ? (
@@ -240,7 +244,10 @@ export function SourcesPage({ show = '', open, overview }: SourcesPlace & { over
   const recent = useQuery(recentDaysQuery);
   const days = useMemo(() => daysOf(overview.days ?? NO_DAYS, recent.data?.runs ?? []), [overview.days, recent.data]);
   const catalog = query.data;
-  const rail = useMemo(() => (catalog === undefined ? [] : sourceRail(catalog)), [catalog]);
+  const rail = useMemo(
+    () => (catalog === undefined ? [] : sourceRail(catalog, newestWithLeads(days))),
+    [catalog, days],
+  );
   if (catalog === undefined) {
     return (
       <p className={query.isPending ? 'muted' : 'notice'}>
