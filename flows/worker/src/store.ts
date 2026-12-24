@@ -5,7 +5,8 @@ import type { Fields, Scope } from './expressions.ts';
 
 export const DAY = 86_400_000;
 export const SCHEMA_VERSION = 1;
-const HISTORY = 400 * DAY;
+/** How long a run is kept, and with it what it was about: nothing older may start one again. */
+export const HISTORY = 400 * DAY;
 const SCHEMA = [
   "CREATE TABLE flows (id TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, last_answer INTEGER, next_poll INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', cursor TEXT NOT NULL DEFAULT '', window INTEGER NOT NULL DEFAULT 0)",
   `CREATE TABLE runs (

@@ -99,7 +99,7 @@ steps:
   的 `TASKS.createInboxTask`（`proto/tasks/inbox/v1/task_inbox.proto`），错误码 `invalid_input`、`daily_limit`、`unavailable`。
   它没有链接字段：流程文件里的 `link` 由节点写成描述里的一行链接，只允许本账户应用的地址或运行输入的那个链接。
 - **不重复**：请求 ID 由运行 id 加步骤算出（UUIDv5），步骤输入先冻结进库再发送。`CreateInboxTask` 和 `CreateBook` 都按请求
-  ID 去重。恢复备份之后，列表的起点是恢复时刻，免得把旧变化和旧故障再报一遍。
+  ID 去重。恢复备份之后，变化从恢复时刻起算，免得再报一遍；故障照常报，因为恢复前刚开始的故障可能还没报过，宁可重复一次也不漏。
 - **重试**：每步 15 秒起翻倍，最长 1 小时一次，直到 `at_most`；对方明确拒绝（4xx）就结束为失败，可在页面上重试。
   每次绑定调用都套 `limited(...)`（等 todofy#1132 合并，它也管住读回答正文的时间）。
 - **模型**：`ai-kit` 的 `ask(env.MODEL_ROUTER, feature, …)`，两个提示词 `flows/worker/ai/{paper-summary,worth-a-look}.prompt`，
@@ -136,6 +136,9 @@ steps:
 3. **删旧代码**：跑过真实变化，而且 T 以前开始的故障都已恢复或自动暂停、旧汇总已发完，下一个 PR 再删掉
    `watch/worker/src/tasks.ts`、`notify.ts` 里通往 Tasks 的部分、绑定、信号、文档，并改 Home 的
    `dashboard/worker/src/registry-flows.ts`（系统图上 Watch → Tasks 的线）。每日「网页变化」汇总任务随之消失，改成一个变化一条。
+
+切换后和旧通知有两处有意的不同：同一次故障只提醒一次，14 天后的自动暂停不再另建任务；影子模式（试看规则会丢掉什么）留下的变化
+只在 Watch 里看，不建任务。
 
 ## 九、验收
 

@@ -63,8 +63,9 @@ it('does not expose inner results to a sibling branch or to a common continuatio
 
 it('lets a flow that starts by itself change another app only from a start time, and else only try', () => {
   const row = change();
-  delete row.parsed.trial;
+  delete row.parsed.start.from;
   expect(() => compile(row)).toThrow('bad_start_time');
+  expect(compile({ ...row, parsed: { ...row.parsed, trial: true } }).first).toBe('page');
   row.parsed.start.from = 'soon';
   expect(() => compile(row)).toThrow('bad_start_time');
   row.parsed.start.from = '2027-01-01T00:00:00Z';
@@ -72,6 +73,9 @@ it('lets a flow that starts by itself change another app only from a start time,
   const paper = rows.find((other) => other.id === 'paper');
   if (!paper) throw new Error('missing paper flow');
   expect(() => compile({ ...paper, parsed: { ...paper.parsed, trial: true } })).toThrow('bad_starter');
+  // One change is one task: the two flows of Watch start at the same moment.
+  const starts = rows.map(({ parsed }) => (parsed as Definition).start).filter(({ list }) => list !== undefined);
+  expect(new Set(starts.map(({ from }) => from)).size).toBe(1);
 });
 
 it("keeps a page's words, and a model's words about it, out of a task", () => {
