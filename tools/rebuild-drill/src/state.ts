@@ -73,6 +73,43 @@ export async function objectTables(folder: string, worker: string): Promise<Tabl
 /** By table: how many of its rows are gone, of how many, and one of them. */
 export type Lost = Map<string, { readonly rows: number; readonly of: number; readonly sample: string }>;
 
+/**
+ * Why rows of a table do not come back. A text excuses the whole table. `rows` says of which rows some may be missing,
+ * and none has to be. `columns` excuses only what they hold: every other row must be there with everything else.
+ * `came` is what each row on the new account must show, where the new value of such a column matters.
+ */
+export type Excuse =
+  | string
+  | {
+      readonly why: string;
+      readonly columns?: readonly string[];
+      readonly rows?: (row: Row) => boolean;
+      readonly came?: (row: Row) => boolean;
+    };
+type Row = Readonly<Record<string, unknown>>;
+
+/** What is still missing of a table, or came wrong, once its excuse is taken into account. */
+export function unexcused(table: string, excuse: Excuse, before: Tables, after: Tables): Lost {
+  if (typeof excuse === 'string') return new Map();
+  const { columns = [], rows: mayGo = () => false, came = () => true } = excuse;
+  const wrong = (after.get(table) ?? []).filter((row) => !came(JSON.parse(row) as Row));
+  if (wrong.length > 0) return new Map([[table, counted(wrong, after.get(table))]]);
+  const kept = (tables: Tables): Tables => {
+    const rows = (tables.get(table) ?? [])
+      .map((row) => JSON.parse(row) as Row)
+      .filter((row) => !mayGo(row))
+      .map((row) => rowText(Object.fromEntries(Object.entries(row).filter(([column]) => !columns.includes(column)))));
+    return new Map([[table, rows]]);
+  };
+  return missing(kept(before), kept(after));
+}
+
+const counted = (some: readonly string[], all: readonly string[] = []) => ({
+  rows: some.length,
+  of: all.length,
+  sample: (some[0] ?? '').slice(0, 300),
+});
+
 /** The rows of `before` that `after` lacks. */
 export function missing(before: Tables, after: Tables): Lost {
   const lost: Lost = new Map();
@@ -84,7 +121,7 @@ export function missing(before: Tables, after: Tables): Lost {
       left.set(row, count - 1);
       return count <= 0;
     });
-    if (gone.length > 0) lost.set(table, { rows: gone.length, of: rows.length, sample: (gone[0] ?? '').slice(0, 300) });
+    if (gone.length > 0) lost.set(table, counted(gone, rows));
   }
   return lost;
 }
