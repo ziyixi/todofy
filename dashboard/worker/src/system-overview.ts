@@ -137,7 +137,8 @@ function growth(ticks: readonly (number | null)[] | undefined): number[] {
 
 /**
  * The amounts of the last 24 clock hours, the running one included; none before a whole day was traced. A tick stands in
- * the slot it starts but reads what came in the half hour before it, so its growth belongs one slot earlier.
+ * the slot it starts but reads what came in the half hour before it, so its growth belongs one slot earlier. The count
+ * begins again at midnight, so what the tick then reads is already the new day's.
  */
 function hours(yesterday: EntryDay | undefined, today: EntryDay | undefined, counter: string, now: number) {
   const ticks = [yesterday?.ticks?.[counter], today?.ticks?.[counter]];
@@ -145,7 +146,10 @@ function hours(yesterday: EntryDay | undefined, today: EntryDay | undefined, cou
   const midnight = startOfUtcDay(now);
   const slots = new Map<number, number>();
   ticks.forEach((values, day) => {
-    growth(values).forEach((value, slot) => slots.set(midnight + (day - 1) * DAY_MS + (slot - 1) * SLOT_MS, value));
+    growth(values).forEach((value, slot) => {
+      const start = midnight + (day - 1) * DAY_MS + Math.max(slot - 1, 0) * SLOT_MS;
+      slots.set(start, (slots.get(start) ?? 0) + value);
+    });
   });
   const running = Math.floor(now / HOUR_MS) * HOUR_MS;
   return Array.from({ length: 24 }, (_, index): HourAmount => {

@@ -77,6 +77,17 @@ describe('how much went through', () => {
     ]);
   });
 
+  it('keeps what the tick at midnight reads in the new day, whose count has begun again', () => {
+    // 3 letters came right after midnight, before that tick read the counter, and 2 more by 00:30.
+    const today = { ...steady(2), counts: { ingest_today_messages: 5 }, ticks: { ingest_today_messages: [3, 5] } };
+    const days = [day('2026-12-14', steady()), day('2026-12-15', today)];
+    const read = amounts({ days, statuses: {}, now: Date.parse('2026-12-15T00:40:00Z') })(MAIL);
+    expect(read?.hours.slice(-2)).toEqual([
+      { starts_at: '2026-12-14T23:00:00.000Z', value: 1 },
+      { starts_at: '2026-12-15T00:00:00.000Z', value: 5 },
+    ]);
+  });
+
   it("spreads yesterday's total before it was traced, and says nothing without a count", () => {
     const untraced = { slots: NO_SLOT.repeat(SLOTS_PER_DAY), reasons: {}, counts: { ingest_today_messages: 48 } };
     const read = amounts({
