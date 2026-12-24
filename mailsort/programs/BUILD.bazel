@@ -6,8 +6,6 @@ programs_api(
         "DeleteExample": "删掉一个分级用的例子",
         "DeleteLabel": "删掉一个标签和它的例子、可信域名；Gmail 里的标签和邮件都还在",
         "InitializePriorities": "把以前由它管理的 Gmail 旧标签删掉，换成 P1 到 P4；不删邮件",
-        "RebuildExampleEmbeddings": "把全部例子重新算一遍，会花钱",
-        "StartReplayEvaluation": "让模型把你最近 14 天处理过的邮件重判一遍作比较，会花钱",
         "StartUnreadClassification": "整理当前未读：请模型给它们分级，会花钱",
         "StopUnreadClassification": "停止这一轮未读整理，保留已经完成的改标",
         "UpdateClassificationPrompt": "改分级的提示词，以后的新邮件都照它分；旧的提示词不保留",

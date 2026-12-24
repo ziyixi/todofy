@@ -19,7 +19,6 @@ const MESSAGES: Readonly<Partial<Record<Reason, string>>> = {
   CSRF_FAILED: '请求来源或格式无效，请刷新页面后重试',
   INVALID_LABEL: '分级标签状态无效，请刷新后继续设置',
   CONSOLIDATION_PENDING_WRITES: '等待已有 Gmail 写入完成后再开始整理',
-  REPLAY_ACTIVE: '已有回放正在运行，请等待完成',
 };
 
 /**
