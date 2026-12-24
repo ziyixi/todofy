@@ -198,9 +198,10 @@ export function blockSettings(
     },
     take: (latest) => {
       // Settings changed elsewhere meanwhile are not taken: saving is refused then, and loads them.
-      if (edited && sameBlock(stored, latest)) stored = latest;
+      const same = sameBlock(stored, latest) && blockOf(latest)?.kind === block.kind;
+      if (same) stored = latest;
       showIgnored(latest);
-      return edited;
+      return edited || same;
     },
   };
 }

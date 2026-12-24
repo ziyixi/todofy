@@ -37,7 +37,7 @@ test('reads the ninety days that are kept in this browser’s days, and lists th
 test('a filter counts at once in the chart, the reasons and the list, and all are cleared together', async () => {
   const user = userEvent.setup();
   const { api } = show();
-  await chooseOption(user, await screen.findByRole('button', { name: /^应用：/ }), '邮件摘要');
+  await chooseOption(user, await screen.findByRole('button', { name: /^应用：/ }), '邮件 › 摘要');
   await chooseOption(user, screen.getByRole('button', { name: /^结果：/ }), '没有成功');
   await waitFor(() =>
     expect(api.listRequests).toHaveBeenLastCalledWith(
@@ -99,7 +99,7 @@ test('an hour range without a call says so, and one whole day needs no hours', a
 test('what was chosen is in the address, so a reload and a link keep it', async () => {
   const user = userEvent.setup();
   const { api, unmount } = show();
-  await chooseOption(user, await screen.findByRole('button', { name: /^应用：/ }), '邮件摘要');
+  await chooseOption(user, await screen.findByRole('button', { name: /^应用：/ }), '邮件 › 摘要');
   await chooseOption(user, screen.getByRole('button', { name: /^结果：/ }), '没有成功');
   await user.click(screen.getByRole('button', { name: '30 天' }));
   expect(window.location.hash).toBe('#/requests?range=30d&app=todofy&state=unsuccessful');
@@ -111,12 +111,12 @@ test('what was chosen is in the address, so a reload and a link keep it', async 
   await user.click(await screen.findByRole('button', { name: '关闭' }));
   await waitFor(() => expect(window.location.hash).toBe('#/requests?range=30d&app=todofy&state=unsuccessful'));
   expect(screen.getByRole('button', { name: '30 天' })).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByRole('button', { name: /^应用：邮件摘要/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^应用：邮件 › 摘要/ })).toBeInTheDocument();
   // The app's bar links to the page without a choice.
   window.location.hash = '#/overview';
   await waitFor(() => expect(screen.queryByRole('button', { name: /^应用：/ })).toBeNull());
   window.location.hash = '#/requests';
-  expect(await screen.findByRole('button', { name: /^应用：邮件摘要/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /^应用：邮件 › 摘要/ })).toBeInTheDocument();
   expect(window.location.hash).toBe('#/requests?range=30d&app=todofy&state=unsuccessful');
 });
 
@@ -149,7 +149,7 @@ test('older requests come under the ones that are read', async () => {
   show(mockApi({ listRequests }));
   await user.click(await screen.findByRole('button', { name: '再看 30 条' }));
   const list = within(screen.getByRole('group', { name: '每一次请求' }));
-  expect(await list.findByRole('link', { name: /邮件分拣/ })).toBeInTheDocument();
+  expect(await list.findByRole('link', { name: /邮件 › 分拣/ })).toBeInTheDocument();
   expect(list.getAllByRole('link')).toHaveLength(2);
   expect(listRequests).toHaveBeenLastCalledWith(expect.anything(), 'synthetic-next');
   expect(screen.queryByRole('button', { name: '再看 30 条' })).not.toBeInTheDocument();

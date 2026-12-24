@@ -1,6 +1,6 @@
 /**
- * The retired replay evaluation's stored results, read-only. The Workers AI evaluation that wrote them was removed;
- * StartReplayEvaluation refuses (api.ts) and GetReplayEvaluation answers the last stored job.
+ * The retired replay evaluation's stored results, read-only. The Workers AI evaluation that wrote them was removed, and
+ * no method starts one; GetReplayEvaluation answers the last stored job.
  */
 import { REPLAY_CASES_MAX } from './limits.ts';
 import type { Store } from './store.ts';

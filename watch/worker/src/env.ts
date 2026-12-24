@@ -28,7 +28,7 @@ export interface Env {
    * workerd tests: then nothing is backed up.
    */
   readonly BACKUPS?: R2Bucket;
-  /** Storage's BackupObjects, props {app: watch, namespace: watch-copies}: the backup's second copy (second-copy.ts). */
+  /** Storage's BackupObjects, props {app: watch, namespace: watch-copies}: the backup's second copy (backup.ts). */
   readonly BACKUP_COPIES?: BackupObjects;
   /**
    * Browser Run for rendered page evidence (browser.ts). Production uses the official Puppeteer transport;

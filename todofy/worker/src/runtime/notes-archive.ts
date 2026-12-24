@@ -10,8 +10,9 @@ export const DO_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS notes_archive_state (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL)',
 ] as const;
 
-/** The notes application's limit, as ../../../app.toml declares: the mail waits while the core waits. */
-const NOTES_ARCHIVE_MS = 30_000;
+/** The notes application's limit, as ../../../app.toml declares. Its longest write takes nearly two minutes, and giving
+ * up before that only sends the same copy again beside the first; a mail that comes meanwhile waits for the end. */
+const NOTES_ARCHIVE_MS = 110_000;
 const CODE_PATTERN = /^[a-z0-9_]{1,48}$/;
 
 function log(fields: Record<string, unknown>): void {

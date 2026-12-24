@@ -117,9 +117,18 @@ function letterList({ letters: newest, totalCount }: InspectMailResponse, showTi
   ];
 }
 
-function titleOf(selection: Selection, answer: InspectMailResponse | null): string {
+/** What the page has read of the senders' names, by key: a day without a sender's mail does not name it. */
+type Names = Map<string, string>;
+
+function learn(names: Names, senders: InspectMailResponse['senders']): void {
+  // The name in an old mail is cleared; what a newer one said stays.
+  for (const { key, displayName } of senders) names.set(key, displayName || (names.get(key) ?? ''));
+}
+
+function titleOf(selection: Selection, names: Names): string {
   const { tier, place, sender, week, day, hour } = selection;
-  const who = sender === undefined ? '' : senderOf(answer?.senders[0]?.displayName ?? '').name;
+  const name = sender === undefined ? '' : names.get(sender);
+  const who = sender === undefined ? '' : name === undefined ? '这个发件人' : senderOf(name).name;
   const what = [who, tier === undefined ? '' : tierName(tier), place === undefined ? '' : placeName(place)];
   const time = day === undefined ? `最近 ${week === true ? '7' : '28'} 天` : monthDay(day);
   return [
@@ -132,6 +141,8 @@ export interface MailDays {
   readonly now: number;
   /** The midnights of the days the page counts, today's last. */
   readonly days: readonly number[];
+  /** Who wrote most in those days. */
+  readonly senders: InspectMailResponse['senders'];
 }
 
 function charts(
@@ -209,6 +220,8 @@ function ask(selection: Selection, [from, to]: readonly [number, number]): Promi
 export function mailWindow(page: MailDays, opened: (close: () => void) => void): OpenMail {
   let shown: DetailWindow | null = null;
   let turn = 0;
+  const names: Names = new Map();
+  learn(names, page.senders);
   const address = (selection: Selection) => `/overview${selectionQuery(selection)}`;
 
   const open = (title: string): DetailWindow => {
@@ -232,18 +245,19 @@ export function mailWindow(page: MailDays, opened: (close: () => void) => void):
     if (shown === null && `${window.location.pathname}${window.location.search}` !== path)
       window.history.pushState(null, '', path);
     else window.history.replaceState(null, '', path);
-    shown ??= open(titleOf(selection, null));
+    shown ??= open(titleOf(selection, names));
     const mine = shown;
     const at = (turn += 1);
     const span = spanOf(selection, page.days, page.now);
     ask(selection, span).then(
       (answer) => {
         if (at !== turn) return;
+        learn(names, answer.senders);
         const list = letterList(answer, selection.tier === undefined);
-        mine.show(titleOf(selection, answer), ...charts(page, selection, span, answer, pick), ...list);
+        mine.show(titleOf(selection, names), ...charts(page, selection, span, answer, pick), ...list);
       },
       (error: unknown) => {
-        if (at === turn) mine.show(titleOf(selection, null), el('p', { class: 'hint' }, errorMessage(error)));
+        if (at === turn) mine.show(titleOf(selection, names), el('p', { class: 'hint' }, errorMessage(error)));
       },
     );
   };
@@ -251,7 +265,7 @@ export function mailWindow(page: MailDays, opened: (close: () => void) => void):
 }
 
 /** Opens the window the page's address names, if it names one. */
-export function openAddressed({ days }: MailDays, pick: OpenMail): void {
+export function openAddressed(days: readonly number[], pick: OpenMail): void {
   const selection = readSelection(window.location.search, days);
   if (selection !== null) pick(selection);
 }

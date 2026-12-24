@@ -46,7 +46,7 @@ describe('every value of the IDL has exactly one Chinese label', () => {
   });
 
   it('codes only a retired writer wrote (the Go service, or the task writes until 2026-10-21) are marked legacy, and only those', () => {
-    // worker/todofy/core/vocab.py: EVENT_ERROR_CODES' legacy entries.
+    // worker/src/core/vocab.ts: EVENT_ERROR_CODES' legacy entries.
     const legacy = [
       'invalid_saved_event',
       'llm_client_unavailable',

@@ -74,8 +74,8 @@ const changed = (uri: string, version: number) =>
 describe('WatchApi', () => {
   it('requires binding capability, keeps the feed private and leaves browser authentication intact', async () => {
     await at(T0 + DAY);
-    expect((await h.serviceFetch('/api/v1/watches', {}, '')).status).toBe(403);
-    expect((await h.serviceFetch('/api/v1/watches', { method: 'POST', body: '{}' }, 'read')).status).toBe(403);
+    expect((await h.serviceFetch('/api/v1/watches', {}, '')).status).toBe(401);
+    expect((await h.serviceFetch('/api/v1/watches', { method: 'POST', body: '{}' }, 'read')).status).toBe(405);
     expect((await h.serviceFetch('/api/v1/watches', {}, 'read')).status).toBe(200);
     expect((await h.serviceFetch('/health')).status).toBe(404);
     const publicFeed = await h.fetch('/api/v1/watchEvents:poll?baseline=true', {

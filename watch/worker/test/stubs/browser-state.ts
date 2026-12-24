@@ -86,6 +86,7 @@ const launch: BrowserLauncher = (metered) => {
       const first = await navigate(url, moved === null ? status : 302);
       const response = moved === null || first === null ? first : await navigate(moved, status);
       if (response === null) throw new Error('synthetic_navigation_blocked');
+      if (described.saved === true) throw new Error(`net::ERR_ABORTED at ${url}`);
       return response;
     },
     url: () => current,

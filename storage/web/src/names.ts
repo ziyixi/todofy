@@ -1,36 +1,24 @@
 /**
- * What the console calls the things it shows: the apps behind the namespaces (a private app by the name Home gave its
- * switcher row, any other namespace by its own), the operations, and what a failure's code means and asks for.
+ * What the console calls the things it shows: the apps behind the namespaces (by the name in the switcher, where Home
+ * gives a private app its own; any other namespace by its own), the operations, and what a failure's code means and
+ * asks for.
  */
 import type { State } from '@ziyixi/ui-charts';
 import { Client_Access as Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { UsageCount_Operation } from '@ziyixi/proto/storage/ui/v1/overview_pb';
-import type { ShellApp } from '@ziyixi/ui-shell';
+import { APPS, type ShellApp } from '@ziyixi/ui-shell';
 
-const APPS: Readonly<Record<string, string>> = {
-  api: '程序入口',
-  books: '书架',
+/** What has no switcher row of its own, or another name here than there. */
+const OTHERS: Readonly<Record<string, string>> = {
   code: '代码',
   'code-backup': '代码',
-  flows: '自动化',
-  home: '个人控制台',
   kv: 'KV 存储',
-  links: '短链接',
-  'mail-hero': '邮件收取',
-  mailsort: '邮件分拣',
-  memory: '记忆',
-  money: '钱的流向',
   newsletter: '每日简报',
   'personal-mcp': '个人 MCP',
-  piano: '练琴',
   'private-backup': '私有应用',
-  recall: '浏览记录',
   storage: '存储自己',
-  tasks: '任务',
-  todofy: '邮件摘要',
   traces: '请求追踪',
   vps: '服务器',
-  watch: '网页监视',
 };
 
 const COPIES = '-copies';
@@ -38,7 +26,7 @@ const COPIES = '-copies';
 /** The app of a namespace, without the `-copies` its second copy's name ends in. */
 export function appName(namespace: string, extra: readonly ShellApp[]): string {
   const id = namespace.endsWith(COPIES) ? namespace.slice(0, -COPIES.length) : namespace;
-  const known = APPS[id] ?? extra.find((app) => app.id === id)?.name;
+  const known = OTHERS[id] ?? [...APPS, ...extra].find((app) => app.id === id)?.name;
   if (known !== undefined) return known;
   const owner = extra.find((app) => id.startsWith(`${app.id}-`));
   return owner === undefined ? namespace : `${owner.name} ${id.slice(owner.id.length + 1)}`;

@@ -205,7 +205,7 @@ function Personal({ digest }: { digest: PersonalDigest }) {
   return (
     <section className="reader-block reader-personal" aria-labelledby="personal-title">
       <p className="reader-kicker">
-        个人事项 · 来自 Todofy<span className="private">仅你可见</span>
+        个人事项 · 来自邮件 › 摘要<span className="private">仅你可见</span>
       </p>
       <h3 id="personal-title">{digest.title || '与你有关'}</h3>
       {meta ? <p className="reader-note">{meta}</p> : null}
@@ -555,7 +555,7 @@ export function IssuePage({ id, view, latest }: { id: string; view: ReaderView; 
             ← 全部期刊
           </a>
         </p>
-        <p className="notice">这一期读不到：它可能不存在，或 Newsletter 暂时没有回答。</p>
+        <p className="notice">这一期读不到：它可能不存在，或 Newsletter 引擎暂时没有回答。</p>
       </div>
     );
   }

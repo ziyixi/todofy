@@ -1,6 +1,7 @@
 /** The blocks picked on a page, and the watches they become. Pure functions. */
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { BlockSourceSchema, Watch_NotifyPolicy, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { plainWords } from '../../../worker/src/extract/plain.ts';
 import { conditionOf, firstWhen, KINDS_OF, missing, SOURCE_KIND, triggerOf, type Condition } from './conditions.ts';
 import type { Routine } from './fields.ts';
 import { blockAt, kindOf, larger, type Kind, type Shot } from './geometry.ts';
@@ -17,13 +18,14 @@ export interface Pick {
   readonly inner: readonly number[];
 }
 
-/** Like a block's title (the Worker's blockTitle): letters, digits and spaces, too few to say anything. */
+/** Like a block's title (the Worker's blockTitle): too few letters to say anything. */
 const NAME_MAX = 24;
-const plain = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** The page's own name: its title up to the sign that parts it from the site's, and up to a whole word. */
 export function pageName({ title }: Shot): string {
-  const letters = Array.from(plain(title.split(/\s+[-–—·•:]\s+|[|_]/u).find((part) => plain(part) !== '') ?? ''));
+  const letters = Array.from(
+    plainWords(title.split(/\s+[-–—·•:]\s+|[|_]/u).find((part) => plainWords(part) !== '') ?? ''),
+  );
   const cut = letters.slice(0, NAME_MAX).join('');
   return letters.length > NAME_MAX && cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut;
 }
@@ -35,7 +37,7 @@ export function pageName({ title }: Shot): string {
 export function pickOf(shot: Shot, index: number, taken: readonly string[] = []): Pick {
   const { kind, title, text } = blockAt(shot, index);
   const page = pageName(shot);
-  const labelled = title !== '' && !plain(text).startsWith(title);
+  const labelled = title !== '' && !plainWords(text).startsWith(title);
   const name = labelled || page === '' || taken.includes(page) ? title : page;
   return { index, name, named: false, condition: { kind, when: firstWhen(kind), arg: '' }, stored: null, inner: [] };
 }

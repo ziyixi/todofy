@@ -21,7 +21,7 @@ export interface Env extends Neighbours {
   readonly SHELL?: ShellAppsSource;
   /** The private bucket `mailsort-backups`: the daily backups (backup.ts) a restore reads (restore.ts). */
   readonly BACKUPS?: R2Bucket;
-  /** Storage's BackupObjects, props {app: mailsort, namespace: mailsort-copies}: the backup's second copy (second-copy.ts). */
+  /** Storage's BackupObjects, props {app: mailsort, namespace: mailsort-copies}: the backup's second copy (backup.ts). */
   readonly BACKUP_COPIES?: BackupObjects;
 
   // vars (committed in ../../wrangler.toml; BUILD_SHA and MODE added at deploy by deploy/deploy-vars.mjs)

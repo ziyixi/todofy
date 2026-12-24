@@ -19,11 +19,31 @@ describe('event detail', () => {
     expect(await screen.findByRole('heading', { name: 'Quarterly tax reminder' })).toBeInTheDocument();
     const status = screen.getByRole('region', { name: '状态' });
     expect(status).toHaveTextContent('模型暂时不可用');
-    expect(status).toHaveTextContent('会按退避自动重试最多 7 天');
+    expect(status).toHaveTextContent('已停止自动重试');
+    expect(status).not.toHaveTextContent('会按退避');
     expect(screen.getByText('<b>not html</b>')).toBeInTheDocument();
     const timeline = screen.getByRole('region', { name: '时间线' });
     expect(within(timeline).getAllByRole('listitem')).toHaveLength(2);
   });
+
+  it('promises another try only while the worker still tries', async () => {
+    mockApi({ [DETAIL]: eventDetail({ state: 'pending' }) });
+    renderApp(`/events/${EVENT_ID}`);
+    const status = await screen.findByRole('region', { name: '状态' });
+    expect(status).toHaveTextContent('会按退避自动重试最多 7 天');
+    expect(status).not.toHaveTextContent('已停止');
+  });
+
+  it.each(['summary_failed', 'llm_budget_exhausted'] as const)(
+    'promises no other try of a canary that ended with %s',
+    async (error_code) => {
+      mockApi({ [DETAIL]: eventDetail({ state: 'ignored', canary: true, allowed_actions: [], error_code }) });
+      renderApp(`/events/${EVENT_ID}`);
+      const status = await screen.findByRole('region', { name: '状态' });
+      expect(status).toHaveTextContent('已停止自动重试');
+      expect(status).not.toHaveTextContent(/会按退避|恢复后继续/u);
+    },
+  );
 
   it('links a known task through the Tasks redirect without leaking the referrer', async () => {
     mockApi({

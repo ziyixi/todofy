@@ -39,11 +39,7 @@ import {
   MailSeriesSchema,
   type MailSeries,
 } from '@ziyixi/proto/mailsort/ui/v2/overview_pb';
-import {
-  ReplayEvaluation_State,
-  ReplayEvaluationSchema,
-  type ReplayEvaluation,
-} from '@ziyixi/proto/mailsort/ui/v2/replay_pb';
+import type { ReplayEvaluation } from '@ziyixi/proto/mailsort/ui/v2/replay_pb';
 import {
   ExampleSchema,
   LedgerEntry_State,
@@ -296,9 +292,6 @@ export class FakeServer {
   private readonly unreadStarts = new Map<string, UnreadClassification>();
   replay: ReplayEvaluation | null = null;
   replayFails = false;
-  replayStartFails = false;
-  replaySamples = 0;
-  private readonly replayStarts = new Map<string, ReplayEvaluation>();
   private readonly transcoder: HttpTranscoder<ShapeOf<typeof MailsortUiService>, null>;
 
   constructor() {
@@ -454,20 +447,6 @@ export class FakeServer {
       getReplayEvaluation: () => {
         if (this.replayFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '回放状态暂不可用');
         if (this.replay === null) throw new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'no replay');
-        return Promise.resolve(this.replay);
-      },
-      startReplayEvaluation: (request) => {
-        if (this.replayStartFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '回放启动失败，请重试');
-        const prior = this.replayStarts.get(request.requestId);
-        if (prior !== undefined) return Promise.resolve(prior);
-        this.replay = create(ReplayEvaluationSchema, {
-          name: 'replayEvaluation',
-          state: this.replaySamples === 0 ? ReplayEvaluation_State.SUCCEEDED : ReplayEvaluation_State.RUNNING,
-          totalCount: this.replaySamples,
-          createTime: timestampFromMs(NOW),
-          ...(this.replaySamples === 0 ? { completeTime: timestampFromMs(NOW) } : {}),
-        });
-        this.replayStarts.set(request.requestId, this.replay);
         return Promise.resolve(this.replay);
       },
       getServiceStatus: () => {

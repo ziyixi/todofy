@@ -188,7 +188,9 @@ function reportState(report: SummaryReport | RecommendationReport, now: number):
 function summaryStep(status: ServiceStatus | undefined, last: MetricDay | undefined): Step {
   const name = '摘要';
   const failed = status?.activeCounts?.failedSummaryCount ?? 0;
-  if (failed > 0) return { name, text: `${failed} 封没写成`, state: 'warn' };
+  if (failed > 0) {
+    return { name, text: `${failed} 封没写成`, state: 'warn', href: '/events?state=attention&range=all' };
+  }
   const waiting = (status?.activeCounts?.pendingCount ?? 0) + (status?.activeCounts?.summarizingCount ?? 0);
   if (waiting > 0) return { name, text: `${waiting} 封正在写` };
   const half = last?.latencyP50Seconds;

@@ -25,7 +25,7 @@ function lead(event: MailEvent): string {
 function EventBody({ event }: { event: MailEvent }) {
   const steps = useMemo(() => eventSteps(event), [event]);
   const drawing = useMemo(() => bars({ label: '每一步用了多久', parts: steps.slice(-DRAWN) }), [steps]);
-  const error = eventError(event.errorCode);
+  const error = eventError(event);
   const id = idOf(event.name);
   return (
     <div className="stack">

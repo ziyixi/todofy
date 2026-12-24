@@ -51,7 +51,9 @@
     {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_DISABLED", "number": 15, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
     {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_CONFLICT", "number": 16, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
     {"enum": "newsletter.ui.v1.Dependency.Kind", "name": "KIND_NOTION_BACKUP", "number": 5, "since": "2026-12-22", "reason": "KIND_NOTES_ARCHIVE replaced it"},
-    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY", "number": 6, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
+    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY", "number": 6, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_REPLAY_ACTIVE", "number": 14, "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"},
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_MODEL_FEATURE_RETIRED", "number": 16, "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"}
   ],
   "fields": [
     {"field": "watch.ui.v1.WatchEvent.change", "number": 4, "since": "2026-10-27", "reason": "set only on the retired rule confirmations"},
@@ -84,7 +86,10 @@
     {"field": "newsletter.ui.v1.ListRunsResponse.later_month", "number": 5, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
     {"field": "newsletter.ui.v1.SummarizeModelUsageRequest.day_count", "number": 1, "since": "2026-12-22", "reason": "first_issue_date and last_issue_date replaced it"},
     {"field": "dashboard.ui.v1.PasskeyPurpose.key_id", "number": 9, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
-    {"field": "platform.runtime.v1.NodeStatus.ops_channel", "number": 8, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
+    {"field": "platform.runtime.v1.NodeStatus.ops_channel", "number": 8, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"field": "mailsort.tiers.v1.TierMatch.archived", "number": 3, "since": "2026-12-24", "reason": "no page, program or tool read whether Mailsort archived a letter"},
+    {"field": "mailhero.ui.v2.MessageNote.archived", "number": 3, "since": "2026-12-24", "reason": "no page, program or tool read whether Mailsort archived a letter"},
+    {"field": "mailhero.ui.v2.MessageNote.has_task", "number": 5, "since": "2026-12-24", "reason": "task_id replaced it: the page links the task it names"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -144,7 +149,9 @@
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetPlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "RotatePlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
     {"service": "assistant.records.v1.AssistantRecordsService", "name": "ReadAgreements", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
-    {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetAgreementsView", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"}
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetAgreementsView", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "RebuildExampleEmbeddings", "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "StartReplayEvaluation", "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"}
   ],
   "messages": [
     {"message": "mailsort.ui.v2.GetLabelConsolidationRequest", "since": "2026-12-22", "reason": "the input of the retired GetLabelConsolidation"},
@@ -265,6 +272,9 @@
     {"message": "assistant.records.v1.AgreementVersion", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
     {"message": "assistant.records.v1.AgreementReview", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
     {"message": "dashboard.ui.v1.GetAgreementsViewRequest", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
-    {"message": "dashboard.ui.v1.AgreementsView", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"}
+    {"message": "dashboard.ui.v1.AgreementsView", "since": "2026-12-23", "reason": "the owner's agreements moved into the memory (memory.ui.v1), which has a page of its own; Personal MCP and Home served and read them"},
+    {"message": "mailsort.ui.v2.RebuildExampleEmbeddingsRequest", "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"},
+    {"message": "mailsort.ui.v2.RebuildExampleEmbeddingsResponse", "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"},
+    {"message": "mailsort.ui.v2.StartReplayEvaluationRequest", "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"}
   ]
 }

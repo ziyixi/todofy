@@ -45,8 +45,8 @@ export function linkOf(pending: boolean, error: unknown): Link {
 
 /** Why a later overview read failed, in the notices' words, said above what the earlier read showed (as Home does). */
 const FAILED_REFRESH: Readonly<Partial<Record<Link, string>>> = {
-  not_configured: '控制台尚未接通 Newsletter',
-  unavailable: '无法连接 Newsletter 服务',
+  not_configured: '控制台尚未接通 Newsletter 引擎',
+  unavailable: '无法连接 Newsletter 引擎',
   signed_out: '登录已过期，请刷新页面',
   unreachable: '无法连接控制台，或登录已过期',
 };
@@ -58,7 +58,7 @@ function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
     case 'checking':
       return (
         <p role="status" className="muted">
-          正在连接 Newsletter…
+          正在连接 Newsletter 引擎…
         </p>
       );
     case 'not_configured':
@@ -70,7 +70,7 @@ function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
             </span>
             尚未接通
           </h2>
-          <p>控制台已就位，但还不能把读取转给 Newsletter：它的地址未配置，或这次请求没有可以转交的登录。</p>
+          <p>控制台已就位，但还不能把读取转给 Newsletter 引擎：它的地址未配置，或这次请求没有可以转交的登录。</p>
         </>
       );
     case 'unavailable':
@@ -80,7 +80,7 @@ function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
             <span className="mark bad" aria-hidden="true">
               {SHAPES.bad}
             </span>
-            无法连接 Newsletter 服务
+            无法连接 Newsletter 引擎
           </h2>
           <p>主机、隧道或正在进行的发布都会造成这种情况。思源笔记里的存档仍可阅读。</p>
           <p className="muted">
@@ -121,7 +121,7 @@ function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
             </span>
             无法读取
           </h2>
-          <p>控制台未能读取 Newsletter 的回答，稍后再试。</p>
+          <p>控制台未能读取 Newsletter 引擎的回答，稍后再试。</p>
         </>
       );
   }

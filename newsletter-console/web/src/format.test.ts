@@ -99,7 +99,7 @@ describe('the vocabulary', () => {
     expect(failureKind(undefined)).toBe('原因未记录');
 
     expect(stopReason('no_publishable_content')).toBe('没有可发布内容');
-    expect(stopReason('workflow_storage')).toBe('Newsletter 存储出错');
+    expect(stopReason('workflow_storage')).toBe('Newsletter 引擎存储出错');
     expect(stopReason('workflow_deadline')).toBe('超出运行期限');
     expect(stopReason('brand_new')).toBeNull();
     expect(stopReason(undefined)).toBeNull();
@@ -179,7 +179,7 @@ describe('the vocabulary', () => {
 
     expect(personalState('current')).toEqual({ label: '已读取', tone: 'ok' });
     expect(personalState('empty')).toEqual({ label: '没有相关事项', tone: 'none' });
-    expect(personalState('unavailable')).toEqual({ label: 'Todofy 没有可用回答', tone: 'warn' });
+    expect(personalState('unavailable')).toEqual({ label: '邮件 › 摘要没有可用回答', tone: 'warn' });
     expect(personalState('disabled')).toEqual({ label: '未启用', tone: 'none' });
     expect(personalState(undefined)).toEqual({ label: '无记录', tone: 'none' });
 

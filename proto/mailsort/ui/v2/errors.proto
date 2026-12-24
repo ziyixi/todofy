@@ -53,13 +53,10 @@ enum ErrorReason {
   ERROR_REASON_CONSOLIDATION_ACTIVE = 12;
   // FAILED_PRECONDITION (400): only a blocked consolidation can be resumed.
   ERROR_REASON_CONSOLIDATION_NOT_BLOCKED = 13;
-  // FAILED_PRECONDITION (400): a replay evaluation is running; another start cannot replace it.
-  ERROR_REASON_REPLAY_ACTIVE = 14;
   // FAILED_PRECONDITION (400): existing mail processing and Gmail writes must finish before the priority setup.
   ERROR_REASON_CONSOLIDATION_PENDING_WRITES = 15;
-  // FAILED_PRECONDITION (400): this former model feature is retired; historical results remain readable.
-  ERROR_REASON_MODEL_FEATURE_RETIRED = 16;
 
-  reserved 17, 18, 19;
+  reserved 14, 16, 17, 18, 19;
+  reserved "ERROR_REASON_REPLAY_ACTIVE", "ERROR_REASON_MODEL_FEATURE_RETIRED";
   reserved "ERROR_REASON_RESTORE_ACTIVE", "ERROR_REASON_RESTORE_TARGET_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_RESTORABLE";
 }

@@ -781,10 +781,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     );
   },
 
-  rebuildExampleEmbeddings() {
-    return Promise.reject(sortError('MODEL_FEATURE_RETIRED'));
-  },
-
   // the ledger
 
   listLedgerEntries(request, ctx) {
@@ -921,11 +917,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     if (request.name !== 'replayEvaluation') notFound();
     const summary = replaySummary(ctx.store);
     return Promise.resolve(replayMessage(summary ?? notFound()));
-  },
-
-  startReplayEvaluation(request) {
-    if (request.name !== 'replayEvaluation') notFound();
-    return Promise.reject(sortError('MODEL_FEATURE_RETIRED'));
   },
 
   async getServiceStatus(request, ctx) {

@@ -50,7 +50,15 @@ export type RenderResult =
     }
   | { readonly kind: 'quota' }
   | { readonly kind: 'refused'; readonly refusal: HopRefusal; readonly browserMs: number }
-  | { readonly kind: 'failed'; readonly failure: TransportFailure; readonly browserMs: number; readonly error?: Error };
+  | { readonly kind: 'failed'; readonly failure: TransportFailure; readonly browserMs: number; readonly error?: Error }
+  /** The browser would save the address's answer instead of showing it: a file, which has no page to read. */
+  | {
+      readonly kind: 'file';
+      readonly status: number;
+      readonly contentType: string;
+      readonly finalUrl: string;
+      readonly browserMs: number;
+    };
 
 export interface BrowserRenderer {
   render(request: RenderRequest): Promise<RenderResult>;
@@ -110,6 +118,8 @@ interface RenderSession {
   readonly gate: HopGate;
   /** Main-frame navigations the gate admitted and holds until their answer. */
   readonly active: Map<HTTPRequest, URL>;
+  /** The last of their answers. */
+  answer: { readonly url: URL; readonly status: number; readonly contentType: string } | null;
   /** Interceptions still deciding. */
   readonly pending: Set<Promise<void>>;
   browser: RenderBrowser | null;
@@ -133,6 +143,7 @@ function newSession(request: RenderRequest, gate: HopGate, now: () => number): R
     request,
     gate,
     active: new Map(),
+    answer: null,
     pending: new Set(),
     browser: null,
     timedOut: false,
@@ -177,7 +188,9 @@ function leave(session: RenderSession, req: HTTPRequest, response: HTTPResponse 
   const url = session.active.get(req);
   if (url === undefined) return;
   session.active.delete(req);
-  release(session, url, response?.status() ?? 0, response === null ? null : new Headers(response.headers()));
+  const [status, headers] = [response?.status() ?? 0, response === null ? null : new Headers(response.headers())];
+  session.answer = { url, status, contentType: headers?.get('content-type') ?? '' };
+  release(session, url, status, headers);
 }
 
 /** A main-frame navigation to `url` through the hop gate: whether it may go on (held until its answer). */
@@ -367,6 +380,14 @@ async function partsOf(
   return { ...answer(body), block: read, evidence };
 }
 
+/** The file a navigation ended in: Chromium aborts one whose answer it would save, though it came. */
+function fileOf(session: RenderSession, error: unknown): RenderResult | null {
+  if (session.answer === null || !(error instanceof Error && error.message.startsWith('net::ERR_ABORTED'))) return null;
+  const { url, status, contentType } = session.answer;
+  if (status < 200 || status > 299 || HTML_TYPES.has(mediaType(contentType))) return null;
+  return { kind: 'file', status, contentType, finalUrl: url.href, browserMs: session.cost() };
+}
+
 /** Launches the browser, loads the request's URL under the policy and captures it, unless the policy ended it. */
 async function renderPage(
   session: RenderSession,
@@ -391,6 +412,8 @@ async function renderPage(
     if (session.gateError !== null) throw session.gateError;
     if (session.refusal !== null) return { kind: 'refused', refusal: session.refusal, browserMs: session.cost() };
     if (session.failure !== null) return { kind: 'failed', failure: session.failure, browserMs: session.cost() };
+    const file = fileOf(session, error);
+    if (file !== null) return file;
     throw error;
   }
   await Promise.allSettled([...session.pending]);

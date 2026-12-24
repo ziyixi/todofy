@@ -106,13 +106,12 @@ export function toMessage(row: Row): Message {
   });
 }
 
-export function toNote({ id, tier, archived, brief, hasTask }: Note): MessageNote {
+export function toNote({ id, tier, brief, taskId }: Note): MessageNote {
   return create(MessageNoteSchema, {
     message: `messages/${id}`,
     tier: enumOf(MessageNote_Tier, tier),
-    archived,
     brief,
-    hasTask,
+    taskId,
   });
 }
 
