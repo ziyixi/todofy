@@ -395,7 +395,7 @@ describe('the daily read budget', () => {
     expect(Number(feed.headers.get('retry-after'))).toBeGreaterThan(0);
     expect((await h.api.searchPages({ query: 'durable' })).results).toEqual([]);
     expect((await h.opsStatus())['signals']).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: 'reads_over_budget', severity: 'warning' })]),
+      expect.arrayContaining([expect.objectContaining({ code: 'reads_over_budget', severity: 'critical' })]),
     );
 
     await h.sql(`UPDATE usage SET rows_read = ? WHERE day = ?`, DAILY_READ_BUDGET, day);
@@ -497,10 +497,10 @@ describe('ops-v1', () => {
     const status = await h.opsStatus();
     expect(status['health']).toBe('degraded');
     expect((status['signals'] as { code: string; severity: string }[]).map((s) => [s.code, s.severity])).toEqual([
+      ['items_rejected', 'critical'],
+      ['no_captures', 'critical'],
       ['archive_behind', 'warning'],
       ['device_stale', 'warning'],
-      ['items_rejected', 'warning'],
-      ['no_captures', 'warning'],
       ['upload_over_budget', 'warning'],
     ]);
     expect(

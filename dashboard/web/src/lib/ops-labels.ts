@@ -5,6 +5,7 @@
 import type { OpsActivity } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { reasonText } from './jobs';
 import { APP_ERRORS, type Tone } from './labels';
+import { providerName } from './overview';
 import type { PasskeyFailure } from './passkey';
 
 /** Who started an operation: Home by itself, the owner through the assistant, or the owner here. */
@@ -370,7 +371,8 @@ export interface NamedMetric {
 /**
  * The metrics whose names say something themselves: `reason_<code>` of the failed jobs, by their own records
  * (contracts/fleet-report-v1), and `caller_<caller>` of the callers at their monthly cap, with the percentage of it that
- * they used (contracts/ops-v1). `nameOf` names an application.
+ * they used (contracts/ops-v1), and `provider_<provider>` of the model calls without a known end. `nameOf` names an
+ * application.
  */
 export function namedMetrics(
   code: string,
@@ -386,6 +388,11 @@ export function namedMetrics(
       const caller = metric.slice('caller_'.length).replaceAll('_', '-');
       const name = Object.hasOwn(CALLERS, caller) ? (CALLERS[caller] as string) : nameOf(caller);
       return [{ metric, label: '到了上限的调用方', value: `${name}：用了上限的 ${String(value)}%` }];
+    }
+    if (code === 'model_execution_unknown' && metric.startsWith('provider_')) {
+      const provider = metric.slice('provider_'.length);
+      const name = provider === 'unknown' ? '不认识的模型' : providerName(provider);
+      return [{ metric, label: '没有结果的调用', value: `${name}：${String(value)} 次` }];
     }
     return [];
   });

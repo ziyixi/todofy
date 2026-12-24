@@ -7,9 +7,10 @@ _ERROR_MESSAGES = {
     "authentication": "The editor requires a managed ChatGPT login in its "
     "dedicated Codex "
     "home.",
-    "rate_limit": "Codex usage is unavailable or exhausted; no alternate "
-    "model was "
-    "called.",
+    "quota": "The subscription's usage is used up until it resets; no "
+    "alternate model was called.",
+    "rate_limit": "The model refused for too many requests; no alternate "
+    "model was called.",
     "timeout": "The editor timed out and its Codex runtime was stopped.",
     "unavailable": "The Codex editor is unavailable; no alternate model "
     "was called.",

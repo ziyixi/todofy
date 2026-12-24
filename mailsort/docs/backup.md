@@ -89,8 +89,8 @@ scheduled. A job never rewrites or deletes a kept backup.
 ## Ops
 
 Home's mailsort tile reports `backup_age_seconds` and `last_backup_at`, and two signals: `backup_stale`
-(critical: no complete backup, scheduled or manual, for 3 days; before the first, 3 days after the first try) and
-`backup_failed` (warning: the last job failed). The status names the capability `op_catalog`: Home may start
+(no complete backup, scheduled or manual, for 3 days; before the first, 3 days after the first try) and
+`backup_failed` (the last job failed). The status names the capability `op_catalog`: Home may start
 `backup_now`.
 
 The owner reads the same facts at `GET /api/v1/backupStatus` (common.backup.v1's BackupService, beside the v2 API):
@@ -240,7 +240,7 @@ Once a month the object restores its newest complete backup with this same resto
 The scratch's own Alarm runs only the restore's steps; its end, passed or failed, empties it and keeps only the outcome, so
 it never runs a pass or a backup. The main object reads that outcome back every 5 minutes and keeps the drill's record under
 the key-value key `own_restore_drill`, which no backup holds. A drill repeats after 30 days, a failed one after a day; one
-still running after 6 hours fails `drill_timeout`. Ops reports `restore_drill_age_hours` once one passed and the warnings
+still running after 6 hours fails `drill_timeout`. Ops reports `restore_drill_age_hours` once one passed and
 `restore_drill_failed` (its code as a metric) and `restore_drill_stale` (no passed drill for 35 days), as `app.toml`
 declares (`[platform.restore_drill] by = "self"`).
 

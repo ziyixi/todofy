@@ -14,11 +14,12 @@
  * Once one backup committed, the monthly restore drill (drill.ts) restores the newest like every other copy.
  * Kept free of `cloudflare:workers` so Node tests import it.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { digest } from './keys.ts';
 import type { ClientRow } from './store.ts';
 import type { Operation } from './usage.ts';
+import { SIGNALS } from './signals.ts';
+import type { SignalFacts } from '@ziyixi/ops-kit';
 
 /** The drill's and the counters' name for the VPS's copies. */
 export const VPS_APP = 'vps';
@@ -126,16 +127,15 @@ export function vpsCommitted(kv: Kv, now: number): void {
   kv.put(VPS_KEY, { since: state?.since ?? now, at: now } satisfies VpsBackupState);
 }
 
-/** ops-v1: `vps_backup_age_hours` once a backup committed, and `vps_backup_stale` (warning, metric `has_backup`). */
+/** ops-v1: `vps_backup_age_hours` once a backup committed, and `vps_backup_stale` (metric `has_backup`). */
 export function vpsOps(state: VpsBackupState | null, now: number) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (state === null) return { counters, signals };
   if (state.at !== null) counters.vps_backup_age_hours = Math.max(Math.floor((now - state.at) / 3_600_000), 0);
   if (now - (state.at ?? state.since) > VPS_STALE_MS) {
     signals.push({
       code: 'vps_backup_stale',
-      severity: Severity.WARNING,
       metrics: { has_backup: state.at === null ? 0 : 1 },
     });
   }

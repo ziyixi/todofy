@@ -1,7 +1,8 @@
 /**
- * ops-v1's status() as every app but Mail Hero writes it, and setGuard() for an app whose state lives in one SQLite
+ * ops-v1's status() as every app writes it, and setGuard() for an app whose state lives in one SQLite
  * object (contracts/ops-v1 "status()" and "setGuard(input)"): the timestamps, the signals in the contract's order, the
- * owner UI's URL, the health, the down status when the store cannot answer, and the guard in three meta rows. Shed
+ * owner UI's URL, the health, the down status when the store cannot answer, and the guard in three meta rows. A signal
+ * is a code with its numbers; what it costs the owner is on its card (app.toml `[[signals]]`), never said here. Shed
  * support is the parameter: an app with deferrable background work passes its ShedRules, one without passes null, so
  * its guard reads normal and a shed is `invalid_input`. The app keeps its signals, counters and modes, and what a shed
  * defers.
@@ -17,7 +18,6 @@ import {
   Severity,
   SignalSchema,
   type GuardState,
-  type Signal,
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import { JobSchema } from '@ziyixi/proto/common/jobs/v1/jobs_pb';
 import type { Job } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
@@ -30,19 +30,26 @@ export function statusTime(ms: number): string {
   return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
 }
 
-/** One of a status's signals: a code, its severity, its metrics and, when known, since when it holds (ms). */
-export function statusSignal(
-  code: string,
-  severity: Severity,
-  metrics: Record<string, number>,
+/** What an error costs the owner, as its card says (`loss`): something `now`, something `later`, or `nothing`. */
+export type Loss = 'now' | 'later' | 'nothing';
+/** The cards of an app's status: every code it may carry (`src/signals.ts`, which the service catalog writes). */
+export type Cards = Readonly<Record<string, Loss>>;
+
+/** One of a status's signals, as any part of the app gives it. */
+export interface SignalFacts<Code extends string = string> {
+  readonly code: Code;
+  readonly metrics?: Readonly<Record<string, number>>;
+  /** An ops-v1 timestamp: since when it holds. */
+  readonly since?: string | undefined;
+}
+
+/** One of a status's signals: a code, its metrics and, when known, since when it holds (ms). */
+export function statusSignal<const Code extends string>(
+  code: Code,
+  metrics: Readonly<Record<string, number>> = {},
   since?: number,
-): Signal {
-  return create(SignalSchema, {
-    code,
-    severity,
-    metrics,
-    ...(since === undefined ? {} : { since: statusTime(since) }),
-  });
+): SignalFacts<Code> {
+  return { code, metrics, ...(since === undefined ? {} : { since: statusTime(since) }) };
 }
 
 /** Names as a signal's metrics, each 1: what is wrong of several things that can be. */
@@ -50,31 +57,28 @@ export const flagMetrics = (names: readonly string[]): Record<string, number> =>
   Object.fromEntries(names.map((name) => [name, 1]));
 
 /**
- * The signals of the owner's login (contracts/ops-v1 `access_not_configured`): one critical while `problems` names a
- * setting that keeps every owner request from being verified (@ziyixi/worker-kit owner-service `accessProblems`), each
- * a metric of 1, so the report says which to set.
+ * The signals of the owner's login: `access_not_configured` while `problems` names a setting that keeps every owner
+ * request from being verified (@ziyixi/worker-kit owner-service `accessProblems`), each a metric of 1, so the report
+ * says which to set.
  */
-export function accessSignals(problems: readonly string[]): Signal[] {
-  if (problems.length === 0) return [];
-  return [statusSignal('access_not_configured', Severity.CRITICAL, flagMetrics(problems))];
-}
+export const accessSignals = (problems: readonly string[]): SignalFacts<'access_not_configured'>[] =>
+  problems.length === 0 ? [] : [statusSignal('access_not_configured', flagMetrics(problems))];
 
-/** A signal as a part of the app gives it: `statusSignal`'s, or the plain fields of one. */
-export interface SignalFacts {
-  readonly code: string;
-  readonly severity: Severity;
-  readonly metrics?: Readonly<Record<string, number>>;
-  /** An ops-v1 timestamp: since when it holds. */
-  readonly since?: string | undefined;
-}
+const SEVERITY: Readonly<Record<Loss, Severity>> = {
+  now: Severity.CRITICAL,
+  later: Severity.WARNING,
+  nothing: Severity.INFO,
+};
+const LOSSES: readonly Loss[] = ['now', 'later', 'nothing'];
+/** A code without a card still goes out, so that Home sees it and has the card written. */
+const lossOf = (cards: Cards, code: string): Loss => (Object.hasOwn(cards, code) ? cards[code] : undefined) ?? 'later';
 
-function rank(severity: Severity): number {
-  return severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2;
-}
-/** The contract's order of signals: critical first, then warning, then info, each by code. */
-export function bySeverity(a: SignalFacts, b: SignalFacts): number {
-  return rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
-}
+/** The contract's order of signals: what costs the owner most first, then by code. */
+const inOrder =
+  (cards: Cards) =>
+  (a: SignalFacts, b: SignalFacts): number =>
+    LOSSES.indexOf(lossOf(cards, a.code)) - LOSSES.indexOf(lossOf(cards, b.code)) ||
+    (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 
 /** The owner UI's URL, `https://<host>/` or its `path` there, when it keeps the contract's `HttpsUrl` format; else none. */
 export function uiUrl(host: string | null, path = '/'): string | undefined {
@@ -84,9 +88,11 @@ export function uiUrl(host: string | null, path = '/'): string | undefined {
 }
 
 /** What a status names whether its store answers or not. */
-export interface StatusFrame {
+export interface StatusFrame<C extends Cards = Cards> {
   /** OpsStatus.app. */
   readonly app: string;
+  /** The app's cards: its status carries no other code. */
+  readonly cards: C;
   /** The app's clock (ms): the status's generated_at. */
   readonly now: number;
   /** The owner UI's host, or null. */
@@ -105,15 +111,15 @@ export interface StatusFrame {
 }
 
 /** What the app's store says, read by `writeStatus`. */
-export interface StatusRead {
+export interface StatusRead<Code extends string = string> {
   /** Its modes. `maintenance` is the one that says it refuses every request: its health is then down. */
   readonly modes: Readonly<Record<string, boolean>>;
   /** The guard in force; normal without one. */
   readonly guard?: GuardState;
   /** Its signals in any order: the status writes them in the contract's order, at most as many as it allows. */
-  readonly signals: readonly SignalFacts[];
-  /** Which warnings and critical signals say the app itself is not well; every one of them without this. */
-  readonly degrades?: (signal: SignalFacts) => boolean;
+  readonly signals: readonly SignalFacts<Code>[];
+  /** Which of the signals that cost something say the app itself is not well; every one of them without this. */
+  readonly degrades?: (signal: SignalFacts<Code>) => boolean;
   /** Down for a reason that is no mode: it cannot read what it works on. */
   readonly down?: boolean;
   readonly counters: Readonly<Record<string, number>>;
@@ -124,11 +130,11 @@ export interface StatusRead {
 }
 
 /** What one part of the app says of itself (its backup, the second copy, its own work): all of it may be empty. */
-export type StatusPart = Partial<JoinedParts>;
-type JoinedParts = Pick<StatusRead, 'signals' | 'counters' | 'lastBackupAt' | 'jobs'>;
+export type StatusPart<Code extends string = string> = Partial<JoinedParts<Code>>;
+type JoinedParts<Code extends string> = Pick<StatusRead<Code>, 'signals' | 'counters' | 'lastBackupAt' | 'jobs'>;
 
 /** One read from the app's parts, their counters in the parts' order; the last part that names a backup says when. */
-export function joinParts(...parts: readonly StatusPart[]): JoinedParts {
+export function joinParts<Code extends string = never>(...parts: readonly StatusPart<Code>[]): JoinedParts<Code> {
   return {
     signals: parts.flatMap(({ signals }) => signals ?? []),
     counters: Object.assign({}, ...parts.map(({ counters }) => counters ?? {})) as Record<string, number>,
@@ -140,18 +146,21 @@ export function joinParts(...parts: readonly StatusPart[]): JoinedParts {
 /** The scheduled jobs' records as a status holds them, for an app that writes its status itself. */
 export const jobRecords = (jobs: readonly Job[] = []) => jobs.map((job) => fromWire(JobSchema, job).message);
 
-function healthOf({ modes, down, degrades, signals }: StatusRead): Health {
+function healthOf<Code extends string>(cards: Cards, { modes, down, degrades, signals }: StatusRead<Code>): Health {
   if (modes['maintenance'] === true || down === true) return Health.DOWN;
-  const unwell = signals.some((signal) => signal.severity !== Severity.INFO && (degrades?.(signal) ?? true));
+  const unwell = signals.some((signal) => lossOf(cards, signal.code) !== 'nothing' && (degrades?.(signal) ?? true));
   return unwell ? Health.DEGRADED : Health.OK;
 }
 
 /**
- * status() in wire JSON: what `read` reads from the store, its health degraded when a signal is a warning or
- * critical (info leaves it ok), down in maintenance or when the app says so. When `read` throws, or its answer breaks the
- * contract, the status is down with `status_unavailable` (critical), the known modes and a normal guard.
+ * status() in wire JSON: what `read` reads from the store, its health degraded when a signal's card says it costs the
+ * owner something, down in maintenance or when the app says so. When `read` throws, or its answer breaks the contract,
+ * the status is down with `status_unavailable`, the known modes and a normal guard.
  */
-export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.OpsStatus {
+export function writeStatus<const C extends Cards>(
+  frame: StatusFrame<C>,
+  read: () => StatusRead<NoInfer<keyof C & string>>,
+): wire.OpsStatus {
   const url = uiUrl(frame.host, frame.uiPath);
   const base = {
     version: 'ops-v1',
@@ -162,24 +171,22 @@ export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.Op
   };
   try {
     const found = read();
-    const signals = [...found.signals].sort(bySeverity);
+    const signals = [...found.signals].sort(inOrder(frame.cards));
     return toWire(
       OpsStatusSchema,
       create(OpsStatusSchema, {
         ...base,
-        health: healthOf(found),
+        health: healthOf(frame.cards, found),
         modes: { ...found.modes },
         guard: found.guard ?? { level: GuardLevel.NORMAL },
-        signals: signals
-          .slice(0, fieldRules(OpsStatusSchema.field.signals).maxItems)
-          .map(({ code, severity, metrics, since }) =>
-            create(SignalSchema, {
-              code,
-              severity,
-              metrics: { ...metrics },
-              ...(since === undefined ? {} : { since }),
-            }),
-          ),
+        signals: signals.slice(0, fieldRules(OpsStatusSchema.field.signals).maxItems).map(({ code, metrics, since }) =>
+          create(SignalSchema, {
+            code,
+            severity: SEVERITY[lossOf(frame.cards, code)],
+            metrics: { ...metrics },
+            ...(since === undefined ? {} : { since }),
+          }),
+        ),
         counters: { ...found.counters },
         ...(found.lastBackupAt == null ? {} : { lastBackupAt: found.lastBackupAt }),
         jobs: jobRecords(found.jobs),
@@ -193,7 +200,7 @@ export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.Op
         health: Health.DOWN,
         modes: { ...frame.knownModes },
         guard: { level: GuardLevel.NORMAL },
-        signals: [statusSignal('status_unavailable', Severity.CRITICAL, {})],
+        signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
       }),
     );
   }

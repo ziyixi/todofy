@@ -2,14 +2,10 @@ load("//tools/service-kit:worker.bzl", "worker_sources")
 
 package(default_visibility = ["//fleet:__subpackages__"])
 
-# The generated status-app list and the jobs of the day (regions `fleet-status-apps` and `fleet-day-jobs`), compared by
-# the service catalog's own check.
+# The generated jobs of the day (region `fleet-day-jobs`), compared by the service catalog's own check.
 filegroup(
     name = "catalog_region",
-    srcs = [
-        "job-records.ts",
-        "status-apps.ts",
-    ],
+    srcs = ["job-records.ts"],
     visibility = ["//tools/service-catalog:__subpackages__"],
 )
 

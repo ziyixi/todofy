@@ -146,7 +146,7 @@ Each entry has one status kind:
 
 | Kind | Fields and meaning |
 | --- | --- |
-| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (`fleet/worker/src/status-apps.ts` region `fleet-status-apps`), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
+| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (the keys of `fleet/worker/src/signals.ts`, with each app's own errors), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
 | `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
@@ -313,8 +313,9 @@ job's own time zone. The Go package has no such slot yet, so only a job with
 
 Every error an app can report has one card: what it is called, what the owner misses, who repairs it and which test
 proves it. Home's pages take every name and explanation from here, and Home waits, joins and repairs by the cards
-([Home's design](../dashboard/docs/design.md#11-incident-inbox)). A status still carries a severity: it orders the strip and
-the digest, and a shelved error opens again when it becomes critical.
+([Home's design](../dashboard/docs/design.md#11-incident-inbox)). An app reports a code with its numbers and never says how
+bad it is: the catalog writes the codes with their `loss` into the app's `src/signals.ts`, a status with another code does
+not compile, and the severity on the wire follows from `loss`.
 
 ```toml
 [[signals]]
@@ -336,7 +337,7 @@ test = "mail-hero/faults/mail-hero.fault.test.ts"
 | `loss` | What the owner is missing: something at once (`now`), something once it lasts (`later`), or nothing they would notice (`nothing`, whose repair is `self`). It orders the inbox |
 | `repair` | `self`: it passes, nobody acts. `op`: `op` names a ready T1 [operation](#operations) of the app (`op_app`: of another one). `claude`: the repair run changes the code or the configuration. `owner`: only they can, and `owner_step` is their smallest step; for a login that is theirs, money, a permission or deleting data |
 | `wait_minutes` | How long Home waits first, 0 to 10080. Default 30 |
-| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, this one belongs to it. No circles |
+| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, and for an hour after, this one belongs to it. No circles |
 | `dependencies` | The app's `[[dependencies]]` whose failure this card reports, `<app>/<id>` |
 | `stage` | The flow stage that shows it, `<flow>/<stage>`. Without one only the app's own page does |
 | `held` | `true`: somebody set a switch. Shown as paused, never as a fault |
@@ -769,9 +770,8 @@ A new owner app starts from the template: `python3 tools/new_app.py <id> --name 
 `bazel run //tools:new_app -- <id> …`, with the locked pnpm and Prettier) writes
 `<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
 budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
-`pnpm install --lockfile-only`. Outside `<id>/` only its signals are written by hand: a row in the signal table of
-[contracts/ops-v1](../contracts/ops-v1/README.md) and its line in `contractSignals()` of
-`dashboard/worker/test/registry.test.ts`. `//tools/new-app:new_app_test` makes an app
+`pnpm install --lockfile-only`. Nothing outside `<id>/` is written by hand: the errors it can report are its
+[`[[signals]]` cards](#signals) in `app.toml`. `//tools/new-app:new_app_test` makes an app
 on a staged copy of the files the generators read and fails when `new_app.py` itself changes a file outside its
 directory, or when a check of the generated files fails. `--target vps` writes a Go program on the VPS instead, from
 [tools/new-app/template-vps](../tools/new-app/template-vps) (`:new_vps_app_test`). The Worker template declares its owner Access application.

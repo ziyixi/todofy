@@ -1,16 +1,23 @@
 """Whether the Tasks Mac app differs from the one already built, so that an unchanged one takes no macOS runner.
 
     python3 .github/scripts/mac_app_changed.py --github-output FILE
+    python3 .github/scripts/mac_app_changed.py --release --github-output FILE
 
 GitHub starts tasks-mac.yml on paths, also for a comment in a proto file or a README. This compares what a build reads:
 each side generates its own sources (tasks/mac/scripts/generate.sh runs on Linux too), and then the files of INPUTS are
-compared byte for byte. The side already built is main's newest release `tasks-mac-v*`, or a branch's merge base with
+compared byte for byte. The side already built is the release that the update feed names, or a branch's merge base with
 main, so a branch that only merged main differs in nothing.
 
 In doubt the app is built: when a person started the run, when there is no side to compare with or a generation fails,
-when a branch changes the workflow itself, and on main while the update feed does not name the newest release, which
-the next release repairs. It appends `unchanged=<true|false>` and prints one line, `MAC_APP unchanged base=<ref>` or
+when a branch changes the workflow itself, and on main while the update feed cannot be read. It appends
+`unchanged=<true|false>` and prints one line, `MAC_APP unchanged base=<ref>` or
 `MAC_APP build reason=<by_hand|no_base|feed|workflow|generation|files>` with the first files that differ.
+
+With `--release` it chooses the commit that the release of this checkout's build names, and appends `commit=<sha>`.
+GitHub refuses a release (HTTP 403) on a commit whose workflow files differ from main's, unless a ref points at it
+already, and no permission lets a job token do it. Main often moves on while a build waits for a Mac. The release then
+names main's newest commit when the app is the same there. When it is not, `commit=` stays empty and nothing is
+published: the push that changed the app has its own run, which publishes both changes.
 
 Runs with the runner's own Python: standard library only.
 """
@@ -73,10 +80,11 @@ def decide(root: Path, environment: Mapping[str, str]) -> tuple[bool, str]:
     if environment.get("GITHUB_EVENT_NAME") != "push":
         return False, "build reason=by_hand"
     if environment.get("GITHUB_REF") == "refs/heads/main":
-        base = output(["git", "describe", "--tags", "--abbrev=0", "--match", "tasks-mac-v*", "HEAD"], root)
-        feed = FEED_VERSION.search(output(FEED, root)) if base else None
-        if base and (feed is None or f"tasks-mac-v{feed[1]}" != base):
+        # The release people have. A tag's place in the history does not tell it: a release may name a later commit.
+        feed = FEED_VERSION.search(output(FEED, root))
+        if feed is None:
             return False, "build reason=feed"
+        base = output(["git", "tag", "--list", f"tasks-mac-v{feed[1]}"], root)
     else:
         base = output(["git", "merge-base", "HEAD", "origin/main"], root)
         if base and output(["git", "diff", "--name-only", base, "HEAD", "--", WORKFLOW], root):
@@ -92,14 +100,31 @@ def decide(root: Path, environment: Mapping[str, str]) -> tuple[bool, str]:
     return True, f"unchanged base={base}"
 
 
+def release_commit(root: Path) -> str:
+    """The commit that the release of this checkout's build names, or nothing when main's newest app differs."""
+    git = ["git", "-C", str(root)]
+    subprocess.run([*git, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"], check=True)
+    built, newest = subprocess.check_output([*git, "rev-parse", "HEAD", "origin/main"], text=True).split()
+    if not subprocess.check_output([*git, "diff", "--name-only", built, newest, "--", ".github/workflows"]):
+        return built
+    return "" if difference(root, newest) else newest
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--github-output", type=Path, required=True)
+    parser.add_argument("--release", action="store_true", help="choose the commit that the release names")
     arguments = parser.parse_args()
-    unchanged, line = decide(Path.cwd(), os.environ)
-    print(f"MAC_APP {line}")
+    if arguments.release:
+        commit = release_commit(Path.cwd())
+        print(f"MAC_APP release commit={commit}" if commit else "::notice::main has a newer app: its own run publishes")
+        result = f"commit={commit}"
+    else:
+        unchanged, line = decide(Path.cwd(), os.environ)
+        print(f"MAC_APP {line}")
+        result = f"unchanged={str(unchanged).lower()}"
     with arguments.github_output.open("a", encoding="utf-8") as file:
-        file.write(f"unchanged={str(unchanged).lower()}\n")
+        file.write(f"{result}\n")
 
 
 if __name__ == "__main__":

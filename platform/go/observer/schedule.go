@@ -2,6 +2,7 @@ package observer
 
 import (
 	"math"
+	"slices"
 
 	"github.com/ziyixi/todofy/platform/go/kube"
 	jobsv1 "github.com/ziyixi/todofy/proto/common/jobs/v1"
@@ -100,9 +101,10 @@ func (r runs) row(schedule kube.CronJob, key, remembered string) (*telemetry.Wor
 		succeeded = recovery
 	}
 	active := int32(min(len(schedule.Status.Active), math.MaxInt32))
+	underWay := active > 0 && !r.failedBefore(of, scheduled, max(succeeded, r.succeeded[of], validTime(remembered)))
 	row := &telemetry.WorkloadObservation{
 		WorkloadKey:      key,
-		State:            scheduleState(active > 0, schedule.Spec.Suspend, scheduled, succeeded),
+		State:            scheduleState(underWay, schedule.Spec.Suspend, scheduled, succeeded),
 		Suspended:        &schedule.Spec.Suspend,
 		ActiveCount:      &active,
 		LastScheduleTime: at(scheduled),
@@ -115,11 +117,20 @@ func (r runs) row(schedule kube.CronJob, key, remembered string) (*telemetry.Wor
 	return row, recovery
 }
 
+// failedBefore: a run before the one at `scheduled` failed, and none succeeded since. While the next try is under way,
+// the last one that ended says how the job stands: one that is tried again every hour has not recovered each time.
+func (r runs) failedBefore(of place, scheduled, succeeded string) bool {
+	return slices.ContainsFunc(r.failed[of], func(pod kube.Pod) bool {
+		started := validTime(pod.Status.StartTime)
+		return started > succeeded && started < scheduled
+	})
+}
+
 // scheduleState: a run that was due after the last success and is not under way failed. A schedule that never ran is
 // ready, a suspended one stopped.
-func scheduleState(active, suspended bool, scheduled, succeeded string) string {
+func scheduleState(underWay, suspended bool, scheduled, succeeded string) string {
 	switch {
-	case active:
+	case underWay:
 		return starting
 	case scheduled != "" && succeeded < scheduled:
 		return degraded

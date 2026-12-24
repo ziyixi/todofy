@@ -64,11 +64,11 @@ describe('the ops-v1 status', () => {
     expect(status({ feedTime: hours(26) })).toMatchObject({ health: 'ok', signals: [] });
     expect(status({ feedTime: hours(51) })).toMatchObject({
       health: 'degraded',
-      signals: [{ code: 'ledger_stale', severity: 'warning' }],
+      signals: [{ code: 'ledger_stale', severity: 'critical' }],
     });
   });
 
-  it('reports the backup, its copy and an unfinished restore, critical first', () => {
+  it('reports the backup, its copy and an unfinished restore, what is missing now first', () => {
     const day = 86_400_000;
     const backup = { status: 'ok' as const, last_backup_at: NOW - day, last_key: 'backups/x/', since: NOW - 9 * day };
     const copy = {
@@ -92,10 +92,10 @@ describe('the ops-v1 status', () => {
     });
     expect(late).toMatchObject({ health: 'down', modes: { maintenance: true } });
     expect(late.signals.map(({ code }) => code)).toEqual([
-      'backup_stale',
+      'ledger_stale',
       'maintenance_mode',
       'backup_failed',
-      'ledger_stale',
+      'backup_stale',
       'second_copy_stale',
     ]);
   });

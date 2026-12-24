@@ -96,7 +96,7 @@ since included.
   verification. `GET /api/v1/backupStatus` (GetBackupStatus of common.backup.v1's BackupService, which every app with
   its own backup serves alike; proto/README.md) answers the same facts: the job's `state`, the newest backup, its
   second copy and the last restore with its evidence counts as `objects`; GetServiceStatus embeds it as `backup`.
-- Home's tile (ops-v1): the counter `backup_age_seconds` and `last_backup_at`; `backup_stale` (critical: no complete
+- Home's tile (ops-v1): the counter `backup_age_seconds` and `last_backup_at`; `backup_stale` (no complete
   backup, scheduled or manual, for 3 days, counted from the first step while there is none) and `backup_failed`
   (warning: the last job failed, and no job has succeeded since). Both have their cards in `app.toml`.
 

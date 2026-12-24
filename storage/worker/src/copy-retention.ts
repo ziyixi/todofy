@@ -23,7 +23,6 @@
  * once. Logs carry namespaces, counts and codes only. Kept free of `cloudflare:workers`, so Node tests and the retention
  * contract test import it.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import {
   MANIFEST_FORMAT,
@@ -39,6 +38,8 @@ import { inTime, type Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 import { objectMetadata } from './objects.ts';
 import type { ListedCopy } from './write-days.ts';
+import { SIGNALS } from './signals.ts';
+import type { SignalFacts } from '@ziyixi/ops-kit';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -546,18 +547,17 @@ export async function retentionStep(deps: RetentionDeps, now: number): Promise<v
 }
 
 /**
- * ops-v1: copy_retention_failed (warning) while a planned namespace's plan failed FAILED_ERRORS times in a row (metric
+ * ops-v1: copy_retention_failed while a planned namespace's plan failed FAILED_ERRORS times in a row (metric
  * `namespaces`); a hold is no failure (restore_drill_stale reports a missing drill). Counter
  * `copy_retention_retired`: the copies the newest plans retired, all namespaces together.
  */
 export function retentionOps(state: RetentionState | null) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (state === null) return { counters, signals };
   const all = Object.values(state.namespaces);
   counters.copy_retention_retired = all.reduce((sum, namespace) => sum + namespace.retired, 0);
   const failing = all.filter((namespace) => namespace.errors >= FAILED_ERRORS).length;
-  if (failing > 0)
-    signals.push({ code: 'copy_retention_failed', severity: Severity.WARNING, metrics: { namespaces: failing } });
+  if (failing > 0) signals.push({ code: 'copy_retention_failed', metrics: { namespaces: failing } });
   return { counters, signals };
 }

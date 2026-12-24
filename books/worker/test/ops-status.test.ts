@@ -47,7 +47,7 @@ describe('the ops-v1 status', () => {
     expect(status({ waiting: 1, waitedMs: HOUR }).signals).toEqual([]);
     expect(status({ waiting: 1, waitedMs: 3 * HOUR })).toMatchObject({
       health: 'degraded',
-      signals: [{ code: 'conversion_stuck', severity: 'warning' }],
+      signals: [{ code: 'conversion_stuck', severity: 'critical' }],
     });
   });
 

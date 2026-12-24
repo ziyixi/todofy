@@ -326,15 +326,15 @@ The digest is Home's list of current warning and critical conditions; it is neve
 §5.6). Each tick, refresh,
 guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
-numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
-`backup_failed` (warning) report its own backup, `backup_verify_failed` (warning) its last failed verification, and
-`second_copy_failed` and `second_copy_stale` (warnings) its second copy ([backup](backup.md)); the `actions_*` warnings
-report GitHub Actions on `main` (§4.1). `vault_copy_stale` (warning, source the app or `dashboard`, metrics
+numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` and
+`backup_failed` report its own backup, `backup_verify_failed` its last failed verification, and
+`second_copy_failed` and `second_copy_stale` its second copy ([backup](backup.md)); the `actions_*` warnings
+report GitHub Actions on `main` (§4.1). `vault_copy_stale` (source the app or `dashboard`, metrics
 `credentials_unmatched`, `credentials_reported`) reports a credential an app or Home holds whose fingerprint
-(contracts/ops-v1 `credentials`) the owner's offline copy lacks, and `vault_copy_unchecked` (warning, source
+(contracts/ops-v1 `credentials`) the owner's offline copy lacks, and `vault_copy_unchecked` (source
 `dashboard`, metrics `credentials_reported`, `fingerprints_invalid`) that Home has no readable copy of the copy's
 fingerprints (the optional Worker secret `VAULT_FINGERPRINTS`) while some app reports one; both compare fingerprints
-only (worker/src/vault-copy.ts). `capability_unreported` (warning, one per source, metrics `backup_unreported_hours`,
+only (worker/src/vault-copy.ts). `capability_unreported` (one per source, metrics `backup_unreported_hours`,
 `second_copy_unreported_hours`, `restore_drill_unreported_days`) reports a capability an app declares in its app.toml
 `[platform]` whose evidence a fresh status has not reported for longer than its deadline: a backup 26 hours, a second
 copy 3 days, a restore drill 35 days. The evidence is generated from the declarations (worker/src/capability-report.ts,
@@ -554,7 +554,8 @@ another etag/UUID-checked local write. A failed reread after a confirmed write d
 
 Signatures use meaningful source changes. Newsletter's monotonic unknown-record revision, rather than a decreasing
 count, identifies a new batch; a new canary failure uses its run identity. Age and percentage drift do not reopen the
-same incident. Fresh confirmed recovery followed by recurrence may create a new occurrence; an unavailable source
+same incident, and neither does another severity: an error's card gives that. An allowance that was set aside while it
+filled is another condition once it is almost used up (`QUOTA_CRITICAL_PERCENT`). Fresh confirmed recovery followed by recurrence may create a new occurrence; an unavailable source
 is not recovery.
 
 At capacity, only absent eligible old records are retired; unresolved closed decisions remain. New facts still
@@ -617,8 +618,9 @@ reasons, before the owner's dismissals) and Home's own:
 1. **Wait.** An error opens its item once it stood its card's `wait_minutes`. Only ticks count. Sightings add up while
    each comes within two hours of the one before, so an error that comes and goes opens its item too. An error with
    `repair = "self"` passes by itself and opens none.
-2. **Join.** While an error that its card names in `caused_by` is present, the item belongs to that one. Nobody repairs
-   it by itself.
+2. **Join.** While an error that its card names in `caused_by` is present, and for an hour after it went away
+   (`CAUSE_GAP_MS`), the item belongs to that one. Nobody repairs it by itself. The hour covers a cause that is back at
+   the next tick, and what followed from it needs a moment to pass too. The cause may be one that opens no item, such as a pause the owner chose (`items/quiet.ts`).
 3. **Not set up yet** (below): no item.
 4. **Operation.** For `repair = "op"` Home runs the card's T1 operation itself, at most twice in 30 days for one item
    and within the policy's caps (§14). When that did not help, the item is the repair run's.
@@ -649,7 +651,7 @@ recovery. (A Newsletter batch is gone once a fresh status shows none of its reco
 (`RECOVERED_CLOSE_MS`) Home closes the item with the reason `recovered`. It closes none that a repair holds, and none that
 keeps coming back before a run looked into it. A closed item opens again when its error returns or changes, a harmless
 one when the error changed or its time is over. Each opening starts anew: the last report, note and rest go. A shelved
-item is new again when its time is over, and at once when the error turned critical or another job failed. An error that
+item is new again when its time is over, and at once when the error changed and is critical now or another job failed. An error that
 another item's operation was expected to cause is linked to that item for as long. At 1,024 rows the oldest recovered
 item closed more than 30 days ago makes room; without one a new error waits.
 

@@ -125,7 +125,7 @@ test("Ops.status emits gtd_stale when GTD_STALE_MS is exceeded, with the newest 
   expect(status.signals).toEqual([
     {
       code: 'gtd_stale',
-      severity: 'warning',
+      severity: 'critical',
       metrics: { age_hours: 50 },
     },
   ]);

@@ -213,7 +213,7 @@ message RunFailure {
     KIND_RUN_DEADLINE = 2;
     // Cancelled or cut off by a restart before the deadline (`interrupted`).
     KIND_INTERRUPTED = 3;
-    // The model service refused or failed (authentication, rate_limit, unavailable, invalid_output).
+    // The model service refused or failed (authentication, quota, rate_limit, unavailable, invalid_output).
     KIND_MODEL_ERROR = 4;
     // The model found nothing (`no_findings`).
     KIND_NO_FINDINGS = 5;

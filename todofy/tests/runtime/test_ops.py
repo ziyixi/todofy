@@ -234,8 +234,8 @@ def test_a_processing_pause_holds_a_canary_as_processing_never_failed(paused_sta
     assert paused.ok("canaryResult", event_id, definition="CanaryResult") == held
 
     status = paused.ok("status", definition="OpsStatus")
-    assert (status["health"], status["modes"]["processing_paused"]) == ("degraded", True)
-    assert ("processing_paused", "warning") in [(s["code"], s["severity"]) for s in status["signals"]]
+    assert (status["health"], status["modes"]["processing_paused"]) == ("ok", True)
+    assert ("processing_paused", "info") in [(s["code"], s["severity"]) for s in status["signals"]]
 
 
 def test_maintenance_reads_as_down_and_the_surface_keeps_working(maintenance_stack: OpsStack) -> None:

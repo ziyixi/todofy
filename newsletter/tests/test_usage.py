@@ -270,6 +270,7 @@ def test_cost_and_billing_stay_absent_when_never_reported():
     ("code", "expected"),
     [
         ("timeout", "timeout"),
+        ("quota", "quota"),
         ("rate_limit", "rate_limit"),
         ("invalid_output", "invalid_output"),
         ("provider says no", "unavailable"),

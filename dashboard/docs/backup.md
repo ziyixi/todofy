@@ -46,8 +46,8 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
 - **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
   waiting for its restore) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
-- **Home's own conditions.** Source `dashboard`, like `tick_stale`: `backup_stale` (critical: no complete backup for
-  3 days, counted from the first job while there is none) and `backup_failed` (warning: from a failed job until a job
+- **Home's own conditions.** Source `dashboard`, like `tick_stale`: `backup_stale` (no complete backup for
+  3 days, counted from the first job while there is none) and `backup_failed` (from a failed job until a job
   completes, through the retry jobs too, so a retry does not close the reminder and open a new one). They reach the
   attention strip, Home's digest items and the personal MCP's attention read. `GET /api/v1/backupStatus`
   (GetBackupStatus of common.backup.v1's BackupService, which every app with its own backup serves alike;
@@ -77,7 +77,7 @@ bounds are `packages/backup-kit`'s, the same in every app.
   first complete backup, `daily_cap` once a run started this UTC day, and `busy` while a backup job, a restore or
   another verification runs.
 - The last verification stays in HomeState's KV (`verify`; the backup holds SQL tables only). While it failed, Home
-  raises its own condition `backup_verify_failed` (warning, source `dashboard`), whose metrics count each problem by
+  raises its own condition `backup_verify_failed` (source `dashboard`), whose metrics count each problem by
   its code, until a later verification passes.
 
 A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
@@ -85,7 +85,7 @@ that as below.
 
 ### Verification due
 
-While the private policy is in force, Home's tick adds its own inbox condition `backup_verify_due` (info; never on the
+While the private policy is in force, Home's tick adds its own inbox condition `backup_verify_due` (never on the
 strip or an app's level; `worker/src/verify-due.ts`) for each app whose catalog declares `backup_verify` (Tasks,
 Personal MCP and Home itself, under its source `dashboard`) when the app has a complete backup and its newest
 verification ended 30 days ago or more, or there is none (metrics `has_verify`, `age_seconds`). It reads only what the
@@ -114,9 +114,9 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
   its metadata read first; three in a row end the job `storage_error`. A job that ended failed is tried again an hour
   later from where it stopped, three times at most for a backup; then the copy waits for the next backup, or after
   `storage_error`, `caller_not_allowed` or `quota_exceeded`, which say nothing about the backup, goes on every 3 hours.
-- **Conditions.** Source `dashboard`: `second_copy_failed` (warning, the job's code counted, until a copy completes),
-  `second_copy_missing` (warning: files the last check of a complete copy found gone or changed)
-  and `second_copy_stale` (warning: the backup the newest complete copy holds completed more than 3 days ago, or no
+- **Conditions.** Source `dashboard`: `second_copy_failed` (the job's code counted, until a copy completes),
+  `second_copy_missing` (files the last check of a complete copy found gone or changed)
+  and `second_copy_stale` (the backup the newest complete copy holds completed more than 3 days ago, or no
   copy 3 days after the binding came). Without the binding nothing is copied and none is raised. GetBackupStatus
   answers `second_copy` (its `state` `not_configured`, `waiting`, `copying`, `succeeded` or `failed`, when the newest
   copy completed and which backup it holds) and the newest `verification`.
@@ -278,9 +278,9 @@ outcome. Home reads that outcome back every 5 minutes while it runs and keeps th
   the scratch refused) a day later, or at the first tick of a new release (`BUILD_SHA`), so a fix is proved when it
   ships. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be reached is tried again 5
   minutes later and never counts as a failed drill.
-- `restore_drill_failed` (warning, source `dashboard`): the newest drill failed; its code is the metric (a start's
+- `restore_drill_failed` (source `dashboard`): the newest drill failed; its code is the metric (a start's
   refusal such as `backup_not_found`, a step's failure such as `part_missing`, `verification_failed` or `drill_timeout`).
-- `restore_drill_stale` (warning): no passed drill for 35 days, counted from the first drill while none has passed.
+- `restore_drill_stale`: no passed drill for 35 days, counted from the first drill while none has passed.
 - The scratch answers only the drill's two calls (`drillStart`, `drillState`) and refuses every other call; Home's own
   object refuses those two. Nothing is sent and no other app is called: the drill reads `BACKUPS` only.
 - A backup restores only into a store that has every column it names, so a column a store keeps must stay in SCHEMA

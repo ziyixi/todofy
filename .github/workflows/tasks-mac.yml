@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The newest release's tag, or the merge base with main.
+          # The release's tag that the update feed names, or the merge base with main.
           fetch-depth: 0
           persist-credentials: false
       - name: Generate and compare both
@@ -184,16 +184,26 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write # creates the version's release and replaces the feed asset on tasks-mac-appcast
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The built commit, to compare it with main's newest one.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the commit that the release names
+        id: target
+        run: python3 .github/scripts/mac_app_changed.py --release --github-output "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tasks-mac-${{ github.sha }}
           path: ${{ runner.temp }}/release
       - name: Publish the version and its update feed
+        if: steps.target.outputs.commit != ''
         env:
+          TARGET: ${{ steps.target.outputs.commit }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
@@ -233,12 +243,12 @@ jobs:
               # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
               echo 'Install or update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`; afterwards the app updates itself.'
             } > "$RUNNER_TEMP/notes.md"
-            gh release create "$tag" "$dir/Tasks-$VERSION.zip" --target "$GITHUB_SHA" --latest=false \
+            gh release create "$tag" "$dir/Tasks-$VERSION.zip" --target "$TARGET" --latest=false \
               --title "Tasks for Mac $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
           if [ -f "$dir/appcast.xml" ] && [ "${feed:-0}" -le "$BUILD_NUMBER" ]; then
             if ! gh release view tasks-mac-appcast >/dev/null 2>&1; then
-              gh release create tasks-mac-appcast --target "$GITHUB_SHA" --latest=false --title "Tasks for Mac update feed" \
+              gh release create tasks-mac-appcast --target "$TARGET" --latest=false --title "Tasks for Mac update feed" \
                 --notes "Sparkle's update feed of Tasks for Mac; each version is its own tasks-mac-v release."
             fi
             gh release upload tasks-mac-appcast "$dir/appcast.xml" --clobber

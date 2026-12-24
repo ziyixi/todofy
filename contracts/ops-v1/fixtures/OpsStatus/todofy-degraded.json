@@ -22,27 +22,27 @@
   "signals": [
     {
       "code": "attention",
-      "severity": "warning",
+      "severity": "critical",
       "metrics": {
         "count": 2
       }
     },
     {
-      "code": "backup_stale",
-      "severity": "critical",
-      "metrics": {
-        "age_seconds": 792000,
-        "has_backup": 1
-      }
-    },
-    {
       "code": "gemini_budget_80",
-      "severity": "warning",
+      "severity": "critical",
       "metrics": {
         "used_tokens": 2460000,
         "reserved_tokens": 12000,
         "budget_tokens": 3000000,
         "percent": 82.4
+      }
+    },
+    {
+      "code": "backup_stale",
+      "severity": "warning",
+      "metrics": {
+        "age_seconds": 792000,
+        "has_backup": 1
       }
     },
     {

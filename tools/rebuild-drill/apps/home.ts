@@ -36,8 +36,10 @@ export const home: AppRebuild = {
       rows: (row) => row['dismissed_at'] === null,
     },
     'HomeState ops_items': {
-      why: 'each round brings the items up to date, and what opened or closed one after the copy comes again',
-      columns: ['active', 'evidence', 'last_seen'],
+      why:
+        'each round brings the items up to date (critical_at: since when an error is back on its open item), and one ' +
+        'opened or closed after the copy is so again',
+      columns: ['active', 'critical_at', 'evidence', 'last_seen'],
       // A round's time is its half-hour, and it may run a little later, after the copy was begun.
       rows: (row) => Number(row['state_at']) > copied.getTime() - HALF,
     },

@@ -18,7 +18,7 @@
 import {
   copyDue,
   copyFacts,
-  copySignals,
+  copyOps,
   evidenceSource,
   newestOf,
   partObjects,
@@ -42,7 +42,6 @@ import {
   type OpRunOutcome,
 } from '@ziyixi/ops-kit';
 import type { Job as JobReport } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { checkDue, checking, checkProgress, lastCheck, runCheck, startCheck, type CheckResult } from './check.ts';
 import {
   BACKUP_ROOT,
@@ -53,7 +52,7 @@ import {
   type BackupJob,
   type BackupStorage,
 } from './job.ts';
-import { manifestParts, verifyOps } from './verify.ts';
+import { manifestParts } from './verify.ts';
 
 export { checking, checkProgress, checkStarted, lastCheck, startCheck, type CheckResult } from './check.ts';
 
@@ -181,22 +180,15 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
   };
 }
 
-const SEVERITY = { critical: Severity.CRITICAL, warning: Severity.WARNING };
-
-/** What each part of the backup says, with the app's own severities: its counters and its conditions. */
-export function backupParts<S>(
-  { backup, verify, copy }: BackupReport,
-  now: number,
-  severity: { critical: S; warning: S },
-) {
-  return [
-    backupOps(backup, now, severity),
-    verifyOps(verify, severity.warning),
-    copySignals(copy, now, BACKUP_STALE_MS, severity.warning),
-  ] as const;
+/**
+ * What the backup and its second copy say: their counters and their conditions. An app with the operation
+ * `backup_verify` adds `verifyOps(report.verify)`.
+ */
+export function backupParts({ backup, copy }: BackupReport, now: number) {
+  return [backupOps(backup, now), copyOps(copy, now, BACKUP_STALE_MS)] as const;
 }
 
 /** A status's part about the backup (@ziyixi/ops-kit `joinParts`): counters, signals, the last backup's time, the job. */
 export function backupReport(report: BackupReport, now: number) {
-  return joinParts(...backupParts(report, now, SEVERITY), { jobs: report.job ? [report.job] : [] });
+  return joinParts(...backupParts(report, now), { jobs: report.job ? [report.job] : [] });
 }

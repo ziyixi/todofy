@@ -559,6 +559,21 @@ describe('flows (stage chains)', () => {
     expect(stage(down, 'parse')).toMatchObject({ level: 'critical', reason: 'maintenance_mode' });
   });
 
+  it('says why an app is down, not what that leaves undone', () => {
+    const reasonOf = (...codes: string[]) => {
+      const mail = withSignals(
+        'mail-hero',
+        codes.map((code) => signal(code, 'critical')),
+        'down',
+      );
+      return stage(flow('mail-to-task', { statuses: { ...healthyStatuses(), 'mail-hero': mail } }), 'parse').reason;
+    };
+    expect(reasonOf('delivery_failed', 'maintenance_mode')).toBe('maintenance_mode');
+    expect(reasonOf('delivery_failed', 'status_unavailable')).toBe('status_unavailable');
+    expect(reasonOf('delivery_failed', 'endpoint_blocked')).toBe('delivery_failed');
+    expect(reasonOf()).toBe('app_down');
+  });
+
   it('marks a failed canary stage critical and leaves the later stage unverified; a skip is 已暂停, an old run 未验证', () => {
     const today = '2026-09-29';
     const at = (outcome: 'ok' | 'failed' | 'skipped', stageId: 'start' | 'delivery' | 'consumer', code: string) =>

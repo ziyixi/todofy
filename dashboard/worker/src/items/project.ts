@@ -15,18 +15,18 @@
  * - A new identity is a `new` item, first seen at its first sighting. At ITEMS_MAX rows the oldest recovered item closed
  *   before the recurrence window makes room; without one the condition waits for a later run (counted `unavailable`).
  * - A present condition refreshes the item's evidence and marks it active; a changed signature (the strip's own:
- *   attention-state.ts; or another job among the failed ones, jobJoined) is written with a new etag, and a rise to
- *   critical sets critical_at, as the return of a critical condition does whose open item had recovered. Nothing is
- *   written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item opens again when
- *   its signature changed or its condition had recovered since; a harmless one when its signature changed or its time
- *   is over. Each opening is kept (`openings`): what comes back often is one to find the root cause of.
+ *   attention-state.ts; or another job among the failed ones, jobJoined) or severity is written with a new etag, and a
+ *   rise to critical sets critical_at, as the return of a critical condition does whose open item had recovered.
+ *   Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item opens
+ *   again when its signature changed or its condition had recovered since; a harmless one when its signature changed or
+ *   its time is over. Each opening is kept (`openings`): what comes back often is one to find the root cause of.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
- * - A shelved item whose shelving ended is new again, and one whose condition rose to critical or was joined by another
- *   failed job is at once: the owner set aside something else. A new or reopened item whose signal an operation on
- *   another item expected is linked to that item while the expectation holds.
- * - An open item whose error follows from one that is present (its card's `caused_by`) belongs to that one: `cause`
- *   names it, and nobody repairs the item itself.
+ * - A shelved item whose shelving ended is new again, and one whose condition changed and is critical now or was joined
+ *   by another failed job is at once: the owner set aside something else. A new or reopened item whose signal an
+ *   operation on another item expected is linked to that item while the expectation holds.
+ * - An open item whose error follows from one that is present, or was within CAUSE_GAP_MS (its card's `caused_by`),
+ *   belongs to that one: `cause` names it, and nobody repairs the item itself.
  * - A recovered condition's item records when (its evidence's `recovered` time). An open item whose condition has
  *   stayed away RECOVERED_CLOSE_MS since then is closed as recovered, unless `closable` keeps it (HomeState's: one a
  *   repair run holds, or one that keeps coming back and that no run has looked into). An owner's question has no
@@ -52,6 +52,12 @@ export const SIGHTING_GAP_MS = 2 * HOUR_MS;
  * (never from an old sighting: a source that could not be read for hours recovers only once read again).
  */
 export const RECOVERED_CLOSE_MS = 6 * HOUR_MS;
+
+/**
+ * An error stays the cause of others this long after it recovered: one that comes back at once never left (a daily job
+ * that looks again every hour), and what followed from it needs a moment to pass too.
+ */
+export const CAUSE_GAP_MS = HOUR_MS;
 
 /** The evidence time that records when the projection saw an item's condition recover. */
 export const RECOVERED_TIME = 'recovered';
@@ -214,13 +220,14 @@ function reopens(item: Item, changed: boolean, now: number): boolean {
 interface Seen {
   readonly reopen: boolean;
   readonly joined: boolean;
-  readonly severity: OpsSeverity;
+  /** Its condition is another one now, and critical. */
+  readonly risen: boolean;
 }
 
 /** The item with Home's own event for a condition seen again on it: a reopen, or the end of a shelving it outgrew. */
-function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, severity }: Seen): Item {
+function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, risen }: Seen): Item {
   if (reopen) return apply(store, found, { kind: 'reopen' }, now);
-  if (found.state === 'shelved' && (joined || (found.severity !== 'critical' && severity === 'critical')))
+  if (found.state === 'shelved' && (joined || risen))
     return apply(store, found, { kind: 'unshelve', risen: true }, now);
   return found;
 }
@@ -237,13 +244,15 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
   const evidence = withJoined(found.code, seen, joined ? iso(now) : found.evidence.times[JOINED_TIME]);
   const changed = found.signature !== wanted || joined;
   const reopen = reopens(found, changed, now);
-  const item = moved(run, found, { reopen, joined, severity: condition.severity });
+  const relabelled = found.severity !== condition.severity;
+  const risen = changed && relabelled && condition.severity === 'critical';
+  const item = moved(run, found, { reopen, joined, risen });
   const update: ItemUpdate = {
     ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
     ...(item.active ? {} : { active: true }),
     ...(reopen ? run.link(item.number, item.app, item.code) : {}),
     // A reopen took a new etag already.
-    ...(changed
+    ...(changed || relabelled
       ? {
           signature: wanted,
           severity: condition.severity,
@@ -324,10 +333,16 @@ function markRecovered(store: ItemStore, present: ReadonlySet<string>, resolved:
   }
 }
 
-/** Each open item's cause among the present errors, as its card names them; one never set up (`notYet`) causes nothing. */
-function joinCauses(store: ItemStore, cards: Cards, present: ReadonlySet<string>): void {
+/**
+ * Each open item's cause among the errors that are present or just recovered, as its card names them; one never set up
+ * (`notYet`) causes nothing.
+ */
+function joinCauses(run: ProjectionRun & Reading, present: ReadonlySet<string>): void {
+  const { store, now, cards, notYet } = run;
+  const recent = store.recoveredSince(now - CAUSE_GAP_MS).map((item) => key(item.app, item.code));
+  const causes = new Set([...present, ...recent].filter((id) => !notYet.has(id)));
   for (const item of store.list({ limit: ITEMS_MAX })) {
-    const cause = item.object === '' ? causeOf(cardOf(cards, item.app, item.code), item.app, present) : null;
+    const cause = item.object === '' ? causeOf(cardOf(cards, item.app, item.code), item.app, causes) : null;
     if (cause !== item.cause) store.update(item, { cause });
   }
 }
@@ -389,10 +404,14 @@ function projectCondition(
   counts.created++;
 }
 
-/** What the projection reads beside the conditions: the cards, and the errors (keyOf) of things never set up. */
+/**
+ * What the projection reads beside the conditions: the cards, the errors (keyOf) of things never set up, and those that
+ * open no item but may be why another is there (quiet.ts).
+ */
 export interface Reading {
   readonly cards: Cards;
   readonly notYet: ReadonlySet<string>;
+  readonly quiet: ReadonlySet<string>;
 }
 
 /** How a projection runs: `closable` (the default keeps every item) and whether a tick runs it (the default: one). */
@@ -408,7 +427,7 @@ export function projectItems(
   conditions: readonly InboxCondition[],
   now: number,
   resolved: Resolved,
-  { closable = () => false, tick = true, cards = [], notYet = new Set() }: ProjectionOptions = {},
+  { closable = () => false, tick = true, cards = [], notYet = new Set(), quiet = new Set() }: ProjectionOptions = {},
 ): Projection {
   return store.transaction(() => {
     const counts: Counts = { created: 0, reopened: 0, unavailable: 0, recovered: 0, held: 0 };
@@ -423,6 +442,7 @@ export function projectItems(
       counts,
       cards,
       notYet,
+      quiet,
       link: (number: number | null, app: string, code: string) => {
         const by = expected.get(key(app, code));
         return by === undefined || by.number === number
@@ -435,7 +455,7 @@ export function projectItems(
     sightings.save();
     const present = new Set(conditions.map((condition) => key(condition.source, condition.code)));
     markRecovered(store, present, resolved, now);
-    joinCauses(store, cards, new Set([...present].filter((id) => !notYet.has(id))));
+    joinCauses(run, new Set([...present, ...quiet]));
     for (const item of store.recoveredOpen()) {
       // An item that recovered before its time was recorded counts from its last sighting.
       const at = Date.parse(item.evidence.times[RECOVERED_TIME] ?? '');

@@ -14,7 +14,6 @@
  */
 import { copyStale, runCopy } from '@ziyixi/backup-copy';
 import { joinParts, statusSignal } from '@ziyixi/ops-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { findings, type Unrestored } from './findings.ts';
 import {
   backupHost,
@@ -196,7 +195,7 @@ export function storeReport(report: StoreReport, now: number) {
   const { restoring, unrestored } = report;
   const waits =
     restoring || unrestored
-      ? [statusSignal('maintenance_mode', Severity.CRITICAL, unrestored && !restoring ? { [unrestored.code]: 1 } : {})]
+      ? [statusSignal('maintenance_mode', unrestored && !restoring ? { [unrestored.code]: 1 } : {})]
       : [];
   return joinParts(backupReport(report, now), { signals: waits });
 }

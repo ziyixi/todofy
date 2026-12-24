@@ -832,7 +832,6 @@ guard = false
         self.assertEqual(loaded.entries[-1]["status"]["provider"], "fleet")
         # Home's binding is generated from the status: Fleet's one VpsOps, told the app by its props; never an Ops.
         self.assertEqual(catalog.ops_bindings_region(loaded), FLEET_BINDING.rstrip())
-        self.assertEqual(catalog.fleet_status_apps_region(loaded), "  'newsletter',")
         # The entry is the app's own (its workloads' part-of label names the same id).
         for change in [
             ('provider = "fleet"', 'provider = "other"'),

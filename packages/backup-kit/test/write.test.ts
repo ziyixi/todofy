@@ -388,14 +388,9 @@ it('fails a try after three failed steps and starts over an hour later, until it
       trigger: 'scheduled',
     })),
   );
-  expect(
-    backupOps(backup.backupStatus(storage, bucket.bucket).facts, NOW + BACKUP_STALE_MS + 1, {
-      critical: 'c',
-      warning: 'w',
-    }).signals,
-  ).toEqual([
-    { code: 'backup_stale', severity: 'c', metrics: { has_backup: 0 } },
-    { code: 'backup_failed', severity: 'w', metrics: {} },
+  expect(backupOps(backup.backupStatus(storage, bucket.bucket).facts, NOW + BACKUP_STALE_MS + 1).signals).toEqual([
+    { code: 'backup_stale', metrics: { has_backup: 0 } },
+    { code: 'backup_failed', metrics: {} },
   ]);
 });
 
@@ -471,13 +466,10 @@ it('stays complete when the cleanup after it fails, and says so', async () => {
 });
 
 it('says when backups stopped, whatever the last job did, and that one failed until one succeeds', () => {
-  const severity = { critical: 'c', warning: 'w' };
   const now = NOW + 30 * 86_400_000;
   const old = now - BACKUP_STALE_MS;
   const codes = (facts: Partial<BackupFacts>) =>
-    backupOps({ status: 'ok', last_backup_at: null, since: null, ...facts }, now, severity).signals.map(
-      ({ code }) => code,
-    );
+    backupOps({ status: 'ok', last_backup_at: null, since: null, ...facts }, now).signals.map(({ code }) => code);
   for (const status of ['ok', 'running', 'failed'] as const) {
     const failed = status === 'failed' ? ['backup_failed'] : [];
     expect(codes({ status, last_backup_at: old, since: 0 }), status).toEqual(failed);
@@ -486,9 +478,9 @@ it('says when backups stopped, whatever the last job did, and that one failed un
   }
   expect(codes({ status: 'running', last_backup_at: now, retrying: true })).toEqual(['backup_failed']);
   expect(codes({ status: 'never' })).toEqual([]);
-  expect(backupOps({ status: 'ok', last_backup_at: old - 1000, since: 0 }, now, severity)).toMatchObject({
+  expect(backupOps({ status: 'ok', last_backup_at: old - 1000, since: 0 }, now)).toMatchObject({
     counters: { backup_age_seconds: BACKUP_STALE_MS / 1000 + 1 },
-    signals: [{ severity: 'c', metrics: { age_seconds: BACKUP_STALE_MS / 1000 + 1, has_backup: 1 } }],
+    signals: [{ code: 'backup_stale', metrics: { age_seconds: BACKUP_STALE_MS / 1000 + 1, has_backup: 1 } }],
   });
 });
 

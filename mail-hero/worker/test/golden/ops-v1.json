@@ -69,14 +69,6 @@
     },
     "signals": [
       {
-        "code": "backup_stale",
-        "severity": "critical",
-        "metrics": {
-          "age_seconds": 144000,
-          "has_backup": 1
-        }
-      },
-      {
         "code": "endpoint_blocked",
         "severity": "critical",
         "metrics": {
@@ -87,9 +79,26 @@
         "since": "2026-09-29T10:02:11.000Z"
       },
       {
-        "code": "force_send_paused",
+        "code": "parse_failed",
+        "severity": "critical",
+        "metrics": {
+          "count": 2
+        }
+      },
+      {
+        "code": "pending_stale",
+        "severity": "critical",
+        "metrics": {
+          "oldest_age_seconds": 7200
+        }
+      },
+      {
+        "code": "backup_stale",
         "severity": "warning",
-        "metrics": {}
+        "metrics": {
+          "age_seconds": 144000,
+          "has_backup": 1
+        }
       },
       {
         "code": "ingest_quota_80",
@@ -103,26 +112,12 @@
         }
       },
       {
-        "code": "parse_failed",
-        "severity": "warning",
-        "metrics": {
-          "count": 2
-        }
-      },
-      {
-        "code": "pending_stale",
-        "severity": "warning",
-        "metrics": {
-          "oldest_age_seconds": 7200
-        }
-      },
-      {
-        "code": "send_paused",
-        "severity": "warning",
+        "code": "backup_active",
+        "severity": "info",
         "metrics": {}
       },
       {
-        "code": "backup_active",
+        "code": "force_send_paused",
         "severity": "info",
         "metrics": {}
       },
@@ -137,6 +132,11 @@
         "metrics": {
           "seconds_left": 3600
         }
+      },
+      {
+        "code": "send_paused",
+        "severity": "info",
+        "metrics": {}
       }
     ],
     "counters": {
@@ -185,14 +185,6 @@
     },
     "signals": [
       {
-        "code": "backup_stale",
-        "severity": "critical",
-        "metrics": {
-          "age_seconds": 360000,
-          "has_backup": 0
-        }
-      },
-      {
         "code": "capacity_95",
         "severity": "critical",
         "metrics": {
@@ -201,6 +193,13 @@
           "limit_bytes": 5368709120,
           "percent": 100,
           "capacity_accounting_available": 1
+        }
+      },
+      {
+        "code": "delivery_failed",
+        "severity": "critical",
+        "metrics": {
+          "count": 1
         }
       },
       {
@@ -218,23 +217,33 @@
         "metrics": {}
       },
       {
-        "code": "delivery_failed",
-        "severity": "warning",
+        "code": "parse_failed",
+        "severity": "critical",
         "metrics": {
           "count": 1
         }
       },
       {
-        "code": "endpoint_paused",
-        "severity": "warning",
+        "code": "pending_stale",
+        "severity": "critical",
         "metrics": {
-          "waiting_deliveries": 1
+          "oldest_age_seconds": 10800
         }
       },
       {
-        "code": "force_send_paused",
+        "code": "policy_error",
+        "severity": "critical",
+        "metrics": {
+          "count": 1
+        }
+      },
+      {
+        "code": "backup_stale",
         "severity": "warning",
-        "metrics": {}
+        "metrics": {
+          "age_seconds": 360000,
+          "has_backup": 0
+        }
       },
       {
         "code": "ingest_quota_80",
@@ -248,33 +257,19 @@
         }
       },
       {
-        "code": "parse_failed",
-        "severity": "warning",
-        "metrics": {
-          "count": 1
-        }
-      },
-      {
-        "code": "pending_stale",
-        "severity": "warning",
-        "metrics": {
-          "oldest_age_seconds": 10800
-        }
-      },
-      {
-        "code": "policy_error",
-        "severity": "warning",
-        "metrics": {
-          "count": 1
-        }
-      },
-      {
-        "code": "send_paused",
-        "severity": "warning",
+        "code": "backup_active",
+        "severity": "info",
         "metrics": {}
       },
       {
-        "code": "backup_active",
+        "code": "endpoint_paused",
+        "severity": "info",
+        "metrics": {
+          "waiting_deliveries": 1
+        }
+      },
+      {
+        "code": "force_send_paused",
         "severity": "info",
         "metrics": {}
       },
@@ -289,6 +284,11 @@
         "metrics": {
           "seconds_left": 3600
         }
+      },
+      {
+        "code": "send_paused",
+        "severity": "info",
+        "metrics": {}
       }
     ],
     "counters": {
@@ -338,14 +338,14 @@
     "signals": [
       {
         "code": "inbound_silent",
-        "severity": "warning",
+        "severity": "critical",
         "metrics": {
           "age_seconds": 144000
         }
       },
       {
         "code": "ingest_rejecting",
-        "severity": "warning",
+        "severity": "critical",
         "metrics": {
           "count": 2
         }
