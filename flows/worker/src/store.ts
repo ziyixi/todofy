@@ -353,8 +353,9 @@ export class Store extends MeteredStore {
     return this.count("SELECT COUNT(*) n FROM runs WHERE state='running'");
   }
 
-  failedCount(): number {
-    return this.count("SELECT COUNT(*) n FROM runs WHERE state='failed'");
+  /** Of the last seven days: an older one is history on the runs page, not something to look at now. */
+  failedCount(now: number): number {
+    return this.count("SELECT COUNT(*) n FROM runs WHERE state='failed' AND ended>=?", now - 7 * DAY);
   }
 
   lastRunTime(flow: string): number | null {
