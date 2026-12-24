@@ -2547,13 +2547,19 @@ exec "$SYNTHETIC_GIT" "$@"
             steps.index(step),
         )
         self.assertLess(steps.index(step), names.index("Build and test private targets"))
-        for present, failing in ((False, ""), (True, ""), (True, "node")):
-            with self.subTest(present=present, failing=failing), tempfile.TemporaryDirectory() as directory:
+        for present, failing, older in ((False, "", False), (True, "", False), (True, "node", False), (True, "", True)):
+            with (
+                self.subTest(present=present, failing=failing, older=older),
+                tempfile.TemporaryDirectory() as directory,
+            ):
                 temporary = Path(directory)
                 work = temporary / "work"
                 (work / "private/ops").mkdir(parents=True)
                 if present:
                     (work / "private/ops/generate.py").write_text("")
+                if older:
+                    (work / "tools/service-catalog").mkdir(parents=True)
+                    (work / "tools/service-catalog/fix_splits.py").write_text("")
                 tools = temporary / "bin"
                 tools.mkdir()
                 calls = temporary / "calls.log"
@@ -2581,6 +2587,10 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertEqual(result.returncode == 0, failing == "", result.stderr)
                 logged = calls.read_text().splitlines() if calls.exists() else []
+                if older:
+                    self.assertIn("fix_splits.py --private private --output", logged.pop(2))
+                    self.assertRegex(logged[4], r" \S+private-catalog\S+ \S+fix-splits\S+ \S+private-signals")
+                    logged[4] = re.sub(r"\S+fix-splits\S+ ", "", logged[4])
                 self.assertEqual(
                     [line.split()[0] for line in logged],
                     ["python3", "python3", "python3", "bazel", "node"] if present else [],
