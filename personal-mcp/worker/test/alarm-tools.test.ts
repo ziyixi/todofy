@@ -75,6 +75,97 @@ it('needs one alarm for the tasks of one time, on the days they come', () => {
   ]);
 });
 
+/** What `alarmsFor` answers for tasks given as [channel, cron in the tasks' zone, valid_minutes]. */
+function alarmsOf(tasks: Record<string, [channel: string, cron: string, valid?: number]>) {
+  const wanted = Object.entries(tasks).map(([task, [channel, cron, valid_minutes]]) => ({
+    task,
+    channel,
+    schedule: parseSchedule(zone(cron)) ?? expect.fail(cron),
+    valid_minutes,
+  }));
+  return alarmsFor(wanted, START).map(({ channel, time, days, tasks: names, make_up }) => [
+    channel,
+    time,
+    days === 'daily' ? days : days.join(' '),
+    names.join(' '),
+    ...(make_up ? ['make-up'] : []),
+  ]);
+}
+
+it('adds an alarm for missed runs only where the channel has no later one in time, after all the others', () => {
+  const tasks: Parameters<typeof alarmsOf>[0] = {
+    early: ['A', '30 7 * * *', 270],
+    friday: ['A', '0 13 * * 5', 188],
+    daily: ['B', '30 7 * * *', 579],
+    monthly: ['B', '30 7 1 * *', 2880],
+    yearly: ['B', '30 7 1 3 *', 10_080],
+    sunday: ['B', '47 19 * * 0', 2880],
+    report: ['C', '33 10 * * *', 630],
+    round: ['C', '33 10,21 * * *', 40],
+  };
+  expect(alarmsOf(tasks)).toEqual([
+    ['A', '07:30', 'daily', 'early'],
+    ['A', '13:00', 'Fri', 'friday'],
+    ['B', '07:30', 'daily', 'daily monthly yearly'],
+    ['B', '19:47', 'Sun', 'sunday'],
+    ['C', '10:33', 'daily', 'report round'],
+    ['C', '21:33', 'daily', 'round'],
+    ['A', '09:30', 'daily', 'early', 'make-up'],
+    ['A', '15:00', 'Fri', 'friday', 'make-up'],
+    ['B', '09:30', 'daily', 'daily', 'make-up'],
+    ['C', '12:33', 'daily', 'report', 'make-up'],
+  ]);
+  // In one conversation the other tasks' alarms come in time for most of them, for the report on Friday and Sunday.
+  const together = Object.fromEntries(
+    Object.entries(tasks).map(([task, [, cron, valid]]) => [task, ['A', cron, valid] as [string, string, number]]),
+  );
+  expect(alarmsOf(together).filter((alarm) => alarm.length > 4)).toEqual([
+    ['A', '12:33', 'Mon Tue Wed Thu Sat', 'report', 'make-up'],
+    ['A', '15:00', 'Fri', 'friday', 'make-up'],
+  ]);
+});
+
+it.each([
+  ['none for a task that is not made up', { a: ['A', '0 8 * * *'] }, []],
+  ['none when a cut-off run is known too late', { a: ['A', '0 8 * * *', 91] }, []],
+  ['one halfway when two hours are too late', { a: ['A', '0 8 * * *', 110] }, ['09:40 daily a']],
+  [
+    'one for an alarm exactly 90 minutes on, which is too early',
+    { a: ['A', '0 8 * * *', 200], b: ['A', '30 9 * * *'] },
+    ['10:00 daily a'],
+  ],
+  ['none for one a minute later', { a: ['A', '0 8 * * *', 200], b: ['A', '31 9 * * *'] }, []],
+  ['one for an alarm at the very end', { a: ['A', '0 8 * * *', 200], b: ['A', '20 11 * * *'] }, ['10:00 daily a']],
+  ['none for an alarm of the week’s next day', { a: ['A', '0 23 * * 6', 720], b: ['A', '0 7 * * 0'] }, []],
+  ['one past midnight, on the next day', { a: ['A', '0 23 * * 6', 300] }, ['01:00 Sun a']],
+  ['one for two tasks it helps', { a: ['A', '0 8 * * *', 200], b: ['A', '20 8 * * *', 200] }, ['10:00 daily a b']],
+  [
+    'one for each day without another alarm',
+    { a: ['A', '0 8 * * 1-5', 200], b: ['A', '0 10 * * 2'] },
+    ['10:00 Mon Wed Thu Fri a'],
+  ],
+  ['none past the task’s next time', { a: ['A', '0 8,9 * * *', 60] }, []],
+  ['none from another channel’s alarm', { a: ['A', '0 8 * * *', 200], b: ['B', '0 10 * * *'] }, ['10:00 daily a']],
+] as [string, Parameters<typeof alarmsOf>[0], string[]][])('asks for %s', (_label, tasks, wanted) => {
+  const extra = alarmsOf(tasks).filter((alarm) => alarm.at(-1) === 'make-up');
+  expect(extra.map(([, time, days, names]) => [time, days, names].join(' '))).toEqual(wanted);
+});
+
+it('keeps the same alarms over the weeks, across a change of clocks', () => {
+  const tasks = [
+    { task: 'week', schedule: parseSchedule(zone('52 19 * * 3')) ?? expect.fail(), valid_minutes: 720 },
+    { task: 'night', schedule: parseSchedule(zone('0 20 * * 6')) ?? expect.fail(), valid_minutes: 720 },
+    { task: 'day', schedule: parseSchedule(zone('30 7 * * *')) ?? expect.fail(), valid_minutes: 270 },
+    { task: 'month', schedule: parseSchedule(zone('0 12 31 * *')) ?? expect.fail(), valid_minutes: 60 },
+  ];
+  const first = alarmsFor(tasks, START);
+  // Clocks go forward on 2027-03-14 and back on 2027-11-07.
+  for (let now = Date.parse('2027-02-10T00:10:00Z'); now < Date.parse('2027-03-16T00:00:00Z'); now += HOUR)
+    expect(alarmsFor(tasks, now), new Date(now).toISOString()).toEqual(first);
+  for (let now = Date.parse('2027-10-06T00:10:00Z'); now < Date.parse('2027-11-09T00:00:00Z'); now += HOUR)
+    expect(alarmsFor(tasks, now), new Date(now).toISOString()).toEqual(first);
+});
+
 it('hands out what is due, the most urgent first, each once, and a missed one with the next alarm', () => {
   const { records, next, done } = setup();
   handOver(records, START);
@@ -280,7 +371,7 @@ function twoChannels() {
   records.schedules.sync('A', [listed('alpha', '30 7 * * *')], START, 'claude');
   records.schedules.sync('B', [listed('beta', '30 7 * * *', 'ops_round', 90)], START, 'claude');
   records.schedules.hand(['alpha', 'beta'], 'claude', START);
-  records.texts.set('alpha', 'Synthetic alpha work.', 'claude', START);
+  for (const task of ['alpha', 'beta']) records.texts.set(task, `Synthetic ${task} work.`, 'claude', START);
   const now = () => START + HOUR;
   const as = (client: string) => {
     const call = createToolCaller(
@@ -305,6 +396,52 @@ it.each([30, 61])('leaves another channel untouched at minute %i, whether due or
   // Reading at the original time reveals any run written by B without settling A up to now.
   expect(records.schedules.registered(START).find(({ task }) => task === 'alpha')?.runs).toEqual([]);
   expect(nextFor(records, 'claude', now, 'A')).toMatchObject({ task: 'alpha', channel: 'A', trial: false });
+});
+
+it('leaves a missed run to its own channel, whose make-up alarm does it once and is silent otherwise', async () => {
+  const records = createTestRecords();
+  records.schedules.sync('A', [listed('early', '30 7 * * *', 'checkin', 270)], START, 'claude');
+  records.schedules.sync('C', [listed('report', '33 10 * * *', 'ops_brief', 630)], START, 'claude');
+  records.schedules.hand(['early', 'report'], 'claude', START);
+  let now = START;
+  const call = createToolCaller(
+    'alarms',
+    (server) => {
+      registerAlarmTools(server, records, () => now);
+      registerScheduleFinish(server, records, 'main', () => now);
+    },
+    'claude-ai',
+  );
+  const ring = async (time: string, channel: string) => {
+    now = Date.parse(`2026-12-${time}:00-08:00`);
+    return (await call('schedule_next', { channel })).result?.structuredContent;
+  };
+  // Tuesday's 07:30 alarm never came: the other channel's one passes it by, and the make-up alarm does it.
+  expect(await ring('22T09:30', 'A')).toMatchObject({ task: 'early', due_at: '2026-12-22T15:30:00.000Z' });
+  await call('schedule_finish', { task: 'early', outcome: 'done' });
+  expect(await ring('22T09:31', 'A')).toMatchObject({ task: null });
+  expect(await ring('22T10:33', 'C')).toMatchObject({ task: 'report' });
+  await call('schedule_finish', { task: 'report', outcome: 'done' });
+  // Wednesday's is missed as well, and this time the other channel rings first.
+  expect(await ring('23T10:33', 'C')).toMatchObject({ task: 'report' });
+  await call('schedule_finish', { task: 'report', outcome: 'done' });
+  expect(await ring('23T10:34', 'C')).toMatchObject({ task: null });
+  expect(await ring('23T11:00', 'A')).toMatchObject({ task: 'early', due_at: '2026-12-23T15:30:00.000Z' });
+  // Thursday's started and was cut off: two hours after its time it is owed.
+  expect(await ring('24T07:35', 'A')).toMatchObject({ task: 'early' });
+  expect(await ring('24T09:30', 'A')).toMatchObject({ task: 'early', due_at: '2026-12-24T15:30:00.000Z' });
+});
+
+it('gives no run to two alarms that ring at the same moment', async () => {
+  const { old } = twoChannels();
+  const channels = ['A', 'B', 'A', 'B', undefined, 'A', 'B'];
+  const answers = await Promise.all(channels.map((channel) => old('schedule_next', { channel })));
+  expect(
+    answers
+      .map(({ task }) => task)
+      .filter((task) => task !== null)
+      .sort(),
+  ).toEqual(['alpha', 'beta']);
 });
 
 it('lets two alarms interleave and sends each back to its own channel after a real run', async () => {
@@ -366,15 +503,41 @@ it('tries only the requested channel, following use back from the other connecti
   expect(done['instructions']).toContain('要现在换过来吗');
 });
 
-it('stays silent on unknown or stopped channels even immediately after the last successful trial', () => {
+it('stays silent on a channel whose tasks are all stopped, even right after the last successful trial', () => {
   const { records, now } = twoChannels();
   records.schedules.set({ task: 'beta', enabled: false }, 'claude', START);
   records.trials.begin('alpha', 'chatgpt', START);
   records.trials.finish('alpha', 'chatgpt', 'done', null, now());
   expect(nextFor(records, 'chatgpt', now(), 'A')['instructions']).toContain('要现在换过来吗');
-  for (const channel of ['B', 'unknown']) {
-    const answer = nextFor(records, 'chatgpt', now(), channel);
-    expect(answer['instructions']).toContain('什么都不要说');
-    expect(answer).toMatchObject({ task: null, channel });
+  const answer = nextFor(records, 'chatgpt', now(), 'B');
+  expect(answer['instructions']).toContain('什么都不要说');
+  expect(answer).toMatchObject({ task: null, channel: 'B' });
+});
+
+it('refuses a channel no task is in with a code, and starts nothing', async () => {
+  const { records, now } = twoChannels();
+  const call = createToolCaller(
+    'alarms',
+    (server) => {
+      registerAlarmTools(server, records, now);
+    },
+    'claude-ai',
+  );
+  for (const channel of ['C', 'a', 'own']) {
+    const { result, error } = await call('schedule_next', { channel });
+    expect(JSON.stringify(result ?? error)).toContain('unknown_channel');
+    expect(result?.structuredContent).toBeUndefined();
   }
+  expect(nextFor(records, 'claude', now())).toMatchObject({ trial: false });
+  // The channel a task has left is unknown too: its old alarm says so instead of staying silent.
+  records.schedules.set({ task: 'beta', channel: 'A' }, 'claude', START);
+  expect(() => nextFor(records, 'claude', now(), 'B')).toThrow('unknown_channel');
+});
+
+it('hands out no trial of the ops round while its text is not kept, as a real run could not be done', () => {
+  const records = createTestRecords();
+  records.schedules.sync('A', [listed('round', '33 10,21 * * *', 'ops_round', 40)], START, 'claude');
+  expect(nextFor(records, 'chatgpt', START)).toMatchObject({ task: null });
+  records.texts.set('round', 'Synthetic round work.', 'claude', START);
+  expect(nextFor(records, 'chatgpt', START)).toMatchObject({ task: 'round', trial: true, work: ROUND_TRIAL });
 });

@@ -35,15 +35,26 @@ entry in `alarms`, set an alarm in that channel with the entry's time, zone, day
 need separate alarms even at the same time. In one channel and zone, tasks due within ten minutes of the first share
 the last time in that group. For example, 07:30 and 07:40 share the 07:40 alarm. A 07:41 task needs another one.
 
+A missed run waits for the next alarm of its channel. Where none rings between 90 minutes after the task's time (a run
+that was cut off counts as unfinished only then) and the end of its `valid_minutes`, `alarms` holds one more, two hours
+after that time and marked `make_up`. It has the same prompt and says nothing when nothing was missed. These come last in
+the list, so that an assistant with a limited number of alarms sets the others first. A change of a task's time or rule
+can add or remove one.
+
 Each alarm calls `schedule_next` with its channel, works through the returned tasks one at a time and finishes each
 with `schedule_finish`. After a `use` redirect, report the finish on the named connection and return to the original
 connection with the same channel. A null task still carries `instructions`. Follow them and end the run, usually in
 silence. Only an alarm may claim tasks. Use `schedule_list` to check progress from a conversation.
 
-The top-level `alarm_prompt` remains for global alarms. A call without a channel can take work from **any** channel.
+An assistant with a single conversation sets the times in `alarms_one_chat`, all with the top-level `alarm_prompt`,
+which names no channel. A call without a channel can take work from **any** channel.
 When replacing global alarms, refresh the tool catalog, read `assistant_setup` again and have the owner stop the old
 global alarms once the new alarms are ready. Check the next natural runs and their message destinations. A successful
 setup call alone cannot show where a message went.
+
+A channel no task is in, for example after its last task moved elsewhere, is refused with `unknown_channel`: the alarm
+has to be set again. A channel whose tasks are all stopped stays silent. A task that was given no channel (`own`) is done
+by no other channel's alarm, so `assistant_check` names it under `tasks_channel`.
 
 `schedule_set` answers with the updated alarms. After changing a task's channel or time, check that each alarm still
 has a matching destination and prompt.

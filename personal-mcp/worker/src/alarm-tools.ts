@@ -6,10 +6,10 @@
  */
 import { type McpServer, ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { alarmPrompt, alarmsFor, nextCall } from './alarms.ts';
+import { ALARM_PROMPT, alarmPrompt, alarmsFor, type AlarmTask, nextCall } from './alarms.ts';
 import { assistantOf, UNNAMED } from './assistants.ts';
 import { parseSchedule } from './cron.ts';
-import { type RegisteredTask, RUNNING_MS } from './schedules.ts';
+import { cronOf, type RegisteredTask, RUNNING_MS } from './schedules.ts';
 import { type AssistantRecordStores, identifier, line, RULE_FIELDS, slug, WRITE } from './schedule-tools.ts';
 import { RUN_MEMORY, withMemory } from './run-memory.ts';
 import { localAnswer } from './source-tools.ts';
@@ -48,13 +48,24 @@ const TRIED_ALL =
 
 type TrialTask = Pick<RegisteredTask, 'task' | 'channel' | 'name' | 'evidence'>;
 
-/** The alarms the enabled tasks need. */
+/**
+ * The alarms the enabled tasks need, each with the prompt for its channel. `alarms_one_chat` are the times for an
+ * assistant that has a single conversation: all of them take `alarm_prompt`, which names no channel.
+ */
 export function alarms(stores: AssistantRecordStores, now: number) {
-  const tasks = stores.schedules.enabledTasks().flatMap(({ task, channel, cron, zone }) => {
-    const schedule = parseSchedule(`CRON_TZ=${zone} ${cron}`);
-    return schedule === null ? [] : [{ task, channel, schedule }];
+  const tasks = stores.schedules.enabledTasks().flatMap((row): AlarmTask[] => {
+    const schedule = parseSchedule(cronOf(row));
+    const valid_minutes = row.make_up === 'none' ? undefined : row.valid_minutes;
+    return schedule === null ? [] : [{ task: row.task, channel: row.channel, schedule, valid_minutes }];
   });
-  return alarmsFor(tasks, now).map((alarm) => ({ ...alarm, prompt: alarmPrompt(alarm.channel) }));
+  return {
+    alarms: alarmsFor(tasks, now).map((alarm) => ({ ...alarm, prompt: alarmPrompt(alarm.channel) })),
+    alarm_prompt: ALARM_PROMPT,
+    alarms_one_chat: alarmsFor(
+      tasks.map((task) => ({ ...task, channel: undefined })),
+      now,
+    ),
+  };
 }
 
 /** The next task `who` is to try, started; null when each was tried just now or has no text to go by. */
@@ -67,10 +78,12 @@ function nextTrial(
 ): Record<string, unknown> | null {
   for (const { task, name, evidence, channel: target } of others) {
     if (channel !== undefined && target !== channel) continue;
-    const text = evidence === 'ops_round' ? ROUND_TRIAL : (stores.texts.get(task)?.text ?? null);
+    // Without a stored text no real run could be done either, the ops round's included.
+    const text = stores.texts.get(task)?.text ?? null;
     if (text === null || !stores.trials.wanted(task, who, now)) continue;
     stores.trials.begin(task, who, now);
-    return { task, name, channel, trial: true, due_at: null, work: text, instructions: trialInstructions(channel) };
+    const work = evidence === 'ops_round' ? ROUND_TRIAL : text;
+    return { task, name, channel, trial: true, due_at: null, work, instructions: trialInstructions(channel) };
   }
   return null;
 }
@@ -87,13 +100,22 @@ function triedAll(stores: AssistantRecordStores, who: string, now: number, other
   );
 }
 
-/** Resume with the alarm's original scope, even if an unscoped alarm picked a task in a particular channel. */
+/**
+ * Resume with the alarm's original scope, even if an unscoped alarm picked a task in a particular channel. A channel no
+ * task was ever in is refused: its alarm would stay silent for good, as if there were nothing to do.
+ */
 export function nextFor(
   stores: AssistantRecordStores,
   who: string,
   now: number,
   channel?: string,
 ): Record<string, unknown> {
+  if (channel !== undefined && !stores.schedules.hasChannel(channel))
+    throw new ProtocolError(
+      -32602,
+      'unknown_channel: no scheduled task has this channel, so nothing was started. Tell the owner in one sentence that this alarm has to be set again from assistant_setup.',
+      { reason: 'unknown_channel' },
+    );
   const run = stores.schedules.next(who, now, channel);
   const tasks = stores.schedules.enabledTasks();
   if (run !== null) {
@@ -121,7 +143,7 @@ export function registerAlarmTools(
     {
       title: 'Take the next scheduled task',
       description:
-        'Only for an alarm, never a conversation. Starts one due task or trial. Follow work and instructions. Repeat with the same channel, or keep omitting it for all channels. Follow the final instructions on task null.',
+        'Only for an alarm, never a conversation. Starts one due or missed task, or a trial. Follow work and instructions. Repeat with the same channel, or keep omitting it for all channels. An unknown channel is an error. Follow the final instructions on task null.',
       inputSchema: z.strictObject({
         channel: identifier.optional().describe('Exact channel from the alarm. Omit to drain all channels.'),
       }),
@@ -138,7 +160,7 @@ export function registerAlarmTools(
     {
       title: 'Change a scheduled task',
       description:
-        "Only at the owner's request, add, change or stop a task. New tasks need name and cron. Omit channel to keep it (own for new tasks). Use each returned alarm's prompt in its channel.",
+        "Only at the owner's request, add, change or stop a task. New tasks need name and cron, and the channel they speak in (own, the default, is none). Omit channel to keep it. Set each returned alarm with its prompt in its channel, those with make_up too.",
       inputSchema: z.strictObject({
         task: slug,
         channel: identifier.optional().describe('Keep the existing channel if omitted. New tasks default to own.'),
@@ -158,7 +180,7 @@ export function registerAlarmTools(
         const set = stores.schedules.set(change, who ?? UNNAMED, at);
         if (known !== undefined && change.channel !== undefined && change.channel !== known.channel)
           stores.trials.forget([change.task]);
-        return { task: change.task, ...set, alarms: alarms(stores, at) };
+        return { task: change.task, ...set, ...alarms(stores, at) };
       }),
   );
 }

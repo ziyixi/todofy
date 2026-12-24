@@ -27,7 +27,8 @@ by Home. None of them is registered, started or made up from here, nor the other
 
 For [alarms](assistant-switch.md#alarms), `schedule_next({channel})` replaces the first two steps. An explicit
 channel limits due runs, owed runs and trials to that exact channel. The task that expires soonest comes first.
-A missed run can be made up at the next alarm in the same channel. Each continuation uses the original arguments,
+A missed run is made up at the next alarm in the same channel, and where that comes too late,
+[an alarm of its own](assistant-switch.md#alarms) is asked for. Each continuation uses the original arguments,
 including after a `schedule_finish` on another connection. A global alarm uses `schedule_next({})` throughout and
 can take work across channels.
 
@@ -65,14 +66,13 @@ cron as it is there (`CRON_TZ=<zone> <five fields>`, or five fields in UTC; read
 [croner](https://croner.56k.guru), at most hourly). A new task is registered, a changed one follows its new time from
 then on, one the list leaves out is stopped. The assistant calls it after it creates, changes or stops a task, and when
 a start answers `sync_due` (a week since the last one). `schedule_list` reads the registry. At most 40 tasks; runs are
-kept for 120 days.
+kept for 120 days, and each task's last done one for good.
 
 `schedule_set(task, …)` adds, changes or stops a task where the registry is the only schedule. An omitted `channel`
-keeps the existing channel or defaults to `own` for a new task. Both `schedule_set` and `schedule_next` use the
-`schedule_sync` channel format of 1–64 ASCII letters, digits, underscores or hyphens. Home reads the same channel on each task and can filter its view without changing dispatch.
-Moving a task keeps its
-assistant, watch start, runs and rule. The move clears that task’s old trials so a new assistant has to prove it can
-run in the new channel.
+keeps the existing channel; a new task then gets `own`, which is none. Both `schedule_set` and `schedule_next` use the
+`schedule_sync` channel format of 1–64 ASCII letters, digits, underscores or hyphens. Home reads the same channel on each
+task and can filter its view without changing dispatch. Moving a task keeps its assistant, watch start, runs and rule.
+The move clears that task’s old trials so a new assistant has to prove it can run in the new channel.
 
 A task's key is its own, not an assistant's. `assistant` is a short code for whose it is now, or null when that is not
 known, which stops nothing. `assistant_take_over` moves it, and its past runs and rule stay. Only the assistant in charge
