@@ -827,7 +827,7 @@ private struct RecordRow: View {
     }
 
     var body: some View {
-        let time = entry.source == .timer ? entry.startTime?.formatted(date: .omitted, time: .shortened) : nil
+        let time = entry.source == .timer ? entry.startTime.map { TaskDates.clock($0, model.plan.timeZone) } : nil
         HStack(spacing: 6) {
             Text(time ?? "—").font(.system(size: 13)).foregroundStyle(Palette.muted).monospacedDigit()
                 .frame(width: 40, alignment: .leading)

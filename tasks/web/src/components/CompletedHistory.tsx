@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCheck } from 'lucide-react';
 import { api } from '../api';
+import { LOCALE } from '../dates';
 import { useLatestRead } from '../useLatestRead';
 import { displayedTitle } from '@ziyixi/planning-ui/domain';
 import type { Completion } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
@@ -38,7 +39,9 @@ export function CompletedHistory({ onOpen }: { onOpen: (id: string) => void }) {
         <button className="completion-row" key={item.id} onClick={() => onOpen(item.taskId)}>
           <CheckCheck size={17} />
           <span>{displayedTitle(item.title)}</span>
-          <time>{item.completeTime ? new Date(Number(item.completeTime.seconds) * 1000).toLocaleString() : ''}</time>
+          <time>
+            {item.completeTime ? new Date(Number(item.completeTime.seconds) * 1000).toLocaleString(LOCALE) : ''}
+          </time>
         </button>
       ))}
       {!busy && !error && !items.length && <p className="empty-copy">No recorded completions yet.</p>}

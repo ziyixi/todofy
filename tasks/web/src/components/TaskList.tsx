@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import type { Section } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { Catalog, Task } from '../api';
-import { dateLabel, todayDate } from '../dates';
+import { dateLabel, LOCALE, todayDate } from '../dates';
 import type { RowPlace } from '../task-rows';
 import { groupTasks, isOverdueGroup, type GroupBy } from '../task-groups';
 import { TaskTreeRow } from './TaskTreeRow';
@@ -196,7 +196,7 @@ export function TaskList({
     const date = new Date(`${key}T12:00:00`);
     return key < today
       ? `Overdue · ${dateLabel(key, today)}`
-      : `${dateLabel(key, today)} · ${date.toLocaleDateString(undefined, { weekday: 'long' })}`;
+      : `${dateLabel(key, today)} · ${date.toLocaleDateString(LOCALE, { weekday: 'long' })}`;
   }
   function tools(key: string, items: Task[]) {
     if (onReschedule && isOverdueGroup(key, groupBy, today))

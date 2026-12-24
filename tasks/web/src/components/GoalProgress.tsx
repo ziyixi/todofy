@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import type { GoalProgress as Progress } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
-import { api, describeError } from '../api';
+import { api, changedElsewhere, describeError, ReadAgain } from '../api';
 import { dateLabel, todayDate } from '../dates';
 import { useGoalForm } from '../useGoalForm';
 import { ConfirmCard } from './ConfirmCard';
@@ -84,17 +84,30 @@ export function GoalProgress({
   const [deleting, setDeleting] = useState<Progress>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [deleteRequest, setDeleteRequest] = useState('');
+  /** One request ID for each version of a note, so a delete whose answer was lost is sent again as the same one. */
+  const request = useRef({ version: '', id: '' });
+  /** After a refusal because the note changed elsewhere: the next press deletes it as it is now, if it still exists. */
+  async function readAgain(note: Progress) {
+    const latest = await currentNote(keyResultId, note);
+    await onChanged();
+    setDeleting(latest);
+    throw new ReadAgain();
+  }
   async function remove() {
     if (!deleting) return;
     setBusy(true);
     setError('');
+    // The list may have been read again since the card opened.
+    const note = entries.find((entry) => entry.id === deleting.id) ?? deleting;
+    const version = `${note.name} ${note.etag}`;
+    if (request.current.version !== version) request.current = { version, id: crypto.randomUUID() };
     try {
-      await api.deleteGoalProgress({
-        name: deleting.name,
-        etag: deleting.etag,
-        requestId: deleteRequest,
-      });
+      await api
+        .deleteGoalProgress({ name: note.name, etag: note.etag, requestId: request.current.id })
+        .catch((reason: unknown) => {
+          if (changedElsewhere(reason)) return readAgain(note);
+          throw reason;
+        });
       await onChanged();
       setDeleting(undefined);
     } catch (reason) {
@@ -120,7 +133,6 @@ export function GoalProgress({
             onEdit={() => setEditor({ entry })}
             onDelete={() => {
               setError('');
-              setDeleteRequest(crypto.randomUUID());
               setDeleting(entry);
             }}
           />

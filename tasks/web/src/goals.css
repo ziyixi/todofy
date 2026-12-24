@@ -314,6 +314,23 @@
   background: var(--accent-fill);
   border-radius: 50%;
 }
+/* The button is taller than wide, so a filled one would be an oval; a phone's is square already (phone.css). */
+@media (min-width: 761px) {
+  .goal-milestones .is-completed,
+  .goal-step.is-completed > .complete-button,
+  .goal-related .is-completed > .goal-task-row > .complete-button {
+    height: 20px;
+    margin-block: 2px;
+    padding: 0;
+  }
+}
+/* As far below the text as the Mac's, its icon in line with its words. */
+.goals-page .empty-state > .primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 14px;
+}
 .goal-checkbox {
   display: flex;
   align-items: center;

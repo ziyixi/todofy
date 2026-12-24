@@ -15,6 +15,14 @@ public struct TaskForm: Equatable, Sendable {
         planning = PlanningDraft(task ?? (defaults.planningFlags.isEmpty && defaults.stage.isEmpty ? nil : defaults))
     }
 
+    /// Add task on a day of Upcoming's board goes over a kept draft's date: its time belonged to the old one.
+    public mutating func place(on date: String) {
+        draft.dueDate = date
+        draft.dueDatetime = ""
+        draft.dueTimezone = ""
+        time = ""
+    }
+
     public var isStep: Bool { draft.kind == "step" }
     public var executable: Bool { isStep || planning.singleAction }
     public var hasTitle: Bool { !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

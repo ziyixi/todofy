@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { dateLabel, nextWeek, shiftDate, thisWeekend, todayDate } from './dates';
 import { readRoute, routeHref } from './routes';
 
@@ -15,6 +15,16 @@ describe('display dates and navigation', () => {
     expect(shiftDate('2026-03-08', 1)).toBe('2026-03-09');
     expect(todayDate(new Date(2026, 0, 2, 0, 1))).toBe('2026-01-02');
     expect(dateLabel('2026-10-17', '2026-10-17')).toBe('Today');
+  });
+  it("is in English under a browser's other language", () => {
+    const own = Reflect.get(Date.prototype, 'toLocaleDateString');
+    // As a browser in Chinese answers a call that names no language.
+    vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, locale, options) {
+      return own.call(this, locale ?? 'zh-CN', options);
+    });
+    expect(dateLabel('2026-12-14', '2026-12-22')).toBe('Dec 14');
+    expect(dateLabel('2027-01-04', '2026-12-22')).toBe('Jan 4, 2027');
+    vi.restoreAllMocks();
   });
   it('restores encoded project identifiers and rejects unknown navigation pages', () => {
     const route = { page: 'project' as const, id: 'local-2026' };

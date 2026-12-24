@@ -21,6 +21,13 @@ final class DatesTests: XCTestCase {
         XCTAssertEqual(TaskDates.label("", today: "2026-12-11"), "")
     }
 
+    func testDatesAreInEnglishWhateverTheMacsLanguage() {
+        XCTAssertEqual(TaskDates.label("2026-12-14", today: "2026-12-11"), "Dec 14")
+        XCTAssertEqual(TaskDates.label("2027-01-04", today: "2026-12-11"), "Jan 4, 2027")
+        XCTAssertEqual(TaskDates.longDate("2026-12-11"), "Friday, December 11")
+        XCTAssertEqual(TaskDates.monthYear("2026-12-11"), "December 2026")
+    }
+
     /// Plan's header (planning-ui weekLabel): the planning week's Sunday and the ISO week of its Monday, from any day.
     func testPlanWeekLabelNamesTheSundayAndTheIsoWeek() {
         for day in ["2026-12-06", "2026-12-07", "2026-12-12"] {
