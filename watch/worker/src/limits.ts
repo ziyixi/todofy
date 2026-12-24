@@ -222,6 +222,11 @@ export const PREVIEW_TEXT_MAX = 300;
 
 // ---- notifications (docs/design.md §7: the outbox and the Tasks sink) ----------------------------------------------
 
+/**
+ * From this moment on 自动化 tells the owner (flows/definitions/page_changed.yaml and page_broken.yaml name the same
+ * one in `start.from`): a change by when it was confirmed, a failure by its first failed check. Earlier ones stay ours.
+ */
+export const TOLD_BY_FLOWS_FROM = Date.parse('2026-12-24T07:00:00Z');
 /** Settled feed history keeps this window/cap; undelivered Tasks outbox rows wait for handoff. */
 export const NOTIFICATIONS_KEPT_MS = 30 * DAY;
 export const NOTIFICATIONS_MAX = 500;
