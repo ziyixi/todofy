@@ -116,6 +116,19 @@ class MacAppChangedTest(unittest.TestCase):
                 self.release(f"1.0.{number}")
                 self.assertTrue(self.decide()[0])
 
+    def test_main_compares_with_the_release_that_people_have(self) -> None:
+        self.write({"tasks/mac/Sources/App.swift": "app 2"})
+        # A run that published its release but not the feed failed; without the feed no Mac learns of that release.
+        self.git("tag", "tasks-mac-v1.0.2")
+        self.assertEqual(self.decide(), (False, "build reason=files count=1 tasks/mac/Sources/App.swift"))
+        # A release may name a later commit than the run that compares, and share it with an older release.
+        self.write({"links/worker.ts": "2"})
+        self.git("tag", "-f", "tasks-mac-v1.0.2")
+        self.release("1.0.3")
+        self.assertTrue(self.decide()[0], "two releases on one commit")
+        self.git("checkout", "-q", "--detach", "HEAD^")
+        self.assertEqual(self.decide(), (True, "unchanged base=tasks-mac-v1.0.3"))
+
     def test_a_branch_builds_only_its_own_change(self) -> None:
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.git("checkout", "-q", "-b", "topic")
@@ -135,14 +148,9 @@ class MacAppChangedTest(unittest.TestCase):
     def test_in_doubt_the_app_is_built(self) -> None:
         self.assertEqual(self.decide(event="workflow_dispatch"), (False, "build reason=by_hand"))
         self.assertEqual(self.decide("refs/heads/topic"), (False, "build reason=no_base"))
-        # A run that published its release but not the feed failed; without the feed no Mac learns of that release.
-        self.git("tag", "tasks-mac-v1.0.2")
-        self.git("tag", "-d", "tasks-mac-v1.0.1")
-        self.assertEqual(self.decide(), (False, "build reason=feed"))
         self.feed.unlink()
         self.assertEqual(self.decide(), (False, "build reason=feed"))
         self.release("1.0.3")
-        self.git("tag", "-d", "tasks-mac-v1.0.2")
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.git("checkout", "-q", "-b", "topic")
         self.write({mac_app_changed.WORKFLOW: "name: Another\n"})

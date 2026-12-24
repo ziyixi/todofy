@@ -5,12 +5,12 @@
 
 GitHub starts tasks-mac.yml on paths, also for a comment in a proto file or a README. This compares what a build reads:
 each side generates its own sources (tasks/mac/scripts/generate.sh runs on Linux too), and then the files of INPUTS are
-compared byte for byte. The side already built is main's newest release `tasks-mac-v*`, or a branch's merge base with
+compared byte for byte. The side already built is the release that the update feed names, or a branch's merge base with
 main, so a branch that only merged main differs in nothing.
 
 In doubt the app is built: when a person started the run, when there is no side to compare with or a generation fails,
-when a branch changes the workflow itself, and on main while the update feed does not name the newest release, which
-the next release repairs. It appends `unchanged=<true|false>` and prints one line, `MAC_APP unchanged base=<ref>` or
+when a branch changes the workflow itself, and on main while the update feed cannot be read. It appends
+`unchanged=<true|false>` and prints one line, `MAC_APP unchanged base=<ref>` or
 `MAC_APP build reason=<by_hand|no_base|feed|workflow|generation|files>` with the first files that differ.
 
 With `--release` it chooses the commit that the release of this checkout's build names, and appends `commit=<sha>`.
@@ -80,10 +80,11 @@ def decide(root: Path, environment: Mapping[str, str]) -> tuple[bool, str]:
     if environment.get("GITHUB_EVENT_NAME") != "push":
         return False, "build reason=by_hand"
     if environment.get("GITHUB_REF") == "refs/heads/main":
-        base = output(["git", "describe", "--tags", "--abbrev=0", "--match", "tasks-mac-v*", "HEAD"], root)
-        feed = FEED_VERSION.search(output(FEED, root)) if base else None
-        if base and (feed is None or f"tasks-mac-v{feed[1]}" != base):
+        # The release people have. A tag's place in the history does not tell it: a release may name a later commit.
+        feed = FEED_VERSION.search(output(FEED, root))
+        if feed is None:
             return False, "build reason=feed"
+        base = output(["git", "tag", "--list", f"tasks-mac-v{feed[1]}"], root)
     else:
         base = output(["git", "merge-base", "HEAD", "origin/main"], root)
         if base and output(["git", "diff", "--name-only", base, "HEAD", "--", WORKFLOW], root):

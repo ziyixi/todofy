@@ -40,11 +40,11 @@ The version is `VERSION` plus the commit count, which is also the build number S
 ## Release and install
 
 [`.github/workflows/tasks-mac.yml`](../../.github/workflows/tasks-mac.yml) builds and tests the app on macOS 26.
-A Linux job first generates the sources and compares the app and its tests with the newest release on `main`, or with
-the merge base on a branch (`.github/scripts/mac_app_changed.py`, one line `MAC_APP …`). When no file a build reads
-differs, such as after a comment in a proto file or a branch that only merged `main`, no Mac runner is needed and
-nothing is released; a change whose build failed is still unreleased, so the next push that starts the workflow builds
-it. Manual runs always build.
+A Linux job first generates the sources and compares the app and its tests with the release that the update feed names
+on `main`, or with the merge base on a branch (`.github/scripts/mac_app_changed.py`, one line `MAC_APP …`). When no file
+a build reads differs, such as after a comment in a proto file or a branch that only merged `main`, no Mac runner is
+needed and nothing is released; a change whose build failed is still unreleased, so the next push that starts the
+workflow builds it. Manual runs always build.
 On `main` it signs the app with the release identity, publishes `Tasks-<version>.zip` as the GitHub
 Release `tasks-mac-v<version>` (never marked latest) and replaces `appcast.xml` on the release `tasks-mac-appcast`,
 Sparkle's update feed; re-running a run that failed in between brings the feed up to its release, and a run that

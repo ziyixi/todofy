@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The newest release's tag, or the merge base with main.
+          # The release's tag that the update feed names, or the merge base with main.
           fetch-depth: 0
           persist-credentials: false
       - name: Generate and compare both
