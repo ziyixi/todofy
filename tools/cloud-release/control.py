@@ -499,8 +499,10 @@ def admit(app: str, required: bool, cloud: Api, *, repair: bool, through_busy_ti
     """preflight's outputs. A rollout that would fall into a busy time of the unit is not required now: it waits, and
     `busy_until` says until when (busy_times.py). An urgent one goes through."""
     account, now = read_toml(ROOT / "config/resources.toml")["account_id"], datetime.now(UTC)
-    if required and not through_busy_times and (until := busy_times.waits(cloud, account, app, now)):
-        return {"required": "false", "busy_until": until}
+    if required and not through_busy_times:
+        room = busy_times.REPAIR_ROOM if repair else busy_times.ROOM
+        if until := busy_times.waits(cloud, account, app, now, room=room):
+            return {"required": "false", "busy_until": until}
     if repair and not required:
         busy_times.check(cloud, account, app, now)
     return {"required": str(required).lower()}

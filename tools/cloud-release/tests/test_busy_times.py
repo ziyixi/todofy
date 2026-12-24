@@ -102,14 +102,23 @@ class Windows(Fixture):
             (daily("12:00", "12:15"), "2026-12-24T20:25:00Z"),
             # They touch.
             (daily("12:00", "12:20"), "2026-12-24T20:30:00Z"),
-            # Three minutes between them are not enough for a release; four are.
-            (daily("12:00", "12:23"), "2026-12-24T20:33:00Z"),
-            (daily("12:00", "12:24"), "2026-12-24T20:10:00Z"),
+            # A release that comes back after ten minutes without busy times would miss them; after eleven it does not.
+            (daily("12:00", "12:30"), "2026-12-24T20:40:00Z"),
+            (daily("12:00", "12:31"), "2026-12-24T20:10:00Z"),
             # Three channels at one time, in any order.
             (daily("12:33", "12:15", "12:00", "12:00"), "2026-12-24T20:43:00Z"),
         ):
             with self.subTest(times=times):
                 self.assertEqual(self.until(times, "2026-12-24T20:00:00"), until)
+
+    def test_a_release_that_is_here_uses_a_short_gap_and_one_that_needs_longer_does_not(self):
+        times = listed(*daily("12:00", "12:24"))
+        self.assertIsNone(self.waits(times, "2026-12-24T20:10:30")[0])
+        api, _ = cloud(times)
+        for now, until in (("2026-12-24T19:34:59", None), ("2026-12-24T19:35:00", "2026-12-24T20:34:00Z")):
+            with self.subTest(now=now), contextlib.redirect_stdout(io.StringIO()):
+                room = busy_times.REPAIR_ROOM
+                self.assertEqual(busy_times.waits(api, "account", "watch", utc(now), self.root, room=room), until)
 
     def test_a_clock_time_follows_summer_time(self):
         """07:30 in Los Angeles is 15:30 UTC until 2027-03-13 and 14:30 UTC from the day after; back on 2027-11-07."""
@@ -148,6 +157,9 @@ class Windows(Fixture):
         once = [{"at": "2026-12-24T23:00:00.000Z"}]
         self.assertEqual(self.until(once, "2026-12-24T22:55:00"), "2026-12-24T23:10:00Z")
         self.assertIsNone(self.until(once, "2026-12-25T23:00:00"))
+        # A reminder for a year that no window can be worked out for.
+        for at in ("9999-12-31T23:59:00.000Z", "0001-01-01T00:00:00Z"):
+            self.assertEqual(self.waits(listed({"at": at}), "2026-12-24T22:55:00"), (None, ""))
 
     def test_the_published_fixture_is_read(self):
         """The bytes Personal MCP writes (its test builds the same file)."""
@@ -267,6 +279,9 @@ class Admission(unittest.TestCase):
             patch.object(busy_times, "check", side_effect=check) as checked,
         ):
             output = control.admit("watch", required, None, repair=repair, through_busy_times=through)
+        if waits.called:
+            room = busy_times.REPAIR_ROOM if repair else busy_times.ROOM
+            self.assertEqual(waits.call_args.kwargs, {"room": room})
         return output, waits.called, checked.called
 
     def test_a_release_that_has_to_wait_is_not_required_now(self):

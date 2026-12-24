@@ -254,10 +254,10 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.todofy-deploy.result == 'success' && needs.todofy-deploy.outputs.busy_until == '') || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
+      && ((needs.mailsort-deploy.result == 'success' && needs.mailsort-deploy.outputs.busy_until == '') || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.mail_hero_deploy == 'true' }}
     permissions:
@@ -285,9 +285,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.model-router-deploy.result == 'success' && needs.model-router-deploy.outputs.busy_until == '') || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.todofy_deploy == 'true' }}
     permissions:
@@ -315,8 +315,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.links_deploy == 'true' }}
     permissions:
@@ -343,8 +343,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.watch_deploy == 'true' }}
     permissions:
@@ -371,7 +371,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.website_relay_deploy == 'true' }}
     permissions:
@@ -396,7 +396,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.fleet_deploy == 'true' }}
     permissions:
@@ -425,10 +425,10 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.todofy-deploy.result == 'success' && needs.todofy-deploy.outputs.busy_until == '') || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
+      && ((needs.model-router-deploy.result == 'success' && needs.model-router-deploy.outputs.busy_until == '') || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.mailsort_deploy == 'true' }}
     permissions:
@@ -455,7 +455,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.recall_deploy == 'true' }}
     permissions:
@@ -482,9 +482,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.todofy-deploy.result == 'success' && needs.todofy-deploy.outputs.busy_until == '') || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.tasks_deploy == 'true' }}
     permissions:
@@ -509,16 +509,16 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
-      && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
-      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
+      && ((needs.todofy-deploy.result == 'success' && needs.todofy-deploy.outputs.busy_until == '') || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
+      && ((needs.watch-deploy.result == 'success' && needs.watch-deploy.outputs.busy_until == '') || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
+      && ((needs.recall-deploy.result == 'success' && needs.recall-deploy.outputs.busy_until == '') || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
+      && ((needs.tasks-deploy.result == 'success' && needs.tasks-deploy.outputs.busy_until == '') || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.money-deploy.result == 'success' && needs.money-deploy.outputs.busy_until == '') || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
+      && ((needs.books-deploy.result == 'success' && needs.books-deploy.outputs.busy_until == '') || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && ((needs.memory-deploy.result == 'success' && needs.memory-deploy.outputs.busy_until == '') || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
+      && ((needs.flows-deploy.result == 'success' && needs.flows-deploy.outputs.busy_until == '') || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.personal_mcp_deploy == 'true' }}
     permissions:
@@ -545,7 +545,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && (needs.codex-gateway-deploy.result == 'success' || needs.record.outputs.codex_gateway_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.model_router_deploy == 'true' }}
@@ -571,7 +571,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && (needs.newsletter-deploy.result == 'success' || needs.record.outputs.newsletter_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.newsletter_console_deploy == 'true' }}
@@ -599,7 +599,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.storage_deploy == 'true' }}
     permissions:
@@ -654,8 +654,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.money_deploy == 'true' }}
     permissions:
@@ -682,8 +682,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.traces_deploy == 'true' }}
     permissions:
@@ -709,9 +709,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.model-router-deploy.result == 'success' && needs.model-router-deploy.outputs.busy_until == '') || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.books_deploy == 'true' }}
     permissions:
@@ -740,8 +740,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.piano_deploy == 'true' }}
     permissions:
@@ -768,21 +768,21 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|'))
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|'))
-      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
-      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
-      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
+      && ((needs.mail-hero-deploy.result == 'success' && needs.mail-hero-deploy.outputs.busy_until == '') || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|'))
+      && ((needs.todofy-deploy.result == 'success' && needs.todofy-deploy.outputs.busy_until == '') || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
+      && ((needs.links-deploy.result == 'success' && needs.links-deploy.outputs.busy_until == '') || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
+      && ((needs.watch-deploy.result == 'success' && needs.watch-deploy.outputs.busy_until == '') || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
+      && ((needs.fleet-deploy.result == 'success' && needs.fleet-deploy.outputs.busy_until == '') || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|'))
+      && ((needs.mailsort-deploy.result == 'success' && needs.mailsort-deploy.outputs.busy_until == '') || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
+      && ((needs.recall-deploy.result == 'success' && needs.recall-deploy.outputs.busy_until == '') || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
+      && ((needs.tasks-deploy.result == 'success' && needs.tasks-deploy.outputs.busy_until == '') || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
+      && ((needs.model-router-deploy.result == 'success' && needs.model-router-deploy.outputs.busy_until == '') || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.money-deploy.result == 'success' && needs.money-deploy.outputs.busy_until == '') || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
+      && ((needs.books-deploy.result == 'success' && needs.books-deploy.outputs.busy_until == '') || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && ((needs.piano-deploy.result == 'success' && needs.piano-deploy.outputs.busy_until == '') || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
+      && ((needs.flows-deploy.result == 'success' && needs.flows-deploy.outputs.busy_until == '') || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.api_deploy == 'true' }}
     permissions:
@@ -809,8 +809,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.memory_deploy == 'true' }}
     permissions:
@@ -837,12 +837,12 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && ((needs.watch-deploy.result == 'success' && needs.watch-deploy.outputs.busy_until == '') || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
+      && ((needs.tasks-deploy.result == 'success' && needs.tasks-deploy.outputs.busy_until == '') || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
+      && ((needs.model-router-deploy.result == 'success' && needs.model-router-deploy.outputs.busy_until == '') || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.books-deploy.result == 'success' && needs.books-deploy.outputs.busy_until == '') || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.flows_deploy == 'true' }}
     permissions:
@@ -895,27 +895,27 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|'))
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
-      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
-      && (needs.website-relay-deploy.result == 'success' || needs.record.outputs.website_relay_deploy == 'false' || contains(needs.record.outputs.unreleased, '|website-relay|'))
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|'))
-      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
-      && (needs.personal-mcp-deploy.result == 'success' || needs.record.outputs.personal_mcp_deploy == 'false' || contains(needs.record.outputs.unreleased, '|personal-mcp|'))
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
-      && (needs.newsletter-console-deploy.result == 'success' || needs.record.outputs.newsletter_console_deploy == 'false' || contains(needs.record.outputs.unreleased, '|newsletter-console|'))
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
-      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
-      && (needs.traces-deploy.result == 'success' || needs.record.outputs.traces_deploy == 'false' || contains(needs.record.outputs.unreleased, '|traces|'))
-      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
-      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
-      && (needs.api-deploy.result == 'success' || needs.record.outputs.api_deploy == 'false' || contains(needs.record.outputs.unreleased, '|api|'))
-      && (needs.memory-deploy.result == 'success' || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
-      && (needs.flows-deploy.result == 'success' || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
+      && ((needs.mail-hero-deploy.result == 'success' && needs.mail-hero-deploy.outputs.busy_until == '') || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|'))
+      && ((needs.todofy-deploy.result == 'success' && needs.todofy-deploy.outputs.busy_until == '') || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
+      && ((needs.links-deploy.result == 'success' && needs.links-deploy.outputs.busy_until == '') || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
+      && ((needs.watch-deploy.result == 'success' && needs.watch-deploy.outputs.busy_until == '') || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
+      && ((needs.website-relay-deploy.result == 'success' && needs.website-relay-deploy.outputs.busy_until == '') || needs.record.outputs.website_relay_deploy == 'false' || contains(needs.record.outputs.unreleased, '|website-relay|'))
+      && ((needs.fleet-deploy.result == 'success' && needs.fleet-deploy.outputs.busy_until == '') || needs.record.outputs.fleet_deploy == 'false' || contains(needs.record.outputs.unreleased, '|fleet|'))
+      && ((needs.mailsort-deploy.result == 'success' && needs.mailsort-deploy.outputs.busy_until == '') || needs.record.outputs.mailsort_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mailsort|'))
+      && ((needs.recall-deploy.result == 'success' && needs.recall-deploy.outputs.busy_until == '') || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|'))
+      && ((needs.tasks-deploy.result == 'success' && needs.tasks-deploy.outputs.busy_until == '') || needs.record.outputs.tasks_deploy == 'false' || contains(needs.record.outputs.unreleased, '|tasks|'))
+      && ((needs.personal-mcp-deploy.result == 'success' && needs.personal-mcp-deploy.outputs.busy_until == '') || needs.record.outputs.personal_mcp_deploy == 'false' || contains(needs.record.outputs.unreleased, '|personal-mcp|'))
+      && ((needs.model-router-deploy.result == 'success' && needs.model-router-deploy.outputs.busy_until == '') || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
+      && ((needs.newsletter-console-deploy.result == 'success' && needs.newsletter-console-deploy.outputs.busy_until == '') || needs.record.outputs.newsletter_console_deploy == 'false' || contains(needs.record.outputs.unreleased, '|newsletter-console|'))
+      && ((needs.storage-deploy.result == 'success' && needs.storage-deploy.outputs.busy_until == '') || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && ((needs.ui-deploy.result == 'success' && needs.ui-deploy.outputs.busy_until == '') || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && ((needs.money-deploy.result == 'success' && needs.money-deploy.outputs.busy_until == '') || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
+      && ((needs.traces-deploy.result == 'success' && needs.traces-deploy.outputs.busy_until == '') || needs.record.outputs.traces_deploy == 'false' || contains(needs.record.outputs.unreleased, '|traces|'))
+      && ((needs.books-deploy.result == 'success' && needs.books-deploy.outputs.busy_until == '') || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && ((needs.piano-deploy.result == 'success' && needs.piano-deploy.outputs.busy_until == '') || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
+      && ((needs.api-deploy.result == 'success' && needs.api-deploy.outputs.busy_until == '') || needs.record.outputs.api_deploy == 'false' || contains(needs.record.outputs.unreleased, '|api|'))
+      && ((needs.memory-deploy.result == 'success' && needs.memory-deploy.outputs.busy_until == '') || needs.record.outputs.memory_deploy == 'false' || contains(needs.record.outputs.unreleased, '|memory|'))
+      && ((needs.flows-deploy.result == 'success' && needs.flows-deploy.outputs.busy_until == '') || needs.record.outputs.flows_deploy == 'false' || contains(needs.record.outputs.unreleased, '|flows|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}
@@ -1286,6 +1286,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/redispatch.py
+
+  # GitHub sends no event for the end of a run that a job token dispatched, as Deploy resume dispatches Deploy: such a
+  # run starts Deploy state itself, once its Workers' releases are over (Home's is the last), or Home would show them as
+  # still to come until something else records.
+  observe:
+    name: Record what a run without an event released
+    needs: dashboard-deploy
+    if: >-
+      ${{ !cancelled()
+      && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_dispatch'
+      && github.triggering_actor == 'github-actions[bot]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts deploy-state.yml
+    steps:
+      - name: Start Deploy state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/deploy-state.yml"
+          for wait in 5 20 0; do
+            gh api -X POST "$workflow/dispatches" -f ref=main && exit 0
+            sleep "$wait"
+          done
+          echo '::warning::DEPLOY_STATE_NOT_STARTED'
 
   # A unit whose release failed (a check after the deploy failed and its Workers went back, docs/ci-cd.md#rollback) is
   # not released from the same commit again until its backoff ends. Until then every run on main fails here, so Home

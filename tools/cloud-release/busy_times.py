@@ -27,8 +27,12 @@ from api import Api, ReleaseError
 ROOT = Path(__file__).resolve().parents[2]
 FORMAT = "busy-times-v1"
 # A release needs less than a minute from here to its receipt (Personal MCP, 2026-12-24); one that starts closer than
-# this to a busy time would still run in it.
+# this to a busy time would still run in it. A repair builds the recorded source first: its job may take this long.
 ROOM = timedelta(minutes=3)
+REPAIR_ROOM = timedelta(minutes=15)
+# A release that waited is back here some minutes after its time (Deploy's own record comes first), so a shorter gap
+# between two busy times is waited out too: it would only be missed.
+RESUMED_ROOM = timedelta(minutes=10)
 # Busy times that leave no gap for this long hold a release no longer.
 MAX_WAIT = timedelta(hours=3)
 MAX_MINUTES = 60
@@ -146,19 +150,19 @@ def _instants(times: Times, first: date, last: date) -> Iterable[datetime]:
 
 def windows(times: Times, busy: Busy, now: datetime) -> list[Window]:
     """The busy windows that can matter to a release at `now`, in order; they may overlap."""
-    day = timedelta(days=1)
-    around = _instants(times, (now - 2 * day).date(), (now + 2 * day).date())
+    first, last = now - timedelta(days=2), now + timedelta(days=2)
+    around = (at for at in _instants(times, first.date(), last.date()) if first < at < last)
     return sorted((at - busy.before, at + busy.after) for at in around)
 
 
-def free_at(found: Iterable[Window], now: datetime) -> datetime:
-    """The first instant from `now` on with ROOM before the next window. A window too close behind another one is waited
-    for with it."""
+def free_at(found: Iterable[Window], now: datetime, room: timedelta = ROOM) -> datetime:
+    """`now` with `room` before the next window, else the end of the window it would fall into. One that follows too
+    closely for a release that comes back then is waited for with it."""
     at = now
     for opens, closes in found:
         if closes <= at:
             continue
-        if opens - ROOM > at:
+        if opens - (room if at == now else RESUMED_ROOM) > at:
             break
         at = closes
     return at
@@ -170,13 +174,15 @@ def fetch(cloud: Api, account: str, busy: Busy) -> Times:
     return read(cloud.call(path, object_body=True))
 
 
-def waits(cloud: Api, account: str, unit: str, now: datetime, root: Path = ROOT) -> str | None:
-    """Until when (UTC) a release of `unit` waits; None when it may start now."""
+def waits(
+    cloud: Api, account: str, unit: str, now: datetime, root: Path = ROOT, *, room: timedelta = ROOM
+) -> str | None:
+    """Until when (UTC) a release of `unit` that needs `room` waits; None when it may start now."""
     busy = of(unit, root)
     if busy is None:
         return None
     try:
-        until = free_at(windows(fetch(cloud, account, busy), busy, now), now)
+        until = free_at(windows(fetch(cloud, account, busy), busy, now), now, room)
     except ReleaseError as error:
         print(f"::warning::RELEASE_BUSY_TIMES_UNREADABLE {unit} {error}")
         return None

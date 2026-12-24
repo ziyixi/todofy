@@ -270,6 +270,7 @@ class DeployWorkflow(unittest.TestCase):
                 "failed-releases",
                 "schedules",
                 "resume",
+                "observe",
             },
         )
         # The run fails while a unit waits after a failed release, with nothing but the unit names it is given.
@@ -389,7 +390,7 @@ class DeployWorkflow(unittest.TestCase):
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
         self.assertEqual(
             {name.removesuffix("-deploy") for name in self.jobs}
-            - {"record", "read", "failed-releases", "schedules", "resume"},
+            - {"record", "read", "failed-releases", "schedules", "resume", "observe"},
             units | {"observer-access", "services-tunnel-secret"},
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
@@ -577,6 +578,51 @@ class ReleasesThatWait(unittest.TestCase):
         self.assertEqual(self.script(step, times), (0, [dispatch], ""))
         self.assertEqual(self.script(step, times, refused=1), (0, [dispatch, "sleep 5", dispatch], ""))
         self.assertEqual(self.script(step, times, refused=9)[0], 1)
+
+    def test_home_follows_a_release_that_waits_and_no_other_unit_does(self):
+        """Home binds Personal MCP, and a callee's new entrypoint is live first."""
+        waiting = "needs.personal-mcp-deploy.outputs.busy_until"
+        followers = {name for name, job in self.deploy["jobs"].items() if waiting in job.get("if", "")}
+        self.assertEqual(followers, {"dashboard-deploy"})
+        home = self.deploy["jobs"]["dashboard-deploy"]
+        context = {
+            "github.ref": "refs/heads/main",
+            "needs.record.result": "success",
+            "needs.record.outputs.unreleased": "",
+            "needs.record.outputs.dashboard_deploy": "true",
+            "needs.record.outputs.dashboard_private_pending": "false",
+        }
+        for name in set(home["needs"]) - {"record"}:
+            key = name.removesuffix("-deploy").replace("-", "_")
+            context |= {
+                f"needs.{name}.result": "skipped",
+                f"needs.{name}.outputs.busy_until": "",
+                f"needs.record.outputs.{key}_deploy": "false",
+            }
+        self.assertTrue(job_condition(home, context))
+        context |= {"needs.personal-mcp-deploy.result": "success", "needs.record.outputs.personal_mcp_deploy": "true"}
+        self.assertTrue(job_condition(home, context))
+        self.assertFalse(job_condition(home, {**context, waiting: "2026-12-24T20:10:00Z"}))
+
+    def test_a_run_that_a_job_token_started_has_its_releases_recorded(self):
+        job = self.deploy["jobs"]["observe"]
+        self.assertEqual((job["needs"], job["permissions"]), ("dashboard-deploy", {"actions": "write"}))
+        token = {
+            "github.ref": "refs/heads/main",
+            "github.event_name": "workflow_dispatch",
+            "github.triggering_actor": "github-actions[bot]",
+        }
+        self.assertTrue(job_condition(job, token))
+        for other in (
+            {"github.ref": "refs/heads/feature"},
+            {"github.event_name": "schedule"},
+            {"github.triggering_actor": "a-person"},
+        ):
+            self.assertFalse(job_condition(job, token | other))
+        [step] = job["steps"]
+        dispatch = "gh api -X POST repos/o/r/actions/workflows/deploy-state.yml/dispatches -f ref=main"
+        self.assertEqual(self.script(step, {}), (0, [dispatch], ""))
+        self.assertEqual(self.script(step, {}, refused=9)[0], 0)
 
     def test_the_waiter_holds_no_queue_of_deploy_and_starts_it_once(self):
         self.assertEqual(list(self.waiter["on"]), ["workflow_dispatch"])

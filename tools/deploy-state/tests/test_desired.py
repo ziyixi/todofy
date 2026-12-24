@@ -535,17 +535,29 @@ class Quarantine(unittest.TestCase):
         self.assertEqual(desired.last_attempts(running, REPO, self.previous(), {"tasks"}), (None, None, {}))
 
     def test_failures_count_per_commit_once_per_run_and_end_with_a_success(self):
-        first = desired.failures(self.previous(), 500, self.ENDED, {"tasks": "failure", "todofy": "skipped"})
+        first = desired.failures(self.previous(), 500, self.ENDED, {"tasks": "failure", "todofy": "skipped"}, {})
         self.assertEqual(first, {"tasks": {"source": S2, "count": 1, "at": self.ENDED, "run": 500}})
-        again = desired.failures(self.previous(first), 500, self.ENDED, {"tasks": "failure"})
+        again = desired.failures(self.previous(first), 500, self.ENDED, {"tasks": "failure"}, {})
         self.assertEqual(again["tasks"]["count"], 1)
-        second = desired.failures(self.previous(first), 501, "2026-12-15T11:17:00Z", {"tasks": "timed_out"})
+        second = desired.failures(self.previous(first), 501, "2026-12-15T11:17:00Z", {"tasks": "timed_out"}, {})
         self.assertEqual(second["tasks"] | {}, {"source": S2, "count": 2, "at": "2026-12-15T11:17:00Z", "run": 501})
-        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "skipped"}), second)
-        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "cancelled"}), second)
-        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "success"}), {})
+        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "skipped"}, {}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "cancelled"}, {}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "success"}, {}), {})
         broken = {"tasks": {"source": "not a commit", "count": 1, "at": self.ENDED, "run": 1}}
-        self.assertEqual(desired.failures(self.previous(broken), None, None, {}), {})
+        self.assertEqual(desired.failures(self.previous(broken), None, None, {}, {}), {})
+
+    def test_a_release_that_waited_out_a_busy_time_ends_no_failure(self):
+        """Its job succeeds and releases nothing: the unit is still due to run the commit that failed."""
+        failed = {"tasks": {"source": S2, "count": 4, "at": self.ENDED, "run": 501}}
+        after = [self.previous(failed), 502, self.ENDED, {"tasks": "success"}]
+        for state_ in ("due", "unknown"):
+            waited = {"tasks": {"state": state_, "desired": S2, "observed": S1}}
+            self.assertEqual(desired.failures(*after, waited), failed)
+        released = {"tasks": {"state": "converged", "desired": S2, "observed": S2}}
+        self.assertEqual(desired.failures(*after, released), {})
+        newer = {"tasks": {"state": "due", "desired": S3, "observed": S1}}
+        self.assertEqual(desired.failures(*after, newer), {})
 
     def test_each_failed_private_lane_run_counts_once_per_source(self):
         def lane(source: str, run_id: int, state_: str = "failure", at: str = "2026-12-15T10:20:00Z") -> dict:

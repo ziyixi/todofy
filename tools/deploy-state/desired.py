@@ -647,10 +647,15 @@ def last_attempts(
 
 
 def failures(
-    previous: Mapping[str, object] | None, identifier: int | None, ended: str | None, jobs: Mapping[str, str]
+    previous: Mapping[str, object] | None,
+    identifier: int | None,
+    ended: str | None,
+    jobs: Mapping[str, str],
+    verdicts: Mapping[str, dict],
 ) -> dict[str, dict]:
     """Per unit, the failed releases of one desired commit: carried over while no release job ran it, counted once
-    for each failed job (a run read twice counts once), dropped after a successful one."""
+    for each failed job (a run read twice counts once), dropped after a successful one. A job that succeeded while the
+    unit is still due to run the commit (`verdicts`) waited out a busy time and released nothing: that ends no failure."""
     previous = previous or {}
     carried = previous.get("failures")
     found = {
@@ -663,7 +668,10 @@ def failures(
     for unit, conclusion in sorted(jobs.items()):
         before = found.get(unit)
         if conclusion == "success":
-            found.pop(unit, None)
+            verdict = verdicts.get(unit, {})
+            waited = verdict.get("state") in {"due", "unknown"} and verdict.get("desired") == (before or {}).get("source")
+            if not waited:
+                found.pop(unit, None)
             continue
         source = (attempted.get(unit) or {}).get("desired") if isinstance(attempted.get(unit), dict) else None
         if conclusion not in FAILED_JOBS or not isinstance(source, str) or not SHA.fullmatch(source):
@@ -772,7 +780,7 @@ def record(
     desired["units"][PRIVATE] = private_unit(desired, lambda tree: private_gitlink(api, repository, tree))
     verdicts = judge(desired, observed, config.holds, ancestor, now)
     identifier, ended, jobs = last_attempts(api, repository, previous, set(verdicts))
-    found = lane_failure(failures(previous, identifier, ended, jobs), observed.get(PRIVATE, {}))
+    found = lane_failure(failures(previous, identifier, ended, jobs, verdicts), observed.get(PRIVATE, {}))
     verdicts, failed, waits = quarantine(verdicts, found, now)
     desired = {
         "format": FORMAT,

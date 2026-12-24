@@ -163,11 +163,13 @@ def controlled_outputs_region(catalog: Catalog) -> str:
 
 def passes(other: str) -> str:
     """When a unit goes on past one it waits for: that one released in this run, does not release, or is a Worker
-    without a verified release so far (desired.py `unreleased`), whose placeholder stands in for it."""
+    without a verified release so far (desired.py `unreleased`), whose placeholder stands in for it. A Worker's release
+    that waits out a busy time (`busy_until`) ends well without having released: the unit follows it later."""
     key = f"needs.record.outputs.{plan_key(other)}_deploy"
-    on_vps = any(other in waited for waited in VPS_WAITS.values())
-    first = "" if on_vps else f" || contains(needs.record.outputs.unreleased, '|{other}|')"
-    return f"(needs.{other}-deploy.result == 'success' || {key} == 'false'{first})"
+    if any(other in waited for waited in VPS_WAITS.values()):
+        return f"(needs.{other}-deploy.result == 'success' || {key} == 'false')"
+    released = f"(needs.{other}-deploy.result == 'success' && needs.{other}-deploy.outputs.busy_until == '')"
+    return f"({released} || {key} == 'false' || contains(needs.record.outputs.unreleased, '|{other}|'))"
 
 
 def deploy_job(catalog: Catalog, unit: str, after: list[str], *, name: str, extra: tuple[str, ...] = ()) -> str:

@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import published from '../../../contracts/busy-times-v1/fixtures/busy-times.json';
 import { BUSY_TIMES_KEY, busyTimes, publishBusyTimes } from '../src/busy-times.ts';
 import { createTestRecords } from './records.ts';
@@ -51,6 +51,11 @@ function bucket() {
     times: () => (JSON.parse(body ?? '{}') as { times?: unknown }).times,
   };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 it('writes the object the release reads: the set times, and nothing of what is done then', async () => {
   const { stores } = records();
@@ -125,4 +130,21 @@ it('stops no call when the bucket is missing, fails or holds something else', as
     await publishBusyTimes(broken.r2, stores, START);
     expect(broken.times()).toEqual(published.times);
   }
+});
+
+it('waits only seconds for a bucket that never answers', async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const silent = () => new Promise<never>(() => undefined);
+  const { stores } = records();
+  const read = bucket();
+  read.get.mockImplementation(silent);
+  const write = bucket();
+  write.put.mockImplementation(silent);
+  const both = Promise.all([publishBusyTimes(read.r2, stores, START), publishBusyTimes(write.r2, stores, START)]);
+  await vi.advanceTimersByTimeAsync(3_000);
+  await both;
+  expect(read.put).not.toHaveBeenCalled();
+  expect(write.put).toHaveBeenCalledTimes(1);
+  expect(warn).toHaveBeenCalledTimes(2);
 });
