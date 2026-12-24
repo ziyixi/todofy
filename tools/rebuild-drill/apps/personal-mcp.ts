@@ -104,6 +104,7 @@ async function assistant(account: Cloud): Promise<void> {
     cron: 'CRON_TZ=Asia/Tokyo 0 8 * * *',
   });
   await tool(account, 'schedule_set', { task: 'hourly-look', name: 'Hourly look', cron: 'CRON_TZ=UTC 7 * * * *' });
+  await tool(account, 'schedule_slots_set', { channel: 'reading', times: ['07:30', '19:00'] });
   await tool(account, 'schedule_text_set', { task: 'morning-brief', text: '读昨天的记录，说三句。' });
   await tool(account, 'assistant_take_over', { all: true });
   await tool(account, 'schedule_start', { task: 'hourly-look' });
@@ -184,6 +185,9 @@ export const personalMcp: AppRebuild = {
     expect(await account.call(STORE, 'readScheduleText', 'morning-brief')).toEqual({
       task: 'morning-brief',
       text: '读昨天的记录，说三句。',
+    });
+    expect(await tool(account, 'schedule_list', {})).toMatchObject({
+      slots: [{ channel: 'reading', times: ['07:30', '19:00'] }],
     });
     const schedules = await account.call(STORE, 'readSchedules');
     expect(schedules).toMatchObject({

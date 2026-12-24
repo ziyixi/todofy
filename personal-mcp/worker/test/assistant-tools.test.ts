@@ -116,6 +116,7 @@ it('tries each task beside the assistant that still does it, moves it once it wa
     skill: 'ok',
     texts_kept: 'todo',
     tasks_channel: 'ok',
+    tasks_on_slot: 'ok',
     tasks_tried: 'waiting',
     tasks_yours: 'todo',
     tasks_ran: 'waiting',

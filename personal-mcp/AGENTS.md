@@ -51,7 +51,8 @@ Read the root AGENTS, this app's README and docs/connection.md.
   scheduled-run calls are held back for an assistant not in charge, never a read or the owner's own request.
 - The schedule registry (docs/assistant-records.md) holds the assistant's own scheduled tasks and nothing else: never a
   Claude project's scheduled run, a workflow or an app's cron, and nothing here starts or makes up one of those. The
-  program judges a run from the clock; a prompt is asked only for a start and an end. What the
+  program judges a run from the clock; a prompt is asked only for a start and an end. When a channel's alarms ring is
+  the owner's data (`channel_slots`), never code; which day a task comes on is in its own cron alone. What the
   owner decided or prefers is kept in the app memory alone; its text goes to the newsletter only when the owner said so.
 - Recall activity is a bounded timeline read. `recall_read` retains its text-only behavior; `recall_view` must
   return a real MCP image content block when an image is available. Do not treat a base64 string as a viewed image.

@@ -119,7 +119,7 @@ function wordsFor({ schedules, texts }: AssistantRecordStores, task: string): st
 
 /**
  * What a run that starts `now` is to do; null when nothing says it. A reminder told late says so, whatever kept it, or
- * 「三点开会」 would be told as if it were still to come.
+ * 「三点开会」 would be told as if it were still to come. One that waited for its channel's next fixed time was not missed.
  */
 export function workOf(
   stores: AssistantRecordStores,
@@ -131,7 +131,10 @@ export function workOf(
   const due = Date.parse(due_at ?? '');
   if (work === null || reminder === null || !(now - due > EARLY_MS)) return work;
   const { month, day, hour, minute } = localTime(due, reminder.zone);
-  return `这一条迟了，原定 ${month} 月 ${day} 日 ${two(hour)}:${two(minute)}（主人的时间）：先说明是补发的，别说成现在才到点。\n${work}`;
+  const planned = `${month} 月 ${day} 日 ${two(hour)}:${two(minute)}（主人的时间）`;
+  return now - reminder.rings_at > EARLY_MS
+    ? `这一条迟了，原定 ${planned}：先说明是补发的，别说成现在才到点。\n${work}`
+    : `这一条原定 ${planned}，这个频道的闹钟到现在才响：说出原定的时间，别说成现在才到点。\n${work}`;
 }
 
 /** Whether `change` would make another reminder of `known`, which is still to come: it has another name and another time. */
