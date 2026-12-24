@@ -217,12 +217,9 @@ describe('the registry', () => {
       ...DECLARED_JOBS.map(({ id, title }) => `${id}: ${title}`),
       ...REGISTRY.operations.map(({ entry, id, title, description }) => `${entry} ${id}: ${title} ${description}`),
     ];
-    // Known: one job still says 个人助手 and four descriptions Tasks and Watch; a repaired one leaves this list.
+    // Known: a job and an operation of the assistant's tools; a repaired one leaves this list.
     expect(said.filter((text) => other.test(text)).map((text) => text.split(':')[0])).toEqual([
       'personal-mcp-backup',
-      'watch shed',
-      'watch backup_now',
-      'watch pause_checks',
       'personal-mcp shed',
     ]);
   });
