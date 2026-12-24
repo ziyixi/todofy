@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "4554774719096239", "one_sided": "mac: Mac now observes returns in GtdPage. On the web App.tsx updates the refresh revision that GtdPage already reads."},
 
-  "kit": {"web": "570b4db7a4fa0b7b", "mac": "d18b5dfd8d368ff8", "one_sided": "web: Only how the browser answers: Back closes an open window, a message stands above it and keeps its action in one piece, a set time is typed over, Tab goes on from the trigger, a wide row of choices wraps on a phone, a finger has more room to press, and buttonsOnly is for a window that shows a new key once. Nothing at rest looks different, and the Mac has no Back, no touch screen, no phone width, no such window and its own focus order."},
+  "kit": {"web": "1f1b5dfde9aa3c54", "mac": "d18b5dfd8d368ff8", "one_sided": "web: Only how the browser answers: Back closes an open window, a message stands above it and keeps its action in one piece, a set time is typed over, Tab goes on from the trigger, a wide row of choices wraps on a phone, a name longer than a window wraps in its title as the Mac's text does, a finger has more room to press, and buttonsOnly is for a window that shows a new key once. Nothing at rest looks different, and the Mac has no Back, no touch screen, no phone width, no such window and its own focus order."},
 
   "lists": {"web": "359131df5d298d6b", "mac": "c7e2e1e3b764d36a", "one_sided": "web: web, phone layout: the row's project stands in its metadata line, since a phone has no room beside the row; the Mac names it beside the row"},
 

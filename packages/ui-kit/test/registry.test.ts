@@ -84,6 +84,10 @@ describe('component registry', () => {
     expect(/\.pc-toast > \.pc-link \{([^}]*)\}/.exec(css)?.[1]).toMatch(/flex: none;/);
   });
 
+  it("wraps a long name in a dialog's title instead of cutting it", () => {
+    expect(css).toMatch(/\n\.pc-dialog-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  });
+
   it('scopes every rule to a kit class, so it never restyles an app’s own elements', () => {
     // Keyframe steps and at-rule preludes (@media, @keyframes) are not selectors.
     const rules = css.replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
