@@ -388,8 +388,8 @@ it): the scheduler then takes only the owner's own checks, changes no watch, and
 
 ### Private work monitoring
 
-The `WatchApi` entrypoint serves the same generated WatchUiService through a service binding whose `access` prop must be
-`read` or `read-write`; Personal MCP (the assistant's tools) and [`api`](../../api/README.md) (the owner's programs)
+The `WatchApi` entrypoint (the shared `apiEntrypoint` of `@ziyixi/worker-kit`) serves the same generated
+WatchUiService through a service binding whose `access` prop must be `read` or `read-write`; Personal MCP (the assistant's tools) and [`api`](../../api/README.md) (the owner's programs)
 bind it. It forwards into WatchState; it does not add a fetcher, store or scheduler. The public forwarding path strips
 the private marker, and the transcoder refuses `PollWatchEvents` without it. A picked block is answered here without its
 fingerprint, which only Watch can read.

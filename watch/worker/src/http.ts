@@ -25,8 +25,6 @@ import { buildSha, PRIVATE_API_HEADER, REQUEST_ID_HEADER, WATCH_OBJECT, type Env
 import { MAX_BODY_BYTES } from './limits.ts';
 import { errorResponse, REASONS } from './reasons.ts';
 
-export { newRequestId } from '@ziyixi/worker-kit';
-
 export const API_PREFIX = '/api/v1/';
 
 const watch = (env: Env) => env.WATCH.get(env.WATCH.idFromName(WATCH_OBJECT));
