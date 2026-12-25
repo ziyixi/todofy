@@ -114,7 +114,7 @@ describe('what the client offers', () => {
     expect(catalogOperation('todofy', 'backup_now')).toBeUndefined();
     const own = 'canary_run';
     expect(REGISTRY.operations.find((op) => op.id === own)).toMatchObject({ entry: 'home', method: 'home' });
-    for (const entry of ['home', 'mail-hero']) expect(catalogOperation(entry, own), entry).toBeUndefined();
+    expect(catalogOperation('mail-hero', own)).toBeUndefined();
     const { env, calls } = recordingEnv({ runOp: () => run(), getOpRun: () => run() });
     for (const [fields, app] of [
       [{ op: own }, 'mail-hero'],

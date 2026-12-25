@@ -5,8 +5,8 @@
  * so nearly all of a number is the object's invocation, which may take 30 s of CPU. The stub apps run in isolates of their own and are not counted.
  *
  * A tick is the dashboard's heaviest invocation: it reads every app's status() (each answer read with ops-v1's rules:
- * the wire codec and the protobuf-es runtime), runs the probes, the guard, the canary and the digest. What the bounds
- * guard is the cost of ops-v1 on proto/, far below the object's limit. Measured on the reference machine (an Apple M1
+ * the wire codec and the protobuf-es runtime), runs the probes, the canary and the digest. What the bounds hold
+ * is the cost of ops-v1 on proto/, far below the object's limit. Measured on the reference machine (an Apple M1
  * Max) on 2026-10-01, three runs each: the isolate's first tick 6.2-7.3 ms before the move and 9.4-11.5 ms after (the
  * codec's code paths running for the first time: reading the rules from the descriptors, about 3 ms in Node); warm
  * medians 2.1 ms before and 1.9-2.5 ms after. The session runs in COLD_ISOLATES fresh isolates (a new harness each,
@@ -52,7 +52,7 @@ const HOME_OBJECT = 'home-v1';
 const T0 = Date.parse('2026-10-01T15:30:00Z');
 
 const COLD_LABEL = "the isolate's first tick";
-const WARM_LABEL = 'tick (statuses, probes, guard, canary, digest)';
+const WARM_LABEL = 'tick (statuses, probes, canary, digest)';
 
 /** A fresh isolate: a new harness with HomeState constructed, its meter connected. */
 interface HomeIsolate extends Isolate {

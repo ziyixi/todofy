@@ -185,12 +185,12 @@ describe('app health', () => {
   it('keeps the contract error codes and refuses invalid output', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
     await h.answer('mail-hero', 'status', { throw: 'busy' });
-    await h.answer('todofy', 'status', { value: await fixture('invalid/OpsStatus/missing-guard.json') });
+    await h.answer('todofy', 'status', { value: await fixture('invalid/OpsStatus/health-null.json') });
     await h.tick('2026-09-29T10:00:00Z');
     const snap = await h.snapshot();
     expect(snap.apps['mail-hero']).toMatchObject({ reachable: false, error: 'busy', status: null });
     expect(snap.apps.todofy).toMatchObject({ reachable: false, error: 'invalid_output', status: null });
-    // Without any Todofy status: no canary and no guard calls.
+    // Without any Todofy status: no canary.
     expect(await h.called()).toEqual(['mail-hero.status', 'todofy.status']);
   });
 

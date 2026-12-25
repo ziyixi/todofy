@@ -3,7 +3,6 @@
  * on a clock that runs through a billing period, and says which allowance is used up, runs out or jumps.
  */
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import { GuardLevel } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   act,
   expect,
@@ -144,12 +143,6 @@ class Watching {
     this.#ahead += HOUR / 2;
   }
 
-  /** The owner's switch from the allowances of a day to those of Workers Paid. */
-  async paid(): Promise<void> {
-    const meta = (await this.#service.call(HOME, 'doc', 'meta')) as object;
-    await this.#service.call(HOME, 'putDoc', 'meta', { ...meta, quota_plan: 'paid' }, Date.now());
-  }
-
   /** The warnings about the account that the page shows, or those about one app. */
   async codes(of = 'cloudflare'): Promise<string[]> {
     const { attention } = await this.#service.client(DashboardUiService).getHomeView({ name: 'homeView' });
@@ -158,12 +151,6 @@ class Watching {
       .filter(({ source }) => source === of)
       .map(({ code }) => code)
       .sort();
-  }
-
-  /** How much Home asks the apps to do: the level and its reason. */
-  async guard(): Promise<{ level: GuardLevel; reason?: string | undefined } | undefined> {
-    const { guard } = await this.#service.client(DashboardUiService).getOpsView({ name: 'opsView' });
-    return guard?.desired;
   }
 }
 
@@ -176,7 +163,6 @@ function nextPeriod(): number {
 serviceTest('warns of each allowance that is nearly used up', async (context) => {
   const account = quiet();
   const home = await watching(context, account);
-  await home.paid();
   await home.round();
   expect(await home.codes()).toEqual([]);
   account.use = (day) => (day === dayOf(Date.now() + HOUR) ? 0.9 : 0);
@@ -209,7 +195,6 @@ serviceTest('warns of each allowance that is nearly used up', async (context) =>
 serviceTest('warns of each allowance that this pace uses up before the period ends', async (context) => {
   const account = quiet();
   const home = await watching(context, account);
-  await home.paid();
   const start = nextPeriod();
   account.use = (day) => (day === dayOf(start) ? 0.5 : 0);
   await home.roundAt(start + 4 * DAY + 12 * HOUR);
@@ -230,7 +215,6 @@ serviceTest('warns of each allowance that this pace uses up before the period en
 serviceTest('warns of a day far above the usual, and of a week that uses the period up', async (context) => {
   const account = quiet();
   const home = await watching(context, account);
-  await home.paid();
   const start = nextPeriod();
   const lateOn = (day: number): number => start + day * DAY + 23.75 * HOUR;
   // Four whole weeks before a day make its usual, and a day is judged once it is over.
@@ -298,16 +282,4 @@ serviceTest('says that an app answers part of its requests with errors', async (
   account.errors = 0;
   await home.round();
   expect(await home.codes('links')).toEqual([]);
-});
-
-serviceTest('asks the apps to do less once the free allowance of a day is nearly used up', async (context) => {
-  const account = { ...quiet(), use: () => 0 };
-  const home = await watching(context, account);
-  onCall(context.binding('MAIL_HERO')).willByDefault(healthy('mail-hero', { capabilities: ['guard'] }));
-  await home.round();
-  expect(await home.guard()).toMatchObject({ level: GuardLevel.NORMAL });
-  // Of 5,000,000 rows read a day.
-  account.use = () => 4_900_000 / INCLUDED.rowsRead;
-  await home.round();
-  expect(await home.guard()).toMatchObject({ level: GuardLevel.SHED, reason: 'quota_d1_rows_read' });
 });

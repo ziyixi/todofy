@@ -110,8 +110,8 @@ const ATTENTION_ITEM: AttentionItem = {
   loss: 'now',
 };
 /** The write that most tests below send, and what the object is then asked. */
-const DISMISSAL = { etag: ATTENTION_ITEM.etag, request_id: REQUEST_ID };
-const DISMISSED = `attentionItems/item-1:${ATTENTION_ITEM.etag}:${REQUEST_ID}`;
+const DISMISSAL = { etag: 'a1-00000000-0000-4000-8000-000000000001', request_id: REQUEST_ID };
+const DISMISSED = `attentionItems/item-1:${DISMISSAL.etag}:${REQUEST_ID}`;
 
 /** A run of the website's sync workflow. */
 const RUN_42 = { run_id: '42', run_url: 'https://github.com/ziyixi/website/actions/runs/42' };
