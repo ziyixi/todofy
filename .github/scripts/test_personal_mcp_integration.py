@@ -117,6 +117,10 @@ class PersonalMcpIntegration(unittest.TestCase):
             r"^  rpc (\w+)\(", (ROOT / "proto/tasks/ui/v1/tasks_ui_service.proto").read_text(), re.MULTILINE
         )
         self.assertLessEqual(methods, set(rpcs))
+        # AssistantApi admits the methods of the tools Tasks declares itself, which declared-tools.ts calls.
+        tools = tomllib.loads((ROOT / "tasks/assistant/tools.toml").read_text())["tools"]
+        declared = re.search(r"ASSISTANT_METHODS: ReadonlySet<string> = new Set\(\[(.*?)\]\);", allowed, re.DOTALL)
+        self.assertEqual(set(re.findall(r"'([A-Za-z]+)'", declared.group(1))), {tool["method"] for tool in tools})
 
     def assert_hosted_callbacks(self, block: str) -> None:
         self.assertIn("enabled = true", block)

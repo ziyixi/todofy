@@ -17,7 +17,14 @@ import {
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { localDate } from '@ziyixi/task-dates';
 import { conflict, invalid, precondition, storage } from './errors.ts';
-import { askAfterKeep, askAtStart, checkedRecorded, COUNT_UP_SECONDS, savedSeconds, type AskTimes } from './focus-ask.ts';
+import {
+  askAfterKeep,
+  askAtStart,
+  checkedRecorded,
+  COUNT_UP_SECONDS,
+  savedSeconds,
+  type AskTimes,
+} from './focus-ask.ts';
 import { DAY_ENTRIES, checkedArea, commitChecked, entryMessage, type Check, type EntryRow } from './focus.ts';
 import { checkedId } from './model.ts';
 import { fingerprint, replay } from './receipts.ts';
@@ -41,9 +48,10 @@ interface TimerRow extends AskTimes {
   off_computer: number;
   revision: number;
 }
-/** The timer as a command reads it, with the estimate in minutes of the task the command is about. */
+/** The timer as a command reads it, with the estimate in minutes and the area of the task the command is about. */
 interface ReadRow extends TimerRow {
   estimate: number | null;
+  task_area: string | null;
 }
 const IDLE = {
   state: 'idle',
@@ -86,23 +94,35 @@ function elapsed(row: TimerRow, now: number): number {
     row.state === 'running' && row.segment_start !== null ? Math.floor((now - row.segment_start) / 1000) : 0;
   return Math.min(row.saved_seconds + Math.max(0, running), row.target_seconds ?? COUNT_UP_SECONDS);
 }
-/** The timer and, in the same read, the estimate of `taskId`, or of the session's task when it is empty. */
-async function readTimer(db: D1Database, taskId = ''): Promise<ReadRow> {
-  const row = await storage(() =>
+const present = <T>(row: T | null): T => {
+  if (!row) throw new Error('The Focus timer row is missing');
+  return row;
+};
+/** The timer alone, one row: what every open page asks for once a minute. */
+export async function getFocusTimer(db: D1Database, input: GetFocusTimerRequest) {
+  if (input.name !== NAME) invalid('The timer is focusTimer');
+  const read = () => db.prepare("SELECT * FROM focus_timer WHERE id='timer'").first<TimerRow>();
+  return timerMessage(present(await storage(read)));
+}
+/**
+ * The timer and, in the same read, the estimate and area of `taskId`, or of the session's task when it is empty. An area
+ * is the task's own or its nearest ancestor's, as planning-ui's effectiveArea has it.
+ */
+async function readTimer(db: D1Database, taskId: string): Promise<ReadRow> {
+  const read = () =>
     db
       .prepare(
-        `SELECT f.*,(SELECT duration_minutes FROM tasks WHERE id=COALESCE(NULLIF(?,''),f.task_id)) AS estimate
+        `SELECT f.*,(SELECT duration_minutes FROM tasks WHERE id=COALESCE(NULLIF(?1,''),f.task_id)) AS estimate,
+          (WITH RECURSIVE up(parent_id,area,depth) AS (
+            SELECT parent_id,area,0 FROM tasks WHERE id=COALESCE(NULLIF(?1,''),f.task_id)
+            UNION ALL SELECT t.parent_id,t.area,up.depth+1 FROM up JOIN tasks t ON t.id=up.parent_id
+              WHERE up.area NOT IN ('work','personal') AND up.depth<32)
+          SELECT area FROM up WHERE area IN ('work','personal') LIMIT 1) AS task_area
         FROM focus_timer f WHERE f.id='timer'`,
       )
       .bind(taskId)
-      .first<ReadRow>(),
-  );
-  if (!row) throw new Error('The Focus timer row is missing');
-  return row;
-}
-export async function getFocusTimer(db: D1Database, input: GetFocusTimerRequest) {
-  if (input.name !== NAME) invalid('The timer is focusTimer');
-  return timerMessage(await readTimer(db));
+      .first<ReadRow>();
+  return present(await storage(read));
 }
 
 function commandResult(text: string) {
@@ -130,8 +150,7 @@ function checkCommand(input: CommandFocusTimerRequest, old: TimerRow): void {
     precondition('The timer is timing another step.');
   if (input.effectiveTime && input.action !== Action.PAUSE && input.action !== Action.RESUME)
     invalid('Only PAUSE and RESUME take an effective_time');
-  if (input.recordedSeconds !== undefined && input.action !== Action.STOP)
-    invalid('Only STOP takes recorded_seconds');
+  if (input.recordedSeconds !== undefined && input.action !== Action.STOP) invalid('Only STOP takes recorded_seconds');
   if (input.offComputer && input.action !== Action.START) invalid('Only START takes off_computer');
 }
 
@@ -153,7 +172,7 @@ function startTimer({ input, old, next, now, zone }: CommandContext): Transition
       state: 'running',
       task_id: taskId,
       day,
-      area: checkedArea(input.area),
+      area: checkedArea(input.area || (old.task_area ?? '')),
       target_seconds: target ?? null,
       started_at: now,
       segment_start: now,

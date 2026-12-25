@@ -10,6 +10,7 @@ worker_sources(
         "//packages/ops-kit",
         "//packages/tracing",
         "//packages/worker-jobs",
+        "//tasks/assistant",
         "//tasks/programs",
     ],
     protos = [

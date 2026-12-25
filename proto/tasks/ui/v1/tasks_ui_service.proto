@@ -1184,7 +1184,8 @@ message CommandFocusTimerRequest {
   string task_id = 5 [(google.api.field_behavior) = OPTIONAL];
   // START only: a pomodoro's length, 60..14400 seconds; unset counts up, at most 4 hours.
   optional int32 target_seconds = 6 [(google.api.field_behavior) = OPTIONAL];
-  // START only: "", "work" or "personal", kept on the session's record.
+  // START only: "work" or "personal", kept on the session's record; empty takes the task's own, or its nearest
+  // ancestor's.
   string area = 7 [(google.api.field_behavior) = OPTIONAL];
   // PAUSE and RESUME only: when the command takes effect; unset is now. A PAUSE takes effect between its running
   // segment's start and now, a RESUME between the moment the session paused (FocusTimer.pause_time) and now; a time

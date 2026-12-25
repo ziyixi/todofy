@@ -1,0 +1,38 @@
+# What the owner's assistant may do with Focus beyond Personal MCP's own task tools (tools/assistant/README.md; those are
+# written by hand in personal-mcp/worker/src/tasks.ts). The iPhone widget 「今天的安排」 calls both, and focus_get, by
+# these names through the same connection: a tool renamed here, or a field taken away, breaks it on the phone.
+service = "tasks.ui.v1.TasksUiService"
+
+[words]
+name = "Always focusTimer."
+request_id = ""
+etag = "The timer's, from focus_get."
+task_id = ""
+day = "The day whose queue holds the step."
+
+[[tools]]
+name = "focus_check"
+title = "Check a step off today's Focus"
+method = "CheckFocusStep"
+description = "Set one step of a day's Focus queue done (true) or open again (false), when the owner says so. Answers the day and the timer. A repeating step cannot be opened again here."
+fields = ["task_id", "day", "done", "recorded_seconds"]
+own_records = true
+
+[tools.words]
+done = ""
+recorded_seconds = "If the timer runs on it: how long it really was, whole minutes as seconds."
+
+[[tools]]
+name = "focus_timer"
+title = "Start or stop the Focus timer"
+method = "CommandFocusTimer"
+description = "Start, pause, resume, keep or stop the owner's one Focus timer, when they ask. It asks them whether they are still at it after about twice the step's estimate; keep means yes."
+fields = ["name", "request_id", "etag", "action", "task_id", "target_seconds", "recorded_seconds", "off_computer"]
+own_records = true
+
+[tools.words]
+action = "stop saves the time; finish only ends a pomodoro."
+task_id = "Which step to start."
+target_seconds = "start: a pomodoro of this length, 60 to 14,400; left out: count up."
+recorded_seconds = "stop: how long it really was, whole minutes as seconds; left out: what it counted."
+off_computer = "start: true unless they work at the computer, which else pauses it when idle."

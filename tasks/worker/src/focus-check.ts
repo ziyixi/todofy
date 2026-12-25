@@ -130,7 +130,10 @@ async function setOpen(db: D1Database, step: StepRow, { taskId, now, zone }: Che
       zone,
     );
   const request = await completionRequest(db, taskId, step.completed_at);
-  if (request === undefined) return void (await reopen());
+  if (request === undefined) {
+    await reopen();
+    return;
+  }
   try {
     await reopen(request);
   } catch (error) {

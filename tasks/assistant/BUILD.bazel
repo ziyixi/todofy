@@ -1,0 +1,6 @@
+load("//tools/assistant:defs.bzl", "assistant_tools")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+assistant_tools(proto = "//proto/tasks/ui/v1")
+
+source_audit_files(patterns = ["**"])
