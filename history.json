@@ -530,11 +530,6 @@
 {"checked_at": null, "merged_at": "2026-12-10T15:09:51Z", "source": "2187a895f7115ff63619463dc923890f981caf32", "units": {"links": "2026-12-10T15:24:30Z", "mailsort": "2026-12-10T15:24:22Z", "personal-mcp": "2026-12-10T15:26:47Z", "storage": "2026-12-10T15:23:10Z", "tasks": "2026-12-10T15:24:20Z", "watch": "2026-12-10T15:25:50Z"}},
 {"checked_at": "2026-12-10T14:53:46Z", "merged_at": "2026-12-10T14:48:41Z", "source": "41fccbd0898547b3095f3eb0f874c16949b1abea", "units": {"dashboard": "2026-12-10T15:03:17Z", "private": "2026-12-10T15:00:26Z"}},
 {"checked_at": "2026-12-10T14:37:29Z", "merged_at": "2026-12-10T14:34:50Z", "source": "e3618714ce1711afdde7a254e7c50eefcb344b09", "units": {"dashboard": "2026-12-10T14:43:11Z"}},
-{"checked_at": null, "merged_at": "2026-12-10T14:10:56Z", "source": "9301bdb69e1ce63f93cc8f4f164fb413af18be71", "units": {"personal-mcp": "2026-12-10T14:23:56Z", "storage": "2026-12-10T14:22:15Z", "tasks": "2026-12-10T14:23:07Z"}},
-{"checked_at": "2026-12-10T13:34:55Z", "merged_at": "2026-12-10T13:31:43Z", "source": "76837c9cd1b9d2d2544e09cf1dd5b3ee0d1d1818", "units": {"dashboard": "2026-12-10T13:39:45Z"}},
-{"checked_at": null, "merged_at": "2026-12-10T12:58:00Z", "source": "80e5f302dcc2015191882843f39a080db999c83e", "units": {"dashboard": "2026-12-10T13:13:34Z", "personal-mcp": "2026-12-10T13:12:37Z", "storage": "2026-12-10T13:10:22Z", "tasks": "2026-12-10T13:11:36Z"}},
-{"checked_at": "2026-12-10T12:46:40Z", "merged_at": "2026-12-10T12:41:49Z", "source": "bdd9b366d1d4529ce91a25751ab2e62fdc81d6fb", "units": {"dashboard": "2026-12-10T12:56:16Z", "private": "2026-12-10T12:53:17Z"}},
-{"checked_at": null, "merged_at": "2026-12-10T12:20:00Z", "source": "0a70564b26873e8e9770973909872c2122bc3f8b", "units": {"newsletter-console": "2026-12-10T12:26:30Z"}},
-{"checked_at": null, "merged_at": "2026-12-10T12:01:25Z", "source": "e507009ac3ec01f654d8f1b2f3bac1cd65fe043e", "units": {"codex-gateway": "2026-12-10T12:10:54Z", "platform": "2026-12-10T12:12:20Z"}}
+{"checked_at": null, "merged_at": "2026-12-10T14:10:56Z", "source": "9301bdb69e1ce63f93cc8f4f164fb413af18be71", "units": {"personal-mcp": "2026-12-10T14:23:56Z", "storage": "2026-12-10T14:22:15Z", "tasks": "2026-12-10T14:23:07Z"}}
 ]
 }
