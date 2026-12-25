@@ -4,9 +4,10 @@
 import { create } from '@ziyixi/proto/protobuf';
 import { SettingsSchema } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { FORGET_BATCH, MAINTENANCE_ROW_LIMIT } from '../../src/limits.ts';
+import { FORGET_BATCH, MAINTENANCE_ROW_LIMIT, WAKE_MS } from '../../src/limits.ts';
 import { batch, document, page, uuid, visit, WEBP, type ChangePage } from './data.ts';
-import { DAY, MINUTE, op, reasonOf, rejection, SECOND, startHarness, T0, type Harness } from './harness.ts';
+import { FakeDropbox } from './fake-dropbox.ts';
+import { DAY, HOUR, MINUTE, op, reasonOf, rejection, SECOND, startHarness, T0, type Harness } from './harness.ts';
 
 let h: Harness;
 beforeEach(async () => {
@@ -221,5 +222,146 @@ describe('a site with more pages than one press takes', () => {
     expect((await urls()).sort()).toEqual([...others, bare, later].sort());
     expect(await h.sql(`SELECT count(*) AS n FROM visits`)).toEqual([{ n: others.length + 2 }]);
     expect(await h.sql(`SELECT * FROM meta WHERE key = 'forget_pages'`)).toEqual([]);
+  });
+});
+
+describe('deletions arriving while an alarm pass runs', () => {
+  async function connect(harness: Harness, dropbox: FakeDropbox): Promise<void> {
+    const { authorizeUrl } = await harness.api.connectDropboxBackup({
+      name: 'dropboxBackup',
+      appKey: dropbox.appKey,
+      requestId: op(),
+    });
+    expect(
+      (await harness.fetch(`/api/dropbox/callback${dropbox.approve(authorizeUrl).query}`)).headers.get('location'),
+    ).toBe('/settings?dropbox=connected');
+  }
+
+  it('schedules the next alarm immediately when forgetPages or deletePage commits mid-pass', async () => {
+    const dropbox = new FakeDropbox();
+    let onUpload: (() => Promise<void>) | null = null;
+    const live = await startHarness({
+      outbound: async (request) => {
+        if (onUpload !== null && new URL(request.url).pathname === '/2/files/upload') {
+          const hook = onUpload;
+          onUpload = null;
+          await hook();
+        }
+        return dropbox.handle(request);
+      },
+    });
+    try {
+      await connect(live, dropbox);
+      const total = FORGET_BATCH + 5;
+      for (let from = 0; from < total; from += 40) {
+        const items = Array.from({ length: Math.min(40, total - from) }, (_, i) => from + i).map((n) =>
+          visit({
+            id: uuid(n, 7),
+            url: `https://forum.example.org/p/${String(n)}`,
+            title: `论坛 ${String(n)}`,
+            spans: [[T0 - (total - n) * 10 * SECOND, T0 - (total - n) * 10 * SECOND + 5 * SECOND]],
+          }),
+        );
+        expect((await live.upload(batch(await Promise.all(items), { sentMs: T0 }))).status).toBe(200);
+      }
+      expect(
+        (
+          await live.upload(
+            batch(
+              [await visit({ id: uuid(900, 7), url: 'https://example.org/keep', spans: [[T0 - 5 * SECOND, T0]] })],
+              {
+                sentMs: T0,
+              },
+            ),
+          )
+        ).status,
+      ).toBe(200);
+      await live.api.updateSettings({
+        settings: create(SettingsSchema, { name: 'settings', siteOnlyPatterns: ['forum.example.org'] }),
+        updateMask: { paths: ['site_only_patterns'] },
+        requestId: op(),
+      });
+
+      const now = T0 + HOUR;
+      await live.clock(now);
+      let remaining = -1;
+      onUpload = async () => {
+        const answer = await live.api.forgetPages({ siteOnlyPattern: 'forum.example.org', requestId: op() });
+        remaining = answer.remainingCount;
+      };
+      const pass = await live.step(now);
+      expect(remaining).toBe(5);
+      // Must wake right after the pass instead of waiting up to an hour for the next archive pass.
+      expect(pass).toMatchObject({ purging: true, deferred: false, next: now + WAKE_MS, code: 'ok' });
+      const followup = await live.step(now + WAKE_MS);
+      expect(followup).toMatchObject({ purging: false, code: 'ok' });
+      expect((await live.sql<{ url: string }>(`SELECT url FROM pages`)).map((row) => row.url)).toEqual([
+        'https://example.org/keep',
+      ]);
+      expect(await live.sql(`SELECT * FROM meta WHERE key = 'forget_pages'`)).toEqual([]);
+
+      // deletePage arriving mid-pass also wakes immediately to purge its rows.
+      const extraUrl = 'https://example.org/remove-mid-pass';
+      expect(
+        (
+          await live.upload(
+            batch([await visit({ id: uuid(901, 7), url: extraUrl, spans: [[now + 2 * SECOND, now + 5 * SECOND]] })], {
+              sentMs: now + 5 * SECOND,
+            }),
+          )
+        ).status,
+      ).toBe(200);
+      const { pageId } = await page(extraUrl);
+      const later = now + MINUTE;
+      await live.clock(later);
+      onUpload = async () => {
+        await live.api.deletePage({ name: `pages/${pageId}`, requestId: op() });
+      };
+      const deletePass = await live.step(later);
+      expect(deletePass).toMatchObject({ purging: true, deferred: false, next: later + WAKE_MS, code: 'ok' });
+      expect(await live.step(later + WAKE_MS)).toMatchObject({ purging: false, code: 'ok' });
+      expect(await live.sql(`SELECT * FROM purges`)).toEqual([]);
+    } finally {
+      await live.dispose();
+    }
+  });
+
+  it('defers instead of waking immediately when a mid-pass deletion meets a spent daily maintenance allowance', async () => {
+    const dropbox = new FakeDropbox();
+    let onUpload: (() => Promise<void>) | null = null;
+    const live = await startHarness({
+      outbound: async (request) => {
+        if (onUpload !== null && new URL(request.url).pathname === '/2/files/upload') {
+          const hook = onUpload;
+          onUpload = null;
+          await hook();
+        }
+        return dropbox.handle(request);
+      },
+    });
+    try {
+      await connect(live, dropbox);
+      const targetUrl = 'https://example.org/spent-budget';
+      expect(
+        (
+          await live.upload(
+            batch([await visit({ id: uuid(902, 7), url: targetUrl, spans: [[T0 - 5 * SECOND, T0]] })], { sentMs: T0 }),
+          )
+        ).status,
+      ).toBe(200);
+      const now = T0 + HOUR;
+      await live.clock(now);
+      const day = new Date(now).toISOString().slice(0, 10);
+      await live.sql(`UPDATE usage SET rows_written = ? WHERE day = ?`, MAINTENANCE_ROW_LIMIT, day);
+      const { pageId } = await page(targetUrl);
+      onUpload = async () => {
+        await live.api.deletePage({ name: `pages/${pageId}`, requestId: op() });
+      };
+      const pass = await live.step(now);
+      expect(pass).toMatchObject({ purging: false, deferred: true, code: 'ok' });
+      expect(pass.next).toBeGreaterThan(now + WAKE_MS);
+    } finally {
+      await live.dispose();
+    }
   });
 });
