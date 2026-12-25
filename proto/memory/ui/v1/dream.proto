@@ -1,0 +1,180 @@
+// Memory Dream records, proposed consolidation operations, asked-owner deduplication entries, and rollback conflicts
+// (memory/docs/design.md). Every message here is top-level per the shared wire JSON profile.
+
+syntax = "proto3";
+
+package memory.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+import "memory/ui/v1/memory.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "DreamProto";
+option java_package = "science.ziyixi.memory.ui.v1";
+
+// One atomic, reversible Memory Dream consolidation run.
+message MemoryDream {
+  option (google.api.resource) = {
+    type: "memory.ziyixi.science/MemoryDream"
+    pattern: "memoryDreams/{memory_dream}"
+    singular: "memoryDream"
+    plural: "memoryDreams"
+  };
+
+  // memoryDreams/{dream_id}, where {dream_id} is the caller's UUID4 idempotency key.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Who ran this Dream (the assistant name, or `owner`).
+  string writer = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the Dream committed.
+  google.protobuf.Timestamp create_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Short summary of this Dream run, at most 300 characters.
+  string summary = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whether every change in this Dream run has been rolled back.
+  bool rolled_back = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the Dream run became fully rolled back; unset while any change stays active.
+  google.protobuf.Timestamp rollback_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Every memory touched in this run, including automatic link redirects, in sequence order.
+  repeated DreamChange changes = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One memory-level change recorded inside a MemoryDream.
+message DreamChange {
+  // What this change record did to the memory.
+  enum Kind {
+    // Never written.
+    KIND_UNSPECIFIED = 0;
+    // Added cues and/or adjusted links without changing summary, detail, quote, or dates.
+    KIND_ENRICHED = 1;
+    // Retired a memory whose last_day was strictly before today.
+    KIND_RETIRED_EXPIRED = 2;
+    // Retired the duplicate source memory and redirected it via merged_into to the target.
+    KIND_MERGED_SOURCE = 3;
+    // Updated the surviving target memory with merged quotes, date bounds, cues, detail, and links.
+    KIND_MERGED_TARGET = 4;
+    // Repointed another memory's outgoing link from a merged source to the surviving target.
+    KIND_LINK_REDIRECTED = 5;
+  }
+
+  // 1-based sequence within the Dream run.
+  int32 seq = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Non-zero group id shared by merged_source, merged_target, and link_redirected of one merge.
+  int32 merge_group = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The memory_id that changed.
+  string memory_id = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What kind of change this row represents.
+  Kind kind = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why the Dream made this change.
+  string reason = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Revision id before Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  string before_revision_id = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Revision id created by Dream (used for conflict detection on rollback).
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  string after_revision_id = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Summary before Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  string before_summary = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Summary after Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  string after_summary = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Outgoing links before Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  repeated string before_related = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Outgoing links after Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  repeated string after_related = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // State before Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  Memory.State before_state = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // State after Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: before/after snapshot pair for reversible Dream change audit. --)
+  Memory.State after_state = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whether this change has been rolled back.
+  bool rolled_back = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Revision id written when rolled back; empty while active.
+  string rollback_revision_id = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One safe auto-consolidation operation proposed by Memory Dream.
+// No `summary`, `detail`, `quote`, `first_day`, or `last_day` input exists here: the server preserves
+// or deterministically combines them so Dream cannot rewrite meaning or invent quotes.
+message DreamOperation {
+  // The closed set of auto-allowed Dream actions.
+  enum Action {
+    // Invalid.
+    ACTION_UNSPECIFIED = 0;
+    // Add cues and/or add/remove links on an active memory without changing meaning or quote.
+    ACTION_ENRICH = 1;
+    // Retire a memory whose last_day is strictly before today.
+    ACTION_RETIRE_EXPIRED = 2;
+    // Merge an exact-meaning duplicate (`memory_id`) into surviving `target_memory_id`.
+    ACTION_MERGE = 3;
+  }
+
+  // Which auto-allowed action to execute.
+  Action action = 1 [(google.api.field_behavior) = REQUIRED];
+  // Target memory_id (for ENRICH / RETIRE_EXPIRED) or duplicate source memory_id (for MERGE).
+  string memory_id = 2 [(google.api.field_behavior) = REQUIRED];
+  // Current etag of `memory_id`; any mismatch aborts the entire Dream transaction.
+  string expected_etag = 3 [(google.api.field_behavior) = REQUIRED];
+  // Short reason recorded in the Dream audit log (at most 200 characters).
+  string reason = 4 [(google.api.field_behavior) = REQUIRED];
+  // For ENRICH or MERGE (applied to target): additional cues to append (deduped).
+  repeated string add_cues = 5 [(google.api.field_behavior) = OPTIONAL];
+  // For ENRICH: memory_ids to add to `related` (validated: must exist, no self-link).
+  repeated string add_related = 6 [(google.api.field_behavior) = OPTIONAL];
+  // For ENRICH: memory_ids to remove from `related`.
+  repeated string remove_related = 7 [(google.api.field_behavior) = OPTIONAL];
+  // For MERGE only: surviving target memory_id to absorb `memory_id`.
+  string target_memory_id = 8 [(google.api.field_behavior) = OPTIONAL];
+  // For MERGE only: current etag of `target_memory_id`.
+  string target_expected_etag = 9 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// One owner-decision prompt sent during Dream, recorded by current (memory_id, revision) to suppress weekly re-asking.
+message DreamAsk {
+  // Category of owner question (e.g. `similar_pair`, `contradiction`, `stale_ongoing`, `unquoted_old`, `retire_check`).
+  string kind = 1 [(google.api.field_behavior) = REQUIRED];
+  // One or more memory_ids involved; the server binds their current revisions at commit time.
+  repeated string memory_ids = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One item skipped during Dream rollback because it changed or was deleted after Dream.
+message DreamRollbackConflict {
+  // Why rollback did not overwrite this memory.
+  enum Reason {
+    // Never written.
+    REASON_UNSPECIFIED = 0;
+    // The memory was edited after Dream (current_etag != dream_after_etag).
+    REASON_MODIFIED_AFTER_DREAM = 1;
+    // The memory was permanently deleted by the owner after Dream.
+    REASON_DELETED_AFTER_DREAM = 2;
+    // Another memory in the same merge group was modified or deleted after Dream.
+    REASON_MERGE_PEER_MODIFIED = 3;
+  }
+
+  // Affected memory_id.
+  string memory_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Machine-readable conflict reason.
+  Reason reason = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Revision etag written by Dream.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: identifies the post-dream revision etag during conflict reporting. --)
+  string dream_after_etag = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Current etag in the store (empty if deleted).
+  string current_etag = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Who wrote the post-dream revision (`owner` or assistant name).
+  string current_writer = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Current summary in the store, so the owner can decide.
+  string current_summary = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

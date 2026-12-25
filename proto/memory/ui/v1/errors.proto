@@ -29,4 +29,8 @@ enum ErrorReason {
   ERROR_REASON_REVISION_NOT_FOUND = 5;
   // INVALID_ARGUMENT (400): one or more target memory_ids in `related` or `merged_into` do not exist.
   ERROR_REASON_LINK_TARGET_NOT_FOUND = 6;
+  // FAILED_PRECONDITION (400): a Memory Dream operation violates a server-enforced safety invariant.
+  ERROR_REASON_DREAM_INVARIANT_VIOLATION = 7;
+  // ABORTED (409): the same dream_id was already applied with different request content.
+  ERROR_REASON_DREAM_ID_CONFLICT = 8;
 }

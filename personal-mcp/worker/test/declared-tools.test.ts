@@ -60,6 +60,15 @@ it('lists tool effects without repeating the connection source rule', async () =
       annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false },
       _meta: { 'anthropic/alwaysLoad': true },
     });
+  // Memory Dream tools are on-demand (upfront = false) so daily chat pays zero upfront token tax.
+  for (const [name, readOnlyHint] of [
+    ['memory_dream', false],
+    ['memory_dream_list', true],
+    ['memory_dream_rollback', false],
+  ] as const) {
+    expect(tool(name)?.annotations).toMatchObject({ readOnlyHint, destructiveHint: false, openWorldHint: false });
+    expect(tool(name)).not.toHaveProperty('_meta');
+  }
   expect(tool('watch_update')?.inputSchema).toMatchObject({ required: ['request_id', 'watch'] });
 });
 

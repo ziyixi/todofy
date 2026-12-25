@@ -13,6 +13,7 @@ import {
 } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import {
   ListMemoriesResponseSchema,
+  ListMemoryDreamsResponseSchema,
   ListMemoryRevisionsResponseSchema,
   QueryMemoryUseResponseSchema,
   RecallMemoriesResponseSchema,
@@ -27,7 +28,10 @@ import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import { callerOf, SCHEDULE } from './caller.ts';
 import { addDays, isDay, ownerDay, weekOf } from './days.ts';
-import { PAGE_MAX, USE_DAYS_MAX } from './limits.ts';
+import { applyMemoryDream } from './dream.ts';
+import { canonicalRequestHash, dreamMessage, UUID4 } from './dream-helpers.ts';
+import { rollbackMemoryDream } from './dream-rollback.ts';
+import { DREAM_PAGE_MAX, PAGE_MAX, USE_DAYS_MAX } from './limits.ts';
 import {
   EMPTY_HINT,
   EXPIRED_HINT,
@@ -54,7 +58,7 @@ import {
   type Writing,
 } from './memories.ts';
 import { memoryError } from './reasons.ts';
-import type { MemoryRow, RevisionCursor, Store } from './store.ts';
+import type { DreamCursor, MemoryRow, RevisionCursor, Store } from './store.ts';
 import { matches } from './words.ts';
 
 /** What MemoryState gives every handler. */
@@ -116,10 +120,15 @@ function memoryMessage(row: MemoryRow, today: string): Memory {
   };
 }
 
-function pageSize(asked: number): number {
+function pageSize(asked: number, max = PAGE_MAX): number {
   if (asked < 0) bad('page_size is negative');
-  return asked === 0 ? PAGE_MAX : Math.min(asked, PAGE_MAX);
+  return asked === 0 ? max : Math.min(asked, max);
 }
+
+const dreamCursor = (value: unknown): DreamCursor | null =>
+  Array.isArray(value) && value.length === 2 && typeof value[0] === 'number' && typeof value[1] === 'string'
+    ? [value[0], value[1]]
+    : null;
 
 const revisionCursor = (value: unknown): RevisionCursor | null =>
   Array.isArray(value) &&
@@ -131,22 +140,26 @@ const revisionCursor = (value: unknown): RevisionCursor | null =>
     : null;
 
 /** Computes tidy clues: always when `includeTidy` is set, else once a week for a scheduled run. */
-function tidyFor(call: Call, rows: readonly MemoryRow[], scheduled: boolean, includeTidy: boolean): string {
-  if (rows.length === 0) return '';
-  if (includeTidy) return tidyText(rows, call.now);
-  return scheduled && call.env.store.startTidying(weekOf(ownerDay(call.now))) ? tidyText(rows, call.now) : '';
+function tidyFor(call: Call, allRows: readonly MemoryRow[], scheduled: boolean, includeTidy: boolean): string {
+  if (allRows.length === 0) return '';
+  const asked = () => call.env.store.dreamAskKeys();
+  if (includeTidy) return tidyText(allRows, call.now, asked());
+  return scheduled && call.env.store.startTidying(weekOf(ownerDay(call.now)))
+    ? tidyText(allRows, call.now, asked())
+    : '';
 }
 
 /** The whole memory as a reader gets it; for a scheduled run once a week (or on demand) with what to tidy. */
 function wholeList(call: Call, scheduled: boolean, includeTidy: boolean): RecallMemoriesResponse {
   const { env, now } = call;
   const today = ownerDay(now);
-  const rows = env.store.memories().filter((row) => holds(row, today));
+  const all = env.store.memories();
+  const rows = all.filter((row) => holds(row, today));
   const linked = env.store.linkedIds();
   return create(RecallMemoriesResponseSchema, {
     list: listText(rows, now, undefined, linked),
     hint: rows.length === 0 ? EMPTY_HINT : LIST_HINT,
-    tidy: tidyFor(call, rows, scheduled, includeTidy),
+    tidy: tidyFor(call, all, scheduled, includeTidy),
   });
 }
 
@@ -154,13 +167,14 @@ function wholeList(call: Call, scheduled: boolean, includeTidy: boolean): Recall
 function topicList(call: Call, topic: string, includeTidy: boolean): RecallMemoriesResponse {
   const { env, now } = call;
   const today = ownerDay(now);
-  const rows = env.store.memories().filter((row) => holds(row, today));
+  const all = env.store.memories();
+  const rows = all.filter((row) => holds(row, today));
   const linked = env.store.linkedIds();
   const list = topicListText(rows, topic, now, undefined, linked);
   return create(RecallMemoriesResponseSchema, {
     list,
     hint: list === '' ? missingTopicHint(topicNames(rows)) : TOPIC_HINT,
-    tidy: tidyFor(call, rows, false, includeTidy),
+    tidy: tidyFor(call, all, false, includeTidy),
   });
 }
 
@@ -169,7 +183,6 @@ function found(call: Call, query: string, includeTidy: boolean): RecallMemoriesR
   const today = ownerDay(call.now);
   const id = query.replace(/^memories\//, '');
   const all = call.env.store.memories();
-  const active = all.filter((row) => holds(row, today));
   const exact = all.find((row) => row.id === id);
   const rows = all.filter((row) => row.id === id || holds(row, today));
   const matched = matches(rows.map(worded), query);
@@ -184,7 +197,7 @@ function found(call: Call, query: string, includeTidy: boolean): RecallMemoriesR
   return create(RecallMemoriesResponseSchema, {
     memories,
     hint: memories.length === 0 ? NOTHING_HINT : '',
-    tidy: tidyFor(call, active, false, includeTidy),
+    tidy: tidyFor(call, all, false, includeTidy),
     related,
     referencedBy,
   });
@@ -295,6 +308,43 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MemoryUiService>, Call> = 
       saveCount: row.saves,
     }));
     return Promise.resolve(create(QueryMemoryUseResponseSchema, { uses }));
+  },
+
+  async applyMemoryDream(request, call) {
+    const hash = await canonicalRequestHash(request);
+    return call.env.transact(() => applyMemoryDream(writing(call), request, hash));
+  },
+
+  listMemoryDreams(request, { env, now }) {
+    const size = pageSize(request.pageSize, DREAM_PAGE_MAX);
+    const before = cursorOf(bad, request.pageToken, {}, dreamCursor);
+    const runs = env.store.dreamRunsPage(before, size + 1);
+    const page = runs.slice(0, size);
+    const last = page.at(-1);
+    const today = ownerDay(now);
+    const memoryDreams = page.map((run) => dreamMessage(run, env.store.dreamChanges(run.dream_id), today));
+    return Promise.resolve(
+      create(ListMemoryDreamsResponseSchema, {
+        memoryDreams,
+        nextPageToken:
+          runs.length > size && last !== undefined ? encodePageToken([last.created_at, last.dream_id], {}) : '',
+      }),
+    );
+  },
+
+  getMemoryDream(request, { env, now }) {
+    const dreamId = request.name
+      .trim()
+      .replace(/^memoryDreams\//, '')
+      .toLowerCase();
+    if (!UUID4.test(dreamId)) bad('name must be memoryDreams/{uuid4}');
+    const run = env.store.dreamRun(dreamId);
+    if (run === undefined) throw memoryError('NOT_FOUND', 'no Memory Dream run has this name');
+    return Promise.resolve(dreamMessage(run, env.store.dreamChanges(dreamId), ownerDay(now)));
+  },
+
+  rollbackMemoryDream(request, call) {
+    return Promise.resolve(call.env.transact(() => rollbackMemoryDream(writing(call), request)));
   },
 };
 
