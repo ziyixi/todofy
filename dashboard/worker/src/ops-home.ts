@@ -1,6 +1,6 @@
 /**
  * What HomeState answers Home's pages of the incident inbox (docs/design.md "Home's pages"): the owner API's
- * GetOpsInbox, ListOpsItems, GetOpsItem, DecideOpsItem, SetOpsSwitch and UndoOpsChange
+ * GetOpsInbox, ListOpsItems, GetOpsItem, DecideOpsItem and SetOpsSwitch
  * (proto/dashboard/ui/v1/dashboard_ui_service.proto). The reads come from the inbox (items/), its audit and the
  * guardrails' facts; every write goes through the guardrails (guardrails/gate.ts) as the connection `home`, the
  * owner behind Access whose mutations the owner API checked for Origin and CSRF.
@@ -23,7 +23,6 @@ import {
   OpsItemSchema,
   RestoreStorageBatchResponseSchema,
   SetOpsSwitchResponseSchema,
-  UndoOpsChangeResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type * as W from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
@@ -217,7 +216,6 @@ function changeOf(registry: RegistryDef, change: HomeChange): W.OpsChange {
     op: change.op,
     until: isoOrNull(change.until),
     undo: change.undo,
-    undoable: change.undoable,
     op_title: titleOf(registry, change.app, change.op),
   };
 }
@@ -463,7 +461,7 @@ export class OpsHome {
 
   /**
    * GetAppRecord: what an app's page shows beyond its status. The operations its app.toml declares, each with its latest
-   * runs from the ledger (its runs only: not undos), and the app's items in any state, newest first. The ledger's rows of the app are read once (no index by app: the policy's
+   * runs from the ledger and the app's items in any state, newest first. The ledger's rows of the app are read once (no index by app: the policy's
    * audit retention bounds them); the items through their (app, code, object) key.
    */
   record(name: string, now: number): HomeAnswer<W.AppRecord> {
@@ -576,24 +574,6 @@ export class OpsHome {
     );
     return settled(outcome, ({ run_id }) =>
       answer(RestoreStorageBatchResponseSchema, { run_id } satisfies W.RestoreStorageBatchResponse),
-    );
-  }
-
-  /** UndoOpsChange, as the connection `home`, with the owner's passkey proof for exactly that change. */
-  async undo(
-    name: string,
-    proof: string | undefined,
-    requestId: string,
-    now: number,
-  ): Promise<HomeAnswer<W.UndoOpsChangeResponse>> {
-    const changeId = name.startsWith(CHANGE_PREFIX) ? name.slice(CHANGE_PREFIX.length) : '';
-    const outcome = await this.deps.guardrails.undoChange(
-      'home',
-      { request_id: requestId, change_id: changeId, ...(proof === undefined ? {} : { proof }) },
-      now,
-    );
-    return settled(outcome, (result) =>
-      answer(UndoOpsChangeResponseSchema, { run_id: result.run_id } satisfies W.UndoOpsChangeResponse),
     );
   }
 }

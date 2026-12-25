@@ -898,21 +898,17 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
 /**
  * Outbound calls of one tick computed from the registry (design-v2.md §5): status() per ops_v1 entry (and the
  * website relay's getSyncStatus with notion-publish's), one GET per probe (entryProbe), the GraphQL query,
- * setGuard per guarded entry, two canary calls per canary, the drift check's read-only calls (at most
+ * two canary calls per canary, the drift check's read-only calls (at most
  * DRIFT_CALLS_PER_TICK), the GitHub Actions read (at most ACTIONS_CALLS_PER_TICK), the CI and infrastructure merges'
  * read (at most CHANGES_CALLS_PER_TICK), the production
  * ledger's read (at most RELEASES_CALLS_PER_TICK), and one service's refused settings (SETTINGS_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
-  const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
-  const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
-  const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
   return (
     statusCalls(registry) +
     probeCount(registry) +
     1 +
-    guarded.length +
-    CANARY_CALLS_PER_TICK * canaries +
+    canaryCalls(registry) +
     DRIFT_CALLS_PER_TICK +
     ACTIONS_CALLS_PER_TICK +
     CHANGES_CALLS_PER_TICK +
@@ -927,26 +923,12 @@ export function outboundPerRefresh(registry: RegistryDef = REGISTRY): number {
 }
 
 /**
- * Calls into other Workers through service bindings that a tick must always have room for, within MAX_WORKER_CALLS:
- * status() per ops_v1 entry (and the relay's getSyncStatus) and setGuard per guarded entry. Its other calls take what is
- * left (roomAfterGuard); probes, GraphQL, drift and GitHub are fetches.
+ * Calls into other Workers through service bindings one tick makes at most, within MAX_WORKER_CALLS: status() per ops_v1
+ * entry (and the relay's getSyncStatus), the canary's and one service's listSettings; probes, GraphQL, drift and GitHub
+ * are fetches.
  */
 export function workerCallsPerTick(registry: RegistryDef = REGISTRY): number {
-  const guarded = registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
-  return statusCalls(registry) + guarded;
-}
-
-/**
- * Which of a tick's calls that can wait for the next one still fit within MAX_WORKER_CALLS, after the status reads and
- * the `guardCalls` setGuard calls it made: the canary's two first, then one service's listSettings. setGuard is called
- * only when a level changes or is lost, so on an ordinary tick both fit.
- */
-export function roomAfterGuard(
-  guardCalls: number,
-  registry: RegistryDef = REGISTRY,
-): { readonly canary: boolean; readonly settings: boolean } {
-  const left = MAX_WORKER_CALLS - statusCalls(registry) - guardCalls;
-  return { canary: left >= CANARY_CALLS_PER_TICK, settings: left >= CANARY_CALLS_PER_TICK + SETTINGS_CALLS_PER_TICK };
+  return statusCalls(registry) + canaryCalls(registry) + SETTINGS_CALLS_PER_TICK;
 }
 
 /** Calls of one owner refresh into other Workers: the status reads. */
@@ -973,6 +955,10 @@ export function viewRowsRead(view: ViewId, registry: RegistryDef = REGISTRY): nu
 function statusCalls(registry: RegistryDef): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
   return ops.length + (ops.some((entry) => entry.id === 'notion-publish') ? 1 : 0);
+}
+
+function canaryCalls(registry: RegistryDef): number {
+  return CANARY_CALLS_PER_TICK * registry.flows.filter((flow) => flow.canary !== null).length;
 }
 
 function probeCount(registry: RegistryDef): number {

@@ -69,13 +69,6 @@ export interface SwitchInput {
   readonly proof?: string;
 }
 
-/** Home's undo of a change in effect, with the owner's passkey proof for exactly it. */
-export interface UndoInput {
-  readonly request_id: string;
-  readonly change_id: unknown;
-  readonly proof?: string;
-}
-
 export interface CommandInput {
   readonly request_id: string;
   readonly command: unknown;
@@ -113,15 +106,10 @@ export interface SwitchView {
   readonly stored: StoredSwitch | null;
 }
 
-/** A change in effect as Home's pages show it: `undoable` when Home can undo it now (undoChange). */
-export interface HomeChange extends ActiveChange {
-  readonly undoable: boolean;
-}
-
 /** What Home's pages read of the guardrails: the switches and the changes in effect. */
 export interface HomeFacts {
   readonly switches: readonly SwitchView[];
-  readonly changes: readonly HomeChange[];
+  readonly changes: readonly ActiveChange[];
 }
 
 export interface GuardDeps {
@@ -226,7 +214,7 @@ export abstract class GuardBase {
     this.mergedScopeEnv = deps.mergedScopeEnv;
     this.scopeFetch = deps.scopeFetch;
     this.leases = new Leases(deps.storage.sql, deps.readRows);
-    this.ledger = new Ledger(deps.storage.sql, deps.readRows, deps.registry());
+    this.ledger = new Ledger(deps.storage.sql, deps.readRows);
     this.requests = new Requests(deps.storage.sql, deps.readRows);
     this.switches = new Switches(deps.docs);
   }
@@ -294,11 +282,10 @@ export abstract class GuardBase {
   /**
    * Whether a run of `op`'s timed operation on `target` ending at `until` would end its pause in force sooner (docs/design.md
    * §12): the app takes the newest run's end in place of the pause, so a sooner one loosens it; a pause in force ends
-   * at its own time, as only a shed has an undo. A shed is the queue's to refuse (override_active); Home's own
-   * operations hold no pause another run replaces.
+   * at its own time. Home's own operations hold no pause another run replaces.
    */
   protected shortensPause(op: Offered, target: string | null, until: number | null, now: number): boolean {
-    if (until === null || op.def.method === 'set_guard' || op.def.method === 'home') return false;
+    if (until === null || op.def.method === 'home') return false;
     const end = this.ledger.pauseEnd(op.policy.app, op.policy.op, target, now);
     return end !== null && end > until;
   }

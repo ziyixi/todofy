@@ -207,16 +207,12 @@ export function refusalText(code: string): string {
 const RUN_CODES: Readonly<Record<string, string>> = {
   daily_cap: '今天的次数已用完',
   not_offered: '没有提供这个操作',
-  undone: '已撤销',
   dispatch_expired: '等待太久，没有发出',
   via_refused: '这个来源不能运行它',
-  undo_not_offered: '这个操作不能撤销',
   not_found: '应用找不到这次运行',
   no_answer: '应用没有回应',
   poll_exhausted: '多次查询仍没有结果',
   restored: '恢复备份时中断',
-  guard_unavailable: '降载不可用',
-  override_active: '已有你的手动设置',
   canary_active: '已有金丝雀在运行',
   canary_disabled: '金丝雀已关闭',
   no_capability: '应用不支持操作目录',
@@ -283,10 +279,7 @@ const PASSKEY_PURPOSES: Readonly<Record<string, string>> = {
   switch: '调高开关',
   remove_passkey: '移除通行密钥',
   register_passkey: '登记新的通行密钥',
-  quota_plan: '切换用量方案',
   restore_trash: '移回回收站里的文件',
-  guard_clear: '解除降载',
-  undo: '撤销改动',
   decide: '对一件事做决定',
 };
 

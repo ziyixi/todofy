@@ -16,8 +16,8 @@
  *   now is refused with Home's path. ops_command takes only tightening (command.ts).
  * - Home's pages (`home`, the owner behind Access, CSRF checked by the owner API): the same decisions, those the
  *   assistant may not pass on with the owner's passkey proof for exactly them (../passkeys.ts), spent last, after every
- *   other check passed; a switch down at once and up only with a proof (setSwitch); a change undone with a proof
- *   (undoChange: only the guard's shed has an undo, and undoing it relaxes); a batch of Storage's trash restored with one.
+ *   other check passed; a switch down at once and up only with a proof (setSwitch); a batch of Storage's trash restored
+ *   with one.
  *   Home's writes take request ids and count towards none of the owner's caps. purposeOpen tells the passkeys whether
  *   such an action could take a proof now, so that no proof is asked for one that could not.
  *
@@ -35,13 +35,11 @@ import {
   isObject,
   refused,
   type AuditCall,
-  type HomeChange,
   type HomeFacts,
   type Outcome,
   type ProofInput,
   type SwitchInput,
   type SwitchView,
-  type UndoInput,
 } from './gate-base.ts';
 import { digestOf, GuardOwner, proofInput } from './gate-owner.ts';
 import { effectEnd, type LedgerRow } from './ledger.ts';
@@ -54,7 +52,6 @@ export type {
   DecideInput,
   GuardCode,
   GuardDeps,
-  HomeChange,
   HomeFacts,
   ItemDetail,
   ItemRef,
@@ -64,7 +61,6 @@ export type {
   RunView,
   SwitchInput,
   SwitchView,
-  UndoInput,
 } from './gate-base.ts';
 export { ITEM_RUNS_MAX } from './gate-base.ts';
 export { TICKETS_MAX, type FixReportInput, type Ticket } from './gate-repair.ts';
@@ -74,8 +70,8 @@ export class Guardrails extends GuardOwner {
 
   /**
    * Whether the Home action `purpose` names could take the owner's passkey proof now (../passkeys.ts asks before it
-   * issues a challenge): a switch going up, a batch of Storage's trash while its restore is offered, a change in effect
-   * Home can undo, a decision on an item that takes one. Any other purpose is not the guardrails' to judge (true).
+   * issues a challenge): a switch going up, a batch of Storage's trash while its restore is offered, a decision
+   * on an item that takes one. Any other purpose is not the guardrails' to judge (true).
    */
   purposeOpen(purpose: PasskeyPurpose, now: number): boolean {
     switch (purpose.kind) {
@@ -87,10 +83,6 @@ export class Guardrails extends GuardOwner {
         );
       case 'restore_trash':
         return this.restoreOffered();
-      case 'undo': {
-        const change = this.ledger.get(purpose.change);
-        return change !== null && this.ledger.holds(change, now) && this.undoable(change);
-      }
       case 'decide':
         return this.decisionOpen(purpose.item, purpose.decision, now);
       default:
@@ -101,18 +93,21 @@ export class Guardrails extends GuardOwner {
   /** What Home's pages read of the guardrails: the switches and the changes in effect. */
   homeFacts(now: number): HomeFacts {
     const state = this.state();
-    const changes = this.ledger.inEffect(now, ITEMS_MAX).map((row): HomeChange => ({
+    return {
+      switches: (Object.keys(SWITCH_ORDER) as SwitchName[]).map((name) => this.switchView(name, state)),
+      changes: this.changes(now),
+    };
+  }
+
+  /** The changes in effect: each ends by itself (`until`); one the owner made on Home is ended there. */
+  private changes(now: number): ActiveChange[] {
+    return this.ledger.inEffect(now, ITEMS_MAX).map((row): ActiveChange => ({
       id: row.run_id,
       app: sourceOf(row.app),
       op: row.op,
-      until: row.undo === 'expires' ? effectEnd(row) : null,
+      until: effectEnd(row),
       undo: row.via === 'home' ? 'home' : row.undo,
-      undoable: this.undoable(row),
     }));
-    return {
-      switches: (Object.keys(SWITCH_ORDER) as SwitchName[]).map((name) => this.switchView(name, state)),
-      changes,
-    };
   }
 
   private switchView(name: SwitchName, state: PolicyState): SwitchView {
@@ -121,14 +116,6 @@ export class Guardrails extends GuardOwner {
       value: this.switches.effective(name, state),
       stored: this.switches.stored()[name] ?? null,
     };
-  }
-
-  /** Whether the queue can run an undo of `row` (only the guard's shed has one so far). */
-  private undoable(row: LedgerRow): boolean {
-    return (
-      this.registry.operations.find((operation) => operation.entry === row.app && operation.id === row.op)?.method ===
-      'set_guard'
-    );
   }
 
   /**
@@ -187,37 +174,6 @@ export class Guardrails extends GuardOwner {
     return base === undefined ? value !== 'off' : order.indexOf(value) > order.indexOf(base);
   }
 
-  /**
-   * Home's undo of a change in effect, one made on Home too (only the guard's shed has an undo so far), with the owner's
-   * passkey proof for exactly it.
-   */
-  async undoChange(via: Via, input: UndoInput, now: number): Promise<Outcome<{ applied: string; run_id: string }>> {
-    if (via !== 'home') return refused('connection_not_allowed');
-    if (
-      !isObject(input) ||
-      !isId(input.request_id) ||
-      !isId(input.change_id) ||
-      (input.proof !== undefined && typeof input.proof !== 'string')
-    )
-      return refused('invalid_input');
-    const changeId = input.change_id;
-    const digest = await digestOf({ tool: 'undo', change_id: changeId });
-    // The proof is not part of the request's digest: a repeat of the same request with another proof answers the first result.
-    const proof = await proofInput(input.proof);
-    const ref: AuditRef = { via, request_id: input.request_id };
-    return this.storage.transactionSync(() => {
-      const replay = this.requests.replay(input.request_id, digest);
-      if (replay.kind === 'replay') return replay.result as Outcome<{ applied: string; run_id: string }>;
-      if (replay.kind === 'conflict') return refused('request_conflict');
-      const outcome =
-        this.validPolicy() === null
-          ? this.refuse({ ref, item: null, op: 'undo', now }, 'policy_unavailable')
-          : this.undo(ref, input.request_id, changeId, now, proof);
-      this.requests.remember(input.request_id, digest, 'exempt', outcome, now);
-      return outcome;
-    });
-  }
-
   /** Whether the owner may ask for this one operation on Home, on no item. */
   private restoreOffered(): boolean {
     const state = this.state();
@@ -268,7 +224,6 @@ export class Guardrails extends GuardOwner {
           lease_id: null,
           request_id,
           item: null,
-          kind: 'run',
           app: 'storage',
           op,
           tier: 'T2',
@@ -276,7 +231,6 @@ export class Guardrails extends GuardOwner {
           target: batch,
           until: null,
           params: {},
-          undo_of: null,
         });
         this.audit(call, { run_id }, 'ok');
         outcome = { ok: true, run_id };
@@ -293,13 +247,7 @@ export class Guardrails extends GuardOwner {
    * whether the switch keeps Home and the repair run from repairing.
    */
   briefFacts(now: number): { readonly changes: ActiveChange[]; readonly repairs_stopped: boolean } {
-    const changes = this.ledger.inEffect(now, ITEMS_MAX).map((row): ActiveChange => ({
-      id: row.run_id,
-      app: sourceOf(row.app),
-      op: row.op,
-      until: row.undo === 'expires' ? effectEnd(row) : null,
-      undo: row.via === 'home' ? 'home' : row.undo,
-    }));
+    const changes = this.changes(now);
     for (const [name, stored] of Object.entries(this.switches.stored())) {
       if (stored.via !== 'home')
         changes.push({

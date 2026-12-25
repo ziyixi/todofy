@@ -4,11 +4,10 @@
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import {
-  GUARD_SHED_PERCENT,
+  QUOTA_WARN_PERCENT,
   type CanaryStage,
   type OpsApp,
   type OpsStatus,
-  type QuotaPlan,
   type QuotaRow,
 } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
@@ -23,9 +22,8 @@ import {
 import { actionsConditions, type ActionsDoc, type PrivateWorkflowCheck } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
-import { reachesPercent } from './guard.ts';
 import { DIGEST_ITEMS_MAX } from './idl.ts';
-import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
+import { reachesPercent } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
 import { LOSS_RANK, lossOf, type SignalCard } from './signal-cards.ts';
 import type { StoreOverLimit } from './store-limits.ts';
@@ -37,7 +35,7 @@ import { unreadRelay } from './website-sync.ts';
 export const USAGE_UNAVAILABLE_AFTER_MS = 2 * HOUR_MS;
 /** App statuses older than this do not contribute signals. */
 export const STATUS_SIGNAL_MAX_AGE_MS = HOUR_MS;
-/** No completed cron tick for this long (two and a half ticks) is `tick_stale`: guard, canary and digest have stopped. */
+/** No completed cron tick for this long (two and a half ticks) is `tick_stale`: the canary and the digest have stopped. */
 export const TICK_STALE_MS = 75 * MINUTE_MS;
 
 /** An item before its `since` is resolved. */
@@ -63,11 +61,9 @@ export interface DigestInput {
     readonly fetched_at: number | null;
     readonly consecutive_failures: number;
     readonly last_http_status: number | null;
-    readonly plan?: QuotaPlan;
     /** The databases and buckets over their declared size (store-limits.ts); absent in tests that predate it. */
     readonly stores_over_limit?: readonly StoreOverLimit[];
   };
-  readonly guardFailures: Readonly<Record<OpsApp, number>>;
   /** The run that finished most recently, if any. */
   readonly latestFinished: CanaryRecord | null;
   /** The last completed cron tick (a tick passes its own time). */
@@ -215,14 +211,13 @@ function usageCandidates(input: DigestInput, out: Candidate[]): void {
       metrics: { consecutive_failures: usage.consecutive_failures, http_status: usage.last_http_status ?? 0 },
     });
   }
-  const activePlan: QuotaPlan = usage.plan ?? 'free';
   // A line forecast today (usage-history.ts: its recent rate, the windows' expected extra counted) is judged by the
   // forecast, not by the straight-line projection below, which knows no windows.
   const forecastLines = new Set<string>(
     (usage.fresh ? (input.usageHistory?.forecasts ?? []) : []).map((forecast) => forecast.quota),
   );
   if (usage.fresh) {
-    for (const row of usage.rows) rowCandidates(row, activePlan, forecastLines, out);
+    for (const row of usage.rows) rowCandidates(row, forecastLines, out);
     storeCandidates(usage.stores_over_limit, out);
   }
 
@@ -265,31 +260,9 @@ function storeCandidates(over: readonly StoreOverLimit[] | undefined, out: Candi
   }
 }
 
-/** A quota row's conditions: a Durable Object namespace's high duration on Free, the row high, or projected high on Paid. */
-function rowCandidates(
-  row: QuotaRow,
-  activePlan: QuotaPlan,
-  forecastLines: ReadonlySet<string>,
-  out: Candidate[],
-): void {
-  if (activePlan === 'free' && row.id === 'do_duration' && row.breakdown.length > 0 && row.limit > 0) {
-    const threshold = (row.limit * DO_NAMESPACE_WARN_PERCENT) / 100;
-    const above = row.breakdown.filter((b) => b.value > threshold);
-    const top = above[0];
-    if (top !== undefined) {
-      out.push({
-        source: 'cloudflare',
-        code: 'do_namespace_duration_high',
-        metrics: {
-          used: top.value,
-          percent: Math.round((top.value / row.limit) * 1000) / 10,
-          limit: threshold,
-          namespaces: above.length,
-        },
-      });
-    }
-  }
-  if (row.percent !== null && row.used !== null && reachesPercent(row, GUARD_SHED_PERCENT)) {
+/** A quota row's conditions: the row high, or a monthly row projected over its allowance. */
+function rowCandidates(row: QuotaRow, forecastLines: ReadonlySet<string>, out: Candidate[]): void {
+  if (row.percent !== null && row.used !== null && reachesPercent(row, QUOTA_WARN_PERCENT)) {
     const metrics: Record<string, number> = { percent: row.percent, used: row.used, limit: row.limit };
     if (row.projected_percent !== null) metrics.projected_percent = row.projected_percent;
     out.push({
@@ -300,7 +273,6 @@ function rowCandidates(
     return;
   }
   if (
-    activePlan === 'paid' &&
     !forecastLines.has(row.id) &&
     row.period === 'monthly' &&
     row.used !== null &&
@@ -385,18 +357,11 @@ function canaryCandidate(run: CanaryRecord | null): Candidate | null {
   return null;
 }
 
-/** The apps' conditions: guard writes and status reads that keep failing, and a fresh status's down and signals. */
+/** The apps' conditions: status reads that keep failing, and a fresh status's down and signals. */
 function appCandidates(input: DigestInput, out: Candidate[]): void {
   const { now } = input;
   for (const app of OPS_APPS) {
     const health = input.apps[app];
-    if (input.guardFailures[app] >= 2) {
-      out.push({
-        source: app,
-        code: 'guard_apply_failed',
-        metrics: { consecutive_failures: input.guardFailures[app] },
-      });
-    }
     if (health.consecutive_failures >= 2) {
       out.push({
         source: app,

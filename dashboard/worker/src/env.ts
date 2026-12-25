@@ -63,7 +63,7 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
   readonly NOTION_PUBLISH: Service<WatchOpsEntrypoint>;
   /** The relay's WebsiteSync entrypoint: the sync evidence each status poll reads, and the owner's sync requests. */
   readonly WEBSITE_SYNC: Service<WebsiteSyncEntrypoint>;
-  /** mailsort's Ops entrypoint: status(), setGuard() and its operation runs (counts and codes of the Gmail sorting). */
+  /** mailsort's Ops entrypoint: status() and its operation runs (counts and codes of the Gmail sorting). */
   readonly MAILSORT: Service<MailsortOpsEntrypoint>;
   /**
    * recall's Ops entrypoint: status() (counts and codes of the browsing record) and its operation runs

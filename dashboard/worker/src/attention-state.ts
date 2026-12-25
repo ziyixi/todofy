@@ -2,7 +2,7 @@
 import { QUOTA_CRITICAL_PERCENT, type Attention, type AttentionItem, type Badges, type Target } from './api-types.ts';
 import { rollupAttention } from './attention-rollup.ts';
 import { ACTIONS_WORKFLOWS } from './github-actions.ts';
-import { reachesPercent } from './guard.ts';
+import { reachesPercent } from './limits.ts';
 import { iso } from './time.ts';
 import type { AttentionOccurrence } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 

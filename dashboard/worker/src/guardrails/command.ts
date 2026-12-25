@@ -5,14 +5,13 @@
  * - `tighten`: one of the policy's whitelisted operations (`ops_command.ops`), all of which expire: its end, asked as
  *   hours or as a time, becomes an absolute time capped at the lower of the operation's own bound and the policy's
  *   pause cap. An operation outside the whitelist is not run.
- * - `undo`: of a change still in effect that was made through `/ops` or `/ops-owner`; one made on Home only Home undoes.
  * - `owner_question`: an item for the repair run to look into, with the owner's words as a note marked as relayed.
  * - `usage_window`: Home's own window of expected usage (its operation `usage_window`, every line, no amount) for hours
  *   or until a time: the tightening of that operation, by its own name.
  *
  * Parsing only: the command's shape and formats, nothing about whether it may run (gate.ts).
  */
-import { isCode, isId, isSource, isText, NOTE_MAX } from '../items/schema.ts';
+import { isCode, isSource, isText, NOTE_MAX } from '../items/schema.ts';
 import { HOUR_MS, parseTimestamp } from '../time.ts';
 import { SWITCH_ORDER, type SwitchName, type SwitchValue } from './switches.ts';
 
@@ -24,7 +23,6 @@ export type OwnerCommand =
       readonly op: string;
       readonly until: { readonly hours: number } | { readonly at: number };
     }
-  | { readonly kind: 'undo'; readonly change_id: string }
   | { readonly kind: 'owner_question'; readonly app: string; readonly note: string }
   | { readonly kind: 'usage_window'; readonly until: { readonly hours: number } | { readonly at: number } };
 
@@ -94,10 +92,6 @@ export function parseCommand(value: unknown): OwnerCommand | null {
       return switchCommand(value);
     case 'tighten':
       return tightenCommand(value);
-    case 'undo': {
-      const object = shaped(value, ['kind', 'change_id']);
-      return object !== null && isId(object.change_id) ? { kind, change_id: object.change_id } : null;
-    }
     case 'owner_question': {
       const object = shaped(value, ['kind', 'app', 'note']);
       return object !== null && isSource(object.app) && isText(object.note, NOTE_MAX, true)

@@ -261,8 +261,6 @@ function ownerCommand(given: W.CommandRequest['command']): Record<string, unknow
       return only(given, ['app', 'op', 'hours', 'until'])
         ? { kind: given.kind, app: given.app, op: given.op, ...ends }
         : null;
-    case 'undo':
-      return only(given, ['change_id']) ? { kind: given.kind, change_id: given.change_id } : null;
     case 'owner_question':
       return only(given, ['app', 'note']) ? { kind: given.kind, app: given.app, note: given.note } : null;
     case 'usage_window':

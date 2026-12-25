@@ -5,8 +5,8 @@
  * may start (the item, the rule, the caps, the approval) is the guardrails'. Only the operation queue calls it, from
  * HomeState's Alarm (op-queue.ts), so a tick's outbound calls are unchanged.
  *
- * Before any call it refuses what the app would never run: an operation the registry does not declare for the app,
- * or declares for ops-v1's setGuard (`not_offered`, Home's 未上线); an app whose last status lacks the capability
+ * Before any call it refuses what the app would never run: an operation the registry does not declare for the app
+ * (`not_offered`, Home's 未上线); an app whose last status lacks the capability
  * `op_catalog` (`no_capability`); an input the declaration contradicts (a target, an until or a caller it does not
  * take) or the contract refuses (`invalid_input`). An answer is read with the contract's rules and must be the run
  * asked for. Results are values, never exceptions, and carry codes, timestamps and counts only.

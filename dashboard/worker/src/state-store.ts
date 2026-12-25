@@ -9,24 +9,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { StoreHost } from '@ziyixi/backup-kit/store';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
-import type { GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
-import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, type QuotaRow } from './api-types.ts';
+import { CANARY_MANUAL_PER_DAY, type OpsApp } from './api-types.ts';
 import type { DeclaredJob } from './job-overview.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost, requestNow } from './config.ts';
 import type { CapabilityReport } from './capability-report.ts';
 import { DRILL_OBJECT, homeBackup, homeDrillDue, RESTORE_RUNNING } from './restore.ts';
-import { NO_META, NO_STATUS, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
+import { NO_META, NO_STATUS, NO_USAGE, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
-import {
-  NO_APPLIED,
-  desiredGuard,
-  type AppliedGuard,
-  type AutoGuard,
-  type DesiredGuard,
-  type GuardOverrideDoc,
-} from './guard.ts';
 import { changesView, storedChanges } from './infra-changes.ts';
 import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { recordAudit } from './items/audit.ts';
@@ -56,7 +47,7 @@ import {
 } from './private-catalog.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
-import { MINUTE_MS, PAID_BILLING_ANCHOR_DAY, utcDay } from './time.ts';
+import { MINUTE_MS, utcDay } from './time.ts';
 import { STATUS_SCHEMA, StatusDays } from './status-days.ts';
 import { tracedCounters, type SystemMap } from './system-map.ts';
 import { headlineOf, USAGE_SCHEMA, UsageStore, type ForecastDoc } from './usage-history.ts';
@@ -69,12 +60,6 @@ const RUNS_PER_DAY = 1 + 2 * CANARY_MANUAL_PER_DAY;
 function lastOfDays(runs: readonly CanaryRecord[]): CanaryRecord[] {
   return runs.filter((run, index) => runs.findIndex((other) => other.day === run.day) === index);
 }
-
-/** The ops-v1 apps the registry lets the guard drive (`status.guard`): the only ones it lists, overrides or calls. */
-export const GUARD_APPS: readonly OpsApp[] = OPS_APPS.filter((app) => {
-  const status = REGISTRY.entries.find((entry) => entry.id === app)?.status;
-  return status?.type === 'ops_v1' && status.guard;
-});
 
 /**
  * canary_runs' canary_id (SCHEMA): a store made from 2026-10-05 until it came back to SCHEMA (2026-12-10) has no such
@@ -93,17 +78,15 @@ export function migrateCanaryId(storage: Pick<DurableObjectStorage, 'sql'>): voi
 const OPS_APPS_SQL = OPS_APPS.map((app) => `'${app}'`).join(', ');
 
 /**
- * Deletes what Home keeps per app for an app that has left ops-v1, as nothing reads it again: its guard_applied row,
- * its cached status (`status:<app>`, Home's copy of the app's last answer) and its owner override
- * (`guard_override:<app>`). On a store without such rows it deletes nothing.
+ * Deletes from `state` what nothing reads again: the cached status (`status:<app>`, Home's copy of the app's last answer)
+ * of an app that has left ops-v1, and the quota brake's documents of releases before 2026-12-26 (`guard`, the automatic
+ * level, and the owner's overrides), which a restore of an older backup brings back. On a store without such rows it
+ * deletes nothing.
  */
-export function dropRemovedApps(storage: DurableObjectStorage): void {
+export function dropRetiredDocs(storage: DurableObjectStorage): void {
   storage.transactionSync(() => {
-    storage.sql.exec(`DELETE FROM guard_applied WHERE app NOT IN (${OPS_APPS_SQL})`);
     storage.sql.exec(`DELETE FROM state WHERE key GLOB 'status:*' AND substr(key, 8) NOT IN (${OPS_APPS_SQL})`);
-    storage.sql.exec(
-      `DELETE FROM state WHERE key GLOB 'guard_override:*' AND substr(key, 16) NOT IN (${OPS_APPS_SQL})`,
-    );
+    storage.sql.exec("DELETE FROM state WHERE key IN ('guard', 'guard_override') OR key GLOB 'guard_override:*'");
   });
 }
 
@@ -131,14 +114,6 @@ export const SCHEMA = [
     key TEXT PRIMARY KEY,
     doc TEXT NOT NULL CHECK (length(doc) <= 65536),
     updated_at INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS guard_applied (
-    app TEXT PRIMARY KEY,
-    input TEXT,
-    state TEXT,
-    last_call_at INTEGER,
-    last_error TEXT,
-    consecutive_failures INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS canary_runs (
     run_id TEXT PRIMARY KEY,
@@ -175,6 +150,8 @@ export const SCHEMA = [
   ...GUARD_SCHEMA,
   // The private key of the retired signed operations channel to the VPS: nothing signs with it any more.
   'DROP TABLE IF EXISTS platform_ops_key',
+  // The last order of the retired quota brake to each app (guardrails/schema.ts RETIRED_TABLES: a restore leaves it out).
+  'DROP TABLE IF EXISTS guard_applied',
   ...PASSKEY_SCHEMA,
   ...USAGE_SCHEMA,
   ...STATUS_SCHEMA,
@@ -184,10 +161,9 @@ export const SCHEMA = [
 export const USAGE_FORECAST_KEY = 'usage_forecast';
 
 /**
- * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
+ * AIP-155: the answers of the owner's mutations by request_id (RunCanary, AddUsageWindow and others), so a repeated request
  * (the UI retries a lost response with the same ID) answers the first response and changes nothing. Kept 24 hours,
- * at most REQUEST_LOG_MAX entries (a few hundred bytes each; SwitchQuotaPlan's is only its plan, and its repeat answers
- * the view as it is then), in one `state` document. Only a success is kept: a refused request changed nothing, so its
+ * at most REQUEST_LOG_MAX entries (a few hundred bytes each), in one `state` document. Only a success is kept: a refused request changed nothing, so its
  * repeat is decided again. Website dispatch receipts use a separate
  * permanent SQLite row, including uncertain answers, because an expired receipt must never re-dispatch.
  */
@@ -199,8 +175,6 @@ export const REQUEST_LOG_TTL_MS = 24 * 60 * MINUTE_MS;
 
 type RequestMethod =
   | 'run_canary'
-  | 'override_guard'
-  | 'switch_quota_plan'
   | 'dismiss_attention'
   | 'restore_attention'
   | 'website_sync'
@@ -233,15 +207,6 @@ export interface CanaryRow extends Record<string, SqlStorageValue> {
   doc: string;
 }
 
-interface AppliedRow extends Record<string, SqlStorageValue> {
-  app: string;
-  input: string | null;
-  state: string | null;
-  last_call_at: number | null;
-  last_error: string | null;
-  consecutive_failures: number;
-}
-
 export abstract class HomeStore extends DurableObject<Env> {
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -253,7 +218,7 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   /**
    * While a tick runs (holdingDocs): the documents it already read. It reads the same ones many times over (every app's
-   * status, the guard), and each read was a query and a parse. Every write through putDoc or deleteDoc drops its own,
+   * status), and each read was a query and a parse. Every write through putDoc or deleteDoc drops its own,
    * so a read after a write is a new one. A document read is shared: change a copy, never the document.
    */
   private heldDocs: Map<string, unknown> | null = null;
@@ -385,7 +350,7 @@ export abstract class HomeStore extends DurableObject<Env> {
           verify: null,
         });
       },
-      actionable: (purpose, now) => this.purposeOpen(purpose, now),
+      actionable: (purpose, now) => this.guardrails.purposeOpen(purpose, now),
     });
     this.wake = new RepairWake({
       storage: ctx.storage,
@@ -442,32 +407,9 @@ export abstract class HomeStore extends DurableObject<Env> {
       addCardColumns(ctx.storage, Date.now());
       dropRetiredColumns(ctx.storage);
       dropSeverity(ctx.storage.sql);
-      dropRemovedApps(ctx.storage);
-      // The one global override of releases before 2026-10-04 becomes each guarded app's own. Kept because
-      // production DO state cannot be read to prove no such document is left; nothing writes one any more.
-      const legacy = this.doc<GuardOverrideDoc>('guard_override');
-      if (legacy !== null) {
-        for (const app of GUARD_APPS) this.putDoc(`guard_override:${app}`, legacy, Date.now());
-        this.deleteDoc('guard_override');
-      }
+      dropRetiredDocs(ctx.storage);
       return Promise.resolve();
     });
-  }
-
-  /**
-   * Whether the action `purpose` names could take the owner's passkey proof now (the passkeys ask before they issue a
-   * challenge, passkeys.ts PasskeyHooks): an app's shed clearable by the guard override; a quota plan (always); the
-   * guardrails' purposes as they judge them (gate.ts purposeOpen).
-   */
-  private purposeOpen(purpose: PasskeyPurpose, now: number): boolean {
-    switch (purpose.kind) {
-      case 'guard_clear': {
-        const app = GUARD_APPS.find((entry) => entry === purpose.app);
-        return app !== undefined && this.canGuard(app) && this.statusDoc(app).status !== null;
-      }
-      default:
-        return this.guardrails.purposeOpen(purpose, now);
-    }
   }
 
   /** Website receipts persist across all retries; other mutation answers expire after 24 h. */
@@ -557,63 +499,20 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   // ---- what the queue runs in HomeState (op-queue.ts) ---------------------------------------------------------
 
-  /** Home's own operations and ops-v1's guard as the queue runs them, each through Home's existing code path. */
+  /** Home's own operations as the queue runs them, each through Home's existing code path. */
   private homeOperations(): HomeOperations {
     return {
       start: (op, run, now) => this.startOperation(op, run, now),
       resume: (op, run, now) => this.resumeOperation(op, run, now),
-      shed: (run, now) => this.shedRun(run, now),
-      unshed: (_run, of, now) => this.unshedRun(of, now),
     };
   }
 
   protected abstract startOperation(op: HomeOperation, run: LedgerRow, now: number): Promise<RunOutcome>;
   protected abstract resumeOperation(op: HomeOperation, run: LedgerRow, now: number): Promise<RunOutcome>;
-  protected abstract shedRun(run: LedgerRow, now: number): Promise<RunOutcome>;
-  protected abstract unshedRun(of: LedgerRow | null, now: number): Promise<RunOutcome>;
 
-  /**
-   * Whether the guard lists `app`: registered for it and not known to lack the capability (an app not polled yet is
-   * listed). Every guard listing uses this, so what the owner sees is what the guard acts on.
-   */
-  protected canGuard(app: OpsApp): boolean {
-    return GUARD_APPS.includes(app) && this.statusDoc(app).status?.capabilities.includes('guard') !== false;
-  }
-
-  /** Aggregate only the actual per-service targets; normal owner overrides can suppress every shed. */
-  protected summaryDesired(now: number): DesiredGuard {
-    const targets = GUARD_APPS.filter((app) => this.canGuard(app)).map((app) => this.currentDesired(now, app));
-    return (
-      targets.find((target) => target.level === 'shed' && target.source === 'auto') ??
-      targets.find((target) => target.level === 'shed') ?? { ...this.autoDesired(now), level: 'normal', until: null }
-    );
-  }
-
-  /** The automatic rule's target alone, before any app's owner override. */
-  protected autoDesired(now: number): DesiredGuard {
-    return desiredGuard(now, this.doc<AutoGuard>('guard'), null);
-  }
-
-  /** One app's target: its owner override while that holds, else the automatic rule. */
-  protected currentDesired(now: number, app: OpsApp): DesiredGuard {
-    return desiredGuard(now, this.doc<AutoGuard>('guard'), this.doc<GuardOverrideDoc>(`guard_override:${app}`));
-  }
-
-  protected activePlan(): QuotaPlan {
-    return (this.doc<MetaDoc>('meta') ?? NO_META).quota_plan ?? 'free';
-  }
-
-  protected billingAnchorDay(): number {
-    return (this.doc<MetaDoc>('meta') ?? NO_META).billing_anchor_day ?? PAID_BILLING_ANCHOR_DAY;
-  }
-
-  protected activeRows(usage: UsageDoc): QuotaRow[] {
-    return this.activePlan() === 'paid' && usage.paid_rows !== undefined ? usage.paid_rows : usage.rows;
-  }
-
-  protected activeUsage(usage: UsageDoc): UsageDoc {
-    const rows = this.activeRows(usage);
-    return rows === usage.rows ? usage : { ...usage, rows };
+  /** The stored usage; a field a document from before it lacks (a restored older backup's) is empty. */
+  protected usageDoc(): UsageDoc {
+    return { ...NO_USAGE, ...this.doc<UsageDoc>('usage') };
   }
 
   /** The judgements computed today, or null (none since the UTC day began: a tick computes them first). */
@@ -745,32 +644,6 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   protected statusDoc(app: OpsApp): StatusDoc {
     return this.doc<StatusDoc>(`status:${app}`) ?? NO_STATUS;
-  }
-
-  protected applied(app: OpsApp): AppliedGuard {
-    const row = this.rows<AppliedRow>('SELECT * FROM guard_applied WHERE app = ?', app)[0];
-    if (row === undefined) return NO_APPLIED;
-    return {
-      input: row.input === null ? null : (JSON.parse(row.input) as SetGuardInput),
-      state: row.state === null ? null : (JSON.parse(row.state) as GuardState),
-      last_call_at: row.last_call_at,
-      last_error: row.last_error as AppErrorCode | null,
-      consecutive_failures: row.consecutive_failures,
-    };
-  }
-
-  protected saveApplied(app: OpsApp, applied: AppliedGuard): void {
-    this.ctx.storage.sql.exec(
-      `INSERT INTO guard_applied (app, input, state, last_call_at, last_error, consecutive_failures) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(app) DO UPDATE SET input = excluded.input, state = excluded.state, last_call_at = excluded.last_call_at,
-         last_error = excluded.last_error, consecutive_failures = excluded.consecutive_failures`,
-      app,
-      applied.input === null ? null : JSON.stringify(applied.input),
-      applied.state === null ? null : JSON.stringify(applied.state),
-      applied.last_call_at,
-      applied.last_error,
-      applied.consecutive_failures,
-    );
   }
 
   protected activeRun(): CanaryRecord | null {

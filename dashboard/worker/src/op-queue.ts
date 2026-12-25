@@ -1,5 +1,5 @@
 /**
- * Home's operation queue (docs/design.md §15): the runs and undos the guardrails accepted (guardrails/ledger.ts, rows of
+ * Home's operation queue (docs/design.md §15): the runs the guardrails accepted (guardrails/ledger.ts, rows of
  * `ops_runs` written `queued`) run from HomeState's Alarm, never from the tick, a bounded batch per Alarm. Their results
  * land in the ledger, in the audit (one `run_result` row each, by the run's own connection and lease or request id) and
  * on the item: its expected signals follow the run's end (items/store.ts retime), and the item's reads list its runs
@@ -11,22 +11,20 @@
  *   a lost answer (a timeout, an unreachable app, an unreadable answer) is read on the next Alarm and sent again, with
  *   the same run id and input, only when the app answers that it has no such run, at most SENDS_MAX sends (an app's runs
  *   are idempotent per run id). A run the app held and no longer knows is `lost` (`not_found`).
- * - ops-v1's guard (method `set_guard`, the operation `shed`) and Home's own operations (method `home`) are HomeState's
- *   (HomeOperations): a shed is the app's override through the guard's own setGuard path, its undo removes it again;
- *   Home's operations are its existing code paths. A start found `sent` on a later Alarm was interrupted: it is resumed
- *   only where that is safe to repeat (a shed, a website request, a canary already created), else it ends `lost`
- *   (`interrupted`) and never runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) instead.
- * - Before any call a run is refused, with Home's code, when the registry no longer declares its operation
- *   (`not_offered`), when it was undone before it was sent (`undone`), when the declaration refuses its caller
+ * - Home's own operations (method `home`) are HomeState's (HomeOperations), its existing code paths. A start found
+ *   `sent` on a later Alarm was interrupted: it is resumed only where that is safe to repeat (a website request, a canary
+ *   already created), else it ends `lost` (`interrupted`) and never runs twice.
+ * - Before any call a run is refused, with Home's code, when the registry no longer declares its operation (or it is an
+ *   undo an older release accepted: `not_offered`), when the declaration refuses its caller
  *   (`via_refused`), when it was accepted more than DISPATCH_MAX_AGE_MS ago (`dispatch_expired`, a send again included:
- *   what was asked hours ago does not act now), and an undo of an operation without one (`undo_not_offered`). A run
+ *   what was asked hours ago does not act now). A run
  *   Home started by an error's card that has not reached its app yet, a send again included, is refused too while the agent may not act
  *   (its mode in effect below `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the
  *   policy no longer offers its operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted
- *   and not sent yet; the owner's runs and undos go on.
+ *   and not sent yet; the owner's runs go on.
  *
- * Bounds: an Alarm reads at most QUEUE_ROWS_PER_ALARM due rows, makes at most QUEUE_CALLS_PER_ALARM calls of runOp,
- * getOpRun and setGuard and starts at most HOME_OPS_PER_ALARM of Home's own operations, each within its own bound
+ * Bounds: an Alarm reads at most QUEUE_ROWS_PER_ALARM due rows, makes at most QUEUE_CALLS_PER_ALARM calls of runOp
+ * and getOpRun and starts at most HOME_OPS_PER_ALARM of Home's own operations, each within its own bound
  * (homeOperationCalls): queueOutboundPerAlarm() calls in all, within MAX_OUTBOUND_PER_ALARM, of them
  * queueWorkerCallsPerAlarm() into other Workers, within MAX_WORKER_CALLS. A run that does not fit
  * waits for the next Alarm. A tick runs none of it, so its own bound (registry.ts outboundPerTick) is unchanged.
@@ -45,10 +43,10 @@ import { getOpRun, runOp } from './op-catalog-client.ts';
 import type { Bindings } from './ops-client.ts';
 import type { PolicyState } from './ops-policy.ts';
 import { outboundPerRefresh, REGISTRY, workerCallsPerRefresh } from './registry.ts';
-import type { OperationDef, OpVia, RegistryDef } from './registry-types.ts';
+import type { OpVia, RegistryDef } from './registry-types.ts';
 import { HOUR_MS, iso, MINUTE_MS, parseTimestamp } from './time.ts';
 
-/** runOp, getOpRun and setGuard calls one Alarm makes at most. */
+/** runOp and getOpRun calls one Alarm makes at most. */
 export const QUEUE_CALLS_PER_ALARM = 4;
 /** Home's own operations one Alarm starts at most (each with its own calls: homeOperationCalls). */
 export const HOME_OPS_PER_ALARM = 1;
@@ -78,8 +76,8 @@ export const USAGE_WINDOW_MAX_HOURS = 72;
 
 /** What Home's own code holds of each of its operations, as dashboard/app.toml `[[operations]]` declares them. */
 export interface HomeOperationFacts {
-  readonly tier: 'T1' | 'T2';
-  readonly undo: 'idempotent' | 'expires' | 'manual';
+  readonly tier: 'T1';
+  readonly undo: 'idempotent' | 'expires';
   readonly until_max_hours: number | null;
   readonly target: string | null;
   /** Home's own limit of runs per UTC day; null: none. */
@@ -97,8 +95,6 @@ export interface HomeOperationFacts {
  *   as many of these), one canary at a time and only while the canary is switched on.
  * - `website_sync`: the website relay's sync request, with the run's id as its request id: sent once, an unconfirmed
  *   one only read again.
- * - `switch_quota_plan`: the quota plan switched to the other one (Workers Free's daily allowances or Paid's monthly
- *   inclusions), the guard and the digest judged again; only the owner asks it, on Home.
  * - `usage_window`: a window of expected usage from the run's start (from the day before's start when run from a line's
  *   anomaly item, usage-history.ts windowStartOf) to its end, for the line of the run's item or every line, without an
  *   amount; it only changes what Home reports, and ends by itself.
@@ -116,14 +112,6 @@ export const HOME_OPERATIONS = {
     via: null,
   },
   website_sync: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },
-  switch_quota_plan: {
-    tier: 'T2',
-    undo: 'manual',
-    until_max_hours: null,
-    target: null,
-    per_utc_day: null,
-    via: ['owner_home'],
-  },
   usage_window: {
     tier: 'T1',
     undo: 'expires',
@@ -149,9 +137,6 @@ export function homeOperationCalls(op: HomeOperation, registry: RegistryDef = RE
       return CANARY_START_CALLS;
     case 'website_sync':
       return 1;
-    case 'switch_quota_plan':
-      // The guard's setGuard on each guarded app that needs it.
-      return registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
     case 'usage_window':
       return 0;
     case 'backup_verify':
@@ -165,7 +150,6 @@ const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = {
   refresh: 0,
   canary_run: 0,
   website_sync: 1,
-  switch_quota_plan: 0,
   usage_window: 0,
   backup_verify: 0,
 };
@@ -179,8 +163,8 @@ export function queueOutboundPerAlarm(registry: RegistryDef = REGISTRY): number 
 }
 
 /**
- * The calls into other Workers one Alarm's queue step makes at most (within MAX_WORKER_CALLS): each runOp, getOpRun and
- * setGuard, and a Home operation's calls but a refresh's probes, which are fetches.
+ * The calls into other Workers one Alarm's queue step makes at most (within MAX_WORKER_CALLS): each runOp and getOpRun,
+ * and a Home operation's calls but a refresh's probes, which are fetches.
  */
 export function queueWorkerCallsPerAlarm(registry: RegistryDef = REGISTRY): number {
   const home = Math.max(
@@ -202,16 +186,12 @@ export interface RunOutcome {
   readonly effect_until?: number | null;
 }
 
-/** What HomeState runs itself (state.ts): Home's own operations and ops-v1's guard. */
+/** What HomeState runs itself (state.ts): Home's own operations. */
 export interface HomeOperations {
   /** Home's operation `op` of `run` (method `home`), the first time. */
   start(op: HomeOperation, run: LedgerRow, now: number): Promise<RunOutcome>;
   /** One of them started before, or interrupted: how it is now, never a second start of what is not safe to repeat. */
   resume(op: HomeOperation, run: LedgerRow, now: number): Promise<RunOutcome>;
-  /** The guard's shed of `run` until its end, through setGuard (one call at most); repeating it is harmless. */
-  shed(run: LedgerRow, now: number): Promise<RunOutcome>;
-  /** `run`'s undo of the shed `of` (one setGuard call at most); repeating it is harmless. */
-  unshed(run: LedgerRow, of: LedgerRow | null, now: number): Promise<RunOutcome>;
 }
 
 export interface QueueDeps {
@@ -249,7 +229,6 @@ type Did = 'ended' | 'waiting' | 'deferred';
 
 /** RunOpInput.reason: why Home asks, a closed code: the error's card, or the owner. */
 function reasonOf(row: LedgerRow): string {
-  if (row.kind === 'undo') return 'owner_undo';
   return row.via === 'ops' ? 'error_card' : 'owner_command';
 }
 
@@ -273,7 +252,7 @@ export class OpQueue {
 
   constructor(deps: QueueDeps) {
     this.deps = deps;
-    this.ledger = new Ledger(deps.storage.sql, deps.readRows, deps.registry);
+    this.ledger = new Ledger(deps.storage.sql, deps.readRows);
   }
 
   /** When the next run is due (Infinity: none waits). */
@@ -294,22 +273,19 @@ export class OpQueue {
     const def = this.deps.registry.operations.find(
       (operation) => operation.entry === row.app && operation.id === row.op,
     );
-    if (def === undefined) return this.end(row, { state: 'refused', code: 'not_offered' }, now);
+    // An undo an older release accepted is never run as the operation it named.
+    if (def === undefined || row.kind !== 'run')
+      return this.end(row, { state: 'refused', code: 'not_offered' }, now);
     if (row.state === 'queued') {
-      // Undone before it was ever sent (the owner's undo of a shed queues behind it): nothing to start, nothing to undo.
-      if (row.undone_at !== null) return this.end(row, { state: 'refused', code: 'undone' }, now);
       if (now - row.at > DISPATCH_MAX_AGE_MS) return this.end(row, { state: 'refused', code: 'dispatch_expired' }, now);
       if (def.via !== null && !def.via.includes(VIA_OF[row.via]))
         return this.end(row, { state: 'refused', code: 'via_refused' }, now);
       const refusal = this.agentRefusal(row);
       if (refusal !== null) return this.end(row, { state: 'refused', code: refusal }, now);
     }
-    if (row.kind === 'undo') return this.undoStep(row, def, now, budget);
     switch (def.method) {
       case 'run_op':
         return this.callStep(row, now, budget);
-      case 'set_guard':
-        return this.guardStep(row, now, budget);
       case 'home':
         return this.homeStep(row, now, budget);
     }
@@ -412,40 +388,7 @@ export class OpQueue {
     }
   }
 
-  // ---- ops-v1's guard and Home's own operations ---------------------------------------------------------------
-
-  private async guardStep(row: LedgerRow, now: number, budget: Budget): Promise<Did> {
-    // An interrupted start (`sent`) undone or replaced since is never applied again: its undo, the owner's override on
-    // Home or a longer shed took its place (read afresh: a shed earlier in this step may have replaced it).
-    if (row.state !== 'queued' && (this.ledger.get(row.run_id)?.undone_at ?? row.undone_at) !== null)
-      return this.end(row, { state: 'lost', code: 'undone' }, now);
-    if (budget.calls === 0) return 'deferred';
-    budget.calls--;
-    const marked = this.write(row, {
-      state: 'sent',
-      calls: row.calls + 1,
-      sends: row.sends + 1,
-      next_at: now + pollDelay(row.calls + 1),
-    });
-    return this.apply(marked, await this.deps.home.shed(marked, now), now);
-  }
-
-  private async undoStep(row: LedgerRow, def: OperationDef, now: number, budget: Budget): Promise<Did> {
-    if (def.method !== 'set_guard') return this.end(row, { state: 'refused', code: 'undo_not_offered' }, now);
-    if (budget.calls === 0) return 'deferred';
-    budget.calls--;
-    const marked = this.write(row, {
-      state: 'sent',
-      calls: row.calls + 1,
-      sends: row.sends + 1,
-      next_at: now + pollDelay(row.calls + 1),
-    });
-    return this.apply(
-      marked,
-      await this.deps.home.unshed(marked, row.undo_of === null ? null : this.ledger.get(row.undo_of), now),
-      now,
-    );
-  }
+  // ---- Home's own operations -----------------------------------------------------------------------------------
 
   private async homeStep(row: LedgerRow, now: number, budget: Budget): Promise<Did> {
     const op = row.op;
@@ -498,7 +441,7 @@ export class OpQueue {
   /**
    * Ends `row` as `outcome` says, with its audit row, and moves its expected signals on the item to the run's end: the
    * end of its effect as the app reports it, EXPECT_AFTER_MS after an untimed or a failed one, none for one that never
-   * started; a lost one keeps them as they were. An undo that was refused or failed leaves its change in effect.
+   * started; a lost one keeps them as they were.
    */
   private end(row: LedgerRow, outcome: RunOutcome, now: number): Did {
     const state = outcome.state === 'running' ? 'lost' : outcome.state;
@@ -524,9 +467,6 @@ export class OpQueue {
         result: state === 'succeeded' ? 'ok' : (ended.code ?? state),
         verify: null,
       });
-      // An undo that was refused or failed leaves its change in effect.
-      if (row.kind === 'undo' && row.undo_of !== null && (state === 'refused' || state === 'failed'))
-        this.ledger.markNotUndone(row.undo_of);
       if (row.item === null || state === 'lost') return;
       const end = ended.finished_at ?? now;
       const timed = state === 'succeeded' && row.undo === 'expires' ? effectEnd(ended) : null;
