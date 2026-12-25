@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createHttpClient, RpcStatusError } from '@ziyixi/proto/http-client';
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { Delivery_State, DeliveryAttempt_Outcome } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
-import { fetchHandler } from '../src/owner.ts';
+import { fetchHandler, MailHeroUiApi } from '../src/owner.ts';
 import { codeReason, fromHttpError } from '../src/api-v2.ts';
 import { HttpError } from '../src/security.ts';
 import { idOf, query, quote, reasonOf, sendMessage } from './owner-api.mjs';
@@ -468,4 +468,170 @@ test('the typed client the UI uses round-trips every kind of call through the tr
     client.getEndpoint({ name: `endpoints/${crypto.randomUUID()}` }),
     (error) => error instanceof RpcStatusError && error.status.reason === 'NOT_FOUND',
   );
+  const excerpt = await client.getMessageExcerpt({ name: `messages/${id}`, maxChars: 4 });
+  assert.equal(excerpt.name, `messages/${id}`);
+  assert.equal(excerpt.text, '独立服务');
+  assert.equal(excerpt.textTruncated, true);
+});
+
+test('GetMessageExcerpt strips HTML and headers, caps by Unicode characters, and returns CONTENT_DELETED when cleared', async () => {
+  const env = environment(),
+    api = await session(env);
+  const id = await message(env, {
+    subject: '季度账单核对',
+    received_at: '2026-10-01T08:00:00.000Z',
+    text: '正文第一行\n正文第二行',
+    parsed: {
+      to: [{ address: 'inbox@example.org', name: 'Owner' }, 'cc@example.org'],
+      sent_at: '2026-10-01T07:55:00.000Z',
+      html: '<p>SHOULD_NOT_APPEAR</p><script>alert(1)</script>',
+      headers: [{ key: 'x-secret-header', value: 'HEADER_SHOULD_NOT_APPEAR' }],
+      attachments: [
+        {
+          part_id: '1.2',
+          filename: 'invoice-2026.pdf',
+          content_type: 'application/pdf',
+          size: 1024,
+          storage_status: 'stored',
+          r2_key: 'parsed/secret/attachment-1',
+        },
+        {
+          part_id: '1.3',
+          filename: '',
+          content_type: 'application/octet-stream',
+          size: 16,
+          storage_status: 'omitted',
+          omitted_reason: 'inline_image',
+        },
+      ],
+      warnings: ['html_omitted'],
+    },
+  });
+  const ok = await api('GET', `/messages/${id}:excerpt`);
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.deepEqual(ok.data, {
+    name: `messages/${id}`,
+    subject: '季度账单核对',
+    sender: 'Fixture',
+    recipients: [{ address: 'inbox@example.org', display_name: 'Owner' }, { address: 'cc@example.org' }],
+    receive_time: '2026-10-01T08:00:00Z',
+    send_time: '2026-10-01T07:55:00Z',
+    text: '正文第一行\n正文第二行',
+    attachment_names: ['invoice-2026.pdf'],
+    warnings: ['html_omitted'],
+  });
+  const serialized = JSON.stringify(ok.data);
+  assert.equal(serialized.includes('SHOULD_NOT_APPEAR'), false);
+  assert.equal(serialized.includes('x-secret-header'), false);
+  assert.equal(serialized.includes('parsed/'), false);
+  assert.equal(serialized.includes('raw/'), false);
+
+  // Correction #4: 16,000 Unicode characters (NOT UTF-8 bytes): 16,000 CJK chars (48,000 UTF-8 bytes) stay intact.
+  const exactCjk = '汉'.repeat(16_000);
+  const exactId = await message(env, { text: exactCjk });
+  const exact = await api('GET', `/messages/${exactId}:excerpt`);
+  assert.equal(exact.status, 200);
+  assert.equal(Array.from(exact.data.text).length, 16_000);
+  assert.equal(exact.data.text_truncated, undefined);
+
+  // 16,001 CJK chars truncate cleanly to 16,000 chars and flag text_truncated.
+  const overCjk = `${'汉'.repeat(16_000)}尾`;
+  const overId = await message(env, { text: overCjk });
+  const over = await api('GET', `/messages/${overId}:excerpt`);
+  assert.equal(over.status, 200);
+  assert.equal(Array.from(over.data.text).length, 16_000);
+  assert.equal(over.data.text.endsWith('汉'), true);
+  assert.equal(over.data.text_truncated, true);
+
+  // Requesting max_chars above 16,000 is still capped at 16,000; negative max_chars is BAD_REQUEST.
+  const capped = await api('GET', `/messages/${overId}:excerpt?max_chars=50000`);
+  assert.equal(capped.status, 200);
+  assert.equal(Array.from(capped.data.text).length, 16_000);
+  assert.equal(capped.data.text_truncated, true);
+  const negative = await api('GET', `/messages/${overId}:excerpt?max_chars=-1`);
+  assert.deepEqual([negative.status, reasonOf(negative.data)], [400, 'BAD_REQUEST']);
+
+  // Surrogate pairs (emoji) are counted by code point and never split.
+  const emojiId = await message(env, { text: '😀😁😂😃' });
+  const emoji = await api('GET', `/messages/${emojiId}:excerpt?max_chars=3`);
+  assert.equal(emoji.status, 200);
+  assert.equal(emoji.data.text, '😀😁😂');
+  assert.equal(emoji.data.text_truncated, true);
+
+  // Upstream parser truncation is preserved even when the stored text is short.
+  const parserCutId = await message(env, { text: 'short', parsed: { text_truncated: true } });
+  const parserCut = await api('GET', `/messages/${parserCutId}:excerpt`);
+  assert.equal(parserCut.status, 200);
+  assert.equal(parserCut.data.text, 'short');
+  assert.equal(parserCut.data.text_truncated, true);
+
+  // Unparsed message returns metadata with empty text; missing message is NOT_FOUND.
+  const unparsedId = crypto.randomUUID();
+  await env.DB.prepare(
+    `INSERT INTO messages(id,received_at,last_received_at,envelope_from,envelope_recipient,raw_key,size_bytes,receive_mode,parse_state,subject,from_text)
+    VALUES(?,'2026-10-02T00:00:00.000Z','2026-10-02T00:00:00.000Z','s@example.org',?,NULL,10,'archive','pending','待解析','Sender')`,
+  )
+    .bind(unparsedId, env.RECEIVE_ADDRESS)
+    .run();
+  const unparsed = await api('GET', `/messages/${unparsedId}:excerpt`);
+  assert.equal(unparsed.status, 200);
+  assert.deepEqual(unparsed.data, {
+    name: `messages/${unparsedId}`,
+    subject: '待解析',
+    sender: 'Sender',
+    receive_time: '2026-10-02T00:00:00Z',
+  });
+  const missing = await api('GET', `/messages/${crypto.randomUUID()}:excerpt`);
+  assert.deepEqual([missing.status, reasonOf(missing.data)], [404, 'NOT_FOUND']);
+
+  // Cleared content returns CONTENT_DELETED.
+  const current = (await api('GET', `/messages/${id}`)).data;
+  const cleared = await api('POST', `/messages/${id}:clearContent`, {
+    request_id: crypto.randomUUID(),
+    etag: current.etag,
+  });
+  assert.equal(cleared.status, 200);
+  const deleted = await api('GET', `/messages/${id}:excerpt`);
+  assert.deepEqual([deleted.status, reasonOf(deleted.data)], [400, 'CONTENT_DELETED']);
+});
+
+test('MailHeroUiApi read-only binding allows ListMessages and GetMessageExcerpt and refuses mutations', async () => {
+  const env = environment(),
+    api = await session(env),
+    target = await endpoint(api),
+    id = await message(env);
+  const readEntry = new MailHeroUiApi({ props: { access: 'read' } }, env);
+  const callRead = async (method, path, body) => {
+    const response = await readEntry.fetch(
+      new Request(`https://mail-hero.internal/api/v2${path}`, {
+        method,
+        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+    return { status: response.status, data: await response.json() };
+  };
+
+  const listed = await callRead('GET', '/messages?page_size=5');
+  assert.equal(listed.status, 200);
+  assert.deepEqual(
+    listed.data.messages.map((item) => item.name),
+    [`messages/${id}`],
+  );
+  const excerpt = await callRead('GET', `/messages/${id}:excerpt?max_chars=100`);
+  assert.equal(excerpt.status, 200);
+  assert.equal(excerpt.data.text, '独立服务测试正文');
+
+  for (const [method, path, body] of [
+    ['POST', `/messages/${id}:send`, { endpoint: target.name, request_id: crypto.randomUUID() }],
+    ['PATCH', `/messages/${id}?update_mask=read`, { read: true, etag: '1' }],
+    ['POST', `/messages/${id}:clearContent`, { etag: '1', request_id: crypto.randomUUID() }],
+  ]) {
+    const refused = await callRead(method, path, body);
+    assert.deepEqual([refused.status, reasonOf(refused.data)], [405, 'METHOD_NOT_ALLOWED'], `${method} ${path}`);
+  }
+
+  const unauthEntry = new MailHeroUiApi({ props: {} }, env);
+  const unauth = await unauthEntry.fetch(new Request(`https://mail-hero.internal/api/v2/messages/${id}:excerpt`));
+  assert.deepEqual([unauth.status, reasonOf(await unauth.json())], [401, 'UNAUTHORIZED']);
 });

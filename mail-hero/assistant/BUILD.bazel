@@ -1,0 +1,6 @@
+load("//tools/assistant:defs.bzl", "assistant_tools")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+assistant_tools(proto = "//proto/mailhero/ui/v2")
+
+source_audit_files(patterns = ["**"])
