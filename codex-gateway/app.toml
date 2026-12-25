@@ -34,8 +34,8 @@ attempts = 1
 [plugins.tracing]
 
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests and its Flux release are made from
-# this. A stop waits for the open conversations (codex_gateway/__main__.py), then for one longest turn. Codex itself
-# writes outside its home, so the root file system stays writable.
+# this. A stop waits for the open conversations and running turns (codex_gateway/__main__.py), then for one longest
+# turn. Codex itself writes outside its home, so the root file system stays writable.
 [deployment]
 after = ["fleet"]
 ports = { http = 8080 }
@@ -127,6 +127,7 @@ caused_by = [
   { source = "fleet", code = "daemon_k3s_inactive" },
 ]
 note = "最近的报告没有看到它在跑，或它自己说不健康。看它的 Pod、等着的新版本和进程的日志。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "codex_login_invalid"
@@ -136,3 +137,4 @@ loss_text = "用 Codex 订阅的功能都停了，明天可能没有简报"
 repair = "owner"
 owner_step = "重新登录一次 Codex 的订阅账号"
 note = "模型那边连续三次拒绝了登录，之后没有成功过。"
+test = "fleet/faults/signals.fault.test.ts"

@@ -8,6 +8,7 @@ import {
   reply,
   serviceTest,
   untilUtc,
+  waitFor,
   type RawReply,
   type RunningService,
   type ServiceTestContext,
@@ -15,7 +16,7 @@ import {
 import { emptyStore } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { guardFaults, pauseFaults, reported, status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 /** Past the next hourly check, wherever its jitter puts it. */
@@ -144,3 +145,48 @@ programsFaults(
 );
 loginFaults('/api/v1/watches', copies);
 statusFaults('watch', [], copies, emptyStore);
+guardFaults(copies, emptyStore);
+pauseFaults('pause_checks', copies, emptyStore);
+
+serviceTest('says how many watches are broken and why, and names none', async (context) => {
+  const site = changingSite(context, 'news.example.com');
+  const service = await start(context, 0.05);
+  await createWatch(service, 'news', site.uri);
+  // Past the daily backup, for which a check would wait.
+  await checked(service, untilUtc('12:00'), 1);
+  onCall(site.page).willByDefault(reply<unknown, RawReply>({ status: 500, body: '' }));
+  for (const check of [2, 3, 4]) {
+    expect(await reported(service)).not.toContain('watches_broken');
+    await checked(service, 3 * HOUR, check);
+  }
+  const { signals } = await status(service);
+  expect(signals.find(({ code }) => code === 'watches_broken')?.metrics).toEqual({ count: 1, cause_http_error: 1 });
+});
+
+serviceTest('says that its scheduler stands still, until a check has run again', async (context) => {
+  const { uri } = changingSite(context, 'news.example.com');
+  const service = await start(context, 0.05);
+  await createWatch(service, 'news', uri);
+  // Past the daily backup, for which a check would wait.
+  await checked(service, untilUtc('12:00'), 1);
+  expect(await reported(service)).not.toContain('scheduler_stale');
+  // Here the object arms no alarm of its own, so once the armed alarm fires it leaves none set.
+  await service.restart({ env: { DEV_MANUAL_ALARMS: 'true' }, timeScale: 0.05 });
+  await service.advanceClock(HOUR);
+  await waitFor(
+    async () => {
+      expect(await service.call({ binding: 'WATCH', object: 'watch-v1' }, 'alarmAt')).toBeNull();
+    },
+    { timeout: 10_000 },
+  );
+  await service.advanceClock(10 * HOUR);
+  expect(await reported(service)).toContain('scheduler_stale');
+  // Pass fresh options so DEV_MANUAL_ALARMS is cleared; opsStatus() then re-arms the lost alarm.
+  await service.restart({ timeScale: 0.05 });
+  await waitFor(
+    async () => {
+      expect(await reported(service)).not.toContain('scheduler_stale');
+    },
+    { timeout: 20_000 },
+  );
+});

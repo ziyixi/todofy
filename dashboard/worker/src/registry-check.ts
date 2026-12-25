@@ -310,13 +310,6 @@ function checkStatus(add: Add, where: string, entry: EntryDef, scripts: number, 
     case 'public_http':
       for (const problem of probeProblems(where, entry, status, scripts)) add(false, problem);
       break;
-    case 'analytics':
-      add(scripts > 0, `${where}: analytics needs a worker`);
-      add(
-        Number.isInteger(status.max_idle_hours) && status.max_idle_hours >= 1 && status.max_idle_hours <= 24 * 14,
-        `${where}: max_idle_hours`,
-      );
-      break;
     case 'link_only':
       add(entry.url !== null, `${where}: link_only needs a url`);
       break;

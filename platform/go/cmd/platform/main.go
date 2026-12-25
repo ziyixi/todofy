@@ -20,7 +20,6 @@ import (
 
 const (
 	defaultPort = 8080
-	stateMode   = 0o700
 	jobsFolder  = "jobs"
 )
 
@@ -29,7 +28,7 @@ type platformJobs struct{}
 
 func (platformJobs) PlatformBackup(run *durable.Run) (map[string]any, error) { return backup.Job(run) }
 
-// stateDirectory is the platform's own volume: the jobs' record and the Codex gateway's folder.
+// stateDirectory is the platform's own volume: the jobs' record.
 func stateDirectory() string {
 	if directory := os.Getenv("PLATFORM_STATE_DIR"); directory != "" {
 		return directory
@@ -53,10 +52,6 @@ func port() (int, error) {
 func serve([]string) error {
 	listen, err := port()
 	if err != nil {
-		return err
-	}
-	// The volume's owner makes this before the Codex gateway mounts it as its own subPath.
-	if err := os.MkdirAll(filepath.Join(stateDirectory(), "codex-gateway"), stateMode); err != nil {
 		return err
 	}
 	node, err := status.Open()

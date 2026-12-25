@@ -49,11 +49,6 @@ def managed(content: bytes) -> bool:
     return hashlib.sha256(content).hexdigest() in {PROFILE_SHA256, *SUPERSEDED_SHA256}
 
 
-def accepted(current: bytes, desired: bytes) -> bool:
-    """An installed bundle's profile against a newer bundle's: the same bytes, or a superseded release of this one."""
-    return current == desired or (managed(current) and hashlib.sha256(desired).hexdigest() == PROFILE_SHA256)
-
-
 def loaded() -> str | None:
     require(PROFILES.is_file(), "APPARMOR_STATUS_UNAVAILABLE")
     with PROFILES.open() as source:

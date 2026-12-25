@@ -3,6 +3,8 @@
 import newsletter.workflow.definition as newsletter_workflow_definition
 
 STORY_TYPES = frozenset({"story_plan", "story_brief", "story_deep", "publish"})
+# The longest budget a workflow may give one node.
+MAX_NODE_SECONDS = 900
 
 
 def is_story_recipe(
@@ -97,7 +99,7 @@ def _validate_node(
         raise newsletter_workflow_definition.DefinitionError()
     for key, value in node.params.items():
         bounds = {
-            "timeout_seconds": (1, 900),
+            "timeout_seconds": (1, MAX_NODE_SECONDS),
             "max_candidates": (1, 60),
             "max_tasks": (1, 12),
             "max_deep": (0, 4),

@@ -101,11 +101,19 @@ serviceTest('never hands out a blob Storage returned damaged or cut short', asyn
     .willRepeatedly(reply({ body: 'a blob' }));
   const service = await start();
   const read = await remoteBlob(service, 'a blob');
-  expect((await read()).status).toBeGreaterThanOrEqual(500);
+  expect((await read()).status).toBe(404);
   // The cut answer is an attempt that failed: a repeat of it, by the service or by the caller, gets the whole blob.
   const second = await read();
   expect(second.ok ? await second.text() : 'a blob').toBe('a blob');
   expect(await (await read()).text()).toBe('a blob');
+});
+
+serviceTest('answers NOT_FOUND for a blob that Storage has lost too', async ({ mockRoute, start }) => {
+  expectCall(mockRoute('storage', 'GET', CONTENT)).willOnce(replyError('NOT_FOUND'));
+  const service = await start();
+  const answer = await (await remoteBlob(service, 'a blob'))();
+  expect(answer.status).toBe(404);
+  expect(await answer.text()).toContain('KV_BLOB_NOT_FOUND');
 });
 
 serviceTest('finishes the request under way when a release stops it', async ({ mockRoute, start }) => {

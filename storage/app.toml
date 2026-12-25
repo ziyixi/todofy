@@ -262,7 +262,7 @@ caused_by = [
   { code = "provider_not_connected" },
   { code = "provider_insufficient_space" },
 ]
-note = "指标是连续三次算不出清理计划的副本数。看保留计划的代码和它报的错误。"
+note = "指标是连续三次算不出清理计划的副本数。cause_ 开头的是它报的错误；看保留计划的代码。"
 
 [[signals]]
 codes = { vps_backup_stale = "服务器", kv_backup_stale = "KV 存储" }

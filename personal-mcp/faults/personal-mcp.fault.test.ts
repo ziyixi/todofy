@@ -19,7 +19,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { backupFaults, emptyStore } from '@ziyixi/service-test/backup';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { guardFaults, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const DAY = 24 * 60 * 60_000;
@@ -177,4 +177,5 @@ serviceTest('writes when the assistant is at work after a task changed, again wh
 });
 
 statusFaults('personal-mcp', [], copies, emptyStore);
+guardFaults(copies, emptyStore);
 backupFaults({ ready: emptyStore, fill: record });

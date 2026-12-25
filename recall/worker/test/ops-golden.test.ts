@@ -198,7 +198,10 @@ test('the signals weigh what their cards say: one that costs the owner something
   ]);
   // One device is stale (the other was given up); only the lost items count, not the newer extension's.
   expect(degraded.signals.find((s) => s.code === 'device_stale')?.metrics).toEqual({ count: 1, hours: 30 });
-  expect(degraded.signals.find((s) => s.code === 'items_rejected')?.metrics).toEqual({ count: 3 });
+  expect(degraded.signals.find((s) => s.code === 'items_rejected')?.metrics).toEqual({
+    count: 3,
+    cause_invalid_item: 3,
+  });
   // A change has waited 26 hours for Dropbox.
   expect(degraded.signals.find((s) => s.code === 'archive_behind')?.metrics).toEqual({ hours: 26 });
   expect(all['status/ok']).toMatchObject({ health: 'ok', signals: [] });

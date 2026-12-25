@@ -68,6 +68,7 @@ filegroup(
     visibility = [
         "//tools/flux-release:__pkg__",
         "//tools/vps-bootstrap/drill:__pkg__",
+        "//tools/vps-bootstrap/tests:__pkg__",
     ],
 )
 
@@ -115,7 +116,6 @@ filegroup(
         "apparmor/personal-cloud-systemd-observer-v1",
     ],
     visibility = [
-        "//platform/tests/observer:__pkg__",
         "//tools/vps-bootstrap:__subpackages__",
     ],
 )

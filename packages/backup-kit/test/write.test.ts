@@ -389,8 +389,8 @@ it('fails a try after three failed steps and starts over an hour later, until it
     })),
   );
   expect(backupOps(backup.backupStatus(storage, bucket.bucket).facts, NOW + BACKUP_STALE_MS + 1).signals).toEqual([
-    { code: 'backup_stale', metrics: { has_backup: 0 } },
-    { code: 'backup_failed', metrics: {} },
+    { code: 'backup_stale', metrics: { has_backup: 0, cause_storage_error: 1 } },
+    { code: 'backup_failed', metrics: { cause_storage_error: 1 } },
   ]);
 });
 

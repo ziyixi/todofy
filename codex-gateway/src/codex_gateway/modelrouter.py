@@ -146,7 +146,12 @@ class ModelExecutor:
     def __init__(self, *, sdk: Any = None):
         self.sdk = sdk
         self.contexts: dict[str, ExecutionContext] = {}
+        self.turns = 0
         self.login = LoginRecord()
+
+    def busy(self) -> bool:
+        """Whether a stop would interrupt a caller. A conversation whose close failed takes no turn any more."""
+        return self.turns > 0 or any(not context.closing for context in self.contexts.values())
 
     def login_state(self) -> str:
         """unknown before any call settles it, ok after a success, invalid after repeated model-auth failures."""
@@ -343,7 +348,11 @@ class ModelExecutor:
                 raise RpcError("FAILED_PRECONDITION", "CONVERSATION_CLOSED", "Context is closed")
             if context.task is not None:
                 raise RpcError("ABORTED", "CONVERSATION_BUSY", "Context has an active operation")
-        return await self._generate(request, home, context, budget, standalone)
+        self.turns += 1
+        try:
+            return await self._generate(request, home, context, budget, standalone)
+        finally:
+            self.turns -= 1
 
     async def _generate(
         self, request: GenerateRequest, home: pathlib.Path, context: ExecutionContext, budget: int, standalone: bool

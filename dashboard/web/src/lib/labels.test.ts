@@ -134,14 +134,17 @@ describe('labels', () => {
   });
 
   it('labels every metric, counter and mode in the contract fixtures', () => {
-    // Every metric of their signals has a Chinese name too (the page shows none raw: components/ui.tsx Metrics).
+    // Every non-cause metric of their signals has a Chinese name (the page shows none raw: components/ui.tsx Metrics);
+    // cause_* metrics are app error codes for repair runs and may or may not have Chinese labels.
     const metrics = [
       ...mailHeroDegraded.signals,
       ...todofyDegraded.signals,
       ...watchDegraded.signals,
       ...recallDegraded.signals,
     ].flatMap((signal) => Object.keys(signal.metrics));
-    for (const name of metrics) expect(isKnownCounter(name), name).toBe(true);
+    for (const name of metrics) {
+      if (!name.startsWith('cause_')) expect(isKnownCounter(name), name).toBe(true);
+    }
     const counters = [mailHeroOk, todofyOk, watchOk, watchDegraded, recallOk, tasksOk].flatMap((status) =>
       Object.keys(status.counters),
     );
@@ -232,6 +235,7 @@ describe('labels', () => {
       api: ['programs', 'calls_24h'],
       traces: ['requests_24h', 'failed_requests_24h', 'archived_days'],
       flows: ['flows', 'active_runs', 'failed_runs', 'stuck_flows'],
+      watch: ['cause_http_error', 'cause_selector_miss', 'cause_internal_error'],
     };
     for (const [app, names] of Object.entries(counters))
       for (const name of names) expect(isKnownCounter(name), `${app} ${name}`).toBe(true);
