@@ -180,7 +180,7 @@ function startTimer({ input, old, next, now, zone }: CommandContext): Transition
       finished_task_id: '',
       finished_seconds: 0,
       paused_at: null,
-      ...(target === undefined ? askAtStart(old.estimate) : {}),
+      ...(target === undefined ? askAtStart(old.estimate) : { ask_after_seconds: null, suggested_seconds: null }),
       off_computer: input.offComputer ? 1 : 0,
     },
     entry: undefined,

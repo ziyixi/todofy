@@ -422,10 +422,11 @@ long, and its clients ask "Still going?" (`worker/src/focus-ask.ts`, migration `
 
 The owner's iPhone widget shows today's queue and the timer, and acts through the assistant's connection with the tools
 `focus_get`, `focus_check` and `focus_timer`. Its copy of the day can be half an hour old, so its check names a state, not
-an etag: `CheckFocusStep` makes the step of that day done or open again, answers what stands when it already is, and on a
-recurring task never completes a second occurrence. It leaves other days alone: a session that counts on another day goes
-on, and a completion of another day is not undone (it refuses, and Tasks' own pages undo it). Starting from there sends `off_computer`, which only says that an idle
-computer means nothing for this session (Pause when away, below).
+an etag: `CheckFocusStep` makes the step of that day done or open again and answers what stands when it already is, so
+two taps for one day complete one occurrence of a recurring task. A step still open on two days is two occurrences, as in
+Focus. A check of an earlier day leaves today's session of a recurring step running, and a completion of another day is
+not undone (it refuses, and Tasks' own pages undo it). Starting from there sends `off_computer`, which only says that an
+idle computer means nothing for this session (Pause when away, below).
 
 ## Mail, GTD and the weekly review
 

@@ -110,7 +110,7 @@ async function setDone(db: D1Database, step: StepRow, check: Check): Promise<voi
     now,
     zone,
     // The time given is this step's; a session of one of its own steps is saved by the usual rule.
-    { recordedSeconds: step.timed_day === null ? undefined : recordedSeconds, alsoDay: day },
+    { recordedSeconds: step.timed_day === null ? undefined : recordedSeconds, checkedDay: day },
   );
 }
 
@@ -125,9 +125,11 @@ async function completionRequest(db: D1Database, taskId: string, at: number | nu
   return id?.slice(0, -(taskId.length + 1));
 }
 
-async function setOpen(db: D1Database, step: StepRow, { taskId, now, zone }: Check): Promise<void> {
+async function setOpen(db: D1Database, step: StepRow, check: Check): Promise<void> {
+  const { taskId, now, zone } = check;
   if (!step.queued) {
     if (step.completed) precondition(NOT_QUEUED);
+    if (isDone(step, check)) precondition(REPEATS);
     return;
   }
   if (step.done_at === null) {

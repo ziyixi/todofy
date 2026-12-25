@@ -123,6 +123,10 @@ describe('a timer left running', () => {
   });
 
   test('a pomodoro ends by itself, so it never asks', async () => {
+    // What an older Worker left in the idle row must not decide how long a pomodoro was.
+    await harness.db
+      .prepare("UPDATE focus_timer SET ask_after_seconds=60,suggested_seconds=60 WHERE id='timer' AND state='idle'")
+      .run();
     const started = await start(await step('pomodoro', {}, ''), { target_seconds: 1500 });
     expect([started.ask_after_seconds, started.suggested_seconds]).toEqual([undefined, undefined]);
     expect(await refusal(await command('keep'))).toBe('FAILED_PRECONDITION');
@@ -346,6 +350,31 @@ describe('CheckFocusStep', () => {
     expect(await entriesOf(task)).toEqual([expect.objectContaining({ seconds: minutes(20) })]);
   });
 
+  test('the first check about yesterday leaves the session of today alone too, while the step repeats', async () => {
+    const yesterday = addDays(today(), -1);
+    const repeating = await step('open on both days', { due_date: yesterday, recurrence: 'every day' });
+    const single = await step('once, on both days');
+    for (const task of [repeating, single])
+      await ok(
+        await post('focusDays:moveStep', { request_id: randomUUID(), task_id: task.id, destination_day: yesterday }),
+      );
+    await start(repeating);
+    await elapse(20);
+    const answer = await checked(repeating, true, { day: yesterday, recorded_seconds: minutes(5) });
+    expect(marks(answer, repeating)).toEqual(DONE);
+    expect(answer.timer).toMatchObject({ state: 'running', task_id: repeating.id });
+    expect(await entriesOf(repeating)).toEqual([]);
+    expect((await days(today())).days[0]?.done_task_ids ?? []).not.toContain(repeating.id);
+    expect((await checked(repeating, true)).timer.state).toBe('idle');
+    expect(await entriesOf(repeating)).toEqual([expect.objectContaining({ seconds: minutes(20) })]);
+    // A task that is over takes its session with it, whatever day was checked.
+    await start(single);
+    await elapse(20);
+    expect((await checked(single, true, { day: yesterday })).timer.state).toBe('idle');
+    expect(await entriesOf(single)).toEqual([expect.objectContaining({ seconds: minutes(20) })]);
+    expect((await days(today())).days[0]?.done_task_ids).toContain(single.id);
+  });
+
   test("opening one day's step never undoes the completion of another", async () => {
     const yesterday = addDays(today(), -1);
     const task = await step('twice and then over', {
@@ -379,6 +408,8 @@ describe('CheckFocusStep', () => {
     const once = await taskNow(task.id);
     expect(once).toMatchObject({ due_date: addDays(today(), 1), completed_count: 1 });
     await checked(task, true);
+    // Its completion stands, so it is refused and not answered as open.
+    expect(await refusal(await check(task, false))).toBe('FAILED_PRECONDITION');
     await start(task);
     await elapse(5);
     expect((await checked(task, true)).timer.state).toBe('idle');

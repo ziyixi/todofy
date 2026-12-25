@@ -76,8 +76,8 @@ async function storedResult(db: D1Database, requestId: string, hash: RequestHash
   return result(stored);
 }
 const subtree = `WITH RECURSIVE descendants(id) AS (SELECT id FROM tasks WHERE id=? AND deleted_at IS NULL UNION ALL SELECT t.id FROM tasks t JOIN descendants d ON t.parent_id=d.id WHERE t.deleted_at IS NULL)`;
-/** The timer's session when it times the completed task or one of its descendants. */
-const relatedTimer = `focus_timer WHERE id='timer' AND state<>'idle' AND task_id IN (SELECT id FROM descendants)`;
+/** The timer's session when it times the completed task or one of its descendants, up to the bound day. */
+const relatedTimer = `focus_timer WHERE id='timer' AND state<>'idle' AND day<=? AND task_id IN (SELECT id FROM descendants)`;
 
 /** Keep the first membership even after the task leaves this week or commits to a later one. */
 function recordCommitment(db: D1Database, row: TaskRow, now: number): D1PreparedStatement[] {
@@ -93,8 +93,11 @@ function recordCommitment(db: D1Database, row: TaskRow, now: number): D1Prepared
 export interface Settlement {
   /** How long the related session really was, in whole minutes; at most what it counted. */
   recordedSeconds?: number | undefined;
-  /** A day whose queue rows are done too, whatever day the related session counts on. */
-  alsoDay?: string;
+  /**
+   * The day that was checked: its queue rows are done too, whatever day the related session counts on. While a
+   * repeating task stays open, a session of a later day belongs to the next occurrence and goes on.
+   */
+  checkedDay?: string;
 }
 /**
  * A completion settles Focus in its own batch, with no extra read: a related session is saved as a record (when it
@@ -106,8 +109,9 @@ function settleFocus(
   id: string,
   day: string,
   now: number,
-  { recordedSeconds, alsoDay = '' }: Settlement,
+  { recordedSeconds, checkedDay: checked = '', closes }: Settlement & { closes: boolean },
 ): D1PreparedStatement[] {
+  const lastDay = checked && !closes ? checked : '9999-12-31';
   return [
     db
       .prepare(
@@ -119,20 +123,21 @@ function settleFocus(
               COALESCE(target_seconds,${String(COUNT_UP_SECONDS)}))/60 AS INTEGER)*60 AS counted
             FROM ${relatedTimer})) WHERE seconds>=60`,
       )
-      .bind(id, crypto.randomUUID(), now, now, recordedSeconds ?? null, now),
+      .bind(id, crypto.randomUUID(), now, now, recordedSeconds ?? null, now, lastDay),
     db
       .prepare(
         `${subtree} UPDATE day_steps SET done_at=?,updated_at=? WHERE task_id IN (SELECT id FROM descendants)
         AND done_at IS NULL AND deleted_at IS NULL AND day IN (COALESCE((SELECT day FROM ${relatedTimer}),?),?)`,
       )
-      .bind(id, now, now, day, alsoDay),
+      .bind(id, now, now, lastDay, day, checked),
     db
       .prepare(
         `${subtree} UPDATE focus_timer SET state='idle',task_id='',day='',area='',target_seconds=NULL,started_at=NULL,
         segment_start=NULL,saved_seconds=0,paused_at=NULL,ask_after_seconds=NULL,suggested_seconds=NULL,off_computer=0,
-        revision=revision+1,updated_at=? WHERE id='timer' AND state<>'idle' AND task_id IN (SELECT id FROM descendants)`,
+        revision=revision+1,updated_at=? WHERE id='timer' AND state<>'idle' AND day<=?
+        AND task_id IN (SELECT id FROM descendants)`,
       )
-      .bind(id, now),
+      .bind(id, now, lastDay),
   ];
 }
 
@@ -614,7 +619,7 @@ export async function completeTask(
         revision=revision+1,updated_at=? WHERE id=?`,
       )
       .bind(row.completed, now, row.due_date, row.due_datetime, row.deadline, row.recurrence, now, id),
-    ...settleFocus(db, id, focusDay, now, settlement),
+    ...settleFocus(db, id, focusDay, now, { ...settlement, closes: nextDates === null }),
   );
   return result(
     await commit(

@@ -304,8 +304,9 @@ service TasksUiService {
   // Sets one step of a day's queue done or not done, for a client that holds no etag of the task: a phone's widget, the
   // owner's assistant. Whether it is done is what the day says (FocusDay.done_task_ids), so a second tap never completes
   // the next occurrence of a repeating step. Done completes the task as CompleteTask does and also settles this day's
-  // row when the timer counts on another day; not done reopens it as ReopenTask does. A repeating step's completion is
-  // undone in Tasks only (FAILED_PRECONDITION), as is a step that is neither in the day's queue nor timed on it.
+  // row when the timer counts on another day; a session of a later day goes on while a repeating step stays open. Not
+  // done reopens it as ReopenTask does. A repeating step's completion is undone in Tasks only (FAILED_PRECONDITION), as
+  // is a step that is neither in the day's queue nor timed on it.
   // (-- api-linter: core::0136::http-uri-suffix=disabled
   //     aip.dev/not-precedent: named like focusDays:moveStep, which acts on the same step. --)
   rpc CheckFocusStep(CheckFocusStepRequest) returns (CheckFocusStepResponse) {
