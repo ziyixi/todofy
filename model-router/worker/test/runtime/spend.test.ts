@@ -295,7 +295,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     const anthropicStop = providerStop(testBudget, 'anthropic', started);
     const openaiStop = providerStop(testBudget, 'openai', started);
     // Keep Anthropic between 80% and 100% of its active stop (putting todofy at its cap), and put private-jobs and
-    // console at their caps while reaching OpenAI's active stop.
+    // console at their caps while reaching OpenAI's active stop. The console's own cap is not reported.
     const anthropic = Math.floor(anthropicStop * 0.85);
     const consoleOpenAI = Math.max(consoleCap, openaiStop - jobsCap);
     const openai = jobsCap + consoleOpenAI;
@@ -334,10 +334,9 @@ describe('Monthly spend limits and caller policies on the Router', () => {
         {
           code: 'caller_spend_limit',
           metrics: {
-            count: 3,
+            count: 2,
             caller_todofy: used('todofy', anthropic),
             caller_private_jobs: used('private-jobs', jobsCap),
-            caller_console: used('console', consoleOpenAI),
           },
         },
         { code: 'provider_auth_failed', metrics: { anthropic_auth_failures: 3 } },

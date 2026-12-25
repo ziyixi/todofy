@@ -195,12 +195,13 @@ export interface Writing {
   readonly now: number;
 }
 
-/** Writes the next revision of a memory. */
+/** Writes the next revision of a memory; whoever writes it says by that that it holds, but for `confirmedAt` (amend). */
 export function revise(
   { store, writer, now }: Writing,
   id: string,
   next: Content,
   before: MemoryRow | undefined,
+  confirmedAt = now,
 ): MemoryRow {
   const change = (): Change => {
     if (before === undefined) return Change.ADDED;
@@ -215,11 +216,19 @@ export function revise(
     writer,
     created_at: before?.created_at ?? now,
     updated_at: now,
-    confirmed_at: now,
+    confirmed_at: confirmedAt,
   };
   store.put(row);
   return row;
 }
+
+/** Writes the next revision of a memory that nobody said still holds: by tidying it, or by a change of one it links to. */
+export const amend = (
+  writing: Writing,
+  before: MemoryRow,
+  next: Content,
+  confirmedAt = before.confirmed_at,
+): MemoryRow => revise(writing, before.id, next, before, confirmedAt);
 
 function changed(next: Content, before: MemoryRow): boolean {
   return next.retired !== before.retired || CONTENT_KEYS.some((key) => next[key] !== before[key]);
@@ -257,7 +266,7 @@ function applyMergeRedirect(writing: Writing, before: MemoryRow, target: MemoryR
     const nextLinks = JSON.stringify(repointedList(listOf(source.related), sourceId, before.id, target.id));
     const nextMergedInto = source.merged_into === before.id ? target.id : source.merged_into;
     if (nextLinks !== source.related || nextMergedInto !== source.merged_into) {
-      revise(writing, sourceId, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto }, source);
+      amend(writing, source, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto });
     }
   }
 }
@@ -355,7 +364,7 @@ export function deleteMemory(writing: Writing, request: { readonly name: string;
     const nextLinks = JSON.stringify(listOf(source.related).filter((target) => target !== row.id));
     const nextMergedInto = source.merged_into === row.id ? '' : source.merged_into;
     if (nextLinks !== source.related || nextMergedInto !== source.merged_into) {
-      revise(writing, sourceId, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto }, source);
+      amend(writing, source, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto });
     }
   }
   store.remove(row.id);

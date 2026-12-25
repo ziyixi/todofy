@@ -16,12 +16,11 @@ export class MemoryState extends Shipped {
     await this.wake();
   }
 
-  /** What was confirmed, tidied and read is `days` days older. */
+  /** What was confirmed and read is `days` days older. */
   pass(days: number): void {
     const { sql } = this.ctx.storage;
     sql.exec(`UPDATE memories SET confirmed_at = confirmed_at - ?`, days * 86_400_000);
     sql.exec(`UPDATE uses SET day = date(day, ?)`, `-${String(days)} days`);
-    sql.exec(`UPDATE meta SET value = date(value, ?) WHERE key = 'tidied_week'`, `-${String(days)} days`);
   }
 
   /** The object is a new account's: its tables are there and empty, and no job has a state. */

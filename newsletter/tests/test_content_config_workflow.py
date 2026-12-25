@@ -1148,6 +1148,32 @@ def test_api_allowed_missing_ref_is_an_answer_not_a_retry(release):
     assert sleeps == []
 
 
+def test_api_retries_transient_404_on_actions_run_jobs(release):
+    jobs_path = "/actions/runs/42/jobs?filter=latest&per_page=50&page=1"
+    api, sleeps = flaky_api(
+        release, http_error(404), http_error(404), io.BytesIO(b'{"jobs": []}')
+    )
+    assert api.request("GET", jobs_path) == {"jobs": []}
+    assert api.opener.open.call_count == 3
+    assert sleeps == list(release.RETRY_DELAYS[:2])
+
+    api, sleeps = flaky_api(
+        release, *[http_error(404)] * (len(release.RETRY_DELAYS) + 1)
+    )
+    with pytest.raises(release.ReleaseError) as caught:
+        api.request("GET", jobs_path)
+    assert str(caught.value) == "GitHub release request failed (HTTP 404)"
+    assert api.opener.open.call_count == len(release.RETRY_DELAYS) + 1
+    assert sleeps == list(release.RETRY_DELAYS)
+
+    api, sleeps = flaky_api(release, http_error(403), io.BytesIO(b"{}"))
+    with pytest.raises(release.ReleaseError) as caught:
+        api.request("GET", jobs_path)
+    assert str(caught.value) == "GitHub release request failed (HTTP 403)"
+    assert api.opener.open.call_count == 1
+    assert sleeps == []
+
+
 @pytest.mark.parametrize("method", ["POST", "PATCH"])
 @pytest.mark.parametrize(
     "failure",

@@ -20,8 +20,3 @@ export function isDay(day: string): boolean {
 export function addDays(day: string, count: number): string {
   return new Date(msOf(day) + count * DAY_MS).toISOString().slice(0, 10);
 }
-
-/** The Monday of the week of `day`. */
-export function weekOf(day: string): string {
-  return addDays(day, -((new Date(msOf(day)).getUTCDay() + 6) % 7));
-}

@@ -6,7 +6,7 @@ and the owner reads on a page.
 
 ```mermaid
 flowchart LR
-  dot[The owner's assistant] -- "memory_look, memory_save" --> mcp[Personal MCP]
+  dot[The owner's assistant] -- "memory_look, memory_save, memory_dream" --> mcp[Personal MCP]
   run[A scheduled run starts] --> mcp
   mcp -- "service binding" --> state[(MemoryState)]
   owner[The owner] -- "Cloudflare Access" --> page[Page and memory.ui.v1] --> state
@@ -73,10 +73,10 @@ history, brings back any revision, and alone deletes for good. The last 100 revi
 
 ## Keeping it tidy (Memory Dream)
 
-`RecallMemories` with `include_tidy: true` (or once a week on a scheduled run) surfaces rule-computed tidy clues
-(`worker/src/list.ts`): close pairs, stale ongoing items (>30 days), unquoted old items (>90 days), entries past
-`last_day` not yet retired, active links pointing to retired/expired targets, and unlinked hyphenated ID mentions in
-`detail`. Previously asked `(memory_id, revision)` combinations recorded in `dream_asks` are suppressed until one of
+`RecallMemories` with `include_tidy: true` surfaces rule-computed tidy clues (`worker/src/list.ts`): close pairs, stale
+ongoing items (>30 days), unquoted old items (>90 days), entries past `last_day` not yet retired, active links pointing to
+retired/expired targets, and hyphenated IDs mentioned in `detail` without a link in either direction. Each part shows eight
+lines and counts the rest. Previously asked `(memory_id, revision)` combinations recorded in `dream_asks` are suppressed until one of
 their memories is edited.
 
 Weekly Memory Dream commits safe auto-consolidations in one atomic transaction via `ApplyMemoryDream` (`worker/src/dream.ts`),
@@ -95,6 +95,9 @@ enforcing server invariants in code:
 - **Full & single-item rollback (`RollbackMemoryDream`)**: restores content, `related`, `retired`, and `merged_into` as
   new revisions (expanding single-item merge undo to the full `merge_group`), never overwrites post-Dream owner edits or
   deletions (returning them in `conflicts`), and skips permanently deleted link targets with `warnings`.
+
+Tidying, undoing it and mending the links to a deleted memory confirm nothing: the memory keeps the time somebody last said
+that it holds, so that what is old goes on showing as old. A merged one takes the later time of the two.
 
 The three Dream MCP tools (`memory_dream`, `memory_dream_list`, `memory_dream_rollback`) are declared `upfront = false`
 so daily chat carries zero extra upfront tool tokens; the owner can inspect and undo any Dream run on
@@ -119,7 +122,7 @@ One SQLite-backed Durable Object, `MemoryState` ("memory-v1"):
 | `dream_changes` | Per-item before/after JSON snapshots and `merge_group` links for full or single-item rollback | yes |
 | `dream_asks` | Canonical `(memory_id, revision)` keys for owner questions already asked, suppressing weekly re-asks | yes |
 | `uses` | For each day and reader, how often it listed, searched and saved; no query | yes |
-| `meta` | The schema's version, the week last tidied, the backup's times | its version stays out |
+| `meta` | The schema's version, the backup's times | its version stays out |
 
 A new version of the schema is a list of statements added in `worker/src/store.ts`.
 

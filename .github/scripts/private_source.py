@@ -34,6 +34,10 @@ RECORDS = 100
 STATUSES = 10
 ATTEMPTS = 3
 RETRY_SECONDS = (2, 5)
+# GitHub Actions can answer `/actions/runs/<id>/jobs` for a freshly created or completed run with 404 while its jobs
+# index catches up (observed 2026-12-25 across Deploy, Deploy state and Private lane); every other 404 fails at once.
+JOBS_RETRY_SECONDS = (2, 5, 15)
+ACTIONS_RUN_JOBS = re.compile(r"/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[1-9][0-9]*/jobs(?:\?.*)?\Z")
 TIMEOUT_SECONDS = 20
 MAX_BYTES = 4_000_000
 # A comparison's second page of one commit keeps `status` without the changed files: GitHub lists up to 300 of them,
@@ -65,7 +69,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class GitHub:
     """GET-only GitHub API reads with the job token: three attempts, 2 s and 5 s apart, on 429, 5xx or a transport
-    failure; any other answer (a redirect or a 404, for example) fails at once. Bodies never reach the log."""
+    failure; `/actions/runs/<id>/jobs` also retries transient 404s (2 s, 5 s and 15 s apart) for freshly completed
+    runs. Any other answer (a redirect or any other 404, for example) fails at once. Bodies never reach the log."""
 
     def __init__(
         self,
@@ -95,8 +100,10 @@ class GitHub:
                 "User-Agent": "personal-cloud-private-source",
             },
         )
-        for attempt in range(ATTEMPTS):
-            last = attempt + 1 == ATTEMPTS
+        jobs_listing = ACTIONS_RUN_JOBS.fullmatch(path) is not None
+        waits = JOBS_RETRY_SECONDS if jobs_listing else RETRY_SECONDS
+        for attempt in range(len(waits) + 1):
+            last = attempt == len(waits)
             try:
                 with self.opener.open(request, timeout=TIMEOUT_SECONDS) as response:
                     if response.status != 200:
@@ -110,12 +117,13 @@ class GitHub:
                     raise Refused(UNAVAILABLE) from None
             except urllib.error.HTTPError as failure:
                 failure.close()
-                if last or not (failure.code == 429 or failure.code >= 500):
+                retryable = failure.code == 429 or failure.code >= 500 or (jobs_listing and failure.code == 404)
+                if last or not retryable:
                     raise Refused(UNAVAILABLE) from None
             except TRANSPORT:
                 if last:
                     raise Refused(UNAVAILABLE) from None
-            self.sleep(RETRY_SECONDS[attempt])
+            self.sleep(waits[attempt])
         raise Refused(UNAVAILABLE)
 
 

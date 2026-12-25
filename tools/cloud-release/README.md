@@ -127,7 +127,10 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    identities, then writes a GitHub Deployment and a `success` status. For a few seconds after a deploy Cloudflare can
    still answer with the version it served before, or answer a read of the Worker, its routes or its D1 and R2
    resources with 404, so a Worker that does not match, or a 404, is read again after 5, 10, 15, 30 and 30 s
-   (`cloudflare.READBACK_WAITS`) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence
+   (`cloudflare.READBACK_WAITS`) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. GitHub GET reads
+   likewise retry 5xx/transport errors (`api.READ_AGAIN_SECONDS`), and `/actions/runs/<id>/jobs` additionally retries
+   transient 404s (`api.ACTIONS_JOBS_404_SECONDS`, for newly completed runs while GitHub's jobs index catches up) while
+   every other 404 remains an immediate answer. Home's evidence
    also names the private commit its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else
    `RELEASE_PRIVATE_SOURCE_INVALID`); completing a saved receipt copies the value it recorded.
 7. When a step after a deploy fails (a check, `record`, a later Worker's deploy), the last step runs

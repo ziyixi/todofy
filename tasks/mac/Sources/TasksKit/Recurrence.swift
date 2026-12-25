@@ -264,6 +264,9 @@ public enum Recurrence {
             }
             out.months = sortMonths(parsed)
             out.month = out.months.first ?? base.month
+        } else if fields["BYDAY"] != nil || fields["BYMONTHDAY"] != nil {
+            // Without BYMONTH these count through the whole year (RFC 5545), which RepeatOptions cannot say.
+            return nil
         }
         if fields["BYDAY"] != nil && fields["BYMONTHDAY"] != nil { return nil }
         if let byDay = fields["BYDAY"] {

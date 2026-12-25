@@ -110,12 +110,11 @@ describe('reading', () => {
       expect((await api.recallMemories({ query: '山里' })).hint).toContain('Nothing matches');
     }));
 
-  it('says once a week to a scheduled run what to tidy, and counts who reads', () =>
+  it('counts who reads, and tells a scheduled run nothing to tidy unless it asks', () =>
     withMemory(async (memory) => {
       const api = memory.assistant('openai');
       await api.saveMemory({ ...DESK, kind: Kind.ONGOING });
       expect((await api.recallMemories({})).tidy).toBe('');
-      expect((await api.recallMemories({ scheduledRun: true })).tidy).toContain('Once a week');
       expect((await api.recallMemories({ scheduledRun: true })).tidy).toBe('');
       await memory.owner.recallMemories({ query: 'desk' });
       const day = new Date(Date.now() - 8 * 3_600_000).toISOString().slice(0, 10);
@@ -123,14 +122,36 @@ describe('reading', () => {
       expect(uses.uses).toMatchObject([
         { reader: 'openai', listCount: 1, searchCount: 0, saveCount: 1 },
         { reader: 'owner', listCount: 0, searchCount: 1, saveCount: 0 },
-        { reader: 'schedule', listCount: 2 },
+        { reader: 'schedule', listCount: 1 },
       ]);
       expect(await memory.signals()).not.toContain('memory_unread');
       await memory.pass(35);
       expect(await memory.signals()).toContain('memory_unread');
       const { list, tidy } = await api.recallMemories({ scheduledRun: true });
       expect(list).toContain('后没有确认');
-      expect(tidy).toContain('- standing-desk: ');
+      expect(tidy).toBe('');
+      for (const scheduledRun of [true, false])
+        expect((await api.recallMemories({ scheduledRun, includeTidy: true })).tidy).toContain('- standing-desk: ');
+    }));
+
+  it('says how many memories link to one when it shows only some', () =>
+    withMemory(async (memory) => {
+      const api = memory.assistant('openai');
+      await api.saveMemory(DESK);
+      const link = (at: number) =>
+        api.saveMemory({
+          memoryId: `chair-${String(at)}`,
+          summary: `Invented chair ${String(at)}`,
+          topic: '家里',
+          related: ['standing-desk'],
+          separate: true,
+        });
+      for (let at = 0; at < 24; at += 1) await link(at);
+      expect(await api.recallMemories({ query: 'standing-desk' })).toMatchObject({ hint: '' });
+      await link(24);
+      const found = await api.recallMemories({ query: 'standing-desk' });
+      expect(found.referencedBy).toHaveLength(24);
+      expect(found.hint).toContain('24 of the 25');
     }));
 
   it('expands one topic, reports single-topic overflow and missing topics, and refuses query with topic', () =>
@@ -196,29 +217,6 @@ describe('reading', () => {
       // Passing both query and topic is refused as BAD_REQUEST without logging either value.
       expect(await refusal(api.recallMemories({ query: '桌子', topic: '家里' }))).toBe('BAD_REQUEST');
       expect(memory.logs.join('\n')).not.toMatch(/桌子|家里/);
-    }));
-
-  it('returns tidy clues on demand with include_tidy without touching the scheduled_run weekly lock', () =>
-    withMemory(async (memory) => {
-      const api = memory.assistant('openai');
-      await api.saveMemory({ ...DESK, kind: Kind.ONGOING });
-      await memory.pass(35);
-
-      // Repeated include_tidy: true calls always return tidy clues and leave the weekly lock untouched.
-      const first = await api.recallMemories({ includeTidy: true });
-      const second = await api.recallMemories({ includeTidy: true });
-      expect(first.tidy).toContain('Once a week');
-      expect(first.tidy).toContain('- standing-desk: ');
-      expect(second.tidy).toBe(first.tidy);
-
-      // scheduled_run still gets its weekly tidy once, then locks out a second scheduled_run in the same week.
-      expect((await api.recallMemories({ scheduledRun: true })).tidy).toContain('Once a week');
-      expect((await api.recallMemories({ scheduledRun: true })).tidy).toBe('');
-
-      // Even after scheduled_run locked the week, include_tidy: true still returns tidy clues.
-      const afterLock = await api.recallMemories({ includeTidy: true });
-      expect(afterLock.tidy).toContain('Once a week');
-      expect(afterLock.tidy).toContain('- standing-desk: ');
     }));
 });
 

@@ -17,6 +17,7 @@ import {
   parseRruleText,
   sortMonthDays,
   sortMonths,
+  stripEndSuffix,
   validCalendarDay,
   type RepeatEndMode,
   type RepeatFrequency,
@@ -306,6 +307,13 @@ function findMatchingDate(repeat: RepeatOptions, anchor: string, from: string, i
   if (repeat.frequency === 'monthly') return findMonthlyDate(repeat, anchor, from, inclusive);
   if (repeat.frequency === 'yearly') return findYearlyDate(repeat, anchor, from, inclusive);
   return '';
+}
+
+/** The rule without its end (`UNTIL`, `COUNT`, "until 2027-01-31", "for 5 times"): what it repeats on, and how often. */
+export function withoutRepeatEnd(rule: string): string {
+  const text = rule.trim();
+  if (/^rrule:/i.test(text)) return text.replace(/;(?:UNTIL|COUNT)=[^;]*/gi, '');
+  return stripEndSuffix(text)?.core ?? text;
 }
 
 /** Decrements COUNT by 1 in an RRULE or `for N times` phrase; returns null if COUNT <= 1 (series finished). */

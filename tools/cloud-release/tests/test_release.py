@@ -129,6 +129,47 @@ class ApiMetadataTests(unittest.TestCase):
                     api.call("/repos/example/cloud", method=method)
                 self.assertEqual((len(asked), len(waited)), (tries, tries - 1))
 
+    def test_actions_run_jobs_404_is_retried_while_other_404s_stay_immediate(self):
+        def make_api(provider, *codes):
+            asked, waited = [], []
+
+            class Opener:
+                def open(self, request, timeout):
+                    code = codes[len(asked)]
+                    asked.append(request.get_method())
+                    if code == 200:
+                        return io.BytesIO(b'{"jobs": []}')
+                    error = urllib.error.HTTPError(request.full_url, code, "", {}, None)
+                    error.close()
+                    raise error
+
+            return Api(provider, "synthetic-token", Opener(), sleep=waited.append), asked, waited
+
+        jobs_path = "/repos/example/cloud/actions/runs/7/jobs?filter=latest&per_page=100&page=1"
+        with redirect_stdout(io.StringIO()):
+            api, asked, waited = make_api("github", 404, 404, 200)
+            self.assertEqual((api.call(jobs_path), len(asked), waited), ({"jobs": []}, 3, [2, 8]))
+
+            api, asked, waited = make_api("github", 404, 404, 404, 404)
+            with self.assertRaisesRegex(ReleaseError, "^PROVIDER_HTTP_404$"):
+                api.call(jobs_path)
+            self.assertEqual((len(asked), waited), (4, [2, 8, 20]))
+
+            api, asked, waited = make_api("github", 403)
+            with self.assertRaisesRegex(ReleaseError, "^PROVIDER_HTTP_403$"):
+                api.call(jobs_path)
+            self.assertEqual((len(asked), waited), (1, []))
+
+            api, asked, waited = make_api("github", 404)
+            with self.assertRaisesRegex(ReleaseError, "^PROVIDER_HTTP_404$"):
+                api.call(jobs_path, method="POST")
+            self.assertEqual((len(asked), waited), (1, []))
+
+            api, asked, waited = make_api("cloudflare", 404)
+            with self.assertRaisesRegex(ReleaseError, "^PROVIDER_HTTP_404$"):
+                api.call(jobs_path)
+            self.assertEqual((len(asked), waited), (1, []))
+
     def api(self, response):
         class Opener:
             def open(self, request, timeout):
