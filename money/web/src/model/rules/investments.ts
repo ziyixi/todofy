@@ -45,6 +45,8 @@ function shouldCancelPair(a: ClassifiedEntry, b: ClassifiedEntry, kind: BalanceK
   if (a.excluded || b.excluded || a.amountCents === 0 || a.amountCents !== -b.amountCents) return false;
   if (a.day !== b.day || accountKey(a.account, a.accountEnding) !== accountKey(b.account, b.accountEnding))
     return false;
+  // What payroll put in and the fund bought with it on the same day are two things.
+  if (PAYROLL_CONTRIBUTION.test(a.merchant) !== PAYROLL_CONTRIBUTION.test(b.merchant)) return false;
   const merchantA = normalizeMerchant(a.merchant);
   const merchantB = normalizeMerchant(b.merchant);
   if (merchantA !== '' && merchantA === merchantB) return true;

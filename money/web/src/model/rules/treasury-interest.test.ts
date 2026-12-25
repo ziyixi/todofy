@@ -1,4 +1,5 @@
 /** Synthetic unit tests for Rule 9: Treasury / bond account interest estimation (`balance_growth - net_transfers`). */
+import { balancesOf, daysFrom, eachDay, entry, holding } from '../../test/ledger.ts';
 import { classifyLedger } from './index.ts';
 import { estimateTreasuryInterest } from './treasury-interest.ts';
 import { INCOME, TRANSFER, type BalancePoint, type ClassifiedEntry, type HoldingPoint } from './types.ts';
@@ -232,5 +233,64 @@ describe('Rule 9: Treasury / bond account interest estimation', () => {
     expect(estimated.filter((row) => row.account === 'treasury_direct T-Bills')).toHaveLength(1);
     // Equity account Beta must NEVER be falsely classified as Treasury!
     expect(estimated.filter((row) => row.account === 'Example Brokerage Beta')).toEqual([]);
+  });
+
+  describe('an account that only holds Treasury bills', () => {
+    const NAME = 'Example Individual';
+    const DAYS = daysFrom('2026-01-01', 90);
+    const PER_DAY = 1_000;
+    /** 100,000 that earns 10 a day, with what else happens to the balance on some days. */
+    const bills = (extra: (day: string) => number = () => 0) =>
+      balancesOf(
+        NAME,
+        'investment',
+        eachDay(DAYS, (day, index) => 10_000_000 + index * PER_DAY + extra(day)),
+      );
+    const interest = (balances: readonly BalancePoint[], entries: ClassifiedEntry[] = [], held: HoldingPoint[] = []) =>
+      estimateTreasuryInterest(entries, balances, held, displayName)
+        .filter((row) => row.rule === 'treasury-interest')
+        .map((row) => [row.day, -row.amountCents]);
+    const MONTHS = [
+      ['2026-01-31', 30 * PER_DAY],
+      ['2026-02-28', 28 * PER_DAY],
+      ['2026-03-31', 31 * PER_DAY],
+    ];
+
+    it('shows its interest month by month', () => {
+      expect(interest(bills())).toEqual(MONTHS);
+    });
+
+    it('is not misled by a bill that shows twice, or not at all, while it settles', () => {
+      const settling = (day: string) =>
+        day >= '2026-01-30' && day <= '2026-02-02' ? 2_000_000 : day === '2026-03-10' ? -3_000_000 : 0;
+      const sums = interest(bills(settling)).map(([, cents]) => Number(cents));
+      expect(sums.reduce((sum, cents) => sum + cents, 0)).toBe(89 * PER_DAY);
+      for (const cents of sums) expect(cents).toBeLessThanOrEqual(34 * PER_DAY);
+    });
+
+    it('takes no transfer for interest, whether the ledger has it, dates it otherwise or lacks it', () => {
+      const put = (from: string, cents: number) => (day: string) => (day >= from ? cents : 0);
+      const sent = entry({
+        day: '2026-02-08',
+        merchant: 'Broker Moneyline',
+        amountCents: 1_000_000,
+        kind: TRANSFER,
+        place: NAME,
+      });
+      expect(interest(bills(put('2026-02-08', 1_000_000)), [sent])).toEqual(MONTHS);
+      // The balance shows it three days later: the days between are off the line, and nothing is lost.
+      expect(interest(bills(put('2026-02-11', 1_000_000)), [sent])).toEqual(MONTHS);
+      const lost = interest(bills(put('2026-02-08', 1_000_000)));
+      expect(lost.map(([day]) => day)).toEqual(MONTHS.map(([day]) => day));
+      expect(lost[1]?.[1]).toBe(27 * PER_DAY);
+    });
+
+    it('is known by its holdings too, however few days there are, and cash beside them changes nothing', () => {
+      const few = bills().slice(0, 20);
+      const held = [holding('2026-01-10', NAME, '912797AA1', 900, 99), holding('2026-01-10', NAME, 'SPAXX', 10_900, 1)];
+      expect(interest(few)).toEqual([]);
+      expect(interest(few, [], held)).toEqual([['2026-01-20', 19 * PER_DAY]]);
+      expect(interest(few, [], [...held, holding('2026-01-10', NAME, 'EXMP', 500, 100)])).toEqual([]);
+    });
   });
 });
