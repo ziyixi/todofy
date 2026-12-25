@@ -283,6 +283,7 @@ loss = "now"
 loss_text = "有变化发生了，助理却没有收到通知"
 repair = "claude"
 note = "指标是彻底失败的回调数。看失败的回调记下的错误码和订阅的地址；助理重新订阅后恢复。"
+test = "personal-mcp/faults/personal-mcp.fault.test.ts"
 
 [[signals]]
 code = "source_unavailable"
@@ -291,6 +292,7 @@ loss = "now"
 loss_text = "助理订阅的来源有了变化也不会通知它"
 repair = "claude"
 note = "指标是最近一次检查失败（或恢复备份后还没检查过）的来源数。cause_ 开头的是来源答的错误码，各几个；看是哪个来源应用；来源恢复后自己接着检查。"
+test = "personal-mcp/faults/personal-mcp.fault.test.ts"
 
 [[signals]]
 code = "subscription_rejected"
@@ -299,3 +301,4 @@ loss = "now"
 loss_text = "助理想要的通知没有订上"
 repair = "claude"
 note = "指标 rpc_code 是拒绝的原因。先解决回调设置或连接的错误，再让助理重新订阅。"
+test = "personal-mcp/faults/personal-mcp.fault.test.ts"

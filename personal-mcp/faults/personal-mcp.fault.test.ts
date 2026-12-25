@@ -10,6 +10,7 @@ import {
   fail,
   onCall,
   reply,
+  replyHttp,
   serviceTest,
   trickle,
   type MockMethod,
@@ -19,15 +20,15 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { backupFaults, emptyStore } from '@ziyixi/service-test/backup';
-import { guardFaults, statusFaults } from '@ziyixi/service-test/status';
+import { causes, guardFaults, reported, status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const DAY = 24 * 60 * 60_000;
 const CALLBACK = 'https://receiver.example.org';
 const VERSION = '2026-07-28';
 
-/** One MCP call, as an assistant sends it; what it answers. */
-async function call(service: RunningService, method: string, params: Record<string, unknown>) {
+/** One raw MCP call, returning both result and JSON-RPC error without asserting success. */
+async function mcp(service: RunningService, method: string, params: Record<string, unknown>) {
   const answer = await service.fetch('/mcp', {
     method: 'POST',
     headers: {
@@ -51,7 +52,11 @@ async function call(service: RunningService, method: string, params: Record<stri
       },
     }),
   });
-  const { result, error } = (await answer.json()) as { result?: Record<string, unknown>; error?: unknown };
+  return (await answer.json()) as { result?: Record<string, unknown>; error?: Record<string, unknown> };
+}
+/** One MCP call, as an assistant sends it; what it answers. */
+async function call(service: RunningService, method: string, params: Record<string, unknown>) {
+  const { result, error } = await mcp(service, method, params);
   expect(error).toBeUndefined();
   return result;
 }
@@ -65,13 +70,20 @@ const record = (service: RunningService) =>
     title: 'Synthetic item',
     detail: 'Synthetic detail',
   });
-const subscribe = (service: RunningService, name: string) =>
+const SECRET = `whsec_${btoa('s'.repeat(32))}`;
+const subscribe = (service: RunningService, name: string, url = `${CALLBACK}/callback`) =>
   call(service, 'events/subscribe', {
     name,
     arguments: {},
-    delivery: { mode: 'webhook', url: `${CALLBACK}/callback`, secret: `whsec_${btoa('s'.repeat(32))}` },
+    delivery: { mode: 'webhook', url, secret: SECRET },
     ttlMs: null,
     cursor: null,
+  });
+const unsubscribe = (service: RunningService, name: string, url = `${CALLBACK}/callback`) =>
+  call(service, 'events/unsubscribe', {
+    name,
+    arguments: {},
+    delivery: { mode: 'webhook', url },
   });
 
 /** The assistant's callback: it answers the check of a new subscription and accepts every event. */
@@ -189,6 +201,88 @@ serviceTest('writes when the assistant is at work after a task changed, again wh
   });
   expect(JSON.stringify(lists().at(-1)?.input.args)).toContain('07:30');
 });
+
+serviceTest('reports subscription_rejected when a subscription is refused, until one succeeds', async (context) => {
+  const deliveries = callback(context);
+  const service = await start(context);
+  const rejected = await mcp(service, 'events/subscribe', {
+    name: 'personal_cloud.test',
+    arguments: {},
+    delivery: { mode: 'webhook', url: 'https://unapproved.example.org/callback', secret: SECRET },
+    ttlMs: null,
+    cursor: null,
+  });
+  expect(rejected.error).toMatchObject({ code: -32015 });
+  expect((await status(service)).signals).toContainEqual(
+    expect.objectContaining({ code: 'subscription_rejected', metrics: { rpc_code: -32015 } }),
+  );
+  await subscribe(service, 'personal_cloud.test');
+  await deliveries.called(1);
+  expect(await reported(service)).not.toContain('subscription_rejected');
+});
+
+serviceTest(
+  'reports source_unavailable when polling a subscribed source fails, until it answers again',
+  async (context) => {
+    callback(context);
+    const { listChanges } = context.mock('tasks', TasksUiService);
+    onCall(listChanges).willByDefault(reply({ nextPageToken: '1' }));
+    const service = await start(context);
+    await subscribe(service, 'task.changed');
+    expect(await reported(service)).not.toContain('source_unavailable');
+    expectCall(listChanges).willRepeatedly(fail('unavailable'));
+    await service.advanceClock(61_000);
+    await listChanges.called(2);
+    await eventually(async () => {
+      expect(await reported(service)).toContain('source_unavailable');
+    });
+    expect(await causes(service, 'source_unavailable')).toEqual(['source_unavailable']);
+    expectCall(listChanges).willRepeatedly(reply({ nextPageToken: '2' }));
+    await service.advanceClock(61_000);
+    await eventually(async () => {
+      expect(await reported(service)).not.toContain('source_unavailable');
+    });
+  },
+);
+
+serviceTest(
+  'reports delivery_failed after retries exhaust against a failing callback, until unsubscribed',
+  async (context) => {
+    const deliveries = callback(context);
+    const service = await start(context);
+    await subscribe(service, 'personal_cloud.test');
+    const before = deliveries.calls.length;
+    onCall(deliveries).willByDefault(replyHttp(500));
+    await tool(service, 'send_test_event', { request_id: crypto.randomUUID() });
+    const attempts = async (): Promise<number> => {
+      const answer = (await tool(service, 'connection_status')) as {
+        structuredContent?: { status?: { last_delivery?: { attempts?: number } } };
+      };
+      return answer.structuredContent?.status?.last_delivery?.attempts ?? 0;
+    };
+    await deliveries.called(before + 1);
+    await eventually(async () => {
+      expect(await attempts()).toBe(1);
+    });
+    expect(await reported(service)).not.toContain('delivery_failed');
+    await service.advanceClock(61_000);
+    await deliveries.called(before + 2);
+    await eventually(async () => {
+      expect(await attempts()).toBe(2);
+    });
+    expect(await reported(service)).not.toContain('delivery_failed');
+    await service.advanceClock(301_000);
+    await deliveries.called(before + 3);
+    await eventually(async () => {
+      expect(await reported(service)).toContain('delivery_failed');
+    });
+    expect((await status(service)).signals).toContainEqual(
+      expect.objectContaining({ code: 'delivery_failed', metrics: { count: 1 } }),
+    );
+    await unsubscribe(service, 'personal_cloud.test');
+    expect(await reported(service)).not.toContain('delivery_failed');
+  },
+);
 
 statusFaults('personal-mcp', [], copies, emptyStore);
 guardFaults(copies, emptyStore);

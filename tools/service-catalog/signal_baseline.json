@@ -1,17 +1,5 @@
 {
   "unproven": [
-    "memory/memory_unread",
-    "model-router/anthropic_spend_80",
-    "model-router/api_spend_limit",
-    "model-router/budget_premise_broken",
-    "model-router/caller_spend_limit",
-    "model-router/machine_credential_short",
-    "model-router/model_execution_unknown",
-    "model-router/provider_auth_failed",
-    "model-router/setting_refused",
-    "personal-mcp/delivery_failed",
-    "personal-mcp/source_unavailable",
-    "personal-mcp/subscription_rejected",
     "recall/storage_high",
     "tasks/gtd_stale",
     "tasks/mac_app_behind"

@@ -13,11 +13,17 @@ import {
 } from '@ziyixi/service-test';
 import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { reported, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 const page = (service: RunningService) => service.client(MemoryUiService);
+const assistant = (service: RunningService) =>
+  service.client(MemoryUiService, {
+    binding: { entrypoint: 'MemoryUiApi', props: { access: 'read-write' } },
+    headers: { 'x-assistant': 'synthetic' },
+  });
 
 /** Saves one memory. A new object opens once it knows that there is no backup of itself, or after an hour. */
 async function remember(service: RunningService, memoryId = 'lamp'): Promise<void> {
@@ -78,6 +84,26 @@ serviceTest('refuses a change that does not come from its own page', async ({ st
   const service = await start();
   expect((await service.fetch('/api/v1/memories:saveMemory', { method: 'POST', body: '{}' })).status).toBe(403);
 });
+
+serviceTest(
+  'reports memory_unread when no assistant has read the memory for days, until one does',
+  async ({ binding, start }) => {
+    fakeBackupCopies(binding('BACKUP_COPIES'));
+    const service = await start();
+    await remember(service);
+    expect(await reported(service)).not.toContain('memory_unread');
+    await assistant(service).recallMemories({});
+    expect(await reported(service)).not.toContain('memory_unread');
+    await service.advanceClock(2 * DAY);
+    expect(await reported(service)).not.toContain('memory_unread');
+    await service.advanceClock(3 * DAY);
+    expect(await reported(service)).toContain('memory_unread');
+    await page(service).recallMemories({});
+    expect(await reported(service)).toContain('memory_unread');
+    await assistant(service).recallMemories({});
+    expect(await reported(service)).not.toContain('memory_unread');
+  },
+);
 
 backupFaults({ fill: remember });
 loginFaults('https://memory.ziyixi.science/', ({ binding }) => {
