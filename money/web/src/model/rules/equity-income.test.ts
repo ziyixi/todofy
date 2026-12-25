@@ -1,4 +1,5 @@
 /** Synthetic unit tests for Rule 6: employer stock vesting income estimation. */
+import { inferBalanceTransfers } from './balance-transfers.ts';
 import { estimateEquityIncome } from './equity-income.ts';
 import { EQUITY_INCOME_NAME, INCOME, SPENDING, type BalancePoint, type ClassifiedEntry } from './types.ts';
 
@@ -115,5 +116,87 @@ describe('Rule 6: employer stock vesting income', () => {
     ];
     const result = estimateEquityIncome(existing, balances, displayName, new Set());
     expect(result.entries).toHaveLength(1);
+  });
+
+  it('ignores synthetic transfer rows injected by balance-transfers instead of skipping the whole stock-plan account', () => {
+    const balances: BalancePoint[] = [
+      // Stock-plan account with 0 original raw transactions:
+      // - 03-05 -> 03-06: vests +$10,000
+      // - 03-10 -> 03-11: transfers $6,000 to brokerage (matched by balance-transfers, injecting a synthetic transfer!)
+      // - 04-05 -> 04-06: vests +$10,000
+      {
+        day: '2026-03-01',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 4_000_000,
+      },
+      {
+        day: '2026-03-05',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 4_020_000,
+      },
+      {
+        day: '2026-03-06',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 5_020_000,
+      },
+      {
+        day: '2026-03-20',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 5_000_000,
+      },
+      {
+        day: '2026-03-21',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 4_400_000,
+      },
+      {
+        day: '2026-04-05',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 4_420_000,
+      },
+      {
+        day: '2026-04-06',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 5_420_000,
+      },
+      {
+        day: '2026-03-20',
+        account: 'Example Brokerage',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 2_000_000,
+      },
+      {
+        day: '2026-03-22',
+        account: 'Example Brokerage',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 2_600_000,
+      },
+    ];
+    const afterTransfers = inferBalanceTransfers([], balances, displayName);
+    // Sanity check: balance-transfers did inject a synthetic row attached to Example Stock Plan.
+    expect(afterTransfers.entries.some((row) => row.account === 'Example Stock Plan')).toBe(true);
+    const result = estimateEquityIncome(afterTransfers.entries, balances, displayName, afterTransfers.explainedDeltas);
+    const vests = result.entries.filter((row) => row.rule === 'equity-income');
+    expect(vests).toHaveLength(2);
+    expect(vests.map((row) => [row.day, row.amountCents])).toEqual([
+      ['2026-03-06', -1_000_000],
+      ['2026-04-06', -1_000_000],
+    ]);
   });
 });

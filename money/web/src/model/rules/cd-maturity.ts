@@ -1,9 +1,10 @@
 /**
  * Rule 2: CD maturity payout split.
- * When a CD matures and pays out into a bank account, the source often records the whole payout as income.
- * Using the closed/zeroed CD account's last positive balance as principal (transfer), only the interest portion
- * above principal counts as income.
+ * When a CD matures and pays out into a bank account, the source often records the whole payout as income, while the
+ * CD account balance may remain positive for up to ~1 month before dropping to zero. Anchors on the proceeds arrival
+ * date, matches the CD's positive balance before zeroing as principal (transfer), and counts only interest as income.
  */
+import { monthOf } from '../months.ts';
 import {
   accountKey,
   daysBetween,
@@ -11,6 +12,7 @@ import {
   groupBalances,
   INCOME,
   LIABILITY_KINDS,
+  normalizeMerchant,
   steadyBalances,
   TRANSFER,
   type BalanceKind,
@@ -19,9 +21,13 @@ import {
 } from './types.ts';
 
 const CD_NAME = /\bcd\b|certificate\s+of\s+deposit|定存/i;
-const CD_PAYOUT_WORDS = /\bcd\b|certificate\s+of\s+deposit|matur(?:ity|ed)|定存|到期/i;
+const CD_PAYOUT_WORDS = /\bcd\b|certificate\s+of\s+deposit|matur(?:ity|ed)|time\s+deposit|定存|到期/i;
+const NON_CD_INCOME_WORDS =
+  /\b(?:payroll|salary|paycheck|wages?|bonus|tax\s*ref(?:und)?|irs|reimburs|dividend)\b|工资|薪资|薪水|奖金|退税|报销|分红/i;
 const MAX_INTEREST_RATIO = 0.25;
-const BEFORE_DAYS = 3;
+/** Proceeds may arrive up to ~45-50 days before the CD balance aggregator finally zeroes the closed CD. */
+const MAX_ZERO_LAG_DAYS = 50;
+/** Proceeds may also settle up to 14 days after the CD balance zeroes. */
 const AFTER_DAYS = 14;
 const CLOSED_STALE_DAYS = 3;
 
@@ -31,7 +37,69 @@ interface ClosedCd {
   readonly displayName: string;
   readonly anchorDay: string;
   readonly fromDay: string | null;
-  readonly principalCents: number;
+  readonly openedDay: string | null;
+  readonly points: readonly BalancePoint[];
+  readonly lastPositiveCents: number;
+}
+
+function collectAccountClosedCds(
+  points: readonly BalancePoint[],
+  latestAll: string,
+  displayName: (account: string, ending: string) => string,
+): ClosedCd[] {
+  const first = points[0];
+  if (first === undefined || points.some((point) => LIABILITY_KINDS.has(point.kind))) return [];
+  if (!points.some((point) => point.kind === 'cd') && !CD_NAME.test(first.account)) return [];
+  const key = accountKey(first.account, first.accountEnding);
+  const closed: ClosedCd[] = [];
+  let streak: BalancePoint[] = first.balanceCents > 0 ? [first] : [];
+  let openedDay: string | null = null;
+
+  for (let index = 1; index < points.length; index++) {
+    const prev = points[index - 1];
+    const curr = points[index];
+    if (prev === undefined || curr === undefined) continue;
+    if (prev.balanceCents === 0 && curr.balanceCents > 0) {
+      openedDay = curr.day;
+      streak = [curr];
+    } else if (curr.balanceCents > 0) {
+      streak.push(curr);
+    } else if (prev.balanceCents > 0 && curr.balanceCents === 0) {
+      closed.push({
+        key,
+        kind: curr.kind,
+        displayName: displayName(curr.account, curr.accountEnding),
+        anchorDay: curr.day,
+        fromDay: prev.day,
+        openedDay,
+        points: streak,
+        lastPositiveCents: prev.balanceCents,
+      });
+      streak = [];
+      openedDay = null;
+    }
+  }
+
+  const last = points.at(-1);
+  if (
+    closed.length === 0 &&
+    last !== undefined &&
+    last.balanceCents > 0 &&
+    latestAll !== '' &&
+    daysBetween(last.day, latestAll) >= CLOSED_STALE_DAYS
+  ) {
+    closed.push({
+      key,
+      kind: last.kind,
+      displayName: displayName(last.account, last.accountEnding),
+      anchorDay: last.day,
+      fromDay: null,
+      openedDay,
+      points: streak,
+      lastPositiveCents: last.balanceCents,
+    });
+  }
+  return closed;
 }
 
 function findClosedCds(
@@ -39,64 +107,96 @@ function findClosedCds(
   displayName: (account: string, ending: string) => string,
 ): ClosedCd[] {
   const latestAll = balances.reduce((latest, point) => (point.day > latest ? point.day : latest), '');
-  const grouped = groupBalances(balances);
   const closed: ClosedCd[] = [];
-
-  for (const rawPoints of grouped.values()) {
-    const points = steadyBalances(rawPoints);
-    const first = points[0];
-    if (first === undefined || points.some((point) => LIABILITY_KINDS.has(point.kind))) continue;
-    const isCd = points.some((point) => point.kind === 'cd') || CD_NAME.test(first.account);
-    if (!isCd) continue;
-    const key = accountKey(first.account, first.accountEnding);
-
-    let hadZeroTransition = false;
-    for (let index = 1; index < points.length; index++) {
-      const prev = points[index - 1];
-      const curr = points[index];
-      if (prev === undefined || curr === undefined) continue;
-      if (prev.balanceCents > 0 && curr.balanceCents === 0) {
-        hadZeroTransition = true;
-        closed.push({
-          key,
-          kind: curr.kind,
-          displayName: displayName(curr.account, curr.accountEnding),
-          anchorDay: curr.day,
-          fromDay: prev.day,
-          principalCents: prev.balanceCents,
-        });
-      }
-    }
-    const last = points.at(-1);
-    if (
-      !hadZeroTransition &&
-      last !== undefined &&
-      last.balanceCents > 0 &&
-      latestAll !== '' &&
-      daysBetween(last.day, latestAll) >= CLOSED_STALE_DAYS
-    ) {
-      closed.push({
-        key,
-        kind: last.kind,
-        displayName: displayName(last.account, last.accountEnding),
-        anchorDay: last.day,
-        fromDay: null,
-        principalCents: last.balanceCents,
-      });
-    }
-  }
+  for (const rawPoints of groupBalances(balances).values())
+    closed.push(...collectAccountClosedCds(steadyBalances(rawPoints), latestAll, displayName));
   return closed;
 }
 
-function matchesCd(entry: ClassifiedEntry, cd: ClosedCd): boolean {
-  if (entry.excluded || entry.amountCents >= 0) return false;
-  if (entry.kind !== INCOME && entry.kind !== TRANSFER) return false;
-  if (accountKey(entry.account, entry.accountEnding) === cd.key) return false;
+function principalAtArrival(cd: ClosedCd, arrivalDay: string): number {
+  let latest: BalancePoint | undefined;
+  for (const point of cd.points) {
+    if (point.day <= arrivalDay) latest = point;
+    else break;
+  }
+  return latest?.balanceCents ?? cd.lastPositiveCents;
+}
+
+function recurringIncomeMerchants(entries: readonly ClassifiedEntry[]): Set<string> {
+  const months = new Map<string, Set<number>>();
+  for (const entry of entries) {
+    if (entry.excluded || entry.kind !== INCOME || entry.amountCents >= 0) continue;
+    const key = normalizeMerchant(entry.merchant);
+    if (key === '') continue;
+    months.set(key, (months.get(key) ?? new Set<number>()).add(monthOf(entry.day)));
+  }
+  return new Set([...months].filter(([, set]) => set.size >= 2).map(([key]) => key));
+}
+
+interface CdCandidate {
+  readonly entryIndex: number;
+  readonly cdIndex: number;
+  readonly principalCents: number;
+  readonly score: number;
+}
+
+function allowsNonKeywordMatch(entry: ClassifiedEntry, recurringIncome: ReadonlySet<string>): boolean {
+  if (entry.kind !== INCOME) return false;
+  if (
+    NON_CD_INCOME_WORDS.test(entry.merchant) ||
+    NON_CD_INCOME_WORDS.test(entry.category) ||
+    NON_CD_INCOME_WORDS.test(entry.parentCategory)
+  )
+    return false;
+  return !recurringIncome.has(normalizeMerchant(entry.merchant));
+}
+
+function candidateFor(
+  entry: ClassifiedEntry,
+  entryIndex: number,
+  cd: ClosedCd,
+  cdIndex: number,
+  recurringIncome: ReadonlySet<string>,
+): CdCandidate | null {
+  if (entry.excluded || entry.amountCents >= 0) return null;
+  if (entry.kind !== INCOME && entry.kind !== TRANSFER) return null;
+  if (accountKey(entry.account, entry.accountEnding) === cd.key) return null;
+  if (cd.openedDay !== null && entry.day < cd.openedDay) return null;
+  const lag = daysBetween(entry.day, cd.anchorDay);
+  if (lag < -AFTER_DAYS || lag > MAX_ZERO_LAG_DAYS) return null;
+  const principalCents = principalAtArrival(cd, entry.day);
   const payout = -entry.amountCents;
-  if (payout < cd.principalCents || payout > Math.round(cd.principalCents * (1 + MAX_INTEREST_RATIO))) return false;
-  const offset = daysBetween(cd.anchorDay, entry.day);
-  if (offset < -BEFORE_DAYS || offset > AFTER_DAYS) return false;
-  return entry.kind === INCOME || CD_PAYOUT_WORDS.test(entry.merchant) || CD_PAYOUT_WORDS.test(entry.category);
+  if (principalCents <= 0 || payout < principalCents || payout > Math.round(principalCents * (1 + MAX_INTEREST_RATIO)))
+    return null;
+  const hasCdWords = CD_PAYOUT_WORDS.test(entry.merchant) || CD_PAYOUT_WORDS.test(entry.category);
+  if (!hasCdWords && !allowsNonKeywordMatch(entry, recurringIncome)) return null;
+  const keywordPenalty = hasCdWords ? 0 : 10_000;
+  return { entryIndex, cdIndex, principalCents, score: keywordPenalty + Math.abs(lag) * 10 };
+}
+
+function selectMatches(
+  entries: readonly ClassifiedEntry[],
+  closed: readonly ClosedCd[],
+): Map<number, { readonly cd: ClosedCd; readonly principalCents: number }> {
+  const recurring = recurringIncomeMerchants(entries);
+  const candidates: CdCandidate[] = [];
+  entries.forEach((entry, entryIndex) => {
+    closed.forEach((cd, cdIndex) => {
+      const candidate = candidateFor(entry, entryIndex, cd, cdIndex, recurring);
+      if (candidate !== null) candidates.push(candidate);
+    });
+  });
+  candidates.sort((a, b) => a.score - b.score || a.entryIndex - b.entryIndex);
+  const matchedEntries = new Map<number, { readonly cd: ClosedCd; readonly principalCents: number }>();
+  const usedCds = new Set<number>();
+  for (const { entryIndex, cdIndex, principalCents } of candidates) {
+    if (matchedEntries.has(entryIndex) || usedCds.has(cdIndex)) continue;
+    const cd = closed[cdIndex];
+    if (cd === undefined) continue;
+    usedCds.add(cdIndex);
+    matchedEntries.set(entryIndex, { cd, principalCents });
+  }
+  return matchedEntries;
 }
 
 export interface CdMaturityResult {
@@ -104,7 +204,7 @@ export interface CdMaturityResult {
   readonly explainedDeltas: ReadonlySet<string>;
 }
 
-/** Splits CD maturity payouts into principal transfer (from the closed CD) and interest income. */
+/** Splits CD maturity payouts into principal transfer (from the closed CD) and interest income on arrival date. */
 export function splitCdMaturity(
   entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
@@ -113,21 +213,18 @@ export function splitCdMaturity(
   const closed = findClosedCds(balances, displayName);
   const explainedDeltas = new Set<string>();
   if (closed.length === 0) return { entries: [...entries], explainedDeltas };
-  const used = new Set<number>();
+  const matches = selectMatches(entries, closed);
 
-  const next = entries.flatMap((entry) => {
-    const matchIndex = closed.findIndex((cd, index) => !used.has(index) && matchesCd(entry, cd));
-    if (matchIndex < 0) return [entry];
-    const cd = closed[matchIndex];
-    if (cd === undefined) return [entry];
-    used.add(matchIndex);
+  const next = entries.flatMap((entry, index) => {
+    const match = matches.get(index);
+    if (match === undefined) return [entry];
+    const { cd, principalCents } = match;
     if (cd.fromDay !== null)
       explainedDeltas.add(deltaId({ key: cd.key, kind: cd.kind, fromDay: cd.fromDay, toDay: cd.anchorDay }));
-    const payout = -entry.amountCents;
-    const interest = payout - cd.principalCents;
+    const interest = -entry.amountCents - principalCents;
     const principalRow: ClassifiedEntry = {
       ...entry,
-      amountCents: -cd.principalCents,
+      amountCents: -principalCents,
       kind: TRANSFER,
       category: '',
       parentCategory: '',

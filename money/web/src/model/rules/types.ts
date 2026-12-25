@@ -26,6 +26,15 @@ export type BalanceKind =
 /** Liability kinds whose positive balances represent debt rather than assets or savings. */
 export const LIABILITY_KINDS: ReadonlySet<BalanceKind> = new Set(['credit', 'loan']);
 
+/** Market-priced asset kinds whose balances fluctuate daily with security prices. */
+export const MARKET_PRICED_KINDS: ReadonlySet<BalanceKind> = new Set([
+  'stock_plan',
+  'investment',
+  'hsa',
+  'retirement_401k',
+  'roth_ira',
+]);
+
 export interface BalancePoint {
   readonly day: string;
   readonly account: string;
@@ -47,6 +56,8 @@ export type RuleId =
 export interface ClassifiedEntry extends RawEntry {
   /** Derived from account balance changes rather than an exact transaction row. */
   readonly estimated?: boolean;
+  /** Synthesized by a classification rule rather than present in the original raw transactions. */
+  readonly synthetic?: boolean;
   /** Which rule produced or reclassified this row. */
   readonly rule?: RuleId;
   /** Known savings/investment destination account display name. */

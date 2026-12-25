@@ -61,4 +61,97 @@ describe('Rule 4: rent card 3-row bundle', () => {
       ['2026-09-01', 230_000],
     ]);
   });
+
+  it('bundles cross-account same-month rent sub-lines and tolerates months missing 1 or 2 sub-lines', () => {
+    const entries: ClassifiedEntry[] = [
+      // Month 1 (Jan): cross-account 3-line bundle (Rent + Other on Rent Card, ACH debit on Checking)
+      row({ day: '2026-01-02', amountCents: 250_000, category: 'Rent', parentCategory: 'Housing' }),
+      row({
+        day: '2026-01-03',
+        merchant: 'Rent Credit',
+        amountCents: -250_000,
+        category: 'Other',
+        parentCategory: 'Other',
+      }),
+      row({
+        day: '2026-01-04',
+        merchant: 'Housing ACH Pull',
+        amountCents: 252_000,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+      // Month 2 (Feb): missing uncategorized ACH leg (only Rent + negative Other on Rent Card)
+      row({ day: '2026-02-02', amountCents: 250_000, category: 'Rent', parentCategory: 'Housing' }),
+      row({
+        day: '2026-02-03',
+        merchant: 'Rent Credit',
+        amountCents: -250_000,
+        category: 'Other',
+        parentCategory: 'Other',
+      }),
+      // Month 3 (Mar): missing negative Other leg (Rent on Rent Card + uncategorized ACH on Checking)
+      row({ day: '2026-03-02', amountCents: 250_000, category: 'Rent', parentCategory: 'Housing' }),
+      row({
+        day: '2026-03-04',
+        merchant: 'Housing ACH Pull',
+        amountCents: 250_000,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+      // Month 4 (Apr): missing Rent category leg (negative Other on Rent Card + uncategorized ACH on Checking)
+      row({
+        day: '2026-04-03',
+        merchant: 'Rent Credit',
+        amountCents: -250_000,
+        category: 'Other',
+        parentCategory: 'Other',
+      }),
+      row({
+        day: '2026-04-04',
+        merchant: 'Housing ACH Pull',
+        amountCents: 251_000,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+      // Month 5 (May): missing both Rent and Other legs (only recurring uncategorized ACH on Checking)
+      row({
+        day: '2026-05-04',
+        merchant: 'Housing ACH Pull',
+        amountCents: 250_000,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+      // Unrelated small uncategorized spend mid-month must stay untouched.
+      row({
+        day: '2026-05-18',
+        merchant: 'Corner Cafe',
+        amountCents: 1_500,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+    ];
+    const result = mergeRentBundles(entries);
+    const rents = result.filter((item) => item.category === 'Rent');
+    expect(rents).toHaveLength(5);
+    expect(rents.map((item) => [item.day.slice(0, 7), item.amountCents, item.rule])).toEqual([
+      ['2026-01', 252_000, 'rent-bundle'],
+      ['2026-02', 250_000, 'rent-bundle'],
+      ['2026-03', 250_000, 'rent-bundle'],
+      ['2026-04', 251_000, 'rent-bundle'],
+      ['2026-05', 250_000, 'rent-bundle'],
+    ]);
+    expect(result.filter((item) => item.category === 'Other')).toHaveLength(0);
+    expect(result.filter((item) => item.category === '')).toHaveLength(1);
+    expect(result.find((item) => item.merchant === 'Corner Cafe')?.amountCents).toBe(1_500);
+  });
 });

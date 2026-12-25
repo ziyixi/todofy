@@ -1,7 +1,8 @@
 import { SAMPLE_BOOK as book } from '../test/sample.ts';
-import { EQUITY_INCOME_NAME, income, inRange, spending, type Row } from './book.ts';
+import { EQUITY_INCOME_NAME, income, inRange, makeBook, RETIREMENT_INCOME_NAME, spending, type Row } from './book.ts';
 import { brief, flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
 import { monthOf } from './months.ts';
+import { INCOME, SPENDING, type BalancePoint, type RawEntry } from './rules/index.ts';
 import { moves } from './savings.ts';
 
 const year = { from: monthOf('2026-01-01'), to: monthOf('2026-12-01') };
@@ -186,6 +187,173 @@ describe('more sources than there is room for', () => {
     expect(graph.stops.some((stop) => stop.name === '养老401k（估算）')).toBe(true);
     expect(graph.estimatedStops.has(`source:${EQUITY_INCOME_NAME}`)).toBe(true);
     expect(graph.estimatedStops.has('place:养老401k')).toBe(true);
+  });
+  it('keeps multi-month classified equity, rent, CD interest and market-adjusted 401k balanced in flowGraph', () => {
+    const raw: RawEntry[] = [
+      {
+        day: '2026-01-01',
+        merchant: 'Example Employer Payroll',
+        amountCents: -400_000,
+        kind: INCOME,
+        category: '工资',
+        parentCategory: '工资',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-01-02',
+        merchant: 'Example Housing',
+        amountCents: 220_000,
+        kind: SPENDING,
+        category: '房租',
+        parentCategory: '住',
+        account: 'Example Rent Card',
+        accountEnding: '0033',
+        excluded: false,
+      },
+      {
+        day: '2026-01-03',
+        merchant: 'Rent Credit',
+        amountCents: -220_000,
+        kind: SPENDING,
+        category: '其他',
+        parentCategory: '其他',
+        account: 'Example Rent Card',
+        accountEnding: '0033',
+        excluded: false,
+      },
+      {
+        day: '2026-01-04',
+        merchant: 'Housing ACH',
+        amountCents: 220_000,
+        kind: SPENDING,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-01-18',
+        merchant: 'Example CD Maturity',
+        amountCents: -1_035_000,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+    ];
+    const balances: BalancePoint[] = [
+      {
+        day: '2026-01-01',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 3_000_000,
+      },
+      {
+        day: '2026-01-14',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 3_000_000,
+      },
+      {
+        day: '2026-01-15',
+        account: 'Example Stock Plan',
+        accountEnding: '',
+        kind: 'stock_plan',
+        balanceCents: 3_600_000,
+      },
+      {
+        day: '2026-01-01',
+        account: 'Example Brokerage',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 10_000_000,
+      },
+      {
+        day: '2026-01-02',
+        account: 'Example Brokerage',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 10_100_000,
+      },
+      {
+        day: '2026-01-03',
+        account: 'Example Brokerage',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 10_201_000,
+      },
+      {
+        day: '2026-01-04',
+        account: 'Example Brokerage',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 10_100_000,
+      },
+      {
+        day: '2026-01-05',
+        account: 'Example Brokerage',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 10_200_000,
+      },
+      {
+        day: '2026-01-01',
+        account: 'Example 401k',
+        accountEnding: '',
+        kind: 'retirement_401k',
+        balanceCents: 5_000_000,
+      },
+      {
+        day: '2026-01-02',
+        account: 'Example 401k',
+        accountEnding: '',
+        kind: 'retirement_401k',
+        balanceCents: 5_050_000,
+      },
+      // Payday+2: +1.0% market ($505) + $1,500 deposit = +$2,005
+      {
+        day: '2026-01-03',
+        account: 'Example 401k',
+        accountEnding: '',
+        kind: 'retirement_401k',
+        balanceCents: 5_250_500,
+      },
+      {
+        day: '2026-01-04',
+        account: 'Example 401k',
+        accountEnding: '',
+        kind: 'retirement_401k',
+        balanceCents: 5_200_000,
+      },
+      {
+        day: '2026-01-05',
+        account: 'Example 401k',
+        accountEnding: '',
+        kind: 'retirement_401k',
+        balanceCents: 5_250_000,
+      },
+      // CD stays positive until 30 days after 01-18 proceeds arrival
+      { day: '2026-01-18', account: 'Example CD', accountEnding: '0099', kind: 'cd', balanceCents: 1_000_000 },
+      { day: '2026-02-17', account: 'Example CD', accountEnding: '0099', kind: 'cd', balanceCents: 1_000_000 },
+      { day: '2026-02-18', account: 'Example CD', accountEnding: '0099', kind: 'cd', balanceCents: 0 },
+    ];
+    const led = makeBook(raw, { start: '2026-01-01', end: '2026-02-28', missing: [], balances });
+    const jan = { from: monthOf('2026-01-01'), to: monthOf('2026-01-01') };
+    const graph = flowGraph(led, { range: jan, moves: moves(led.rows, led.accountKinds), by: 'category' });
+    expect(unbalanced(graph)).toEqual([]);
+    // Income = $4,000 payroll + $350 CD interest + $6,000 vest + $1,500 401k = $11,850
+    expect(graph.income).toBe(1_185_000);
+    expect(graph.spending).toBe(220_000);
+    expect(graph.stops.some((stop) => stop.name === EQUITY_INCOME_NAME)).toBe(true);
+    expect(graph.stops.some((stop) => stop.name === RETIREMENT_INCOME_NAME)).toBe(true);
+    expect(graph.stops.some((stop) => stop.name === '利息')).toBe(true);
   });
 });
 

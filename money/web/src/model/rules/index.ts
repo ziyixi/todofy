@@ -56,6 +56,7 @@ export function classifyLedger(
     accountBalances,
     displayName,
     transferResult.explainedDeltas,
+    rawEntries,
   );
   // Rule 7: estimate 401(k) and Roth IRA contributions from retirement balance increases.
   const retirementResult = estimateRetirementContributions(

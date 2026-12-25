@@ -255,4 +255,193 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     );
     expect(worth[0]).toMatchObject({ saved: 500_000, change: 500_000, rest: 0 });
   });
+
+  it('produces clean multi-month equity vests, rent bundles, delayed-zero CD interest, and market-adjusted 401k contributions', () => {
+    // 3-month synthetic ledger combining all 5 fixed rules:
+    // - Monthly payroll on the 1st of Jan/Feb/Mar ($4,000 take-home)
+    // - Monthly cross-account rent ($2,400): Jan 3-line cross-account, Feb missing uncat, Mar missing Rent+Other
+    // - CD maturity proceeds on 2026-01-20 ($10,400 = $10,000 principal + $400 interest) while CD zeroes 35d later on 02-24
+    // - Monthly stock-plan vest (+$8,000) on 01-15, 02-15, 03-15 plus a real $6,000 transfer Stock Plan -> Brokerage on 02-05
+    // - Daily market noise (~1%) across Brokerage, Stock Plan, and 401k (must NOT form spurious transfers or fake 401k deposits)
+    // - Monthly 401k payroll contribution ($1,500) landing payday+2 on 01-03, 02-03, 03-03 alongside +1%/-0.5%/+1% market moves
+    const rawEntries: RawEntry[] = [
+      // Payroll (1st of each month)
+      ...(['2026-01-01', '2026-02-01', '2026-03-01'] as const).map((day) => ({
+        day,
+        merchant: 'Example Employer Payroll',
+        amountCents: -400_000,
+        kind: INCOME,
+        category: '工资',
+        parentCategory: '工资',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      })),
+      // Jan: cross-account 3-line rent bundle
+      {
+        day: '2026-01-02',
+        merchant: 'Example Housing',
+        amountCents: 240_000,
+        kind: SPENDING,
+        category: 'Rent',
+        parentCategory: 'Housing',
+        account: 'Example Rent Card',
+        accountEnding: '0033',
+        excluded: false,
+      },
+      {
+        day: '2026-01-03',
+        merchant: 'Rent Credit',
+        amountCents: -240_000,
+        kind: SPENDING,
+        category: 'Other',
+        parentCategory: 'Other',
+        account: 'Example Rent Card',
+        accountEnding: '0033',
+        excluded: false,
+      },
+      {
+        day: '2026-01-04',
+        merchant: 'Housing ACH Pull',
+        amountCents: 240_000,
+        kind: SPENDING,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      // Feb: missing uncategorized ACH leg
+      {
+        day: '2026-02-02',
+        merchant: 'Example Housing',
+        amountCents: 240_000,
+        kind: SPENDING,
+        category: 'Rent',
+        parentCategory: 'Housing',
+        account: 'Example Rent Card',
+        accountEnding: '0033',
+        excluded: false,
+      },
+      {
+        day: '2026-02-03',
+        merchant: 'Rent Credit',
+        amountCents: -240_000,
+        kind: SPENDING,
+        category: 'Other',
+        parentCategory: 'Other',
+        account: 'Example Rent Card',
+        accountEnding: '0033',
+        excluded: false,
+      },
+      // Mar: missing both Rent and Other legs (only recurring ACH pull)
+      {
+        day: '2026-03-04',
+        merchant: 'Housing ACH Pull',
+        amountCents: 240_000,
+        kind: SPENDING,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      // CD maturity payout on 2026-01-20 (CD balance stays $10,000 until 2026-02-24!)
+      {
+        day: '2026-01-20',
+        merchant: 'Example Bank CD Maturity',
+        amountCents: -1_040_000,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+    ];
+
+    const series = [
+      // [day, stockPlan, brokerage, k401, cd]
+      ['2026-01-01', 4_000_000, 10_000_000, 5_000_000, 1_000_000],
+      ['2026-01-02', 4_040_000, 10_080_000, 5_040_000, 1_000_000],
+      // 01-03 (payday+2): market +1.0% (+$504 on 401k) + $1,500 contribution = +$2,004
+      ['2026-01-03', 4_000_000, 10_180_800, 5_240_400, 1_000_000],
+      ['2026-01-06', 4_040_000, 10_080_000, 5_188_500, 1_000_000],
+      ['2026-01-10', 4_000_000, 10_180_000, 5_240_000, 1_000_000],
+      ['2026-01-14', 4_040_000, 10_080_000, 5_188_000, 1_000_000],
+      // 01-15: stock vest (+$8,000) + non-payday market +2.5% on brokerage & 401k (must NOT create 401k contribution!)
+      ['2026-01-15', 4_840_000, 10_332_000, 5_317_700, 1_000_000],
+      ['2026-01-20', 4_790_000, 10_230_000, 5_265_000, 1_000_000],
+      ['2026-01-31', 4_840_000, 10_330_000, 5_316_000, 1_000_000],
+      ['2026-02-01', 4_800_000, 10_230_000, 5_265_000, 1_000_000],
+      ['2026-02-02', 4_840_000, 10_330_000, 5_316_000, 1_000_000],
+      // 02-03 (payday+2): market -0.5% (-$266 on 401k) + $1,500 contribution = +$1,234
+      ['2026-02-03', 4_790_000, 10_278_350, 5_439_420, 1_000_000],
+      // 02-05 -> 02-06: real $6,000 transfer Stock Plan -> Brokerage (injects synthetic transfer row!)
+      ['2026-02-05', 4_800_000, 10_300_000, 5_450_000, 1_000_000],
+      ['2026-02-06', 4_200_000, 10_900_000, 5_460_000, 1_000_000],
+      ['2026-02-14', 4_240_000, 10_790_000, 5_405_000, 1_000_000],
+      // 02-15: stock vest (+$8,000)
+      ['2026-02-15', 5_040_000, 10_900_000, 5_460_000, 1_000_000],
+      // 02-23 -> 02-24: CD finally zeroes 35 days after 01-20 arrival
+      ['2026-02-23', 5_000_000, 10_800_000, 5_410_000, 1_000_000],
+      ['2026-02-24', 5_040_000, 10_900_000, 5_460_000, 0],
+      ['2026-03-01', 5_000_000, 10_800_000, 5_410_000, 0],
+      ['2026-03-02', 5_050_000, 10_900_000, 5_460_000, 0],
+      // 03-03 (payday+2): market +1.0% (+$546 on 401k) + $1,500 contribution = +$2,046
+      ['2026-03-03', 5_000_000, 11_009_000, 5_664_600, 0],
+      ['2026-03-14', 5_050_000, 10_900_000, 5_608_000, 0],
+      // 03-15: stock vest (+$8,000)
+      ['2026-03-15', 5_850_000, 11_010_000, 5_665_000, 0],
+    ] as const;
+
+    const balances: BalancePoint[] = series.flatMap(([day, stock, brok, k401, cd]) => [
+      { day, account: 'Example Stock Plan', accountEnding: '', kind: 'stock_plan', balanceCents: stock },
+      { day, account: 'Example Brokerage', accountEnding: '', kind: 'investment', balanceCents: brok },
+      { day, account: 'Example 401k', accountEnding: '', kind: 'retirement_401k', balanceCents: k401 },
+      { day, account: 'Example CD', accountEnding: '0058', kind: 'cd', balanceCents: cd },
+    ]);
+
+    const classified = classifyLedger(rawEntries, balances);
+    // 1. Exactly 3 monthly equity vests ($8,000 each) despite the 02-05 synthetic transfer on Example Stock Plan.
+    const vests = classified.entries.filter((row) => row.rule === 'equity-income');
+    expect(vests.map((row) => [row.day, row.amountCents])).toEqual([
+      ['2026-01-15', -800_000],
+      ['2026-02-15', -800_000],
+      ['2026-03-15', -800_000],
+    ]);
+    // 2. Exactly 3 monthly rent rows ($2,400 each), zero negative Other leftovers, zero uncategorized spending.
+    const rents = classified.entries.filter((row) => row.kind === SPENDING && row.category === 'Rent');
+    expect(rents.map((row) => [row.day.slice(0, 7), row.amountCents])).toEqual([
+      ['2026-01', 240_000],
+      ['2026-02', 240_000],
+      ['2026-03', 240_000],
+    ]);
+    expect(classified.entries.filter((row) => row.kind === SPENDING)).toHaveLength(3);
+    // 3. CD maturity keeps ONLY $400 interest as income (anchored on 01-20) and $10,000 principal as transfer.
+    const cdInterest = classified.entries.filter((row) => row.rule === 'cd-maturity' && row.kind === INCOME);
+    expect(cdInterest.map((row) => [row.day, row.amountCents])).toEqual([['2026-01-20', -40_000]]);
+    // 4. Only the genuine $6,000 Stock Plan -> Brokerage transfer matched (0 noise transfers!).
+    expect(classified.balanceTransfers).toHaveLength(1);
+    expect(classified.balanceTransfers[0]).toMatchObject({
+      fromDisplay: 'Example Stock Plan',
+      toDisplay: 'Example Brokerage',
+      cents: 600_000,
+    });
+    // 5. Exactly 3 payday 401k contributions (~$1,500 each, minus market gain/loss) — 01-15 non-payday rally excluded!
+    const k401Rows = classified.entries.filter((row) => row.rule === 'retirement' && row.kind === INCOME);
+    expect(k401Rows.map((row) => row.day)).toEqual(['2026-01-03', '2026-02-03', '2026-03-03']);
+    for (const row of k401Rows) expect(Math.abs(row.amountCents - -150_000)).toBeLessThanOrEqual(500);
+    // 6. Zero spurious 待查 items!
+    expect(classified.review).toEqual([]);
+
+    // End-to-end flowGraph conservation check over the full 3-month window
+    const book = makeBook(rawEntries, { start: '2026-01-01', end: '2026-03-31', missing: [], balances });
+    const q1 = { from: monthOf('2026-01-01'), to: monthOf('2026-03-01') };
+    const graph = flowGraph(book, { range: q1, moves: moves(book.rows, book.accountKinds), by: 'category' });
+    // Income = 3*$4,000 payroll + 3*$8,000 vests + $400 CD interest + 3*$1,500 401k = $40,900
+    expect(Math.abs(graph.income - 4_090_000)).toBeLessThanOrEqual(1_000);
+    // Spending = 3*$2,400 rent = $7,200
+    expect(graph.spending).toBe(720_000);
+  });
 });

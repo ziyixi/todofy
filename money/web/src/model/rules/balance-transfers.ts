@@ -1,8 +1,9 @@
 /**
  * Rule 5: Cross-account balance transfer inference.
  * Infers an internal transfer when account A's balance drops and account B's balance rises by a matching amount
- * within a few days (tolerating missing intermediate balance days). Reclassifies matching single-sided transactions
- * to transfers with the resolved destination account, and marks matched balance deltas as explained.
+ * within a few days (tolerating missing intermediate balance days) AND both sides clearly exceed their respective
+ * account's normal daily fluctuation. Reclassifies matching single-sided transactions to transfers with the resolved
+ * destination account, and marks matched balance deltas as explained.
  */
 import {
   accountKey,
@@ -12,7 +13,10 @@ import {
   groupBalances,
   INCOME,
   LIABILITY_KINDS,
+  MARKET_PRICED_KINDS,
+  median,
   SPENDING,
+  steadyBalances,
   TRANSFER,
   type BalanceDelta,
   type BalanceKind,
@@ -27,6 +31,9 @@ const MIN_MATCH_DAYS = -2;
 const MAX_MATCH_DAYS = 7;
 const AMOUNT_TOLERANCE_RATIO = 0.02;
 const AMOUNT_TOLERANCE_FLOOR = 500;
+const MIN_NOISE_SAMPLES = 5;
+const ACTIVE_DAY_RATIO = 0.4;
+const NOISE_MULTIPLIER = 3;
 const SAVINGS_KINDS = new Set<BalanceKind>([
   'savings',
   'cd',
@@ -36,6 +43,63 @@ const SAVINGS_KINDS = new Set<BalanceKind>([
   'retirement_401k',
   'roth_ira',
 ]);
+
+interface AccountNoise {
+  readonly absPerDay: number;
+  readonly pctPerDay: number;
+}
+
+function percentile(values: readonly number[], ratio: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * ratio));
+  return sorted[index] ?? 0;
+}
+
+/** Measures an account's typical daily balance fluctuation from short consecutive intervals (1-3 days). */
+function accountNoise(points: readonly BalancePoint[]): AccountNoise {
+  const clean = steadyBalances(points);
+  const allAbs: number[] = [];
+  const allPct: number[] = [];
+  const nonZeroAbs: number[] = [];
+  const nonZeroPct: number[] = [];
+
+  for (let index = 1; index < clean.length; index++) {
+    const prev = clean[index - 1];
+    const curr = clean[index];
+    if (prev === undefined || curr === undefined) continue;
+    const gap = daysBetween(prev.day, curr.day);
+    if (gap <= 0 || gap > 3) continue;
+    const scale = Math.sqrt(gap);
+    const absMove = Math.abs(curr.balanceCents - prev.balanceCents) / scale;
+    const pctMove = prev.balanceCents > 0 ? absMove / prev.balanceCents : 0;
+    allAbs.push(absMove);
+    allPct.push(pctMove);
+    if (curr.balanceCents !== prev.balanceCents) {
+      nonZeroAbs.push(absMove);
+      nonZeroPct.push(pctMove);
+    }
+  }
+  if (allAbs.length < MIN_NOISE_SAMPLES) return { absPerDay: 0, pctPerDay: 0 };
+  if (nonZeroAbs.length / allAbs.length >= ACTIVE_DAY_RATIO)
+    return { absPerDay: median(nonZeroAbs), pctPerDay: median(nonZeroPct) };
+  return { absPerDay: percentile(allAbs, 0.75), pctPerDay: percentile(allPct, 0.75) };
+}
+
+function exceedsNormalFluctuation(delta: BalanceDelta, noise: AccountNoise): boolean {
+  const magnitude = Math.abs(delta.deltaCents);
+  if (magnitude < MIN_TRANSFER_CENTS) return false;
+  const scale = Math.sqrt(delta.gapDays);
+  if (MARKET_PRICED_KINDS.has(delta.kind) && delta.prevCents > 0 && noise.pctPerDay > 0) {
+    const threshold = Math.max(
+      MIN_TRANSFER_CENTS,
+      Math.round(delta.prevCents * noise.pctPerDay * NOISE_MULTIPLIER * scale),
+    );
+    return magnitude >= threshold;
+  }
+  const threshold = Math.max(MIN_TRANSFER_CENTS, Math.round(noise.absPerDay * NOISE_MULTIPLIER * scale));
+  return magnitude >= threshold;
+}
 
 function amountsMatch(a: number, b: number): boolean {
   const limit = Math.max(AMOUNT_TOLERANCE_FLOOR, Math.round(Math.max(a, b) * AMOUNT_TOLERANCE_RATIO));
@@ -117,8 +181,9 @@ function collectBalanceChanges(
     const latest = points.at(-1);
     if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) continue;
     const name = displayName(latest.account, latest.accountEnding);
+    const noise = accountNoise(points);
     for (const delta of deltasOf(points, name, MAX_BALANCE_GAP_DAYS)) {
-      if (alreadyExplained.has(deltaId(delta))) continue;
+      if (alreadyExplained.has(deltaId(delta)) || !exceedsNormalFluctuation(delta, noise)) continue;
       if (delta.deltaCents <= -MIN_TRANSFER_CENTS) drops.push(delta);
       else if (delta.deltaCents >= MIN_TRANSFER_CENTS) rises.push(delta);
     }
@@ -193,7 +258,7 @@ function applyMatchedPair(
   }
 }
 
-/** Matches cross-account balance drops and rises as internal transfers. */
+/** Matches cross-account balance drops and rises as internal transfers when both exceed normal daily noise. */
 export function inferBalanceTransfers(
   entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
@@ -230,6 +295,7 @@ function syntheticTransfer(
     account: intoSavings ? drop.account : rise.account,
     accountEnding: intoSavings ? drop.accountEnding : rise.accountEnding,
     excluded: false,
+    synthetic: true,
     place: intoSavings ? rise.displayName : drop.displayName,
     ...(destKind === undefined ? {} : { savingsKind: destKind }),
     rule: 'balance-transfers',
