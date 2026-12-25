@@ -1,5 +1,5 @@
 /** Synthetic unit tests for the three-part summary (挣到的钱 / 转来转去的钱 / 账面涨跌). */
-import { balancesOf, entry, holding } from '../test/ledger.ts';
+import { balancesOf, entry } from '../test/ledger.ts';
 import { makeBook } from './book.ts';
 import { buildThreePartSummary } from './income-summary.ts';
 import { monthOf } from './months.ts';
@@ -54,6 +54,17 @@ describe('buildThreePartSummary', () => {
         accountEnding: '0001',
         excluded: false,
       },
+      {
+        day: '2026-01-03',
+        merchant: 'Employee Contribution',
+        amountCents: -150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example 401k',
+        accountEnding: '',
+        excluded: false,
+      },
     ];
     const balances: BalancePoint[] = [
       {
@@ -92,7 +103,7 @@ describe('buildThreePartSummary', () => {
         kind: 'stock_plan',
         balanceCents: 3_600_000,
       },
-      // 401(k) payroll deposit (+$1,500, exact from its holdings)
+      // 401(k) payroll deposit (+$1,500, which the account's own row says)
       {
         day: '2026-01-02',
         account: 'Example 401k',
@@ -123,11 +134,7 @@ describe('buildThreePartSummary', () => {
         balanceCents: 8_032_000,
       },
     ];
-    const holdings = [
-      holding('2026-01-02', 'Example 401k', 'EXIDX', 400, 100),
-      holding('2026-01-03', 'Example 401k', 'EXIDX', 415, 100),
-    ];
-    const book = makeBook(raw, { start: '2026-01-01', end: '2026-01-31', missing: [], balances, holdings });
+    const book = makeBook(raw, { start: '2026-01-01', end: '2026-01-31', missing: [], balances });
     const jan = { from: monthOf('2026-01-01'), to: monthOf('2026-01-01') };
     const bookMoves = moves(book.rows, book.accountKinds);
     // Net worth grows by +$15,000 while saved = $12,820 income - $1,000 spend = $11,820 -> market paper gain = +$3,180

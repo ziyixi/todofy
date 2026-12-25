@@ -151,6 +151,28 @@ describe('moves', () => {
     ).toEqual([]);
   });
 
+  it('takes a transfer that a rule placed out of its savings account and into the other one', () => {
+    const uses = new Map([['Reserve', 'savings'] as const, ['Broker', 'investment'] as const]);
+    const cents = (from: number) =>
+      moves([{ ...row('2026-01-10', from, 'transfer', 'Online Transfer', 'Reserve'), place: 'Broker' }], uses).map(
+        (move) => [move.place, move.cents],
+      );
+    expect(cents(50_000)).toEqual([
+      ['Reserve', -50_000],
+      ['Broker', 50_000],
+    ]);
+    expect(cents(-50_000)).toEqual([
+      ['Reserve', 50_000],
+      ['Broker', -50_000],
+    ]);
+  });
+
+  it('believes a rule that knows the account, also when the name sounds like a payment', () => {
+    const autopay = row('2026-01-10', 50_000, 'transfer', 'Example Broker Autopay', 'Checking');
+    expect(of(autopay)).toEqual([]);
+    expect(of({ ...autopay, place: 'Example Broker' })).toEqual([['Example Broker', 50_000]]);
+  });
+
   it('sums the places, the largest first', () => {
     const all = moves([
       ...EVERYDAY,

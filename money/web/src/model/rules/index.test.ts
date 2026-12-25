@@ -1,11 +1,13 @@
 /** End-to-end synthetic pipeline test covering all 8 deterministic classification rules together. */
-import { holding } from '../../test/ledger.ts';
 import { makeBook } from '../book.ts';
 import { flowGraph } from '../flow.ts';
 import { monthOf } from '../months.ts';
 import { moves } from '../savings.ts';
 import { worthMonths } from '../worth.ts';
+import { balancesOf } from '../../test/ledger.ts';
 import {
+  accountKey,
+  buildAccountKinds,
   classifyLedger,
   EQUITY_INCOME_NAME,
   INCOME,
@@ -278,6 +280,18 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
         accountEnding: '0001',
         excluded: false,
       })),
+      // 401k: what payroll paid in, two days after each payday
+      ...(['2026-01-03', '2026-02-03', '2026-03-03'] as const).map((day) => ({
+        day,
+        merchant: 'Employee Contribution',
+        amountCents: -150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example 401k',
+        accountEnding: '',
+        excluded: false,
+      })),
       // Jan: cross-account 3-line rent bundle
       {
         day: '2026-01-02',
@@ -403,16 +417,7 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
       { day, account: 'Example CD', accountEnding: '0058', kind: 'cd', balanceCents: cd },
     ]);
 
-    // The 401(k) holds one fund; on the three deposit days $1,500 buys units of it at that day's price.
-    let units = 500;
-    const holdings = series.map(([day, , , k401]) => {
-      const deposit = ['2026-01-03', '2026-02-03', '2026-03-03'].includes(day) ? 1_500 : 0;
-      const price = (k401 / 100 - deposit) / units;
-      units += deposit / price;
-      return holding(day, 'Example 401k', 'EXIDX', units, price);
-    });
-
-    const classified = classifyLedger(rawEntries, balances, holdings);
+    const classified = classifyLedger(rawEntries, balances);
     // 1. Exactly 3 monthly equity vests ($8,000 each) despite the 02-05 synthetic transfer on Example Stock Plan.
     const vests = classified.entries.filter((row) => row.rule === 'equity-income');
     expect(vests.map((row) => [row.day, row.amountCents])).toEqual([
@@ -437,20 +442,34 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
       ['Example Stock Plan', 600_000, true],
       ['Example Brokerage', -600_000, true],
     ]);
-    // 5. Exactly 3 payday 401k contributions of $1,500 each, and nothing of what the price did.
-    const k401Rows = classified.entries.filter((row) => row.rule === 'retirement' && row.kind === INCOME);
-    expect(k401Rows.map((row) => row.day)).toEqual(['2026-01-03', '2026-02-03', '2026-03-03']);
-    for (const row of k401Rows) expect(Math.abs(row.amountCents - -150_000)).toBeLessThanOrEqual(500);
+    // 5. Exactly the 3 401k contributions of $1,500 that the account has rows for, and nothing of what the price did.
+    const k401Rows = classified.entries.filter((row) => row.sourceKind === 'retirement' && row.kind === INCOME);
+    expect(k401Rows.map((row) => [row.day, row.amountCents])).toEqual([
+      ['2026-01-03', -150_000],
+      ['2026-02-03', -150_000],
+      ['2026-03-03', -150_000],
+    ]);
     // 6. Zero spurious 待查 items!
     expect(classified.review).toEqual([]);
 
     // End-to-end flowGraph conservation check over the full 3-month window
-    const book = makeBook(rawEntries, { start: '2026-01-01', end: '2026-03-31', missing: [], balances, holdings });
+    const book = makeBook(rawEntries, { start: '2026-01-01', end: '2026-03-31', missing: [], balances });
     const q1 = { from: monthOf('2026-01-01'), to: monthOf('2026-03-01') };
     const graph = flowGraph(book, { range: q1, moves: moves(book.rows, book.accountKinds), by: 'category' });
     // Income = 3*$4,000 payroll + 3*$8,000 vests + $400 CD interest + 3*$1,500 401k = $40,900
-    expect(Math.abs(graph.income - 4_090_000)).toBeLessThanOrEqual(1_000);
+    expect(graph.income).toBe(4_090_000);
     // Spending = 3*$2,400 rent = $7,200
     expect(graph.spending).toBe(720_000);
+  });
+});
+
+describe('buildAccountKinds', () => {
+  it('goes by the newest day, and knows nothing of an account that is two kinds on it', () => {
+    const name = 'Example Account';
+    const other = balancesOf(name, 'other', { '2026-01-01': 100 });
+    const plan = balancesOf(name, 'stock_plan', { '2026-01-02': 100 });
+    expect(buildAccountKinds([...plan, ...other]).get(accountKey(name, ''))).toBe('stock_plan');
+    const twice = balancesOf(name, 'investment', { '2026-01-02': 100 });
+    expect(buildAccountKinds([...plan, ...other, ...twice]).size).toBe(0);
   });
 });

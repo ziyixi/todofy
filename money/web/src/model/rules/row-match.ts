@@ -2,7 +2,15 @@
  * Which rows of the ledger say why a balance changed. The bank dates a row up to a week before the balance shows it,
  * and a balance may take several rows in one step.
  */
-import { accountKey, daysBetween, type BalanceDelta, type ClassifiedEntry } from './types.ts';
+import { monthOf } from '../months.ts';
+import {
+  accountKey,
+  daysBetween,
+  INCOME,
+  normalizeMerchant,
+  type BalanceDelta,
+  type ClassifiedEntry,
+} from './types.ts';
 
 /** Money that a row puts into an account (positive) or takes out of it. */
 export interface Flow {
@@ -63,4 +71,18 @@ export function explainsStep(
     const near = before <= MAX_DAYS_BEFORE_EXACT && before >= -MAX_DAYS_AFTER;
     return near && Math.abs(flow.cents - cents) <= EXACT_CENTS;
   });
+}
+
+/** Who pays the owner in two months or more. */
+export function recurringIncomeMerchants(entries: readonly ClassifiedEntry[]): Set<string> {
+  const monthsByMerchant = new Map<string, Set<number>>();
+  for (const entry of entries) {
+    if (entry.excluded || entry.kind !== INCOME) continue;
+    const key = normalizeMerchant(entry.merchant);
+    if (key === '') continue;
+    const months = monthsByMerchant.get(key) ?? new Set<number>();
+    months.add(monthOf(entry.day));
+    monthsByMerchant.set(key, months);
+  }
+  return new Set([...monthsByMerchant].filter(([, months]) => months.size >= 2).map(([key]) => key));
 }

@@ -837,28 +837,13 @@ describe('classification rules in the UI', () => {
             unitsMicros: '150000000',
             priceMicros: '100000000',
           },
-          {
-            day: '2026-12-01',
-            account: '示例养老401k',
-            accountEnding: '0002',
-            security: 'FUNDX',
-            unitsMicros: '400000000',
-            priceMicros: '100000000',
-          },
-          {
-            day: '2026-12-15',
-            account: '示例养老401k',
-            accountEnding: '0002',
-            security: 'FUNDX',
-            unitsMicros: '412000000',
-            priceMicros: '100000000',
-          },
         ],
       }),
     );
     await open({
       '/api/v1/transactions:search': answerRows([
         earned('2026-12-01', '示例雇主工资', 400_000),
+        { ...earned('2026-12-15', 'Employee Contribution', 120_000), account: '示例养老401k', accountEnding: '0002' },
         paid('2026-12-03', '街角超市', 50_000),
       ]),
       '/api/v1/ledger:queryAccountBalances': () => balances,

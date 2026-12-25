@@ -9,7 +9,7 @@ import { splitCdMaturity } from './cd-maturity.ts';
 import { countStockSales, estimateEquityIncome } from './equity-income.ts';
 import { emitHoldingIncome, inferSecurityTransfers } from './holdings.ts';
 import { applyInvestmentRules } from './investments.ts';
-import { dropNamelessCopies } from './nameless-copies.ts';
+import { dropCopiedBalances, dropNamelessCopies } from './nameless-copies.ts';
 import { mergeRentBundles } from './rent-bundle.ts';
 import { estimateRetirementContributions } from './retirement.ts';
 import { estimateTreasuryInterest } from './treasury-interest.ts';
@@ -30,10 +30,11 @@ export * from './types.ts';
 /** Classifies raw transactions, daily account balances, and optional holdings into clean ledger entries plus 待查. */
 export function classifyLedger(
   rawEntries: readonly RawEntry[],
-  accountBalances: readonly BalancePoint[] = [],
+  allBalances: readonly BalancePoint[] = [],
   accountHoldings: readonly HoldingPoint[] = [],
 ): ClassifiedLedger {
-  const displayName = buildDisplayNames(rawEntries, accountBalances);
+  const displayName = buildDisplayNames(rawEntries, allBalances);
+  const accountBalances = dropCopiedBalances(allBalances);
   const rawKinds = buildAccountKinds(accountBalances);
 
   const creditAccounts = new Set<string>();
@@ -47,8 +48,8 @@ export function classifyLedger(
   const afterRent = mergeRentBundles(afterDedup);
   // Rule 1: cancel same-day opposite reversals and move investment/HSA fund buys out of spending.
   const afterInvestments = applyInvestmentRules(afterRent, { accountKinds: rawKinds, displayName });
-  // Rule 6, first half: count what a stock plan's broker sent to the bank before the ledger knew the plan.
-  const afterSales = countStockSales(afterInvestments, accountBalances, rawKinds);
+  // Rule 6, first half: count what a stock plan's broker sent to the bank for shares the ledger never saw in the plan.
+  const afterSales = countStockSales(afterInvestments, accountBalances, accountHoldings, rawKinds);
   // Rule 2: split CD maturity payout into principal transfer + interest income (anchored on arrival date).
   const cdResult = splitCdMaturity(afterSales, accountBalances, displayName);
   // Holdings Step 1: guard 100x anomalies & pair same-security cross-brokerage transfers BEFORE balance-transfer pairing.
@@ -66,28 +67,31 @@ export function classifyLedger(
     displayName,
     securityResult.explainedDeltas,
   );
-  // Holdings Step 2: exact equity vesting and 401(k) deposits.
-  const holdingsResult = emitHoldingIncome(transferResult.entries, securityResult.prepared, {
-    balances: accountBalances,
-    displayName,
-    alreadyExplained: transferResult.explainedDeltas,
-  });
+  // Holdings Step 2: exact equity vesting.
+  const holdingsResult = emitHoldingIncome(
+    transferResult.entries,
+    securityResult.prepared,
+    transferResult.explainedDeltas,
+  );
   // Rule 6: estimate employer stock vesting income on stock-plan spans not covered by daily holdings.
   const equityResult = estimateEquityIncome(
     holdingsResult.entries,
     accountBalances,
     displayName,
     holdingsResult.explainedDeltas,
-    { originalRawEntries: rawEntries, coveredByHoldings: holdingsResult.coveredSpans },
+    {
+      originalRawEntries: rawEntries,
+      holdings: accountHoldings,
+      coveredByHoldings: holdingsResult.coveredSpans,
+    },
   );
-  // Rule 7: estimate 401(k) payroll deposits on days not covered by daily holdings.
+  // Rule 7: estimate 401(k) payroll deposits from the balance and the prices of the holdings.
   const retirementResult = estimateRetirementContributions(equityResult.entries, {
     balances: accountBalances,
     holdings: accountHoldings,
     accountKinds: rawKinds,
     displayName,
     alreadyExplained: equityResult.explainedDeltas,
-    coveredByHoldings: holdingsResult.coveredSpans,
   });
   // Rule 9: estimate monthly Treasury / bond account interest (`balance_growth - net_transfers_in_out`).
   const afterTreasury = estimateTreasuryInterest(

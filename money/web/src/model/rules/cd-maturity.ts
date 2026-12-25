@@ -22,7 +22,7 @@ import {
   type ClassifiedEntry,
 } from './types.ts';
 
-const CD_NAME = /\bcd\b|certificate\s+of\s+deposit|定存/i;
+export const CD_NAME = /\bcd\b|certificate\s+of\s+deposit|定存/i;
 const CD_PAYOUT_WORDS = /\bcd\b|certificate\s+of\s+deposit|matur(?:ity|ed)|time\s+deposit|定存|到期/i;
 const NON_CD_INCOME_WORDS =
   /\b(?:payroll|salary|paycheck|wages?|bonus|tax\s*ref(?:und)?|irs|reimburs|dividend)\b|工资|薪资|薪水|奖金|退税|报销|分红/i;
@@ -34,8 +34,11 @@ const AFTER_DAYS = 14;
 const CLOSED_STALE_DAYS = 3;
 const RECURRING_AMOUNT_TOLERANCE = 0.25;
 const ACCRUED_PAYOUT_SLACK = 1.05;
-/** While the CD still shows its balance, a deposit without a word about it may be at most this much more. */
-const OPEN_MAX_INTEREST = 0.06;
+/** While the CD still shows its balance, a deposit without a word about it may be at most this much more a year. */
+const OPEN_MAX_YIELD = 0.08;
+const OPEN_YIELD_SLACK = 0.002;
+/** A transfer without a word about the CD is its payout only when it closed within so many days of it. */
+const PLAIN_TRANSFER_DAYS = 5;
 const OPEN_PENALTY = 5_000;
 
 interface ClosedCd {
@@ -211,7 +214,6 @@ function allowsNonKeywordMatch(
   entry: ClassifiedEntry,
   byMerchant: ReadonlyMap<string, readonly IncomeSample[]>,
 ): boolean {
-  if (entry.kind !== INCOME) return false;
   if (
     NON_CD_INCOME_WORDS.test(entry.merchant) ||
     NON_CD_INCOME_WORDS.test(entry.category) ||
@@ -219,6 +221,21 @@ function allowsNonKeywordMatch(
   )
     return false;
   return !isRecurringSimilarIncome(entry, byMerchant);
+}
+
+/** Whether what a deposit is above the principal is interest that the CD may have earned since it was opened. */
+function isPlausibleYield(cd: ClosedCd, entry: ClassifiedEntry, principalCents: number): boolean {
+  // A CD that the ledger knew from its first day on may be older; none runs longer than five years.
+  const days = cd.openedDay === null ? 365 : daysBetween(cd.openedDay, entry.day);
+  return -entry.amountCents <= principalCents * (1 + OPEN_YIELD_SLACK + (OPEN_MAX_YIELD * days) / 365);
+}
+
+/** Whether a deposit that says nothing of a CD may be its payout: a transfer only right when the CD closed. */
+function fitsWithoutWords(cd: ClosedCd, entry: ClassifiedEntry, principalCents: number): boolean {
+  const isTransfer = entry.kind === TRANSFER;
+  if (isTransfer && (cd.fromDay === null || Math.abs(daysBetween(entry.day, cd.anchorDay)) > PLAIN_TRANSFER_DAYS))
+    return false;
+  return !(cd.open || isTransfer) || isPlausibleYield(cd, entry, principalCents);
 }
 
 function candidateFor(
@@ -237,8 +254,8 @@ function candidateFor(
   const principalCents = resolvePrincipalCents(cd, entry.day, -entry.amountCents);
   if (principalCents === null) return null;
   const hasCdWords = CD_PAYOUT_WORDS.test(entry.merchant) || CD_PAYOUT_WORDS.test(entry.category);
-  if (!hasCdWords && !allowsNonKeywordMatch(entry, byMerchant)) return null;
-  if (cd.open && !hasCdWords && -entry.amountCents > principalCents * (1 + OPEN_MAX_INTEREST)) return null;
+  if (!hasCdWords && !(allowsNonKeywordMatch(entry, byMerchant) && fitsWithoutWords(cd, entry, principalCents)))
+    return null;
   const penalty = (hasCdWords ? 0 : 10_000) + (cd.open ? OPEN_PENALTY : 0);
   return { entryIndex, cdIndex, principalCents, score: penalty + Math.abs(lag) * 10 };
 }
