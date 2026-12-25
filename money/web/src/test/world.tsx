@@ -4,6 +4,7 @@ import { render } from '@testing-library/react';
 import { BackupStatus_State, BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { LedgerSchema, type TransactionSchema } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import {
+  QueryAccountBalancesResponseSchema,
   QueryNetWorthResponseSchema,
   SearchTransactionsResponseSchema,
 } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
@@ -57,6 +58,8 @@ export const ANSWERS: Answers = {
       QueryNetWorthResponseSchema,
       create(QueryNetWorthResponseSchema, { netWorthDays: SAMPLE_WORTH.filter(inside(url)) }),
     ),
+  '/api/v1/ledger:queryAccountBalances': () =>
+    toWire(QueryAccountBalancesResponseSchema, create(QueryAccountBalancesResponseSchema, { balances: [] })),
   '/api/v1/backupStatus': () =>
     toWire(
       BackupStatusSchema,

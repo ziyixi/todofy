@@ -315,11 +315,15 @@ describe('manual sync dispatch', () => {
     expect(body).not.toContain('synthetic-token');
   });
   it.each([
-    [403, 'github_permission_denied'],
-    [404, 'github_dispatch_failed'],
-    [422, 'github_dispatch_failed'],
-  ])('reports a dispatch GitHub refused with HTTP %s as failed, sent once', async (code, error) => {
-    const send = answering(() => Response.json({ message: 'synthetic refusal' }, { status: code }));
+    [401, {}, 'github_permission_denied'],
+    [403, {}, 'github_permission_denied'],
+    [403, { 'retry-after': '60' }, 'github_rate_limited'],
+    [403, { 'x-ratelimit-remaining': '0' }, 'github_rate_limited'],
+    [429, {}, 'github_rate_limited'],
+    [404, {}, 'github_dispatch_failed'],
+    [422, {}, 'github_dispatch_failed'],
+  ])('reports a dispatch GitHub refused with HTTP %s %o as %s, sent once', async (code, headers, error) => {
+    const send = answering(() => Response.json({ message: 'synthetic refusal' }, { status: code, headers }));
     const result = await requestSync(env, { request_id: requestId });
     expect(result).toEqual({ request_id: requestId, state: 'failed', error_code: error });
     expect(send).toHaveBeenCalledTimes(1);

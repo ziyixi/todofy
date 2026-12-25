@@ -4,23 +4,13 @@ load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//visibility:public"])
 
-# //handoff:check_test runs handoff_check.py on the real files; CI's Changes job runs merged.py directly.
-exports_files([
-    "handoff_check.py",
-    "merged.py",
-])
+# //handoff:check_test runs handoff_check.py on the real files.
+exports_files(["handoff_check.py"])
 
 py_library(
     name = "handoff_check",
     srcs = ["handoff_check.py"],
     imports = ["."],
-)
-
-py_library(
-    name = "merged",
-    srcs = ["merged.py"],
-    imports = ["."],
-    deps = [":handoff_check"],
 )
 
 py_library(
@@ -39,14 +29,6 @@ unittest_test(
 )
 
 unittest_test(
-    name = "merged_test",
-    srcs = ["test_merged.py"],
-    imports = ["."],
-    modules = ["test_merged"],
-    deps = [":merged"],
-)
-
-unittest_test(
     name = "handoff_reap_test",
     srcs = ["test_handoff_reap.py"],
     imports = ["."],
@@ -54,7 +36,7 @@ unittest_test(
     deps = [":handoff_reap"],
 )
 
-# R8, shown and merged.py's printed messages against contracts/private-name-v1's cases.
+# R8 and shown against contracts/private-name-v1's cases.
 unittest_test(
     name = "private_name_contract_test",
     srcs = ["test_private_name_contract.py"],
@@ -69,7 +51,7 @@ unittest_test(
     imports = ["."],
     modules = ["test_private_name_contract"],
     deps = [
-        ":merged",
+        ":handoff_check",
         "//contracts/private-name-v1:reader",
     ],
 )
@@ -79,7 +61,6 @@ test_suite(
     tests = [
         ":handoff_check_test",
         ":handoff_reap_test",
-        ":merged_test",
         ":private_name_contract_test",
     ],
 )

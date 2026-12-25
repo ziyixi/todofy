@@ -177,7 +177,11 @@ def deploy_job(catalog: Catalog, unit: str, after: list[str], *, name: str, extr
     """A unit's Deploy job: after each unit it waits for that releases in this run (one whose failed release waits for
     a retry holds it too: the record answers `failed`, not `false`; an application's failed first release does not:
     passes), forward only from the desired commit, whose CI on main must have succeeded."""
-    needs = ", ".join(["record", *(f"{other}-deploy" for other in after)])
+    # The canary waits for infra/ to be applied, and every other Worker waits for the canary. A failed apply holds none
+    # of them: only the one that needs what it did not create fails.
+    needs = ", ".join(
+        ["record", *(["infra-deploy"] if unit == CANARY else []), *(f"{other}-deploy" for other in after)]
+    )
     key = plan_key(unit)
     conditions = [
         "!cancelled()",

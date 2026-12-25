@@ -1,15 +1,13 @@
 # Accept the image pull, Kubernetes API transport and host component changes
 
-Branch: none
-Status: follow-up
-Updated: 2026-12-22
+Updated: 2026-12-24
 Area: platform, fleet, infra
 Check: owner: set up the Kubernetes API transport token, then look at Fleet's host row
 
 ## Done
 
-Merged as `docs/history/handoff/2026-12-11-platform-hardening.md`. Its Infra apply ran on 2026-12-11 and made the
-transport's service token, policy and application (`k3s_api`).
+The change is merged. Its Infra apply ran on 2026-12-11 and made the transport's service token, policy and application
+(`k3s_api`).
 
 ## Remaining
 
@@ -22,4 +20,4 @@ transport's service token, policy and application (`k3s_api`).
 
 ## After release
 
-Archive this file once items 1 to 3 are observed. If an item fails, fix it forward in a small pull request.
+Delete this file once items 1 to 3 are observed. If an item fails, fix it forward in a small pull request.

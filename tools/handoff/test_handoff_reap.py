@@ -1,8 +1,7 @@
-"""Unit tests for handoff_reap.py: Area filtering, machine probe evaluation, and safe archive rewriting."""
+"""Unit tests for handoff_reap.py: Area filtering, machine probe evaluation, and deletion of satisfied notes."""
 
 from __future__ import annotations
 
-import datetime as dt
 import io
 import json
 import tempfile
@@ -21,8 +20,6 @@ Static root for synthetic tests.
 def _follow_up(area: str, check: str, updated: str = "2026-12-10") -> str:
     return (
         "# Synthetic follow-up\n\n"
-        "Branch: none\n"
-        "Status: follow-up\n"
         f"Updated: {updated}\n"
         f"Area: {area}\n"
         f"Check: {check}\n\n"
@@ -88,7 +85,7 @@ class HandoffReapTest(unittest.TestCase):
     def test_evaluate_healthz_and_file_absent(self) -> None:
         self._write("handoff/hz.md", _follow_up("dashboard", "healthz: https://example.org/healthz expect=status=ok"))
         self._write("handoff/gone.md", _follow_up("platform", "file-absent: legacy/old.txt"))
-        items = {item.slug: item for item in handoff_reap.load_handoffs(self.repo)}
+        items = {Path(item.path).stem: item for item in handoff_reap.load_handoffs(self.repo)}
 
         res_ok = handoff_reap.evaluate(items["hz"], self.repo, fetch_url=lambda _u: (200, '{"status":"ok"}'))
         self.assertEqual(res_ok.state, "satisfied")
@@ -101,7 +98,7 @@ class HandoffReapTest(unittest.TestCase):
         self._write("legacy/old.txt", "still here\n")
         self.assertEqual(handoff_reap.evaluate(items["gone"], self.repo).state, "pending")
 
-    def test_apply_archives_only_satisfied_and_passes_handoff_check(self) -> None:
+    def test_apply_deletes_only_satisfied_notes_and_passes_handoff_check(self) -> None:
         self._write("handoff/done-probe.md", _follow_up("platform", "file-absent: legacy/removed.txt"))
         self._write("handoff/owner-item.md", _follow_up("ops", "owner: manual console check"))
         self._write("handoff/pending-probe.md", _follow_up("platform", "file-absent: legacy/kept.txt"))
@@ -109,33 +106,19 @@ class HandoffReapTest(unittest.TestCase):
 
         out = io.StringIO()
         status = handoff_reap.main(
-            ["--repo", str(self.repo), "--apply", "--today", "2026-12-13"],
+            ["--repo", str(self.repo), "--apply"],
             out=out,
         )
         self.assertEqual(status, 0)
         self.assertFalse((self.repo / "handoff/done-probe.md").exists())
-        archived = self.repo / "docs/history/handoff/2026-12-13-done-probe.md"
-        self.assertTrue(archived.exists())
+        self.assertIn("satisfied\thandoff/done-probe.md\tlegacy/removed.txt is absent", out.getvalue())
+        self.assertIn("deleted=1", out.getvalue())
         self.assertTrue((self.repo / "handoff/owner-item.md").exists())
         self.assertTrue((self.repo / "handoff/pending-probe.md").exists())
 
-        text = archived.read_text(encoding="utf-8")
-        self.assertIn("Status: merged", text)
-        self.assertIn("Archived: 2026-12-13", text)
-        self.assertIn("Area: platform", text)
-        self.assertNotIn("Updated:", text)
-
         # Resulting repository tree must pass handoff_check with zero findings.
-        root, handoffs, archives, h_entries, a_entries = handoff_check.from_repo(self.repo)
-        findings = handoff_check.check(root, handoffs, archives, handoff_entries=h_entries, archive_entries=a_entries)
-        self.assertEqual(findings, [])
-
-    def test_archive_refuses_non_satisfied(self) -> None:
-        self._write("handoff/owner-item.md", _follow_up("ops", "owner: keep open"))
-        [item] = handoff_reap.load_handoffs(self.repo)
-        res = handoff_reap.evaluate(item, self.repo)
-        with self.assertRaises(ValueError):
-            handoff_reap.archive_follow_up(self.repo, res, today=dt.date(2026, 12, 13))
+        root, handoffs, entries = handoff_check.from_repo(self.repo)
+        self.assertEqual(handoff_check.check(root, handoffs, handoff_entries=entries), [])
 
 
 if __name__ == "__main__":

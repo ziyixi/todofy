@@ -387,7 +387,7 @@ class AppIsolation(unittest.TestCase):
                 for target in targets:
                     self.assertAllowed(name, target, "loads")
                     reached.add(target.relative_to(REPO).as_posix())
-        # The website relay's secret retirement uses the shared release tooling (a deploy script).
+        # The Model Router's check of its connections uses the shared release tooling (an operator script).
         self.assertIn("tools/cloud-release", reached)
 
     def test_local_dependencies_are_the_shared_code(self):

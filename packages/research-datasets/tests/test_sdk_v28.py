@@ -1108,9 +1108,10 @@ class SdkV28Tests(unittest.TestCase):
                 },
                 charts={"decile_ic.svg": "<svg></svg>"},
                 bundle_files={"weights.bin": b"\x01\x02\x03\x04"},
+                endpoint_path="api/example/v1/runs:publish",
             )
             self.assertTrue(res["ok"])
-            self.assertEqual(received["path"], "/api/quant/ml/v1/runs:publish")
+            self.assertEqual(received["path"], "/api/example/v1/runs:publish")
             self.assertEqual(received["auth"], "Bearer mlw_secret_test")
             body = received["json"]
             comp_bytes = base64.b64decode(body["bundle_zst_b64"])

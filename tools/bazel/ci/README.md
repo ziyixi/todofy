@@ -27,9 +27,9 @@ filegroup(
 )
 ```
 
-Release kinds are the ones CI currently uses: `worker`, `image`, `extension`, `website`. Independent Recall Worker/ZIP
-and Website site/relay inputs have independent filegroups. Test and source dependencies remain in their actual
-libraries; release groups add the execution inputs publication consumes.
+Release kinds are the ones CI currently uses: `worker`, `image`, `extension`, `website`. Recall's Worker and its ZIP
+have a filegroup each; the website's relay is an application of its own with its own release group. Test and source
+dependencies remain in their actual libraries; release groups add the execution inputs publication consumes.
 
 A document selects `docs_test`, `//handoff:check` for handoff files and archives, and only the app tests or releases
 that really read it ([What runs](../../../docs/ci-cd.md#what-runs));
@@ -155,19 +155,14 @@ indexes the planner's selection against `bazel query 'tests(@private//:check)'` 
 with the private checkout's tree id), `decode` checks the list's digest and writes one shard's labels, and either
 prints only a fixed code when it fails.
 
-`branch_slots.py checks artifacts drill` (in Changes) and `private private_order` (in Prepare private verification)
-decide whether a branch run's heavy jobs share runners, so main's jobs do not wait behind them: see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts, among the newest 100 runs
-and with one read, those queued or in progress and the branch runs whose jobs all wait for a slot, and writes
+`branch_slots.py checks artifacts drill` (in Changes) and `private` (in Prepare private verification) decide whether a
+branch run's heavy jobs share runners, so main's jobs do not wait behind them: see
+[Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts, among the newest 100 runs and with one read, those queued or in progress and the branch runs whose jobs all wait for a slot, and writes
 `<use>_slots`, a JSON list of concurrency groups by job index, or an empty value.
 
 `settings_lane.py` decides in Changes and in the private preparation whether a branch push changes only settings, which
 run only their own `:settings_check` targets ([Settings](../../../docs/ci-cd.md#settings)); `LANES` lists each directory
 and its target.
-
-`private_order.py` serves the Private order run, which checks a pin with the merge base's public files
-([CI/CD](../../../docs/ci-cd.md#public-half-first)): `required` decides in CI's private preparation whether a branch
-needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's
-gitlink; either prints one line, or a fixed code when it fails.
 
 `public_names.py` holds rule PUBLIC-NAMES: `branch` judges a branch's name and its pull requests' titles against the
 private words of the private checkout (the plan job of Private Bazel runs it on branch pushes; run it with `--show`
@@ -292,14 +287,12 @@ step acts on it:
   reruns only what that merge or fix touched and what had not passed yet, also after a run that a newer push cancelled
   halfway.
 - Incremental private plans. Prepare private verification passes `--private-ancestor`, which outputs
-  `private_ancestor`: the nearest of the same twelve commits with a push run of this workflow whose private plan and every
-  private shard passed and whose private check ended by itself (`private_tests_passed`). That run may be red, since the
-  pin job fails until the pinned commit is on the private `main`. The log line is `PRIVATE_INCREMENTAL ancestor=<sha>
+  `private_ancestor`: the nearest of the same twelve commits with a push run of this workflow whose private check passed
+  (`private_tests_passed`), whatever became of its public jobs. The log line is `PRIVATE_INCREMENTAL ancestor=<sha>
   run=<id>` or `none` with the reasons above (`NO_GREEN_ANCESTOR` for `NO_PROVEN_ANCESTOR`). The private planner gets it
   as `--verified-ancestor` when the pinned one knows the option, and keeps the private leaves affected since both the
   base and that commit, whichever private commit it pinned. A failed comparison prints `PRIVATE_INCREMENTAL_FALLBACK`
-  and keeps them all. The checks before the plan (the pin, the guarded paths, the handoff files) run on every push. The
-  Private order run takes no ancestor.
+  and keeps them all. The checks before the plan (the pin, the guarded paths, the handoff files) run on every push.
 - Merged private heads. On a `main` push in tree mode whose private sources no run verified, the same option outputs
   `private_merged`: the heads of the pull requests that `main`'s newest four commits since the base merged
   (`merged_pull`) whose runs passed their private tests by the same rule and that left `main` at the base or before it
@@ -333,30 +326,6 @@ that moved ([Merging a green branch](../../../docs/ci-cd.md#merging-a-green-bran
 `MERGE_MAIN_FIRST` line with both commits and how many commits `main` moved, and exits 0, 1, or 2 with a
 `MERGE_READY_ERROR <code>` line for an unknown revision or a Git failure. No workflow runs it; `:merge_ready_test`
 checks it on a synthetic repository.
-
-With `--private-pr <n> --pin-pr <m>` it asks instead whether a private PR may merge
-([public half first](../../../docs/ci-cd.md#public-half-first)), through `private_merge.py`. Reading GitHub through
-`gh api`, it checks that the pin PR pins the private PR's head and that the newest `CI and deploy` run of the pin's head
-is green apart from the pin job and the two jobs that gather it, `Private order` included. It prints
-`PRIVATE_MERGE_READY`, `PRIVATE_MERGE_WAIT` or `PRIVATE_MERGE_REFUSED` with a fixed reason. With
-`--merge [merge|squash]` (and `--message-file`, title then body) a ready head is merged in the same call, with GitHub's
-`sha` guard, so nothing pushed after the decision can join it; it prints `PRIVATE_MERGED` with the merge commit.
-`:private_merge_test` feeds it synthetic GitHub answers and reads the workflows' job names.
-
-`private_handoff.py` lets a pin of an earlier commit of the PR count when the head differs from it only in handoff
-notes: it compares the two trees by path, mode and object, then runs `tools/handoff/handoff_check.py` (private profile)
-and `.github/scripts/doc_links.py` (mounted) on the head's files, the two private checks that read those notes. An
-archive that did not change lends only its name. `:private_handoff_test` covers it on synthetic trees.
-
-`private_merge_audit.py` asks the same question after the fact for the weekly
-[CI health](../../../docs/ci-health.md) run: for each private PR merged in the window (default seven days), was there
-a branch push run created before the merge that pinned the merged head (or an earlier commit of the PR that differs
-from it only in handoff notes) and was green apart from the pin job, judged by the jobs that had finished by the merge
-time (only jobs that started before `CI gate` count)? A head without such a run also passes when it is an ancestor of an
-approved head (GitHub's comparison of the two) whose run was created, and green, before this merge; the line then ends
-with `covered_by=<approved head>`. It prints one
-`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|NO_CHECKS|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary,
-reads GitHub only, and never checks merges from before the rule reached main; `:private_merge_audit_test` covers it.
 
 ## Metrics
 

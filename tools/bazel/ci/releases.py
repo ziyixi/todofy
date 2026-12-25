@@ -33,8 +33,6 @@ MAX_JOB_PAGES = 10
 OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 GATE = "CI gate"
 PRIVATE_CHECK = "Private Bazel / Build and test pinned private sources"
-PRIVATE_PLAN = "Private Bazel / Plan and check private targets"
-PRIVATE_SHARDS = "Private Bazel / Test private targets shard "
 # ci.yml's job of one group of the plan.
 GROUP_JOB = "Bazel ({group})"
 
@@ -846,20 +844,9 @@ def earlier_runs(
 
 
 def private_tests_passed(jobs: list[dict]) -> bool:
-    """Whether a finished branch run planned its private checks and every private test it planned passed.
-
-    The run itself may be red: until the pinned private commit is on the private main its pin job fails on purpose,
-    and so does the private check that gathers the jobs. That job starts last, so once it ended by itself every shard
-    is listed; a skipped shard entry is a plan without shards. A listing as long as the bound may be cut short."""
-    if len(jobs) >= MAX_JOB_PAGES * JOB_PAGE_SIZE:
-        return False
-    results = {job["name"]: job["conclusion"] for job in jobs if job["status"] == "completed"}
-    shards = [job["conclusion"] for job in jobs if job["name"].startswith(PRIVATE_SHARDS)]
-    return (
-        results.get(PRIVATE_CHECK) in ("success", "failure")
-        and results.get(PRIVATE_PLAN) == "success"
-        and (set(shards) == {"skipped"} or set(shards) == {"success"})
-    )
+    """Whether a branch run planned its private checks and every private test it planned passed, whatever became of its
+    other jobs: the job that gathers the private ones succeeds only then."""
+    return any(job["name"] == PRIVATE_CHECK and job["conclusion"] == "success" for job in jobs)
 
 
 def private_test_run(repository: str, workflow: int, commit: str, get: Callable[[str], dict]) -> str:

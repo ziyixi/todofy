@@ -120,7 +120,7 @@ export async function purgeDeletedContent(env: Env, messageID: string): Promise<
 /** Deferrable (ops-v1 `canary_cleanup`): one live canary message older than 7 days per pass, with no
  * delivery still in flight, loses its content through the owner-delete path (capacity, deletion
  * manifest, tombstone). Owner connection tests keep their content as before. */
-export const CANARY_CONTENT_DAYS = 7;
+const CANARY_CONTENT_DAYS = 7;
 export async function cleanupCanaryContent(env: Env, time = Date.now()): Promise<boolean> {
   const row = await first<{ id: string; version: number }>(
     env,

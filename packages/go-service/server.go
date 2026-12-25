@@ -2,7 +2,7 @@
 // Cloudflare: routes from the proto's HTTP bindings, wire JSON in and out, google.rpc.Status errors, a health page,
 // listeners that finish their requests on SIGTERM, and calls to other services that end in time (dependency.go).
 //
-// An application writes its handlers and hands them to code generated from its proto (tools/service-kit/defs.bzl
+// An application writes its handlers and hands them to code generated from its proto (tools/service-kit/go.bzl
 // go_service_library). docs/service-kit.md is the guide.
 package goservice
 

@@ -504,7 +504,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
   const declared = assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name));
-  expect(tools.tools).toHaveLength(75 + declared.length);
+  expect(tools.tools).toHaveLength(76 + declared.length);
   expect(discovery.instructions).toContain('UTC, ending in Z');
   const input = (name: string) => tools.tools.find((tool) => tool.name === name);
   expect(input('watch_create')).toMatchObject({
@@ -552,6 +552,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
       'schedule_slots_set',
       'ledger_replace_days',
       'ledger_replace_net_worth',
+      'ledger_replace_balances',
       'assistant_setup',
       'assistant_check',
       'assistant_take_over',

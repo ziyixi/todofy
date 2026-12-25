@@ -14,14 +14,13 @@ vi.mock('cloudflare:workers', () => ({
 }));
 
 import { opsEntrypoint, type OpsDeclaration } from '../src/entrypoint.ts';
-import { credentialFingerprint, type OpRun } from '../src/index.ts';
+import type { OpRun } from '../src/index.ts';
 import { input } from './helpers.ts';
 
 interface Env {
   readonly NAME: string;
-  readonly KEY?: string;
 }
-const env: Env = { NAME: 'synthetic', KEY: 'synthetic-key-value' };
+const env: Env = { NAME: 'synthetic' };
 const context = { props: { app: 'other' } } as unknown as ExecutionContext;
 const ID = 'op-2026-11-28-0000a001';
 const RUN = { run_id: ID, op: 'backup_now', state: 'queued' } as unknown as OpRun;
@@ -43,14 +42,6 @@ describe('status', () => {
   it("answers for the app the binding's props name", async () => {
     const other = (_env: Env, props: unknown) => Promise.resolve(props as wire.OpsStatus);
     expect(await declared({ status: other }).status()).toEqual({ app: 'other' });
-  });
-
-  it('adds the fingerprints of the credentials the app declares', async () => {
-    const credentials = { app: 'synthetic', names: ['KEY'] } as const;
-    expect(await declared({ credentials }).status()).toEqual({
-      app: 'synthetic',
-      credentials: [{ name: 'KEY', fingerprint: await credentialFingerprint('synthetic', 'KEY', env.KEY ?? '') }],
-    });
   });
 
   it('is unavailable when the app cannot answer, whatever it says', async () => {

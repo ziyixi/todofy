@@ -157,7 +157,7 @@ schedule shows within a few ticks too. A failed run a read finds has its jobs re
 leaves them unknown until the workflow's next read. Only the runs GitHub starts by itself (`push`,
 `schedule`, `workflow_run`) count, and a run of theirs that someone dispatches is neither a failure nor a recovery; an
 entry with `events` (the private operations: `schedule`) is read for that event's runs only. The one exception is a
-dispatch by a workflow's own job token (`github-actions[bot]`): the reconcile check that Infra auto apply starts after
+dispatch by a workflow's own job token (`github-actions[bot]`): the reconcile check that Deploy starts after
 an apply that changed something, which no person starts and which shows the account converged. Of an answer, read up to
 1 MiB (up to 30 recent runs to look past skipped reconcile triggers) without following redirects, Home keeps per workflow its id, the
 newest decisive run's id, its conclusion code and time, while it failed when the failures began, when GitHub last
@@ -228,7 +228,7 @@ without the token.
 
 The Deploy state workflow records what production runs on the repository's `deploy-state` branch
 ([CI/CD](../../docs/ci-cd.md#desired-and-observed-state), `tools/deploy-state`): `checks.json` (main's newest decided
-CI run with each unit's deploy job, a newer run still going, the newest reconcile, Infra apply and Infra auto apply),
+CI run with each unit's deploy job, a newer run still going, the newest reconcile and Infra apply, Deploy's newest apply of its own),
 `desired.json` (what Deploy releases toward: per unit the commit it asks for and Deploy's verdict, whether the
 controller is on, the green run it folds), `releases.json` (each unit's verified source commit and a newer receipt not
 verified), `variables.json` (each Actions variable against `config/github-variables.toml`) and `history.json` (the
@@ -329,12 +329,7 @@ sorted by severity/source/code; `since` comes from producer evidence or the firs
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` and
 `backup_failed` report its own backup, `backup_verify_failed` its last failed verification, and
 `second_copy_failed` and `second_copy_stale` its second copy ([backup](backup.md)); the `actions_*` warnings
-report GitHub Actions on `main` (§4.1). `vault_copy_stale` (source the app or `dashboard`, metrics
-`credentials_unmatched`, `credentials_reported`) reports a credential an app or Home holds whose fingerprint
-(contracts/ops-v1 `credentials`) the owner's offline copy lacks, and `vault_copy_unchecked` (source
-`dashboard`, metrics `credentials_reported`, `fingerprints_invalid`) that Home has no readable copy of the copy's
-fingerprints (the optional Worker secret `VAULT_FINGERPRINTS`) while some app reports one; both compare fingerprints
-only (worker/src/vault-copy.ts). `capability_unreported` (one per source, metrics `backup_unreported_hours`,
+report GitHub Actions on `main` (§4.1). `capability_unreported` (one per source, metrics `backup_unreported_hours`,
 `second_copy_unreported_hours`, `restore_drill_unreported_days`) reports a capability an app declares in its app.toml
 `[platform]` whose evidence a fresh status has not reported for longer than its deadline: a backup 26 hours, a second
 copy 3 days, a restore drill 35 days. The evidence is generated from the declarations (worker/src/capability-report.ts,

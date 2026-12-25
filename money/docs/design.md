@@ -35,8 +35,13 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   enough for the past. The source has no total to check these by, so the answer counts the days that held another value
   before (`changed_day_count`). The daily run gives the last two weeks again and again: many changed days mean a value
   copied wrongly, and the assistant reads them once more.
+- **Daily account balances** come by day per account (`ReplaceAccountBalances`): account name, optional last digits,
+  account kind and integer-cent balance. Missing days may be omitted; the answer returns `balance_count` and
+  `changed_count`. Raw transactions stay immutable and `totalsProblem` stays strictly on raw rows; daily account
+  balances let the browser's pure-function rules split CD maturities, pair cross-account transfers and estimate equity
+  vesting and retirement contributions.
 
-A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the two calls
+A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the three calls
 until the next accepted one of the same kind, and the page shows the newest.
 
 ## Who reads
@@ -61,6 +66,7 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 | --- | --- |
 | `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account and its last digits, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
 | `net_worth` | Assets and debts in cents, by day |
+| `account_balances` | Daily balance in cents per `(day, account, account_ending)` with its `AccountKind`; included in every backup and restore (`SCHEMA_VERSION = 3`) |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
 | `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the time days were last replaced (an open page reads the rows again after it), the last refusal of each kind |
 
@@ -91,8 +97,12 @@ A filled gap or an import does not count as a daily hand-over.
 ## Page
 
 `web/` is a React page on the shared kits; its charts are drawn with [ui-charts](../../packages/ui-charts/README.md) and
-the app's own five in `web/src/charts`. The Worker stays a store with checks: every sum is made in the browser, in
-`web/src/model`, from the rows of `SearchTransactions` and the days of `QueryNetWorth`. The page reads twenty-four months
+the app's own five in `web/src/charts`. The Worker stays a store with checks: every sum and deterministic classification
+rule runs in the browser, in `web/src/model` (`web/src/model/rules/`), from the rows of `SearchTransactions`, the days
+of `QueryNetWorth` and the daily account balances of `QueryAccountBalances`. Changing any rule recomputes all loaded
+history without altering stored raw rows; balance-derived figures carry an explicit 「估算」 label, and large
+unrecognized transactions or unexplained single-day balance jumps are isolated under 「待查」 (excluded from both income
+and spending totals). The page reads twenty-four months
 at a time: the twelve on the month strip and the twelve before them to compare with. It opens from the device
 ([offline-shell](../../packages/offline-shell/README.md)), but nothing the ledger answers is kept there. It is light only.
 

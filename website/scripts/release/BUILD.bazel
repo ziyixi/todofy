@@ -55,6 +55,15 @@ js_library(
 )
 
 js_library(
+    name = "live-identity",
+    srcs = [":live-identity.ts"],
+    deps = [
+        ":payload",
+        "//website/src/lib/content:publication-state",
+    ],
+)
+
+js_library(
     name = "steps",
     srcs = [":steps.ts"],
     deps = [
@@ -70,10 +79,7 @@ js_library(
 js_library(
     name = "verify",
     srcs = [":verify.ts"],
-    deps = [
-        ":payload",
-        "//website/src/lib/content:publication-state",
-    ],
+    deps = [":live-identity"],
 )
 
 js_library(
@@ -83,6 +89,7 @@ js_library(
         ":cloudflare",
         ":content-sync",
         ":green-commit",
+        ":live-identity",
         ":payload",
         ":steps",
         ":verify",

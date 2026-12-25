@@ -1,10 +1,8 @@
 # The assistant's older way to start scheduled runs
 
-Branch: none
-Status: follow-up
 Updated: 2026-12-22
 Area: personal-mcp
-Check: owner: none; an agent removes the older path once every scheduled task of the assistant runs by its own name
+Check: agent: removes the older path once every scheduled task of the assistant runs by its own name
 
 ## Remaining
 

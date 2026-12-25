@@ -1,6 +1,6 @@
 /**
  * What a mocked dependency does when the service calls it: the `Return(...)` half of gMock, plus the ways a real
- * dependency fails. An action is plain data; http-fake.ts and worker-shim.js carry it out on the wire.
+ * dependency fails. An action is plain data; http-fake.ts and shim/shim.js carry it out on the wire.
  */
 import type { CodeName } from '@ziyixi/proto/rpc-status';
 

@@ -1,9 +1,7 @@
 """Every package's audit groups: its sources for the whole-repository audits and its documentation.
 
-BUILD files load source_audit_files and the exclusion lists from this file. sources.bzl keeps the exclusion lists and
-the source_manifest rule. Its older source_audit_files macro is unused; it stays as it is because the Website's
-release rules load sources.bzl, and Target Determinator reselects a rule's targets when any .bzl it loads changes.
-test_audit_sources.py refuses a BUILD file that loads the macro from sources.bzl.
+BUILD files load source_audit_files and the exclusion lists from this file; sources.bzl keeps the lists and the rules
+that write a manifest of the sources.
 """
 
 load(

@@ -7,6 +7,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { siteConfig } from "@content/site.config";
 import { PublicationStateSchema } from "@/lib/content/publication-state";
 
+import { identityWait, waitForIdentity } from "../../scripts/release/live-identity";
 import {
   assertEquivalentCanonical,
   assertFixtureDeploymentPolicy,
@@ -15,12 +16,7 @@ import {
   makeSegmentTreePath,
 } from "../support/deployment-contract";
 
-interface BuildInfo {
-  codeSha: string;
-  configHash: string;
-  contentHash: string;
-  schemaVersion: number;
-}
+type BuildInfo = Parameters<typeof waitForIdentity>[1];
 
 interface ManifestRoute {
   expectedStatus: number;
@@ -50,20 +46,16 @@ if (process.env.DEPLOYMENT_TEST_REQUIRED && !baseUrl) {
 test.describe("deployed artifact", () => {
   test.skip(!baseUrl, "DEPLOYMENT_BASE_URL is set only by the trusted release verifier.");
 
-  test.beforeAll(() => {
-    expect(expectedBuildInfoPath).toBeTruthy();
+  // Waits until every server behind a live host has the version: each check below opens its own connection, and one
+  // to a server that still has the old build would fail a good release.
+  test.beforeAll(async () => {
+    test.setTimeout(180_000);
+    const origin = requiredValue(baseUrl, "DEPLOYMENT_BASE_URL");
+    await waitForIdentity(origin, await readExpected(), identityWait(origin));
   });
 
   test("serves the expected build identity and every recorded route", async ({ request }) => {
-    const [expected, contract] = await Promise.all([
-      readJson<BuildInfo>(requiredPath(expectedBuildInfoPath, "EXPECTED_BUILD_INFO_PATH")),
-      readDeploymentContract(),
-    ]);
-    const buildInfoResponse = await deploymentGet(request, "/build-info.json");
-    expect(buildInfoResponse.status()).toBe(200);
-    expect(buildInfoResponse.headers()["cache-control"]).toContain("no-store");
-    expect(await buildInfoResponse.json()).toEqual(expected);
-
+    const [expected, contract] = await Promise.all([readExpected(), readDeploymentContract()]);
     for (const route of contract.routes) {
       const response = await deploymentGet(request, route.path);
       expect(response.status(), `${route.path} (${route.kind})`).toBe(route.expectedStatus);
@@ -204,6 +196,10 @@ test.describe("deployed artifact", () => {
 
 async function readJson<T>(filename: string): Promise<T> {
   return JSON.parse(await readFile(filename, "utf8")) as T;
+}
+
+function readExpected(): Promise<BuildInfo> {
+  return readJson<BuildInfo>(requiredPath(expectedBuildInfoPath, "EXPECTED_BUILD_INFO_PATH"));
 }
 
 async function readDeploymentContract(): Promise<DeploymentContract> {

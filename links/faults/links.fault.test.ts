@@ -62,6 +62,20 @@ linksTest('answers a short link in time while D1 hangs', async ({ binding, start
   expect((await service.fetch('/docs', { signal: AbortSignal.timeout(5000) })).status).toBe(503);
 });
 
+linksTest('refuses both callers of the owner API in time while D1 hangs, and serves them again', async (test) => {
+  const service = await test.start({ timeScale: 0.02 });
+  await makeLink(service, 'docs');
+  const programs = service.client(LinksUiService, { binding: { entrypoint: 'LinksApi', props: { access: 'read' } } });
+  const silent = expectCall(test.binding('DB'), { sql: /FROM links/ });
+  silent.willOnce(blackhole()).willOnce(blackhole());
+  const page = await service.fetch('/_/api/v1/links', { signal: AbortSignal.timeout(5000) });
+  expect(page.status).toBe(503);
+  await expect(programs.listLinks({})).rejects.toMatchObject({
+    status: { reason: 'UNAVAILABLE' },
+  });
+  expect((await programs.listLinks({})).links).toHaveLength(1);
+});
+
 linksTest('serves the launcher without the switcher while Home is silent', async ({ binding, start }) => {
   expectCall(binding('SHELL')).willRepeatedly(blackhole());
   const service = await start({ timeScale: 0.02 });

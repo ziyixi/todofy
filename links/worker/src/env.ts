@@ -3,7 +3,9 @@
  */
 import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
+import { limitedD1 } from '@ziyixi/worker-kit/d1';
 import type { LinksBackup } from './backup-object.ts';
+import { D1_WAIT_MS } from './limits.ts';
 
 export interface Env {
   readonly DB: D1Database;
@@ -37,6 +39,14 @@ export interface Env {
 export function publicHost(env: Pick<Env, 'PUBLIC_HOST'>): string | null {
   const host = (env.PUBLIC_HOST ?? '').trim().toLowerCase();
   return /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(host) ? host : null;
+}
+
+/**
+ * The bindings as the owner API uses them from either door: a D1 that never answers is UNAVAILABLE after D1_WAIT_MS. A
+ * redirect has its own shorter limit (RESOLVE_MS), and the backup's statements the plugin's.
+ */
+export function withLimits(env: Env): Env {
+  return { ...env, DB: limitedD1(env.DB, D1_WAIT_MS) };
 }
 
 /** The one LinksBackup object (backup-object.ts), or null when it is not bound (local dev). */

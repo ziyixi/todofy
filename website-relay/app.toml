@@ -45,7 +45,8 @@ title = "网站内容检查"
 schedule = "17 10 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"
-timeout_minutes = 1
+# From the start of GitHub's run to its check of the content: the installation and the reading of Notion included.
+timeout_minutes = 15
 give_up_hours = 22
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It keeps nothing: what it reports is

@@ -1,6 +1,7 @@
 /** The ledger's hand-over tools (src/ledger.ts) against a stand-in for the money app. Every row is invented. */
 import type {
   LedgerFeedService,
+  ReplaceAccountBalancesRequest,
   ReplaceLedgerDaysRequest,
   ReplaceNetWorthDaysRequest,
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
@@ -39,7 +40,7 @@ const CALL = {
 
 /** The money app: what it was given, and an answer or a refusal thrown as its entrypoint throws one. */
 function moneyApp(refusal?: string) {
-  const seen: (ReplaceLedgerDaysRequest | ReplaceNetWorthDaysRequest)[] = [];
+  const seen: (ReplaceLedgerDaysRequest | ReplaceNetWorthDaysRequest | ReplaceAccountBalancesRequest)[] = [];
   const take = <T>(input: (typeof seen)[number], answer: T): Promise<T> => {
     seen.push(input);
     return refusal === undefined ? Promise.resolve(answer) : Promise.reject(new Error(refusal));
@@ -51,6 +52,7 @@ function moneyApp(refusal?: string) {
         missing_range: { start_day: '2026-11-20', end_day: '2026-11-22' },
       }),
     replaceNetWorthDays: (input) => take(input, { day_count: input.net_worth_days.length, changed_day_count: 0 }),
+    replaceAccountBalances: (input) => take(input, { balance_count: input.balances.length, changed_count: 0 }),
   };
   return {
     seen,
@@ -60,13 +62,13 @@ function moneyApp(refusal?: string) {
   };
 }
 
-it('offers two repeatable writes, for the ledger alone', async () => {
+it('offers three repeatable writes, for the ledger alone', async () => {
   const { MONEY_FEED } = { MONEY_FEED: {} as LedgerFeedService };
   const tools = await listTools('ledger', (server) => {
     registerLedgerTools(server, { MONEY_FEED });
   });
   expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual(
-    ['ledger_replace_days', 'ledger_replace_net_worth'].map((name) => [
+    ['ledger_replace_days', 'ledger_replace_net_worth', 'ledger_replace_balances'].map((name) => [
       name,
       { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     ]),
@@ -133,6 +135,65 @@ it('hands net worth over by day', async () => {
   const reply = await tool('ledger_replace_net_worth', { start_day: '2026-12-01', end_day: '2026-12-14', days });
   expect(reply.result?.structuredContent).toEqual({ day_count: 1, changed_day_count: 0 });
   expect(seen).toMatchObject([{ net_worth_days: [{ day: '2026-12-01', assets_cents: 100_050, debts_cents: 2005 }] }]);
+});
+
+it('hands daily account balances over in integer cents and normalizes account names', async () => {
+  const { seen, tool } = moneyApp();
+  const balances = [
+    {
+      date: '2026-12-01',
+      account: 'Example\u00A0Stock\uFFFDPlan',
+      account_mask: '0042',
+      kind: 'stock_plan',
+      balance: 12345.67,
+    },
+    { date: '2026-12-02', account: ' ', kind: 'retirement_401k', balance: 50000 },
+  ];
+  const reply = await tool('ledger_replace_balances', { start_day: '2026-12-01', end_day: '2026-12-14', balances });
+  expect(reply.result?.structuredContent).toEqual({ balance_count: 2, changed_count: 0 });
+  expect(seen).toEqual([
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      balances: [
+        {
+          day: '2026-12-01',
+          account: 'Example Stock Plan',
+          account_ending: '0042',
+          kind: 'stock_plan',
+          balance_cents: 1_234_567,
+        },
+        {
+          day: '2026-12-02',
+          account: '（无名称）',
+          kind: 'retirement_401k',
+          balance_cents: 5_000_000,
+        },
+      ],
+    },
+  ]);
+});
+
+it('refuses invalid balance inputs before reaching the money app', async () => {
+  const { seen, tool } = moneyApp();
+  const badCalls = [
+    { start_day: '2026-12-01', end_day: '2026-12-14', balances: [] },
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      balances: [{ date: '2026-12-01', account: 'Example', kind: 'unknown', balance: 100 }],
+    },
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      balances: [{ date: '2026-12-01', account: 'Example', kind: 'checking', balance: 1.005 }],
+    },
+  ];
+  for (const input of badCalls) {
+    const reply = await tool('ledger_replace_balances', input);
+    expect(reply.error ?? reply.result?.isError).toBeTruthy();
+  }
+  expect(seen).toEqual([]);
 });
 
 it.each([

@@ -8,12 +8,15 @@
  */
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
+  ReplaceAccountBalancesRequestSchema,
+  ReplaceAccountBalancesResponseSchema,
   ReplaceLedgerDaysRequestSchema,
   ReplaceLedgerDaysResponseSchema,
   ReplaceNetWorthDaysRequestSchema,
   ReplaceNetWorthDaysResponseSchema,
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import type {
+  AccountKind,
   ErrorCode,
   LedgerFeedService,
   LedgerTransaction_Kind,
@@ -28,6 +31,7 @@ export interface LedgerToolEnv {
 
 const MAX_TRANSACTIONS = 500;
 const MAX_WORTH_DAYS = 400;
+const MAX_BALANCE_ENTRIES = 2000;
 /** The contract's cents are int32. */
 const MOST_CENTS = 2 ** 31 - 1;
 
@@ -92,6 +96,31 @@ const KINDS: Readonly<Record<'REGULAR' | 'INCOME' | 'INTERNAL_TRANSFER', LedgerT
   INCOME: 'income',
   INTERNAL_TRANSFER: 'transfer',
 };
+
+const ACCOUNT_KINDS = [
+  'checking',
+  'savings',
+  'credit',
+  'cd',
+  'investment',
+  'hsa',
+  'stock_plan',
+  'retirement_401k',
+  'roth_ira',
+  'other',
+] as const satisfies readonly AccountKind[];
+
+const balanceEntry = z.strictObject({
+  date: day,
+  account: z.string().max(80).default(''),
+  account_mask: z
+    .string()
+    .regex(/^[A-Za-z0-9]{0,8}$/)
+    .default('')
+    .describe('Tells accounts of the same name apart.'),
+  kind: z.enum(ACCOUNT_KINDS),
+  balance: dollars.describe('Daily balance in US dollars as the finance app shows it.'),
+});
 
 const transaction = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/),
@@ -213,6 +242,42 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
                 day: date,
                 assets_cents: cents(assets),
                 debts_cents: Math.abs(cents(debt)),
+              })),
+            }),
+          ),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'ledger_replace_balances',
+    {
+      title: 'Hand daily account balances to the money app',
+      description:
+        "Make the money app's daily account balances of these days exactly what the finance app has. Copy each account's date, name, mask, kind and decimal balance as they are without summing or judging; omit missing days. At most 2000 entries a call." +
+        ' ' +
+        PRIVATE,
+      inputSchema: z.strictObject({
+        start_day: day,
+        end_day: day,
+        balances: z.array(balanceEntry).min(1).max(MAX_BALANCE_ENTRIES),
+      }),
+      annotations: WRITES,
+    },
+    ({ start_day, end_day, balances }) =>
+      ledgerAnswer(async () =>
+        response(
+          ReplaceAccountBalancesResponseSchema,
+          await env.MONEY_FEED.replaceAccountBalances(
+            request(ReplaceAccountBalancesRequestSchema, {
+              start_day,
+              end_day,
+              balances: balances.map((entry) => ({
+                day: entry.date,
+                account: nameOf(entry.account),
+                account_ending: entry.account_mask,
+                kind: entry.kind,
+                balance_cents: cents(entry.balance),
               })),
             }),
           ),

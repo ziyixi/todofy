@@ -2,7 +2,7 @@
 # source of truth: top level = production, never [env.*] or keep_vars. Every static value is committed here
 # (the repository is public: nothing personal, no secret).
 #
-# Deployed only by CI ("Dashboard deploy" in .github/workflows/ci.yml) through deploy/deploy-vars.mjs, which
+# Deployed only by CI ("Dashboard deploy" in .github/workflows/deploy.yml) through deploy/deploy-vars.mjs, which
 # appends with --var BUILD_SHA (the commit), CANARY_ENABLED (GitHub environment variable
 # DASHBOARD_CANARY_ENABLED; exactly true or false, unset is refused), PASSKEY_REGISTRATION_UNTIL
 # (DASHBOARD_PASSKEY_REGISTRATION_UNTIL; `closed` unless an instant at most 2 hours ahead) and PASSKEY_RECOVERY

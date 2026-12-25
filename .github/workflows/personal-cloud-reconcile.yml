@@ -202,6 +202,7 @@ jobs:
     concurrency:
       group: infra-production
       cancel-in-progress: false
+      queue: max
     outputs:
       state: ${{ steps.reconcile.outputs.state }}
       superseded: ${{ steps.recheck.outputs.superseded }}

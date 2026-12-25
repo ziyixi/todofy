@@ -14,7 +14,6 @@ import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 
 export const Ops = opsEntrypoint<Env>({
   status: (env) => state(env).opsStatus(), // written with writeStatus
-  credentials: VAULT_CREDENTIALS, // optional: generated from app.toml
   setGuard: (env, input) => state(env).opsSetGuard(input), // optional: without it every input is refused
   runs: {
     // optional: capability op_catalog
@@ -85,13 +84,6 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   lie, contracts/ops-v1 `OPS_LIMITS.guardMaxAheadSeconds`, passed in by the app) is shed support; without it (`null`)
   a shed is `invalid_input` and the guard always reads normal. `activeShed`, `guardInForce`, `guardAnswer` and
   `normalGuard` read it.
-- **Credentials** (`src/credentials.ts`): OpsStatus.credentials, the fingerprints of the credentials an app holds
-  that its app.toml marks for the offline copy (`VAULT_CREDENTIALS`, generated into the app's status source by
-  `tools/service-catalog/catalog.py`, region `vault-credentials`). `credentialFingerprint` is the first 64 bits of
-  SHA-256 over the label `todofy-credential-fingerprint-v1`, the app, the name and the value, one per line, in hex
-  (async: `crypto.subtle`); `credentialFingerprints` leaves out a credential without a value; `heldSecrets` reads the
-  named Worker secrets from the app's env. Home compares them with the offline copy's own fingerprints. The synthetic
-  cases in `contracts/ops-v1/credential-fingerprints.json` hold this code and the offline copy's tool to one function.
 
 ## What stays in the app
 

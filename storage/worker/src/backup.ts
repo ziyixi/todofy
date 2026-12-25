@@ -49,7 +49,6 @@ export {
   LATEST,
   MANIFEST,
   rowLine,
-  timestamp,
   type BackupFacts,
   type BackupPart,
   type BackupState,
