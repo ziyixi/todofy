@@ -3,6 +3,10 @@
  * until when, what changed in a week, what is about to end. Plain values, no charts; days are the browser's.
  */
 import {
+  DreamChange_Kind as DreamChangeKind,
+  DreamRollbackConflict_Reason as ConflictReason,
+} from '@ziyixi/proto/memory/ui/v1/dream_pb';
+import {
   Memory_Change as Change,
   Memory_Kind as Kind,
   Memory_State as State,
@@ -33,6 +37,31 @@ const WRITERS: Readonly<Record<string, string>> = {
   unnamed: '没报名字的助理',
 };
 export const writerWord = (writer: string): string => WRITERS[writer] ?? writer;
+
+const DREAM_KIND_WORDS: Readonly<Partial<Record<DreamChangeKind, string>>> = {
+  [DreamChangeKind.ENRICHED]: '补充线索/关联',
+  [DreamChangeKind.RETIRED_EXPIRED]: '停用已过期',
+  [DreamChangeKind.MERGED_SOURCE]: '合并来源（已停用）',
+  [DreamChangeKind.MERGED_TARGET]: '合并目标',
+  [DreamChangeKind.LINK_REDIRECTED]: '关联自动重指',
+};
+export const dreamChangeKindWord = (kind: DreamChangeKind): string => DREAM_KIND_WORDS[kind] ?? '自动整理';
+
+const CONFLICT_WORDS: Readonly<Partial<Record<ConflictReason, string>>> = {
+  [ConflictReason.MODIFIED_AFTER_DREAM]: '整理后被修改',
+  [ConflictReason.DELETED_AFTER_DREAM]: '整理后已删除',
+  [ConflictReason.MERGE_PEER_MODIFIED]: '同合并组有条目已改动',
+};
+export const conflictReasonWord = (reason: ConflictReason): string => CONFLICT_WORDS[reason] ?? '已改动';
+
+export const RELATED_MAX = 20;
+
+/** 1-hop incoming backlinks pointing to `targetId`: active first, then by id. */
+export function backlinksOf(memories: readonly Memory[], targetId: string): Memory[] {
+  return memories
+    .filter((item) => item.related.includes(targetId))
+    .sort((a, b) => Number(!holds(a)) - Number(!holds(b)) || idOf(a).localeCompare(idOf(b)));
+}
 
 export const idOf = ({ name }: Pick<Memory, 'name'>): string => name.replace(/^memories\//, '');
 export const holds = (memory: Memory): boolean => memory.state === State.ACTIVE;

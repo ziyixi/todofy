@@ -14,6 +14,7 @@ function MemoryRow({ memory, now, open }: { memory: Memory; now: number; open: (
         <span className="memory-text">{memory.summary}</span>
         <span className="memory-marks">
           <Tag>{kindWord(memory.kind)}</Tag>
+          {memory.related.length === 0 ? null : <Tag tone="outline">关联 {memory.related.length}</Tag>}
           {memory.quote === '' ? <Tag tone="outline">没有原话</Tag> : null}
           {memory.lastDay === '' ? null : <Tag tone="outline">到 {dayWord(memory.lastDay, now)}</Tag>}
           {memory.newsletter ? <Tag tone="outline">简报也看</Tag> : null}

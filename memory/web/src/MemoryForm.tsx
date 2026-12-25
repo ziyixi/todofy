@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { saveMemory, type Save } from './api.ts';
 import { useChange } from './change.ts';
 import { idOf, KINDS, kindWord, newId, topicsOf } from './model.ts';
+import { RelatedPicker } from './RelatedPicker.tsx';
 
 const SUMMARY_MAX = 200;
 const TOPIC_MAX = 20;
@@ -17,6 +18,7 @@ interface Draft {
   readonly kind: Kind;
   readonly detail: string;
   readonly cues: string;
+  readonly related: readonly string[];
   readonly lastDay: string;
   readonly newsletter: boolean;
 }
@@ -27,11 +29,16 @@ const EMPTY: Draft = {
   kind: Kind.PREFERENCE,
   detail: '',
   cues: '',
+  related: [],
   lastDay: '',
   newsletter: false,
 };
 
-const draftOf = (memory: Memory): Draft => ({ ...memory, cues: memory.cues.join('、') });
+const draftOf = (memory: Memory): Draft => ({
+  ...memory,
+  cues: memory.cues.join('、'),
+  related: [...memory.related],
+});
 
 const cuesOf = (text: string): string[] =>
   text
@@ -43,12 +50,17 @@ const cuesOf = (text: string): string[] =>
 function saveOf(draft: Draft, memory: Memory | null, memoryId: string): Save {
   const cues = cuesOf(draft.cues);
   const summary = draft.summary.trim();
+  const clearedLists = [
+    ...(cues.length === 0 ? ['cues'] : []),
+    ...(draft.related.length === 0 && (memory?.related.length ?? 0) > 0 ? ['related'] : []),
+  ];
   return {
     ...draft,
     memoryId,
     summary,
     cues,
-    clearedLists: cues.length === 0 ? ['cues'] : [],
+    related: [...draft.related],
+    clearedLists,
     ...(summary === memory?.summary ? {} : { quote: summary }),
     ...(memory === null ? { separate: true } : { etag: memory.etag }),
   };
@@ -135,6 +147,12 @@ export function MemoryForm({ memory, memories, now, onClose }: FormProps) {
           value={draft.cues}
           onChange={(cues) => set({ cues })}
           placeholder="比如：会议、约时间、meeting"
+        />
+        <RelatedPicker
+          selfId={memory === null ? '' : idOf(memory)}
+          memories={memories}
+          selected={draft.related}
+          onChange={(related) => set({ related })}
         />
         <div className="form-row">
           <DateField

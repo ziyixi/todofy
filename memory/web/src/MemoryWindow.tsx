@@ -2,18 +2,20 @@
 import { Memory_State as State, type Memory } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { timeline } from '@ziyixi/ui-charts';
 import { Chart, Detail, DetailRows } from '@ziyixi/ui-charts/react';
-import { Button, useKit } from '@ziyixi/ui-kit';
+import { Button, LinkButton, Tag, useKit } from '@ziyixi/ui-kit';
 import { useMemo } from 'react';
 import { deleteMemory, rollbackMemory, saveMemory } from './api.ts';
 import { useChange } from './change.ts';
 import { chartStart, runOf } from './charts.ts';
 import { dayWord, timeWord } from './format.ts';
-import { holds, idOf, kindWord, termsOf, writerWord, type Changes } from './model.ts';
+import { backlinksOf, holds, idOf, kindWord, termsOf, writerWord, type Changes } from './model.ts';
 
 interface WindowProps {
   readonly memory: Memory;
+  readonly memories: readonly Memory[];
   readonly changes: Changes;
   readonly now: number;
+  readonly open: (id: string) => void;
   readonly onClose: () => void;
   readonly onEdit: () => void;
 }
@@ -58,8 +60,53 @@ function Actions({ memory, onClose, onEdit }: Pick<WindowProps, 'memory' | 'onCl
   );
 }
 
+function RelatedLinks({ memory, memories, open }: Pick<WindowProps, 'memory' | 'memories' | 'open'>) {
+  const byId = useMemo(() => new Map(memories.map((item) => [idOf(item), item])), [memories]);
+  const backlinks = useMemo(() => backlinksOf(memories, idOf(memory)), [memories, memory]);
+  if (memory.related.length === 0 && backlinks.length === 0) return null;
+  return (
+    <section className="related-section" aria-label="关联记忆">
+      <h3>关联记忆</h3>
+      <div className="pc-detail-columns">
+        {memory.related.length === 0 ? null : (
+          <div>
+            <p className="quiet">关联到</p>
+            <ul className="related-list">
+              {memory.related.map((targetId) => {
+                const target = byId.get(targetId);
+                return (
+                  <li key={targetId} className="related-item">
+                    <LinkButton onClick={() => open(targetId)}>{target?.summary ?? targetId}</LinkButton>
+                    {target !== undefined && !holds(target) ? <Tag tone="outline">已停用</Tag> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {backlinks.length === 0 ? null : (
+          <div>
+            <p className="quiet">被关联</p>
+            <ul className="related-list">
+              {backlinks.map((source) => {
+                const sourceId = idOf(source);
+                return (
+                  <li key={sourceId} className="related-item">
+                    <LinkButton onClick={() => open(sourceId)}>{source.summary}</LinkButton>
+                    {holds(source) ? null : <Tag tone="outline">已停用</Tag>}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** Every kept change, newest first; an earlier one can be made the present one again. */
-function History({ memory, changes, now, onClose }: Omit<WindowProps, 'onEdit'>) {
+function History({ memory, changes, now, onClose }: Pick<WindowProps, 'memory' | 'changes' | 'now' | 'onClose'>) {
   const back = useChange((revisionId: string) => rollbackMemory(memory, revisionId), onClose);
   const kept = [...(changes.get(memory.name) ?? [])].reverse();
   return (
@@ -71,6 +118,7 @@ function History({ memory, changes, now, onClose }: Omit<WindowProps, 'onEdit'>)
             <small>
               {timeWord(change.updateTime, now)} {writerWord(change.writer)}
               {CHANGE_WORDS[change.change]}
+              {change.related.length === 0 ? '' : ` · 关联 ${String(change.related.length)} 条`}
             </small>
           </span>
           {change.revisionId === memory.revisionId ? (
@@ -86,7 +134,7 @@ function History({ memory, changes, now, onClose }: Omit<WindowProps, 'onEdit'>)
   );
 }
 
-export function MemoryWindow({ memory, changes, now, onClose, onEdit }: WindowProps) {
+export function MemoryWindow({ memory, memories, changes, now, open, onClose, onEdit }: WindowProps) {
   const drawing = useMemo(() => {
     const lanes = termsOf(memory, changes, now).map((term) => ({
       name: term.wording.summary,
@@ -95,10 +143,17 @@ export function MemoryWindow({ memory, changes, now, onClose, onEdit }: WindowPr
     const from = chartStart([memory], changes, now);
     return timeline({ label: '每种说法管用的那段时间', from, to: now, laneHeight: 28, lanes });
   }, [memory, changes, now]);
+  const mergedTarget = memory.mergedInto === '' ? undefined : memories.find((item) => idOf(item) === memory.mergedInto);
   const { quote, detail, cues, lastDay } = memory;
   return (
     <Detail title={memory.summary} onClose={onClose}>
       {holds(memory) ? null : <p className="pc-detail-lead">{STATE_WORDS[memory.state]}</p>}
+      {memory.mergedInto === '' ? null : (
+        <p className="pc-detail-lead">
+          已合并到{' '}
+          <LinkButton onClick={() => open(memory.mergedInto)}>{mergedTarget?.summary ?? memory.mergedInto}</LinkButton>
+        </p>
+      )}
       {detail === '' ? null : <p className="detail-text">{detail}</p>}
       <Chart drawing={drawing} />
       <div className="pc-detail-columns">
@@ -126,6 +181,7 @@ export function MemoryWindow({ memory, changes, now, onClose, onEdit }: WindowPr
           />
         </div>
       </div>
+      <RelatedLinks memory={memory} memories={memories} open={open} />
       <h3>改过几回</h3>
       <History memory={memory} changes={changes} now={now} onClose={onClose} />
       <Actions memory={memory} onClose={onClose} onEdit={onEdit} />

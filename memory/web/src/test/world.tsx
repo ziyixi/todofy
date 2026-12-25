@@ -51,6 +51,47 @@ export const TRIP = {
   etag: 'r1',
 };
 export const LAMP = { ...TRIP, name: 'memories/lamp', summary: '灯不用修了', last_day: '', state: 'retired' };
+export const DREAM = {
+  name: 'memoryDreams/11111111-1111-4111-8111-111111111111',
+  writer: 'claude',
+  create_time: '2026-12-21T05:00:00Z',
+  summary: '每周例行整理',
+  rolled_back: false,
+  changes: [
+    {
+      seq: 1,
+      merge_group: 0,
+      memory_id: 'meetings-after-ten',
+      kind: 'enriched',
+      reason: '补充会议检索词',
+      before_revision_id: '1',
+      after_revision_id: '2',
+      before_summary: '早上十点以前不开会',
+      after_summary: '早上十点以前不开会',
+      before_related: [],
+      after_related: ['trip'],
+      before_state: 'active',
+      after_state: 'active',
+      rolled_back: false,
+    },
+    {
+      seq: 2,
+      merge_group: 0,
+      memory_id: 'lamp',
+      kind: 'retired_expired',
+      reason: '已过截止日',
+      before_revision_id: '1',
+      after_revision_id: '2',
+      before_summary: '灯不用修了',
+      after_summary: '灯不用修了',
+      before_related: [],
+      after_related: [],
+      before_state: 'expired',
+      after_state: 'retired',
+      rolled_back: false,
+    },
+  ],
+};
 
 /** Answers the page's calls and records those that change something. */
 export function serve(more: ApiAnswers = {}): SeenCall[] {
@@ -63,6 +104,7 @@ export function serve(more: ApiAnswers = {}): SeenCall[] {
         { day: '2026-12-22', reader: 'owner', list_count: 9 },
       ],
     }),
+    'GET /api/v1/memoryDreams': () => ({ memory_dreams: [DREAM] }),
     'POST /api/v1/memories:saveMemory': () => ({ outcome: 'changed', memory: MEETINGS }),
     ...more,
   };
