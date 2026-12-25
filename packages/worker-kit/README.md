@@ -27,10 +27,10 @@ such as its files, as it does for `ownerService`: the same function, whose conte
 is the credential and there is no page to prove.
 
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
-declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one (`outbound`, and the
-`fetch` of a `limited` binding, the body of the answer too); `limitedD1`
-(`@ziyixi/worker-kit/d1`) is a database whose statements and batches all have the limit. `ownerApi` answers their
-`DependencyTimeout` as UNAVAILABLE.
+declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one (`outbound`, and
+the `fetch` of a `limited` binding, the body of the answer too). `limitedBucket` gives each call of a backup's bucket
+half a minute, and `limitedD1` (`@ziyixi/worker-kit/d1`) is a database whose statements and batches all have the limit.
+`ownerApi` answers their `DependencyTimeout` as UNAVAILABLE.
 
 `@ziyixi/worker-kit/file-parts` (`src/file-parts.ts`): the owner's files, which a page sends in parts with their SHA-256
 and a private bucket keeps a part an object. `putPart` checks a part, and that it comes from the page or over a binding, and puts it into the bucket between two calls to the

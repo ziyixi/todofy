@@ -95,10 +95,6 @@ describe('labels', () => {
   it('names the count of refused application keys', () => {
     for (const name of ['machine_refused_today', 'refused']) expect(isKnownCounter(name), name).toBe(true);
   });
-  it("names the metrics of the offline copy's warnings", () => {
-    for (const metric of ['credentials_unmatched', 'credentials_reported', 'fingerprints_invalid'])
-      expect(isKnownCounter(metric), metric).toBe(true);
-  });
   it('names the metrics of a declared capability that is not reported', () => {
     for (const metric of ['backup_unreported_hours', 'second_copy_unreported_hours', 'restore_drill_unreported_days'])
       expect(isKnownCounter(metric), metric).toBe(true);
@@ -138,15 +134,17 @@ describe('labels', () => {
   });
 
   it('labels every metric, counter and mode in the contract fixtures', () => {
-    // Every metric of their signals has a Chinese name too (the page shows none raw: components/ui.tsx Metrics), but the
-    // causes: an error code of the app each, for whoever repairs it. The page folds them away with the unnamed ones.
+    // Every non-cause metric of their signals has a Chinese name (the page shows none raw: components/ui.tsx Metrics);
+    // cause_* metrics are app error codes for repair runs and may or may not have Chinese labels.
     const metrics = [
       ...mailHeroDegraded.signals,
       ...todofyDegraded.signals,
       ...watchDegraded.signals,
       ...recallDegraded.signals,
     ].flatMap((signal) => Object.keys(signal.metrics));
-    for (const name of metrics) expect(isKnownCounter(name), name).toBe(!name.startsWith('cause_'));
+    for (const name of metrics) {
+      if (!name.startsWith('cause_')) expect(isKnownCounter(name), name).toBe(true);
+    }
     const counters = [mailHeroOk, todofyOk, watchOk, watchDegraded, recallOk, tasksOk].flatMap((status) =>
       Object.keys(status.counters),
     );

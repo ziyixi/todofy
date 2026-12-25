@@ -67,7 +67,7 @@ bootstrap 不启用 R2 计费或改收信子域 DNS；这些是主手册中的�
 
 浏览器写 API 使用 Access 登录、精确同源 Origin、固定 `X-CSRF-Token: 1` 和 JSON，不再生成 CSRF 签名密钥。旧私有输入或 GitHub JSON map 中的已退役 CSRF 字段会在校验前丢弃，其余未知字段仍拒绝。
 
-`prepare` 自动生成应用加密/HMAC/共享认证 key，并把同一值用于相关消费者。Mail Hero webhook token、Newsletter 向 Todofy 报告的账号密码保存在私有 `integration_credentials`，对应 SHA256 写入 Todofy 配置。需要在各应用的首次接入设置中使用这些值时，只从本机私有文件读取。
+`prepare` 自动生成应用加密/HMAC/共享认证 key，并把同一值用于相关消费者。Mail Hero webhook token、Newsletter 向 Todofy 报告的账号密码保存在私有 `integration_credentials`，对应 SHA256 写入 Todofy 配置。私有输入的 `worker_secrets.todofy.MAIL_WEBHOOK_TOKEN_SHA256` 已有值时（恢复旧备份，Mail Hero 仍用原口令投递）沿用它，不再生成口令。口令或账号密码和 SHA256 对不上，或与 `vps.newsletter_env` 里的 `TODO_API_*` 不同时，以 `INTEGRATION_CREDENTIAL_MISMATCH` 停下。需要在各应用的首次接入设置中使用这些值时，只从本机私有文件读取。
 
 网站内容读取凭据 `WEBSITE_NOTION_TOKEN` / `WEBSITE_NOTION_DATA_SOURCE_ID` 放在私有输入的 `github_secrets`，只交给 Actions。Relay 仅持有该仓库的 GitHub token，需 Actions Read/Write 和 Deployments Read；bootstrap 不代替正规授权。
 
@@ -146,14 +146,14 @@ python3 tools/cloud-bootstrap/bootstrap.py plan --mode adopt \
 
 ## 日常漂移
 
-环境建好后的对账、自动修复范围、Infra auto apply 与 Infra apply 见 [infra README](../../infra/README.md#drift-report-ci)，
+环境建好后的对账、自动修复范围、自动应用与 Infra apply 见 [infra README](../../infra/README.md#drift-report-ci)，
 每日用空 state 演练新账户首次计划的 `fresh_drill.py` 也写在那里。
 
 出现权限错误时，在正规 Cloudflare/GitHub 登录页补足对应权限后重新运行原命令，不要把 token 发到聊天，也不要继续尝试绕过。输出只含固定错误码、缺失名称、状态和公开 PR URL；它不证明新账户的真实邮件、Codex 登录或端到端业务已验收。
 
 ## 向现有账户新增应用
 
-新应用的资源通常在合入 main 后由 Infra auto apply 创建（[做法](../../infra/README.md#adding-an-app)）。要在合并前从本机创建，
+新应用的资源通常在合入 main 后、第一次发布之前由 Deploy 创建（[做法](../../infra/README.md#adding-an-app)）。要在合并前从本机创建，
 用 `extend`：它复用既有加密 state，只允许显式列出的新资源被创建。私有输入沿用 `adopt` 的值，增加 1 到 10 个
 `create_addresses`，例如：
 

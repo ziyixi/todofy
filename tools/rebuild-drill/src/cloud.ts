@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { createHttpClient, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import type { DescService } from '@ziyixi/proto/protobuf';
@@ -32,6 +33,14 @@ const COMPATIBILITY_DATE = '2026-12-16';
 export const ORIGIN = 'http://127.0.0.1';
 /** The clock moves this far at a time, so what runs once a second gets its turn. */
 const PACE_MS = 1000;
+/**
+ * What is waited for gets this much of the machine's time once the account's is over: a step moves the clock a second and
+ * may be over in a fiftieth of one, while an app that is at a step of its backup needs as long as the machine takes for it.
+ */
+const MACHINE_MS = 10_000;
+const POLL_MS = 50;
+/** How much of the log an error shows. */
+const LAST_LINES = 20;
 /** While nothing is waited for, it jumps this far and then gives the apps so many of their steps. */
 const STRIDE_MS = 20 * 60_000;
 const STEPS = 5;
@@ -70,6 +79,8 @@ export class Cloud {
   #mf: Miniflare | undefined;
   /** How far the account is ahead of this process, whose own clock SERVICE_TEST_TIME may have moved (AHEAD_MS). */
   #clockMs = 0;
+  /** The account's time up to which its cron triggers have fired. */
+  #firedTo = 0;
   #origin = '';
 
   constructor(options: CloudOptions) {
@@ -119,6 +130,7 @@ export class Cloud {
     this.#origin = (await mf.ready).origin;
     this.#mf = mf;
     await this.#migrate(mf);
+    this.#firedTo = this.now;
   }
 
   /** Ends the account's machines; its storage stays in `folder`. */
@@ -229,16 +241,26 @@ export class Cloud {
     return tables;
   }
 
-  /** Fires the cron triggers that came due since `from`, each once: among them Home's round of every app's status. */
-  async #crons(from: number): Promise<void> {
+  /**
+   * Fires the cron triggers that came due since the last time, each once: among them Home's round of every app's status.
+   * The machine's own time counts too, or one that comes due between two steps would never fire.
+   */
+  async #crons(): Promise<void> {
+    const from = this.#firedTo;
+    const now = this.now;
+    this.#firedTo = now;
     const due = this.#launches.flatMap(({ name, options }) =>
       (JSON.parse(readFileSync(options, 'utf8')) as { crons: string[] }).crons.flatMap((cron) => {
-        const at = lastDue(cron, this.now);
+        const at = lastDue(cron, now);
         return at > from ? [{ name, cron, at }] : [];
       }),
     );
-    for (const { name, cron, at } of due)
-      await (await this.#running().getWorker(name)).scheduled({ cron, scheduledTime: new Date(at) });
+    for (const { name, cron, at } of due) {
+      const { outcome } = await (
+        await this.#running().getWorker(name)
+      ).scheduled({ cron, scheduledTime: new Date(at) });
+      if (outcome !== 'ok') this.#logs.push(JSON.stringify({ cron: name, at: new Date(at).toISOString(), outcome }));
+    }
   }
 
   /** Moves every Worker's clock forward; an Alarm that comes due fires at once. */
@@ -256,7 +278,7 @@ export class Cloud {
         this.#objects.set(name, moved as string[]);
       }),
     );
-    await this.#crons(this.now - ms);
+    await this.#crons();
   }
 
   /** Lets `ms` of the account's time pass as it does: every few minutes each app gets a few seconds for its steps. */
@@ -269,13 +291,28 @@ export class Cloud {
     }
   }
 
-  /** Lets the account's time run until `done` answers true, at most `limitMs` of it. */
+  /**
+   * Lets the account's time run until `done` answers true, at most `limitMs` of it. Then only the machine's own time goes
+   * on, for work a slow machine has not finished: more steps would let an app's later retry pass for its first try.
+   */
   async until(what: string, done: () => boolean | Promise<boolean>, limitMs: number): Promise<void> {
-    const end = this.now + limitMs;
+    const end = this.#clockMs + limitMs;
+    let patience: number | undefined;
     while (!(await done())) {
-      if (this.now > end)
-        throw new Error(`${what}: not within ${String(limitMs / 60_000)} minutes of the account's time`);
-      await this.advance(PACE_MS);
+      if (this.#clockMs < end) {
+        await this.advance(PACE_MS);
+        continue;
+      }
+      patience ??= performance.now() + MACHINE_MS;
+      if (performance.now() > patience)
+        throw new Error(
+          `${what}: not within ${String(limitMs / 60_000)} minutes of the account's time; the end of its log:\n` +
+            this.#logs
+              .slice(-LAST_LINES)
+              .map((line) => line.slice(0, 300))
+              .join('\n'),
+        );
+      await setTimeout(POLL_MS);
     }
   }
 

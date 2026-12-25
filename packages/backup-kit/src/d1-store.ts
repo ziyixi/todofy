@@ -10,15 +10,8 @@
  *
  * An empty database is never backed up: the newest backup would be one of nothing, and the copies retire by age.
  */
-import {
-  limitedBucket,
-  PULL_KEY,
-  pullDue,
-  pullWaits,
-  runCopy,
-  type CopyDeps,
-  type PullState,
-} from '@ziyixi/backup-copy';
+import { PULL_KEY, pullDue, pullWaits, runCopy, type CopyDeps, type PullState } from '@ziyixi/backup-copy';
+import { limitedBucket } from '@ziyixi/worker-kit/dependency';
 import { type D1BackupConfig, d1Backup } from './d1.ts';
 import {
   D1_RESTORE_AGAIN_MS,

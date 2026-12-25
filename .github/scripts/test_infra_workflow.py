@@ -4,9 +4,10 @@ discover -s .github/scripts
 A manual dispatch only, main only in the production environment and the infra-production concurrency group, one step
 that runs `infra_state.py apply` (its backup, gates and saved-plan apply are tested in infra/tests), the dispatch inputs
 through the environment only. The drift report is the infra job of personal-cloud-reconcile.yml
-(test_reconcile_workflow.py) and the automatic apply of a plan that removes nothing is infra-auto-apply.yml
-(test_infra_auto_apply.py); no other workflow runs the state driver. The apply holds a production token in a public
-repository, so its shape is pinned here. The workflows are read as text (no YAML library on the runner's python3).
+(test_reconcile_workflow.py) and the automatic apply of a plan that removes nothing is the infra-deploy job of
+deploy.yml, which starts without a person (class Automatic); no other workflow runs the state driver. Both applies hold
+a production token in a public repository, so their shape is pinned here. The workflows are read as text (no YAML
+library on the runner's python3).
 Standard library only, Python 3.9+.
 """
 
@@ -23,6 +24,7 @@ import platform_export  # noqa: E402
 WORKFLOWS = REPO / ".github" / "workflows"
 APPLY = WORKFLOWS / "infra-apply.yml"
 RECONCILE = WORKFLOWS / "personal-cloud-reconcile.yml"
+DEPLOY = WORKFLOWS / "deploy.yml"
 
 
 def code(text: str) -> str:
@@ -76,7 +78,9 @@ class InfraApplyWorkflow(unittest.TestCase):
                 self.assertNotRegex(on, rf"(?m)^  {trigger}:")
 
     def test_production_on_main_only_in_the_shared_concurrency_group(self):
-        self.assertRegex(self.code, r"\nconcurrency:\n  group: infra-production\n  cancel-in-progress: false\n")
+        self.assertRegex(
+            self.code, r"\nconcurrency:\n  group: infra-production\n  cancel-in-progress: false\n  queue: max\n"
+        )
         self.assertIn("    if: github.ref == 'refs/heads/main'\n", self.code)
         self.assertEqual(re.findall(r"environment: (\S+)", self.code), ["production"])
         self.assertRegex(self.code, r"\npermissions:\n  contents: read\n")
@@ -185,10 +189,84 @@ class InfraApplyWorkflow(unittest.TestCase):
             {name: found for name, found in callers.items() if found},
             {
                 "infra-apply.yml": ["apply"],
-                "infra-auto-apply.yml": ["apply"],
+                "deploy.yml": ["apply"],
                 "personal-cloud-reconcile.yml": ["reconcile", "token-check", "token-check"],
             },
         )
+
+
+class Automatic(unittest.TestCase):
+    """Deploy's own apply (`apply --auto`, whose plan gates are tested in infra/tests) and the check after it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.code = code(DEPLOY.read_text())
+        jobs = cls.code.split("\njobs:\n", 1)[1]
+        cls.apply, cls.check = (
+            re.split(r"\n  [a-z][a-z-]*:\n", jobs.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
+            for name in ("infra-deploy", "infra-check")
+        )
+
+    def test_the_script_recognises_deploy_by_its_name_on_main(self):
+        self.assertEqual(re.findall(r"(?m)^name: (.+)$", self.code), [infra_state.AUTO_WORKFLOW])
+        self.assertNotRegex(self.code, r"GITHUB_(REF|EVENT_NAME|WORKFLOW):")
+        self.assertIn(
+            "    if: github.ref == 'refs/heads/main' && needs.record.outputs.infra_deploy == 'true'\n", self.apply
+        )
+
+    def test_production_without_a_deployment_in_the_shared_group(self):
+        self.assertIn("    environment:\n      name: production\n      deployment: false\n", self.apply)
+        self.assertIn(
+            "    concurrency:\n      group: infra-production\n      cancel-in-progress: false\n      queue: max\n",
+            self.apply,
+        )
+        self.assertRegex(self.apply, r"    permissions:\n      contents: read\s*\n      actions: read\s*\n    outputs:")
+
+    def test_one_automatic_apply_of_the_recorded_commit_with_none_of_the_dispatchs_inputs(self):
+        self.assertEqual(
+            re.findall(r"run: (.+)", self.apply),
+            [
+                "|",
+                (
+                    "python3 infra/scripts/infra_state.py apply --environment production --auto "
+                    '--github-output "$GITHUB_OUTPUT"'
+                ),
+                'echo "::notice::INFRA_PLAN_HELD"',
+            ],
+        )
+        self.assertIn("ref: ${{ needs.record.outputs.infra_source }}", self.apply)
+        self.assertEqual(
+            sorted(re.findall(r"secrets\.([A-Z0-9_]+)", self.apply)),
+            ["CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS"],
+        )
+        for name in infra_state.AUTO_INPUTS:
+            with self.subTest(name=name):
+                self.assertNotIn(name, self.code)
+
+    def test_no_other_job_of_deploy_names_the_infrastructure_token(self):
+        rest = self.code.replace(self.apply, "")
+        users = [job for job in re.split(r"\n(?=  [a-z][a-z-]*:\n)", rest) if "secrets.CF_API_TOKEN" in job]
+        self.assertEqual([job.split(":", 1)[0].strip() for job in users], ["services-tunnel-secret"])
+
+    def test_actions_are_pinned_and_match_the_reconciles_infra_job(self):
+        infra_job = code(RECONCILE.read_text()).split("\n  infra:\n", 1)[1].split("\n  workers:\n", 1)[0]
+        self.assertEqual(re.findall(r"uses: (\S+)", self.apply), re.findall(r"uses: (\S+)", infra_job))
+        self.assertEqual(self.apply.count("persist-credentials: false"), 1)
+        self.assertNotIn("uses:", self.check)
+
+    def test_the_check_follows_only_an_apply_that_changed_something(self):
+        """And not when this run starts the private lane, whose own reconcile compares the infrastructure."""
+        self.assertIn("    needs: [record, infra-deploy]\n", self.check)
+        self.assertIn(
+            "    if: needs.infra-deploy.outputs.state == 'applied' && needs.record.outputs.private_deploy != 'true'\n",
+            self.check,
+        )
+        self.assertNotIn("secrets.", self.check)
+        self.assertEqual(
+            re.findall(r"run: (.+)", self.check),
+            ['gh workflow run personal-cloud-reconcile.yml --repo "$GITHUB_REPOSITORY" --ref main -f operation=check'],
+        )
+        self.assertIn("state: ${{ steps.apply.outputs.state }}", self.apply)
 
 
 if __name__ == "__main__":

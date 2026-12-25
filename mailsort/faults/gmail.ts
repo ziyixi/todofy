@@ -22,6 +22,7 @@ import { FakeGmail } from '../worker/test/fakes/fake-gmail.ts';
 import { MAILS, message } from '../worker/test/fakes/fixtures.ts';
 
 const GMAIL_HOST = 'gmail.googleapis.com';
+export const GMAIL = `https://${GMAIL_HOST}`;
 const TOKEN_HOST = 'oauth2.googleapis.com';
 const MAIL = MAILS.newsletterEn;
 
@@ -41,7 +42,7 @@ export interface Mailbox {
 
 /** Google, Storage and Home, all well. */
 export function mailbox({ binding, mockHost }: ServiceTestContext): Mailbox {
-  const modify = mockHost(`https://${GMAIL_HOST}`, 'POST', '/gmail/v1/users/me/messages/*');
+  const modify = mockHost(GMAIL, 'POST', '/gmail/v1/users/me/messages/*');
   const set = { gmail: new FakeGmail(), modify, movedMs: 0 };
   set.gmail.clock = () => Date.now() + set.movedMs;
   set.gmail.grants.set('synthetic-refresh-token', 'https://www.googleapis.com/auth/gmail.modify');

@@ -593,7 +593,7 @@ to bring the app back on a new account; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
 `DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the app's
 `restore_drill_failed` and `restore_drill_stale` cards or, with `job`, that CronJob; a switcher place, the app's row in its domain. A `pending`
-opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
+opt-out names an open `handoff/<slug>.md`: deleting that note while the capability is still pending fails the
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
 The reverse holds too, so nothing deployable is unowned: an R2 binding whose name contains `BACKUP` is its app's declared
@@ -613,7 +613,7 @@ Fleet adds to its status (`workload_unready`, `workload_job_failed`, `workload_i
 The private applications follow the same rules. A private application is a directory of the private repository with an
 `app.toml` holding a top-level `target` and the same `[platform]` block (Home's tiles stay in the private catalogue).
 The private-check job runs `completeness.py --private private` on the pinned checkout: it applies the same declaration
-rules (a `covered_by` may name a public app; `pending` names a handoff in the private repository's `handoff/`), reads
+rules (a `covered_by` may name a public app; `pending` names a note in the private repository's `handoff/`), reads
 the evidence from the files under each application's directory (its Worker configs, its k3s manifests and the volume
 claims its installer creates, `backup_stale` for a `process` backup, `restore_drill_stale` or `restore_check_stale` for
 its own drill, its page's `mountAppSwitcher` `extra` with its domain for a switcher place), and finds every Worker config, k3s
@@ -626,16 +626,7 @@ must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | 
 `vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
 marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry, but the Worker's
 `release_secrets` (a subset of `manual_secrets` that every release writes again from its own inputs, such as Home's ops
-policy and private registration parts) and its `derived_secrets` (a subset of `owner_machine_secrets` that the owner's
-machine writes from the vault itself, Home's `VAULT_FINGERPRINTS`).
-
-Each app's Ops status reports the fingerprints of the vaulted credentials it holds (contracts/ops-v1 `credentials`), and
-Home compares them with the vault's own (`vault_copy_stale`, `vault_copy_unchecked`). Their names are generated:
-`VAULT_CREDENTIALS` between `// BEGIN service-catalog vault-credentials` and its `END`, in the one source file of the app
-that reports them, holds the app's name and every vaulted Worker secret and `do_state` credential of its app.toml. Every
-public app with such credentials holds exactly one region, so a credential added to app.toml is reported or the check
-fails. `catalog.VAULT_REPORT_EXEMPT` names the apps that report none, each with its reason: the website relay, whose
-token the vault still files under the website.
+policy and private registration parts).
 
 ## Generated outputs and consumers
 

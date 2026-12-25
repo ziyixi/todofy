@@ -64,4 +64,4 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   never one `boundingBox()` right after it shows, because Base UI places a popup after it appears.
   User-requested expansion is intentional; loading and closing transitions must not cause a second layout jump.
 - Follow the existing independent Actions release. Branch checks do not deploy. Record actual evidence and
-  remaining cutover work in the branch's handoff file (see root HANDOFF).
+  remaining cutover work in the pull request (see root HANDOFF).

@@ -3,7 +3,6 @@
  * entrypoint shares (contracts/ops-v1, proto/ops/catalog/v1/op_catalog.proto). README.md says what stays in the app.
  */
 export * from './answers.ts';
-export * from './credentials.ts';
 export * from './jobs.ts';
 export * from './ledger.ts';
 export * from './operations.ts';

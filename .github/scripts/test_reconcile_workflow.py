@@ -169,7 +169,7 @@ class ReconcileWorkflow(unittest.TestCase):
     def test_the_infrastructure_comparison_takes_the_existing_lock_and_rechecks_main(self):
         block = job(self.text, "infra")
         self.assertIn("group: infra-production", block)
-        self.assertIn("cancel-in-progress: false", block)
+        self.assertIn("cancel-in-progress: false\n      queue: max", block)
         self.assertIn("ref: ${{ needs.context.outputs.source_sha }}", block)
         self.assertIn('main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)', block)
         self.assertIn('if [ "$EXPECTED_SOURCE" = "$main_sha" ]; then', block)

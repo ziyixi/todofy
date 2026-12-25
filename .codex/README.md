@@ -8,7 +8,7 @@ This directory holds repository-level Codex session policy notes and configurati
 - **L1.** An unattended run may merge a small fix within its existing authority once the required checks pass.
   Keep the current design and add regression tests for the cause. A fix run may change up to 6 existing
   non-test files and 250 lines, with no new non-test files. Including tests, the limits are 12 files and
-  600 lines. Count additions plus deletions across both repositories, excluding handoff notes and their archives.
+  600 lines. Count additions plus deletions across both repositories, excluding notes in `handoff/`.
 - **L2.** A new script, CLI, configuration option, environment variable, unused platform branch or change beyond
   the limits above needs human review. Do not auto-merge. Leave a draft PR where authorized and use `inbox_add`
   to send the owner or planner the evidence and decision needed. Keep review drafts out of later automatic merges.

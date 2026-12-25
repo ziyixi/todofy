@@ -21,8 +21,8 @@
  * The job's state lives in the object's KV under `backup`, with the field names the apps always stored, so a job that
  * runs across a release goes on. Logs carry keys, counts and codes only, never row content.
  */
-import { limitedBucket } from '@ziyixi/backup-copy';
 import { causeMetrics } from '@ziyixi/ops-kit';
+import { limitedBucket } from '@ziyixi/worker-kit/dependency';
 import type { Job as JobReport } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import { drillRecord, provenBackup } from './drill.ts';
 import { type CheckedPart, type Families, MANIFEST, sha256Hex } from './verify.ts';

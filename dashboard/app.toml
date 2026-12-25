@@ -30,10 +30,6 @@ release_secrets = [
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
 ]
-# VAULT_FINGERPRINTS: the owner's offline copy's fingerprints (worker/src/vault-copy.ts), which only the owner's machine
-# writes, from the copy itself: a rebuild writes it again from there, so the copy holds no copy of it.
-owner_machine_secrets = ["VAULT_FINGERPRINTS"]
-derived_secrets = ["VAULT_FINGERPRINTS"]
 optional_secrets = [
   "ACCESS_OWNER_ALIASES",
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
@@ -584,30 +580,7 @@ caused_by = [{ code = "backup_failed" }, { code = "second_copy_failed" }, { code
 note = "app.toml 写了有这项能力（指标里是哪一项），状态里却过了期限（备份 26 小时、第二副本 3 天、演练 35 天）还没有记录：没有接上，或从来没有成功过。真的不需要，就在 app.toml 写明理由。"
 test = "dashboard/faults/signals.fault.test.ts"
 
-[[signals]]
-source = "*"
-code = "vault_copy_stale"
-name = "离线副本与在用凭据不一致"
-loss = "later"
-loss_text = "重建时拿不到这把新钥匙"
-wait_minutes = 1440
-repair = "owner"
-owner_step = "把换过的钥匙存进离线副本，刷新一次指纹"
-note = "指标是对不上的个数；只比较指纹，不读取任何值。做法在私有仓库里离线副本的说明。"
-test = "dashboard/faults/signals.fault.test.ts"
-
 # Home's own.
-
-[[signals]]
-code = "vault_copy_unchecked"
-name = "离线副本无法核对"
-loss = "later"
-loss_text = "不知道离线副本里的钥匙全不全"
-wait_minutes = 1440
-repair = "owner"
-owner_step = "按离线副本的说明刷新一次指纹"
-note = "控制台没有离线副本的指纹，或读不出来。"
-test = "dashboard/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "tick_stale"
@@ -859,15 +832,6 @@ loss = "later"
 loss_text = "不知道线上跑的是哪一版"
 repair = "claude"
 note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。仓库的 Actions 变量和登记的不一样，也会在这里失败。"
-test = "dashboard/faults/repository.fault.test.ts"
-
-[[signals]]
-code = "actions_infra_auto_apply_failed"
-name = "main 上的基础设施自动应用失败"
-loss = "later"
-loss_text = "云资源的改动没有生效"
-repair = "claude"
-note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。被拦下的删除或替换要主人确认。"
 test = "dashboard/faults/repository.fault.test.ts"
 
 [[signals]]

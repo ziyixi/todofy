@@ -4,10 +4,11 @@ name: Deploy
 # config/deploy.toml into the commit each release unit should run (and each VPS unit's image, pinned by digest once its
 # build provenance checks out), compares that with the release receipts, and records both on the deploy-state branch
 # (desired.json); the commit is made with this run's own token, so it starts no workflow. With `controller = "on"` it
-# then releases each unit that does not run what it should, forward only from the desired commit: a Worker through the
-# shared Worker release recipe from the archive CI built for that commit, a VPS service by publishing its attested
-# manifests, which Flux takes (platform/flux/README.md), and following its Pods to them, the website through its own
-# workflow. Each waits for the units it binds, every Worker for the `ui` canary, Model Router for the Codex gateway,
+# first applies infra/ when that changed or a reconcile found drift, unless the plan would remove something (job
+# `infra-deploy`), so that a new application finds its resources; then it releases each unit that does not run what it
+# should, forward only from the desired commit: a Worker through the shared Worker release recipe from the archive CI
+# built for that commit, a VPS service by publishing its attested manifests, which Flux takes
+# (platform/flux/README.md), and following its Pods to them, the website through its own workflow. Each waits for the units it binds, every Worker for the `ui` canary, Model Router for the Codex gateway,
 # the platform for Fleet, Model Router and its cluster operations, Newsletter for Model Router, and Newsletter console
 # for Newsletter. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the next run
 # (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
@@ -203,6 +204,9 @@ jobs:
       private_deploy: ${{ steps.record.outputs.private_deploy }}
       private_source: ${{ steps.record.outputs.private_source }}
       private_run: ${{ steps.record.outputs.private_run }}
+      # infra/: whether this run applies it, and from which commit (main's newest green one).
+      infra_deploy: ${{ steps.record.outputs.infra_deploy }}
+      infra_source: ${{ steps.record.outputs.infra_source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,6 +247,91 @@ jobs:
           fi
           printf 'pending=%s\n' "$pending" >> "$GITHUB_OUTPUT"
           echo "PRIVATE_LANE_PENDING pending=$pending"
+
+  # The automatic apply of infra/ (infra/README.md "Apply"), before any Worker is released: only a plan that deletes,
+  # replaces and forgets nothing and creates nothing again that disappeared outside OpenTofu (it would come back empty).
+  # Any other plan is held for a reviewed "Infra apply" dispatch, and the reconcile's failed result keeps reporting it.
+  # infra_state.py takes `apply --auto` only in this workflow on main; it takes no expect and no confirmation and
+  # exports no handoff. The public log shows only the redacted summaries and fixed messages.
+  infra-deploy:
+    name: infra deploy
+    needs: record
+    if: github.ref == 'refs/heads/main' && needs.record.outputs.infra_deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The production environment's secrets; `deployment: false` records no deployment, so the release receipts never
+    # see this job.
+    environment:
+      name: production
+      deployment: false
+    # The S3 backend keeps no lock file (infra/versions.tf): this group, which "Infra apply" and the reconcile's infra
+    # job share, is the lock. Never cancel an apply half way.
+    concurrency:
+      group: infra-production
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # the commit to apply, and the deploy-state branch
+      actions: read # the newest Infra apply (infra_newest.py)
+    outputs:
+      state: ${{ steps.apply.outputs.state }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.record.outputs.infra_source }}
+          persist-credentials: false
+      # Under the lock: a newer commit may have been applied since the record chose this one. A commit from before
+      # Deploy applied infra/ has no such check and cannot apply itself either.
+      - name: Check that nothing newer has been applied meanwhile
+        id: newest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: tools/cloud-release:tools/bazel/ci
+          SOURCE: ${{ needs.record.outputs.infra_source }}
+        run: |
+          if [ ! -f tools/deploy-state/infra_newest.py ]; then
+            echo "INFRA_NEWEST newest=false reason=TOO_OLD"
+            exit 0
+          fi
+          python3 tools/deploy-state/infra_newest.py --source "$SOURCE" --github-output "$GITHUB_OUTPUT"
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: steps.newest.outputs.newest == 'true'
+        with:
+          tofu_version_file: .opentofu-version
+          # The wrapper would copy tofu's output into step outputs; plans must never be captured.
+          tofu_wrapper: false
+          github_token: ${{ github.token }}
+      # Plan; hold a plan that removes something (state=held); otherwise back up the state, gate the plan as "Infra
+      # apply" does (ALLOWED_TYPES, FROZEN, outputs equal to every wrangler.toml), apply exactly the saved plan and plan
+      # again, which must be "No changes" (state=applied; state=in_sync when there was nothing).
+      # The next record reads this step's name and conclusion, and the one after it (infra_unit.py).
+      - name: Plan and apply a plan that removes nothing (redacted summary only)
+        id: apply
+        if: steps.newest.outputs.newest == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
+          INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
+        run: python3 infra/scripts/infra_state.py apply --environment production --auto --github-output "$GITHUB_OUTPUT"
+      - name: Say that the plan is held for a reviewed Infra apply
+        if: steps.apply.outputs.state == 'held'
+        run: echo "::notice::INFRA_PLAN_HELD"
+
+  # After an apply that changed something the reconcile runs again as a check, so that its result shows the account
+  # converged. The private lane's own reconcile does that when this run starts the lane.
+  infra-check:
+    name: Compare the infrastructure again
+    needs: [record, infra-deploy]
+    if: needs.infra-deploy.outputs.state == 'applied' && needs.record.outputs.private_deploy != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatches the reconcile as a check
+    steps:
+      - name: Dispatch the reconcile as a check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run personal-cloud-reconcile.yml --repo "$GITHUB_REPOSITORY" --ref main -f operation=check
 
   # The Worker units' releases, one per unit, each after the units its Workers bind, the `ui` canary and the VPS
   # releases of ci_jobs.VPS_WAITS. Generated: run catalog.py (tools/service-catalog/ci_jobs.py); ci_jobs.HAND_KEPT
@@ -624,7 +713,7 @@ jobs:
 
   ui-deploy:
     name: ui deploy
-    needs: [record]
+    needs: [record, infra-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'

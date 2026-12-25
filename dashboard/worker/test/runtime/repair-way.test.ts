@@ -187,7 +187,7 @@ it('wakes nobody for what a run set aside, while it stays as it is, until its ti
   expect(ticket.view.item).toMatchObject({ code: 'endpoint_blocked' });
   const report = {
     result: 'explained' as const,
-    reason: 'expected',
+    reason: 'expected' as const,
     days: 5,
     summary: 'Synthetic: known, and waiting.',
   };

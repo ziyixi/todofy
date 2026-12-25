@@ -4,13 +4,15 @@
  * failure handling.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { create } from '@ziyixi/proto/protobuf';
+import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { ClassificationProvider, Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { PRIORITY_LABELS } from '../../src/priority.ts';
 import { MAILS, type SyntheticMail } from '../fakes/fixtures.ts';
+import { MODEL_ENDPOINT } from '../fakes/upstream.ts';
 import { DAY, HOUR, MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
 import { checkGoogleCalls, decision, deliver, failModifies, gmailLabels, modifies, setMode } from './helpers.ts';
 
+const SECOND = 1000;
 let h: Harness;
 let now = T0;
 
@@ -63,6 +65,28 @@ const mail = (i: number): SyntheticMail => ({ ...MAILS.bankEn, id: `fad${i.toStr
 function fail(reason: string, code: number, retryAfterSeconds = 0): void {
   Object.assign(h.up.claude, { errorReason: reason, errorCode: code, retryAfterSeconds });
 }
+
+/** The owner saves `settings` while the next request that `matches` is on its way, so the pass that sent it read none of it. */
+function saveDuring(
+  matches: (url: URL) => boolean,
+  paths: string[],
+  settings: MessageInitShape<typeof SettingsSchema>,
+): void {
+  const handle = h.up.handle.bind(h.up);
+  h.up.handle = async (request) => {
+    if (matches(new URL(request.url))) {
+      h.up.handle = handle;
+      await h.api.updateSettings({
+        settings: create(SettingsSchema, { name: 'settings', ...settings }),
+        updateMask: { paths },
+        requestId: op(),
+      });
+    }
+    return handle(request);
+  };
+}
+const toModel = (url: URL): boolean => url.href === MODEL_ENDPOINT;
+const CODEX = { classificationProvider: ClassificationProvider.CODEX };
 
 async function nextModelAt(): Promise<number> {
   return Number((await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'next_model_at'`))[0]?.value);
@@ -454,6 +478,44 @@ describe('model failures', () => {
     expect(await nextModelAt()).toBe(T0 + 31 * MINUTE);
     expect(await h.step(T0 + 32 * MINUTE)).toMatchObject({ decided: 1, applied: 1 });
     expect(h.up.claude.calls).toHaveLength(2);
+  });
+
+  it('asks a model selected while the old one was failing at once', async () => {
+    for (const [reason, code] of [
+      ['MODEL_AUTH', 16],
+      ['MODEL_UNAVAILABLE', 14],
+      ['MODEL_SPEND_LIMIT', 8],
+    ] as const) {
+      await setup();
+      fail(reason, code);
+      deliver(h, mail(1), T0 + MINUTE);
+      saveDuring(toModel, ['classification_provider'], CODEX);
+      expect(await h.step(T0 + 2 * MINUTE), reason).toMatchObject({ decided: 0, deferred: 0 });
+      expect(h.up.claude.calls, reason).toHaveLength(1);
+      expect(await h.step(T0 + 2 * MINUTE + SECOND), reason).toMatchObject({ code: 'ok', decided: 1, applied: 1 });
+      expect(h.up.codex.calls, reason).toHaveLength(1);
+      if (reason !== 'MODEL_SPEND_LIMIT') await h.dispose();
+    }
+  });
+
+  it('asks a model selected while a pass was about to wait for Claude’s next month at once', async () => {
+    await setup();
+    await h.sql(`INSERT INTO meta (key, value) VALUES ('claude_limited_month', '2026-10')`);
+    deliver(h, mail(1), T0 + MINUTE);
+    saveDuring((url) => url.pathname.endsWith('/history'), ['classification_provider'], CODEX);
+    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_spend_limit', deferred: 0 });
+    expect(await h.step(T0 + 2 * MINUTE + SECOND)).toMatchObject({ code: 'ok', decided: 1, applied: 1 });
+    expect(h.up.claude.calls).toEqual([]);
+  });
+
+  it('retries a configuration failure at once when a save came while the request was on its way', async () => {
+    await setup();
+    fail('MODEL_AUTH', 16);
+    deliver(h, mail(1), T0 + MINUTE);
+    saveDuring(toModel, ['run_write_limit'], { runWriteLimit: 10 });
+    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_auth', decided: 0 });
+    fail('', 0);
+    expect(await h.step(T0 + 2 * MINUTE + SECOND)).toMatchObject({ decided: 1, applied: 1 });
   });
 
   it('caps a content-dependent invalid request at three tries, and a timeout at the ordinary seven', async () => {

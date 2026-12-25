@@ -361,7 +361,7 @@ describe('a failed run', () => {
       const read = await readAll(failing, NOW + HOUR, listing(run('success', NOW + 30 * MIN, patch), failed));
       expect(actionsConditions(read, NOW)).toEqual(actionsConditions(failing, NOW));
     }
-    // Infra auto apply's check after its apply recovers the reconcile item, and its failure opens one.
+    // Deploy's check after its apply of infra/ recovers the reconcile item, and its failure opens one.
     const recovered = await readAll(failing, NOW + HOUR, listing(run('success', NOW + 30 * MIN, bot), failed));
     expect(actionsConditions(recovered, NOW)).toEqual([]);
     const reopened = await readAll(NO_ACTIONS, NOW, listing(run('failure', NOW - HOUR, bot)));

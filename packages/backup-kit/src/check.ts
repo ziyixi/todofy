@@ -10,7 +10,7 @@
  * The object's KV holds the run and the last one that ended under `verify`, with the field names the apps always stored,
  * beside the backup's state: no backup holds it and no restore writes it.
  */
-import { limitedBucket } from '@ziyixi/backup-copy';
+import { limitedBucket } from '@ziyixi/worker-kit/dependency';
 import { BACKUP_KEY, type BackupStorage, type JobBase, type JobState, type ManifestShape } from './job.ts';
 import {
   CONTINUE_MS,

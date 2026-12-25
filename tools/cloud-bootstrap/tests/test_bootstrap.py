@@ -1,6 +1,7 @@
 """Synthetic bootstrap checks: account scoping, secret reuse and read-only adoption."""
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -120,6 +121,20 @@ class CommandLine(unittest.TestCase):
             [command[0] for command in bootstrap.GENERATORS],
         )
 
+    def test_a_generator_that_fails_ends_the_command_with_a_code(self):
+        """Not with a traceback: main() reports a BootstrapError and leaves everything else to Python."""
+        import bootstrap
+
+        for failure in (subprocess.CalledProcessError(1, "synthetic"), subprocess.TimeoutExpired("synthetic", 300)):
+            with (
+                self.subTest(type(failure).__name__),
+                mock.patch.object(bootstrap, "write_resources"),
+                mock.patch.object(bootstrap.subprocess, "run", side_effect=failure),
+                self.assertRaisesRegex(private_input.BootstrapError, "^INVENTORY_GENERATION_FAILED$") as raised,
+            ):
+                bootstrap.export_inventory(bootstrap.REPO / "config/resources.toml", {"version": 1})
+            self.assertEqual(raised.exception.details, {"generator": bootstrap.GENERATORS[0][0]})
+
 
 class PrivateInput(unittest.TestCase):
     def test_keys_generate_once_and_adoption_never_fills_unknown_keys(self):
@@ -176,6 +191,7 @@ class PrivateInput(unittest.TestCase):
             "vps": {
                 "codex_gateway_env": {"CODEX_GATEWAY_TOKEN": "old"},
                 "newsletter_env": {"SMTP_PASSWORD": "old", "RESEND_API_KEY": "keep", "NEWSLETTER_OPS_TOKEN": "old"},
+                "trigger_env": {"NEWSLETTER_TIME_ZONE": "Etc/UTC", "NEWSLETTER_TRIGGER_URL": "old"},
             }
         }
         vps = private_input.vps_credentials(value, private_input.generated_secrets(value), "x" * 32)
@@ -187,6 +203,85 @@ class PrivateInput(unittest.TestCase):
         self.assertNotIn("codex_gateway_env", current)
         self.assertNotIn("SMTP_PASSWORD", current["newsletter_env"])
         self.assertEqual(current["newsletter_env"]["RESEND_API_KEY"], "keep")
+        self.assertEqual(current["trigger_env"]["NEWSLETTER_TIME_ZONE"], "Etc/UTC")
+        self.assertNotIn("NEWSLETTER_TRIGGER_URL", current["trigger_env"])
+
+    def test_keys_of_restored_data_reach_every_consumer(self):
+        """The keys a private input takes over from the recovery vault: what is encrypted with them stays readable, and
+        the restored Mail Hero's own token still opens Todofy, so no other token is made up beside its digest."""
+        import cloud_profile
+
+        private = {
+            "infra_values": {"access_owner_emails": ["owner@example.test"]},
+            "worker_secrets": {
+                "mail-hero": {"CREDENTIAL_KEY": "old-credential", "BACKUP_RECEIPT_KEY": "old-receipt"},
+                "todofy": {"MAIL_WEBHOOK_TOKEN_SHA256": "0" * 64},
+            },
+            "integration_credentials": {"report_user": "old-user", "report_password": "old-password"},
+        }
+        scalar = private_input.generated_secrets(private)
+        maps, _ = github_secrets.worker_secret_values(private, scalar, cloud_profile.worker_secret_specs(ROOT))
+        mail_hero = json.loads(maps["MAIL_HERO_WORKER_SECRETS"])
+        self.assertEqual(mail_hero["CREDENTIAL_KEY"], "old-credential")
+        self.assertEqual(mail_hero["BACKUP_RECEIPT_KEY"], "old-receipt")
+        todofy = json.loads(maps["TODOFY_WORKER_SECRETS"])
+        self.assertEqual(todofy["MAIL_WEBHOOK_TOKEN_SHA256"], "0" * 64)
+        self.assertNotIn("mail_webhook_token", private["integration_credentials"])
+        self.assertEqual(todofy["REPORT_BASIC_AUTH_SHA256"], hashlib.sha256(b"old-user:old-password").hexdigest())
+        newsletter = private_input.vps_credentials(private, scalar, "x" * 32)["newsletter_env"]
+        self.assertEqual((newsletter["TODO_API_USER"], newsletter["TODO_API_PASSWORD"]), ("old-user", "old-password"))
+
+    def test_a_login_or_token_beside_another_ones_digest_is_refused(self):
+        login = {"report_user": "user", "report_password": "password"}
+        digest = hashlib.sha256(b"user:password").hexdigest()
+        # As Todofy reads them: several, with spaces, in either case.
+        accepted = {"TODOFY_REPORT_BASIC_AUTH_SHA256": "0" * 64 + ", " + digest.upper()}
+        made = private_input.generated_secrets({"integration_credentials": login, "github_secrets": accepted})
+        self.assertEqual(made["TODOFY_REPORT_BASIC_AUTH_SHA256"], accepted["TODOFY_REPORT_BASIC_AUTH_SHA256"])
+        for name, integration in (
+            ("TODOFY_REPORT_BASIC_AUTH_SHA256", login),
+            ("TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", {"mail_webhook_token": "token"}),
+        ):
+            with (
+                self.subTest(name),
+                self.assertRaisesRegex(BootstrapError, "^INTEGRATION_CREDENTIAL_MISMATCH$") as raised,
+            ):
+                private_input.generated_secrets(
+                    {"integration_credentials": dict(integration), "github_secrets": {name: "0" * 64}}
+                )
+            self.assertEqual(raised.exception.details, {"name": name})
+
+    def test_the_newsletter_and_todofy_never_get_two_logins(self):
+        previous = {"newsletter_env": {"TODO_API_USER": "old-user", "TODO_API_PASSWORD": "old-password"}}
+        private = {"vps": previous}
+        made = private_input.generated_secrets(private)
+        digest = hashlib.sha256(b"old-user:old-password").hexdigest()
+        self.assertEqual(made["TODOFY_REPORT_BASIC_AUTH_SHA256"], digest)
+        host = private_input.vps_credentials(private, made, "x" * 32)
+        self.assertEqual(host["newsletter_env"]["TODO_API_PASSWORD"], "old-password")
+        two = {"vps": previous, "integration_credentials": {"report_user": "old-user", "report_password": "new"}}
+        with self.assertRaisesRegex(BootstrapError, "^INTEGRATION_CREDENTIAL_MISMATCH$") as raised:
+            private_input.generated_secrets(two)
+        self.assertEqual(raised.exception.details, {"name": "TODO_API_PASSWORD"})
+        # An adopted account generates nothing, so there the VPS file is where the two meet.
+        with self.assertRaisesRegex(BootstrapError, "^VPS_SECRET_CONSUMER_MISMATCH$"):
+            private_input.vps_credentials(two, made, "x" * 32)
+
+    def test_a_field_left_as_the_example_has_it_is_never_taken_for_a_value(self):
+        import bootstrap
+
+        example = json.loads((ROOT / "tools/cloud-bootstrap/example.private.json").read_text())
+        unfilled = private_input.placeholders(example)
+        self.assertIn("worker_secrets.home.CF_ANALYTICS_TOKEN", unfilled)
+        self.assertIn("infra_values.access_owner_emails", unfilled)
+        self.assertNotIn("vps.newsletter_env.NEWSLETTER_MODE", unfilled)
+        private = {
+            "infra_values": {"mail_receive_address": "<local-part>@inbox.example.test"},
+            "worker_secrets": {"home": {"CF_ANALYTICS_TOKEN": "a<b>c"}},
+        }
+        with self.assertRaisesRegex(BootstrapError, "^PRIVATE_INPUT_UNFILLED$") as raised:
+            bootstrap.materialize(private, {}, fresh=True)
+        self.assertEqual(raised.exception.details, {"fields": ["infra_values.mail_receive_address"]})
 
     def test_private_files_refuse_repo_and_non_owner_permissions(self):
         with self.assertRaises(BootstrapError):

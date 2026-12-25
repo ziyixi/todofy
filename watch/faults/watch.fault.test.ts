@@ -165,15 +165,18 @@ serviceTest('says how many watches are broken and why, and names none', async (c
 
 serviceTest('says that its scheduler stands still, until a check has run again', async (context) => {
   const { uri } = changingSite(context, 'news.example.com');
-  const service = await start(context);
+  const service = await start(context, 0.05);
   await createWatch(service, 'news', uri);
-  await checked(service, 2000, 1);
+  // Past the daily backup, for which a check would wait.
+  await checked(service, untilUtc('12:00'), 1);
   expect(await reported(service)).not.toContain('scheduler_stale');
-  // Here the object arms no alarm of its own.
-  await service.restart({ env: { DEV_MANUAL_ALARMS: 'true' } });
+  // Here the object arms no alarm of its own, so once the armed alarm fires it leaves none set.
+  await service.restart({ env: { DEV_MANUAL_ALARMS: 'true' }, timeScale: 0.05 });
+  await checked(service, HOUR, 2);
   await service.advanceClock(10 * HOUR);
   expect(await reported(service)).toContain('scheduler_stale');
-  await service.restart();
+  // Pass fresh options so DEV_MANUAL_ALARMS is cleared; opsStatus() then re-arms the lost alarm.
+  await service.restart({ timeScale: 0.05 });
   await waitFor(
     async () => {
       expect(await reported(service)).not.toContain('scheduler_stale');

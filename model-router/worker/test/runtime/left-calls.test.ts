@@ -116,7 +116,7 @@ describe('A call whose usage may stay unknown', () => {
     const answer = await harness.caller(APP, generatePath, { ...request, timeout_ms: 1_000 });
     release();
     expect(answer.status).toBe(200);
-    const body = (await answer.json()) as { error: { reason: string }; usage: Record<string, unknown> };
+    const body = await answer.json<{ error: { reason: string }; usage: Record<string, unknown> }>();
     expect(body.error.reason).toBe('MODEL_TIMEOUT');
     expect(body.usage).not.toHaveProperty('estimated_cost_microusd');
     const estimate = { state: 'failed', cost: MOST, available: null, reason: 'MODEL_TIMEOUT' };

@@ -86,24 +86,12 @@ serviceTest('says why an address does not answer from outside', async (context) 
   }
 });
 
-serviceTest('says which declared backup nobody reports, and which key the offline copy lacks', async (context) => {
+serviceTest('says which declared backup nobody reports', async (context) => {
   allHealthy(context);
-  const credentials = [{ name: 'synthetic', fingerprint: '1'.repeat(16) }];
-  onCall(context.binding('MAIL_HERO')).willByDefault(healthy('mail-hero', { credentials }));
-  const service = await context.start({ env: { VAULT_FINGERPRINTS: JSON.stringify(['2'.repeat(16)]) } });
-  await ready(service);
-  await shows(service, ['mail-hero/vault_copy_stale']);
-  await service.advanceClock(27 * HOUR);
-  await shows(service, ['mail-hero/capability_unreported']);
-});
-
-serviceTest('says that it has no offline copy to compare the keys with', async (context) => {
-  allHealthy(context);
-  const credentials = [{ name: 'synthetic', fingerprint: '1'.repeat(16) }];
-  onCall(context.binding('MAIL_HERO')).willByDefault(healthy('mail-hero', { credentials }));
   const service = await context.start();
   await ready(service);
-  await shows(service, ['dashboard/vault_copy_unchecked']);
+  await service.advanceClock(27 * HOUR);
+  await shows(service, ['mail-hero/capability_unreported']);
 });
 
 serviceTest('says that an app does not take the order to do less', async (context) => {

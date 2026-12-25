@@ -26,7 +26,7 @@ class Classification(unittest.TestCase):
         )
 
     def test_a_tunnel_route_is_never_repaired_here(self):
-        """Infra auto apply converges the routes from the committed configuration; the routine repair knows only DNS."""
+        """Deploy converges the routes from the committed configuration; the routine repair knows only DNS."""
         for tunnel in ("platform", "platform_services"):
             plan = self.dns()
             plan["resource_changes"][0]["address"] = f"cloudflare_zero_trust_tunnel_cloudflared_config.{tunnel}"

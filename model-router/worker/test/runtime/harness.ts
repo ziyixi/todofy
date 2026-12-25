@@ -8,7 +8,7 @@ import { createHttpClient, type HttpCall } from '@ziyixi/proto/http-client';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
-import { applyMigrations, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+import { applyMigrations, readAtOnce, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 import { parseBudget } from '../../src/budget.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -629,39 +629,45 @@ export async function startHarness({
   await applyMigrations(db, join(root, '../migrations'));
   await db.prepare("UPDATE settings SET body = ? WHERE name = 'budget'").bind(JSON.stringify(declaredBudget)).run();
   async function send(call: HttpCall) {
-    return mf.dispatchFetch(origin + call.url, {
-      method: call.httpMethod,
-      headers: { 'content-type': 'application/json', origin, 'x-csrf-token': '1' },
-      ...(call.body === undefined ? {} : { body: call.body }),
-    }) as unknown as Promise<Response>;
+    return readAtOnce(
+      mf.dispatchFetch(origin + call.url, {
+        method: call.httpMethod,
+        headers: { 'content-type': 'application/json', origin, 'x-csrf-token': '1' },
+        ...(call.body === undefined ? {} : { body: call.body }),
+      }),
+    );
   }
   const owner = createHttpClient(ConsoleService, send);
   const models = createHttpClient(ModelService, send);
-  const newsletter = createHttpClient(
-    ModelService,
-    async (call) =>
+  const newsletter = createHttpClient(ModelService, (call) =>
+    readAtOnce(
       mf.dispatchFetch(origin + call.url, {
         method: call.httpMethod,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${machineToken}` },
         ...(call.body === undefined ? {} : { body: call.body }),
-      }) as unknown as Promise<Response>,
+      }),
+    ),
   );
   const forCaller = (app: string) =>
     createHttpClient(ModelService, async (call) => {
       const worker = await mf.getWorker(`caller-${app}`);
-      return worker.fetch(origin + call.url, {
-        method: call.httpMethod,
-        headers: { 'content-type': 'application/json' },
-        ...(call.body === undefined ? {} : { body: call.body }),
-      }) as unknown as Promise<Response>;
+      return readAtOnce(
+        worker.fetch(origin + call.url, {
+          method: call.httpMethod,
+          headers: { 'content-type': 'application/json' },
+          ...(call.body === undefined ? {} : { body: call.body }),
+        }),
+      );
     });
   async function caller(app: string, path: string, body?: unknown, extraHeaders?: Record<string, string>) {
     const worker = await mf.getWorker(`caller-${app}`);
-    return worker.fetch(origin + path, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: { 'content-type': 'application/json', ...extraHeaders },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    return readAtOnce(
+      worker.fetch(origin + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'content-type': 'application/json', ...extraHeaders },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
   }
   /** One of entry.ts's hooks: its answer, or null when it gives none. */
   async function hook(name: string, body: Record<string, number> = {}): Promise<unknown> {

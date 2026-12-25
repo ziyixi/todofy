@@ -148,56 +148,6 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(catalog.CatalogError):
                 catalog.operation_table_files(moved)
 
-    def test_vault_credentials_follow_the_vault_checklist(self):
-        loaded = public()
-        self.assertEqual(
-            catalog.vault_credentials_region("mailsort", ["GMAIL_CLIENT_ID", "GMAIL_REFRESH_TOKEN"]).splitlines(),
-            [
-                "// prettier-ignore",
-                "export const VAULT_CREDENTIALS = {",
-                "  app: 'mailsort',",
-                "  names: [",
-                "    'GMAIL_CLIENT_ID',",
-                "    'GMAIL_REFRESH_TOKEN',",
-                "  ],",
-                "} as const;",
-            ],
-        )
-        # An exemption nothing needs any more is stale.
-        vaulted = {row["app"] for row in catalog.vault_checklist(loaded) if row["held_in"] in catalog.VAULT_REPORTED}
-        self.assertLessEqual(set(catalog.VAULT_REPORT_EXEMPT), vaulted)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "mailsort/worker/src/ops.ts"
-            source.parent.mkdir(parents=True)
-            source.write_text(
-                "// BEGIN service-catalog vault-credentials\nstale\n// END service-catalog vault-credentials\n"
-            )
-            (root / "mailsort/worker/test").mkdir()
-            (root / "mailsort/worker/test/ops.test.ts").write_text("// BEGIN service-catalog vault-credentials\n")
-            moved = catalog.Catalog(
-                root,
-                {"mailsort": loaded.apps["mailsort"]},
-                {},
-                [],
-                [],
-                [],
-                loaded.operations,
-                platform={"mailsort": loaded.platform["mailsort"]},
-            )
-            generated = catalog.vault_credentials_files(moved)
-            self.assertEqual(list(generated), ["mailsort/worker/src/ops.ts"])
-            self.assertIn("'GMAIL_REFRESH_TOKEN'", generated["mailsort/worker/src/ops.ts"])
-            self.assertNotIn("stale", generated["mailsort/worker/src/ops.ts"])
-            # A second holder, or none for an app with vaulted credentials, is refused.
-            (root / "mailsort/worker/src/copy.ts").write_text(source.read_text())
-            with self.assertRaises(catalog.CatalogError):
-                catalog.vault_credentials_files(moved)
-            (root / "mailsort/worker/src/copy.ts").unlink()
-            source.unlink()
-            with self.assertRaises(catalog.CatalogError):
-                catalog.vault_credentials_files(moved)
-
     def test_capability_reports_name_each_declared_capability_evidence(self):
         loaded = public()
         rows = catalog.capability_reports(loaded)
@@ -459,21 +409,6 @@ class CatalogTests(unittest.TestCase):
             'release_secrets = ["PART"]\n',
             'manual_secrets = ["PART"]\nrelease_secrets = ["PART", "PART"]\n',
             'manual_secrets = ["PART"]\nrelease_secrets = "PART"\n',
-        ]:
-            with self.subTest(extra=extra), self.assertRaises(catalog.CatalogError):
-                catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + extra)))
-
-    def test_derived_secrets_must_be_owner_machine_ones(self):
-        worker = 'role = "Synthetic Worker"\n'
-        catalog.load_catalog(
-            self.fixture(
-                DEMO.replace(worker, worker + 'owner_machine_secrets = ["COPY"]\nderived_secrets = ["COPY"]\n')
-            )
-        )
-        for extra in [
-            'derived_secrets = ["COPY"]\n',
-            'manual_secrets = ["COPY"]\nderived_secrets = ["COPY"]\n',
-            'owner_machine_secrets = ["COPY"]\nderived_secrets = ["COPY", "COPY"]\n',
         ]:
             with self.subTest(extra=extra), self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + extra)))
