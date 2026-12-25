@@ -27,4 +27,6 @@ enum ErrorReason {
   ERROR_REASON_ETAG_MISMATCH = 4;
   // NOT_FOUND (404): RollbackMemory to a revision the memory does not have.
   ERROR_REASON_REVISION_NOT_FOUND = 5;
+  // INVALID_ARGUMENT (400): one or more target memory_ids in `related` or `merged_into` do not exist.
+  ERROR_REASON_LINK_TARGET_NOT_FOUND = 6;
 }

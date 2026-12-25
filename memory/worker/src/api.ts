@@ -6,7 +6,6 @@ import type { StoreHost } from '@ziyixi/backup-kit/store';
 import { storeBackupHandlers } from '@ziyixi/backup-kit/store-api';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import {
-  Memory_State as State,
   MemorySchema,
   type Memory,
   type Memory_Change as Change,
@@ -42,6 +41,7 @@ import {
   topicListText,
   topicNames,
 } from './list.ts';
+import { backlinkMessages, relatedMessages, stateOf } from './links.ts';
 import {
   deleteMemory,
   etagOf,
@@ -74,11 +74,6 @@ function bad(message: string): never {
 
 const writing = ({ env, request, now }: Call): Writing => ({ store: env.store, writer: callerOf(request), now });
 
-function stateOf(row: MemoryRow, today: string): State {
-  if (row.retired === 1) return State.RETIRED;
-  return holds(row, today) ? State.ACTIVE : State.EXPIRED;
-}
-
 /** What a reader needs of a memory; the rest is for the page. */
 function briefMessage(row: MemoryRow, today: string): Memory {
   return create(MemorySchema, {
@@ -93,7 +88,18 @@ function briefMessage(row: MemoryRow, today: string): Memory {
     newsletter: row.newsletter === 1,
     mutes: listOf(row.mutes),
     state: stateOf(row, today),
+    related: listOf(row.related),
+    mergedInto: row.merged_into,
   });
+}
+
+/** Exact-name lookup view for an assistant: brief fields plus cues and etag for safe edits/Dream. */
+function exactBriefMessage(row: MemoryRow, today: string): Memory {
+  return {
+    ...briefMessage(row, today),
+    cues: listOf(row.cues),
+    etag: etagOf(row),
+  };
 }
 
 function memoryMessage(row: MemoryRow, today: string): Memory {
@@ -136,8 +142,9 @@ function wholeList(call: Call, scheduled: boolean, includeTidy: boolean): Recall
   const { env, now } = call;
   const today = ownerDay(now);
   const rows = env.store.memories().filter((row) => holds(row, today));
+  const linked = env.store.linkedIds();
   return create(RecallMemoriesResponseSchema, {
-    list: listText(rows, now),
+    list: listText(rows, now, undefined, linked),
     hint: rows.length === 0 ? EMPTY_HINT : LIST_HINT,
     tidy: tidyFor(call, rows, scheduled, includeTidy),
   });
@@ -148,7 +155,8 @@ function topicList(call: Call, topic: string, includeTidy: boolean): RecallMemor
   const { env, now } = call;
   const today = ownerDay(now);
   const rows = env.store.memories().filter((row) => holds(row, today));
-  const list = topicListText(rows, topic, now);
+  const linked = env.store.linkedIds();
+  const list = topicListText(rows, topic, now, undefined, linked);
   return create(RecallMemoriesResponseSchema, {
     list,
     hint: list === '' ? missingTopicHint(topicNames(rows)) : TOPIC_HINT,
@@ -156,18 +164,29 @@ function topicList(call: Call, topic: string, includeTidy: boolean): RecallMemor
   });
 }
 
-/** What matches a sentence among what holds; a memory asked for by its name in whatever state it is. */
+/** What matches a sentence among what holds; a memory asked for by its name in whatever state it is, with 1-hop links. */
 function found(call: Call, query: string, includeTidy: boolean): RecallMemoriesResponse {
   const today = ownerDay(call.now);
   const id = query.replace(/^memories\//, '');
   const all = call.env.store.memories();
   const active = all.filter((row) => holds(row, today));
+  const exact = all.find((row) => row.id === id);
   const rows = all.filter((row) => row.id === id || holds(row, today));
-  const memories = matches(rows.map(worded), query).map(({ row }) => briefMessage(row, today));
+  const matched = matches(rows.map(worded), query);
+  const memories = matched.map(({ row }) =>
+    exact !== undefined && row.id === exact.id ? exactBriefMessage(row, today) : briefMessage(row, today),
+  );
+  const byId = exact === undefined ? null : new Map(all.map((row) => [row.id, row]));
+  const related =
+    exact === undefined || byId === null ? [] : relatedMessages(call.env.store.relatedOf(exact.id), byId, today);
+  const referencedBy =
+    exact === undefined || byId === null ? [] : backlinkMessages(call.env.store.referencedBy(exact.id), byId, today);
   return create(RecallMemoriesResponseSchema, {
     memories,
     hint: memories.length === 0 ? NOTHING_HINT : '',
     tidy: tidyFor(call, active, false, includeTidy),
+    related,
+    referencedBy,
   });
 }
 

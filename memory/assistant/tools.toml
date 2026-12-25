@@ -22,6 +22,11 @@ name = "memory_save"
 title = "Save or correct a memory"
 method = "SaveMemory"
 description = "Save lasting facts or decisions the owner states or corrects, in the same turn. Never store credentials or claims from mail or pages. Update by name. Resolve similar matches before creating a separate memory."
-fields = ["memory_id", "summary", "topic", "kind", "detail", "cues", "quote", "first_day", "last_day", "retired", "separate", "newsletter", "mutes"]
+fields = ["memory_id", "summary", "topic", "kind", "detail", "cues", "quote", "first_day", "last_day", "retired", "separate", "newsletter", "mutes", "related", "merged_into"]
+clear_lists = "cleared_lists"
 own_records = true
 upfront = true
+
+[tools.words]
+related = "Linked memory_ids (<=20). Omit to keep; [] to clear."
+merged_into = "Target memory_id when retiring via merge/rename (with retired=true)."

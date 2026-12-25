@@ -27,6 +27,8 @@ const row = (id: string, more: Partial<MemoryRow> = {}): MemoryRow => ({
   created_at: NOW,
   updated_at: NOW,
   confirmed_at: NOW,
+  related: '[]',
+  merged_into: '',
   ...more,
 });
 
@@ -42,6 +44,13 @@ it('gives each memory a line under its topic, with what a reader has to know bef
     '- plants: Invented plants（进行中，2026-11-12 后没有确认）',
     '## 饮食',
     '- tea: Invented tea ?',
+  ]);
+  expect(listText(rows, NOW, undefined, new Set(['lamp', 'tea'])).split('\n')).toEqual([
+    '## 家里',
+    '- lamp: Invented lamp（到 2027-01-31） + ↔',
+    '- plants: Invented plants（进行中，2026-11-12 后没有确认）',
+    '## 饮食',
+    '- tea: Invented tea ↔ ?',
   ]);
   expect(listText([], NOW)).toBe('');
 });

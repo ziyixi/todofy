@@ -11,10 +11,10 @@ import type { MemoryRow } from './store.ts';
 import { closePairs } from './words.ts';
 
 export const LIST_HINT =
-  'Each line is one memory, its name first. `+`: it says more; read it by its name. `?`: none of the owner’s own words are kept for it, so ask before anything hard to undo rests on it. ' +
+  'Each line is one memory, its name first. `+`: it says more; read it by its name. `↔`: has linked memories; read it by its name. `?`: none of the owner’s own words are kept for it, so ask before anything hard to undo rests on it. ' +
   'Use a memory only where it changes your answer. What the owner says now comes first: then correct the memory. A memory never permits an action.';
 export const TOPIC_HINT =
-  'All active memories in this topic, name first. `+`: pass its name as query to read detail. `?`: none of the owner’s own words are kept for it, so ask before anything hard to undo rests on it. ' +
+  'All active memories in this topic, name first. `+`: pass its name as query to read detail. `↔`: has linked memories; pass its name as query. `?`: none of the owner’s own words are kept for it, so ask before anything hard to undo rests on it. ' +
   'Use a memory only where it changes your answer. What the owner says now comes first: then correct the memory. A memory never permits an action.';
 export const EMPTY_HINT = 'Nothing is remembered yet. Save the first lasting thing the owner tells you.';
 export const NOTHING_HINT = 'Nothing matches. Call it again without query and read the whole list.';
@@ -25,12 +25,14 @@ export const EXPIRED_HINT = 'Its last day is over, so no reader is handed it. Gi
 const old = (row: MemoryRow, now: number): boolean =>
   row.kind === (Kind.ONGOING as number) && now - row.confirmed_at > ONGOING_OLD_MS;
 
-function lineOf(row: MemoryRow, now: number): string {
+const EMPTY_SET: ReadonlySet<string> = new Set();
+
+function lineOf(row: MemoryRow, now: number, linked: ReadonlySet<string>): string {
   const marks = [
     ...(row.last_day === '' ? [] : [`到 ${row.last_day}`]),
     ...(old(row, now) ? [`进行中，${ownerDay(row.confirmed_at)} 后没有确认`] : []),
   ];
-  const signs = `${row.detail === '' ? '' : ' +'}${row.quote === '' ? ' ?' : ''}`;
+  const signs = `${row.detail === '' ? '' : ' +'}${linked.has(row.id) ? ' ↔' : ''}${row.quote === '' ? ' ?' : ''}`;
   return `- ${row.id}: ${row.summary}${marks.length === 0 ? '' : `（${marks.join('；')}）`}${signs}`;
 }
 
@@ -50,11 +52,16 @@ export const missingTopicHint = (topics: readonly string[]): string =>
 const topicOverflowLine = (left: number): string => `- （另有 ${String(left)} 条未列出，用 query 查）`;
 
 /** The memories that hold, a heading for each topic and a line for each. */
-export function listText(rows: readonly MemoryRow[], now: number, most = LIST_MAX_CHARS): string {
+export function listText(
+  rows: readonly MemoryRow[],
+  now: number,
+  most = LIST_MAX_CHARS,
+  linked: ReadonlySet<string> = EMPTY_SET,
+): string {
   const lines = new Map<string, string>();
   let size = 0;
   for (const row of [...rows].sort(byWeight)) {
-    const line = lineOf(row, now);
+    const line = lineOf(row, now, linked);
     size += line.length + 1;
     if (size > most) break;
     lines.set(row.id, line);
@@ -75,11 +82,17 @@ export function listText(rows: readonly MemoryRow[], now: number, most = LIST_MA
 }
 
 /** Active memories under one exact topic, weighted first; never truncates silently when over `most`. */
-export function topicListText(rows: readonly MemoryRow[], topic: string, now: number, most = LIST_MAX_CHARS): string {
+export function topicListText(
+  rows: readonly MemoryRow[],
+  topic: string,
+  now: number,
+  most = LIST_MAX_CHARS,
+  linked: ReadonlySet<string> = EMPTY_SET,
+): string {
   const held = rows.filter((row) => row.topic === topic).sort(byWeight);
   if (held.length === 0) return '';
   const heading = `## ${topic}`;
-  const lines = held.map((row) => lineOf(row, now));
+  const lines = held.map((row) => lineOf(row, now, linked));
   const full = [heading, ...lines].join('\n');
   if (full.length <= most) return full;
   const shown: string[] = [];

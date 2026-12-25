@@ -115,6 +115,8 @@ message Binding {
   string body = 3 [(google.api.field_behavior) = OPTIONAL];
   // The request's field mask, which the caller fills with the body's fields it was given; empty for none.
   string mask = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Request repeated-string field receiving names of body array fields passed as empty `[]` by MCP callers.
+  string cleared_lists = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // What a call does.

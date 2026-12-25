@@ -88,6 +88,38 @@ it('sends of an update only what was given, with the mask that says so', async (
   ]);
 });
 
+it('maps empty arrays on memory_save into cleared_lists without exposing cleared_lists to the assistant', async () => {
+  const calls: Call[] = [];
+  const env = {
+    ASSISTANT_MEMORY: {
+      async fetch(request: Request) {
+        const { pathname, search } = new URL(request.url);
+        calls.push({
+          line: `${request.method} ${pathname}${decodeURIComponent(search)}`,
+          body: JSON.parse(await request.text()) as unknown,
+        });
+        return Response.json({ outcome: 'changed' });
+      },
+    } as unknown as Fetcher,
+  };
+  const listed = await listTools('synthetic-memory', (server) => {
+    registerDeclaredTools(server, env);
+  });
+  const save = listed.find((item) => item.name === 'memory_save');
+  const properties = (save?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties;
+  expect(properties).toHaveProperty('related');
+  expect(properties).not.toHaveProperty('cleared_lists');
+  const call = createToolCaller('synthetic-memory', (server) => {
+    registerDeclaredTools(server, env);
+  });
+  await call('memory_save', { memory_id: 'lamp', related: [] });
+  await call('memory_save', { memory_id: 'lamp', summary: 'Warm bulb' });
+  expect(calls).toEqual([
+    { line: 'POST /api/v1/memories:saveMemory', body: { memory_id: 'lamp', related: [], cleared_lists: ['related'] } },
+    { line: 'POST /api/v1/memories:saveMemory', body: { memory_id: 'lamp', summary: 'Warm bulb' } },
+  ]);
+});
+
 it('refuses, before the app is asked, a field that is not open and a name of another form', async () => {
   const { calls, call } = echo();
   const update = { watch: { name: WATCH, etag: 'one', notify_policy: 'urgent' }, request_id: uuid(1) };

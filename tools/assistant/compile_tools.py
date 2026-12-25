@@ -40,7 +40,7 @@ from methods import (
 
 TABLE_KEYS = {"service", "tools", "words"}
 FLAGS = ("untrusted", "upfront", "own_records")
-TOOL_KEYS = {"name", "title", "description", "method", "fields", "required", "words", *FLAGS}
+TOOL_KEYS = {"name", "title", "description", "method", "fields", "required", "words", "clear_lists", *FLAGS}
 TOOLS_MAX = 40
 # What a tool's effect is to the assistant (assistant.tools.v1.Effect), by the proto's (common.effect.v1.Effect).
 TOOL_EFFECTS = {
@@ -143,6 +143,17 @@ def compiled_tool(api: Api, given: dict[str, Any], shared: dict[str, str], used:
     fields = given.get("fields", [])
     if binding["mask"] and binding["mask"] in fields:
         raise MethodsError(f"{where}: {binding['mask']} is filled from the fields a call gives: do not open it")
+    clear_lists = given.get("clear_lists")
+    if clear_lists is not None:
+        clear_name = text(given, "clear_lists", where)
+        if binding["body"] != "*":
+            raise MethodsError(f"{where}: clear_lists needs a method with body: *")
+        target = next((f for f in request.get("field", []) if f["name"] == clear_name), None)
+        if target is None or target.get("label") != "LABEL_REPEATED" or target.get("type") != "TYPE_STRING":
+            raise MethodsError(f"{where}: clear_lists must name a repeated string field of the request")
+        if clear_name in {path.partition(".")[0] for path in fields}:
+            raise MethodsError(f"{where}: {clear_name} is filled from empty lists a call gives: do not open it")
+        binding = {**binding, "cleared_lists": clear_name}
     left_out = [
         field["name"]
         for field in request.get("field", [])
