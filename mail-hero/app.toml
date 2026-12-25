@@ -279,6 +279,7 @@ loss_text = "再涨下去，以后会收不进新邮件"
 repair = "self"
 stage = "mail-to-task/ingest"
 note = "保留规则会自己清理到期的旧邮件；过了 85% 再请你决定。"
+test = "mail-hero/faults/status.fault.test.ts"
 
 [[signals]]
 code = "capacity_85"
@@ -290,6 +291,7 @@ owner_step = "决定删不删更早的旧邮件；在「邮件 › 收件」的�
 caused_by = [{ code = "capacity_95" }]
 stage = "mail-to-task/ingest"
 note = "删邮件找不回来，所以只由你点头。还没处理完的邮件不会被清理。"
+test = "mail-hero/faults/status.fault.test.ts"
 
 [[signals]]
 code = "capacity_95"
@@ -301,6 +303,7 @@ repair = "owner"
 owner_step = "删掉更早的旧邮件；在「邮件 › 收件」的设置里能先看清单"
 stage = "mail-to-task/ingest"
 note = "删邮件找不回来，所以只由你点头。还没处理完的邮件不会被清理。"
+test = "mail-hero/faults/status.fault.test.ts"
 
 [[signals]]
 code = "parse_failed"
@@ -414,3 +417,4 @@ loss_text = "暂停到期后，旧快照里的邮件会被清掉"
 repair = "owner"
 owner_step = "决定留不留旧快照里的邮件；不留就等它到期自己清理"
 note = "Dropbox 里有另一条更早的快照链（迁到新账户，或协调器丢了状态），可能是那些邮件仅有的一份，所以先停 60 天不清理。指标 hold_days_left 是还剩几天。需要时按 mail-hero/docs/native-backup.md 下载并恢复。"
+test = "mail-hero/faults/status.fault.test.ts"

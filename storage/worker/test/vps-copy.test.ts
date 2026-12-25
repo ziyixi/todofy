@@ -236,6 +236,16 @@ describe('the second copy of a VPS backup', () => {
     expect(state()).toMatchObject({ errors: 0, copied: PREFIX, run: null });
   });
 
+  it('aborts the pipe instead of hanging when R2 rejects before reading the stream', async () => {
+    const { deps, bucket, state } = setup(1);
+    vi.spyOn(bucket, 'put').mockRejectedValueOnce(new Error('synthetic R2 rejection'));
+    await copyStep(deps, NOW);
+    expect(state()).toMatchObject({ errors: 1, copied: null, run: { next: 0 } });
+    expect(lines.at(-1)).toMatchObject({ failed: 'provider_error', next: 0 });
+    await copyStep(deps, state().due);
+    expect(state()).toMatchObject({ errors: 0, copied: PREFIX, run: null });
+  });
+
   it('copies every part under vps-copies/, the manifest last, and then waits for the next backup', async () => {
     const { deps, bucket, source, state } = setup(3);
     expect(copyDue(state())).toBe(NOW);

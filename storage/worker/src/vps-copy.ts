@@ -131,8 +131,8 @@ export async function copyPart(
       httpMetadata: { contentType },
     });
   } catch (error) {
-    if (error instanceof DependencyTimeout) {
-      // Without a reader workerd may never settle the pipe or its digest, even after abort.
+    if (error instanceof DependencyTimeout || !counted.ended()) {
+      // Without a reader that drained the stream, workerd may never settle the pipe or its digest, even after abort.
       void pumping.catch(() => undefined);
       stop.abort(error);
       throw error;

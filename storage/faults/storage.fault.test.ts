@@ -1,93 +1,15 @@
 /** Keeping other apps' files while Dropbox, R2, Access or Home fails: the production bundle and its real storage. */
 import { createHash } from 'node:crypto';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
-import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { Namespace_Tier } from '@ziyixi/proto/storage/ui/v1/overview_pb';
-import {
-  blackhole,
-  callReal,
-  expect,
-  expectCall,
-  fail,
-  onCall,
-  reply,
-  serviceTest,
-  trickle,
-  waitFor,
-  type RawReply,
-  type RawRequest,
-  type RunningService,
-  type ServiceTestContext,
-} from '@ziyixi/service-test';
+import { blackhole, callReal, expect, expectCall, fail, serviceTest, trickle, waitFor } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
-import { FakeDropbox, HASH } from '../worker/test/runtime/fake-dropbox.ts';
+import { HASH } from '../worker/test/runtime/fake-dropbox.ts';
+import { appKey, connect, dropbox, HOUR, MINUTE, read, write } from './support.ts';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const API = 'https://api.dropboxapi.com';
-const CONTENT = 'https://content.dropboxapi.com';
 const FILE = '/namespaces/sample/notes.txt';
-
-/** The fake Dropbox behind the hosts Storage calls, and its upload route: `answer` is what that does by default. */
-function dropbox(mockHost: ServiceTestContext['mockHost']) {
-  const fake = new FakeDropbox();
-  const answer = (origin: string, path: string, verb: string) =>
-    reply<RawRequest, RawReply>(async ({ headers, body }) => {
-      const sent = verb === 'GET' ? {} : { body: body.slice() };
-      const request = new Request(`${origin}${path}`, { method: verb, headers, ...sent });
-      const response = await fake.fetch(request);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      return { status: response.status, headers: Object.fromEntries(response.headers), body: bytes };
-    });
-  const route = (origin: string, path: string, verb = 'POST') => {
-    const method = mockHost(origin, verb, path);
-    const byDefault = answer(origin, path, verb);
-    onCall(method).willByDefault(byDefault);
-    return { method, answer: byDefault };
-  };
-  const tokens = route(API, '/oauth2/token');
-  route(CONTENT, '/2/files/upload_session/start');
-  route(API, '/2/users/get_space_usage');
-  route(API, '/2/files/list_folder/continue');
-  route(API, '/2/files/upload_session/start_batch');
-  route(CONTENT, '/2/files/upload_session/append_batch');
-  route(API, '/2/files/upload_session/finish_batch_v2');
-  route(API, '/2/files/get_metadata');
-  route(API, '/2/files/list_folder');
-  route(CONTENT, '/2/files/download', 'GET');
-  return { fake, tokens, uploads: route(CONTENT, '/2/files/upload') };
-}
-
-/** Connect the provider before a new account accepts an authorization change. */
-async function connect(service: RunningService): Promise<void> {
-  const owner = service.client(StorageUiService);
-  const { authorizeUrl } = await owner.connectDropbox({ name: 'dropbox', appKey: 'syntheticappkey' });
-  const state = new URL(authorizeUrl).searchParams.get('state') ?? '';
-  expect((await service.fetch(`/api/dropbox/callback?state=${state}&code=synthetic-code`)).status).toBe(303);
-}
-
-async function appKey(service: RunningService): Promise<string> {
-  await connect(service);
-  const owner = service.client(StorageUiService);
-  const client = { label: 'Synthetic', namespace: 'sample', access: Client_Access.READ_WRITE };
-  return (await owner.createClient({ requestId: crypto.randomUUID(), client })).apiKey;
-}
-
-const write = (service: RunningService, key: string, text: string): Promise<Response> =>
-  service.fetch('/api/storage/v1/content?key=notes.txt', {
-    method: 'PUT',
-    headers: { authorization: `Bearer ${key}`, 'if-none-match': '*' },
-    body: text,
-  });
-const read = async (service: RunningService, key: string): Promise<string> => {
-  const response = await service.fetch('/api/storage/v1/content?key=notes.txt', {
-    headers: { authorization: `Bearer ${key}` },
-  });
-  expect(response.status).toBe(200);
-  return response.text();
-};
 
 serviceTest("keeps an app's file and its key over a restart", async ({ mockHost, start }) => {
   dropbox(mockHost);

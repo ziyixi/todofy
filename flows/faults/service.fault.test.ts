@@ -17,6 +17,7 @@ import {
   expectCall,
   fail,
   reply,
+  replyError,
   serviceTest,
   waitFor,
   type RunningService,
@@ -24,7 +25,7 @@ import {
 } from '@ziyixi/service-test';
 import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
-import { status, statusFaults } from '@ziyixi/service-test/status';
+import { causes, reported, status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTE = 60_000;
@@ -370,6 +371,54 @@ serviceTest('makes one task for each failure of a watch that began from the star
   const runs = await endedRuns(service, watch.listWatches, 'page_broken', 1);
   expect(runs.get('坏掉的页面')).toMatchObject({ state: State.DONE });
   expect(sent()).toEqual(['检查网页监视 坏掉的页面|网页检查连续失败\n\nhttps://watch.ziyixi.science/watches/broken']);
+});
+
+serviceTest('tells Home when a run fails, naming the step failure', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  fakeWatch(test);
+  const books = test.mock('books', BooksUiService);
+  expectCall(books.createBook).willRepeatedly(replyError('INVALID_ARGUMENT', 'BAD_REQUEST'));
+  const service = await test.start();
+  await waitReady(service);
+  expect(await reported(service)).not.toContain('run_failed');
+  const started = await api(service).startRun({
+    parent: 'flows/paper',
+    inputs: { link: PAPER_URL },
+    requestId: '00000000-0000-4000-8000-000000000091',
+  });
+  await eventually(async () => {
+    await service.advanceClock(MINUTE);
+    expect((await api(service).getRun({ name: started.name })).state).toBe(State.FAILED);
+  });
+  expect(await reported(service)).toContain('run_failed');
+  expect(await causes(service, 'run_failed')).toEqual(['bad_request']);
+});
+
+serviceTest('tells Home when source polling keeps failing for two hours, until Watch answers again', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const watch = test.mock('watch', WatchUiService);
+  expectCall(watch.listChanges).willRepeatedly(reply({ changes: [] }));
+  expectCall(watch.listWatches).willRepeatedly(reply({ watches: [] }));
+  const service = await test.start();
+  await waitReady(service);
+  await eventually(async () => {
+    await service.advanceClock(MINUTE);
+    expect(await reported(service)).not.toContain('start_stuck');
+  });
+  expectCall(watch.listChanges).willRepeatedly(fail('unavailable'));
+  expectCall(watch.listWatches).willRepeatedly(fail('unavailable'));
+  await service.advanceClock(2.5 * HOUR);
+  await eventually(async () => {
+    await service.advanceClock(MINUTE);
+    expect(await reported(service)).toContain('start_stuck');
+  });
+  expect(await causes(service, 'start_stuck')).toContain('unavailable');
+  expectCall(watch.listChanges).willRepeatedly(reply({ changes: [] }));
+  expectCall(watch.listWatches).willRepeatedly(reply({ watches: [] }));
+  await eventually(async () => {
+    await service.advanceClock(6 * MINUTE);
+    expect(await reported(service)).not.toContain('start_stuck');
+  });
 });
 
 loginFaults('https://flows.ziyixi.science/', ({ binding }) => {

@@ -1,17 +1,20 @@
 /** What Mail Hero tells Home of itself: each error raised by what causes it, and gone with it. */
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import {
+  act,
   blackhole,
   eventually,
   expect,
   expectCall,
   fail,
+  onCall,
+  reply,
   replyHttp,
   serviceTest,
   type RunningService,
 } from '@ziyixi/service-test';
 import { causes, reported } from '@ziyixi/service-test/status';
-import { DAY, delivered, env, forwarding, mail, MINUTES, opened, storage, target } from './mail.ts';
+import { DAY, delivered, env, forwarding, mail, MINUTES, opened, quiet, storage, target } from './mail.ts';
 
 const HOUR = 60 * MINUTES;
 
@@ -135,4 +138,95 @@ serviceTest('says for as long as a snapshot holds the writes', async (test) => {
     await service.advanceClock(MINUTES);
     expect(await reported(service)).not.toContain('backup_active');
   });
+});
+
+for (const [baseline, code] of [
+  [699_000_000, 'capacity_70'],
+  [849_000_000, 'capacity_85'],
+  [949_000_000, 'capacity_95'],
+] as const)
+  serviceTest(`warns once real mail pushes storage past ${code}`, async (test) => {
+    quiet(test);
+    const service = await test.start({ env });
+    await service.sql(
+      'DB',
+      'UPDATE app_settings SET logical_bytes = ?, logical_limit_bytes = ? WHERE id = 1',
+      baseline,
+      1_000_000_000,
+    );
+    await opened(service);
+    expect(await reported(service)).not.toContain(code);
+
+    const subject = `fill-${code}`;
+    await service.receiveMail({ ...mail(subject), raw: mail(subject).raw + 'a'.repeat(1_000_000) });
+    await eventually(async () => {
+      await service.advanceClock(2000);
+      const rows = await service.sql('DB', 'SELECT parse_state FROM messages');
+      expect(rows[0]?.['parse_state']).toBe('ready');
+    });
+    await service.advanceClock(DAY);
+    await eventually(async () => {
+      await service.advanceClock(2000);
+      expect(await reported(service)).toContain(code);
+    });
+  });
+
+serviceTest('holds second-copy retention when Dropbox holds snapshots from a newer lineage', async (test) => {
+  const objects = new Map<string, { size_bytes: number; content_hash: string; body?: string }>();
+  const metadata = (key: string) => {
+    const object = objects.get(key);
+    return object === undefined
+      ? null
+      : { key, revision: '1', size_bytes: object.size_bytes, content_hash: object.content_hash };
+  };
+  onCall(test.binding('BACKUP_COPIES')).willByDefault(
+    act(({ method, args = [] }) => {
+      const key = String(args[0]);
+      if (method === 'stat') return reply(metadata(key));
+      if (method === 'list') {
+        const keys = [...objects.keys()].filter((name) => name.startsWith(key) && name > String(args[1])).sort();
+        const page = Number(args[2]);
+        const cursor = keys.length > page ? keys[page - 1] : '';
+        return reply({ objects: keys.slice(0, page).map(metadata), next_cursor: cursor });
+      }
+      if (method === 'create') {
+        if (objects.has(key)) return fail('REVISION_CONFLICT');
+        objects.set(key, { size_bytes: Number(args[1]), content_hash: String(args[2]) });
+        return reply(metadata(key));
+      }
+      if (method === 'get') {
+        const object = objects.get(key);
+        return reply(object?.body === undefined ? null : { metadata: metadata(key), body: object.body });
+      }
+      if (method === 'provenBackup') return reply(null);
+      if (method === 'retire') return reply({});
+      return fail('UNIMPLEMENTED');
+    }),
+  );
+  onCall(test.binding('TIERS')).willByDefault(reply({ arrival_count: 0 }));
+
+  const service = await test.start({ env });
+  await opened(service);
+  await service.receiveMail(mail('lineage-check'));
+  await eventually(async () => {
+    await service.advanceClock(2000);
+    const rows = await service.sql('DB', 'SELECT parse_state FROM messages');
+    expect(rows[0]?.['parse_state']).toBe('ready');
+  });
+  for (let day = 1; day <= 7; day++) {
+    const date = new Date(Date.now() - (day + 2) * DAY).toISOString().slice(0, 10);
+    const id = `00000000-0000-4000-8000-00000000000${day.toString()}`;
+    const body = JSON.stringify({ format: 'mailhero.native-backup.v2', version: 2, cut_seq: 999_999, files: [] });
+    objects.set(`snapshots-v2/${date}/${id}/manifest.json`, {
+      size_bytes: Buffer.byteLength(body),
+      content_hash: '0'.repeat(64),
+      body,
+    });
+  }
+
+  await service.restart({ env: { ...env, NATIVE_BACKUP_ENABLED: 'true' } });
+  await service.advanceClock(DAY);
+  await tells(service, 'second_copy_retention_held', 2000);
+  await service.advanceClock(61 * DAY);
+  expect(await reported(service)).not.toContain('second_copy_retention_held');
 });

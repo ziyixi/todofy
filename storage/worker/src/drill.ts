@@ -419,6 +419,7 @@ export function measured(body: ReadableStream<Uint8Array>, part: Pick<PlanPart, 
   const hasher = new crypto.DigestStream('SHA-256');
   const writer = hasher.getWriter();
   let size = 0;
+  let done = false;
   let failure: Error | null = null;
   const stream = new ReadableStream<Uint8Array>(
     {
@@ -432,6 +433,7 @@ export function measured(body: ReadableStream<Uint8Array>, part: Pick<PlanPart, 
           return;
         }
         if (chunk.done) {
+          done = true;
           await writer.close();
           controller.close();
           return;
@@ -454,6 +456,8 @@ export function measured(body: ReadableStream<Uint8Array>, part: Pick<PlanPart, 
   );
   return {
     stream,
+    /** Whether the source stream reached EOF or failed on its own (false if the sink rejected early). */
+    ended: (): boolean => done || failure !== null,
     /** The failure the body itself raised (the provider, or too many bytes), if any. */
     failure: (): Error | null => failure,
     async checked(): Promise<void> {

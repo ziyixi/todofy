@@ -197,6 +197,30 @@ serviceTest('shows Home a failed release, and the last one that was published', 
   });
 });
 
+serviceTest('shows Home a blocked release when a content gate stops it', async (test) => {
+  published(test, {
+    runs: [run(12, { conclusion: 'failure' })],
+    states: { 12: { state: 'failure', description: 'SYNC_GATE_BLOCKED' } },
+  });
+  const service = await test.start();
+  expect((await status(service)).signals.map(({ code }) => code)).toContain('website_sync_blocked');
+  expect(await service.call(website, 'getSyncStatus', {})).toMatchObject({
+    latest_attempt: { state: 'blocked', error_code: 'sync_gate_blocked' },
+  });
+});
+
+serviceTest('shows Home an unconfirmed release when GitHub has no matching receipt', async (test) => {
+  published(test, {
+    runs: [run(12, { conclusion: 'success' })],
+    states: { 12: { state: 'pending', description: 'SYNC_DEPLOYING' } },
+  });
+  const service = await test.start();
+  expect((await status(service)).signals.map(({ code }) => code)).toContain('website_sync_unconfirmed');
+  expect(await service.call(website, 'getSyncStatus', {})).toMatchObject({
+    latest_attempt: { state: 'unconfirmed', error_code: 'sync_receipt_missing' },
+  });
+});
+
 serviceTest('has nothing for the public', async ({ start }) => {
   const service = await start();
   for (const path of ['/', '/api/status', '/sync']) {

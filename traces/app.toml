@@ -99,6 +99,7 @@ loss = "now"
 loss_text = "请求追踪收不到新记录；各应用自己不受影响"
 repair = "claude"
 note = "发来的数据都被拒收。重新发布请求追踪：发布会从现有密钥算出令牌并写入。"
+test = "traces/faults/traces.fault.test.ts"
 
 [[signals]]
 code = "ingest_silent"
@@ -108,6 +109,7 @@ loss_text = "这几小时的请求没有追踪记录；各应用不受影响"
 repair = "claude"
 caused_by = [{ code = "ingest_not_configured" }]
 note = "以前有数据，最近三小时没有。看 Cloudflare 账户里的追踪导出目标还在不在；重新发布请求追踪会重新登记它。"
+test = "traces/faults/traces.fault.test.ts"
 
 [[signals]]
 code = "archive_late"
@@ -117,3 +119,4 @@ loss_text = "那一天的追踪还只有一份"
 repair = "claude"
 caused_by = [{ code = "maintenance_mode" }]
 note = "指标 days 是最早那天等了几天；数据还在库里，没有丢。指标里 cause_ 开头的是归档那一步的错误码；写入恢复后自己补上。"
+test = "traces/faults/traces.fault.test.ts"

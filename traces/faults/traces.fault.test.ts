@@ -15,7 +15,7 @@ import {
   type RunningService,
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { causes, reported, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 import { otlpExport } from '../worker/test/spans.ts';
 
@@ -95,6 +95,44 @@ serviceTest('archives a closed day although R2 once never answered', async ({ bi
   await service.advanceClock(10 * MINUTE);
   await service.logged(/"archive":\{"day"/u);
 });
+
+serviceTest('tells Home when no ingest token is configured', async ({ binding, start }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+  const service = await start({ env: { INGEST_TOKEN_SHA256: '' } });
+  expect(await send(service, 1)).toBe(401);
+  expect(await reported(service)).toContain('ingest_not_configured');
+});
+
+serviceTest('tells Home when exports stop for three hours, until another arrives', async ({ binding, start }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+  const service = await start();
+  expect(await reported(service)).not.toContain('ingest_silent');
+  expect(await send(service, 1)).toBe(200);
+  expect(await reported(service)).not.toContain('ingest_silent');
+  await service.advanceClock(3 * HOUR + MINUTE);
+  expect(await reported(service)).toContain('ingest_silent');
+  expect(await send(service, 2, Date.now() + 3 * HOUR + MINUTE)).toBe(200);
+  expect(await reported(service)).not.toContain('ingest_silent');
+});
+
+serviceTest(
+  'tells Home when a closed day stays unarchived for two days, until R2 recovers',
+  async ({ binding, start }) => {
+    fakeBackupCopies(binding('BACKUP_COPIES'));
+    expectCall(binding('BACKUPS'), { method: 'put' }).willRepeatedly(fail());
+    const service = await start();
+    expect(await send(service, 1)).toBe(200);
+    await service.advanceClock(3 * DAY);
+    await service.logged(/"archive":\{"error":"archive"/u);
+    expect(await reported(service)).toContain('archive_late');
+    expect(await causes(service, 'archive_late')).toEqual(['archive_storage_error']);
+    expectCall(binding('BACKUPS'), { method: 'put' }).willRepeatedly(callReal());
+    await service.advanceClock(15 * MINUTE);
+    await eventually(async () => {
+      expect(await reported(service)).not.toContain('archive_late');
+    });
+  },
+);
 
 backupFaults({
   fill: async (service) => {

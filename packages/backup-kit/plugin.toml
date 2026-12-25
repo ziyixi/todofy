@@ -53,6 +53,7 @@ loss = "later"
 loss_text = "不知道最新的备份能不能用"
 repair = "op"
 op = "backup_verify"
+test = "dashboard/faults/signals.fault.test.ts"
 note = "到了该校验的日子。校验跑不完时，看那次运行的错误码和它在核对的备份。"
 
 [[signals]]
