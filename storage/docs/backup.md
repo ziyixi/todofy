@@ -53,7 +53,9 @@ binding to another app; "Infra apply" creates the bucket (`infra/storage.tf`).
   overview carries the same status as `backup`, and the console shows the job beside the Dropbox connection.
 
 These backups hold key hashes, labels, namespaces, counts and times: no file content, no provider token. The bucket also
-holds the [second copies](vps-backup.md#the-second-copy) of the VPS's backups (`vps-copies/`), which are private data. Keep it private and keep downloads outside the repository.
+holds the [second copies](vps-backup.md#the-second-copy) of the VPS's backups (`vps-copies/`) and, until the owner lets
+them go, those of a removed service (`kv-copies/`), which nothing writes or prunes any more. Both are private data. Keep
+it private and keep downloads outside the repository.
 
 ## Automatic recovery from the second copy
 

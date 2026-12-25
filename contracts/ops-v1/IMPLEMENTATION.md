@@ -495,7 +495,7 @@ until the job's first step and `running` until it ends; the step that stores the
 Sources: `storage/worker/src/ops.ts`, `ops-status.ts` and `op-runs.ts`. `status()` reads StorageState's own SQLite
 and KV (the settings rows, the namespace totals by tier, the backup and restore state), never Dropbox, and re-arms a
 missing Alarm when the object starts. Counters are `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`,
-`quota_limit_bytes`, known `backup_age_seconds`, and those of the restore drills, the VPS, KV and code backups and their
+`quota_limit_bytes`, known `backup_age_seconds`, and those of the restore drills, the VPS and code backups and their
 retention (`ops-status.ts`). An unfinished restore sets maintenance/down, and `runOp` and `getOpRun` reject with
 `unavailable` until it is done. There is no guard; `setGuard` is refused with `invalid_input`.
 With capability `op_catalog` it runs `scan_sizes`, the read-only object scan, at most once per UTC day from its Alarm,

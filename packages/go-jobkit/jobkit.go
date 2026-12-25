@@ -1,7 +1,7 @@
 // Package gojobkit provides standard-library helpers for Go VPS batch jobs, mirroring packages/py-jobkit:
 // fixed failure codes, one-JSON-line event logging, SIGTERM deadline handling, secret loading, bounded
 // retrying HTTP requests without redirects, Dropbox block content hashing, create-only StorageObjects
-// batch uploads, listing/reads, and `.storage-cleanup/<id>.json` rolling retention manifest submission.
+// batch uploads, and listing and reading back what was uploaded.
 package gojobkit
 
 import (
@@ -54,7 +54,6 @@ var (
 		"list_too_long":          "a listing has more pages than the job reads",
 		"read_refused":           "Storage refused a read",
 		"storage_unreachable":    "Storage did not answer a list page or a read",
-		"cleanup_invalid":        "a cleanup manifest could not be built",
 	}
 )
 

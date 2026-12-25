@@ -71,9 +71,6 @@
         "codex-gateway image": [
           15
         ],
-        "kv-store image": [
-          15
-        ],
         "newsletter image": [
           15
         ],
@@ -134,9 +131,6 @@
         ],
         "infra deploy": [
           20
-        ],
-        "kv-store deploy": [
-          40
         ],
         "newsletter deploy": [
           60
