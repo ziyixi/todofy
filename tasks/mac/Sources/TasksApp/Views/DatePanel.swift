@@ -817,6 +817,8 @@ struct RepeatEditor: View {
                     multiOpen.toggle()
                 }
                 .buttonStyle(.kitLink)
+                .lineLimit(1)
+                .fixedSize()
             }
             if multiOpen {
                 dayGrid(options, currentDays: currentDays, maxDay: maxDay)
