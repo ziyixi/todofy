@@ -170,12 +170,12 @@ describe('rollout compatibility for signals without severity and AttentionItem.l
       ...base,
       app: 'demo-one',
       health: 'degraded',
-      // No severity on any signal: app_degraded has a '*' card (now), synthetic_unlisted has no card (later),
-      // and idle has a '*' card (nothing, so it produces no alarm).
+      // No severity on any signal: app_degraded has a '*' card (now), stale has a '*' card (later),
+      // and synthetic_unlisted has no card (falls back to later).
       signals: [
         { code: 'app_degraded', metrics: {} },
+        { code: 'stale', metrics: {} },
         { code: 'synthetic_unlisted', metrics: { count: 3 } },
-        { code: 'idle', metrics: {} },
       ],
     });
     h.routes.set(
@@ -200,18 +200,23 @@ describe('rollout compatibility for signals without severity and AttentionItem.l
       severity: 'critical',
       loss: 'now',
     });
+    expect(home?.attention.items.find((i) => i.source === 'demo-one' && i.code === 'stale')).toMatchObject({
+      severity: 'warning',
+      loss: 'later',
+    });
     expect(home?.attention.items.find((i) => i.source === 'demo-one' && i.code === 'synthetic_unlisted')).toMatchObject(
       { severity: 'warning', loss: 'later' },
     );
-    expect(home?.attention.items.some((i) => i.source === 'demo-one' && i.code === 'idle')).toBe(false);
 
     const snapshot = await readHome(h);
     expect(
       snapshot.attention.find((e) => e.item.source === 'demo-one' && e.item.code === 'app_degraded')?.item,
     ).toMatchObject({ severity: 'critical', loss: 'now' });
+    expect(snapshot.attention.find((e) => e.item.source === 'demo-one' && e.item.code === 'stale')?.item).toMatchObject(
+      { severity: 'warning', loss: 'later' },
+    );
     expect(
       snapshot.attention.find((e) => e.item.source === 'demo-one' && e.item.code === 'synthetic_unlisted')?.item,
     ).toMatchObject({ severity: 'warning', loss: 'later' });
-    expect(snapshot.attention.some((e) => e.item.source === 'demo-one' && e.item.code === 'idle')).toBe(false);
   });
 });
