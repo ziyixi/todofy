@@ -32,7 +32,7 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 /** Text bounds of a transaction, in UTF-16 code units. */
 export const MERCHANT_MAX = 200;
 export const LABEL_MAX = 80;
-export const SECURITY_MAX = 40;
+export const SECURITY_MAX = 120;
 
 /** A range that held this many transactions and would keep fewer than half is refused (ERROR_CODE_TOO_FEW). */
 export const TOO_FEW_FLOOR = 20;

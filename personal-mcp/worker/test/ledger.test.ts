@@ -215,8 +215,9 @@ it('refuses invalid balance inputs before reaching the money app', async () => {
   expect(seen).toEqual([]);
 });
 
-it('hands daily account holdings over in exact fixed-point micros without float drift', async () => {
+it('hands daily account holdings over in exact fixed-point micros and derives unit price from value for tickerless funds', async () => {
   const { seen, tool } = moneyApp();
+  const longFundName = 'Example Institutional Target Retirement 2060 Collective Trust Fund Class M';
   const holdings = [
     {
       date: '2026-12-01',
@@ -227,19 +228,28 @@ it('hands daily account holdings over in exact fixed-point micros without float 
       price: 185.42,
     },
     {
+      date: '2026-12-01',
+      account: 'Example 401k',
+      account_mask: '0099',
+      security: longFundName,
+      quantity: 250.5,
+      price: 0,
+      value: 50100,
+    },
+    {
       date: '2026-12-02',
       account: '',
       security: 'exidx',
       quantity: 0,
-      price: 99.84375,
+      price: 0,
     },
   ];
-  const reply = await tool('ledger_replace_holdings', { start_day: '2026-12-01', end_day: '2026-12-14', holdings });
-  expect(reply.result?.structuredContent).toEqual({ holding_count: 2, changed_count: 0 });
+  const reply = await tool('ledger_replace_holdings', { start_day: '2026-12-01', end_day: '2026-12-02', holdings });
+  expect(reply.result?.structuredContent).toEqual({ holding_count: 3, changed_count: 0 });
   expect(seen).toEqual([
     {
       start_day: '2026-12-01',
-      end_day: '2026-12-14',
+      end_day: '2026-12-02',
       holdings: [
         {
           day: '2026-12-01',
@@ -250,15 +260,46 @@ it('hands daily account holdings over in exact fixed-point micros without float 
           price_micros: '185420000',
         },
         {
+          day: '2026-12-01',
+          account: 'Example 401k',
+          account_ending: '0099',
+          security: longFundName.toUpperCase(),
+          units_micros: '250500000',
+          price_micros: '200000000',
+        },
+        {
           day: '2026-12-02',
           account: '',
           security: 'EXIDX',
           units_micros: '0',
-          price_micros: '99843750',
+          price_micros: '0',
         },
       ],
     },
   ]);
+});
+
+it('refuses unpriced positive holdings before reaching the money app with UNPRICED_HOLDING', async () => {
+  const { seen, tool } = moneyApp();
+  const reply = await tool('ledger_replace_holdings', {
+    start_day: '2026-12-01',
+    end_day: '2026-12-01',
+    holdings: [
+      {
+        date: '2026-12-01',
+        account: 'Example 401k',
+        account_mask: '0099',
+        security: 'EXAMPLE TARGET TRUST',
+        quantity: 250.5,
+        price: 0,
+      },
+    ],
+  });
+  expect(reply.result).toMatchObject({
+    isError: true,
+    structuredContent: { error: { code: 'UNPRICED_HOLDING' } },
+  });
+  expect(seen).toEqual([]);
 });
 
 it('refuses invalid holding inputs before reaching the money app', async () => {
@@ -303,6 +344,25 @@ it.each([
 it('answers a refusal with its code and what to do, and nothing of the ledger or the error', async () => {
   const differs = await moneyApp('spending_differs').tool('ledger_replace_days', CALL);
   expect(differs.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'SPENDING_DIFFERS' } } });
+  const holdingCall = {
+    start_day: '2026-12-01',
+    end_day: '2026-12-01',
+    holdings: [
+      { date: '2026-12-01', account: 'Example', account_mask: '0042', security: 'EXMP', quantity: 1, price: 10 },
+    ],
+  };
+  for (const [wireCode, expectedCode] of [
+    ['ambiguous_account', 'AMBIGUOUS_ACCOUNT'],
+    ['unpriced_holding', 'UNPRICED_HOLDING'],
+    ['range_would_drop_days', 'RANGE_WOULD_DROP_DAYS'],
+    ['unit_count_anomaly', 'UNIT_COUNT_ANOMALY'],
+  ] as const) {
+    const reply = await moneyApp(wireCode).tool('ledger_replace_holdings', holdingCall);
+    expect(reply.result, wireCode).toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: expectedCode } },
+    });
+  }
   const broken = await moneyApp('示例房租 1200').tool('ledger_replace_days', CALL);
   expect(broken.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'LEDGER_UNAVAILABLE' } } });
   expect(JSON.stringify([differs, broken])).not.toMatch(/房租|1200/);

@@ -356,20 +356,28 @@ message ApplyMemoryDreamRequest {
   // Owner-decision questions raised during this Dream, bound to current revisions to suppress weekly re-asking,
   // at most 30.
   repeated DreamAsk recorded_asks = 4 [(google.api.field_behavior) = OPTIONAL];
+  // When true, runs all validations and returns planned changes without writing anything to SQLite.
+  // (-- api-linter: core::0163::synonyms=disabled
+  //     aip.dev/not-precedent: matches the MCP memory_dream dry_run preview parameter. --)
+  bool dry_run = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of ApplyMemoryDream.
 message ApplyMemoryDreamResponse {
-  // The recorded Dream run when at least one memory changed; unset on a zero-write no-op.
+  // The recorded (or previewed on dry_run) Dream run when at least one memory changed; unset on a zero-change no-op.
   MemoryDream dream = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Number of memory changes applied (including automatic link redirects).
+  // Number of memory changes applied (0 on dry_run).
   int32 applied_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Number of owner-question deduplication entries recorded.
+  // Number of owner-question deduplication entries recorded (0 on dry_run).
   int32 recorded_ask_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // True when zero memory writes occurred.
   bool noop = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // True when this dream_id was previously committed with identical content and replayed without writing.
   bool replayed = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // True when this call was a zero-write dry_run preview.
+  // (-- api-linter: core::0163::synonyms=disabled
+  //     aip.dev/not-precedent: matches the MCP memory_dream dry_run preview parameter. --)
+  bool dry_run = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of ListMemoryDreams.

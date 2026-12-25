@@ -157,8 +157,8 @@ export function holdingValueCents(unitsMicros: number, priceMicros: number): num
   return Number((product + 5_000_000_000n) / 10_000_000_000n);
 }
 
-/** What a holding entry breaks, or null. Empty account name is allowed. */
-export function holdingProblem(holding: AccountHolding, range: DayRange): 'invalid' | 'outside' | null {
+/** What a holding entry breaks, or null. Empty account name is allowed; positive units require positive unit price. */
+export function holdingProblem(holding: AccountHolding, range: DayRange): 'invalid' | 'outside' | 'unpriced' | null {
   if (
     !isDay(holding.day) ||
     holding.account.length > LABEL_MAX ||
@@ -172,7 +172,9 @@ export function holdingProblem(holding: AccountHolding, range: DayRange): 'inval
     holding.priceMicros > MAX_MICROS
   )
     return 'invalid';
-  return holding.day < range.start || holding.day > range.end ? 'outside' : null;
+  if (holding.day < range.start || holding.day > range.end) return 'outside';
+  if (holding.unitsMicros > 0 && holding.priceMicros <= 0) return 'unpriced';
+  return null;
 }
 
 const ANOMALY_BALANCE_FLOOR_CENTS = 10_000;

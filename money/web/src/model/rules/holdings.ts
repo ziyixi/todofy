@@ -31,6 +31,7 @@ const MAX_TRANSFER_MATCH_DAYS = 7;
 const MIN_HOLDING_INCOME_CENTS = 1_000;
 const ANOMALY_BALANCE_FLOOR = 10_000;
 const ANOMALY_BALANCE_MULTIPLE = 10;
+const MIN_COMPLETE_HOLDING_COVERAGE = 0.5;
 const ANOMALY_QTY_MIN = 50;
 const ANOMALY_QTY_MAX = 200;
 const SPLIT_RATIO_MIN = 1.8;
@@ -47,12 +48,17 @@ export interface HoldingSpan {
   readonly end: string;
 }
 
+/** Whether `toDay` falls inside a half-open consecutive holdings transition span `(start, end]`. */
+export function isHoldingCoveredDay(spans: readonly HoldingSpan[] | undefined, toDay: string): boolean {
+  return spans?.some((span) => toDay > span.start && toDay <= span.end) ?? false;
+}
+
 export interface HoldingsResult {
   readonly entries: readonly ClassifiedEntry[];
   readonly matches: readonly BalanceTransferMatch[];
   readonly explainedDeltas: ReadonlySet<string>;
-  /** Accounts whose equity/retirement inflows are covered by holdings over `[start, end]`. */
-  readonly coveredSpans: ReadonlyMap<string, HoldingSpan>;
+  /** Accounts whose equity/retirement inflows are covered by consecutive complete holding days `(start, end]`. */
+  readonly coveredSpans: ReadonlyMap<string, readonly HoldingSpan[]>;
   /** Count of holding rows or transitions skipped due to 100x unit-count anomalies. */
   readonly anomalyCount: number;
 }
@@ -75,7 +81,7 @@ interface HoldingDelta {
 export interface PreparedHoldings {
   readonly deltas: readonly HoldingDelta[];
   readonly transferredIds: ReadonlySet<string>;
-  readonly coveredSpans: ReadonlyMap<string, HoldingSpan>;
+  readonly coveredSpans: ReadonlyMap<string, readonly HoldingSpan[]>;
   readonly anomalyCount: number;
 }
 
@@ -117,38 +123,68 @@ function isStockSplitOrRescale(prev: HoldingPoint, curr: HoldingPoint): boolean 
   return Math.abs(currVal - prevVal) <= Math.max(10_000, Math.round(prevVal * SPLIT_VALUE_TOLERANCE));
 }
 
+function buildCoveredSpans(daysByAccount: ReadonlyMap<string, ReadonlySet<string>>): Map<string, HoldingSpan[]> {
+  const coveredSpans = new Map<string, HoldingSpan[]>();
+  for (const [acctKey, daySet] of daysByAccount) {
+    const days = [...daySet].sort();
+    const spans: HoldingSpan[] = [];
+    for (let index = 1; index < days.length; index++) {
+      const start = days[index - 1];
+      const end = days[index];
+      if (start === undefined || end === undefined) continue;
+      const gap = daysBetween(start, end);
+      if (gap > 0 && gap <= MAX_HOLDING_GAP_DAYS) spans.push({ start, end });
+    }
+    if (spans.length > 0) coveredSpans.set(acctKey, spans);
+  }
+  return coveredSpans;
+}
+
 function groupHoldings(
   holdings: readonly HoldingPoint[],
   balanceMap: ReadonlyMap<string, number>,
 ): {
   readonly series: Map<string, HoldingPoint[]>;
-  readonly coveredSpans: Map<string, HoldingSpan>;
+  readonly coveredSpans: Map<string, HoldingSpan[]>;
   readonly anomalyCount: number;
 } {
-  const bySeries = new Map<string, Map<string, HoldingPoint>>();
-  const coveredSpans = new Map<string, HoldingSpan>();
+  const validPoints: { readonly point: HoldingPoint; readonly acctKey: string }[] = [];
+  const valueByAccountDay = new Map<string, number>();
   let anomalyCount = 0;
 
   for (const point of holdings) {
+    if (point.unitsMicros > 0 && point.priceMicros <= 0) continue;
     const acctKey = accountKey(point.account, point.accountEnding);
+    const value = holdingValueCents(point.unitsMicros, point.priceMicros);
     const bal = balanceMap.get(`${point.day}\0${acctKey}`);
-    if (bal !== undefined && bal >= ANOMALY_BALANCE_FLOOR) {
-      const value = holdingValueCents(point.unitsMicros, point.priceMicros);
-      if (value >= bal * ANOMALY_BALANCE_MULTIPLE) {
-        anomalyCount += 1;
-        continue;
-      }
+    if (bal !== undefined && bal >= ANOMALY_BALANCE_FLOOR && value >= bal * ANOMALY_BALANCE_MULTIPLE) {
+      anomalyCount += 1;
+      continue;
     }
-    const span = coveredSpans.get(acctKey);
-    if (span === undefined) coveredSpans.set(acctKey, { start: point.day, end: point.day });
-    else
-      coveredSpans.set(acctKey, {
-        start: point.day < span.start ? point.day : span.start,
-        end: point.day > span.end ? point.day : span.end,
-      });
-    const seriesKey = `${acctKey}\0${point.security.toUpperCase()}`;
+    const dayKey = `${point.day}\0${acctKey}`;
+    valueByAccountDay.set(dayKey, (valueByAccountDay.get(dayKey) ?? 0) + value);
+    validPoints.push({ point, acctKey });
+  }
+
+  const bySeries = new Map<string, Map<string, HoldingPoint>>();
+  const completeDaysByAccount = new Map<string, Set<string>>();
+  for (const { point, acctKey } of validPoints) {
+    const dayKey = `${point.day}\0${acctKey}`;
+    const bal = balanceMap.get(dayKey);
+    const totalValue = valueByAccountDay.get(dayKey) ?? 0;
+    if (
+      bal !== undefined &&
+      bal >= ANOMALY_BALANCE_FLOOR &&
+      totalValue < Math.round(bal * MIN_COMPLETE_HOLDING_COVERAGE)
+    )
+      continue;
+    const acctDays = completeDaysByAccount.get(acctKey) ?? new Set<string>();
+    acctDays.add(point.day);
+    completeDaysByAccount.set(acctKey, acctDays);
+    const security = point.security.toUpperCase();
+    const seriesKey = `${acctKey}\0${security}`;
     const days = bySeries.get(seriesKey) ?? new Map<string, HoldingPoint>();
-    days.set(point.day, { ...point, security: point.security.toUpperCase() });
+    days.set(point.day, { ...point, security });
     bySeries.set(seriesKey, days);
   }
 
@@ -158,7 +194,7 @@ function groupHoldings(
       key,
       [...days.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)),
     );
-  return { series, coveredSpans, anomalyCount };
+  return { series, coveredSpans: buildCoveredSpans(completeDaysByAccount), anomalyCount };
 }
 
 function collectHoldingDeltas(
@@ -242,17 +278,18 @@ function pairSecurityTransfers(deltas: readonly HoldingDelta[]): {
 
 function matchingBalanceDeltaIds(
   balances: readonly BalancePoint[],
-  acctKey: string,
-  day: string,
+  delta: Pick<HoldingDelta, 'acctKey' | 'fromDay' | 'toDay'>,
   displayName: (account: string, ending: string) => string,
 ): string[] {
   const ids: string[] = [];
   for (const points of groupBalances(balances).values()) {
     const latest = points.at(-1);
-    if (latest === undefined || accountKey(latest.account, latest.accountEnding) !== acctKey) continue;
+    if (latest === undefined || accountKey(latest.account, latest.accountEnding) !== delta.acctKey) continue;
     const name = displayName(latest.account, latest.accountEnding);
-    for (const delta of deltasOf(points, name, MAX_HOLDING_GAP_DAYS)) {
-      if (Math.abs(daysBetween(delta.toDay, day)) <= 1) ids.push(deltaId(delta));
+    for (const balDelta of deltasOf(points, name, MAX_HOLDING_GAP_DAYS)) {
+      if (balDelta.toDay > delta.fromDay && Math.abs(daysBetween(balDelta.toDay, delta.toDay)) <= 1) {
+        ids.push(deltaId(balDelta));
+      }
     }
   }
   return ids;
@@ -260,12 +297,11 @@ function matchingBalanceDeltaIds(
 
 function markMatchingBalanceDeltas(
   balances: readonly BalancePoint[],
-  acctKey: string,
-  day: string,
+  delta: Pick<HoldingDelta, 'acctKey' | 'fromDay' | 'toDay'>,
   displayName: (account: string, ending: string) => string,
   explained: Set<string>,
 ): void {
-  for (const id of matchingBalanceDeltaIds(balances, acctKey, day, displayName)) explained.add(id);
+  for (const id of matchingBalanceDeltaIds(balances, delta, displayName)) explained.add(id);
 }
 
 function savingsKindFor(kind: BalanceKind | undefined): 'investment' | 'retirement' | 'savings' {
@@ -317,7 +353,7 @@ function emitEquityFromHoldings(
   const out: ClassifiedEntry[] = [];
   for (const { sample, netCents } of byAccountAndDay.values()) {
     if (netCents < MIN_HOLDING_INCOME_CENTS) continue;
-    markMatchingBalanceDeltas(balances, sample.acctKey, sample.toDay, displayName, explainedDeltas);
+    markMatchingBalanceDeltas(balances, sample, displayName, explainedDeltas);
     out.push({
       day: sample.toDay,
       merchant: EXACT_EQUITY_INCOME_NAME,
@@ -360,7 +396,7 @@ function emitRetirementFromHoldings(
   const out: ClassifiedEntry[] = [];
   for (const { sample, netCents } of byAccountAndDay.values()) {
     if (netCents < MIN_HOLDING_INCOME_CENTS) continue;
-    const balanceIds = matchingBalanceDeltaIds(ctx.balances, sample.acctKey, sample.toDay, ctx.displayName);
+    const balanceIds = matchingBalanceDeltaIds(ctx.balances, sample, ctx.displayName);
     for (const id of balanceIds) ctx.explainedDeltas.add(id);
     const payrollDirect = sample.kind === 'retirement_401k';
     if (!payrollDirect) {
@@ -429,8 +465,8 @@ export function inferSecurityTransfers(
     const qty = Math.round((-drop.deltaQtyMicros + rise.deltaQtyMicros) / 2);
     const price = rise.priceMicros > 0 ? rise.priceMicros : drop.priceMicros;
     const cents = holdingValueCents(qty, price);
-    markMatchingBalanceDeltas(balances, drop.acctKey, drop.toDay, displayName, explainedDeltas);
-    markMatchingBalanceDeltas(balances, rise.acctKey, rise.toDay, displayName, explainedDeltas);
+    markMatchingBalanceDeltas(balances, drop, displayName, explainedDeltas);
+    markMatchingBalanceDeltas(balances, rise, displayName, explainedDeltas);
     if (cents <= 0) continue;
     matches.push({
       fromKey: drop.acctKey,

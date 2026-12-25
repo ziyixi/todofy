@@ -323,6 +323,19 @@ export class Store extends MeteredStore {
     );
   }
 
+  /** Distinct account endings observed per normalized account name in `account_balances`. */
+  accountEndingsByAccount(): Map<string, Set<string>> {
+    const byAccount = new Map<string, Set<string>>();
+    for (const row of this.all<{ account: string; account_ending: string }>(
+      `SELECT DISTINCT account, account_ending FROM account_balances`,
+    )) {
+      const endings = byAccount.get(row.account) ?? new Set<string>();
+      endings.add(row.account_ending);
+      byAccount.set(row.account, endings);
+    }
+    return byAccount;
+  }
+
   /** Up to `limit` account balances of `range`, oldest first, after the cursor (day, account, account_ending, kind). */
   balancePage(
     range: DayRange,

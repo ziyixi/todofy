@@ -82,8 +82,10 @@ their memories is edited.
 Weekly Memory Dream commits safe auto-consolidations in one atomic transaction via `ApplyMemoryDream` (`worker/src/dream.ts`),
 enforcing server invariants in code:
 
-- **Idempotency & 0-write no-op**: keyed by UUID4 `dream_id` + canonical SHA-256 request hash (`replayed` on match,
-  `DREAM_ID_CONFLICT` on mismatch); empty/no-op batches write zero rows.
+- **Idempotency, `dry_run` preview & 0-write no-op**: keyed by UUID4 `dream_id` + canonical SHA-256 request hash
+  (`replayed` on match, `DREAM_ID_CONFLICT` on mismatch); passing `dry_run: true` runs every validation and invariant
+  check and returns the full planned `MemoryDream.changes` preview with strictly zero SQLite writes; empty/no-op
+  batches write zero rows.
 - **Per-item `expected_etag`**: any owner edit made while Dream ran aborts the whole batch (`ETAG_MISMATCH`).
 - **Quote & meaning protection**: `DreamOperation` has no `summary`/`detail`/`quote`/date inputs. `ENRICH` changes only
   `cues`/`related`; `RETIRE_EXPIRED` requires `last_day < today`; `MERGE` preserves both quotes byte-for-byte (rejecting

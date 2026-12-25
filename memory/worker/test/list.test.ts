@@ -138,6 +138,11 @@ it('says once a week what is double, stale or without the owner’s words, and n
     ],
     NOW,
   );
+  expect(text).toContain('Once a week');
+  expect(text).toContain('memory_dream');
+  expect(text).toContain('dry_run: true');
+  expect(text).not.toContain('memory_save');
+  expect(text).not.toContain('Compare what you yourself remember');
   expect(text).toContain('- groceries / groceries-again');
   expect(text).toContain('- move: Invented move');
   expect(text).toContain('- guess: Invented guess');

@@ -77,6 +77,26 @@ const REFUSALS: Readonly<Record<ErrorCode, Refusal>> = {
     code: 'LEDGER_UNAVAILABLE',
     message: `The money app could not take the call. Repeat it unchanged once. ${ONCE_MORE}`,
   },
+  ambiguous_account: {
+    code: 'AMBIGUOUS_ACCOUNT',
+    message:
+      'Multiple accounts share this name and account_mask was omitted. Read the accounts list to map account_id to mask, fill account_mask on every holding, and call once more.',
+  },
+  unpriced_holding: {
+    code: 'UNPRICED_HOLDING',
+    message:
+      'A holding with positive quantity had zero unit price. Pass a positive price or total position value so unit price can be derived, or skip unpriced holdings (and omit a 401(k) account if most of its positions lack prices).',
+  },
+  range_would_drop_days: {
+    code: 'RANGE_WOULD_DROP_DAYS',
+    message:
+      'A multi-day range carried only a single day or omitted stored historical days, which would delete prior snapshots. For daily snapshots always set start_day and end_day to the exact snapshot date.',
+  },
+  unit_count_anomaly: {
+    code: 'UNIT_COUNT_ANOMALY',
+    message:
+      'A holding tripped the 100x unit-count anomaly guard (such as a short-term Treasury bill quoted at face value). Skip that anomalous position or fix its share count and call once more.',
+  },
 };
 const FAILED: Refusal = {
   code: 'LEDGER_UNAVAILABLE',
@@ -157,15 +177,40 @@ const holdingEntry = z.strictObject({
     .string()
     .regex(/^[A-Za-z0-9]{0,8}$/)
     .default('')
-    .describe('Tells accounts of the same name apart.'),
+    .describe(
+      'Tells accounts of the same name apart; required when multiple accounts share a name (map from accounts list).',
+    ),
   security: z
     .string()
     .min(1)
-    .max(40)
-    .refine((value) => value.trim().length > 0, 'Give a ticker symbol, CUSIP or security identifier.'),
+    .max(120)
+    .refine((value) => value.trim().length > 0, 'Give a ticker symbol, CUSIP, fund name or security identifier.'),
   quantity: microNumber.describe('Exact share or unit quantity (up to 6 decimal places, non-negative).'),
-  price: microNumber.describe('Unit price in US dollars (up to 6 decimal places, non-negative).'),
+  price: microNumber.describe(
+    'Unit price in US dollars (up to 6 decimal places, non-negative). If 0 for a tickerless fund, pass positive value or skip the unpriced holding.',
+  ),
+  value: microNumber
+    .optional()
+    .describe(
+      'Optional total position value in US dollars (up to 6 decimal places); when price is 0 and quantity > 0, unit price is derived exactly as value / quantity.',
+    ),
 });
+
+/** Resolves effective unit price in fixed-point micros, deriving from total position value when price is 0. */
+function effectiveHoldingPriceMicros(entry: z.infer<typeof holdingEntry>): string | null {
+  const price = decimalToMicros(entry.price);
+  if (price === null) return null;
+  if (entry.quantity === 0 || entry.price > 0) return price;
+  if (entry.value === undefined || entry.value <= 0) return null;
+  const qtyMicros = decimalToMicros(entry.quantity);
+  const valMicros = decimalToMicros(entry.value);
+  if (qtyMicros === null || valMicros === null) return null;
+  const qty = BigInt(qtyMicros);
+  const val = BigInt(valMicros);
+  if (qty <= 0n || val <= 0n) return null;
+  const derived = (val * 1_000_000n + qty / 2n) / qty;
+  return derived > 0n && derived <= BigInt(MOST_MICROS) ? derived.toString() : null;
+}
 
 const transaction = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/),
@@ -341,7 +386,7 @@ function registerReplaceHoldingsTool(server: McpServer, env: LedgerToolEnv): voi
     {
       title: 'Hand daily security holdings to the money app',
       description:
-        "Make the money app's daily security holdings of these days exactly what the finance app has. Copy each holding's date, account, mask, security symbol, exact share/unit count and unit price as they are without summing; omit missing days. Rejects 100x unit-count anomalies (such as short-term Treasury bills quoted at face value). At most 2000 entries a call." +
+        "Make the money app's security holdings of these days exactly what the finance app has. For daily current-position snapshots, ALWAYS set start_day = end_day = today and submit ONLY today's snapshot — never backfill historical days and never pass a multi-day range with a single day (which would drop prior days and is refused). Map account_id to account_mask from the accounts list when accounts share a name. If a tickerless 401(k) fund has price 0, pass positive total position value so unit price is derived, or skip unpriced positions (and omit the 401(k) account if most holdings lack prices). Rejects unpriced positive quantities and 100x unit-count anomalies. At most 2000 entries a call." +
         ' ' +
         PRIVATE,
       inputSchema: z.strictObject({
@@ -352,24 +397,29 @@ function registerReplaceHoldingsTool(server: McpServer, env: LedgerToolEnv): voi
       annotations: WRITES,
     },
     ({ start_day, end_day, holdings }) =>
-      ledgerAnswer(async () =>
-        response(
+      ledgerAnswer(async () => {
+        const mapped = holdings.map((entry) => {
+          const priceMicros = effectiveHoldingPriceMicros(entry);
+          if (priceMicros === null) throw new Error('unpriced_holding');
+          return {
+            day: entry.date,
+            account: balanceAccountOf(entry.account),
+            account_ending: entry.account_mask,
+            security: balanceAccountOf(entry.security).toUpperCase(),
+            units_micros: decimalToMicros(entry.quantity) ?? '0',
+            price_micros: priceMicros,
+          };
+        });
+        return response(
           ReplaceAccountHoldingsResponseSchema,
           await env.MONEY_FEED.replaceAccountHoldings(
             request(ReplaceAccountHoldingsRequestSchema, {
               start_day,
               end_day,
-              holdings: holdings.map((entry) => ({
-                day: entry.date,
-                account: balanceAccountOf(entry.account),
-                account_ending: entry.account_mask,
-                security: balanceAccountOf(entry.security).toUpperCase(),
-                units_micros: decimalToMicros(entry.quantity) ?? '0',
-                price_micros: decimalToMicros(entry.price) ?? '0',
-              })),
+              holdings: mapped,
             }),
           ),
-        ),
-      ),
+        );
+      }),
   );
 }

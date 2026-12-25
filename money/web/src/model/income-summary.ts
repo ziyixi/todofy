@@ -185,6 +185,7 @@ function summarizeTransfers(book: Book, allMoves: readonly Move[], chosen: Month
   let totalCents = 0;
   let count = 0;
 
+  const knownPlaces = new Set(allMoves.map((move) => normalizeAccountLabel(move.place)));
   const inRangeMatches = book.balanceTransfers.filter(
     (match) =>
       within(monthOf(match.day), chosen) && match.cents > 0 && !sameAccount(match.fromDisplay, match.toDisplay),
@@ -193,7 +194,8 @@ function summarizeTransfers(book: Book, allMoves: readonly Move[], chosen: Month
     const fromLabel = normalizeAccountLabel(match.fromDisplay);
     const toLabel = normalizeAccountLabel(match.toDisplay);
     const label = `${fromLabel} → ${toLabel}`;
-    const current = byRoute.get(label) ?? { label, place: toLabel, cents: 0, estimated: false };
+    const place = knownPlaces.has(toLabel) ? toLabel : knownPlaces.has(fromLabel) ? fromLabel : toLabel;
+    const current = byRoute.get(label) ?? { label, place, cents: 0, estimated: false };
     current.cents += match.cents;
     byRoute.set(label, current);
     totalCents += match.cents;

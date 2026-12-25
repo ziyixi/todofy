@@ -138,7 +138,7 @@ function content(
   const summary = line(given.summary ?? before.summary);
   // Another text was said on another day and in other words than the one before.
   const said = summary === before.summary ? before : { quote: '', first_day: today };
-  const retired = Number(given.retired === true);
+  const retired = given.retired === undefined ? before.retired : Number(given.retired);
   return {
     summary,
     topic: line(given.topic ?? before.topic),
@@ -248,7 +248,9 @@ function applyMergeRedirect(writing: Writing, before: MemoryRow, target: MemoryR
   if (absorbedJson !== target.related) {
     revise(writing, target.id, { ...contentOf(target), related: absorbedJson }, target);
   }
-  for (const sourceId of store.referencedBy(before.id)) {
+  const referrers = new Set(store.referencedBy(before.id));
+  for (const row of store.memories()) if (row.merged_into === before.id) referrers.add(row.id);
+  for (const sourceId of [...referrers].sort()) {
     if (sourceId === before.id || sourceId === target.id) continue;
     const source = store.memory(sourceId);
     if (source === undefined) continue;
@@ -340,8 +342,21 @@ export const contentOf = (row: MemoryRow): Content => ({ ...pick(row), retired: 
 const pick = (row: MemoryRow): Omit<Content, 'retired'> =>
   Object.fromEntries(CONTENT_KEYS.map((key) => [key, row[key]])) as Omit<Content, 'retired'>;
 
-export function deleteMemory(store: Store, request: { readonly name: string; readonly etag: string }): void {
+export function deleteMemory(writing: Writing, request: { readonly name: string; readonly etag: string }): void {
+  const { store } = writing;
   const row = named(store, request.name);
   checkEtag(request.etag, row);
+  const referrers = new Set(store.referencedBy(row.id));
+  for (const other of store.memories()) if (other.merged_into === row.id) referrers.add(other.id);
+  for (const sourceId of [...referrers].sort()) {
+    if (sourceId === row.id) continue;
+    const source = store.memory(sourceId);
+    if (source === undefined) continue;
+    const nextLinks = JSON.stringify(listOf(source.related).filter((target) => target !== row.id));
+    const nextMergedInto = source.merged_into === row.id ? '' : source.merged_into;
+    if (nextLinks !== source.related || nextMergedInto !== source.merged_into) {
+      revise(writing, sourceId, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto }, source);
+    }
+  }
   store.remove(row.id);
 }

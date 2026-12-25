@@ -45,6 +45,7 @@ js_library(
     name = "eslint_preset",
     srcs = [
         "eslint.mjs",
+        "mcp-version.mjs",
         "shared-promise.mjs",
     ],
     deps = [
@@ -62,6 +63,13 @@ js_test(
     name = "shared_promise_test",
     data = [":eslint_preset"],
     entry_point = "shared-promise.test.mjs",
+    visibility = ["//tools:__pkg__"],
+)
+
+js_test(
+    name = "mcp_version_test",
+    data = [":eslint_preset"],
+    entry_point = "mcp-version.test.mjs",
     visibility = ["//tools:__pkg__"],
 )
 

@@ -15,6 +15,7 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import { noHardcodedMcpVersion } from './mcp-version.mjs';
 import { noSharedPromise } from './shared-promise.mjs';
 
 export { defineConfig, globals, tseslint };
@@ -86,13 +87,29 @@ const numberTemplates = {
   },
 };
 
-/** In a Worker, one request's promise must not wait in memory for the next request (shared-promise.mjs says why). */
+/** Worker-specific house rules: no shared request promises (shared-promise.mjs) and no hardcoded MCP versions (mcp-version.mjs). */
 const sharedPromises = [
   {
-    plugins: { house: { rules: { 'no-shared-promise': noSharedPromise } } },
-    rules: { 'house/no-shared-promise': 'error' },
+    plugins: {
+      house: {
+        rules: {
+          'no-shared-promise': noSharedPromise,
+          'no-hardcoded-mcp-version': noHardcodedMcpVersion,
+        },
+      },
+    },
+    rules: {
+      'house/no-shared-promise': 'error',
+      'house/no-hardcoded-mcp-version': 'error',
+    },
   },
-  { files: ['**/*.test.*', '**/test/**', '**/tests/**'], rules: { 'house/no-shared-promise': 'off' } },
+  {
+    files: ['**/*.test.*', '**/test/**', '**/tests/**'],
+    rules: {
+      'house/no-shared-promise': 'off',
+      'house/no-hardcoded-mcp-version': 'off',
+    },
+  },
 ];
 
 /** Strict type-checked rules (Workers, packages and tools). */

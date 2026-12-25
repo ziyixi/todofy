@@ -188,7 +188,12 @@ describe('an account balance', () => {
     expect(holdingValueCents(10_000_000, 185_420_000)).toBe(185_420);
     expect(holdingValueCents(12_345_678, 100_000_000)).toBe(123_457);
     expect(holdingProblem(holding(), RANGE)).toBeNull();
-    expect(holdingProblem(holding({ account: '', accountEnding: '', unitsMicros: 0 }), RANGE)).toBeNull();
+    expect(
+      holdingProblem(holding({ account: '', accountEnding: '', unitsMicros: 0, priceMicros: 0 }), RANGE),
+    ).toBeNull();
+    expect(holdingProblem(holding({ security: 'S'.repeat(120) }), RANGE)).toBeNull();
+    expect(holdingProblem(holding({ security: 'S'.repeat(121) }), RANGE)).toBe('invalid');
+    expect(holdingProblem(holding({ unitsMicros: 1_000_000, priceMicros: 0 }), RANGE)).toBe('unpriced');
     expect(holdingProblem(holding({ day: '2026-11-30' }), RANGE)).toBe('outside');
     expect(holdingProblem(holding({ security: '   ' }), RANGE)).toBe('invalid');
     expect(holdingProblem(holding({ unitsMicros: -1 }), RANGE)).toBe('invalid');

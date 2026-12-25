@@ -187,6 +187,78 @@ export function replaceAccountBalances(
   return { ok: toWire(ReplaceAccountBalancesResponseSchema, answer) };
 }
 
+function parseHoldingRows(
+  rawHoldings: readonly {
+    readonly day: string;
+    readonly account: string;
+    readonly accountEnding: string;
+    readonly security: string;
+    readonly unitsMicros: string;
+    readonly priceMicros: string;
+  }[],
+  range: DayRange,
+): { readonly ok: AccountHoldingRow[] } | { readonly refused: ErrorCode } {
+  const rows: AccountHoldingRow[] = [];
+  const keys = new Set<string>();
+  for (const raw of rawHoldings) {
+    const unitsMicros = parseMicros(raw.unitsMicros);
+    const priceMicros = parseMicros(raw.priceMicros);
+    if (unitsMicros === null || priceMicros === null) return { refused: 'invalid_input' };
+    const normalized = normalizeHolding({
+      day: raw.day,
+      account: raw.account,
+      accountEnding: raw.accountEnding,
+      security: raw.security,
+      unitsMicros,
+      priceMicros,
+    });
+    const problem = holdingProblem(normalized, range);
+    if (problem !== null) {
+      const code: ErrorCode =
+        problem === 'outside' ? 'day_outside_range' : problem === 'unpriced' ? 'unpriced_holding' : 'invalid_input';
+      return { refused: code };
+    }
+    const key = holdingKey(normalized.day, normalized.account, normalized.accountEnding, normalized.security);
+    if (keys.has(key)) return { refused: 'duplicate_key' };
+    keys.add(key);
+    rows.push({
+      day: normalized.day,
+      account: normalized.account,
+      account_ending: normalized.accountEnding,
+      security: normalized.security,
+      units_micros: normalized.unitsMicros,
+      price_micros: normalized.priceMicros,
+    });
+  }
+  return { ok: rows };
+}
+
+function hasAmbiguousAccount(store: Store, rows: readonly AccountHoldingRow[]): boolean {
+  const endingsByAccount = store.accountEndingsByAccount();
+  for (const row of rows) {
+    const endings = endingsByAccount.get(row.account) ?? new Set<string>();
+    endings.add(row.account_ending);
+    endingsByAccount.set(row.account, endings);
+  }
+  return rows.some((row) => {
+    if (row.account_ending !== '') return false;
+    const endings = endingsByAccount.get(row.account);
+    return endings !== undefined && (endings.size >= 2 || [...endings].some((ending) => ending !== ''));
+  });
+}
+
+function wouldDropHoldingDays(
+  range: DayRange,
+  rows: readonly AccountHoldingRow[],
+  existingRows: readonly AccountHoldingRow[],
+): boolean {
+  if (range.start >= range.end) return false;
+  const submittedDays = new Set(rows.map((row) => row.day));
+  if (submittedDays.size <= 1) return true;
+  const existingDays = new Set(existingRows.map((row) => row.day));
+  return [...existingDays].some((day) => !submittedDays.has(day));
+}
+
 /** One hand-over of daily account holdings, inside the object's transaction. */
 export function replaceAccountHoldings(
   store: Store,
@@ -199,35 +271,14 @@ export function replaceAccountHoldings(
   if (request.holdings.length === 0 || !validRange(range, ACCOUNT_HOLDINGS_MAX_DAYS, now))
     return refuse(store, 'holdings', now, 'invalid_input');
 
-  const rows: AccountHoldingRow[] = [];
-  const keys = new Set<string>();
-  for (const raw of request.holdings) {
-    const unitsMicros = parseMicros(raw.unitsMicros);
-    const priceMicros = parseMicros(raw.priceMicros);
-    if (unitsMicros === null || priceMicros === null) return refuse(store, 'holdings', now, 'invalid_input');
-    const normalized = normalizeHolding({
-      day: raw.day,
-      account: raw.account,
-      accountEnding: raw.accountEnding,
-      security: raw.security,
-      unitsMicros,
-      priceMicros,
-    });
-    const problem = holdingProblem(normalized, range);
-    if (problem !== null)
-      return refuse(store, 'holdings', now, problem === 'outside' ? 'day_outside_range' : 'invalid_input');
-    const key = holdingKey(normalized.day, normalized.account, normalized.accountEnding, normalized.security);
-    if (keys.has(key)) return refuse(store, 'holdings', now, 'duplicate_key');
-    keys.add(key);
-    rows.push({
-      day: normalized.day,
-      account: normalized.account,
-      account_ending: normalized.accountEnding,
-      security: normalized.security,
-      units_micros: normalized.unitsMicros,
-      price_micros: normalized.priceMicros,
-    });
-  }
+  const parsed = parseHoldingRows(request.holdings, range);
+  if ('refused' in parsed) return refuse(store, 'holdings', now, parsed.refused);
+  const rows = parsed.ok;
+
+  if (hasAmbiguousAccount(store, rows)) return refuse(store, 'holdings', now, 'ambiguous_account');
+
+  const existingRows = store.accountHoldings(range);
+  if (wouldDropHoldingDays(range, rows, existingRows)) return refuse(store, 'holdings', now, 'range_would_drop_days');
 
   const positiveBalances = new Map<string, number>();
   for (const bal of store.accountBalances(range)) {
@@ -240,12 +291,10 @@ export function replaceAccountHoldings(
     prior.set(`${prev.account}\0${prev.account_ending}\0${prev.security}`, prev);
   }
   if (holdingAnomalyProblem(rows, positiveBalances, prior) !== null)
-    return refuse(store, 'holdings', now, 'invalid_input');
+    return refuse(store, 'holdings', now, 'unit_count_anomaly');
 
   const held = new Map(
-    store
-      .accountHoldings(range)
-      .map((row) => [holdingKey(row.day, row.account, row.account_ending, row.security), row]),
+    existingRows.map((row) => [holdingKey(row.day, row.account, row.account_ending, row.security), row]),
   );
   const changed = rows.filter((row) => {
     const before = held.get(holdingKey(row.day, row.account, row.account_ending, row.security));

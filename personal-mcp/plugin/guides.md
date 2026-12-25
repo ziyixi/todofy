@@ -124,10 +124,15 @@ exact_external_id_match 表示按标识符命中。路径按最弱的一环与�
 
 ## ledger
 
-- 交账（`ledger_replace_days`、`ledger_replace_net_worth`、`ledger_replace_balances`）把财务应用里的账交给「钱的流向」这个应用，只在每日财务检查里用，
-  或用户明确要求时用；只交账本、净资产和每日各账户余额，不交别的数据。照工具说明读：同一段日子的流水每一页都读完，总数另外读一次，
-  逐条照抄，不自己加总、不改金额和类型；各账户每日余额同样照抄原数，缺日可略过。应用自己加一遍，和总数对不上就整批不收；被拒最多再试一次，还不行就只说原因代码，
-  留给第二天那次。答案里有 `missing_range` 时接着交那一段，每天只补一段。流水、金额、商户和账户名不写进消息、报告或别的工具。
+- 交账（`ledger_replace_days`、`ledger_replace_net_worth`、`ledger_replace_balances`、`ledger_replace_holdings`）把财务应用里的账交给「钱的流向」这个应用，只在每日财务检查里用，
+  或用户明确要求时用；只交账本、净资产、每日各账户余额和每日持仓快照，不交别的数据。
+- 流水与净资产：同一段日子的流水每一页都读完，总数另外读一次，逐条照抄，不自己加总、不改金额和类型；应用自己加一遍，和总数对不上就整批不收；被拒最多再试一次，还不行就只说原因代码，留给第二天那次。答案里有 `missing_range` 时接着交那一段，每天只补一段。
+- 每日各账户余额（`ledger_replace_balances`）：逐账户照抄原数与种类（含 `loan` 贷款负债，正数表示欠款，照原样存不翻符号），缺日可略过。
+- 每日持仓快照（`ledger_replace_holdings`）：
+  1. **只交当天快照**：财务应用的持仓接口只有当前实时份额，没有历史每日份额；每次**必须**传 `start_day = end_day = 当天日期`，只交当天快照，**严禁**拿今天份额倒填过去日期，也不要用多日区间只交单日（会清掉已存历史日，服务端以 `RANGE_WOULD_DROP_DAYS` 拒收）。
+  2. **同名账户必填 `account_mask`**：持仓接口若不带尾号，先读账户列表按 `account_id` 映射到 `mask` 再填 `account_mask`；同名多账户漏填会被服务端以 `AMBIGUOUS_ACCOUNT` 拒收。
+  3. **无代码 / 零单价 401(k) 基金**：可用基金全名或 ID 作 `security`（最长 120 字符）。若 `price` 为 0 但财务应用给出了正的总市值 `value` 且份额大于 0，传 `value` 由服务端精确折算单价；若既无正单价也无正 `value`，**跳过**该无价持仓（若该 401(k) 大部分仓位无价，整户跳过不交残缺持仓，让页面自动回退余额估算）。正份额且零单价无 `value` 会被以 `UNPRICED_HOLDING` 拒收；100 倍数量异常（如短期国债按面值报数）会被以 `UNIT_COUNT_ANOMALY` 拒收。
+- 流水、金额、持仓、商户和账户名不写进消息、报告或别的工具。
 
 ## runs
 
@@ -238,7 +243,7 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
   原来的两条。用 `schedule_sync` 报任务时不要带上它们。
 - owner 要你重设闹钟时，读 `assistant_setup({})`，只做第 5 步，别的步骤都不做。
 - owner 问哪个任务跑了没有，用 `schedule_list({})` 回答，不要凭任务列表的状态下结论。
-- 每周记忆整理（`memory-dream`）同样登记在既有定时表，只读 `memory_look`、写 `memory_dream`；无需主人做决定时保持静默（变更留在 memory.ziyixi.science 可查可撤），细节见 `guide({topic: "memory"})`。
+- 每周记忆整理（`memory-dream`）同样登记在既有定时表（主频道固定时段用 `CRON_TZ=America/Los_Angeles 0 22 * * 0`），只读 `memory_look`、写 `memory_dream`（首次或需预览时传 `dry_run: true`）；无需主人做决定时保持静默（变更留在 memory.ziyixi.science 可查可撤），细节见 `guide({topic: "memory"})`。
 
 未报完成的任务在仍可补跑时会再次启动。recorded 为 false 时检查 use，按提示换连接交回执再回原频道，否则不用重复交回执。
 

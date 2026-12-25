@@ -35,10 +35,13 @@ merged_into = "Target memory_id when retiring via merge/rename (with retired=tru
 name = "memory_dream"
 title = "Apply atomic Memory Dream"
 method = "ApplyMemoryDream"
-description = "Atomically apply safe Memory Dream consolidations (enrich cues/links, retire past-last_day, merge exact-meaning duplicates) and record owner-question dedup keys. Server enforces quote preservation, etags, and contradiction guards."
-fields = ["dream_id", "summary", "operations", "recorded_asks"]
+description = "Atomically apply safe Memory Dream consolidations (enrich cues/links, retire past-last_day, merge exact-meaning duplicates) and record owner-question dedup keys. Server enforces quote preservation, etags, and contradiction guards. Pass dry_run=true to preview changes without writing."
+fields = ["dream_id", "summary", "operations", "recorded_asks", "dry_run"]
 own_records = true
 upfront = false
+
+[tools.words]
+dry_run = "Preview validated changes without writing anything to the store."
 
 [[tools]]
 name = "memory_dream_list"

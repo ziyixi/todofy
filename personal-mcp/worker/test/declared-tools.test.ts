@@ -69,6 +69,9 @@ it('lists tool effects without repeating the connection source rule', async () =
     expect(tool(name)?.annotations).toMatchObject({ readOnlyHint, destructiveHint: false, openWorldHint: false });
     expect(tool(name)).not.toHaveProperty('_meta');
   }
+  const dreamProps = (tool('memory_dream')?.inputSchema as { properties?: Record<string, unknown> } | undefined)
+    ?.properties;
+  expect(dreamProps).toHaveProperty('dry_run');
   expect(tool('watch_update')?.inputSchema).toMatchObject({ required: ['request_id', 'watch'] });
 });
 

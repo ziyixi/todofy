@@ -240,7 +240,7 @@ export class Store extends MeteredStore {
     this.run(`UPDATE memories SET confirmed_at = ? WHERE id = ?`, now, id);
   }
 
-  /** Deletes a memory, its revisions, and every link from or to it (scrubbing referencing memories' `related`). */
+  /** Deletes a memory, its revisions, orphan dream_asks, and every link from or to it. */
   remove(id: string): void {
     for (const sourceId of this.referencedBy(id)) {
       const source = this.memory(sourceId);
@@ -249,6 +249,14 @@ export class Store extends MeteredStore {
       this.run(`UPDATE memories SET related = ? WHERE id = ?`, JSON.stringify(kept), sourceId);
     }
     this.run(`UPDATE memories SET merged_into = '' WHERE merged_into = ?`, id);
+    for (const ask of this.all<{ ask_key: string; members_json: string }>(
+      `SELECT ask_key, members_json FROM dream_asks`,
+    )) {
+      const members = JSON.parse(ask.members_json) as [string, number][];
+      if (members.some(([memberId]) => memberId === id)) {
+        this.run(`DELETE FROM dream_asks WHERE ask_key = ?`, ask.ask_key);
+      }
+    }
     this.run(`DELETE FROM memory_links WHERE source_id = ? OR target_id = ?`, id, id);
     this.run(`DELETE FROM memories WHERE id = ?`, id);
     this.run(`DELETE FROM revisions WHERE id = ?`, id);
