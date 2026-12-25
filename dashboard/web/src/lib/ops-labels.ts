@@ -42,7 +42,6 @@ const EVENTS: Readonly<Record<string, { readonly who: Who; readonly label: strin
   note: { who: 'owner', label: '留了一句话' },
   shelve: { who: 'owner', label: '先放着' },
   close: { who: 'owner', label: '关掉' },
-  undo: { who: 'owner', label: '撤销改动' },
   passkey_proof: { who: 'owner', label: '用通行密钥验证' },
 };
 

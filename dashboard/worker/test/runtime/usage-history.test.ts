@@ -74,7 +74,6 @@ it("writes a day when the next day's first tick reads again, and answers its day
     name: 'usageHistory',
     quota: 'workers_requests',
     first_day: DAY,
-    plan: 'free',
     windows: [],
     anomalies: [],
     forecasts: [],

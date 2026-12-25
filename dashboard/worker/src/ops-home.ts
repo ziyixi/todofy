@@ -42,9 +42,9 @@ import { BRIEF_READS_KEY, ENDED_STATES, type ItemStore } from './items/store.ts'
 import { cardOf } from './items/cards.ts';
 import { given } from './given.ts';
 import type {
+  ActiveChange,
   Guardrails,
   GuardCode,
-  HomeChange,
   ItemDetail,
   Outcome,
   OwnerDecision,
@@ -209,7 +209,7 @@ function switchOf(view: SwitchView): W.OpsSwitch {
   };
 }
 
-function changeOf(registry: RegistryDef, change: HomeChange): W.OpsChange {
+function changeOf(registry: RegistryDef, change: ActiveChange): W.OpsChange {
   return {
     name: `${CHANGE_PREFIX}${change.id}`,
     app: change.app,

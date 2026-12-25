@@ -213,13 +213,12 @@ describe('GetHomeView and RefreshHomeView', () => {
       usage_status: 'ok',
       workers: REGISTRY.workers.length,
       errors_today: 3,
-      guard_level: 'normal',
     });
     expect(home.cloudflare.quota.map((q) => q.id)).toEqual([
       'workers_requests',
+      'workers_cpu_ms',
+      'do_duration',
       'd1_rows_read',
-      'ai_neurons',
-      'r2_storage',
     ]);
     // Home creates no daily task in Tasks: the retired summary stays neutral.
     expect(home.digest).toEqual({ last_sent_at: null, accepted: null });
@@ -333,7 +332,7 @@ describe('the probes and the links tile', () => {
 });
 
 describe('GetCloudflareView and RefreshCloudflareView', () => {
-  it('lists 20 discovered Workers, their resources and the 14 quota rows', async () => {
+  it('lists 20 discovered Workers, their resources and the 15 quota rows', async () => {
     h = await startFlows({ usage: usageWithScripts(20), bindings: { CANARY_UTC_HOUR: '23' } });
     await h.tick(NOW - MIN);
     const answer = await h.view<CloudflareView>('cloudflare');
@@ -341,7 +340,7 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     if (cf === null) throw new Error('no body');
     expect(answer.bytes).toBeLessThanOrEqual(viewBodyBudget('cloudflare'));
     expect(await h.lastRowsRead()).toBeLessThanOrEqual(viewRowsRead('cloudflare'));
-    expect(cf.usage.rows).toHaveLength(14);
+    expect(cf.usage.rows).toHaveLength(15);
     expect(cf.workers).toHaveLength(REGISTRY.workers.length);
     expect(cf.workers.find((worker) => worker.script === 'storage')).toMatchObject({
       entry: 'storage',
@@ -356,7 +355,6 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       resource: 'mail-hero-store',
       entry: 'mail-hero',
     });
-    expect(Object.keys(cf.guard.apps).sort()).toEqual(['mail-hero', 'todofy', 'watch']);
     expect(cf.workers.find((w) => w.script === 'todofy-core')).toMatchObject({
       entry: 'todofy',
       requests: 96,
@@ -556,15 +554,6 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     expect(ops.digest).toMatchObject({ enabled: false, last_sent_at: null, next_due_at: null });
     await h.called();
 
-    // Force shed through v2: both apps get setGuard, the view changes, the strip shows a hold.
-    const shed = await h.post(PATHS.guard, { level: 'shed', app: 'mail-hero' });
-    expect(shed.status).toBe(200);
-    expect(((await shed.json()) as { guard: OpsView['guard'] }).guard.apps['mail-hero']?.desired?.level).toBe('shed');
-    expect((await h.called()).sort()).toEqual(['mail-hero.setGuard']);
-    const after = await h.view<OpsView>('ops', before.etag);
-    expect(after.status).toBe(200);
-    expect(after.body?.guard.apps['mail-hero']?.override?.level).toBe('shed');
-
     // A manual canary run with an AIP-155 request_id: its repeat answers the same run and starts nothing.
     const requestId = '6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e';
     const canary = await h.post(PATHS.canary, { request_id: requestId });
@@ -574,13 +563,13 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     expect(repeat.status).toBe(200);
     expect(await repeat.json()).toEqual(first);
     // The same request_id for another method is refused; another canary does not exist.
-    expect((await h.post(PATHS.guard, { level: 'normal', app: 'mail-hero', request_id: requestId })).status).toBe(400);
+    expect((await h.post('/api/v1/websiteSync:request', { request_id: requestId })).status).toBe(400);
     expect((await h.post('/api/v1/canaries/other:run', {})).status).toBe(404);
     const active = await view<OpsView>(h, 'ops');
     expect(active.canary.manual_today).toBe(1);
   });
 
-  it('switches between Free and Paid quota plans, clears Free alerts and shed, and preserves idempotency', async () => {
+  it('judges by the monthly allowances of Workers Paid', async () => {
     h = await startFlows({
       usage: {
         ...REALISTIC_USAGE,
@@ -593,58 +582,25 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     answerProbes(h);
     await h.tick(NOW - 31 * MIN);
 
-    const freeCf = await view<CloudflareView>(h, 'cloudflare');
-    expect(freeCf.usage.plan).toBe('free');
-    expect(freeCf.usage.rows).toHaveLength(14);
-    expect(freeCf.usage.rows.find((r) => r.id === 'do_duration')?.limit).toBe(13_000);
-    expect(freeCf.usage.alternate_rows?.find((r) => r.id === 'do_duration')?.limit).toBe(400_000);
-    expect(freeCf.usage.alternate_rows?.find((r) => r.id === 'workers_cpu_ms')?.limit).toBe(30_000_000);
-    expect(freeCf.guard.desired.level).toBe('shed');
-    expect(freeCf.attention.items.some((item) => item.code === 'do_namespace_duration_high')).toBe(true);
-
-    const requestId = '7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
-    // Either plan changes what the guard sheds: the owner's passkey proves exactly the plan.
-    const proof = await h.prove({ kind: 'quota_plan', value: 'paid' });
-    const switched = await h.post('/api/v1/cloudflareView:switchQuotaPlan', {
+    const cloudflare = await view<CloudflareView>(h, 'cloudflare');
+    expect(cloudflare.usage).toMatchObject({
       plan: 'paid',
-      request_id: requestId,
-      proof,
+      billing_period_start: '2026-09-24',
+      billing_period_end: '2026-10-23',
     });
-    expect(switched.status).toBe(200);
-    const paidView = (await switched.json()) as CloudflareView;
-    expect(paidView.usage.plan).toBe('paid');
-    expect(paidView.usage.rows).toHaveLength(15);
-    expect(paidView.usage.billing_period_start).toBe('2026-09-24');
-    expect(paidView.usage.billing_period_end).toBe('2026-10-23');
-    expect(paidView.usage.rows.every((r) => !r.guard_trigger)).toBe(true);
-    expect(paidView.usage.rows.find((r) => r.id === 'workers_cpu_ms')).toMatchObject({
+    expect(cloudflare.usage.rows).toHaveLength(15);
+    expect(cloudflare.usage.rows.find((r) => r.id === 'workers_cpu_ms')).toMatchObject({
       period: 'monthly',
       unit: 'milliseconds',
       used: 6_000_000,
       limit: 30_000_000,
     });
-    expect(paidView.usage.rows.find((r) => r.id === 'do_duration')).toMatchObject({
+    expect(cloudflare.usage.rows.find((r) => r.id === 'do_duration')).toMatchObject({
       period: 'monthly',
       limit: 400_000,
     });
-    expect(paidView.usage.alternate_rows?.find((r) => r.id === 'do_duration')).toMatchObject({
-      period: 'daily',
-      limit: 13_000,
-    });
-    expect(paidView.guard.desired.level).toBe('normal');
-    expect(paidView.attention.items.some((item) => item.code === 'do_namespace_duration_high')).toBe(false);
-
-    // Same request_id replays cleanly; different plan or reused ID is rejected; HomeView follows active plan.
-    const replay = await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'paid', request_id: requestId });
-    expect(replay.status).toBe(200);
-    expect(
-      (await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'free', request_id: requestId })).status,
-    ).toBe(400);
     const home = await view<HomeView>(h, 'home');
-    expect(home.cloudflare.plan).toBe('paid');
-    expect(home.cloudflare.billing_period_start).toBe('2026-09-24');
-    expect(home.cloudflare.billing_period_end).toBe('2026-10-23');
-    expect(home.cloudflare.guard_level).toBe('normal');
+    expect(home.cloudflare).toMatchObject({ billing_period_start: '2026-09-24', billing_period_end: '2026-10-23' });
     expect(home.cloudflare.quota.map((r) => r.id)).toEqual([
       'workers_requests',
       'workers_cpu_ms',
@@ -655,21 +611,6 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
       period: 'monthly',
       limit: 10_000_000,
     });
-
-    // Switching back and forth the same day keeps answering: the request log holds no view.
-    let last = requestId;
-    for (const plan of ['free', 'paid', 'free'] as const) {
-      last = crypto.randomUUID();
-      const again = await h.post('/api/v1/cloudflareView:switchQuotaPlan', {
-        plan,
-        request_id: last,
-        proof: await h.prove({ kind: 'quota_plan', value: plan }),
-      });
-      expect(again.status, plan).toBe(200);
-      expect(((await again.json()) as CloudflareView).usage.plan).toBe(plan);
-    }
-    const repeated = await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'free', request_id: last });
-    expect(((await repeated.json()) as CloudflareView).usage.plan).toBe('free');
   });
 });
 

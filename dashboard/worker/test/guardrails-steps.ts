@@ -169,35 +169,12 @@ export async function queueStep(h: Harness, now: number): Promise<string[]> {
     env: { MAIL_HERO: { runOp, getOpRun: none } } as never,
     inbox: h.items,
     status: () => ({ capabilities: ['op_catalog'] }) as never,
-    home: { start: none, resume: none, shed: none, unshed: none },
+    home: { start: none, resume: none },
     policy: () => h.state,
     switches: h.guard.switches,
   });
   await queue.step(now);
   return sent;
-}
-
-/** A shed of Mail Hero that the owner started on Home at NOW, for `hours`. */
-export function homeShed(h: Harness, hours = 1): string {
-  const run_id = 'op-home-made';
-  h.guard.ledger.record({
-    run_id,
-    at: NOW,
-    via: 'home',
-    lease_id: null,
-    request_id: request(90),
-    item: null,
-    kind: 'run',
-    app: 'mail-hero',
-    op: 'shed',
-    tier: 'T1',
-    undo: 'expires',
-    target: null,
-    until: NOW + hours * HOUR,
-    params: {},
-    undo_of: null,
-  });
-  return run_id;
 }
 
 // ---- the repair run ------------------------------------------------------------------------------------------------

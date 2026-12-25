@@ -42,7 +42,7 @@ import {
   type SwitchView,
 } from './gate-base.ts';
 import { digestOf, GuardOwner, proofInput } from './gate-owner.ts';
-import { effectEnd, type LedgerRow } from './ledger.ts';
+import { effectEnd } from './ledger.ts';
 import { HOME_SOURCE, lookupOp, sourceOf } from './rules.ts';
 import { isSwitchName, isSwitchValue, SWITCH_ORDER, type SwitchName, type SwitchValue } from './switches.ts';
 import { newId } from './tokens.ts';

@@ -1,14 +1,13 @@
 /**
  * What Home's pages change through the guardrails besides an item (src/guardrails/gate.ts, docs/design.md §14 and §19) on
- * HomeState's real schema in node:sqlite: the switches, the undo of a change in effect and a batch of Storage's trash;
- * the passkey proof each takes, and which purposes Home may ask one for.
+ * HomeState's real schema in node:sqlite: the switches and a batch of Storage's trash; the passkey proof each takes, and which purposes Home may ask one for.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { POLICY_MISSING } from '../src/ops-policy.ts';
 import type { PasskeyPurpose } from '../src/passkeys.ts';
 import { closeStores } from './backup-fixture.ts';
 import { audit, DAY, harness, HOUR, MINUTE, NOW, setSwitches, switches, type Harness } from './guardrails-fixture.ts';
-import { audited, code, command, homeShed, opened, ready, runsOf, signed, tighten } from './guardrails-steps.ts';
+import { audited, code, command, opened, ready, runsOf, signed, tighten } from './guardrails-steps.ts';
 
 afterEach(closeStores);
 
@@ -17,8 +16,6 @@ const BATCH = 'tasks-copies:sample-1';
 
 const setSwitch = (h: Harness, n: number, [setting, value]: readonly [string, string], proof?: string) =>
   h.guard.setSwitch('home', signed(n, { setting, value }, proof), LATER);
-const undo = (h: Harness, n: number, change_id: string, proof?: string) =>
-  h.guard.undoChange('home', signed(n, { change_id }, proof), LATER);
 const restore = (h: Harness, n: number, batch: string, proof?: string) =>
   h.guard.restoreStorageBatch('home', signed(n, { batch }, proof), LATER);
 
@@ -91,41 +88,6 @@ describe('a switch on Home', () => {
   });
 });
 
-describe('the undo of a change on Home', () => {
-  it('takes a proof for exactly that change, one made on Home too', async () => {
-    const h = await ready();
-    const shed = homeShed(h, 9);
-    expect(h.guard.homeFacts(LATER).changes).toMatchObject([{ id: shed, op: 'shed', undo: 'home', undoable: true }]);
-    expect(code(await undo(h, 1, shed))).toBe('passkey_required');
-    expect(code(await undo(h, 2, shed, await h.proofs.issue({ kind: 'undo', change: 'op-other' })))).toBe(
-      'purpose_mismatch',
-    );
-    const proof = await h.proofs.issue({ kind: 'undo', change: shed });
-    // One that is not there is refused before the proof is spent.
-    expect(code(await undo(h, 3, 'op-made-up', proof))).toBe('change_not_found');
-    const undone = await undo(h, 4, shed, proof);
-    expect(undone).toMatchObject({ ok: true, applied: 'undo' });
-    expect(await undo(h, 4, shed)).toEqual(undone);
-    expect(h.readRows("SELECT via, undo_of FROM ops_runs WHERE kind = 'undo'")).toEqual([
-      { via: 'home', undo_of: shed },
-    ]);
-    expect(h.guard.homeFacts(LATER).changes).toEqual([]);
-    expect(code(await undo(h, 5, shed, await h.proofs.issue({ kind: 'undo', change: shed })))).toBe('change_not_found');
-  });
-
-  it('is of what has one, with a valid policy', async () => {
-    const h = await ready();
-    const hold = await command(h, 1, tighten('synthetic_hold', { hours: 9 }));
-    const id = hold.ok ? (hold.run_id ?? '') : '';
-    expect(h.guard.homeFacts(LATER).changes).toMatchObject([{ id, undo: 'expires', undoable: false }]);
-    expect(code(await undo(h, 2, id, await h.proofs.issue({ kind: 'undo', change: id })))).toBe('not_yet_available');
-    const [shed] = runsOf(h, opened(h, 'synthetic_load'));
-    h.state = POLICY_MISSING;
-    expect(code(await undo(h, 3, shed?.run_id ?? ''))).toBe('policy_unavailable');
-    expect(h.proofs.checks).toEqual([]);
-  });
-});
-
 describe('a batch of Storage’s trash', () => {
   it('is restored on Home alone, with a proof for that batch, once', async () => {
     const h = await harness();
@@ -157,22 +119,18 @@ describe('a batch of Storage’s trash', () => {
 describe('Home’s own writes', () => {
   it('come through no other connection, and leave no trace when they are malformed', async () => {
     const h = await ready();
-    const shed = homeShed(h, 9);
     const proof = await h.proofs.issue({ kind: 'restore_trash', batch: BATCH });
     for (const via of ['ops', 'ops_owner'] as const) {
       const said = [
         await h.guard.setSwitch(via, signed(1, { setting: 'agent_mode', value: 'off' }), LATER),
-        await h.guard.undoChange(via, signed(2, { change_id: shed }), LATER),
         await h.guard.restoreStorageBatch(via, signed(3, { batch: BATCH }, proof), LATER),
       ];
-      expect(said.map(code), via).toEqual(Array(3).fill('connection_not_allowed'));
+      expect(said.map(code), via).toEqual(Array(2).fill('connection_not_allowed'));
     }
     const wrong = [
       await h.guard.setSwitch('home', null as never, LATER),
       await h.guard.setSwitch('home', { setting: 'agent_mode', value: 'off' } as never, LATER),
       await h.guard.setSwitch('home', signed(4, { setting: 'agent_mode', value: 'off', proof: 1 }), LATER),
-      await h.guard.undoChange('home', null as never, LATER),
-      await undo(h, 5, 'not a change'),
       await h.guard.restoreStorageBatch('home', null as never, LATER),
       await restore(h, 6, '../sample-1', proof),
       await restore(h, 7, 'sample-1', proof),
@@ -188,8 +146,6 @@ describe('the purposes Home may ask a passkey for', () => {
   it('are those whose action would take a proof now', async () => {
     const h = await ready();
     setSwitches(h, 'read_only', 'allow');
-    const shed = homeShed(h, 2);
-    const hold = await command(h, 1, tighten('synthetic_hold', { hours: 9 }));
     const open = (purpose: PasskeyPurpose, now = LATER) => h.guard.purposeOpen(purpose, now);
     const to = (setting: string, value: string) => open({ kind: 'switch', setting, value });
     // Up from what is stored; nothing for down, the same, or no value of that switch.
@@ -200,16 +156,11 @@ describe('the purposes Home may ask a passkey for', () => {
       false,
     ]);
     expect([to('agent_mode', 'allow'), to('synthetic_switch', 'off')]).toEqual([false, false]);
-    // A change that is in effect and has an undo.
-    expect(open({ kind: 'undo', change: shed })).toBe(true);
-    expect(open({ kind: 'undo', change: shed }, NOW + 2 * HOUR)).toBe(false);
-    expect(open({ kind: 'undo', change: hold.ok ? (hold.run_id ?? '') : '' })).toBe(false);
-    expect(open({ kind: 'undo', change: 'op-made-up' })).toBe(false);
     expect(open({ kind: 'restore_trash', batch: BATCH })).toBe(true);
     for (const item of ['M-999', 'M-0', 'agent_mode'])
       expect(open({ kind: 'decide', item, decision: 'close' }), item).toBe(false);
     // What the guardrails do not decide is not theirs to refuse.
-    expect(open({ kind: 'quota_plan', value: 'paid' })).toBe(true);
+    expect(open({ kind: 'remove_passkey', passkey: 'passkeys/synthetic' })).toBe(true);
     expect(open({ kind: 'register_passkey' })).toBe(true);
   });
 });
@@ -217,17 +168,17 @@ describe('the purposes Home may ask a passkey for', () => {
 describe('what Home and the brief show of the guardrails', () => {
   it('is the changes in effect, the switches, and whether anything is repaired', async () => {
     const h = await ready();
-    const [shed] = runsOf(h, opened(h, 'synthetic_load'));
+    const [hold] = runsOf(h, opened(h, 'synthetic_load'));
     expect(code(await command(h, 1, { kind: 'switch', switch: 'agent_mode', to: 'read_only' }, NOW + MINUTE))).toBe(
       'ok',
     );
     const { changes, repairs_stopped } = h.guard.briefFacts(LATER);
-    expect(changes.map(({ app, op, until, undo: how }) => [app, op, until, how])).toEqual([
-      ['mail-hero', 'shed', NOW + 36 * HOUR, 'expires'],
+    expect(changes.map(({ app, op, until, undo }) => [app, op, until, undo])).toEqual([
+      ['mail-hero', 'synthetic_hold', NOW + 16 * HOUR, 'expires'],
       // A switch somebody else than the owner on Home lowered, which only Home raises.
       ['dashboard', 'agent_mode_read_only', null, 'home'],
     ]);
-    expect(changes[0]?.id).toBe(shed?.run_id);
+    expect(changes[0]?.id).toBe(hold?.run_id);
     expect(repairs_stopped).toBe(true);
     expect(h.guard.homeFacts(LATER).switches).toMatchObject([
       { name: 'agent_mode', value: 'read_only', stored: { via: 'ops_owner' } },
@@ -235,7 +186,7 @@ describe('what Home and the brief show of the guardrails', () => {
     ]);
     const up = await h.proofs.issue({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' });
     expect(code(await setSwitch(h, 2, ['agent_mode', 'allow_t1'], up))).toBe('ok');
-    expect(h.guard.briefFacts(LATER)).toMatchObject({ changes: [{ op: 'shed' }], repairs_stopped: false });
+    expect(h.guard.briefFacts(LATER)).toMatchObject({ changes: [{ op: 'synthetic_hold' }], repairs_stopped: false });
     // Over at its own time.
     expect(h.guard.briefFacts(NOW + 2 * DAY).changes).toEqual([]);
   });

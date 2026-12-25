@@ -21,7 +21,7 @@ import type { Env } from './env.ts';
 import { changesView, storedChanges } from './infra-changes.ts';
 import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { recordAudit } from './items/audit.ts';
-import { PASSKEY_SCHEMA, passkeyConfig, Passkeys, type PasskeyAuditEvent, type PasskeyPurpose } from './passkeys.ts';
+import { PASSKEY_SCHEMA, passkeyConfig, Passkeys, type PasskeyAuditEvent } from './passkeys.ts';
 import { addCardColumns, dropRetiredColumns, dropSeverity } from './items/move.ts';
 import { ItemStore } from './items/store.ts';
 import { Guardrails } from './guardrails/gate.ts';
@@ -38,7 +38,7 @@ import { OPS_APPS } from './ops-client.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { probeStatusDoc, type ProbeTarget } from './probe.ts';
 import { policySetting, signalsSetting, type PolicySetting, type SignalsSetting } from './settings.ts';
-import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
+import { entryProbe, ownedDoNamespaces } from './registry.ts';
 import {
   homeCatalog,
   joinPrivateCatalog,

@@ -17,7 +17,6 @@ import { ACCENTS, FLOW_STAGES_MAX, ICON_KEYS } from './idl.ts';
 import { file_ops_catalog_v1_op_catalog, RunOpInputSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
-import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { OWNER_ZONE, outboundPerRefresh, outboundPerTick, stageScripts, workerCallsPerTick } from './registry.ts';
 import { cardOf, HOME_SOURCES } from './signal-cards.ts';
 

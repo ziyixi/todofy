@@ -1,6 +1,7 @@
 /** Owner requests use real Home SQLite receipts and synthetic service-binding responses only. */
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
+  AddUsageWindowResponse,
   HomeView,
   RequestWebsiteSyncResponse,
   WebsiteSyncRequestResult,
@@ -14,6 +15,7 @@ afterEach(async () => {
   h = undefined;
 });
 const ENDPOINT = '/api/v1/websiteSync:request';
+const ADD_WINDOW = '/api/v1/usageHistory:addUsageWindow';
 const UUID = '84f79809-7db5-4d22-93a7-86ad06f00683';
 const OTHER_UUID = '3192ebfb-321f-442d-9c8d-a38ee4e47db2';
 const RUN_URL = 'https://github.com/example/cloud/actions/runs/12001';
@@ -62,16 +64,19 @@ describe('website content sync owner requests', () => {
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual({ request: receipt(UUID) });
     await h.tick(NOW);
-    for (let i = 0; i < 18; i++) {
-      expect(
-        (await h.post(PATHS.guard, { level: 'shed', app: 'mail-hero', request_id: crypto.randomUUID() })).status,
-      ).toBe(200);
+    // More of the owner's other requests than the request log keeps: a window of expected usage added and ended again.
+    const window = { starts_at: new Date(NOW).toISOString(), ends_at: new Date(NOW + 3_600_000).toISOString() };
+    for (let i = 0; i < 9; i++) {
+      const added = await h.post(ADD_WINDOW, { ...window, request_id: crypto.randomUUID() });
+      expect(added.status).toBe(200);
+      const { name } = ((await added.json()) as AddUsageWindowResponse).window;
+      expect((await h.post(`/api/v1/${name}:end`, { request_id: crypto.randomUUID() })).status).toBe(200);
     }
     await h.redeploy({ DEV_NOW: new Date(NOW + 5 * 86_400_000).toISOString(), BUILD_SHA: 'restart' });
     expect(await (await request(h)).json()).toEqual({ request: receipt(UUID) });
     expect(await h.callsOf('notion-publish', 'requestSync')).toEqual([[{ request_id: UUID }]]);
     expect(await h.callsOf('notion-publish', 'getSyncRequest')).toEqual([]);
-    const reused = await h.post(PATHS.guard, { level: 'normal', app: 'mail-hero', request_id: UUID });
+    const reused = await h.post(ADD_WINDOW, { ...window, request_id: UUID });
     expect(reused.status).toBe(400);
   });
 

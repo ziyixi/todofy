@@ -29,7 +29,6 @@ import {
   EXPLAINED,
   fresh,
   homeOnly,
-  homeShed,
   itemOf,
   MERGED,
   opened,
@@ -326,7 +325,6 @@ describe('the owner’s passkey', () => {
     const item = await asked(h, 'access');
     const other = newItem(h, 'synthetic_down', {}, NOW);
     h.guard.repair(NOW + MINUTE);
-    const shed = homeShed(h, 9);
     let n = 0;
     for (const decision of PROOF_DECISIONS) {
       const wrong: readonly PasskeyPurpose[] = [
@@ -335,10 +333,7 @@ describe('the owner’s passkey', () => {
         ),
         { kind: 'decide', item: other.id, decision },
         { kind: 'switch', setting: 'agent_mode', value: 'allow_t1' },
-        { kind: 'undo', change: shed },
         { kind: 'restore_trash', batch: 'tasks-copies:sample-1' },
-        { kind: 'guard_clear', app: 'mail-hero' },
-        { kind: 'quota_plan', value: 'paid' },
         { kind: 'register_passkey' },
       ];
       for (const purpose of wrong) {
@@ -359,11 +354,9 @@ describe('the owner’s passkey', () => {
     setSwitches(h, 'read_only', 'allow');
     const raise = signed(n + 1, { setting: 'agent_mode', value: 'allow_t1' }, await issue());
     expect(code(await h.guard.setSwitch('home', raise, LATER))).toBe('purpose_mismatch');
-    const undo = signed(n + 2, { change_id: shed }, await issue());
-    expect(code(await h.guard.undoChange('home', undo, LATER))).toBe('purpose_mismatch');
-    const restore = signed(n + 3, { batch: 'tasks-copies:sample-1' }, await issue());
+    const restore = signed(n + 2, { batch: 'tasks-copies:sample-1' }, await issue());
     expect(code(await h.guard.restoreStorageBatch('home', restore, LATER))).toBe('purpose_mismatch');
-    expect(h.readRows('SELECT run_id FROM ops_runs WHERE run_id <> ?', shed)).toEqual([]);
+    expect(h.readRows('SELECT run_id FROM ops_runs')).toEqual([]);
     expect(switches(h).agent_mode?.value).toBe('read_only');
   });
 

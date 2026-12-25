@@ -266,7 +266,6 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
         'canary_id',
       ],
     ],
-    ['guard_applied', ['rowid', 'app', 'input', 'state', 'last_call_at', 'last_error', 'consecutive_failures']],
     ['item_since', ['rowid', 'key', 'since']],
     [
       'ops_audit',

@@ -67,10 +67,10 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
   readonly MAILSORT: Service<MailsortOpsEntrypoint>;
   /**
    * recall's Ops entrypoint: status() (counts and codes of the browsing record) and its operation runs
-   * (archive_sync_now); its setGuard always refuses.
+   * (archive_sync_now).
    */
   readonly RECALL: Service<RecallOpsEntrypoint>;
-  /** Native Tasks health and its operation runs (backup_now); no user content and no operational guard. */
+  /** Native Tasks health and its operation runs (backup_now); no user content. */
   readonly TASKS: Service<TasksOpsEntrypoint>;
   /**
    * Personal MCP connection and delivery observations and its operation runs (backup_now); no owner or
@@ -87,19 +87,19 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
    * times and states only. Absent in tests without it: the page says it is unavailable.
    */
   readonly TRACES?: Service<TracesEntrypoint>;
-  /** Unified inference health and its operation runs (backup_now); no prompts, results or guard capability. */
+  /** Unified inference health and its operation runs (backup_now); no prompts or results. */
   readonly MODEL_ROUTER?: Service<ModelRouterOpsEntrypoint>;
   /**
    * The links app's Ops entrypoint: its database, its daily backup and its operation runs (backup_now); no link
-   * content and no guard.
+   * content.
    */
   readonly LINKS: Service<LinksOpsEntrypoint>;
   /**
    * Storage's Ops entrypoint: StorageState's quota, provider, scan and backup facts and its operation runs (scan_sizes,
-   * and the manifest cleanup only from Home); no object content and no guard.
+   * and the manifest cleanup only from Home); no object content.
    */
   readonly STORAGE: Service<StorageOpsEntrypoint>;
-  /** The Newsletter console's Ops entrypoint: its own availability only (the engine is Fleet's NEWSLETTER); no guard. */
+  /** The Newsletter console's Ops entrypoint: its own availability only (the engine is Fleet's NEWSLETTER). */
   readonly NEWSLETTER_CONSOLE: Service<WatchOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
   /** The settings pushed without a release (settings.ts); absent in tests without a database: the release's hold. */

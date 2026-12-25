@@ -318,9 +318,6 @@ export const ERROR_RATE_MIN_REQUESTS = 20;
 /** errors / requests × 100 at or above: warning / critical. */
 export const ERROR_RATE_WARN_PERCENT = 5;
 export const ERROR_RATE_CRITICAL_PERCENT = 20;
-/** Workers Free CPU per plain invocation, and the hint threshold (information only, never an alarm). */
-export const CPU_LIMIT_US = 10_000;
-export const CPU_HINT_US = 8_000;
 
 /** workersInvocationsAdaptive `limit` (was 20 in v1, 50 before status split); a dataset returning this many rows is truncated. */
 export const WORKERS_QUERY_LIMIT = 200;

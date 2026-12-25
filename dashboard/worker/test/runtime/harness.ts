@@ -167,35 +167,27 @@ export async function defaults(app: string): Promise<Record<string, unknown>> {
   if (app === 'mail-hero') {
     return {
       status: await fixture('OpsStatus/mail-hero-ok.json'),
-      setGuard: await fixture('GuardState/normal.json'),
       startCanary: await fixture('StartCanaryResult/queued.json'),
       canaryDelivery: await fixture('CanaryDelivery/delivered.json'),
     };
   }
   if (app === 'notion-publish')
     return { status: await fixture('OpsStatus/notion-publish-ok.json'), getSyncStatus: SYNTHETIC_SYNC };
-  // recall has no guard: its setGuard always refuses, and Home never calls it.
   if (app === 'tasks') return { status: await fixture('OpsStatus/tasks-ok.json') };
   if (app === 'model-router')
     return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/model-router-ok.json'), 'utf8')) as unknown };
   if (app === 'personal-mcp')
     return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/personal-mcp-ok.json'), 'utf8')) as unknown };
   if (app === 'recall') return { status: await fixture('OpsStatus/recall-ok.json') };
-  // The links app has no guard either: its setGuard always refuses.
   if (app === 'links') return { status: await fixture('OpsStatus/links-ok.json') };
-  // Neither do Storage and the Newsletter console (Home's own synthetic fixtures of their answers).
+  // Storage and the Newsletter console: Home's own synthetic fixtures of their answers.
   if (app === 'storage' || app === 'newsletter-console')
     return { status: JSON.parse(await readFile(join(ROOT, `test/fixtures/${app}-ok.json`), 'utf8')) as unknown };
-  if (app === 'fleet' || app === 'newsletter' || app === 'codex-gateway') {
-    return { status: await fixture(`OpsStatus/${app}-ok.json`), setGuard: await fixture('GuardState/normal.json') };
-  }
-  if (app === 'watch' || app === 'mailsort') {
-    return { status: await fixture(`OpsStatus/${app}-ok.json`), setGuard: await fixture('GuardState/normal.json') };
-  }
+  if (['fleet', 'newsletter', 'codex-gateway', 'watch', 'mailsort'].includes(app))
+    return { status: await fixture(`OpsStatus/${app}-ok.json`) };
   if (app === 'todofy') {
     return {
       status: await fixture('OpsStatus/todofy-ok.json'),
-      setGuard: await fixture('GuardState/normal.json'),
       canaryResult: await fixture('CanaryResult/ok.json'),
     };
   }
