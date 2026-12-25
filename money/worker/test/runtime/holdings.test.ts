@@ -131,12 +131,12 @@ describe('daily account holdings', () => {
       ],
     };
     expect(await rejection(h.replaceAccountHoldings(anomalousBalance))).toMatchObject({
-      message: 'holdings: invalid_input',
+      message: 'holdings: unit_count_anomaly',
     });
 
     // Guard #1b: 100x day-over-day unit-count jump vs prior stored day is refused
     const anomalousJump = {
-      start_day: ago(2),
+      start_day: ago(1),
       end_day: ago(1),
       holdings: [
         {
@@ -150,11 +150,137 @@ describe('daily account holdings', () => {
       ],
     };
     expect(await rejection(h.replaceAccountHoldings(anomalousJump))).toMatchObject({
-      message: 'holdings: invalid_input',
+      message: 'holdings: unit_count_anomaly',
     });
 
-    // Stored rows remain unchanged after refused calls
+    // Guard #2: Unpriced positive holding (units > 0, price == 0) is refused
+    expect(
+      await rejection(
+        h.replaceAccountHoldings({
+          start_day: ago(1),
+          end_day: ago(1),
+          holdings: [
+            {
+              day: ago(1),
+              account: 'Example 401k',
+              account_ending: '0099',
+              security: 'EXAMPLE COLLECTIVE TARGET TRUST 2060',
+              units_micros: '250500000',
+              price_micros: '0',
+            },
+          ],
+        }),
+      ),
+    ).toMatchObject({ message: 'holdings: unpriced_holding' });
+
+    // Guard #3: Multi-day range carrying only a single day or omitting stored days is refused (preserves prior days)
+    expect(
+      await rejection(
+        h.replaceAccountHoldings({
+          start_day: ago(4),
+          end_day: ago(1),
+          holdings: [
+            {
+              day: ago(1),
+              account: 'Example Treasury',
+              account_ending: '0077',
+              security: 'EXBILL',
+              units_micros: '100000000',
+              price_micros: '99600000',
+            },
+          ],
+        }),
+      ),
+    ).toMatchObject({ message: 'holdings: range_would_drop_days' });
+    expect(
+      await rejection(
+        h.replaceAccountHoldings({
+          start_day: ago(4),
+          end_day: ago(1),
+          holdings: [
+            {
+              day: ago(4),
+              account: 'Example Stock Plan',
+              account_ending: '0042',
+              security: 'EXMP',
+              units_micros: '100000000',
+              price_micros: '150000000',
+            },
+            {
+              day: ago(1),
+              account: 'Example Treasury',
+              account_ending: '0077',
+              security: 'EXBILL',
+              units_micros: '100000000',
+              price_micros: '99600000',
+            },
+          ],
+        }),
+      ),
+    ).toMatchObject({ message: 'holdings: range_would_drop_days' });
+
+    // Guard #4: Same-name multi-mask account omitting account_ending is refused without leaking account name
+    await h.replaceAccountBalances({
+      start_day: ago(1),
+      end_day: ago(1),
+      balances: [
+        {
+          day: ago(1),
+          account: 'Example Brokerage',
+          account_ending: '1111',
+          kind: 'investment',
+          balance_cents: 2_000_000,
+        },
+        {
+          day: ago(1),
+          account: 'Example Brokerage',
+          account_ending: '2222',
+          kind: 'investment',
+          balance_cents: 3_000_000,
+        },
+      ],
+    });
+    const ambiguous = await rejection(
+      h.replaceAccountHoldings({
+        start_day: ago(1),
+        end_day: ago(1),
+        holdings: [
+          {
+            day: ago(1),
+            account: 'Example Brokerage',
+            account_ending: '',
+            security: 'EXIDX',
+            units_micros: '100000000',
+            price_micros: '200000000',
+          },
+        ],
+      }),
+    );
+    expect(ambiguous).toMatchObject({ message: 'holdings: ambiguous_account' });
+    expect((ambiguous as Error).message).not.toContain('Example Brokerage');
+
+    // Stored rows remain unchanged after all refused calls
     const afterRefusal = await h.api.queryAccountHoldings({ name: 'ledger', startDay, endDay });
     expect(afterRefusal.holdings).toHaveLength(3);
+
+    // Single-day snapshot with explicit mask succeeds and keeps all prior days intact
+    expect(
+      await h.replaceAccountHoldings({
+        start_day: ago(1),
+        end_day: ago(1),
+        holdings: [
+          {
+            day: ago(1),
+            account: 'Example Brokerage',
+            account_ending: '1111',
+            security: 'EXIDX',
+            units_micros: '100000000',
+            price_micros: '200000000',
+          },
+        ],
+      }),
+    ).toEqual({ holding_count: 1, changed_count: 0 });
+    const afterDayOne = await h.api.queryAccountHoldings({ name: 'ledger', startDay, endDay });
+    expect(afterDayOne.holdings).toHaveLength(4);
   });
 });

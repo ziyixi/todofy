@@ -622,4 +622,97 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
       expect(restoredDream.summary).toBe('V3 backup dream');
       expect(restoredDream.changes).toHaveLength(1);
     }));
+
+  it('supports zero-write dry_run preview and cleans orphan dream_asks on permanent deletion', () =>
+    withMemory(async (memory) => {
+      const assistant = memory.assistant('synthetic-dream');
+      await memory.owner.saveMemory({ memoryId: 'preview-a', summary: '书架靠东墙摆放', topic: '家里', quote: '东墙' });
+      await memory.owner.saveMemory({
+        memoryId: 'preview-b',
+        summary: '书柜靠东面墙放',
+        topic: '家里',
+        quote: 'East wall shelf',
+        separate: true,
+      });
+      await memory.owner.saveMemory({
+        memoryId: 'preview-exp',
+        summary: '一月的合成市集',
+        topic: '计划',
+        firstDay: '2026-01-01',
+        lastDay: '2026-01-15',
+      });
+      await memory.owner.saveMemory({
+        memoryId: 'preview-ask',
+        summary: '每周末去湖边跑步',
+        topic: '生活',
+        kind: Kind.ONGOING,
+      });
+      await memory.pass(35);
+
+      const batch = {
+        dreamId: UUID_1,
+        summary: 'Preview first',
+        operations: [
+          {
+            action: Action.RETIRE_EXPIRED,
+            memoryId: 'preview-exp',
+            expectedEtag: 'r1',
+            reason: 'past last_day',
+          },
+          {
+            action: Action.MERGE,
+            memoryId: 'preview-b',
+            expectedEtag: 'r1',
+            targetMemoryId: 'preview-a',
+            targetExpectedEtag: 'r1',
+            reason: 'exact duplicate shelf placement',
+          },
+        ],
+        recordedAsks: [{ kind: 'stale_ongoing', memoryIds: ['preview-ask'] }],
+      };
+
+      // 1) dry_run: true validates everything and returns full preview changes with strictly ZERO writes!
+      const preview = await assistant.applyMemoryDream({ ...batch, dryRun: true });
+      expect(preview).toMatchObject({
+        dryRun: true,
+        noop: true,
+        replayed: false,
+        appliedCount: 0,
+        recordedAskCount: 0,
+      });
+      expect(preview.dream?.changes).toHaveLength(3);
+      expect(preview.dream?.changes.map((c) => [c.memoryId, c.kind, c.beforeRevisionId, c.afterRevisionId])).toEqual([
+        ['preview-exp', ChangeKind.RETIRED_EXPIRED, '1', '2'],
+        ['preview-b', ChangeKind.MERGED_SOURCE, '1', '2'],
+        ['preview-a', ChangeKind.MERGED_TARGET, '1', '2'],
+      ]);
+      // Zero SQLite writes: memories, revisions, dream_runs, and dream_asks all unchanged!
+      expect((await memory.owner.getMemory({ name: 'memories/preview-a' })).etag).toBe('r1');
+      expect((await memory.owner.getMemory({ name: 'memories/preview-b' })).state).toBe(State.ACTIVE);
+      expect((await memory.owner.getMemory({ name: 'memories/preview-exp' })).state).toBe(State.EXPIRED);
+      expect((await memory.owner.listMemoryDreams({})).memoryDreams).toEqual([]);
+      expect((await assistant.recallMemories({ includeTidy: true })).tidy).toContain('- preview-ask: ');
+
+      // 2) Same dream_id commits cleanly with dryRun: false!
+      const committed = await assistant.applyMemoryDream(batch);
+      expect(committed).toMatchObject({
+        dryRun: false,
+        noop: false,
+        replayed: false,
+        appliedCount: 3,
+        recordedAskCount: 1,
+      });
+      expect((await assistant.recallMemories({ includeTidy: true })).tidy).not.toContain('- preview-ask: ');
+
+      // 3) Permanently deleting preview-ask cleans its dream_asks entry, so recreating preview-ask (r1) surfaces again!
+      await memory.owner.deleteMemory({ name: 'memories/preview-ask' });
+      await memory.owner.saveMemory({
+        memoryId: 'preview-ask',
+        summary: '每周末去湖边跑步',
+        topic: '生活',
+        kind: Kind.ONGOING,
+      });
+      await memory.pass(35);
+      expect((await assistant.recallMemories({ includeTidy: true })).tidy).toContain('- preview-ask: ');
+    }));
 });

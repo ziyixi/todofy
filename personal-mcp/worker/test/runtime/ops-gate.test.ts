@@ -594,3 +594,27 @@ it("takes action notices only over a binding whose props name a source app, neve
       expect(await sync(binding, input), binding).toEqual([500, 'connection_not_allowed']);
   expect(await sync('BOUND', {})).toEqual([200, { pending_confirmations: [] }]);
 });
+
+it('stamps BUILD_SHA as serverInfo.version on server/discover and tools/list across main, automation, ops_agent, and ops_owner', async () => {
+  const cases: readonly [string, Role, string][] = [
+    ['main', 'main', await login(AUDIENCES.main)],
+    ['automation', 'main', await service(AUDIENCES.main, AUTOMATION_TOKEN)],
+    ['ops_agent', 'ops_agent', await service(AUDIENCES.ops_agent)],
+    ['ops_owner', 'ops_owner', await login(AUDIENCES.ops_owner)],
+  ];
+  const expectedSha = 'a'.repeat(40);
+  for (const [label, role, token] of cases) {
+    for (const method of ['server/discover', 'tools/list'] as const) {
+      const response = await post(HOSTS[role], method, token);
+      expect(response.status, `${label} ${method}`).toBe(200);
+      const reply = await response.json<{
+        result?: { _meta?: { 'io.modelcontextprotocol/serverInfo'?: { version?: string } } };
+        error?: unknown;
+      }>();
+      expect(reply.error, `${label} ${method}`).toBeUndefined();
+      expect(reply.result?._meta?.['io.modelcontextprotocol/serverInfo']?.version, `${label} ${method}`).toBe(
+        expectedSha,
+      );
+    }
+  }
+});

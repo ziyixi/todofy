@@ -412,12 +412,54 @@ describe('associations (related & merged_into)', () => {
         related: ['node-final'],
       });
 
-      // 4. Permanent owner deletion of node-leaf scrubs dangling link; deleting merge target node-final clears mergedInto.
+      // 4. Permanent owner deletion of node-leaf scrubs dangling link and bumps referrer revision cleanly.
+      const finalBeforeLeafDelete = await owner.getMemory({ name: 'memories/node-final' });
       await owner.deleteMemory({ name: 'memories/node-leaf' });
-      expect((await owner.getMemory({ name: 'memories/node-final' })).related).toEqual([]);
+      const finalAfterLeafDelete = await owner.getMemory({ name: 'memories/node-final' });
+      expect(finalAfterLeafDelete.related).toEqual([]);
+      expect(Number(finalAfterLeafDelete.revisionId)).toBe(Number(finalBeforeLeafDelete.revisionId) + 1);
+      const finalRevisions = (await owner.listMemoryRevisions({ name: 'memories/node-final' })).memories;
+      expect(finalRevisions[0]).toMatchObject({ revisionId: finalAfterLeafDelete.revisionId, related: [] });
+
+      // Deleting merge target node-final bumps node-old's revision and clears mergedInto cleanly.
+      const oldBeforeFinalDelete = await owner.getMemory({ name: 'memories/node-old' });
       await owner.deleteMemory({ name: 'memories/node-final' });
-      expect(await owner.getMemory({ name: 'memories/node-old' })).toMatchObject({ mergedInto: '', related: [] });
+      const oldAfterFinalDelete = await owner.getMemory({ name: 'memories/node-old' });
+      expect(oldAfterFinalDelete).toMatchObject({ mergedInto: '', related: [] });
+      expect(Number(oldAfterFinalDelete.revisionId)).toBe(Number(oldBeforeFinalDelete.revisionId) + 1);
       const rolled = await owner.rollbackMemory({ name: 'memories/node-old', revisionId: '2' });
       expect(rolled).toMatchObject({ state: State.ACTIVE, mergedInto: '', related: [] });
+    }));
+
+  it('preserves retired state and merged_into when SaveMemory omits retired, and redirects cleared-related chained merges', () =>
+    withMemory(async ({ owner }) => {
+      await owner.saveMemory({ memoryId: 'chain-a', summary: '旧条目甲', topic: '家里', quote: '原话甲' });
+      await owner.saveMemory({ memoryId: 'chain-b', summary: '旧条目乙', topic: '家里', separate: true });
+      await owner.saveMemory({ memoryId: 'chain-c', summary: '最终条目丙', topic: '家里', separate: true });
+
+      // Merge chain-a into chain-b, then edit chain-a's detail/related WITHOUT passing retired -> must stay RETIRED + merged_into!
+      await owner.saveMemory({ memoryId: 'chain-a', retired: true, mergedInto: 'chain-b' });
+      const editedRetired = await owner.saveMemory({
+        memoryId: 'chain-a',
+        detail: '补充归档备注',
+        clearedLists: ['related'],
+      });
+      expect(editedRetired.memory).toMatchObject({
+        state: State.RETIRED,
+        mergedInto: 'chain-b',
+        related: [],
+        detail: '补充归档备注',
+      });
+
+      // Now merge chain-b -> chain-c: chain-a (whose related was cleared) still has its merged_into repointed to chain-c!
+      await owner.saveMemory({ memoryId: 'chain-b', retired: true, mergedInto: 'chain-c' });
+      expect(await owner.getMemory({ name: 'memories/chain-a' })).toMatchObject({
+        state: State.RETIRED,
+        mergedInto: 'chain-c',
+      });
+
+      // Explicit retired: false restores chain-a and clears merged_into.
+      const restored = await owner.saveMemory({ memoryId: 'chain-a', retired: false });
+      expect(restored.memory).toMatchObject({ state: State.ACTIVE, mergedInto: '' });
     }));
 });

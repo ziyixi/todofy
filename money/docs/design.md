@@ -44,12 +44,19 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   Treasury/bond account interest (`balance_growth - net_transfers_in_out`), and fall back to balance-based equity vesting
   and retirement contribution estimates while keeping `credit` and `loan` strictly as liabilities.
 - **Daily account holdings** come by day per `(account, account_ending, security)` (`ReplaceAccountHoldings` from
-  Personal MCP, read via paginated `QueryAccountHoldings`): exact fixed-point integer micros (`10^-6` scale) for
-  share/unit count and unit price, zero float drift. Ingestion and the browser rules both guard against 100× unit-count
-  anomalies (e.g., short-term Treasury bill face-value vs 100-unit quotes), and same-security transfers across brokerage
-  accounts are paired as internal transfers rather than income. When daily holdings exist for a stock plan or retirement
-  account, the browser computes exact vesting `(new_shares - prev_shares) * same_day_price` and retirement contributions
-  `(new_units - prev_units) * unit_price`, superseding coarser balance-jump estimates.
+  Personal MCP, read via paginated `QueryAccountHoldings`, `security` up to 120 characters for tickerless fund names):
+  exact fixed-point integer micros (`10^-6` scale) for share/unit count and unit price, zero float drift. Because the
+  finance app only exposes current share counts rather than daily holding history, daily runs submit single-day
+  snapshots (`start_day = end_day = today`). Ingestion rejects multi-day ranges that carry only a single day or would
+  drop previously stored days (`range_would_drop_days`), empty `account_ending` when an account name has multiple known
+  endings (`ambiguous_account`), positive share/unit counts with zero unit price (`unpriced_holding`; Personal MCP can
+  derive unit price from optional total position `value` before sending), and 100× unit-count anomalies
+  (`unit_count_anomaly`, such as short-term Treasury bill face-value vs 100-unit quotes). Same-security transfers across
+  brokerage accounts are paired as internal transfers rather than income. When consecutive complete holding days (`<= 14`
+  days apart, covering at least 50% of positive account balance) exist for a stock plan or retirement account, the
+  browser computes exact vesting `(new_shares - prev_shares) * same_day_price` and retirement contributions
+  `(new_units - prev_units) * unit_price`, while the first holding day, gaps >14 days, and incomplete 401(k) snapshots
+  fall back cleanly to balance-based estimates.
 
 A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the four calls
 until the next accepted one of the same kind, and the page shows the newest.

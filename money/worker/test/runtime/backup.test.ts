@@ -72,7 +72,7 @@ async function handOver(): Promise<void> {
     ],
   });
   await h.replaceAccountHoldings({
-    start_day: yesterday,
+    start_day: today,
     end_day: today,
     holdings: [
       {

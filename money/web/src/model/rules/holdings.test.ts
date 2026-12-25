@@ -481,4 +481,154 @@ describe('Holdings-driven equity vesting, retirement contributions, and guards',
     expect(summary.earned.retirement.totalCents).toBe(70_000);
     expect(placed(bookMoves)).toEqual([['Example Roth IRA', 70_000]]);
   });
+
+  it('falls back to balance estimates on the first holding day and across >14-day holding gaps without double counting consecutive days', () => {
+    const balances: BalancePoint[] = [
+      // First holding day 2026-03-02 has a $6,000 balance jump, followed by consecutive holding day 2026-03-03 (+$3,000 exact),
+      // then a 24-day holding gap where 2026-03-15 has a $5,000 vest balance jump.
+      {
+        day: '2026-03-01',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 3_000_000,
+      },
+      {
+        day: '2026-03-02',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 3_600_000,
+      },
+      {
+        day: '2026-03-03',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 3_900_000,
+      },
+      {
+        day: '2026-03-14',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 3_900_000,
+      },
+      {
+        day: '2026-03-15',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 4_400_000,
+      },
+      {
+        day: '2026-03-27',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 4_400_000,
+      },
+    ];
+    const holdings: HoldingPoint[] = [
+      // Day 1 of holdings (no prior holding day to diff against)
+      {
+        day: '2026-03-02',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        security: 'EXMP',
+        unitsMicros: 240_000_000,
+        priceMicros: 150_000_000,
+      },
+      // Day 2 of holdings: +20 shares * $150 = $3,000 exact
+      {
+        day: '2026-03-03',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        security: 'EXMP',
+        unitsMicros: 260_000_000,
+        priceMicros: 150_000_000,
+      },
+      // Resumed 24 days later (gap > 14 days)
+      {
+        day: '2026-03-27',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        security: 'EXMP',
+        unitsMicros: 293_333_333,
+        priceMicros: 150_000_000,
+      },
+    ];
+    const classified = classifyLedger([], balances, holdings);
+    const equity = classified.entries
+      .filter((row) => row.sourceKind === 'equity')
+      .map((row) => [row.day, -row.amountCents, row.estimated]);
+    expect(equity).toEqual([
+      ['2026-03-02', 600_000, true], // first holding day falls back to balance estimate
+      ['2026-03-03', 300_000, false], // consecutive holding day uses exact holdings (not double-counted)
+      ['2026-03-15', 500_000, true], // >14-day gap falls back to balance estimate
+    ]);
+  });
+
+  it('ignores unpriced or partial (<50% balance coverage) 401(k) holdings so retirement.ts still estimates payroll deposits', () => {
+    const balances: BalancePoint[] = [
+      {
+        day: '2026-07-01',
+        account: 'Example 401k',
+        accountEnding: '0099',
+        kind: 'retirement_401k',
+        balanceCents: 5_000_000,
+      },
+      {
+        day: '2026-07-02',
+        account: 'Example 401k',
+        accountEnding: '0099',
+        kind: 'retirement_401k',
+        balanceCents: 5_150_000,
+      },
+    ];
+    const holdings: HoldingPoint[] = [
+      // Unpriced main fund (price = 0) plus tiny 2% priced cash sweep fund
+      {
+        day: '2026-07-01',
+        account: 'Example 401k',
+        accountEnding: '0099',
+        security: 'TRUST2060',
+        unitsMicros: 245_000_000,
+        priceMicros: 0,
+      },
+      {
+        day: '2026-07-02',
+        account: 'Example 401k',
+        accountEnding: '0099',
+        security: 'TRUST2060',
+        unitsMicros: 252_000_000,
+        priceMicros: 0,
+      },
+      {
+        day: '2026-07-01',
+        account: 'Example 401k',
+        accountEnding: '0099',
+        security: 'SWEEP',
+        unitsMicros: 1_000_000_000,
+        priceMicros: 1_000_000,
+      },
+      {
+        day: '2026-07-02',
+        account: 'Example 401k',
+        accountEnding: '0099',
+        security: 'SWEEP',
+        unitsMicros: 1_050_000_000,
+        priceMicros: 1_000_000,
+      },
+    ];
+    const classified = classifyLedger([], balances, holdings);
+    const retirementIncome = classified.entries.filter((row) => row.kind === INCOME && row.sourceKind === 'retirement');
+    expect(retirementIncome).toHaveLength(1);
+    expect(retirementIncome[0]).toMatchObject({
+      day: '2026-07-02',
+      amountCents: -150_000,
+      estimated: true,
+      rule: 'retirement',
+    });
+  });
 });

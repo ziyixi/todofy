@@ -43,6 +43,7 @@ test_suite(
         "//tools/clock-reads:test_check_clock_reads",
         "//tools/code-backup:check",
         "//tools/config:lint",
+        "//tools/config:mcp_version_test",
         "//tools/config:shared_promise_test",
         "//tools/container-release:build_identity_test",
         "//tools/css:check",

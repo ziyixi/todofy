@@ -20,6 +20,10 @@ const REFUSALS: Readonly<Partial<Record<ErrorCode, string>>> = {
   [ErrorCode.INCOME_DIFFERS]: '收入对不上',
   [ErrorCode.SPENDING_DIFFERS]: '花费对不上',
   [ErrorCode.TOO_FEW]: '突然少了一大半',
+  [ErrorCode.AMBIGUOUS_ACCOUNT]: '同名账户缺少尾号',
+  [ErrorCode.UNPRICED_HOLDING]: '有持仓缺少单价',
+  [ErrorCode.RANGE_WOULD_DROP_DAYS]: '持仓日期范围会删掉旧记录',
+  [ErrorCode.UNIT_COUNT_ANOMALY]: '持仓数量异常',
 };
 
 function handOver(ledger: Ledger, now: Date): Step {

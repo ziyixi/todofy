@@ -194,7 +194,7 @@ export function createServer(
 ): McpServer {
   const capabilities = { tools: {}, events: {} };
   const server = new McpServer(
-    { name: 'personal-cloud', version: '0.1.0' },
+    { name: 'personal-cloud', version: buildSha || 'development' },
     { capabilities, instructions: SERVER_INSTRUCTIONS },
   );
   // A frozen push path lists no events; events/subscribe refuses in the store (events_frozen).
@@ -292,10 +292,10 @@ export function createServer(
  */
 export function createAutomationServer(
   api: Pick<GateApi, 'runReports' | 'inbox'>,
-  env: Pick<ContentToolEnv, 'HOME'> & GraphReviewToolEnv,
+  env: Pick<ContentToolEnv, 'HOME'> & GraphReviewToolEnv & { BUILD_SHA?: string },
 ): McpServer {
   const server = new McpServer(
-    { name: 'personal-cloud-automation', version: '0.1.0' },
+    { name: 'personal-cloud-automation', version: env.BUILD_SHA || 'development' },
     { capabilities: { tools: {} }, instructions: SOURCE_RULE },
   );
   registerCloudReads(server, env);

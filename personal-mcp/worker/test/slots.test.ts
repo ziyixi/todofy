@@ -285,6 +285,22 @@ it('keeps a time between two alarms, says which is nearest and does the task on 
   expect(tasks).toMatchObject([{ task: 'late' }, { task: 'brief', off_slot: [{}, {}] }]);
 });
 
+it('keeps weekly memory-dream on the 22:00 fixed slot with zero off_slot warning (unlike 21:00)', async () => {
+  const { assistant } = await setup();
+  const off = await assistant('schedule_set', {
+    task: 'memory-dream',
+    name: 'Weekly Memory Dream',
+    cron: zone('0 21 * * 0'),
+    channel: 'day',
+  });
+  expect(off['off_slot']).toEqual([{ time: '21:00', nearest: '22:00', done_at: '22:00' }]);
+  const aligned = await assistant('schedule_set', {
+    task: 'memory-dream',
+    cron: zone('0 22 * * 0'),
+  });
+  expect(aligned['off_slot']).toBeUndefined();
+});
+
 it('says of a reminder between two alarms what it was planned for, and only of a missed one that it is late', async () => {
   const { assistant, at } = await setup();
   const call = { task: 'call', name: 'Synthetic call', at: '2026-12-21T17:00:00Z', channel: 'day' };

@@ -18,6 +18,14 @@ it('links the available topics without embedding their text, with one version li
   expect(guides['mail-recall-notes']).toContain('「收件箱」「资料库」「项目」');
   expect(guides['mail-recall-notes']).toContain('mail_archive_search');
   expect(guides.tasks).toContain('include_completed: true');
+  expect(guides.ledger).toContain('ledger_replace_holdings');
+  expect(guides.ledger).toContain('loan');
+  expect(guides.ledger).toContain('start_day = end_day');
+  expect(guides.ledger).toContain('account_mask');
+  expect(guides.ledger).toContain('UNPRICED_HOLDING');
+  expect(guides.memory).toContain('dry_run: true');
+  expect(guides.memory).toContain('0 22 * * 0');
+  expect(guides.schedule).toContain('0 22 * * 0');
   expect(skill.match(/^技能版本：[0-9a-f]{8}（/gm)).toHaveLength(1);
   expect(SKILL_VERSION).toHaveLength(8);
 });

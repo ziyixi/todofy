@@ -17,7 +17,9 @@ The rules these files carry are registered, with the checks that enforce them, i
   (`:web_config`), the lint and the bundle: Vite's transform reads a UI's `tsconfig.json` and the base it extends.
 - [`eslint.mjs`](eslint.mjs): the ESLint presets (`worker`, `web`, `scripts`). [`shared-promise.mjs`](shared-promise.mjs) is
   the repository's own rule in the `worker` preset, `house/no-shared-promise`: no module or factory variable keeps a
-  promise that one request started for the requests after it.
+  promise that one request started for the requests after it. [`mcp-version.mjs`](mcp-version.mjs) adds
+  `house/no-hardcoded-mcp-version`: production `new McpServer(...)` calls must pass a dynamic build identifier (such as
+  `BUILD_SHA`) instead of a static literal version.
 - [`ruff.toml`](ruff.toml): the Python style every ruff configuration extends; Newsletter keeps its own, stricter one.
 - [`mypy.ini`](mypy.ini): the Python type check of `.github/scripts/test_python_types.py`, for every tracked file outside
   Newsletter.

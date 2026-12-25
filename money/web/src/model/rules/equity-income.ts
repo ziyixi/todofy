@@ -6,7 +6,7 @@
  * Only original raw transactions determine whether an account already reports transactions — synthetic rows injected
  * earlier by `balance-transfers` never hide an account's vesting jumps.
  */
-import type { HoldingSpan } from './holdings.ts';
+import { isHoldingCoveredDay, type HoldingSpan } from './holdings.ts';
 import {
   accountKey,
   deltaId,
@@ -63,7 +63,7 @@ export interface EquityIncomeResult {
 
 export interface EquityIncomeOptions {
   readonly originalRawEntries?: readonly RawEntry[];
-  readonly coveredByHoldings?: ReadonlyMap<string, HoldingSpan>;
+  readonly coveredByHoldings?: ReadonlyMap<string, readonly HoldingSpan[]>;
 }
 
 /** Estimates employer stock vesting income from stock-plan accounts with zero original raw transaction rows. */
@@ -89,7 +89,7 @@ export function estimateEquityIncome(
     const deltas = deltasOf(points, name, MAX_VEST_GAP_DAYS);
     const dailyPct = typicalDailyMovePct(deltas);
     for (const delta of deltas) {
-      if (covered !== undefined && delta.toDay >= covered.start && delta.toDay <= covered.end) continue;
+      if (isHoldingCoveredDay(covered, delta.toDay)) continue;
       const id = deltaId(delta);
       if (explainedDeltas.has(id) || !isVestingJump(delta, dailyPct)) continue;
       explainedDeltas.add(id);

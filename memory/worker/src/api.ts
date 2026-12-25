@@ -289,9 +289,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MemoryUiService>, Call> = 
     return Promise.resolve(memoryMessage(row, ownerDay(call.now)));
   },
 
-  deleteMemory(request, { env }) {
-    env.transact(() => {
-      deleteMemory(env.store, request);
+  deleteMemory(request, call) {
+    call.env.transact(() => {
+      deleteMemory(writing(call), request);
     });
     return Promise.resolve(create(EmptySchema));
   },

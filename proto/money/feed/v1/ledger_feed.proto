@@ -269,7 +269,7 @@ message AccountHoldingDay {
   string account = 2 [(google.api.field_behavior) = REQUIRED];
   // The account's last digits as the source shows them, at most 8 letters or digits; empty when the source shows none.
   string account_ending = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Ticker symbol, CUSIP or security identifier, 1 to 40 UTF-16 code units.
+  // Ticker symbol, CUSIP or security identifier, 1 to 120 UTF-16 code units.
   string security = 4 [(google.api.field_behavior) = REQUIRED];
   // Exact share/unit count scaled by 1,000,000 (e.g. 12.5 shares -> "12500000"), non-negative.
   string units_micros = 5 [
@@ -353,4 +353,12 @@ enum ErrorCode {
   ERROR_CODE_TOO_FEW = 7;
   // The ledger's storage failed. Retry the same call.
   ERROR_CODE_UNAVAILABLE = 8;
+  // Multiple accounts share this name and account_ending was omitted: pass account_mask from the accounts list.
+  ERROR_CODE_AMBIGUOUS_ACCOUNT = 9;
+  // A holding with positive units has zero unit price: pass a positive price or value, or skip unpriced funds.
+  ERROR_CODE_UNPRICED_HOLDING = 10;
+  // A multi-day holdings range omitted stored days or carried only a single day: send start_day == end_day.
+  ERROR_CODE_RANGE_WOULD_DROP_DAYS = 11;
+  // A holding tripped the 100x unit-count anomaly guard (such as a face-value quote vs 100-unit price).
+  ERROR_CODE_UNIT_COUNT_ANOMALY = 12;
 }

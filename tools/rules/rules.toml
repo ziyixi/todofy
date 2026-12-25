@@ -73,11 +73,11 @@ fix = "Add package_lint() (shared packages) or scripts_lint() (deploy and tool d
 
 [[rule]]
 id = "LINT-TS"
-rule = "ESLint 规则只在 tools/config/eslint.mjs 的预设里；警告也算失败；旧问题冻结在各包的 eslint-suppressions.json。Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等（house/no-shared-promise）。"
-config = ["tools/config/eslint.mjs", "tools/config/shared-promise.mjs"]
+rule = "ESLint 规则只在 tools/config/eslint.mjs 的预设里；警告也算失败；旧问题冻结在各包的 eslint-suppressions.json。Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等（house/no-shared-promise），也不在非测试代码里把 new McpServer 的 version 写死为字面量（house/no-hardcoded-mcp-version）。"
+config = ["tools/config/eslint.mjs", "tools/config/shared-promise.mjs", "tools/config/mcp-version.mjs"]
 check = ["tools/bazel/lint/run-eslint.mjs"]
 ledger = ["**/eslint-suppressions.json"]
-fix = "Fix what ESLint reports (`bazel run //<pkg>:lint` lists it); for a shared promise, keep the settled value and let each request make its own promise; after fixing old findings: ESLINT_SUPPRESSIONS=prune bazel run //<pkg>:lint"
+fix = "Fix what ESLint reports (`bazel run //<pkg>:lint` lists it); for a shared promise, keep the settled value and let each request make its own promise; for McpServer version, pass BUILD_SHA (or another dynamic build ID); after fixing old findings: ESLINT_SUPPRESSIONS=prune bazel run //<pkg>:lint"
 
 [[rule]]
 id = "FORMAT-TS"

@@ -267,10 +267,10 @@ describe('buildThreePartSummary', () => {
     // $1,000 (Reserve -> Checking, deduped!) + $500 (Alpha -> Beta, deduped!) + $300 (Gamma withdrawal) = $1,800
     expect(summary.transfers.count).toBe(3);
     expect(summary.transfers.totalCents).toBe(180_000);
-    expect(summary.transfers.routes.map((route) => [route.label, route.cents])).toEqual([
-      ['Example Reserve → Example Checking', 100_000],
-      ['Savings Alpha → Savings Beta', 50_000],
-      ['Savings Gamma → 其他账户', 30_000],
+    expect(summary.transfers.routes.map((route) => [route.label, route.place, route.cents])).toEqual([
+      ['Example Reserve → Example Checking', 'Example Reserve', 100_000],
+      ['Savings Alpha → Savings Beta', 'Savings Beta', 50_000],
+      ['Savings Gamma → 其他账户', 'Savings Gamma', 30_000],
     ]);
     for (const route of summary.transfers.routes) {
       const [from, to] = route.label.split(' → ');

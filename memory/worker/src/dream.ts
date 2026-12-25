@@ -274,6 +274,58 @@ function planAll(ctx: PlanContext, operations: readonly DreamOperation[]): Plann
   return planned;
 }
 
+interface PreviewDreamInput {
+  readonly dreamId: string;
+  readonly writer: string;
+  readonly summary: string;
+  readonly requestHash: string;
+  readonly writes: readonly PlannedWrite[];
+  readonly now: number;
+  readonly today: string;
+}
+
+function previewDreamResponse({
+  dreamId,
+  writer,
+  summary,
+  requestHash,
+  writes,
+  now,
+  today,
+}: PreviewDreamInput): ApplyMemoryDreamResponse {
+  const previewChanges: DreamChangeRow[] = writes.map((item, index) => ({
+    dream_id: dreamId,
+    seq: index + 1,
+    merge_group: item.mergeGroup,
+    memory_id: item.id,
+    kind: item.kind,
+    reason: item.reason,
+    before_revision: item.before.revision,
+    after_revision: item.before.revision + 1,
+    before_json: snapshotOf(item.before),
+    after_json: JSON.stringify(item.next),
+    rolled_back_at: 0,
+    rollback_revision: 0,
+  }));
+  const previewRun: DreamRunRow = {
+    dream_id: dreamId,
+    writer,
+    created_at: now,
+    summary: summary || `Dream (${String(previewChanges.length)} changes)`,
+    request_hash: requestHash,
+    change_count: previewChanges.length,
+    rolled_back_at: 0,
+  };
+  return create(ApplyMemoryDreamResponseSchema, {
+    ...(previewChanges.length > 0 ? { dream: dreamMessage(previewRun, previewChanges, today) } : {}),
+    appliedCount: 0,
+    recordedAskCount: 0,
+    noop: true,
+    replayed: false,
+    dryRun: true,
+  });
+}
+
 /** Executes one atomic Memory Dream run inside the caller's SQLite transaction. */
 export function applyMemoryDream(
   writing: Writing,
@@ -287,23 +339,27 @@ export function applyMemoryDream(
   if (longer(summary, DREAM_SUMMARY_MAX)) bad(`summary is at most ${String(DREAM_SUMMARY_MAX)} characters`);
   if (looksSecret(summary)) throw memoryError('LOOKS_SECRET');
   const today = ownerDay(now);
-  const existing = store.dreamRun(dreamId);
-  if (existing !== undefined) {
-    if (existing.request_hash !== requestHash) throw memoryError('DREAM_ID_CONFLICT');
-    const changes = store.dreamChanges(dreamId);
-    return create(ApplyMemoryDreamResponseSchema, {
-      dream: dreamMessage(existing, changes, today),
-      appliedCount: existing.change_count,
-      recordedAskCount: 0,
-      noop: existing.change_count === 0,
-      replayed: true,
-    });
+  if (!request.dryRun) {
+    const existing = store.dreamRun(dreamId);
+    if (existing !== undefined) {
+      if (existing.request_hash !== requestHash) throw memoryError('DREAM_ID_CONFLICT');
+      const changes = store.dreamChanges(dreamId);
+      return create(ApplyMemoryDreamResponseSchema, {
+        dream: dreamMessage(existing, changes, today),
+        appliedCount: existing.change_count,
+        recordedAskCount: 0,
+        noop: existing.change_count === 0,
+        replayed: true,
+        dryRun: false,
+      });
+    }
   }
   const all = store.memories();
   const byId = new Map(all.map((row) => [row.id, row]));
   const ctx: PlanContext = { store, byId, known: new Set(byId.keys()), touched: new Set(), today };
   const validatedAsks = validateAsks(request.recordedAsks, byId);
   const writes = planAll(ctx, request.operations);
+  if (request.dryRun) return previewDreamResponse({ dreamId, writer, summary, requestHash, writes, now, today });
   if (writes.length === 0) {
     for (const ask of buildAskRows(validatedAsks, byId, new Map(), dreamId, now)) store.putDreamAsk(ask);
     return create(ApplyMemoryDreamResponseSchema, {
@@ -311,6 +367,7 @@ export function applyMemoryDream(
       recordedAskCount: validatedAsks.length,
       noop: true,
       replayed: false,
+      dryRun: false,
     });
   }
   const afterRev = new Map<string, number>();
@@ -349,5 +406,6 @@ export function applyMemoryDream(
     recordedAskCount: validatedAsks.length,
     noop: false,
     replayed: false,
+    dryRun: false,
   });
 }
