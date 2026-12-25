@@ -184,14 +184,14 @@
           "action": "released",
           "desired": "e419a6a30ee427f3fc990a61f013d2406d501aee",
           "reason": "changed",
-          "run_id": "51730790380",
+          "run_id": "51735785878",
           "source": "e419a6a30ee427f3fc990a61f013d2406d501aee",
-          "verified_at": "2026-12-25T05:22:30Z"
+          "verified_at": "2026-12-25T06:03:33Z"
         },
         "c034e5e1c379cbd6": {
-          "action": "released",
+          "action": "unchanged",
           "desired": "e419a6a30ee427f3fc990a61f013d2406d501aee",
-          "reason": "changed",
+          "reason": "unchanged",
           "run_id": "51730790380",
           "source": "e419a6a30ee427f3fc990a61f013d2406d501aee",
           "verified_at": "2026-12-25T05:22:30Z"
@@ -200,9 +200,9 @@
           "action": "released",
           "desired": "e419a6a30ee427f3fc990a61f013d2406d501aee",
           "reason": "changed",
-          "run_id": "51730790380",
+          "run_id": "51735785878",
           "source": "e419a6a30ee427f3fc990a61f013d2406d501aee",
-          "verified_at": "2026-12-25T05:22:30Z"
+          "verified_at": "2026-12-25T06:03:33Z"
         }
       },
       "private_workflows": {
@@ -211,16 +211,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51730790380",
-      "source": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
-      "unverified": {
-        "created_at": "2026-12-25T05:58:25Z",
-        "run_id": 51735785878,
-        "source": "f7243595eeb735aa66d6169bd7650fdba80a121e",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-25T05:39:37Z"
+      "released_source": "f7243595eeb735aa66d6169bd7650fdba80a121e",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51736971980",
+      "source": "6f006320b66aaa30cd2c130f42d956b084216a55",
+      "verified_at": "2026-12-25T06:18:32Z"
     },
     "recall": {
       "kind": "worker",
