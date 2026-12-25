@@ -172,7 +172,13 @@ serviceTest('says that its scheduler stands still, until a check has run again',
   expect(await reported(service)).not.toContain('scheduler_stale');
   // Here the object arms no alarm of its own, so once the armed alarm fires it leaves none set.
   await service.restart({ env: { DEV_MANUAL_ALARMS: 'true' }, timeScale: 0.05 });
-  await checked(service, HOUR, 2);
+  await service.advanceClock(HOUR);
+  await waitFor(
+    async () => {
+      expect(await service.call({ binding: 'WATCH', object: 'watch-v1' }, 'alarmAt')).toBeNull();
+    },
+    { timeout: 10_000 },
+  );
   await service.advanceClock(10 * HOUR);
   expect(await reported(service)).toContain('scheduler_stale');
   // Pass fresh options so DEV_MANUAL_ALARMS is cleared; opsStatus() then re-arms the lost alarm.

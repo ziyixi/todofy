@@ -90,6 +90,7 @@ serviceTest('says which declared backup nobody reports', async (context) => {
   allHealthy(context);
   const service = await context.start();
   await ready(service);
+  await round(service);
   await service.advanceClock(27 * HOUR);
   await shows(service, ['mail-hero/capability_unreported']);
 });
