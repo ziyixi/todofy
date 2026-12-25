@@ -36,7 +36,6 @@ position = 33
 [entries.status]
 type = "ops_v1"
 binding = "MODEL_ROUTER"
-guard = false
 
 [[access]]
 key = "model-router"
@@ -104,7 +103,7 @@ catch_up = "latest"
 timeout_minutes = 120
 give_up_hours = 24
 
-# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]
 # ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md "Model Router"): the daily backup's job for
 # one run, marked manual.

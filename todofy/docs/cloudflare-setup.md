@@ -36,16 +36,15 @@ and storage boundaries are in the [gateway contract](gateway-contract.md).
 
 The core backs D1 up to the private bucket `todofy-backups` every day at 10:00 UTC: the declared job `todofy-backup`
 (`app.toml`; [docs/jobs.md](../../docs/jobs.md)) on the apps' shared backup host
-([packages/backup-kit](../../packages/backup-kit/README.md)). `worker/src/runtime/backup.ts` holds what is Todofy's:
-the tables, how long a backup holds the ledger still, and when the guard puts it off. The owner UI's health page shows
-the last one. A backup is `backups/<job start>/<table>/<n>.ndjson.gz` plus `manifest.json`, written last (tables,
-columns, row counts, SHA-256 per part, schema version from `d1_migrations`); a prefix without a manifest is incomplete.
-Every table is in it, `legacy_mail_text` included. The newest 42 complete backups are kept, six weeks of them.
+([packages/backup-kit](../../packages/backup-kit/README.md)). `worker/src/runtime/backup.ts` holds what is Todofy's: the
+tables and how long a backup holds the ledger still. The owner UI's health page shows the last one. A backup is
+`backups/<job start>/<table>/<n>.ndjson.gz` plus `manifest.json`, written last (tables, columns, row counts, SHA-256 per
+part, schema version from `d1_migrations`); a prefix without a manifest is incomplete. Every table is in it,
+`legacy_mail_text` included. The newest 42 complete backups are kept, six weeks of them.
 
 While a backup runs (a few minutes; a try ends after 30) mail processing waits and owner writes answer 503; webhooks
 are still accepted. After three failed steps in a row, or when its time is up, the job is tried again an hour later, for
-24 hours; `backup_stale` is raised after 3 days without a complete backup. An ops guard (`shed`) holds a new backup back
-for at most 36 hours since the last complete one. An object that lost its state backs up at once.
+24 hours; `backup_stale` is raised after 3 days without a complete backup. An object that lost its state backs up at once.
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
 `todofy`, `todofy-copies`), so a loss of the account's R2 leaves a copy elsewhere: the shared host copies it part by part,
@@ -94,7 +93,7 @@ for a backup while the database remains empty. A copy that fails verification ke
   Retired task tables stay retired.
 - During recovery the core rejects ingestion with HTTP 503. Mail Hero keeps those deliveries for retry.
   Owner and Mail calls cannot see partial rows. Reports, login counters, recovery of interrupted summaries
-  and housekeeping wait. Home reports maintenance and can still control the guard. Deployment maintenance
+  and housekeeping wait. Home reports maintenance. Deployment maintenance
   stops the alarm loop including restoration. A processing pause leaves restoration enabled and holds summaries.
 - Check that maintenance clears and the ledger is available. The local workerd cases in
   `tests/runtime/test_backup.py` compare every D1 row and cover a corrupt part, lost object state and an older

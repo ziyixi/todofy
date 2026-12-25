@@ -1,7 +1,7 @@
 // contracts/ops-v1: CPU of Mail Hero's Ops calls inside workerd, measured and calibrated by the shared meter (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the Worker's isolate
 // around each call, and the machine's speed from a fixed workload run in the same isolate. A second Worker plays the
 // dashboard and calls Ops through a real service binding. The coordinator (a Durable Object) runs in Mail Hero's
-// isolate here, so a number includes its share of /ops/status and /ops/guard, which Cloudflare meters separately: an
+// isolate here, so a number includes its share of /ops/status, which Cloudflare meters separately: an
 // upper bound for the entrypoint.
 //
 // What the bounds guard is the cost of ops-v1 on proto/ (the protobuf-es runtime, the wire codec and the contract's
@@ -40,7 +40,7 @@ const COLD_LABEL = "status() as the isolate's first Ops call";
 const COLD_BOUND_MS = 18;
 /** The bound of every other call's first run, in reference milliseconds (today at most 2.7). */
 const FIRST_BOUND_MS = 8;
-/** The bound of a warm status() (shed or not), the heaviest call, in reference milliseconds. */
+/** The bound of a warm status(), the heaviest call, in reference milliseconds. */
 const WARM_STATUS_BOUND_MS = 5;
 /** The bound of every other call's warm median, in reference milliseconds (today at most 1.5). */
 const WARM_BOUND_MS = 3;
@@ -95,17 +95,9 @@ function start(script) {
 
 /** One isolate's session: its first status(), then every call's first run and warm runs. */
 async function session({ ops, meter }) {
-  const until = new Date(Date.now() + 3_600_000).toISOString();
   return [
     await meter.measure(COLD_LABEL, () => ops('status'), 1),
     await meter.measure('status()', async () => assert.equal((await ops('status')).app, 'mail-hero'), RUNS),
-    await meter.measure(
-      'setGuard(shed), the same input again',
-      async () =>
-        assert.equal((await ops('setGuard', { level: 'shed', reason: 'd1_reads_high', until })).level, 'shed'),
-      RUNS,
-    ),
-    await meter.measure('status() while shed', () => ops('status'), RUNS),
     await meter.measure(
       'canaryDelivery(unknown)',
       async () => assert.equal((await ops('canaryDelivery', UNKNOWN_EVENT)).state, 'unknown'),
@@ -144,7 +136,7 @@ test(
       `cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): the isolate's first status() < ${COLD_BOUND_MS}, ` +
         `other first runs < ${FIRST_BOUND_MS}, a warm status() < ${WARM_STATUS_BOUND_MS}, other warm medians < ${WARM_BOUND_MS}`,
     );
-    assert.equal(reference.size, 9);
+    assert.equal(reference.size, 7);
     for (const { label, first, median } of reference.values()) {
       if (label === COLD_LABEL) {
         assertBelow(`${label}, the median of ${COLD_ISOLATES} isolates`, first, COLD_BOUND_MS);

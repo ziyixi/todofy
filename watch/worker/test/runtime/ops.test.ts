@@ -1,9 +1,8 @@
 /**
  * ops-v1 in workerd (../../../docs/design.md §7, contracts/ops-v1): the named entrypoint Ops of the Worker "watch"
  * called over a service binding, as the dashboard calls it. status() answers counts that a strict read of the contract
- * accepts and that never carry a watch's name, URL or page text, and arms a missing alarm (real alarms); setGuard()
- * sheds: scheduled checks wait for a day since the last one and the daily sweep waits, while an owner's check still
- * runs; an input the contract refuses rejects with invalid_input. ops.catalog.v1's backup_now: refused without the
+ * accepts and that never carry a watch's name, URL or page text, and arms a missing alarm (real alarms); an
+ * input the contract refuses rejects with invalid_input. ops.catalog.v1's backup_now: refused without the
  * bucket, on an empty store, after a recent backup and past its daily run; accepted, it copies the store with writes
  * refused and ends succeeded with its counters and a manual manifest; a run accepted while a pass waits on a page starts
  * right after that pass. @ziyixi/backup-kit tests the job and its runs themselves (a lost binding, a restore);
@@ -62,7 +61,7 @@ describe('the Ops entrypoint (manual alarms)', () => {
     expect(() => fromWire(OpsStatusSchema, status, { strict: true })).not.toThrow();
     expect(status.app).toBe('watch');
     expect(status.health).toBe('ok');
-    expect(status.capabilities).toEqual(['guard', 'op_catalog']);
+    expect(status.capabilities).toEqual(['op_catalog']);
     expect(status.modes).toEqual({ maintenance: false });
     expect(status.counters).toMatchObject({
       watches_active: 1,
@@ -71,70 +70,6 @@ describe('the Ops entrypoint (manual alarms)', () => {
     });
     const text = JSON.stringify(status);
     for (const leak of ['水壶', 'shop.example.org', 'kettle', 'dollars']) expect(text).not.toContain(leak);
-    await resetWatches(h);
-  });
-
-  it('setGuard() sheds: a scheduled check waits a day since the last, an owner check runs, the sweep waits', async () => {
-    const at = T0 + 10 * DAY;
-    h.sites.html('https://news.example.org/a', page('A', '<p>Synthetic page A, checked every hour.</p>'));
-    h.sites.html('https://blog.example.org/b', page('B', '<p>Synthetic page B, checked every hour.</p>'));
-    await h.clock(at);
-    for (const [id, url] of [
-      ['a', 'https://news.example.org/a'],
-      ['b', 'https://blog.example.org/b'],
-    ] as const) {
-      await h.api.createWatch({
-        watchId: id,
-        requestId: op(),
-        watch: { displayName: id, uri: url, checkIntervalMinutes: 60, stability: { skipConfirmation: true } },
-      });
-    }
-    await h.run(at);
-    const before = await h.sql<{ id: string; last_check_at: number }>(
-      'SELECT id, last_check_at FROM watches ORDER BY id',
-    );
-    expect(before.every((row) => row.last_check_at >= at)).toBe(true);
-
-    const shed = await h.opsSetGuard({ level: 'shed', reason: 'do_rows_read_high', until: iso(at + DAY + HOUR) });
-    expect(shed).toMatchObject({
-      level: 'shed',
-      reason: 'do_rows_read_high',
-      deferred: ['scheduled_checks', 'daily_sweep'],
-    });
-    // Two hours on: both are due by their schedule, neither is checked; the alarm sleeps (at most its idle interval).
-    const { next, outcomes } = await h.step(at + 2 * HOUR);
-    expect(outcomes).toEqual({});
-    expect(next).toBe(at + 2 * HOUR + 6 * HOUR);
-    // An owner's check is not deferred.
-    await h.clock(at + 2 * HOUR);
-    await h.api.checkWatch({ name: 'watches/a', requestId: op() });
-    await h.run(at + 2 * HOUR);
-    const after = await h.sql<{ id: string; last_check_at: number }>(
-      'SELECT id, last_check_at FROM watches ORDER BY id',
-    );
-    expect(after.map((row) => [row.id, row.last_check_at >= at + 2 * HOUR])).toEqual([
-      ['a', true],
-      ['b', false],
-    ]);
-    // status() shows the shed.
-    const status = (await h.opsStatus()) as { guard: { level: string }; signals: { code: string }[] };
-    expect(status.guard.level).toBe('shed');
-    expect(status.signals.map((signal) => signal.code)).toContain('guard_shed');
-    // The next UTC day, still shed: b, a day since its last check, is checked (the bound); a, checked by the owner
-    // since, waits; the sweep of the new day waits.
-    const swept = (await h.sql<{ value: string }>("SELECT value FROM meta WHERE key = 'swept_day'"))[0]?.value;
-    expect(swept).toBe(iso(at).slice(0, 10));
-    const bound = await h.step(at + DAY + 5 * MINUTE);
-    expect(bound.outcomes).toEqual({ unchanged: 1 });
-    expect((await h.sql<{ value: string }>("SELECT value FROM meta WHERE key = 'swept_day'"))[0]?.value).toBe(swept);
-    // Back to normal: the schedule applies again at once.
-    await h.clock(at + DAY + 5 * MINUTE);
-    expect(await h.opsSetGuard({ level: 'normal', reason: 'quota_recovered', until: null })).toMatchObject({
-      level: 'normal',
-      deferred: [],
-    });
-    const resumed = await h.step(at + DAY + 6 * MINUTE);
-    expect(resumed.outcomes).toEqual({ unchanged: 1 });
     await resetWatches(h);
   });
 
@@ -251,10 +186,7 @@ describe('the Ops entrypoint (manual alarms)', () => {
 
   it('an input the contract refuses rejects with invalid_input', async () => {
     await h.clock(T0);
-    await expect(h.opsSetGuard({ level: 'shed', reason: 'Not A Code', until: iso(T0 + HOUR) })).rejects.toThrow(
-      'invalid_input',
-    );
-    await expect(h.opsSetGuard({ level: 'shed', reason: 'x', until: iso(T0 + 40 * HOUR) })).rejects.toThrow(
+    await expect(h.opsRunOp({ ...runInput('op-2026-10-01-0000aaaa'), reason: 'Not A Code' })).rejects.toThrow(
       'invalid_input',
     );
     await expect(h.opsRunOp({ ...runInput('op-2026-10-01-0000aaaa'), via: 'cron' })).rejects.toThrow('invalid_input');
@@ -384,7 +316,7 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
       counters: Record<string, number>;
       signals: { code: string }[];
     };
-    expect(status.capabilities).toEqual(['guard', 'op_catalog']);
+    expect(status.capabilities).toEqual(['op_catalog']);
     // The restore drill the first backup started never ran here (manual alarms: its scratch is not stepped), so it
     // timed out; runtime/restore.test.ts runs one.
     expect(status.signals.map((signal) => signal.code).filter((code) => !code.startsWith('restore_drill'))).toEqual([]);

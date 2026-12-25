@@ -113,23 +113,22 @@ never credential, subject, body or model content.
 | `owner_ui(owner, method, request_json, cursor_json)` | Strictly decode and execute one current owner RPC |
 | `setup()` | Content-free configured facts for owner integration status |
 | `mail(method, request_json)` | One private `todofy.mail.v1` request |
-| `ops_status`, `ops_set_guard`, `ops_canary_result` | Content-free ops-v1 status/guard/canary contract |
+| `ops_status`, `ops_canary_result` | Content-free ops-v1 status/canary contract |
 | `ops_run_op(input_json)`, `ops_get_op_run(run_id)` | ops.catalog.v1 runs (`retry_stuck_events`, `pause_processing`); the core keeps the run ledger and the pause in its own SQLite |
 
 `owner_ui` returns wire JSON in `{ok,next_cursor}` or `{error,detail,retry_after}`. The gateway passes successful bytes
 through except list pages, where it adds the opaque page token. Page tokens are bound to the original filters.
 Owner mutations use their existing etag/request-ID receipts. Maintenance and a backup's ledger hold refuse writes
 without bypassing those rules. Until recovery completes, the core refuses ingestion, report calls, login counters
-and owner or Mail requests with their existing unavailable responses. Home reports maintenance and can still set
-the guard. Only recovery work runs on the alarm.
+and owner or Mail requests with their existing unavailable responses. Home reports maintenance.
+Only recovery work runs on the alarm.
 
 Mail returns `{ok:wire_json}` or `{error,retry_after}`. The access of the caller's binding (`read`, `triage` or
 `read-write`) is checked before body parsing. Tasks creates its own deterministic task, then marks mail converted;
 Todofy performs no task write.
 
 Ops returns `{ok:value}` or its bounded contract error (getOpRun also `not_found`). Home uses only its same-account
-binding. Guarding optional backup/retention/metrics work does not stop ingestion, summaries, canaries or report
-processing. The protocol and producer-specific signals are in [ops-v1](../../contracts/ops-v1/README.md); the
+binding. The protocol and producer-specific signals are in [ops-v1](../../contracts/ops-v1/README.md); the
 operation runs in its [adapter reference](../../contracts/ops-v1/IMPLEMENTATION.md) (section 3).
 
 Only the gateway binds `TodofyCore`. The gateway's TypeScript interface is kept in step with `TodofyCore` and

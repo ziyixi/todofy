@@ -1,47 +1,22 @@
-/** status() and the guard in meta rows (src/status.ts), with and without shed support. */
+/** status() (src/status.ts). */
 import { describe, expect, it } from 'vitest';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import {
   causeMetrics,
   accessSignals,
-  activeShed,
-  GUARD_KEYS,
-  guardAnswer,
   HOUR_MS,
   joinParts,
-  normalGuard,
-  setGuardRows,
   statusSignal,
   statusTime,
   uiUrl,
   writeStatus,
-  type PauseMeta,
-  type ShedRules,
   type StatusFrame,
 } from '../src/index.ts';
 import { NOW } from './helpers.ts';
 
-/** meta rows in memory, with every write the guard made. */
-function rows(initial: Record<string, string> = {}): PauseMeta & { held: Map<string, string>; writes: string[] } {
-  const held = new Map(Object.entries(initial));
-  const writes: string[] = [];
-  return {
-    held,
-    writes,
-    getMeta: (key) => held.get(key) ?? null,
-    setMeta: (key, value) => {
-      writes.push(`set ${key}`);
-      held.set(key, value);
-    },
-    deleteMeta: (...keys) => {
-      writes.push(`delete ${keys.join(' ')}`);
-      for (const key of keys) held.delete(key);
-    },
-  };
-}
-
-const SHEDDING: ShedRules = { deferred: ['synthetic_sweep', 'synthetic_poll'], maxAheadSeconds: 6 * 3600 };
+/** What every status says: a dashboard deployed before 2026-12-26 refuses one without it (ops.proto OpsStatus.guard). */
+const NORMAL_GUARD = { level: 'normal', reason: null, until: null, set_at: null, deferred: [] };
 const CARDS = {
   a_note: 'nothing',
   b_note: 'nothing',
@@ -136,7 +111,7 @@ describe('writeStatus', () => {
       capabilities: ['op_catalog'],
       health: 'degraded',
       modes: { maintenance: false, quiet: false },
-      guard: { level: 'normal' },
+      guard: NORMAL_GUARD,
       counters: { synthetic_count: 4 },
       last_backup_at: '2026-11-28T03:00:00Z',
     });
@@ -215,94 +190,11 @@ describe('writeStatus', () => {
       expect(status).toMatchObject({
         health: 'down',
         modes: { maintenance: false, quiet: true },
-        guard: { level: 'normal' },
+        guard: NORMAL_GUARD,
         counters: {},
         capabilities: ['op_catalog'],
       });
       expect(status.signals.map((signal) => signal.code)).toEqual(['status_unavailable']);
     }
-  });
-});
-
-describe('the guard with shed support', () => {
-  const until = (hours: number) => statusTime(NOW + hours * HOUR_MS);
-  const shed = (hours: number, reason = 'synthetic_load') => ({ level: 'shed', reason, until: until(hours) });
-
-  it('stores a shed within its bound and answers it with the jobs it defers', () => {
-    const meta = rows();
-    expect(setGuardRows(meta, shed(2), NOW, SHEDDING)).toEqual({
-      ok: {
-        level: 'shed',
-        reason: 'synthetic_load',
-        until: until(2),
-        set_at: statusTime(NOW),
-        deferred: ['synthetic_sweep', 'synthetic_poll'],
-      },
-    });
-    expect(meta.writes).toEqual([`set ${GUARD_KEYS.reason}`, `set ${GUARD_KEYS.until}`, `set ${GUARD_KEYS.setAt}`]);
-    expect(activeShed(meta, NOW + HOUR_MS)).toEqual({ reason: 'synthetic_load', until: NOW + 2 * HOUR_MS, setAt: NOW });
-  });
-
-  it('keeps the same shed (and its set_at) and replaces another', () => {
-    const meta = rows();
-    setGuardRows(meta, shed(2), NOW, SHEDDING);
-    meta.writes.length = 0;
-    expect(setGuardRows(meta, shed(2), NOW + HOUR_MS, SHEDDING)).toMatchObject({ ok: { set_at: statusTime(NOW) } });
-    expect(meta.writes).toEqual([]);
-    expect(setGuardRows(meta, shed(3), NOW + HOUR_MS, SHEDDING)).toMatchObject({
-      ok: { until: until(3), set_at: statusTime(NOW + HOUR_MS) },
-    });
-  });
-
-  it('refuses an until in the past, at now, or past its bound, and input the contract refuses', () => {
-    const meta = rows();
-    for (const input of [shed(-1), shed(0), shed(7), shed(2, 'Not A Code'), { level: 'shed' }, 'shed'])
-      expect(setGuardRows(meta, input, NOW, SHEDDING)).toEqual({ error: 'invalid_input' });
-    expect(setGuardRows(meta, shed(6), NOW, SHEDDING)).toHaveProperty('ok.level', 'shed');
-  });
-
-  it('clears the rows on normal, and reads a shed whose until passed as normal', () => {
-    const meta = rows();
-    setGuardRows(meta, shed(2), NOW, SHEDDING);
-    expect(guardAnswer(meta, NOW + 2 * HOUR_MS, SHEDDING)).toEqual(normalGuard());
-    expect(setGuardRows(meta, { level: 'normal', reason: 'synthetic_ok', until: null }, NOW, SHEDDING)).toEqual({
-      ok: normalGuard(),
-    });
-    expect(meta.held.size).toBe(0);
-  });
-});
-
-describe('the guard without shed support', () => {
-  const stored = {
-    [GUARD_KEYS.reason]: 'old_load',
-    [GUARD_KEYS.until]: String(NOW + HOUR_MS),
-    [GUARD_KEYS.setAt]: '0',
-  };
-
-  it('refuses a shed, and reads normal whatever an older release stored', () => {
-    const meta = rows(stored);
-    expect(
-      setGuardRows(meta, { level: 'shed', reason: 'synthetic_load', until: statusTime(NOW + HOUR_MS) }, NOW, null),
-    ).toEqual({ error: 'invalid_input' });
-    expect(guardAnswer(meta, NOW, null)).toEqual({
-      level: 'normal',
-      reason: null,
-      until: null,
-      set_at: null,
-      deferred: [],
-    });
-    expect(meta.writes).toEqual([]);
-  });
-
-  it('clears an older release’s rows on normal, unless told not to write', () => {
-    const held = rows(stored);
-    expect(setGuardRows(held, { level: 'normal', reason: 'synthetic_ok', until: null }, NOW, null, false)).toEqual({
-      ok: normalGuard(),
-    });
-    expect(held.held.size).toBe(3);
-    const cleared = rows(stored);
-    setGuardRows(cleared, { level: 'normal', reason: 'synthetic_ok', until: null }, NOW, null);
-    expect(cleared.writes).toEqual([`delete ${GUARD_KEYS.reason} ${GUARD_KEYS.until} ${GUARD_KEYS.setAt}`]);
-    expect(cleared.held.size).toBe(0);
   });
 });

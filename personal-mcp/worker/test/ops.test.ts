@@ -1,16 +1,13 @@
 /**
- * Personal MCP's operations (src/op-runs.ts), its guard (src/guard.ts) and its Ops entrypoint (src/ops.ts) in Node:
- * personal-mcp/app.toml's `[[operations]]` (tools/service-catalog) against the operation table the code runs, the
- * guard's `shed` and the capabilities guard and op_catalog; the guard's input, bound, idempotency and expiry; what the
- * status says of the connection, the guard and the restore drill; and that a store error is `unavailable`. The run
- * ledger, the refusals and the backup's own words are @ziyixi/ops-kit's and @ziyixi/backup-kit's, tested there;
- * test/runtime/ops.test.ts runs the operations and the guard through a real service binding in workerd, and
- * test/events.test.ts the Alarm's checks while shed. Synthetic values only.
+ * Personal MCP's operations (src/op-runs.ts) and its Ops entrypoint (src/ops.ts) in Node: personal-mcp/app.toml's
+ * `[[operations]]` (tools/service-catalog) against the operation table the code runs and the capability op_catalog; what
+ * the status says of the connection and the restore drill; and that a store error is `unavailable`. The run ledger, the
+ * refusals and the backup's own words are @ziyixi/ops-kit's and @ziyixi/backup-kit's, tested there;
+ * test/runtime/ops.test.ts runs the operations through a real service binding in workerd. Synthetic values only.
  */
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
-import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
-import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { parse } from 'smol-toml';
 import { describe, expect, it, vi } from 'vitest';
@@ -29,25 +26,14 @@ vi.mock('cloudflare:workers', () => ({
 import type { Env } from '../src/env.ts';
 import { OPERATION_TABLE } from '../src/op-runs.ts';
 import { buildOpsStatus, Ops, PERSONAL_MCP_CAPABILITIES } from '../src/ops.ts';
-import { DRILL_KEY, GUARD_KEY, STATE_KEYS } from '../src/backup.ts';
-import {
-  activeShed,
-  applyGuard,
-  checkSpacing,
-  DEFERRED_JOBS,
-  readGuardInput,
-  SHED_CHECK_SPACING_MS,
-  type GuardKv,
-  type Shed,
-} from '../src/guard.ts';
-import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
+import { DRILL_KEY, STATE_KEYS } from '../src/backup.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z');
 const HOUR = 3_600_000;
 const iso = (time: number) => new Date(time).toISOString();
 
-/** What SubscriptionStore.status() answers for an idle store, with `guard` the shed in force. */
-function storeStatus(guard: Shed | null = null): NonNullable<Parameters<typeof buildOpsStatus>[0]> {
+/** What SubscriptionStore.status() answers for an idle store. */
+function storeStatus(): NonNullable<Parameters<typeof buildOpsStatus>[0]> {
   return {
     stage: 'work_memory',
     build_sha: 'synthetic',
@@ -69,25 +55,8 @@ function storeStatus(guard: Shed | null = null): NonNullable<Parameters<typeof b
     verify: null,
     meaning: 'synthetic',
     second_copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
-    guard,
   };
 }
-
-/** The store's key-value storage as the guard uses it: values are copied in and out, as Durable Object storage does. */
-class MemoryKv implements GuardKv {
-  readonly map = new Map<string, unknown>();
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- SyncKvStorage's own signature
-  get<T>(key: string): T | undefined {
-    return structuredClone(this.map.get(key)) as T | undefined;
-  }
-  put(key: string, value: unknown): void {
-    this.map.set(key, structuredClone(value));
-  }
-  delete(key: string): boolean {
-    return this.map.delete(key);
-  }
-}
-const kv = () => new MemoryKv();
 
 describe('the operations app.toml declares', () => {
   interface Declared {
@@ -106,25 +75,15 @@ describe('the operations app.toml declares', () => {
     operations: Declared[];
   };
 
-  it('are exactly the ones this code runs, with the facts it enforces (capabilities guard and op_catalog)', () => {
+  it('are exactly the ones this code runs, with the facts it enforces (capability op_catalog)', () => {
     expect(manifest.operations_test).toBe('personal-mcp/worker/test/ops.test.ts');
-    // The guard is ops-v1's setGuard (capability guard); every other operation is a run of this code's table.
-    expect(manifest.operations.map((op) => [op.id, op.method])).toEqual([
-      ['shed', 'set_guard'],
-      ...Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
-    ]);
-    // Home calls setGuard only on an app whose status has guard, and runOp only on one whose status has op_catalog.
-    expect(PERSONAL_MCP_CAPABILITIES).toEqual(['guard', 'op_catalog']);
-    const [shed, ...runs] = manifest.operations;
-    // The guard ends by itself within ops-v1's bound, from anyone, any number of times; it spends nothing.
-    expect(shed).toMatchObject({
-      tier: 'T1',
-      undo: 'expires',
-      until_max_hours: OPS_LIMITS.guardMaxAheadSeconds / 3600,
-      cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-    });
-    expect(shed?.target ?? shed?.per_utc_day ?? shed?.via).toBeUndefined();
-    for (const op of runs) {
+    // Every operation is a run of this code's table.
+    expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(
+      Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
+    );
+    // Home calls runOp only on an app whose status has op_catalog.
+    expect(PERSONAL_MCP_CAPABILITIES).toEqual(['op_catalog']);
+    for (const op of manifest.operations) {
       expect(
         {
           tier: op.tier,
@@ -139,107 +98,6 @@ describe('the operations app.toml declares', () => {
       // The backup reads the store and writes its own bucket: no outside source, no model.
       expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
     }
-  });
-});
-
-describe('the guard', () => {
-  const shed = (until: number, reason = 'do_requests_high'): wire.SetGuardInput => ({
-    level: 'shed',
-    reason,
-    until: iso(until),
-  });
-  /** An answer read back strictly with the contract's rules, as Home reads it. */
-  const guardValid = (state: wire.GuardState) => {
-    fromWire(GuardStateSchema, state as never, { strict: true });
-    return state;
-  };
-
-  it('reads setGuard strictly: a shed with a code and an until, or normal without one', () => {
-    expect(readGuardInput(shed(NOW + 9 * HOUR))).toEqual({
-      level: 'shed',
-      reason: 'do_requests_high',
-      until: NOW + 9 * HOUR,
-    });
-    expect(readGuardInput({ level: 'normal', reason: 'owner_clear', until: null })).toEqual({ level: 'normal' });
-    for (const bad of [
-      { level: 'shed', reason: 'do_requests_high', until: null },
-      { level: 'shed', reason: 'Free text', until: iso(NOW + HOUR) },
-      { level: 'normal', reason: 'owner_clear', until: iso(NOW + HOUR) },
-      { level: 'paused', reason: 'x1', until: null },
-      null,
-      'shed',
-    ]) {
-      expect(() => readGuardInput(bad), JSON.stringify(bad)).toThrow(/^invalid_input$/);
-    }
-  });
-
-  it('accepts an until after the clock and at most 36 hours ahead, and refuses any other', () => {
-    const store = kv();
-    const bound = NOW + OPS_LIMITS.guardMaxAheadSeconds * 1000;
-    expect(guardValid(applyGuard(store, readGuardInput(shed(bound)), NOW))).toEqual({
-      level: 'shed',
-      reason: 'do_requests_high',
-      until: iso(bound).replace('.000Z', 'Z'),
-      set_at: '2026-11-28T12:00:00Z',
-      deferred: [...DEFERRED_JOBS],
-    });
-    for (const until of [NOW, NOW - HOUR, bound + 1000]) {
-      const before = structuredClone(store.map.get(GUARD_KEY));
-      expect(() => applyGuard(store, readGuardInput(shed(until)), NOW), iso(until)).toThrow(/^invalid_input$/);
-      expect(store.map.get(GUARD_KEY), 'a refused shed writes nothing').toEqual(before);
-    }
-  });
-
-  it('keeps the same shed with its set_at, replaces another, ends with normal, and reads normal once its until has come', () => {
-    const store = kv();
-    const first = applyGuard(store, readGuardInput(shed(NOW + 9 * HOUR)), NOW);
-    expect(applyGuard(store, readGuardInput(shed(NOW + 9 * HOUR)), NOW + 7000)).toEqual(first);
-    expect(applyGuard(store, readGuardInput(shed(NOW + 9 * HOUR, 'owner_shed')), NOW + 8000)).toMatchObject({
-      reason: 'owner_shed',
-      set_at: '2026-11-28T12:00:08Z',
-    });
-    expect(guardValid(applyGuard(store, { level: 'normal' }, NOW + 9000))).toEqual({
-      level: 'normal',
-      reason: null,
-      until: null,
-      set_at: null,
-      deferred: [],
-    });
-    expect(store.map.has(GUARD_KEY)).toBe(false);
-    applyGuard(store, readGuardInput(shed(NOW + 9 * HOUR)), NOW);
-    expect(activeShed(store, NOW + 9 * HOUR - 1)).toMatchObject({ until: NOW + 9 * HOUR });
-    expect(activeShed(store, NOW + 9 * HOUR)).toBeNull();
-    // An unreadable value reads normal, the safe default.
-    store.map.set(GUARD_KEY, { reason: 'do_requests_high', until: 'later', set_at: NOW });
-    expect(activeShed(store, NOW)).toBeNull();
-  });
-
-  it('spaces the checks out only while it lasts, never below their own spacing, and stays out of backups', () => {
-    const store = kv();
-    expect(checkSpacing(store, NOW, 60_000)).toBe(60_000);
-    applyGuard(store, readGuardInput(shed(NOW + 9 * HOUR)), NOW);
-    expect(checkSpacing(store, NOW, 60_000)).toBe(SHED_CHECK_SPACING_MS);
-    expect(checkSpacing(store, NOW, 2 * SHED_CHECK_SPACING_MS)).toBe(2 * SHED_CHECK_SPACING_MS);
-    expect(checkSpacing(store, NOW + 9 * HOUR, 60_000)).toBe(60_000);
-    expect(STATE_KEYS).toContain(GUARD_KEY);
-  });
-
-  it('is in the status while it lasts, with the info signal guard_shed, and leaves the app ok', () => {
-    const until = NOW + 9 * HOUR + 500;
-    const status = buildOpsStatus(storeStatus({ reason: 'do_requests_high', until, set_at: NOW - 1500 }), NOW);
-    fromWire(OpsStatusSchema, status as never, { strict: true });
-    expect(status.health).toBe('ok');
-    expect(status.guard).toEqual({
-      level: 'shed',
-      reason: 'do_requests_high',
-      until: iso(until),
-      set_at: '2026-11-28T11:59:58Z',
-      deferred: ['source_checks', 'work_watch_checks'],
-    });
-    expect(status.signals).toEqual([{ code: 'guard_shed', metrics: { seconds_left: 9 * 3600 + 1 } }]);
-    const normal = buildOpsStatus(storeStatus(), NOW);
-    expect(normal.guard).toEqual({ level: 'normal', reason: null, until: null, set_at: null, deferred: [] });
-    expect(normal.signals).toEqual([]);
   });
 });
 
@@ -324,7 +182,7 @@ it('says how the connection does: its counters, a rejected subscription and the 
   );
   expect(status).toMatchObject({
     health: 'degraded',
-    capabilities: ['guard', 'op_catalog'],
+    capabilities: ['op_catalog'],
     counters: {
       active_subscriptions: 2,
       pending_deliveries: 1,
@@ -345,14 +203,20 @@ it('says how the connection does: its counters, a rejected subscription and the 
 
 it('is down, with no capability, while the store does not answer, whose own error never leaves it', async () => {
   const broken = () => Promise.reject(new Error('SQLITE_ERROR: synthetic'));
-  const entrypoint = ops({ getOpsStatus: broken, setGuard: broken });
+  const entrypoint = ops({ getOpsStatus: broken, runOp: broken });
   expect(await entrypoint.status()).toMatchObject({
     health: 'down',
     capabilities: [],
     signals: [{ code: 'status_unavailable' }],
   });
-  await expect(entrypoint.setGuard({ level: 'normal', reason: 'owner_clear', until: null })).rejects.toThrow(
-    /^unavailable$/,
-  );
-  await expect(entrypoint.setGuard(undefined as never)).rejects.toThrow(/^invalid_input$/);
+  const input = {
+    run_id: 'op-2026-11-28-0000aaaa',
+    op: 'backup_now',
+    target: null,
+    until: null,
+    reason: 'synthetic',
+    via: 'agent',
+  } as const;
+  await expect(entrypoint.runOp(input)).rejects.toThrow(/^unavailable$/);
+  await expect(entrypoint.runOp(undefined as never)).rejects.toThrow(/^invalid_input$/);
 });

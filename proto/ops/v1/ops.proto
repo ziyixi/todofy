@@ -34,7 +34,7 @@
 // (-- api-linter: core::0127::http-annotation=disabled
 //     aip.dev/not-precedent: a Workers service binding, never HTTP. --)
 // (-- api-linter: core::0136::request-message-name=disabled
-//     aip.dev/not-precedent: ops-v1's message names (SetGuardInput, StartCanaryInput). --)
+//     aip.dev/not-precedent: ops-v1's message names (StartCanaryInput). --)
 // (-- api-linter: core::0136::response-message-name=disabled
 //     aip.dev/not-precedent: ops-v1's message names (OpsStatus, GuardState). --)
 // (-- api-linter: core::0142::time-field-type=disabled
@@ -107,14 +107,6 @@ service OpsService {
   rpc Status(StatusRequest) returns (OpsStatus) {
     option (common.wire.v1.method).positional = true;
   }
-
-  // `setGuard(input)`: shed (defer deferrable background work) until a time, or back to normal.
-  // (-- api-linter: core::0134::synonyms=disabled
-  //     aip.dev/not-precedent: ops-v1's method name (`setGuard()`); it is not an AIP-134 update. --)
-  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc SetGuard(SetGuardInput) returns (GuardState);
 }
 
 // The end-to-end canary's producer side: Mail Hero (capability `canary_producer`).
@@ -182,7 +174,8 @@ message OpsStatus {
       keep_order: true
     }
   ];
-  // The effective guard.
+  // Always the normal guard: no app defers work any more, and nothing reads it. Dashboards deployed before 2026-12-26
+  // refuse a status without it, so it is still written; it goes, with GuardState and GuardLevel, in the next release.
   GuardState guard = 6 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
@@ -212,7 +205,7 @@ message OpsStatus {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "HttpsUrl"
   ];
-  // What this release supports (canary_producer, canary_consumer, guard); the dashboard checks them before using
+  // What this release supports (canary_producer, canary_consumer, op_catalog); the dashboard checks them before using
   // a feature.
   repeated string capabilities = 11 [
     (google.api.field_behavior) = REQUIRED,
@@ -277,30 +270,29 @@ message Signal {
   optional string since = 4 [(common.wire.v1.field).format = "Timestamp"];
 }
 
-// The effective guard of an app (output of SetGuard, and OpsStatus.guard). An expired or normal guard reads as
-// normal with reason, until and set_at null and nothing deferred.
+// OpsStatus.guard, which always says normal: reason, until and set_at null and nothing deferred.
 message GuardState {
-  // normal or shed.
+  // Always normal.
   GuardLevel level = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // The caller's reason for a shed.
+  // Always null.
   optional string reason = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
   ];
-  // The end of a shed.
+  // Always null.
   optional string until = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // When the current shed was set.
+  // Always null.
   optional string set_at = 4 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // The jobs this app defers while the guard is shed (empty when normal).
+  // Always empty.
   repeated string deferred = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -319,37 +311,8 @@ enum GuardLevel {
   GUARD_LEVEL_UNSPECIFIED = 0;
   // Every job runs on its normal cadence.
   GUARD_LEVEL_NORMAL = 1;
-  // Deferrable background work waits (each job still runs when its own bound is reached).
+  // Never sent any more.
   GUARD_LEVEL_SHED = 2;
-}
-
-// Input of SetGuard. `until` must be in the future and at most 36 hours ahead of the app's clock
-// (contracts/ops-v1/ops-v1.ts OPS_LIMITS.guardMaxAheadSeconds: a rule relative to a clock, which the app checks).
-message SetGuardInput {
-  option (common.wire.v1.message).discriminator = "level";
-
-  // The level asked for.
-  GuardLevel level = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-  // A code chosen by the caller, e.g. d1_reads_high.
-  string reason = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Code"
-  ];
-  // The end of a shed; null for normal.
-  optional string until = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      format: "Timestamp"
-      cases: {
-        when: "shed"
-        presence: PRESENCE_REQUIRED
-      }
-      otherwise: PRESENCE_ABSENT
-    }
-  ];
 }
 
 // Input of StartCanary.

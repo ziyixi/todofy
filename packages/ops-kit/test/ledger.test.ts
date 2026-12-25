@@ -259,7 +259,7 @@ describe('the run ledger', () => {
 
   it('refuses an operation it does not run with unknown_op, and an input the contract refuses with InvalidInput', () => {
     const { runs, state } = ledger();
-    for (const [i, op] of ['synthetic_unknown', 'constructor', 'shed'].entries()) {
+    for (const [i, op] of ['synthetic_unknown', 'constructor', 'synthetic_other'].entries()) {
       expect(valid(runs.run(input(`op-2026-11-28-0000000${String(i)}`, { op }), NOW)), op).toMatchObject({
         state: 'refused',
         code: 'unknown_op',

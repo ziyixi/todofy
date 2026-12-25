@@ -11,15 +11,11 @@
     "breaker": true
   },
   "guard": {
-    "level": "shed",
-    "reason": "ai_neurons_high",
-    "until": "2026-10-07T01:00:00Z",
-    "set_at": "2026-10-06T13:30:00Z",
-    "deferred": [
-      "full_model",
-      "replay",
-      "embedding_rebuild"
-    ]
+    "level": "normal",
+    "reason": null,
+    "until": null,
+    "set_at": null,
+    "deferred": []
   },
   "signals": [
     {
@@ -39,12 +35,6 @@
       "metrics": {
         "deferred": 0
       }
-    },
-    {
-      "code": "guard_shed",
-      "metrics": {
-        "seconds_left": 39600
-      }
     }
   ],
   "counters": {
@@ -60,7 +50,5 @@
   },
   "last_backup_at": null,
   "ui_url": "https://sort.example.com/",
-  "capabilities": [
-    "guard"
-  ]
+  "capabilities": []
 }

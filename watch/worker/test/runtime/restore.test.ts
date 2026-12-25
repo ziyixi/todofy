@@ -235,11 +235,7 @@ async function restoreIntoNewNamespace() {
       ),
     ),
   ).toBe('RESTORE_RUNNING');
-  // Home's guard waits too (the restore counts the meta rows against the manifest).
-  await expect(
-    b.opsSetGuard({ level: 'shed', reason: 'do_rows_read_high', until: new Date(restoredAt + HOUR).toISOString() }),
-  ).rejects.toThrow('unavailable');
-  // Neither does an operation run: the ledger may be partly loaded.
+  // No operation runs either: the ledger may be partly loaded.
   const run = {
     run_id: 'op-2026-10-02-0000dead',
     op: 'backup_now',

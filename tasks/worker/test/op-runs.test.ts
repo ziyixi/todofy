@@ -23,16 +23,16 @@ describe('the operations app.toml declares', () => {
   const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as {
     operations_test: string;
     operations: Declared[];
-    entries: { status: { type: string; guard?: boolean } }[];
+    entries: { status: { type: string } }[];
   };
 
-  it('are exactly the ones this code runs, with the facts it holds, and no guard', () => {
+  it('are exactly the ones this code runs, with the facts it holds', () => {
     expect(manifest.operations_test).toBe('tasks/worker/test/op-runs.test.ts');
     expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(
       Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
     );
     expect(CAPABILITIES, 'Home calls only an app whose status has op_catalog').toContain('op_catalog');
-    expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1', guard: false }]);
+    expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1' }]);
     for (const op of manifest.operations) {
       expect(
         {

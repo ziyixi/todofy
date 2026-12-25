@@ -1,7 +1,7 @@
 /**
  * The HTTP surface and the owner API in workerd (../../../docs/design.md §9): Access, Origin and CSRF in front of the
  * transcoder, the private headers, the retired /api/v1 and /api/v2 paths answering NOT_FOUND, AIP-155 request IDs,
- * AIP-154 etags, the value rules the IDL cannot hold, ops-v1 over the service binding (counts and codes only, no guard),
+ * AIP-154 etags, the value rules the IDL cannot hold, ops-v1 over the service binding (counts and codes only),
  * automatic classification intervals, editable classification prompts, and provider settings.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -210,7 +210,7 @@ describe('the owner API', () => {
     expect(h.up.gmail.calls.filter((call) => call.url.endsWith('/modify'))).toEqual([]);
   });
 
-  it('ops-v1: counts and codes only, Claude usage and no guard', async () => {
+  it('ops-v1: counts and codes only, and Claude usage', async () => {
     const status = await h.opsStatus();
     const read = fromWire(OpsStatusSchema, status);
     expect(read.unrecognized).toEqual([]);
@@ -235,18 +235,6 @@ describe('the owner API', () => {
     const text = JSON.stringify(status);
     for (const secret of ['Weekly', 'digest@', 'owner@example.com', 'Newsletters', 'Lunch'])
       expect(text).not.toContain(secret);
-    const until = new Date(T0 + 2 * HOUR).toISOString().replace('.000Z', 'Z');
-    expect(
-      await h
-        .opsSetGuard({ level: 'shed', reason: 'usage_80', until })
-        .catch((error: unknown) => (error as Error).message),
-    ).toContain('invalid_input');
-    expect(await h.opsSetGuard({ level: 'bogus' }).catch((error: unknown) => (error as Error).message)).toContain(
-      'invalid_input',
-    );
-    expect(await h.opsSetGuard({ level: 'normal', reason: 'quota_recovered', until: null })).toMatchObject({
-      level: 'normal',
-    });
   });
 });
 

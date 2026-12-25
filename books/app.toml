@@ -36,7 +36,6 @@ position = 40
 # how many wait for the converter, and the backup. Never a title, an author or a word of a book.
 type = "ops_v1"
 binding = "BOOKS"
-guard = false
 
 [[access]]
 key = "books"

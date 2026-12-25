@@ -7,14 +7,11 @@
     "maintenance": false
   },
   "guard": {
-    "level": "shed",
-    "reason": "do_rows_read_high",
-    "until": "2026-10-02T01:00:00Z",
-    "set_at": "2026-10-01T13:30:00Z",
-    "deferred": [
-      "scheduled_checks",
-      "daily_sweep"
-    ]
+    "level": "normal",
+    "reason": null,
+    "until": null,
+    "set_at": null,
+    "deferred": []
   },
   "signals": [
     {
@@ -43,12 +40,6 @@
         "age_seconds": 345600,
         "has_backup": 1
       }
-    },
-    {
-      "code": "guard_shed",
-      "metrics": {
-        "seconds_left": 39600
-      }
     }
   ],
   "counters": {
@@ -63,7 +54,6 @@
   "last_backup_at": "2026-09-27T14:00:00Z",
   "ui_url": "https://watch.example.com/",
   "capabilities": [
-    "guard",
     "op_catalog"
   ]
 }

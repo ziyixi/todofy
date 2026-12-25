@@ -857,7 +857,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(harness.calls.filter((call) => call.path.endsWith(':close'))).toEqual([]);
   });
 
-  it('keeps Ops content-free, reports a broken budget premise, and does not offer quota shedding', async () => {
+  it('keeps Ops content-free and reports a broken budget premise', async () => {
     await harness.models.generate({ model: sol, input: 'Synthetic private Ops input' });
     const ops = await harness.mf.getWorker('router-ops-probe');
     const status = (await (await ops.fetch(origin)).json()) as { counters: Record<string, number> };
@@ -868,8 +868,6 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(status.counters.budget_calls_over_bound_month).toBe(0);
     expect(status.counters.budget_batches_over_reservation_month).toBe(0);
     expect(JSON.stringify(status)).not.toContain('Synthetic private Ops input');
-    const guard = await ops.fetch(origin + '/guard', { method: 'POST', body: JSON.stringify({ level: 'shed' }) });
-    expect(guard.status).toBe(400);
 
     // A call this month above mailsort's $0.05 per_call_usd warns until the bound is raised past it.
     await harness.db

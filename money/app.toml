@@ -36,7 +36,6 @@ position = 38
 # backup, never an amount, a merchant or an account.
 type = "ops_v1"
 binding = "MONEY"
-guard = false
 
 [[access]]
 key = "money"
