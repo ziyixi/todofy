@@ -317,13 +317,6 @@ export class Store extends MeteredStore {
     return this.one<{ day: string | null }>(read, OWNER)?.day ?? null;
   }
 
-  /** Whether the week that starts on `monday` has been tidied; says from now on that it has. */
-  startTidying(monday: string): boolean {
-    if ((this.getMeta('tidied_week') ?? '') >= monday) return false;
-    this.setMeta('tidied_week', monday);
-    return true;
-  }
-
   // ---- memory dreams -------------------------------------------------------------------------------------------------
 
   dreamRun(dreamId: string): DreamRunRow | undefined {

@@ -140,7 +140,7 @@ place of `cron`. It has its own answer to `once_at`; its cron only writes that m
 What the owner decided, prefers or has under way, and whatever else the assistant should know about them, is kept in
 [an app of its own](../../memory/README.md) and nowhere here.
 An answer that starts work (`schedule_start`, `schedule_next`, the morning's full `day_brief`, the full `ops_brief`)
-carries its list as `memory`: `{list, hint, tidy?}`, read over the binding `ASSISTANT_MEMORY` (`worker/src/run-memory.ts`).
+carries its list as `memory`: `{list, hint}`, read over the binding `ASSISTANT_MEMORY` (`worker/src/run-memory.ts`).
 A run that nobody watches is the one most likely to forget to look, so it does not have to. `memory` is null when the
 app does not answer within five seconds: the run goes on without it. The `/ops` connection gets none.
 

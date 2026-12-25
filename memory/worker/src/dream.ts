@@ -45,7 +45,7 @@ import {
   repointedList,
   stripMemoryPrefix,
 } from './links.ts';
-import { contentOf, etagOf, listOf, revise, type Content, type Writing } from './memories.ts';
+import { amend, contentOf, etagOf, listOf, type Content, type Writing } from './memories.ts';
 import { memoryError } from './reasons.ts';
 import { looksSecret } from './secret.ts';
 import type { DreamAskRow, DreamChangeRow, DreamRunRow, MemoryRow, Store } from './store.ts';
@@ -57,6 +57,8 @@ interface PlannedWrite {
   readonly reason: string;
   readonly before: MemoryRow;
   readonly next: Content;
+  /** When it was last confirmed, for a merge; the memory's own time otherwise. */
+  readonly confirmedAt?: number;
 }
 
 interface PlanContext {
@@ -195,7 +197,15 @@ function planMerge(ctx: PlanContext, op: DreamOperation, reason: string, mergeGr
   };
   const writes: PlannedWrite[] = [
     { id: source.id, kind: ChangeKind.MERGED_SOURCE, mergeGroup, reason, before: source, next: nextSource },
-    { id: target.id, kind: ChangeKind.MERGED_TARGET, mergeGroup, reason, before: target, next: nextTarget },
+    {
+      id: target.id,
+      kind: ChangeKind.MERGED_TARGET,
+      mergeGroup,
+      reason,
+      before: target,
+      next: nextTarget,
+      confirmedAt: Math.max(source.confirmed_at, target.confirmed_at),
+    },
   ];
   const referrers = new Set(ctx.store.referencedBy(source.id));
   for (const row of ctx.byId.values()) if (row.merged_into === source.id) referrers.add(row.id);
@@ -372,7 +382,7 @@ export function applyMemoryDream(
   }
   const afterRev = new Map<string, number>();
   const changes: DreamChangeRow[] = writes.map((item, index) => {
-    const after = revise(writing, item.id, item.next, item.before);
+    const after = amend(writing, item.before, item.next, item.confirmedAt);
     afterRev.set(item.id, after.revision);
     return {
       dream_id: dreamId,

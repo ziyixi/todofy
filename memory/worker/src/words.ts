@@ -112,8 +112,8 @@ export function closeTo<T extends Worded>(memories: readonly T[], added: Pick<Wo
     .map(({ memory }) => memory);
 }
 
-/** Pairs of memories that are close to each other, the closest first, `limit` at most. */
-export function closePairs<T extends Worded>(memories: readonly T[], limit: number): (readonly [T, T])[] {
+/** Pairs of memories that are close to each other, the closest first. */
+export function closePairs<T extends Worded>(memories: readonly T[]): (readonly [T, T])[] {
   const like = likeness(memories);
   const said = memories.map((memory) => ({ memory, set: saying(memory) }));
   const pairs = said.flatMap((one, at) =>
@@ -122,8 +122,5 @@ export function closePairs<T extends Worded>(memories: readonly T[], limit: numb
       return share >= SIMILAR ? [{ pair: [one.memory, other.memory] as const, share }] : [];
     }),
   );
-  return pairs
-    .sort((a, b) => b.share - a.share)
-    .slice(0, limit)
-    .map(({ pair }) => pair);
+  return pairs.sort((a, b) => b.share - a.share).map(({ pair }) => pair);
 }
