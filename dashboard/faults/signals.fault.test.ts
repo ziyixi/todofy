@@ -179,6 +179,8 @@ serviceTest('says that its rules are missing, refused or about to need the owner
 serviceTest('says that nobody has tried its own backup yet', async (context) => {
   allHealthy(context);
   const service = await context.start();
+  // Start clear of the 05:47 UTC daily backup boundary so day 1 finishes within the round budget at any UTC hour.
+  await service.advanceClock(untilUtc('05:10'));
   await publishPolicy(service, approvedPolicy());
   await ready(service);
   await shows(service, ['dashboard/backup_verify_due'], 50);
