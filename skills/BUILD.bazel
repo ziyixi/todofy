@@ -1,0 +1,17 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//skills:__subpackages__"])
+
+test_suite(
+    name = "check",
+    tests = [
+        "//skills/quota-watch:check",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+source_audit_files(
+    deps = [
+        "//skills/quota-watch:source_audit_files",
+    ],
+)

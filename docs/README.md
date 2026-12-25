@@ -7,6 +7,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | --- | --- |
 | Pick up active work / 接手工作 | [HANDOFF](../HANDOFF.md): the open pull requests, and the notes in [handoff/](../handoff/) on what stays open after a merge |
 | Learn repository rules / 协作规则 | [AGENTS](../AGENTS.md), then the target app's instructions; [size limits for unattended runs](../.codex/README.md) |
+| Reuse project-agnostic agent skills / 复用跨项目技能 | [skills](../skills/README.md): standalone `SKILL.md` guides, helper scripts and tests |
 | Understand service and data boundaries / 理解边界 | [Architecture](architecture.md) |
 | Find declared services / 查询服务声明 | [Service catalog](service-catalog.md) |
 | Build a service, or test one while its dependencies fail / 新建服务与故障测试 | [Service kit](service-kit.md), and [service plugins](service-plugins.md) for features several services share |

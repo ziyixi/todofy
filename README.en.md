@@ -169,6 +169,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | `infra/` | OpenTofu declarations for Cloudflare Access, D1, R2, and Tunnels with encrypted remote state | [infra/README.md](infra/README.md) |
 | `config/` | Public cloud profile (`cloud.toml`) and generated resource IDs (`resources.toml`); no secrets | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel macros, service-catalog and config generators, `new_app.py`, machine-checked rules, and restore drills | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
+| `skills/` | Project-agnostic reusable agent skills (`SKILL.md`, standalone scripts, and unit tests) | [skills/README.md](skills/README.md) |
 | `docs/` | Architecture, CI/CD, dependency policy, weekly doc upkeep, rebuild guide, and history archives | [Docs guide](docs/README.md) |
 | `handoff/` | What stays open after a merge (`HANDOFF.md` documents the process) | [HANDOFF.md](HANDOFF.md) |
 | `private/` | Private submodule mounted as `@private` (reuses parent toolchains/locks; public builds need no init) | [private/AGENTS.md](private/AGENTS.md) |
