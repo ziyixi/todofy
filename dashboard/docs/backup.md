@@ -28,8 +28,8 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
   them). A table added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the owner's passkeys, `passkeys` and
   `passkey_challenges` ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a
-  passkey the owner removed after it, and two tables that only an older backup still names (`ops_rounds`,
-  `ops_tokens`); none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
+  passkey the owner removed after it, and three tables that only an older backup still names (`ops_rounds`,
+  `ops_tokens`, `guard_applied`); none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
   `_cf_*` tables, among them the KV, which holds only the own state of this job, a verification, the second copy, a
   restore and the restore drill, and the [settings](design.md#13-ops-policy) Home accepted last, which it reads again
   from its D1. The Alarm is not data: a restored store sets its own.
