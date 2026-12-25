@@ -73,7 +73,9 @@ final class IdleWatcher {
             guard !value.taskId.isEmpty, value.state == .running || value.state == .paused else { return nil }
             return IdlePause.WatchedTimer(
                 taskId: value.taskId, etag: value.etag,
-                countingUp: value.state == .running && (value.targetSeconds ?? 0) == 0,
+                // One started away from a computer (the phone's widget) is not watched: this Mac being idle says
+                // nothing about it.
+                countingUp: value.state == .running && (value.targetSeconds ?? 0) == 0 && !value.offComputer,
                 pausedAt: value.state == .paused ? value.pauseTime : nil)
         }
         guard watched != state.timer else { return }

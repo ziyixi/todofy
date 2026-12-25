@@ -189,7 +189,7 @@ struct RootView: View {
                 }
                 page
                     // Pages scroll clear of the floating focus bar.
-                    .safeAreaPadding(.bottom, FocusBar.shown(app: model) ? 64 : 0)
+                    .safeAreaPadding(.bottom, FocusBar.room(app: model))
             }
             VStack(spacing: 0) {
                 if model.editor == nil { NoticeBar() }

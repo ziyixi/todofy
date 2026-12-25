@@ -20,8 +20,16 @@ final class NativeSurfaces {
         didSet {
             IdleWatcher.shared.timerChanged(timer)
             updateTicker()
+            updateQuestion(now: Date())
         }
     }
+    // feature: focus.still-going
+    /// "Still going?" while the session asks (TasksKit TimerAsk), with the one time chosen for every surface. It is
+    /// worked out each second and set only when it changes, so what shows it is not drawn again every second.
+    private(set) var question: TimerAsk.Question?
+    @ObservationIgnored private var choice: TimerAsk.Choice?
+    /// The etag of the last question read out.
+    @ObservationIgnored private var announced = ""
     /// The menu bar clock's second, ticking only while a timer runs. A TimelineView inside the menu bar label kept the
     /// status item re-rendering without pause, so the label reads this instead.
     var tick = Date()
@@ -192,6 +200,8 @@ final class NativeSurfaces {
     func refreshTimer() async {
         guard let timer = try? await TasksConnection.shared.getFocusTimer(.with { $0.name = "focusTimer" }) else { return }
         self.timer = timer
+        // Focus shows the same session, also one that a phone or the web started, and asks about it too.
+        PlanningModel.shared.timer = timer
         if !timer.taskId.isEmpty, timer.state == .running || timer.state == .paused {
             if let task = todayTasks.first(where: { $0.id == timer.taskId }) {
                 timerTitle = task.title
@@ -218,10 +228,42 @@ final class NativeSurfaces {
     /// Each second while a session runs or a break counts down.
     private func second() {
         tick = Date()
+        updateQuestion(now: tick)
         if let end = breakEnd, tick >= end { endBreak(notify: true) }
         if let timer, timer.state == .running, let target = timer.targetSeconds, target > 0, elapsed(now: tick) >= target {
             Task { await finishPomodoro(timer) }
         }
+    }
+
+    // feature: focus.still-going
+    /// What `timer` asks at `now`, with the time chosen for it. The counted seconds alone decide, so the question also
+    /// shows once the Mac wakes, without a read.
+    func stillGoing(_ timer: TasksApi.FocusTimer, now: Date) -> TimerAsk.Question? {
+        let planning = PlanningModel.shared
+        let zone = timeZone.isEmpty ? planning.plan.timeZone : timeZone
+        return TimerAsk.question(
+            timer, counted: timer.counted(now: now), choice: choice,
+            today: planning.today.isEmpty ? TaskDates.today(zone, now: now) : planning.today, timeZone: zone)
+    }
+
+    /// The owner chose how long the session was, `minutes` or TimerAsk.all.
+    func choose(_ minutes: Int) {
+        guard let question else { return }
+        choice = TimerAsk.Choice(etag: question.etag, minutes: minutes)
+        updateQuestion(now: Date())
+    }
+
+    private func updateQuestion(now: Date) {
+        let next = timer.flatMap { stillGoing($0, now: now) }
+        guard next != question else { return }
+        question = next
+        // Read out once, as it appears. The away question goes first; its answer changes the etag, and this one is read
+        // out then.
+        guard let next, next.etag != announced, IdleWatcher.shared.question == nil else { return }
+        announced = next.etag
+        NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
+            .announcement: next.words, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+        ])
     }
 
     // feature: mac.menu-bar
@@ -289,13 +331,7 @@ final class NativeSurfaces {
 
     /// Seconds on the running or paused timer now (planning-ui elapsed()).
     func elapsed(now: Date = Date()) -> Int {
-        guard let timer, timer.state == .running || timer.state == .paused else { return 0 }
-        var seconds = timer.savedSeconds
-        if timer.state == .running, let start = timer.segmentStartTime {
-            seconds += max(0, Int(now.timeIntervalSince(start)))
-        }
-        let cap = timer.targetSeconds ?? 4 * 60 * 60
-        return min(seconds, cap)
+        timer?.counted(now: now) ?? 0
     }
 
     private func publish() {
