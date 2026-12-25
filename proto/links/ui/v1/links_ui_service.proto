@@ -1,7 +1,9 @@
 // The links app's owner API: the HTTP/JSON interface between its launcher UI (links/web) and the Worker "links"
 // (links/worker), which also serves the short links themselves (s.ziyixi.science/<key>, outside this service).
 //
-// Callers. Only the launcher calls it (same origin, s.ziyixi.science). No other app calls these routes.
+// Callers. The launcher (same origin, s.ziyixi.science), and programs through the api app, whose binding to the
+// Worker's entrypoint LinksApi (links/worker/src/links-api.ts) opens the same methods with the same checks of each
+// request.
 //
 // Transport. google.api.http bindings under /_/api/v1: everything of the owner's lives under /_/ (the one
 // path prefix a key can never take), behind a path-scoped Cloudflare Access application, so the rest of the
@@ -12,13 +14,15 @@
 // field or enum name is INVALID_ARGUMENT), outputs leniently. Request bodies are at most 128 KiB. Errors:
 // errors.proto (this app's reasons) and common/errors/v1/errors.proto (the reasons every API shares).
 //
-// Authentication, in front of the transcoder (packages/edge-auth, the links app's parameters in its SPEC
-// §5.4): every route needs the Cloudflare Access JWT of the owner (header Cf-Access-Jwt-Assertion or cookie
-// CF_Authorization); every method other than GET also needs the same-origin Origin header and the fixed
-// header X-CSRF-Token: 1. Every mutation takes a `request_id` (AIP-155, a UUID4 the browser makes
-// once per user action): repeating a request with the same ID within 24 hours answers the first response and
-// changes nothing. The ID names one request, the rpc and the link it names: reused for another rpc or another link,
-// it is INVALID_ARGUMENT (BAD_REQUEST) and changes nothing. Without one nothing is deduplicated.
+// Authentication, in front of the transcoder. On the page's host (packages/edge-auth, the links app's parameters
+// in its SPEC §5.4) every route needs the Cloudflare Access JWT of the owner (header Cf-Access-Jwt-Assertion or
+// cookie CF_Authorization); every method other than GET also needs the same-origin Origin header and the fixed
+// header X-CSRF-Token: 1. LinksApi has no address and no such headers: the binding is its caller's credential, and
+// what the binding declares is all it opens (packages/worker-kit/src/entrypoint.ts). Every mutation takes a
+// `request_id` (AIP-155, a UUID4 the browser makes once per user action): repeating a request with the same ID
+// within 24 hours answers the first response and changes nothing. The ID names one request, the rpc and the link
+// it names: reused for another rpc or another link, it is INVALID_ARGUMENT (BAD_REQUEST) and changes nothing.
+// Without one nothing is deduplicated.
 //
 // Value rules the IDL cannot express (lengths, patterns, counts) are in each field's comment and enforced by
 // the Worker; the constants are in links/worker/src/limits.ts.

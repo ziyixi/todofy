@@ -116,16 +116,15 @@ read of that copy's manifest a job; files gone or changed raise `second_copy_mis
 check finds none. These requests are not in Storage's per-key request counters, so Storage's own request budget does
 not see them; the Durable Objects request count does.
 
-The status adds requests in one app only. The links app's `Ops.status` reads the copy's facts from its LinksBackup
-object, one more Durable Objects request at each call. Home calls it at each of its half-hourly ticks and when the
-owner refreshes, so `T_links` is at least 48 a day. The other apps answer the copy's facts from the object their status
-already reads; Home's are in HomeState itself, which its digest, GetBackupStatus and GetBackupOverview already read.
+The status adds no request: every app answers the copy's facts from the object its status already asks for the backup's
+(the links app's from LinksBackup's one `report()`); Home's are in HomeState itself, which its digest, GetBackupStatus
+and GetBackupOverview already read.
 
 Per app and day, with `O` objects copied and `S` stat calls:
 
 ```text
 Storage requests        = O + S
-Durable Objects requests = O + S + ⌈O / K⌉ + J        (the links app: + T_links)
+Durable Objects requests = O + S + ⌈O / K⌉ + J
 ```
 
 `S` is at most 4 on a day without a failure (the check of the last copy), except for the first copy in an object whose
@@ -176,15 +175,15 @@ not copied. The private application and Newsletter are not Workers and do not re
 
 ## The daily estimate
 
-The thirteen copied apps besides Mail Hero hold about 140 tables together (December 2026). While each fits one step, their
-whole backups are about 155 objects a day; with a step per `K` objects, the check of the last copy and the links app's
-status reads (`T_links`) that is under 300 Durable Objects requests a day, about 1% of the 1,000,000 / 30 ≈ 33,333 a day
-a 30-day billing period allows. A bigger table adds one part per further step, so these apps stay in the hundreds a day
-unless a table grows by orders of magnitude. The files that backups share, like Mail Hero's mail store below, are copied
-once each: a copy skips the ones the last complete copy's manifest named, so once an object has copied a backup, a day
-costs its new files, not all of them. The first copy in an object skips nothing, since the object holds no copy state
-yet: it creates all `E` files in `⌈(1 + P + E) / K⌉` steps, and after a restore into a new object every one the
-namespace already holds answers `REVISION_CONFLICT` and is read by a `stat`, so `S` reaches `E` once, without a failure.
+The thirteen copied apps besides Mail Hero hold about 140 tables together (December 2026). While each fits one step,
+their whole backups are about 155 objects a day; with a step per `K` objects and the check of the last copy that is
+under 300 Durable Objects requests a day, about 1% of the 1,000,000 / 30 ≈ 33,333 a day a 30-day billing period allows.
+A bigger table adds one part per further step, so these apps stay in the hundreds a day unless a table grows by orders
+of magnitude. The files that backups share, like Mail Hero's mail store below, are copied once each: a copy skips the
+ones the last complete copy's manifest named, so once an object has copied a backup, a day costs its new files, not all
+of them. The first copy in an object skips nothing, since the object holds no copy state yet: it creates all `E` files
+in `⌈(1 + P + E) / K⌉` steps, and after a restore into a new object every one the namespace already holds answers
+`REVISION_CONFLICT` and is read by a `stat`, so `S` reaches `E` once, without a failure.
 
 Mail Hero is the term that decides it. A whole copy of each snapshot would create `5 + P_mh_db + N_mh_objects` objects
 a day, so its cost would grow with everything the mail store holds, not with the day's new mail. Its object files are

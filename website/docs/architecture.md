@@ -106,9 +106,10 @@ the route contract. See [`release.md`](release.md).
 
 ## Daily content sync
 
-The relay dispatches one ordinary release per day. Home offers **立即同步** for a quicker update. Both
-use the same release workflow and concurrency lock as code pushes. The relay does not need a
-Notion token; Draft/Published and content remain in the Actions snapshot pipeline.
+The relay asks for one ordinary release per day, and again after a run that left no good check, up to three
+runs. Home offers **立即同步** for a quicker update. Both use the same release workflow and concurrency lock as
+code pushes. The relay does not need a Notion token; Draft/Published and content remain in the Actions snapshot
+pipeline.
 
 The complete snapshot is hashed on every release, including child blocks and media. A matching identity
 creates a successful content-check receipt and skips the build/deploy. A changed identity becomes

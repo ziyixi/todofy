@@ -163,8 +163,7 @@ children's. The root's `AUDIT_ROOTS` builds both `//:repository_audit_files` (th
 `//:repository_doc_files` (`docs_test` only), so a documentation edit does not reselect the whole-repository audits.
 Target Determinator also reselects every target of a rule whose `.bzl` file, or a file it loads, changed. The Website
 release depends on rules in `website/bazel.bzl`, so an edit to that file publishes the Website; its source and audit
-groups are in `website/sources.bzl`, which may change without a release. `tools/bazel/audit/sources.bzl` still holds an
-older `source_audit_files` that emits no `doc_audit_files`; `test_audit_sources` refuses a BUILD file that loads it.
+groups are in `website/sources.bzl`, which may change without a release.
 `.github/scripts/test_*.py` runs in three targets, split by what a module reads, so that a change selects only the
 checks it can alter: `//.github/scripts:ci_test` the modules that read only `.github`, `tools`, `config` and the root's
 files (`CI_TESTS` in the BUILD), `python_types_test` mypy over the packages' Python (`//:repository_python_files`, from

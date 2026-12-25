@@ -39,11 +39,11 @@ enum CommonReason {
   COMMON_REASON_UNAVAILABLE = 5;
   // UNAUTHENTICATED (401): no valid Cloudflare Access login for the owner.
   COMMON_REASON_UNAUTHORIZED = 6;
-  // PERMISSION_DENIED (403): a mutation without a valid CSRF token or same-origin Origin. The client
-  // fetches a new token and repeats the request once.
+  // PERMISSION_DENIED (403): a mutation whose Origin is not the app's own, without the X-CSRF-Token header, or
+  // whose body is not application/json (packages/edge-auth/SPEC.md). The same request fails again: reload the page.
   COMMON_REASON_CSRF_FAILED = 7;
   // UNAVAILABLE (503): the Worker's Access settings are incomplete, or a dev bypass was refused.
   COMMON_REASON_ACCESS_NOT_CONFIGURED = 8;
-  // UNAVAILABLE (503): a required secret (the CSRF signing key) is missing.
+  // UNAVAILABLE (503): a secret or a connection the request needs is not configured.
   COMMON_REASON_NOT_CONFIGURED = 9;
 }

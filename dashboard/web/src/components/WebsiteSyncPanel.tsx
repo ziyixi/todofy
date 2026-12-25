@@ -28,7 +28,7 @@ const ERROR_GUIDANCE: Record<string, string> = {
   sync_bootstrap_required: '网站尚未完成首次初始化。请按重建手册完成网站初始化，再立即同步。',
   github_permission_denied: 'GitHub 权限不足。请核对网站同步凭据的 Actions 读写和 Deployments 读取权限，然后重试。',
   github_unavailable: '暂时无法读取 GitHub。请检查 GitHub 与发布凭据，恢复后刷新控制台。',
-  github_rate_limited: 'GitHub 暂时限制了读取次数，稍后会自己恢复。',
+  github_rate_limited: 'GitHub 暂时限制了请求次数，稍后会自己恢复，到时再试。',
   github_response_invalid: 'GitHub 返回的同步记录无法识别。请查看 Actions，并核对同步回执格式。',
   github_dispatch_failed: 'GitHub 没有接受同步请求。请核对仓库、工作流和发布凭据后重试。',
   website_observation_failed: '暂时读不到网站当前的版本，无法核对它是不是最近一次发布的内容。下方的同步记录是最新的。',

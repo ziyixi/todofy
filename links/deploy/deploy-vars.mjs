@@ -4,7 +4,7 @@
 //
 // - with `wrangler deploy --var NAME:value`: BUILD_SHA (the commit). The links app has no GitHub-variable switches;
 // - with `--secrets-file`: the owner's addresses (inputs LINKS_ACCESS_OWNER, LINKS_ACCESS_OWNER_ALIASES, masked in the
-//   public Actions log). The deploy job ("Links deploy") fills them from the dashboard's environment secrets
+//   public Actions log). The deploy job ("links deploy") fills them from the dashboard's environment secrets
 //   DASHBOARD_ACCESS_OWNER and DASHBOARD_ACCESS_OWNER_ALIASES (the same owner).
 //
 // Since L2 (../docs/design.md §11) ../wrangler.toml holds the real D1 id and Access AUD. A real deploy is still refused

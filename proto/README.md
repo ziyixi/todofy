@@ -368,7 +368,7 @@ mocks of their tests. Use these before writing another.
 | Operations a service offers Home | `ops.catalog.v1` |
 | Backup status and restore | `common.backup.v1` |
 | Something for the owner to do or read | `tasks.inbox.v1` |
-| Work that outlives its request: ask for its state, cancel it | `common.operations.v1` |
+| Work that outlives its request: its state, step and counters (no service serves its two methods yet) | `common.operations.v1` |
 | A service's scheduled jobs and their last runs | `common.jobs.v1` |
 | Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
 | Files of an application | `storage.objects.v1` |

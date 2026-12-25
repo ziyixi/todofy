@@ -1,4 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -6,7 +8,7 @@ import { parse } from "smol-toml";
 import { describe, expect, it, vi } from "vitest";
 
 import { CloudflareApi, WranglerCli } from "../../scripts/release/cloudflare";
-import { waitForIdentity } from "../../scripts/release/verify";
+import { identityWait, waitForIdentity } from "../../scripts/release/live-identity";
 import { liveOrigin, otherOrigins, parseWorkerConfig } from "../../scripts/release/worker-config";
 
 const expected = {
@@ -40,42 +42,95 @@ const quiet = { sleep: async () => undefined, log: () => undefined };
 
 describe("live identity verification", () => {
   it("needs the configured number of consecutive matches", async () => {
-    const fetchImpl = scripted(answer(old), answer(expected), answer(old), answer(expected));
+    const get = scripted(answer(old), answer(expected), answer(old), answer(expected));
     await expect(
       waitForIdentity("https://example.test", expected, {
         ...quiet,
-        fetchImpl,
+        get,
         attempts: 6,
         consecutive: 3,
       }),
     ).resolves.toBeUndefined();
-    expect(fetchImpl).toHaveBeenCalledTimes(6);
+    expect(get).toHaveBeenCalledTimes(6);
   });
 
-  it("fails after the bounded attempts without a stable match", async () => {
-    const fetchImpl = scripted(answer(old));
+  it("waits while some connections still reach a server with the old build", async () => {
+    const waits: number[] = [];
+    const live = { ...identityWait("https://example.test"), log: () => undefined };
+    const sleep = async (milliseconds: number) => void waits.push(milliseconds);
+    // Each round of four reads gets old, new, old, new; from the third round on every server has the new build.
+    const mixed = [answer(old), answer(expected), answer(old), answer(expected)];
+    const get = scripted(...mixed, ...mixed, answer(expected));
+    await waitForIdentity("https://example.test", expected, { ...live, sleep, get });
+    expect(get).toHaveBeenCalledTimes(5 * 4);
+    expect(waits).toEqual([5_000, 5_000, 5_000, 5_000]);
+  });
+
+  it("fails after about a minute when one server never gets the build, or none does", async () => {
+    let turn = 0;
+    const alternating = async () => answer((turn += 1) % 2 === 1 ? old : expected);
+    for (const get of [alternating, scripted(answer(old))]) {
+      const waits: number[] = [];
+      await expect(
+        waitForIdentity("https://example.test", expected, {
+          ...identityWait("https://example.test"),
+          log: () => undefined,
+          sleep: async (milliseconds) => void waits.push(milliseconds),
+          get,
+        }),
+      ).rejects.toThrow(/does not serve the expected build identity/);
+      expect(waits.reduce((sum, wait) => sum + wait, 0)).toBe(55_000);
+    }
+  });
+
+  it("reads each time over a new connection, as a browser that comes later does", async () => {
+    let connections = 0;
+    const builds = new WeakMap<Socket, typeof expected>();
+    const server = createServer(({ socket }, response) => {
+      response.writeHead(200, { "Cache-Control": "no-store, max-age=0" });
+      response.end(JSON.stringify(builds.get(socket)));
+    });
+    // The first and the third connection reach a server with the old build.
+    server.on("connection", (socket) => {
+      connections += 1;
+      builds.set(socket, connections === 1 || connections === 3 ? old : expected);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      await waitForIdentity(`http://127.0.0.1:${port}`, expected, {
+        ...quiet,
+        attempts: 6,
+        consecutive: 3,
+      });
+      expect(connections).toBe(6);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("asks a local server once: it has one build from its start", async () => {
+    const get = scripted(answer(old));
+    const origin = "http://127.0.0.1:4173";
     await expect(
-      waitForIdentity("https://example.test", expected, { ...quiet, fetchImpl, attempts: 3 }),
+      waitForIdentity(origin, expected, { ...quiet, ...identityWait(origin), get }),
     ).rejects.toThrow(/does not serve the expected build identity/);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it("waits for a new hostname to become reachable, then checks the answer", async () => {
-    const fetchImpl = scripted(
+    const get = scripted(
       new Error("connect ECONNREFUSED"),
       answer({}, { status: 526 }),
       answer(expected),
     );
     await expect(
-      waitForIdentity("https://example.test", expected, {
-        ...quiet,
-        fetchImpl,
-        reachAttempts: 3,
-      }),
+      waitForIdentity("https://example.test", expected, { ...quiet, get, reachAttempts: 3 }),
     ).resolves.toBeUndefined();
     await expect(
       waitForIdentity("https://example.test", expected, {
         ...quiet,
-        fetchImpl: scripted(new Error("no route")),
+        get: scripted(new Error("no route")),
         reachAttempts: 2,
       }),
     ).rejects.toThrow(/never became reachable/);
@@ -88,10 +143,7 @@ describe("live identity verification", () => {
       answer({ codeSha: "x" }),
     ]) {
       await expect(
-        waitForIdentity("https://example.test", expected, {
-          ...quiet,
-          fetchImpl: scripted(response),
-        }),
+        waitForIdentity("https://example.test", expected, { ...quiet, get: scripted(response) }),
       ).rejects.toThrow();
     }
   });

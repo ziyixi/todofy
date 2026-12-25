@@ -312,7 +312,7 @@
   --pc-knob: #ffffff;
 }
 
-/* Dense pages (tables, Quant, request lists): one stylesheet, smaller type and controls. */
+/* Dense pages (tables, request lists): one stylesheet, smaller type and controls. */
 [data-density='compact'] {
   --pc-text-s: 0.78125rem;
   --pc-text-m: 0.875rem;
