@@ -174,12 +174,7 @@ export const REQUEST_LOG_MAX = 16;
 export const REQUEST_LOG_TTL_MS = 24 * 60 * MINUTE_MS;
 
 type RequestMethod =
-  | 'run_canary'
-  | 'dismiss_attention'
-  | 'restore_attention'
-  | 'website_sync'
-  | 'add_usage_window'
-  | 'end_usage_window';
+  'run_canary' | 'dismiss_attention' | 'restore_attention' | 'website_sync' | 'add_usage_window' | 'end_usage_window';
 
 interface RequestLogEntry {
   readonly id: string;

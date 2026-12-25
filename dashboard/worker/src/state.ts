@@ -24,11 +24,7 @@ import { SETTINGS_WAIT_MS } from './settings.ts';
 import { HomeTick, statusDue, type WebsiteSyncOutcome } from './state-tick.ts';
 import { perApp } from './state-views.ts';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
-import {
-  CANARY_MANUAL_PER_DAY,
-  type CanaryRun,
-  type Usage,
-} from './api-types.ts';
+import { CANARY_MANUAL_PER_DAY, type CanaryRun, type Usage } from './api-types.ts';
 import type { ViewId } from './api-types.ts';
 import { CANARY_RETENTION_MS, manualRunId, newRun, runView } from './canary.ts';
 import { buildSha, canaryEnabled } from './config.ts';

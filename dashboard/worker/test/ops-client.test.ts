@@ -307,7 +307,10 @@ describe('error handling for every method', () => {
       const huge = { ...(wrapper.valid as object), padding: 'x'.repeat(40_000) };
       expect(await code({ [wrapper.method]: () => huge })).toEqual(invalid);
     }
-    expect(await callOps(() => new Promise(() => undefined), asCanaryResult, 20)).toEqual({ ok: false, code: 'timeout' });
+    expect(await callOps(() => new Promise(() => undefined), asCanaryResult, 20)).toEqual({
+      ok: false,
+      code: 'timeout',
+    });
   });
 });
 

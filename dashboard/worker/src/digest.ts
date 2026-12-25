@@ -3,13 +3,7 @@
  * numbers only) that the attention strip, the views and the personal MCP's `service.attention` events read.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import {
-  QUOTA_WARN_PERCENT,
-  type CanaryStage,
-  type OpsApp,
-  type OpsStatus,
-  type QuotaRow,
-} from './api-types.ts';
+import { QUOTA_WARN_PERCENT, type CanaryStage, type OpsApp, type OpsStatus, type QuotaRow } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
 import { backupConditions, drillConditions, type BackupCondition, type StoreReport } from './backup.ts';
 import type { DrillCondition, DrillRecord } from '@ziyixi/backup-kit';

@@ -25,14 +25,7 @@ import { analyticsConfigured, canaryEnabled, canaryHour } from './config.ts';
 import { configurationDrift, finalizeItems, itemKey } from './digest.ts';
 import { backupVerifyOutcome, startBackupVerify } from './backup-verify.ts';
 import { backupOverview } from './backup-overview.ts';
-import {
-  NO_META,
-  type DigestDoc,
-  type MetaDoc,
-  type ProbeDoc,
-  type StatusDoc,
-  type UsageDoc,
-} from './docs.ts';
+import { NO_META, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import { mergeScripts, withLiveInventory, type CfScriptsDoc } from './discovery.ts';
 import {
   advanceRun,

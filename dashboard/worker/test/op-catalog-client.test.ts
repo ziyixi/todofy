@@ -110,11 +110,11 @@ describe('what the client offers', () => {
       method: 'run_op',
       tier: 'T1',
     });
-    // Another app's operation is not this one's, and one with a method of its own (the canary's) is never a run.
+    // Another app's operation is not this one's, and Home's own (the canary's) are never a run.
     expect(catalogOperation('todofy', 'backup_now')).toBeUndefined();
-    const own = REGISTRY.operations.find((op) => op.entry === 'mail-hero' && op.method !== 'run_op')?.id ?? '';
-    expect(own).not.toBe('');
-    expect(catalogOperation('mail-hero', own)).toBeUndefined();
+    const own = 'canary_run';
+    expect(REGISTRY.operations.find((op) => op.id === own)).toMatchObject({ entry: 'home', method: 'home' });
+    for (const entry of ['home', 'mail-hero']) expect(catalogOperation(entry, own), entry).toBeUndefined();
     const { env, calls } = recordingEnv({ runOp: () => run(), getOpRun: () => run() });
     for (const [fields, app] of [
       [{ op: own }, 'mail-hero'],

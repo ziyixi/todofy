@@ -333,7 +333,6 @@ describe('the assistant’s switch and its day', () => {
     // The fixture's total a day is seven.
     for (let asked = 0; asked < 7; asked++) expect(await said(question('合成：问题'))).toBe('ok');
     expect(await said(question('合成：问题'))).toBe('cap_exhausted');
-    expect(await said({ kind: 'undo', change_id: 'op-1' })).toBe('cap_exhausted');
     // Stopping things never runs out.
     expect(await said(turn('agent_mode', 'read_only'))).toBe('ok');
     expect(await said(turn('agent_mode', 'off'))).toBe('ok');

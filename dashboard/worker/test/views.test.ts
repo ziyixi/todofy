@@ -17,6 +17,7 @@ import { NO_DRIFT, countFindings, driftView } from '../src/drift.ts';
 import { attentionView, type EvalInput } from '../src/evaluate.ts';
 import { etagMatches } from '../src/view-body.ts';
 import { REGISTRY, viewBodyBudget } from '../src/registry.ts';
+import { QUOTA_ORDER } from '../src/limits.ts';
 import {
   capWorkers,
   cloudflareResponse,
@@ -313,7 +314,7 @@ describe('the views', () => {
       drift: DRIFT_OK,
     });
     expect(view.workers).toHaveLength(count);
-    expect(view.usage.rows).toHaveLength(14);
+    expect(view.usage.rows).toHaveLength(QUOTA_ORDER.length);
     expect(view.resources.map((r) => r.kind)).toEqual(['d1', 'd1', 'do', 'do', 'do', 'r2', 'r2']);
     // The stored rows carry raw keys; the view joins the D1/DO/R2 ones to the registry.
     expect(doc.rows.flatMap((r) => r.breakdown).some((item) => 'kind' in item)).toBe(false);

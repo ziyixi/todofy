@@ -38,14 +38,7 @@ import {
   WINDOW_PAST_DAYS,
   WINDOWS_OPEN_MAX,
 } from './api-types.ts';
-import type {
-  QuotaRow,
-  UsageAnomaly,
-  UsageConsumer,
-  UsageDay,
-  UsageForecast,
-  UsageWindow,
-} from './api-types.ts';
+import type { QuotaRow, UsageAnomaly, UsageConsumer, UsageDay, UsageForecast, UsageWindow } from './api-types.ts';
 import type { UsageDoc } from './docs.ts';
 import { QUOTA_BREAKDOWN_MAX } from './idl.ts';
 import { DAY_LINES } from './limits.ts';

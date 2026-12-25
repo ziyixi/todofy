@@ -140,7 +140,7 @@ describe('提醒', () => {
     await showItems({ ...base, home });
     const strip = screen.getByRole('region', { name: '1 项现在就有影响' });
     expect(within(strip).getByText(/定时检查已/, { selector: '.strip-note' })).toHaveTextContent(
-      '定时检查已 3 小时 未运行：自动降载和金丝雀都已停止，页面数据可能过时。',
+      '定时检查已 3 小时 未运行：巡检和金丝雀都已停止，页面数据可能过时。',
     );
     expect(within(strip).getByRole('listitem')).toHaveTextContent('个人控制台：定时检查已停止');
   });

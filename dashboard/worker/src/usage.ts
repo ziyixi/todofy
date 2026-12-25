@@ -678,9 +678,7 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
   }));
   const inPeriod = periodMeasures(measured, datasets, options.ownedDoNamespaces);
   const billingWindow: ProjectionWindow = { startMs: period.startMs, endExclusiveMs: period.endExclusiveMs };
-  const paid_rows = QUOTA_ORDER.map((id) =>
-    quotaRow(id, inPeriod.get(id) ?? missingMeasured(), now, billingWindow),
-  );
+  const paid_rows = QUOTA_ORDER.map((id) => quotaRow(id, inPeriod.get(id) ?? missingMeasured(), now, billingWindow));
   return {
     rows,
     paid_rows,

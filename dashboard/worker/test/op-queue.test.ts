@@ -334,7 +334,11 @@ describe("an app's run over ops.catalog.v1", () => {
     });
     const stale = queued(t, { at: NOW - DISPATCH_MAX_AGE_MS - 1 });
     const undo = queued(t);
-    t.store.storage.sql.exec("UPDATE ops_runs SET kind = 'undo', undo_of = ? WHERE run_id = ?", stale.run_id, undo.run_id);
+    t.store.storage.sql.exec(
+      "UPDATE ops_runs SET kind = 'undo', undo_of = ? WHERE run_id = ?",
+      stale.run_id,
+      undo.run_id,
+    );
     await t.queue.step(NOW);
     for (const [entry, code] of [
       [noCapability, 'no_capability'],

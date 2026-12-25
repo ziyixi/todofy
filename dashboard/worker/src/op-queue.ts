@@ -274,8 +274,7 @@ export class OpQueue {
       (operation) => operation.entry === row.app && operation.id === row.op,
     );
     // An undo an older release accepted is never run as the operation it named.
-    if (def === undefined || row.kind !== 'run')
-      return this.end(row, { state: 'refused', code: 'not_offered' }, now);
+    if (def === undefined || row.kind !== 'run') return this.end(row, { state: 'refused', code: 'not_offered' }, now);
     if (row.state === 'queued') {
       if (now - row.at > DISPATCH_MAX_AGE_MS) return this.end(row, { state: 'refused', code: 'dispatch_expired' }, now);
       if (def.via !== null && !def.via.includes(VIA_OF[row.via]))

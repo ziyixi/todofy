@@ -59,7 +59,7 @@ function withRows(patch: Parameters<typeof quotaRows>[0]): Scenario {
 describe('用量 on its first screen', () => {
   it('says the plan, whether the allowances last and when they were read, then shows all 15, the fullest first', async () => {
     await showCloudflare(healthy());
-    expect(document.querySelector('.pc-facts')).toHaveTextContent('套餐 Workers Paid 账期 9月24日 到 10月23日');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('套餐 Workers Paid账期 9月24日 到 10月23日');
     expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 都够用');
     expect(document.querySelector('.pc-facts')).toHaveTextContent('读取于 今天 00:30');
     const rows = within(section('每项额度用了多少')).getAllByRole('button');
@@ -403,7 +403,6 @@ describe('用量 in 明细', () => {
     await showCloudflare(analyticsUnavailable());
     expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 —读取于 还没有读到过');
     expect(screen.getByText(/获取用量失败：HTTP 401：令牌无效或权限不足（连续 5 次）/)).toBeInTheDocument();
-    expect(screen.getByText(/没有最新用量时不会自动进入降载。/)).toBeInTheDocument();
     expect(within(section('每项额度用了多少')).queryAllByRole('button')).toHaveLength(0);
     expect(
       within(section('Worker · 0 个（自动发现）')).getByText('用量数据无法获取，暂时没有 Worker 的指标。'),

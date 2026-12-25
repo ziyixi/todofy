@@ -448,10 +448,13 @@ describe('digest items', () => {
   });
 
   it('reports unreachable and down apps and passes on the signals the owner misses something by', () => {
+    const degraded = mailHeroDegraded as OpsStatus;
+    // Two that cost the owner something, and one the owner caused.
+    const status = { ...degraded, signals: [...degraded.signals, { code: 'endpoint_paused', metrics: {} }] };
     const list = items({
       apps: {
         ...perApp(() => ({ consecutive_failures: 0, status: null, status_at: null })),
-        'mail-hero': { consecutive_failures: 0, status: mailHeroDegraded as OpsStatus, status_at: NOW - 60_000 },
+        'mail-hero': { consecutive_failures: 0, status, status_at: NOW - 60_000 },
         todofy: { consecutive_failures: 2, status: unavailable as OpsStatus, status_at: NOW - 30 * 60_000 },
       },
     });
@@ -460,9 +463,9 @@ describe('digest items', () => {
       expect.arrayContaining(['app_unreachable', 'app_down', 'status_unavailable'].map((code) => `todofy:${code}`)),
     );
     const missed = (code: string): boolean => lossOf(REGISTRY.signals, 'mail-hero', code) !== 'nothing';
-    const { signals } = mailHeroDegraded as OpsStatus;
+    const { signals } = status;
     for (const { code } of signals) expect(keys.includes(`mail-hero:${code}`), code).toBe(missed(code));
-    expect(signals.every(({ code }) => missed(code))).toBe(false);
+    expect(signals.map(({ code }) => missed(code))).toEqual([true, true, false]);
     const withSince = signals.find(({ code, since }) => since !== undefined && missed(code));
     if (withSince) expect(list.find((i) => i.code === withSince.code)?.since).toBe(withSince.since);
     // A status older than an hour contributes no signals.

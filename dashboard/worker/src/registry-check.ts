@@ -273,10 +273,7 @@ function checkStatus(add: Add, where: string, entry: EntryDef, scripts: number, 
     case 'ops_v1':
       bindings.push(status.binding);
       add(BINDING.test(status.binding), `${where}: binding name`);
-      add(
-        scripts > 0 || status.provider === 'fleet',
-        `${where}: ops_v1 needs a worker or explicit fleet provider`,
-      );
+      add(scripts > 0 || status.provider === 'fleet', `${where}: ops_v1 needs a worker or explicit fleet provider`);
       if (status.probe !== undefined) {
         add(scripts > 0, `${where}: a probe beside ops_v1 needs a worker`);
         for (const problem of probeProblems(where, entry, status.probe, scripts)) add(false, problem);

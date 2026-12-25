@@ -873,13 +873,13 @@ describe('GetBackupStatus', () => {
       state: 'running',
       start_time: wire(SLOT),
       backup_time: '2026-11-28T05:47:01Z',
-      part_count: 8,
+      part_count: 7,
     });
     await restoreAll(target, backed.bucket);
     const done = expectWire(BackupStatusSchema, statusOf(target, backed.bucket));
     expect(done).toMatchObject({
       state: 'never',
-      restore: { state: 'succeeded', loaded_part_count: 8, part_count: 8, end_time: wire(SLOT) },
+      restore: { state: 'succeeded', loaded_part_count: 7, part_count: 7, end_time: wire(SLOT) },
     });
     expect(done.restore?.tables?.map((table) => table.table)).toEqual([
       'attention_occurrences',

@@ -372,9 +372,7 @@ export function OperationsSection({
     <Section id="app-operations" title="操作" note="出错时 Home 按登记的做法自己运行；其余只有你能运行。">
       {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
       {record.error ? <Notice tone="danger">无法读取操作：{toApiError(record.error).message}</Notice> : null}
-      {record.error && record.data === undefined ? (
-        <DirectControls reg={reg} entry={entry} ops={ops} />
-      ) : null}
+      {record.error && record.data === undefined ? <DirectControls reg={reg} entry={entry} ops={ops} /> : null}
       {record.data && operations.length === 0 ? <Empty>这个应用没有登记操作。</Empty> : null}
       {operations.length > 0 ? (
         <Rows label="操作目录">

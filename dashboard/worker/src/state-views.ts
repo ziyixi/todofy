@@ -32,14 +32,7 @@ import {
 } from './digest.ts';
 import { nextWatch, storedWatch, type CapabilityWatch } from './capability-report.ts';
 import { drillRecord } from './restore.ts';
-import {
-  NO_DIGEST,
-  NO_META,
-  type DigestDoc,
-  type MetaDoc,
-  type ProbeDoc,
-  type StatusDoc,
-} from './docs.ts';
+import { NO_DIGEST, NO_META, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc } from './docs.ts';
 import { usageFresh } from './limits.ts';
 import { workerRows, type CfScriptsDoc } from './discovery.ts';
 import { awaitsComparison, configurationFindings, driftView, storedDrift, type DriftDoc } from './drift.ts';

@@ -37,8 +37,6 @@ const ORIGIN = `https://${HOST}`;
 const REQUEST_ID = '0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0a';
 
 /** What a dismissal of the item `item-1` sends, and how HomeState receives it. */
-const DISMISSAL = { etag: 'a1-2', request_id: REQUEST_ID };
-const DISMISSED = `attentionItems/item-1:a1-2:${REQUEST_ID}`;
 
 /** The owner API's paths (one place, so a route change touches only this table). */
 const PATHS = {
@@ -111,6 +109,9 @@ const ATTENTION_ITEM: AttentionItem = {
   target: { view: 'ops', entry: 'newsletter' },
   loss: 'now',
 };
+/** The write that most tests below send, and what the object is then asked. */
+const DISMISSAL = { etag: ATTENTION_ITEM.etag, request_id: REQUEST_ID };
+const DISMISSED = `attentionItems/item-1:${ATTENTION_ITEM.etag}:${REQUEST_ID}`;
 
 /** A run of the website's sync workflow. */
 const RUN_42 = { run_id: '42', run_url: 'https://github.com/ziyixi/website/actions/runs/42' };

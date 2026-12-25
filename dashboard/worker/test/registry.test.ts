@@ -134,7 +134,7 @@ describe('the registry', () => {
       name: '每日简报',
       group: 'apps',
       access: true,
-      status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false },
+      status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE' },
     });
     const newsletter = REGISTRY.flows.find((f) => f.id === 'daily-newsletter');
     // Stage ids stay stable for reminders already targeted at them.
@@ -160,11 +160,8 @@ describe('the registry', () => {
       ...DECLARED_JOBS.map(({ id, title }) => `${id}: ${title}`),
       ...REGISTRY.operations.map(({ entry, id, title, description }) => `${entry} ${id}: ${title} ${description}`),
     ];
-    // Known: a job and an operation of the assistant's tools; a repaired one leaves this list.
-    expect(said.filter((text) => other.test(text)).map((text) => text.split(':')[0])).toEqual([
-      'personal-mcp-backup',
-      'personal-mcp shed',
-    ]);
+    // Known: a job of the assistant's tools; a repaired one leaves this list.
+    expect(said.filter((text) => other.test(text)).map((text) => text.split(':')[0])).toEqual(['personal-mcp-backup']);
   });
 
   it('gives no tile with a health level an accent that reads as a status colour', () => {
@@ -220,7 +217,7 @@ describe('the registry', () => {
     expect(REGISTRY.entries.find((e) => e.id === 'personal-mcp')).toMatchObject({
       group: 'services',
       access: true,
-      status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
+      status: { type: 'ops_v1', binding: 'PERSONAL_MCP' },
     });
     expect(resourceByMatch('r2', 'someone-elses-bucket')).toBeUndefined();
     // Not an app of the monorepo: the self-hosted servers' backups, named under a hidden entry.
