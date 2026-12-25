@@ -253,8 +253,9 @@ function applyMergeRedirect(writing: Writing, before: MemoryRow, target: MemoryR
     const source = store.memory(sourceId);
     if (source === undefined) continue;
     const nextLinks = JSON.stringify(repointedList(listOf(source.related), sourceId, before.id, target.id));
-    if (nextLinks !== source.related) {
-      revise(writing, sourceId, { ...contentOf(source), related: nextLinks }, source);
+    const nextMergedInto = source.merged_into === before.id ? target.id : source.merged_into;
+    if (nextLinks !== source.related || nextMergedInto !== source.merged_into) {
+      revise(writing, sourceId, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto }, source);
     }
   }
 }

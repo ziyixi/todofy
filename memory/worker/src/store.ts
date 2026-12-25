@@ -176,6 +176,7 @@ export class Store extends MeteredStore {
       const kept = (JSON.parse(source.related) as string[]).filter((target) => target !== id);
       this.run(`UPDATE memories SET related = ? WHERE id = ?`, JSON.stringify(kept), sourceId);
     }
+    this.run(`UPDATE memories SET merged_into = '' WHERE merged_into = ?`, id);
     this.run(`DELETE FROM memory_links WHERE source_id = ? OR target_id = ?`, id, id);
     this.run(`DELETE FROM memories WHERE id = ?`, id);
     this.run(`DELETE FROM revisions WHERE id = ?`, id);

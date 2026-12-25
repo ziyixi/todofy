@@ -400,9 +400,23 @@ describe('associations (related & merged_into)', () => {
         { memoryId: 'node-old', state: State.RETIRED, flag: '[已停用]' },
       ]);
 
-      // 3. Permanent owner deletion of node-leaf scrubs dangling link from node-new and rollback skips deleted target.
+      // 3. Chained merge (node-old -> node-new -> node-final) updates node-old's mergedInto and related to node-final.
+      await owner.saveMemory({ memoryId: 'node-final', summary: '最终合成记录', topic: '家里', separate: true });
+      await owner.saveMemory({ memoryId: 'node-new', retired: true, mergedInto: 'node-final' });
+      expect(await owner.getMemory({ name: 'memories/node-old' })).toMatchObject({
+        state: State.RETIRED,
+        mergedInto: 'node-final',
+        related: ['node-final'],
+      });
+      expect(await owner.getMemory({ name: 'memories/node-watcher' })).toMatchObject({
+        related: ['node-final'],
+      });
+
+      // 4. Permanent owner deletion of node-leaf scrubs dangling link; deleting merge target node-final clears mergedInto.
       await owner.deleteMemory({ name: 'memories/node-leaf' });
-      expect((await owner.getMemory({ name: 'memories/node-new' })).related).toEqual([]);
+      expect((await owner.getMemory({ name: 'memories/node-final' })).related).toEqual([]);
+      await owner.deleteMemory({ name: 'memories/node-final' });
+      expect(await owner.getMemory({ name: 'memories/node-old' })).toMatchObject({ mergedInto: '', related: [] });
       const rolled = await owner.rollbackMemory({ name: 'memories/node-old', revisionId: '2' });
       expect(rolled).toMatchObject({ state: State.ACTIVE, mergedInto: '', related: [] });
     }));
