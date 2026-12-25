@@ -138,7 +138,7 @@ def own_top(checkout: str) -> None:
     """Refuse a folder inside another checkout: in an empty submodule git would write to the parent's repository."""
     top = git(checkout, "rev-parse", "--show-toplevel").strip()
     if not Path(top).samefile(checkout):
-        refuse(f"{checkout} belongs to the checkout {top}. For an empty submodule: git submodule update --init {checkout}")
+        refuse(f"{checkout} is part of the checkout {top}; if it is an empty submodule: git submodule update --init")
 
 
 def newest(checkout: str) -> str:
