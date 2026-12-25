@@ -8,7 +8,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 | 要做什么 | 先读 |
 | --- | --- |
-| 接手进行中的工作 | 开着的 PR、[HANDOFF](HANDOFF.md)，再读 [handoff/](handoff/) 里相关的笔记 |
+| 接手进行中的工作 | [进度文档](HANDOFF.md#the-progress-document)、开着的 PR，再读 [handoff/](handoff/) 里相关的笔记 |
 | 找文档、判断事实该写在哪里 | [文档导航](docs/README.md) |
 | 理解服务边界与数据流 | [架构](docs/architecture.md)、[服务目录](docs/service-catalog.md) |
 | 新建或改造服务、写故障测试 | [服务框架](docs/service-kit.md)；几个服务共用的功能是[插件](docs/service-plugins.md)，定时与长任务见 [Jobs](docs/jobs.md) |
@@ -61,6 +61,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 ## 接手与授权
 
 - 先读 [HANDOFF.md](HANDOFF.md)（静态说明），并按目标 `Area:` 过滤阅读相关的 `handoff/*.md`（`python3 tools/handoff/handoff_reap.py --list --area <slug>`），再读目标应用的 README 和 AGENTS。目录入口见 [README](README.md)。
+- 谁在做什么、做到哪、下一步和卡在哪，记在私有仓库 `tracking` 分支的[进度文档](HANDOFF.md#the-progress-document)里：开工、开 PR、合并、
+  卡住、停下时改自己那一节，做完拿掉。定时运行和一个小 PR 就做完的事不用记。
 - 进行中的工作就是开着的 PR：尽早推送并开 PR（没做完就开 draft，分支 CI 不部署），说明里写已完成、待完成、合并顺序、
   实测证据与上线后检查，写到没有聊天记录的人也能接手；合并后它就是记录，不再另写交接文件。
 - 合并后仍开着的事（等 owner、等自然运行验收、有意留下的）才在 `handoff/<slug>.md` 写一份笔记：slug 用泛称，开头写

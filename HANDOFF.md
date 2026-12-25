@@ -6,6 +6,8 @@ process or the operating boundaries change, never for a branch, a release or an 
 
 ## Where current work is
 
+- **Who does what** is in [the progress document](#the-progress-document): one section for each piece of work, with how
+  far it is, the next step and what blocks it.
 - **Work in progress is an open pull request.** Push early and open it at the first push, as a draft while it is not
   ready to merge. Its description says what the change does, what is done, what is left, the merge order if there is
   one, what was checked and what to look at after the release, so that somebody without the chat can go on. After the
@@ -17,6 +19,23 @@ process or the operating boundaries change, never for a branch, a release or an 
   and pull requests, starting from [private/HANDOFF.md](private/HANDOFF.md).
 - The latest verified release is the newest `main` commit whose `CI gate` and same-SHA `Personal cloud reconcile`
   both passed ([CI/CD](docs/ci-cd.md#workflows-at-a-glance)). It is read from Actions, not recorded here.
+
+## The progress document
+
+`TRACKING.md` on the branch `tracking` of the private repository, kept by every agent, each only its own section. Read it
+before you start, and change your section when you start, open or merge a pull request, are blocked, or stop; take it out
+when the work is done. A scheduled run, or work that one small pull request finishes, needs no section. In a checkout
+with `private/`:
+
+```sh
+git -C private fetch origin tracking
+git -C private show FETCH_HEAD:track.py > /tmp/track.py
+python3 /tmp/track.py private show
+```
+
+`track.py` needs Python 3.10 or newer; its docstring lists the commands, and it pushes by itself, without a pull request.
+Never edit the whole file by hand: that overwrites what others wrote. A step, a log or a private name that a pull request
+here may not carry can stand there, a secret or the owner's private matters never.
 
 ## A note
 
