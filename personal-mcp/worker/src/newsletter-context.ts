@@ -2,7 +2,8 @@
  * What the daily newsletter may know about the owner's day (`NewsletterBridge.context`, index.ts), read right before
  * it renders an edition: `today` lists the open tasks that carry a real deadline or a time of day, for today and the
  * two weeks ahead, and those the owner put on today without either; `agreements` what the owner's memory says for the
- * newsletter. Todofy's hooks host relays the answer under the newsletter's existing credential.
+ * newsletter; `missing` what they are missing now by Home's errors, and only while Claude is away. Todofy's hooks host
+ * relays the answer under the newsletter's existing credential.
  *
  * The rest has its own owner: overdue tasks and what is planned for later days belong to the morning brief, and mail
  * reaches the newsletter through Todofy's report. Each source is read on its own; one that fails is named in
@@ -14,6 +15,7 @@ import { Memory_Kind as Kind, Memory_State as State, type Memory } from '@ziyixi
 import { MemoryUiService } from '@ziyixi/proto/memory/ui/v1/memory_ui_service_pb';
 import type { Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { OWNER_TIME_ZONE } from './cron.ts';
+import type { OpsOwnerToolEnv } from './ops-owner-tools.ts';
 import { bindingTransport } from './source-tools.ts';
 import { createTasksClient, type TaskToolEnv } from './tasks.ts';
 
@@ -22,6 +24,12 @@ export const CONTEXT_DAYS = 15;
 /** Bounds of the answer; the newsletter shows far fewer. */
 export const MAX_DATED_TASKS = 40;
 export const MAX_AGREEMENTS = 30;
+export const MAX_MISSING = 5;
+/**
+ * The assistant tells the owner once a day what they are missing; so long without its report, nobody did. The
+ * newsletter is written by another provider's model, so it still goes out while Claude's quota is used up.
+ */
+export const REPORT_LATE_MS = 26 * 3_600_000;
 const PAGE_SIZE = 100;
 const MAX_TITLE = 200;
 
@@ -62,8 +70,17 @@ export interface Agreement {
   mutes: string[];
 }
 
+/** Something the owner is missing now, in the words of its error's card. */
+export interface Missing {
+  text: string;
+  /** Since when, and that moment on the owner's clock, HH:MM. */
+  day: string;
+  time: string;
+}
+
 /** `ASSISTANT_MEMORY` is the memory app, which Personal MCP's tools read and write too (tools/assistant). */
-export type NewsletterContextEnv = TaskToolEnv & { ASSISTANT_MEMORY?: Fetcher };
+export type NewsletterContextEnv = TaskToolEnv &
+  Pick<OpsOwnerToolEnv, 'HOME_OPS_OWNER'> & { ASSISTANT_MEMORY?: Fetcher };
 
 export interface NewsletterContext {
   version: 1;
@@ -72,7 +89,9 @@ export interface NewsletterContext {
   today: { tasks: DatedTask[] };
   /** The memories in force that are marked for the newsletter or silence some of its reminders, the newest first. */
   agreements: Agreement[];
-  unavailable: ('today' | 'agreements')[];
+  /** The longest missing first; empty while the assistant reports as usual and a repair run answers Home. */
+  missing: Missing[];
+  unavailable: ('today' | 'agreements' | 'missing')[];
 }
 
 /** The owner's calendar day at a moment, YYYY-MM-DD. */
@@ -138,11 +157,30 @@ async function agreements({ ASSISTANT_MEMORY }: NewsletterContextEnv): Promise<A
     .slice(0, MAX_AGREEMENTS);
 }
 
+/**
+ * What the owner is missing now, while Claude is away: Home wakes the repair run and nobody answers, or the assistant
+ * has not taken Home's daily report for REPORT_LATE_MS. A light read leaves the next report's start where it is. What
+ * is repaired and only waits to show is left out.
+ */
+async function missingNow({ HOME_OPS_OWNER }: NewsletterContextEnv, now: Date): Promise<Missing[]> {
+  const { broken, health } = await HOME_OPS_OWNER.readBrief({ mode: 'light' });
+  const told = health.brief_read_at ? Date.parse(health.brief_read_at) : null;
+  const away = health.repair_unanswered === true || told === null || now.getTime() - told > REPORT_LATE_MS;
+  if (!away) return [];
+  return (broken?.items ?? [])
+    .filter(({ repaired }) => !repaired)
+    .slice(0, MAX_MISSING)
+    .map(({ loss_text, opened_at }) => {
+      const since = new Date(opened_at);
+      return { text: loss_text, day: ownerDay(since), time: TIME_FORMAT.format(since) };
+    });
+}
+
 /** The context as of `now`. Never rejects: a source that cannot be read is empty and named. */
 export async function newsletterContext(env: NewsletterContextEnv, now: Date = new Date()): Promise<NewsletterContext> {
   const day = ownerDay(now);
   const unavailable: NewsletterContext['unavailable'] = [];
-  const read = async <T>(name: 'today' | 'agreements', source: () => Promise<T[]>): Promise<T[]> => {
+  const read = async <T>(name: NewsletterContext['unavailable'][number], source: () => Promise<T[]>): Promise<T[]> => {
     try {
       return await source();
     } catch {
@@ -150,9 +188,10 @@ export async function newsletterContext(env: NewsletterContextEnv, now: Date = n
       return [];
     }
   };
-  const [tasks, settled] = await Promise.all([
+  const [tasks, settled, missing] = await Promise.all([
     read('today', () => datedTasks(env, day)),
     read('agreements', () => agreements(env)),
+    read('missing', () => missingNow(env, now)),
   ]);
-  return { version: 1, as_of: now.toISOString(), day, today: { tasks }, agreements: settled, unavailable };
+  return { version: 1, as_of: now.toISOString(), day, today: { tasks }, agreements: settled, missing, unavailable };
 }

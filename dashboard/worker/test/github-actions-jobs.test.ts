@@ -88,7 +88,6 @@ describe('the jobs of a failed run', () => {
       {
         source: 'dashboard',
         code: ACTIONS_NO_RUNNER_CODE,
-        severity: 'warning',
         metrics: { workflows_waiting: 1, waiting_hours: 5, tasks_mac_waiting_hours: 5 },
         since: new Date(NOW - 5 * HOUR).toISOString(),
       },

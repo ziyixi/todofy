@@ -113,7 +113,7 @@ import type {
   UsageWindow,
 } from '@ziyixi/proto/dashboard/ui/v1/usage_wire';
 import type { UsageHistory } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, Severity, Signal } from '@ziyixi/proto/ops/v1/ops_wire';
+import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, Signal } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
 
 // ---- the messages of dashboard.ui.v1 (generated) -------------------------------------------------------------
@@ -194,8 +194,6 @@ export type ViewId = View;
 export type OverallLevel = Attention['level'];
 /** The levels that take part in a roll-up; `link` and `unmonitored` never do. */
 export type RollupLevel = Exclude<Level, 'link' | 'unmonitored'>;
-/** A signal's or a report item's severity (ops-v1). */
-export type OpsSeverity = Severity;
 /** One active condition of an app's status (ops-v1). */
 export type OpsSignal = Signal;
 /** An ops-v1 rejection code (invalid_input, busy, unavailable), or what the dashboard observed itself. */
@@ -238,15 +236,15 @@ export interface HealthResponse {
 /** Guard thresholds (percent of a Free allowance, actual usage). */
 export const GUARD_SHED_PERCENT = 80;
 export const GUARD_CLEAR_PERCENT = 70;
-/** Quota items become critical at this percent (warning from GUARD_SHED_PERCENT). */
+/** From this percent an allowance is almost used up (a quota item opens at GUARD_SHED_PERCENT). */
 export const QUOTA_CRITICAL_PERCENT = 95;
 /** Manual canary runs per UTC day. */
 export const CANARY_MANUAL_PER_DAY = 3;
 /**
- * The info item the attention strip shows while CANARY_ENABLED=false. Page only: the digest carries warning and
- * critical items, so it is never a digest item.
+ * The info item the attention strip shows while CANARY_ENABLED=false. Page only: the owner misses nothing by it, so it is
+ * never a digest item.
  */
-export const CANARY_DISABLED_ITEM = { source: 'dashboard', code: 'canary_disabled', severity: 'info' } as const;
+export const CANARY_DISABLED_ITEM = { source: 'dashboard', code: 'canary_disabled', loss: 'nothing' } as const;
 /** Minimum seconds between two owner refreshes of the home scope (RefreshHomeView). */
 export const REFRESH_MIN_INTERVAL_SECONDS = 60;
 
@@ -476,9 +474,12 @@ export const WINDOW_AHEAD_DAYS = 30;
 export const WINDOW_MAX_DAYS = 14;
 export const WINDOW_KEEP_DAYS = 35;
 
-/** The strip level of an item: the observed level, else the digest severity. */
+/** The level each loss is drawn at: an error's card says what the owner misses, not how bad it is. */
+export const LEVEL_OF_LOSS = { now: 'critical', later: 'warning', nothing: 'ok' } as const;
+
+/** The strip level of an item: the observed level, else its loss's (an item without one may be missed later). */
 export function attentionLevel(
-  item: Pick<AttentionItem, 'severity' | 'observed'>,
-): 'info' | 'warning' | 'critical' | 'unknown' {
-  return item.observed ?? item.severity;
+  item: Pick<AttentionItem, 'loss' | 'observed'>,
+): 'ok' | 'warning' | 'critical' | 'unknown' {
+  return item.observed ?? LEVEL_OF_LOSS[item.loss ?? 'later'];
 }

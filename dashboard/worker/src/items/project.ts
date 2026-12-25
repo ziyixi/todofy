@@ -15,15 +15,13 @@
  * - A new identity is a `new` item, first seen at its first sighting. At ITEMS_MAX rows the oldest recovered item closed
  *   before the recurrence window makes room; without one the condition waits for a later run (counted `unavailable`).
  * - A present condition refreshes the item's evidence and marks it active; a changed signature (the strip's own:
- *   attention-state.ts; or another job among the failed ones, jobJoined) or severity is written with a new etag, and a
- *   rise to critical sets critical_at, as the return of a critical condition does whose open item had recovered.
- *   Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item opens
+ *   attention-state.ts; or another job among the failed ones, jobJoined) is written with a new etag. Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item opens
  *   again when its signature changed or its condition had recovered since; a harmless one when its signature changed or
  *   its time is over. Each opening is kept (`openings`): what comes back often is one to find the root cause of.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
- * - A shelved item whose shelving ended is new again, and one whose condition changed and is critical now or was joined
- *   by another failed job is at once: the owner set aside something else. A new or reopened item whose signal an
+ * - A shelved item whose shelving ended is new again, and one whose condition changed and is as bad as it gets now (Seen) or
+ *   was joined by another failed job is at once: the owner set aside something else. A new or reopened item whose signal an
  *   operation on another item expected is linked to that item while the expectation holds.
  * - An open item whose error follows from one that is present, or was within CAUSE_GAP_MS (its card's `caused_by`),
  *   belongs to that one: `cause` names it, and nobody repairs the item itself.
@@ -33,8 +31,8 @@
  *   condition and is never closed. A return opens the item again like any closed item, with the condition's own evidence.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import type { AttentionItem, OpsSeverity } from '../api-types.ts';
-import { signature } from '../attention-state.ts';
+import type { AttentionItem } from '../api-types.ts';
+import { almostUsedUp, signature } from '../attention-state.ts';
 import { HOUR_MS } from '../time.ts';
 import { decide, DROPPED_REASON, type ItemEvent } from './machine.ts';
 import { cardOf, causeOf, keyOf, waitOf, type Cards } from './cards.ts';
@@ -84,7 +82,7 @@ export type Resolved = (app: string, code: string) => boolean;
  * A condition the inbox projects: a digest item, an observed reason of the strip (no `since`; `observed` its level, as
  * the strip's signature reads it) or one of Home's own (no `since`).
  */
-export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'> & {
+export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'metrics'> & {
   readonly since?: string | null;
   readonly observed?: NonNullable<AttentionItem['observed']>;
   /** What the item names beside its numbers (refused-settings.ts). */
@@ -100,15 +98,12 @@ export function evidenceOf(condition: InboxCondition): Evidence {
   return checkEvidence({ codes: [], metrics: condition.metrics, times, ids: condition.ids ?? {} }) ?? NO_EVIDENCE;
 }
 
-const RANK: Readonly<Record<OpsSeverity, number>> = { critical: 0, warning: 1, info: 2 };
-
 /** The fields the strip's signature reads (attention-state.ts). */
 function signed(condition: InboxCondition): Parameters<typeof signature>[0] {
-  const { source, code, severity, metrics, observed } = condition;
+  const { source, code, metrics, observed } = condition;
   return {
     source,
     code,
-    severity,
     metrics,
     since: condition.since ?? null,
     ...(observed === undefined ? {} : { observed }),
@@ -117,7 +112,7 @@ function signed(condition: InboxCondition): Parameters<typeof signature>[0] {
 
 /**
  * The strip's observed reasons as the inbox's conditions: one per source and code (several Workers' error rates
- * without an entry are one `cloudflare` condition), the most severe kept.
+ * without an entry are one `cloudflare` condition), a critical one kept over the others.
  */
 export function observedConditions(items: readonly AttentionItem[]): InboxCondition[] {
   const byKey = new Map<string, InboxCondition>();
@@ -126,22 +121,15 @@ export function observedConditions(items: readonly AttentionItem[]): InboxCondit
     const condition: InboxCondition = {
       source: item.source,
       code: item.code,
-      severity: item.severity,
       since: null,
       metrics: item.metrics,
       observed: item.observed,
     };
     const existing = byKey.get(key(item.source, item.code));
-    if (existing === undefined || RANK[condition.severity] < RANK[existing.severity])
+    if (existing === undefined || (condition.observed === 'critical' && existing.observed !== 'critical'))
       byKey.set(key(item.source, item.code), condition);
   }
   return [...byKey.values()];
-}
-
-/** When an item of `severity` became critical: kept while it stays critical, `now` on a rise, null below critical. */
-function criticalAt(item: Item, severity: OpsSeverity, now: number): number | null {
-  if (severity !== 'critical') return null;
-  return item.severity === 'critical' ? item.critical_at : now;
 }
 
 /** Home's own event on an item (actor `system`), written with a new etag; the item unchanged when the machine refuses it. */
@@ -220,7 +208,7 @@ function reopens(item: Item, changed: boolean, now: number): boolean {
 interface Seen {
   readonly reopen: boolean;
   readonly joined: boolean;
-  /** Its condition is another one now, and critical. */
+  /** Its condition is another one now, and as bad as it gets: a view that is down, or an allowance almost used up. */
   readonly risen: boolean;
 }
 
@@ -244,24 +232,14 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
   const evidence = withJoined(found.code, seen, joined ? iso(now) : found.evidence.times[JOINED_TIME]);
   const changed = found.signature !== wanted || joined;
   const reopen = reopens(found, changed, now);
-  const relabelled = found.severity !== condition.severity;
-  const risen = changed && relabelled && condition.severity === 'critical';
+  const risen = changed && (condition.observed === 'critical' || almostUsedUp(condition));
   const item = moved(run, found, { reopen, joined, risen });
   const update: ItemUpdate = {
     ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
     ...(item.active ? {} : { active: true }),
     ...(reopen ? run.link(item.number, item.app, item.code) : {}),
     // A reopen took a new etag already.
-    ...(changed || relabelled
-      ? {
-          signature: wanted,
-          severity: condition.severity,
-          critical_at: criticalAt(item, condition.severity, now),
-          ...(reopen ? {} : { etag: newEtag() }),
-        }
-      : {}),
-    // A critical condition back on its open item is new again: a brief read between said nothing of it.
-    ...(!found.active && !reopen && condition.severity === 'critical' ? { critical_at: now } : {}),
+    ...(changed ? { signature: wanted, ...(reopen ? {} : { etag: newEtag() }) } : {}),
   };
   if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS)
     store.update(item, { ...update, last_seen: now });
@@ -391,7 +369,6 @@ function projectCondition(
       app,
       code,
       object: '',
-      severity: condition.severity,
       signature: signature(signed(condition)),
       evidence: withJoined(code, evidenceOf(condition), iso(now)),
       ...run.link(null, app, code),

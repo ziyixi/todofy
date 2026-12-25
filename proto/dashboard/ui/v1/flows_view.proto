@@ -19,7 +19,6 @@ import "dashboard/ui/v1/canary.proto";
 import "dashboard/ui/v1/home_view.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
-import "ops/v1/ops.proto";
 
 option java_multiple_files = true;
 option java_outer_classname = "FlowsViewProto";
@@ -135,13 +134,11 @@ message StageState {
 
 // A signal a stage claims.
 message StageSignal {
+  reserved 2;
+  reserved "severity";
+
   // The signal's code.
   string code = 1 [(google.api.field_behavior) = REQUIRED];
-  // How bad it is.
-  ops.v1.Severity severity = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
   // When the app first saw it, if it tracks that.
   optional string since = 3 [
     (google.api.field_behavior) = REQUIRED,
@@ -196,15 +193,13 @@ message StageProbe {
 
 // A code of a flow's entry that no stage claims.
 message UnclassifiedSignal {
+  reserved 3;
+  reserved "severity";
+
   // The entry.
   string entry = 1 [(google.api.field_behavior) = REQUIRED];
   // The signal's code.
   string code = 2 [(google.api.field_behavior) = REQUIRED];
-  // How bad it is.
-  ops.v1.Severity severity = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
 }
 
 // What the canary says of a stage it covers.

@@ -313,8 +313,8 @@ job's own time zone. The Go package has no such slot yet, so only a job with
 Every error an app can report has one card: what it is called, what the owner misses, who repairs it and which test
 proves it. Home's pages take every name and explanation from here, and Home waits, joins and repairs by the cards
 ([Home's design](../dashboard/docs/design.md#11-incident-inbox)). An app reports a code with its numbers and never says how
-bad it is: the catalog writes the codes with their `loss` into the app's `src/signals.ts`, a status with another code does
-not compile, and the severity on the wire follows from `loss`.
+bad it is: that is the card's `loss`, on Home's pages too. The catalog writes the codes with their `loss` into the app's
+`src/signals.ts`, and a status with another code does not compile.
 
 ```toml
 [[signals]]

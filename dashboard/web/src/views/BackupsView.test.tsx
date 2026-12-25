@@ -21,11 +21,11 @@ function mixed(): Scenario {
   });
   const stale: OpsStatus = {
     ...status.mailHeroOk,
-    signals: [{ code: 'backup_stale', severity: 'critical', metrics: {}, since: '2026-09-26T03:10:00.000Z' }],
+    signals: [{ code: 'backup_stale', metrics: {}, since: '2026-09-26T03:10:00.000Z' }],
   };
   const failed: OpsStatus = {
     ...status.todofyOk,
-    signals: [{ code: 'backup_failed', severity: 'warning', metrics: {}, since: '2026-09-29T10:00:00.000Z' }],
+    signals: [{ code: 'backup_failed', metrics: {}, since: '2026-09-29T10:00:00.000Z' }],
   };
   const silent: OpsStatus = { ...status.mailHeroOk, app: 'watch', signals: [], last_backup_at: null };
   return {

@@ -337,7 +337,7 @@ function homeBlock(home: DayRead['home']) {
     home: {
       generated_at: home.generated_at,
       attention_count: attention.length,
-      critical_count: attention.filter((entry) => entry.item.severity === 'critical').length,
+      missing_now_count: attention.filter((entry) => entry.item.loss === 'now').length,
       watch_changes_new: watchChanges(home.entries),
     },
   };

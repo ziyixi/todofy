@@ -58,7 +58,7 @@ test(
     const paused = await ops('status', 'OpsStatus');
     assert.equal(paused.value.health, 'ok');
     assert.equal(paused.value.modes.send_paused, true);
-    assert.ok(paused.value.signals.some((signal) => signal.code === 'send_paused' && signal.severity === 'info'));
+    assert.ok(paused.value.signals.some((signal) => signal.code === 'send_paused'));
     await db.prepare('UPDATE app_settings SET send_paused=0 WHERE id=1').run();
 
     // An active alert row carries its activation time into `since`.
@@ -74,7 +74,6 @@ test(
       failed.value.signals.find((signal) => signal.code === 'parse_failed'),
       {
         code: 'parse_failed',
-        severity: 'critical',
         metrics: { count: 1, cause_synthetic_error: 1 },
         since: '2026-09-28T07:00:00.000Z',
       },
@@ -135,7 +134,7 @@ test(
     });
     const backup = await ops('status', 'OpsStatus');
     assert.equal(backup.value.modes.backup_active, true);
-    assert.ok(backup.value.signals.some((signal) => signal.code === 'backup_active' && signal.severity === 'info'));
+    assert.ok(backup.value.signals.some((signal) => signal.code === 'backup_active'));
     await request('/__test/coordinator/backup/cancel', {
       method: 'POST',
       headers,
@@ -325,9 +324,8 @@ test(
     assert.deepEqual(held.statements, [], 'no D1 statement');
     const status = (await ops('status', 'OpsStatus')).value;
     const signal = status.signals.find((item) => item.code === 'op_paused');
-    assert.equal(signal.severity, 'info');
     assert.ok(signal.metrics.seconds_left > 7000 && signal.metrics.seconds_left <= 7200, JSON.stringify(signal));
-    assert.equal(status.health, 'ok', 'an info signal');
+    assert.equal(status.health, 'ok', 'it costs the owner nothing');
     assert.equal(status.modes.force_send_paused, false, 'the deployment variable is unchanged');
 
     // New mail is received, parsed and archived; its event is created and waits.
@@ -643,9 +641,7 @@ test(
     const status = await ops('status', 'OpsStatus');
     assert.equal(status.value.health, 'down');
     assert.equal(status.value.modes.maintenance, true);
-    assert.ok(
-      status.value.signals.some((signal) => signal.code === 'maintenance_mode' && signal.severity === 'critical'),
-    );
+    assert.ok(status.value.signals.some((signal) => signal.code === 'maintenance_mode'));
     const result = await ops('startCanary', 'StartCanaryResult', { run_id: 'canary-2026-09-29' });
     assert.deepEqual(result.value, { event_id: null, state: 'unavailable', reason: 'maintenance' });
     // Only the run's own idempotency lookup (a queued run keeps its event_id in maintenance).

@@ -70,6 +70,17 @@ class FilesTest(unittest.TestCase):
         kept = out["file"][1]
         self.assertEqual((kept["dependency"], kept["service"][0]["method"]), ([], [{"name": "Get"}]))
 
+    def test_an_enum_goes_as_a_message_does(self) -> None:
+        def kept(*, enum: bool) -> dict[str, Any]:
+            file: dict[str, Any] = {"name": "t/v1/kept.proto", "package": "t.v1", "messageType": [{"name": "Kept"}]}
+            return {"file": [{**file, "enumType": [{"name": "Level"}] if enum else []}]}
+
+        retired = {"messages": [{"message": "t.v1.Level"}]}
+        self.assertEqual(tool.head_problems(retired, kept(enum=False)), [])
+        self.assertEqual(len(tool.head_problems(retired, kept(enum=True))), 1)
+        out, removed, problems = tool.without_retired(retired, kept(enum=True))
+        self.assertEqual((out, removed, problems), (kept(enum=False), ["enum t.v1.Level"], []))
+
     def test_a_base_without_the_file_is_left_alone(self) -> None:
         out, removed, problems = tool.without_retired(RETIRED, image(old=False))
         self.assertEqual((out, removed, problems), (image(old=False), [], []))

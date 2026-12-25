@@ -6,6 +6,7 @@ import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { DIGEST_ITEMS_MAX } from '../src/idl.ts';
 import { METRICS_MAX_KEYS, OPS_APPS } from '../src/ops-client.ts';
 import type { OpsApp, QuotaRow } from '../src/api-types.ts';
+import { almostUsedUp } from '../src/attention-state.ts';
 import type { StoreReport } from '../src/backup.ts';
 import { finish, newRun } from '../src/canary.ts';
 import { NO_DRIFT } from '../src/drift.ts';
@@ -18,7 +19,7 @@ import {
   type DigestInput,
 } from '../src/digest.ts';
 import { REGISTRY } from '../src/registry.ts';
-import { cardOf } from '../src/signal-cards.ts';
+import { cardOf, lossOf, type SignalCard } from '../src/signal-cards.ts';
 
 const NOW = Date.parse('2026-09-29T14:00:00Z');
 
@@ -57,11 +58,10 @@ const usage = (rows: QuotaRow[] = [], fields: Partial<DigestInput['usage']> = {}
   ...fields,
 });
 
-/** An item raised now, a warning of Home's own by default. */
+/** An item raised now, of Home's own by default. */
 const raised = (code: string, metrics: Record<string, number>, fields: Partial<OpsReportItem> = {}) => ({
   source: 'dashboard',
   code,
-  severity: 'warning',
   since: '2026-09-29T14:00:00.000Z',
   metrics,
   ...fields,
@@ -90,7 +90,6 @@ function input(overrides: Partial<DigestInput> = {}): DigestInput {
   return {
     now: NOW,
     usage: usage(),
-    desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
     guardFailures: perApp(() => 0),
     latestFinished: null,
     lastTickAt: NOW,
@@ -116,7 +115,7 @@ function candidates(value: DigestInput): Candidate[] {
 }
 
 function items(overrides: Partial<DigestInput> = {}): OpsReportItem[] {
-  return finalizeItems(candidates(input(overrides)), new Map(), NOW);
+  return finalizeItems(candidates(input(overrides)), { cards: REGISTRY.signals, firstSeen: new Map() }, NOW);
 }
 
 describe('digest items', () => {
@@ -130,18 +129,19 @@ describe('digest items', () => {
     const list = items({
       usage: usage([edge('d1_rows_read', 79_950), edge('do_rows_written', 94_950)]),
     });
-    expect(list.map((i) => [i.code, i.severity])).toEqual([['do_rows_written_high', 'warning']]);
+    expect(list.map((i) => i.code)).toEqual(['do_rows_written_high']);
+    expect(list.some(almostUsedUp)).toBe(false);
   });
 
-  it('reports quota rows at 80 % (warning) and 95 % (critical) with numeric metrics', () => {
+  it('reports quota rows at 80 % with numeric metrics, almost used up from 95 %', () => {
     const list = items({
       usage: usage([quota('d1_rows_read', 81.5), quota('do_rows_written', 96), quota('workers_requests', 50)]),
     });
-    expect(list.map((i) => [i.source, i.code, i.severity])).toEqual([
-      ['cloudflare', 'do_rows_written_high', 'critical'],
-      ['cloudflare', 'd1_rows_read_high', 'warning'],
+    expect(list.map((i) => [i.source, i.code, almostUsedUp(i)])).toEqual([
+      ['cloudflare', 'd1_rows_read_high', false],
+      ['cloudflare', 'do_rows_written_high', true],
     ]);
-    expect(list[1]?.metrics).toEqual({ percent: 81.5, used: 81_500, limit: 100_000, projected_percent: 122.25 });
+    expect(list[0]?.metrics).toEqual({ percent: 81.5, used: 81_500, limit: 100_000, projected_percent: 122.25 });
     // Stale usage: no quota items.
     expect(items({ usage: usage([quota('d1_rows_read', 99)], { fresh: false }) })).toEqual([]);
   });
@@ -154,10 +154,7 @@ describe('digest items', () => {
     ];
     const usage = { ...input().usage, stores_over_limit: over };
     const list = items({ usage });
-    expect(list.map((i) => [i.source, i.code, i.severity])).toEqual([
-      ['cloudflare', 'd1_store_over_limit', 'warning'],
-      ['cloudflare', 'r2_store_over_limit', 'warning'],
-    ]);
+    expect(list.map(itemKey)).toEqual(['cloudflare:d1_store_over_limit', 'cloudflare:r2_store_over_limit']);
     expect(list[1]?.metrics).toEqual({
       stores_over_limit: 2,
       percent: 300,
@@ -169,13 +166,13 @@ describe('digest items', () => {
     expect(items({ usage: { ...usage, fresh: false } })).toEqual([]);
     // The account's own allowance is a condition of its own beside them.
     const row = { ...quota('r2_storage', 96), period: 'storage' as const, projected: null, projected_percent: null };
-    const [account, ...stores] = items({ usage: { ...usage, rows: [row] } });
-    expect(account).toMatchObject({ code: 'r2_storage_high', severity: 'critical' });
+    const [d1, account, r2] = items({ usage: { ...usage, rows: [row] } });
+    expect(account).toMatchObject({ code: 'r2_storage_high' });
     expect(account?.metrics).toEqual({ percent: 96, used: 96_000, limit: 100_000 });
-    expect(stores).toEqual(list);
+    expect([d1, r2]).toEqual(list);
   });
 
-  it('reports Workers AI neurons as ai_neurons_high at 80 % (warning) and 95 % (critical)', () => {
+  it('reports Workers AI neurons as ai_neurons_high at 80 %, almost used up from 95 %', () => {
     const ai = (percent: number): QuotaRow => ({
       ...quota('ai_neurons', percent),
       unit: 'neurons',
@@ -183,19 +180,17 @@ describe('digest items', () => {
       limit: 10_000,
       guard_trigger: false,
     });
-    const at = (percent: number) => items({ usage: usage([ai(percent)]) }).map((i) => [i.source, i.code, i.severity]);
+    const at = (percent: number) => items({ usage: usage([ai(percent)]) }).map((i) => [itemKey(i), almostUsedUp(i)]);
     expect(at(79.9)).toEqual([]);
-    expect(at(80)).toEqual([['cloudflare', 'ai_neurons_high', 'warning']]);
-    expect(at(94.9)).toEqual([['cloudflare', 'ai_neurons_high', 'warning']]);
-    expect(at(95)).toEqual([['cloudflare', 'ai_neurons_high', 'critical']]);
+    expect(at(80)).toEqual([['cloudflare:ai_neurons_high', false]]);
+    expect(at(94.9)).toEqual([['cloudflare:ai_neurons_high', false]]);
+    expect(at(95)).toEqual([['cloudflare:ai_neurons_high', true]]);
     expect(items({ usage: usage([ai(97)]) })[0]?.metrics).toEqual({
       percent: 97,
       used: 9700,
       limit: 10_000,
       projected_percent: 145.5,
     });
-    // Not a guard trigger, so no guard_shed item comes with it (the desired guard stays normal).
-    expect(items({ usage: usage([ai(99)]) }).map(itemKey)).toEqual(['cloudflare:ai_neurons_high']);
   });
 
   it('warns when any single Durable Object namespace exceeds 15 % of the daily duration allowance (1,950 GB-s)', () => {
@@ -241,7 +236,7 @@ describe('digest items', () => {
     const counts = { ...NO_DRIFT.counts, personal: 4, bindings: 1, account_changes: 3 };
     const checked = { ...NO_DRIFT, checked_at: NOW - 3_600_000, counts };
     const drifted = (doc: typeof NO_DRIFT, configured = true) => candidates(input({ drift: { configured, doc } }));
-    const warning = { source: 'dashboard', severity: 'warning' };
+    const warning = { source: 'dashboard' };
     expect(drifted(checked)).toEqual([
       { ...warning, code: 'config_drift', metrics: { total: 5, bindings: 1, personal: 4 } },
     ]);
@@ -266,11 +261,10 @@ describe('digest items', () => {
       anomalies: [{ quota: 'workers_requests' as const, day: '2026-09-28', used: 9000, baseline: 2000, ratio: 4.5 }],
       forecasts: [FORECAST, { ...FORECAST, quota: 'd1_rows_read' as const, runs_out: false, days_left: null }],
     };
-    expect(items({ usageHistory }).map((item) => [item.source, item.code, item.severity, item.metrics])).toEqual([
+    expect(items({ usageHistory }).map((item) => [item.source, item.code, item.metrics])).toEqual([
       [
         'cloudflare',
         'do_requests_exhaustion',
-        'warning',
         {
           days_left: 12,
           period_days_left: 24,
@@ -283,7 +277,7 @@ describe('digest items', () => {
           windows: 0,
         },
       ],
-      ['cloudflare', 'workers_requests_anomaly', 'warning', { used: 9000, baseline: 2000, ratio: 4.5 }],
+      ['cloudflare', 'workers_requests_anomaly', { used: 9000, baseline: 2000, ratio: 4.5 }],
     ]);
     const stale = usage([], { fresh: false, fetched_at: NOW - 3 * 3_600_000 });
     expect(items({ usageHistory, usage: stale }).map((item) => item.code)).toEqual(['workers_requests_anomaly']);
@@ -296,7 +290,6 @@ describe('digest items', () => {
       {
         source: 'dashboard',
         code: 'tick_stale',
-        severity: 'warning',
         since: '2026-09-29T11:00:00.000Z',
         metrics: { minutes_since: 180 },
       },
@@ -322,7 +315,7 @@ describe('digest items', () => {
     // A Home that went on without its older backup, which came too late.
     const late = { backup: ok.last_key, code: 'store_not_empty', at: NOW - day };
     expect(items(backup({ backup: ok, unrestored: late }))).toEqual([
-      raised('maintenance_mode', { store_not_empty: 1 }, { severity: 'critical' }),
+      raised('maintenance_mode', { store_not_empty: 1 }, {}),
     ]);
     const failed = raised('backup_failed', {});
     expect(items(backup({ backup: { ...ok, status: 'failed', last_backup_at: NOW - 4 * day } }))).toEqual([
@@ -442,16 +435,12 @@ describe('digest items', () => {
     ]);
   });
 
-  it('reports an active shed and repeated setGuard failures', () => {
-    const list = items({
-      desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },
-      guardFailures: { ...perApp(() => 0), 'mail-hero': 2, todofy: 1 },
-    });
-    expect(list.map(itemKey)).toEqual(['dashboard:guard_shed', 'mail-hero:guard_apply_failed']);
-    expect(list[0]?.metrics).toEqual({ hours_left: 1.5, manual: 1 });
+  it('reports repeated setGuard failures', () => {
+    const list = items({ guardFailures: { ...perApp(() => 0), 'mail-hero': 2, todofy: 1 } });
+    expect(list.map(itemKey)).toEqual(['mail-hero:guard_apply_failed']);
   });
 
-  it('reports the latest finished canary run when it failed (critical) or was skipped (warning, with its reason)', () => {
+  it('reports the latest finished canary run when it failed or was skipped (with its reason)', () => {
     const run = newRun('canary-2026-09-29', 'scheduled', NOW - 3 * 3_600_000);
     const failed = finish(
       { ...run, delivery: { state: 'pending', attempts: 3, last_http_status: 503, error_code: 'http_503' } },
@@ -465,7 +454,6 @@ describe('digest items', () => {
       {
         source: 'dashboard',
         code: 'canary_not_delivered',
-        severity: 'critical',
         since: '2026-09-29T13:00:00.000Z',
         metrics: { attempts: 3, timed_out: 1, last_http_status: 503 },
       },
@@ -496,7 +484,7 @@ describe('digest items', () => {
     expect(items({ latestFinished: finish(run, 'skipped', 'start', 'canary_disabled', NOW) })).toEqual([]);
   });
 
-  it('reports unreachable and down apps and passes on warning/critical signals', () => {
+  it('reports unreachable and down apps and passes on the signals the owner misses something by', () => {
     const list = items({
       apps: {
         ...perApp(() => ({ consecutive_failures: 0, status: null, status_at: null })),
@@ -504,16 +492,15 @@ describe('digest items', () => {
         todofy: { consecutive_failures: 2, status: unavailable as OpsStatus, status_at: NOW - 30 * 60_000 },
       },
     });
-    const keys = list.map((i) => `${itemKey(i)}:${i.severity}`);
-    expect(keys).toContain('todofy:app_unreachable:critical');
-    expect(keys).toContain('todofy:app_down:critical');
-    expect(keys).toContain('todofy:status_unavailable:critical');
-    for (const signal of (mailHeroDegraded as OpsStatus).signals) {
-      expect(keys.includes(`mail-hero:${signal.code}:${signal.severity}`)).toBe(signal.severity !== 'info');
-    }
-    const withSince = (mailHeroDegraded as OpsStatus).signals.find(
-      (s) => s.since !== undefined && s.severity !== 'info',
+    const keys = list.map(itemKey);
+    expect(keys).toEqual(
+      expect.arrayContaining(['app_unreachable', 'app_down', 'status_unavailable'].map((code) => `todofy:${code}`)),
     );
+    const missed = (code: string): boolean => lossOf(REGISTRY.signals, 'mail-hero', code) !== 'nothing';
+    const { signals } = mailHeroDegraded as OpsStatus;
+    for (const { code } of signals) expect(keys.includes(`mail-hero:${code}`), code).toBe(missed(code));
+    expect(signals.every(({ code }) => missed(code))).toBe(false);
+    const withSince = signals.find(({ code, since }) => since !== undefined && missed(code));
     if (withSince) expect(list.find((i) => i.code === withSince.code)?.since).toBe(withSince.since);
     // A status older than an hour contributes no signals.
     const old = items({
@@ -532,11 +519,11 @@ describe('digest items', () => {
         'private-demo': { consecutive_failures: 3, status: { ...degraded, health: 'down' }, status_at: NOW - 60_000 },
       },
     });
-    const keys = list.map((i) => `${itemKey(i)}:${i.severity}`);
-    expect(keys).toContain('private-demo:app_down:critical');
-    for (const signal of degraded.signals)
-      expect(keys.includes(`private-demo:${signal.code}:${signal.severity}`)).toBe(signal.severity !== 'info');
-    expect(keys).not.toContain('private-demo:app_unreachable:critical');
+    const keys = list.map(itemKey);
+    // The public registry has no card of these: each may be missed later.
+    for (const code of ['app_down', ...degraded.signals.map((signal) => signal.code)])
+      expect(keys).toContain(`private-demo:${code}`);
+    expect(keys).not.toContain('private-demo:app_unreachable');
     // Older than an hour, or none read: nothing.
     expect(
       items({
@@ -548,29 +535,31 @@ describe('digest items', () => {
     );
   });
 
-  it('orders critical first, deduplicates, keeps 20 and uses first-seen times', () => {
+  it('orders by what is missed now first, leaves out what costs nothing, deduplicates, keeps 20 and uses first-seen times', () => {
+    const cards: SignalCard[] = [
+      { source: 'a', code: 'quiet', name: '不少什么', loss: 'nothing', repair: 'self' },
+      { source: 'a', code: 'y', name: '现在就少', loss: 'now', repair: 'claude' },
+      { source: '*', code: 'x', name: '现在就少', loss: 'now', repair: 'claude' },
+    ];
     const list = finalizeItems(
       [
-        { source: 'b', code: 'x', severity: 'warning', metrics: {} },
-        { source: 'a', code: 'y', severity: 'critical', metrics: {} },
-        { source: 'b', code: 'x', severity: 'critical', metrics: {} },
-        { source: 'a', code: 'z', severity: 'info', metrics: {} },
+        { source: 'a', code: 'quiet', metrics: {} },
+        { source: 'b', code: 'x', metrics: { first: 1 } },
+        { source: 'a', code: 'y', metrics: {} },
+        { source: 'b', code: 'x', metrics: {} },
+        { source: 'a', code: 'z', metrics: {} },
         ...Array.from({ length: 30 }, (_, i) => ({
           source: 'c',
           code: `c${String(i).padStart(2, '0')}`,
-          severity: 'warning' as const,
           metrics: {},
         })),
       ],
-      new Map([['b:x', NOW - 1000]]),
+      { cards, firstSeen: new Map([['b:x', NOW - 1000]]) },
       NOW,
     );
     expect(list).toHaveLength(DIGEST_ITEMS_MAX);
-    expect(list.slice(0, 3).map((i) => `${itemKey(i)}:${i.severity}`)).toEqual([
-      'a:y:critical',
-      'b:x:critical',
-      'c:c00:warning',
-    ]);
+    expect(list.slice(0, 4).map(itemKey)).toEqual(['a:y', 'b:x', 'a:z', 'c:c00']);
+    expect(list[1]?.metrics).toEqual({ first: 1 });
     expect(list[1]?.since).toBe(new Date(NOW - 1000).toISOString());
     expect(list[0]?.since).toBe(new Date(NOW).toISOString());
   });
@@ -592,7 +581,6 @@ describe('digest items', () => {
     const found = (value: DigestInput['usage']) =>
       candidates(input({ usage: value })).find((item) => item.code === 'do_namespace_duration_high');
     expect(found(usage([row]))).toMatchObject({
-      severity: 'warning',
       metrics: { used: 2_500, percent: 19.2, limit: 1_950, namespaces: 1 },
     });
     const paid: QuotaRow = { ...row, period: 'monthly', limit: 400_000, percent: 0.6 };
@@ -617,7 +605,6 @@ describe('digest items', () => {
     expect(found('paid')).toEqual({
       source: 'cloudflare',
       code: 'workers_cpu_ms_projected_high',
-      severity: 'warning',
       metrics: { percent: 20, used: 6_000_000, limit: 30_000_000, projected: 36_000_000, projected_percent: 120 },
     });
     // Under Free, monthly rows do not emit _projected_high.

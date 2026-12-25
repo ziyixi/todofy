@@ -36,10 +36,10 @@ async function newsletter(count: number | null, hostStale = false) {
   return status('newsletter', {
     health: count === 0 ? 'ok' : 'degraded',
     signals: hostStale
-      ? [{ code: 'host_stale', severity: 'warning', metrics: {} }]
+      ? [{ code: 'host_stale', metrics: {} }]
       : count === 0
         ? []
-        : [{ code: BATCH, severity: 'warning', metrics: { count: count ?? 0 } }],
+        : [{ code: BATCH, metrics: { count: count ?? 0 } }],
     counters: count === null ? {} : { unknown_count: count },
   });
 }
@@ -78,8 +78,7 @@ describe('persistent occurrence controls', () => {
       await activeHarness().answer('newsletter', 'status', {
         value: await status('newsletter', {
           health: 'ok',
-          signals:
-            count === 0 ? [] : [{ code: BATCH, severity: 'warning', metrics: { count, unknown_revision: revision } }],
+          signals: count === 0 ? [] : [{ code: BATCH, metrics: { count, unknown_revision: revision } }],
           counters: { unknown_count: count, unknown_revision: revision },
         }),
       });
@@ -129,7 +128,7 @@ describe('persistent occurrence controls', () => {
     await h.answer('mail-hero', 'status', {
       value: await status('mail-hero', {
         health: 'degraded',
-        signals: [{ code: 'parse_failed', severity: 'warning', metrics: {} }],
+        signals: [{ code: 'parse_failed', metrics: {} }],
       }),
     });
     const next = await nextDayDigest();
@@ -187,7 +186,6 @@ describe('persistent occurrence controls', () => {
           health: 'degraded',
           signals: Array.from({ length: 12 }, (_unused, index) => ({
             code: `synthetic_warning_${String(index).padStart(2, '0')}`,
-            severity: 'warning' as const,
             metrics: {},
           })),
         }),
@@ -234,7 +232,6 @@ describe('persistent occurrence controls', () => {
           health: 'degraded',
           signals: Array.from({ length: 16 }, (_unused, index) => ({
             code: `stress_warning_${String(index).padStart(2, '0')}`,
-            severity: 'warning' as const,
             metrics: { count: index },
           })),
         }),

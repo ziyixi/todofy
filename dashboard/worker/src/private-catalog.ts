@@ -179,24 +179,20 @@ function ownerHost(host: string): boolean {
  * `domain` is its app's, which the parent's .github/scripts/private_catalog.py adds (completeness.py `private_domains`).
  */
 function checkEntry(entry: unknown): void {
-  fields(
-    entry,
-    [
-      'id',
-      'name',
-      'description',
-      'domain',
-      'group',
-      'icon',
-      'accent',
-      'url',
-      'access',
-      'status',
-      'tile_metric',
-      'order',
-    ],
-    ['app_only_signals'],
-  );
+  fields(entry, [
+    'id',
+    'name',
+    'description',
+    'domain',
+    'group',
+    'icon',
+    'accent',
+    'url',
+    'access',
+    'status',
+    'tile_metric',
+    'order',
+  ]);
   requireCatalog(typeof entry.id === 'string' && typeof entry.access === 'boolean' && Number.isInteger(entry.order));
   fields(entry.status, ['type'], ['enabled', 'url', 'expect', 'content_type', 'outside_access', 'error_rate', 'body']);
   const status = entry.status;

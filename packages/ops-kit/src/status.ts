@@ -15,7 +15,6 @@ import {
   Health,
   OpsService,
   OpsStatusSchema,
-  Severity,
   SignalSchema,
   type GuardState,
 } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -83,11 +82,6 @@ export function causeMetrics(
 export const accessSignals = (problems: readonly string[]): SignalFacts<'access_not_configured'>[] =>
   problems.length === 0 ? [] : [statusSignal('access_not_configured', flagMetrics(problems))];
 
-const SEVERITY: Readonly<Record<Loss, Severity>> = {
-  now: Severity.CRITICAL,
-  later: Severity.WARNING,
-  nothing: Severity.INFO,
-};
 const LOSSES: readonly Loss[] = ['now', 'later', 'nothing'];
 /** A code without a card still goes out, so that Home sees it and has the card written. */
 const lossOf = (cards: Cards, code: string): Loss => (Object.hasOwn(cards, code) ? cards[code] : undefined) ?? 'later';
@@ -201,7 +195,6 @@ export function writeStatus<const C extends Cards>(
         signals: signals.slice(0, fieldRules(OpsStatusSchema.field.signals).maxItems).map(({ code, metrics, since }) =>
           create(SignalSchema, {
             code,
-            severity: SEVERITY[lossOf(frame.cards, code)],
             metrics: { ...metrics },
             ...(since === undefined ? {} : { since }),
           }),
@@ -219,7 +212,7 @@ export function writeStatus<const C extends Cards>(
         health: Health.DOWN,
         modes: { ...frame.knownModes },
         guard: { level: GuardLevel.NORMAL },
-        signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
+        signals: [{ code: 'status_unavailable' }],
       }),
     );
   }

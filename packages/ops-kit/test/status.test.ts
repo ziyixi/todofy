@@ -103,26 +103,20 @@ describe('the status pieces', () => {
 });
 
 describe('writeStatus', () => {
-  it('takes the severity and the order from the cards: what costs the owner most first, then by code', () => {
+  it('takes the order from the cards: what costs the owner most first, then by code', () => {
     const { signals } = writeStatus(FRAME, () => ({
       modes: { maintenance: false },
       signals: (['b_note', 'z_late', 'a_note', 'y_lost', 'c_late'] as const).map((code) => statusSignal(code)),
       counters: {},
     }));
-    expect(signals.map(({ code, severity }) => [code, severity])).toEqual([
-      ['y_lost', 'critical'],
-      ['c_late', 'warning'],
-      ['z_late', 'warning'],
-      ['a_note', 'info'],
-      ['b_note', 'info'],
-    ]);
+    expect(signals.map(({ code }) => code)).toEqual(['y_lost', 'c_late', 'z_late', 'a_note', 'b_note']);
   });
 
   it('refuses to compile a code without a card, and sends one that comes from outside all the same', () => {
     const read = () => ({ modes: { maintenance: false }, signals: [statusSignal('synthetic_new')], counters: {} });
     // @ts-expect-error -- `synthetic_new` has no card.
     const status = writeStatus(FRAME, read);
-    expect(status).toMatchObject({ health: 'degraded', signals: [{ code: 'synthetic_new', severity: 'warning' }] });
+    expect(status).toMatchObject({ health: 'degraded', signals: [{ code: 'synthetic_new' }] });
   });
 
   it("writes the store's answer, its health from what its signals cost, at most the contract's number of signals", () => {
@@ -225,9 +219,7 @@ describe('writeStatus', () => {
         counters: {},
         capabilities: ['op_catalog'],
       });
-      expect(status.signals.map((signal) => [signal.code, signal.severity])).toEqual([
-        ['status_unavailable', 'critical'],
-      ]);
+      expect(status.signals.map((signal) => signal.code)).toEqual(['status_unavailable']);
     }
   });
 });

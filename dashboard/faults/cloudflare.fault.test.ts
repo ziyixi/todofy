@@ -3,6 +3,7 @@
  * on a clock that runs through a billing period, and says which allowance is used up, runs out or jumps.
  */
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import { GuardLevel } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   act,
   expect,
@@ -158,6 +159,12 @@ class Watching {
       .map(({ code }) => code)
       .sort();
   }
+
+  /** How much Home asks the apps to do: the level and its reason. */
+  async guard(): Promise<{ level: GuardLevel; reason?: string | undefined } | undefined> {
+    const { guard } = await this.#service.client(DashboardUiService).getOpsView({ name: 'opsView' });
+    return guard?.desired;
+  }
 }
 
 /** The start of the next billing period but one, so that no test runs near the start of this one. */
@@ -298,9 +305,9 @@ serviceTest('asks the apps to do less once the free allowance of a day is nearly
   const home = await watching(context, account);
   onCall(context.binding('MAIL_HERO')).willByDefault(healthy('mail-hero', { capabilities: ['guard'] }));
   await home.round();
-  expect(await home.codes('dashboard')).not.toContain('guard_shed');
-  // Of 100,000 rows a day.
-  account.use = () => 98_000 / INCLUDED.rowsWritten;
+  expect(await home.guard()).toMatchObject({ level: GuardLevel.NORMAL });
+  // Of 5,000,000 rows read a day.
+  account.use = () => 4_900_000 / INCLUDED.rowsRead;
   await home.round();
-  expect(await home.codes('dashboard')).toContain('guard_shed');
+  expect(await home.guard()).toMatchObject({ level: GuardLevel.SHED, reason: 'quota_d1_rows_read' });
 });

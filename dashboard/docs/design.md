@@ -322,10 +322,10 @@ is invented. Re-enabling permits the day's scheduled run if none exists.
 
 ### 5.5 Digest
 
-The digest is Home's list of current warning and critical conditions; it is never sent anywhere (Home sends no mail,
+The digest is Home's list of the current conditions that cost the owner something, now or later (their cards' `loss`); it is never sent anywhere (Home sends no mail,
 §5.6). Each tick, refresh,
 guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
-sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
+sorted by loss (what is missed now first), source and code; `since` comes from producer evidence or the first active observation. Codes,
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` and
 `backup_failed` report its own backup, `backup_verify_failed` its last failed verification, and
 `second_copy_failed` and `second_copy_stale` its second copy ([backup](backup.md)); the `actions_*` warnings
@@ -549,7 +549,7 @@ another etag/UUID-checked local write. A failed reread after a confirmed write d
 
 Signatures use meaningful source changes. Newsletter's monotonic unknown-record revision, rather than a decreasing
 count, identifies a new batch; a new canary failure uses its run identity. Age and percentage drift do not reopen the
-same incident, and neither does another severity: an error's card gives that. An allowance that was set aside while it
+same incident. An allowance that was set aside while it
 filled is another condition once it is almost used up (`QUOTA_CRITICAL_PERCENT`). Fresh confirmed recovery followed by recurrence may create a new occurrence; an unavailable source
 is not recovery.
 
@@ -646,7 +646,7 @@ recovery. (A Newsletter batch is gone once a fresh status shows none of its reco
 (`RECOVERED_CLOSE_MS`) Home closes the item with the reason `recovered`. It closes none that a repair holds, and none that
 keeps coming back before a run looked into it. A closed item opens again when its error returns or changes, a harmless
 one when the error changed or its time is over. Each opening starts anew: the last report, note and rest go. A shelved
-item is new again when its time is over, and at once when the error changed and is critical now or another job failed. An error that
+item is new again when its time is over, and at once when the error changed and an allowance is almost used up or another job failed. An error that
 another item's operation was expected to cause is linked to that item for as long. At 1,024 rows the oldest recovered
 item closed more than 30 days ago makes room; without one a new error waits.
 
@@ -807,7 +807,7 @@ Home-only list name is an operation of the policy. The reserved apps, the only p
 from (§16), have no operation and are no app Home reaches over an Ops binding. Any disagreement makes the policy invalid.
 
 **Effective state.** Without a valid policy the agent mode is `off` and the owner's command switch at most `read_only`;
-Home deletes no item or audit row and sets none aside (`policy_unavailable`), and keeps its own critical item
+Home deletes no item or audit row and sets none aside (`policy_unavailable`), and keeps its own item
 `dashboard`/`ops_policy_invalid` open until it reads a valid one. A `draft` policy caps the agent at `read_only`, so
 nothing is repaired by itself; the owner's decisions and tightening commands work as their switch allows.
 
@@ -870,6 +870,12 @@ ten minutes from a run's last call.
 - The audit records `wake` and `wake_answered`. Lowering the agent mode, or a policy without the task, stops the wakes. A
   restore drops the document.
 
+**When Home itself stops**, nothing above works. Every finished round writes its time into a row of Home's D1
+(`round-stamp.ts`), and the hourly [Settings](../../docs/ci-cd.md#settings) workflow on GitHub reads it
+([`deploy/watch-home.ts`](../deploy/watch-home.ts)). Two hours after the last round it starts the same task with the same
+token and a text of its own (`home_down`), once in six hours while Home stays down. The run then looks for the cause
+without Home: the last release, its checks and its logs.
+
 **The owner's decisions** (`gate-owner.ts`). `owner_done` (the step is taken), `answer` (yes or no to a run's question),
 `note`, `shelve` until a day within the policy's bound, `close` with a reason. Three things only Home takes, with the
 passkey for exactly that item and decision (`decide`: `yes`, `close` or `shelve`):
@@ -887,7 +893,7 @@ within the operation's bound and the policy's; the undo of a change made through
 so far, any other is `not_yet_available`); a window of expected usage (§20); and an owner's question, an item with the
 owner's words that the repair run looks into. An operation the policy does not know (`op_unknown`), and whatever only Home
 may do (`home_only`), is refused, and lowers the command switch to read-only when the policy says so. A command's run
-belongs to no item, so a shed's `guard_shed` stands as Home's own.
+belongs to no item.
 
 **Switches.** The agent mode (`off`, `read_only`, `allow_t1`) covers the repair run and the operations Home runs by a
 card; the command switch (`off`, `read_only`, `allow`) covers `/ops-owner`'s writes. The assistant and the owner on Home
@@ -1324,8 +1330,8 @@ GetSystemOverview ([`system-overview.ts`](../worker/src/system-overview.ts)) ans
 calls nothing and writes nothing.
 
 - **How each entry stood**: the letters of §21 for fifteen UTC days, today included, so fourteen of the owner's days always
-  lie within them. Half hours before the ticks recorded anything are filled from the inbox: a warning's or a critical
-  item's from its opening to its last sight, every other one as ok. An entry's last twelve episodes come from the same items.
+  lie within them. Half hours before the ticks recorded anything are filled from the inbox: an item
+  that costs the owner something from its opening to its last sight, every other one as ok. An entry's last twelve episodes come from the same items.
 - **The map** ([`system-map.ts`](../worker/src/system-map.ts)): stops in columns, from the owner's sources to what comes out,
   the links between them, and the base under them. The public apps' stops are in that file; a private app's come with the
   private registration (`private-catalog.ts` `map`), checked against the entries it may name; where one stands on a row a

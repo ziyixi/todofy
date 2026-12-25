@@ -256,7 +256,7 @@ describe('the expected signals of an operation', () => {
     opened(items, 'backup_stale', NOW);
     const signals = [
       { app: 'mail-hero', code: 'backup_active' },
-      { app: 'dashboard', code: 'guard_shed' },
+      { app: 'mail-hero', code: 'guard_shed' },
     ];
     expect(items.expect(1, signals, NOW + DAY, NOW, 'op-1')).toBe(true);
     expect(items.get(1)?.expects).toEqual(signals.map((signal) => ({ ...signal, until: NOW + DAY, run_id: 'op-1' })));
@@ -311,8 +311,8 @@ describe('capacity and retention', () => {
   it('makes room at ITEMS_MAX with the oldest recovered closed item, and waits when there is none', () => {
     const { store, items } = inbox();
     const insert = store.database
-      .prepare(`INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
-      last_seen, state_at, attempts, evidence) VALUES ('watch', ?, '', 'warning', ?, 'i1', '[]', ?, 0, 0, 0, ?, '[]', '{"codes":[],"metrics":{},"times":{},"ids":{}}')`);
+      .prepare(`INSERT INTO ops_items (app, code, object, state, etag, signature, active, first_seen, opened_at,
+      last_seen, state_at, evidence) VALUES ('watch', ?, '', ?, 'i1', '[]', ?, 0, 0, 0, ?, '{"codes":[],"metrics":{},"times":{},"ids":{}}')`);
     // The oldest closed one is still present: it stays. The next oldest recovered closed one makes room.
     insert.run('closed_present', 'closed', 1, 1);
     insert.run('closed_recovered', 'closed', 0, 2);

@@ -41,7 +41,7 @@ describe('private Home snapshot', () => {
     await h.answer('mail-hero', 'status', {
       value: await status('mail-hero', {
         health: 'degraded',
-        signals: [{ code: 'delivery_failed', severity: 'critical', metrics: { count: 2 } }],
+        signals: [{ code: 'delivery_failed', metrics: { count: 2 } }],
       }),
     });
     await h.tick(NOW);

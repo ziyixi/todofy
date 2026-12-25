@@ -75,7 +75,7 @@ const refusedPurpose = async (home: FlowHarness, purpose: Readonly<Record<string
 it('closes an error that costs something now only with a passkey proof for exactly that, and never twice with one', async () => {
   const home = await start({ approved: true });
   // Two errors of an app whose cards differ: a full store is lost mail now and the owner's to free, a late backup is not.
-  const full95 = { ...signal('capacity_95', T - HOUR), severity: 'critical' as const, metrics: { percent: 97 } };
+  const full95 = { ...signal('capacity_95', T - HOUR), metrics: { percent: 97 } };
   await reports(home, 'mail-hero', full95, signal('backup_stale', T - HOUR));
   await home.tick(T - 30 * MIN);
   await home.tick(T);

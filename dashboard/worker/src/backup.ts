@@ -68,9 +68,10 @@ export const BACKUP_FORMAT = 'home-backup-v1';
  * the next day. 7: the status history's status_days (status-days.ts); an older backup restores with it empty. 8: that
  * signing key's table is gone; an older backup restores as before. 9: what the errors' cards make of an item
  * (items/schema.ts: handler, cause, openings, retry_at, report), and the ops rounds' table is gone; an older backup's
- * items start anew (items/move.ts), and its rounds stay out.
+ * items start anew (items/move.ts), and its rounds stay out. 10: the items' columns of the approvals and of how bad an
+ * item was are gone (items/schema.ts RETIRED_ITEM_COLUMNS); a restore leaves an older backup's out.
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 /** The Alarm's next step comes this soon while something is due. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
 /**

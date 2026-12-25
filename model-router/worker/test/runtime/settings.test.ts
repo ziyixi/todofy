@@ -29,7 +29,6 @@ it('reports the refused budget and works with the one it kept', async () => {
   const status = (await (await ops.fetch(origin)).json()) as OpsStatus;
   expect(status.signals).toContainEqual({
     code: 'setting_refused',
-    severity: 'warning',
     metrics: { count: 1 },
     since: new Date(bad.publishedMs).toISOString(),
   });

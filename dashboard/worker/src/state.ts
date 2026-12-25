@@ -18,6 +18,9 @@
  * (registry.ts; tested in workerd).
  */
 
+import { within } from '@ziyixi/worker-kit/dependency';
+import { stampRound } from './round-stamp.ts';
+import { SETTINGS_WAIT_MS } from './settings.ts';
 import { HomeTick, statusDue, type WebsiteSyncOutcome } from './state-tick.ts';
 import { perApp } from './state-views.ts';
 import type { GuardLevel, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
@@ -246,7 +249,7 @@ export class HomeState extends HomeTick {
     return this.holdingDocs(async () => {
       await this.bringAlarm();
       if (this.waitsForBackup()) {
-        const asked = await Promise.all(OPS_APPS.map((app) => opsStatus(this.env, app, this.registry.signals)));
+        const asked = await Promise.all(OPS_APPS.map((app) => opsStatus(this.env, app)));
         const answered = asked.filter(({ ok }) => ok).length;
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished', answered }));
         return { ran: false };
@@ -290,10 +293,15 @@ export class HomeState extends HomeTick {
       this.recordStatuses(now);
       // What this tick left the Alarm: an operation it started, an item for the repair run, a step of the drift check.
       await this.bringAlarm();
+      // GitHub reads when Home last finished a round, and wakes the repair run when that is too long ago.
+      const stamped =
+        digest.complete &&
+        (await within('D1', SETTINGS_WAIT_MS, stampRound(this.env.DB, buildSha(this.env), now)).catch(() => false));
       console.log(
         JSON.stringify({
           event: 'tick',
           ran: true,
+          stamped,
           duration_ms: Date.now() - started,
           status: Object.fromEntries(
             OPS_APPS.map((app) => [app, !due.includes(app) ? 'recent' : observed[app] === null ? 'failed' : 'ok']),

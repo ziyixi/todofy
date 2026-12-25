@@ -129,7 +129,6 @@ export abstract class HomeViews extends HomeStore {
         plan: this.activePlan(),
         stores_over_limit: storesOverLimit(usage.resources, this.registry),
       },
-      desired: this.summaryDesired(now),
       guardFailures: perApp((app) => this.applied(app).consecutive_failures),
       latestFinished: this.latestFinished(),
       lastTickAt,
@@ -214,7 +213,7 @@ export abstract class HomeViews extends HomeStore {
         ]),
       );
     this.readCache?.set('#attention_since', since);
-    return finalizeItems(list, since, now, ATTENTION_ROW_LIMIT);
+    return finalizeItems(list, { cards: this.registry.signals, firstSeen: since, limit: ATTENTION_ROW_LIMIT }, now);
   }
 
   /**

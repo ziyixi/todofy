@@ -31,7 +31,7 @@ const HOUR = 3_600_000;
 // The backup's layout and the restore's gap, pinned here (src/backup.ts, src/restore.ts run in workerd, not in this
 // Node suite): bump the schema version with any change of the tables below, or of the ones a backup leaves out.
 const FORMAT = 'home-backup-v1';
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 const LATEST = 'latest.json';
 const MANIFEST = 'manifest.json';
 const ATTENTION_SEQUENCE_GAP = 1_000_000;
@@ -281,23 +281,18 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
         'app',
         'code',
         'object',
-        'severity',
         'state',
         'etag',
         'signature',
         'active',
         'first_seen',
         'opened_at',
-        'critical_at',
         'last_seen',
         'state_at',
-        'attempts',
         'harmless_until',
         'shelved_until',
         'reason',
         'evidence',
-        'plan',
-        'approved',
         'owner_note',
         'expects',
         'linked_to',
@@ -440,8 +435,6 @@ it('restores a backup of a release before the cards: its open items start anew, 
   ]);
   for (const item of items)
     expect(item).toMatchObject({
-      plan: null,
-      approved: null,
       handler: null,
       report: null,
       openings: JSON.stringify([item.opened_at]),

@@ -256,7 +256,7 @@ describe('流程', () => {
     scenario.flows = {
       ...scenario.flows,
       flows: [
-        { ...mail, unclassified: [{ entry: 'todofy', code: 'brand_new_signal', severity: 'warning' }] },
+        { ...mail, unclassified: [{ entry: 'todofy', code: 'brand_new_signal' }] },
         ...scenario.flows.flows.slice(1),
       ],
     };

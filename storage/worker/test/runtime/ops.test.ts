@@ -69,7 +69,7 @@ it('answers ops-v1 status and runs scan_sizes once a UTC day from the Alarm, whi
   current.provider.files.set('/namespaces/home/state.bin', { bytes: new Uint8Array(7), revision: 'rh' });
   // Never scanned: the totals are not known yet.
   expect(value<wire.OpsStatus>(await current.ops('status'), OpsStatusSchema).signals).toEqual([
-    { code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } },
+    { code: 'scan_stale', metrics: { has_scan: 0 } },
   ]);
 
   const started = value<catalog.OpRun>(await current.ops('runOp', run('00000002')), OpRunSchema);
@@ -121,7 +121,7 @@ it('clears scan_stale once a scan succeeds on a store no namespace has written t
   current = await harness();
   await current.connect();
   expect(value<wire.OpsStatus>(await current.ops('status'), OpsStatusSchema).signals).toEqual([
-    { code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } },
+    { code: 'scan_stale', metrics: { has_scan: 0 } },
   ]);
   const started = value<catalog.OpRun>(await current.ops('runOp', run('00000006')), OpRunSchema);
   let ended: catalog.OpRun = started;
@@ -224,7 +224,7 @@ it('adds each write to its namespace and refuses tier-B writes at the quota whil
   });
   const status = value<wire.OpsStatus>(await current.ops('status'), OpsStatusSchema);
   expect(status.signals.filter((signal) => signal.code.startsWith('quota'))).toEqual([
-    { code: 'quota_exceeded', severity: 'critical', metrics: { used_bytes: 515, limit_bytes: 510 } },
+    { code: 'quota_exceeded', metrics: { used_bytes: 515, limit_bytes: 510 } },
   ]);
   expect(status.counters).toMatchObject({ total_bytes: 515, tier_a_bytes: 405, tier_b_bytes: 110 });
   // Never above 500 GB without a code change.

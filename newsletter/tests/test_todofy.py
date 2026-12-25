@@ -191,6 +191,47 @@ async def test_missing_report_and_task_list_are_unavailable_together():
     valid(result)
 
 
+async def test_what_is_missing_leads_even_when_nothing_else_was_read():
+    missing = [{"text": "示例没有更新", "day": TODAY, "time": "09:05"}]
+    partial = context() | {"unavailable": ["today"], "missing": missing}
+    result = await adapter(
+        lambda request: answer(request, None, partial)
+    ).fetch(TODAY)
+    assert result["state"] == "current"
+    assert result["items"] == [
+        {
+            "rank": 1,
+            "title": "现在就少｜示例没有更新",
+            "detail": "从 9/5 09:05 起",
+        }
+    ]
+    assert "今天没读到邮件里的事项。" in result["summary"]
+    valid(result)
+
+
+async def test_the_fullest_day_still_fits_the_edition():
+    soon = [
+        MEETING | {"key": f"todo.tasks.d{day}", "day": f"2026-09-{day:02}"}
+        for day in range(6, 13)
+    ]
+    today = [
+        MEETING | {"key": f"todo.tasks.t{n}", "title": f"示例 {n}"}
+        for n in range(12)
+    ]
+    account = recommendation()["tasks"][0] | {
+        "kind": "account",
+        "label": "示例平台 新令牌",
+        "age_days": 0,
+    }
+    missing = [{"text": "示例没有更新", "day": TODAY, "time": "09:05"}] * 6
+    full = context(*today, *soon) | {"missing": missing}
+    result = await adapter(
+        lambda request: answer(request, {"tasks": [account]}, full), top=10
+    ).fetch(TODAY)
+    assert len(result["items"]) == 21
+    valid(result)
+
+
 async def test_a_context_that_does_not_fit_is_left_out(caplog):
     for value in (
         context(MEETING) | {"day": "2026-09-04"},

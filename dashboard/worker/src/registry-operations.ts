@@ -21,7 +21,7 @@ export const OPERATIONS: readonly OperationDef[] = [
     per_utc_day: null,
     via: null,
     cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-    expected_signals: [{ source: 'mail-hero', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+    expected_signals: [{ source: 'mail-hero', code: 'guard_shed' }],
   },
   {
     entry: 'mail-hero',
@@ -85,7 +85,7 @@ export const OPERATIONS: readonly OperationDef[] = [
     per_utc_day: null,
     via: null,
     cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-    expected_signals: [{ source: 'todofy', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+    expected_signals: [{ source: 'todofy', code: 'guard_shed' }],
   },
   {
     entry: 'todofy',
@@ -149,7 +149,7 @@ export const OPERATIONS: readonly OperationDef[] = [
     per_utc_day: null,
     via: null,
     cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-    expected_signals: [{ source: 'watch', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+    expected_signals: [{ source: 'watch', code: 'guard_shed' }],
   },
   {
     entry: 'watch',
@@ -405,7 +405,7 @@ export const OPERATIONS: readonly OperationDef[] = [
     per_utc_day: null,
     via: null,
     cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-    expected_signals: [{ source: 'personal-mcp', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+    expected_signals: [{ source: 'personal-mcp', code: 'guard_shed' }],
   },
   {
     entry: 'personal-mcp',

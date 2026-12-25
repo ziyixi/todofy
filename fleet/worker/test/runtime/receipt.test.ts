@@ -30,7 +30,7 @@ describe('a host that has not reported', () => {
         health: 'degraded',
         counters: {},
         capabilities: [],
-        signals: [{ code: 'host_never_seen', severity: 'critical' }],
+        signals: [{ code: 'host_never_seen' }],
       });
     }
   });
@@ -74,7 +74,7 @@ describe('real workerd SQLite receipt persistence', () => {
     ).toBe(200);
     expect(await h.status('newsletter', AT + 21 * 60_000)).toMatchObject({
       health: 'degraded',
-      signals: [{ code: 'host_missing', severity: 'critical' }],
+      signals: [{ code: 'host_missing' }],
       counters: { heartbeat_age_seconds: 1260 },
       modes: { maintenance: false, deployment_paused: false },
     });
@@ -93,13 +93,13 @@ describe('real workerd SQLite receipt persistence', () => {
     expect((await h.send({ ...fixture, newsletter: { ...fixture.newsletter, config_sync: config } })).status).toBe(200);
     expect(await h.view()).toMatchObject({ report: { newsletter: { config_sync: config } } });
     const fresh = await h.status('newsletter', AT);
-    expect(fresh.signals).toContainEqual({ code: 'newsletter_config_failed', severity: 'warning', metrics: {} });
+    expect(fresh.signals).toContainEqual({ code: 'newsletter_config_failed', metrics: {} });
     expect(fresh.counters).toMatchObject({
       newsletter_config_last_attempt_at: AT / 1000,
       newsletter_config_attempt_age_seconds: 0,
     });
     expect(await h.status('newsletter', AT + 21 * 60_000)).toMatchObject({
-      signals: [{ code: 'host_missing', severity: 'critical' }],
+      signals: [{ code: 'host_missing' }],
       counters: { heartbeat_age_seconds: 1260 },
     });
   });

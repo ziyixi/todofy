@@ -20,7 +20,7 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const GRANT_TTL_MS = 24 * 60 * 60 * 1000;
 const COMPARE_MAX_BYTES = 512 * 1024;
 const COMPARE_TIMEOUT_MS = 10_000;
-const PUBLIC_NOTES = ['handoff/', 'docs/history/handoff/'] as const;
+const PUBLIC_NOTES = ['handoff/'] as const;
 /** RFC 8410 PKCS#8 header wrapping a raw 32-byte Ed25519 seed (`302e020100300506032b657004220420`). */
 const PKCS8_ED25519_PREFIX = new Uint8Array([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,

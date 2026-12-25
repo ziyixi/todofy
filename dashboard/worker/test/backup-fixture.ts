@@ -267,8 +267,8 @@ export function seed(database: DatabaseSync, runs = 1200): void {
   database.exec("DELETE FROM item_since WHERE key = 'dashboard:tick_stale'");
   database.prepare('INSERT INTO item_since (key, since) VALUES (?, ?)').run('dashboard:tick_stale', at + 1);
   const item =
-    database.prepare(`INSERT INTO ops_items (number, app, code, object, severity, state, etag, signature, active, first_seen,
-    opened_at, critical_at, last_seen, state_at, attempts, evidence, plan, owner_note) VALUES (?, 'mail-hero', ?, '', 'critical', ?, ?, '[]', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    database.prepare(`INSERT INTO ops_items (number, app, code, object, state, etag, signature, active, first_seen,
+    opened_at, last_seen, state_at, evidence, owner_note, report) VALUES (?, 'mail-hero', ?, '', ?, ?, '[]', 1, ?, ?, ?, ?, ?, ?, ?)`);
   item.run(
     3,
     'backup_stale',
@@ -278,11 +278,9 @@ export function seed(database: DatabaseSync, runs = 1200): void {
     at,
     at,
     at,
-    at,
-    `[${String(at)}]`,
     '{"codes":[],"metrics":{"age_seconds":1},"times":{},"ids":{}}',
-    JSON.stringify({ conclusion: { text: 'Synthetic “backup” 汉字', agent_authored: true } }),
     null,
+    JSON.stringify({ found: { text: 'Synthetic “backup” 汉字', agent_authored: true } }),
   );
   item.run(
     5,
@@ -291,13 +289,11 @@ export function seed(database: DatabaseSync, runs = 1200): void {
     'i1-5',
     at,
     at,
-    at + 1,
     at,
     at,
-    '[]',
     '{"codes":[],"metrics":{},"times":{},"ids":{}}',
-    null,
     JSON.stringify({ text: 'Synthetic note\nline', at, relayed: true }),
+    null,
   );
   const audit =
     database.prepare(`INSERT INTO ops_audit (at, via, lease_id, request_id, item, rule_id, op, params, result, verify)

@@ -77,7 +77,6 @@ const opened = (t: Setup) =>
       app: 'mail-hero',
       code: 'synthetic_backup_late',
       object: '',
-      severity: 'warning',
       signature: '[]',
       evidence: { codes: [], metrics: {}, times: {}, ids: {} },
       linked_to: null,

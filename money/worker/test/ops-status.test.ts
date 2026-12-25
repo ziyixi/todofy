@@ -55,7 +55,7 @@ describe('the ops-v1 status', () => {
   it('raises access_not_configured with the settings that are wrong until owner requests can be verified', () => {
     expect(status({ accessProblems: ['access_audience'] })).toMatchObject({
       health: 'degraded',
-      signals: [{ code: 'access_not_configured', severity: 'critical', metrics: { access_audience: 1 } }],
+      signals: [{ code: 'access_not_configured', metrics: { access_audience: 1 } }],
       ui_url: null,
     });
   });
@@ -66,7 +66,7 @@ describe('the ops-v1 status', () => {
     expect(status({ feedTime: hours(51), refusal: 'BAD_TOTAL' }).signals[0]?.metrics).toEqual({ cause_bad_total: 1 });
     expect(status({ feedTime: hours(51) })).toMatchObject({
       health: 'degraded',
-      signals: [{ code: 'ledger_stale', severity: 'critical' }],
+      signals: [{ code: 'ledger_stale' }],
     });
   });
 

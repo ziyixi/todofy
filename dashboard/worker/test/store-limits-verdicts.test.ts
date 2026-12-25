@@ -33,13 +33,13 @@ function storage(percent: number, over: StoreOverLimit[]) {
       last_http_status: 200,
       stores_over_limit: over,
     },
-    desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
     guardFailures: Object.fromEntries(OPS_APPS.map((app) => [app, 0])),
     latestFinished: null,
     lastTickAt: NOW,
     apps: Object.fromEntries(OPS_APPS.map((app) => [app, { consecutive_failures: 0, status: null, status_at: null }])),
   } as unknown as DigestInput;
-  return finalizeItems(candidates(input), new Map(), NOW).filter((item) => item.source === 'cloudflare');
+  const known = { cards: REGISTRY.signals, firstSeen: new Map() };
+  return finalizeItems(candidates(input), known, NOW).filter((item) => item.source === 'cloudflare');
 }
 
 /** The refused settings of Home as one condition. */
@@ -47,7 +47,6 @@ const refused = (...settings: string[]): InboxCondition[] => [
   {
     source: 'dashboard',
     code: 'setting_refused',
-    severity: 'warning',
     metrics: { count: settings.length },
     ids: Object.fromEntries(settings.map((setting) => [setting, 'invalid'])),
   },

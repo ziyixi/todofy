@@ -7,7 +7,6 @@
  */
 import { file_ops_v1_ops, OpsReportItemSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
-import type { OpsSeverity } from '../api-types.ts';
 import { DAY_MS } from '../time.ts';
 
 /** The states of the inbox's diagram (machine.ts has its edges). */
@@ -57,9 +56,13 @@ const VIAS_SQL = VIAS.map((via) => `'${via}'`).join(',');
 export const PASSKEY_AUDIT_OPS = "op IN ('passkey_registered', 'passkey_removed', 'passkey_proof')";
 
 /**
+ * The columns of ITEMS_TABLE that releases before the errors' cards had: how bad an item was, its plan, the approval it
+ * waited for and what was tried. A store loses them at its start (move.ts); a backup may still name them (../restore.ts).
+ */
+export const RETIRED_ITEM_COLUMNS: readonly string[] = ['severity', 'critical_at', 'attempts', 'plan', 'approved'];
+
+/**
  * HomeState's inbox tables (state-store.ts SCHEMA), created at every start; the backup copies them (backup.ts).
- * `attempts`, `plan` and `approved` are of releases before the cards: nothing reads them, but a restore needs every
- * column a backup names.
  */
 export const ITEM_SCHEMA = [
   // `number` is the item's M-<number>: AUTOINCREMENT never hands one out twice (a restore moves past the backup's too).
@@ -68,23 +71,18 @@ export const ITEM_SCHEMA = [
     app TEXT NOT NULL,
     code TEXT NOT NULL,
     object TEXT NOT NULL,
-    severity TEXT NOT NULL CHECK (severity IN ('info','warning','critical')),
     state TEXT NOT NULL CHECK (state IN (${STATES_SQL})),
     etag TEXT NOT NULL,
     signature TEXT NOT NULL,
     active INTEGER NOT NULL CHECK (active IN (0,1)),
     first_seen INTEGER NOT NULL,
     opened_at INTEGER NOT NULL,
-    critical_at INTEGER,
     last_seen INTEGER NOT NULL,
     state_at INTEGER NOT NULL,
-    attempts TEXT NOT NULL,
     harmless_until INTEGER,
     shelved_until INTEGER,
     reason TEXT,
     evidence TEXT NOT NULL CHECK (length(evidence) <= 4096),
-    plan TEXT CHECK (length(plan) <= 16384),
-    approved TEXT,
     owner_note TEXT CHECK (length(owner_note) <= 2048),
     expects TEXT,
     linked_to INTEGER,
@@ -174,7 +172,6 @@ export interface Item {
   readonly code: string;
   /** The plan or resource the condition is about, never a single run's id; '' for an app-wide condition. */
   readonly object: string;
-  readonly severity: OpsSeverity;
   readonly state: ItemState;
   readonly etag: string;
   /** The condition's meaningful identity (project.ts): a change opens a closed or harmless item again. */
@@ -184,8 +181,6 @@ export interface Item {
   readonly first_seen: number;
   /** The item's creation, or its last reopen. */
   readonly opened_at: number;
-  /** When its severity became critical (at its creation or later); null while it is not critical. */
-  readonly critical_at: number | null;
   readonly last_seen: number;
   /** When the item entered its state. */
   readonly state_at: number;

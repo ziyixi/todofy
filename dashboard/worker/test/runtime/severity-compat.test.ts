@@ -1,7 +1,7 @@
 /**
- * Rollout compatibility in workerd before ops-v1 retires Signal.severity: Home accepts bound and probed (`body: 'ops_v1'`)
- * app statuses both WITH and WITHOUT `severity`, computes each signal's severity and AttentionItem.loss from its card,
- * and keeps AttentionItem wire conformance across views, ReadHome, dismiss and restore.
+ * Rollout compatibility in workerd after ops-v1 retired Signal.severity: Home accepts bound and probed (`body: 'ops_v1'`)
+ * app statuses both WITHOUT and WITH `severity` (stripping legacy severity), derives AttentionItem.loss from each
+ * signal's card, and keeps AttentionItem wire conformance across views, ReadHome, dismiss and restore.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
@@ -58,11 +58,13 @@ describe('rollout compatibility for signals without severity and AttentionItem.l
       },
     });
     // An older producer that still sends severity (even mismatched against its card's loss).
+    const watchBase = await status('watch');
     await h.answer('watch', 'status', {
-      value: await status('watch', {
+      value: {
+        ...watchBase,
         health: 'degraded',
         signals: [{ code: 'watches_broken', severity: 'warning', metrics: { count: 1 } }],
-      }),
+      },
     });
 
     await h.tick(NOW);
@@ -89,25 +91,22 @@ describe('rollout compatibility for signals without severity and AttentionItem.l
       expect.objectContaining({ source: 'dashboard', code: 'canary_disabled', loss: 'nothing' }),
     );
 
-    // Card loss drives both severity and AttentionItem.loss across views and ReadHome.
+    // Card loss drives AttentionItem.loss across views and ReadHome.
     const delivery = home?.attention.items.find((i) => i.source === 'mail-hero' && i.code === 'delivery_failed');
     const backup = home?.attention.items.find((i) => i.source === 'mail-hero' && i.code === 'backup_stale');
     const broken = home?.attention.items.find((i) => i.source === 'watch' && i.code === 'watches_broken');
-    expect(delivery).toMatchObject({ severity: 'critical', loss: 'now' });
-    expect(backup).toMatchObject({ severity: 'warning', loss: 'later' });
-    expect(broken).toMatchObject({ severity: 'critical', loss: 'now' });
+    expect(delivery).toMatchObject({ loss: 'now' });
+    expect(backup).toMatchObject({ loss: 'later' });
+    expect(broken).toMatchObject({ loss: 'now' });
 
     const snapshot = await readHome(h);
     expect(snapshot.attention.find((e) => e.item.code === 'delivery_failed')?.item).toMatchObject({
-      severity: 'critical',
       loss: 'now',
     });
     expect(snapshot.attention.find((e) => e.item.code === 'backup_stale')?.item).toMatchObject({
-      severity: 'warning',
       loss: 'later',
     });
     expect(snapshot.attention.find((e) => e.item.code === 'watches_broken')?.item).toMatchObject({
-      severity: 'critical',
       loss: 'now',
     });
 
@@ -122,13 +121,15 @@ describe('rollout compatibility for signals without severity and AttentionItem.l
     };
     expect(fromWire(ReadHomeResponseSchema, withoutLoss).unrecognized).toEqual([]);
 
-    // ReadAppStatus also serves the conformed status cleanly.
+    // ReadAppStatus also serves the conformed status cleanly without severity.
     const appStatus = await readAppStatus(h, 'mail-hero');
-    expect(appStatus.app?.status?.signals.map(({ code, severity }) => [code, severity])).toEqual([
-      ['delivery_failed', 'critical'],
-      ['backup_stale', 'warning'],
-      ['send_paused', 'info'],
+    expect(appStatus.app?.status?.signals.map(({ code }) => code)).toEqual([
+      'delivery_failed',
+      'backup_stale',
+      'send_paused',
     ]);
+    const watchStatus = await readAppStatus(h, 'watch');
+    expect(watchStatus.app?.status?.signals).toEqual([{ code: 'watches_broken', metrics: { count: 1 } }]);
 
     // Dismiss and restore preserve AttentionItem.loss in exact wire field order.
     if (!delivery?.name || !delivery.etag) throw new Error('missing synthetic attention identity');
@@ -197,26 +198,24 @@ describe('rollout compatibility for signals without severity and AttentionItem.l
       reason: 'app_degraded',
     });
     expect(home?.attention.items.find((i) => i.source === 'demo-one' && i.code === 'app_degraded')).toMatchObject({
-      severity: 'critical',
       loss: 'now',
     });
     expect(home?.attention.items.find((i) => i.source === 'demo-one' && i.code === 'stale')).toMatchObject({
-      severity: 'warning',
       loss: 'later',
     });
     expect(home?.attention.items.find((i) => i.source === 'demo-one' && i.code === 'synthetic_unlisted')).toMatchObject(
-      { severity: 'warning', loss: 'later' },
+      { loss: 'later' },
     );
 
     const snapshot = await readHome(h);
     expect(
       snapshot.attention.find((e) => e.item.source === 'demo-one' && e.item.code === 'app_degraded')?.item,
-    ).toMatchObject({ severity: 'critical', loss: 'now' });
+    ).toMatchObject({ loss: 'now' });
     expect(snapshot.attention.find((e) => e.item.source === 'demo-one' && e.item.code === 'stale')?.item).toMatchObject(
-      { severity: 'warning', loss: 'later' },
+      { loss: 'later' },
     );
     expect(
       snapshot.attention.find((e) => e.item.source === 'demo-one' && e.item.code === 'synthetic_unlisted')?.item,
-    ).toMatchObject({ severity: 'warning', loss: 'later' });
+    ).toMatchObject({ loss: 'later' });
   });
 });

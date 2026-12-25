@@ -8,6 +8,9 @@ name: Settings
 # a new account catches up. Today: Model Router's monthly budget into its D1, and into Home's the ops policy of the
 # private commit that main pins and what that commit's apps let a code change name. The Home job first moves the private
 # main forward to that commit when it is not there yet; the hourly run catches up a move that failed.
+#
+# The same hourly job looks at Home from outside: every finished round of Home writes a row beside those settings, and
+# when the last one is two hours old the job starts Claude's repair run, which Home itself cannot do any more.
 on:
   push:
     branches: [main]
@@ -93,6 +96,9 @@ jobs:
             /packages/*/plugin.toml
             /tools/*/plugin.toml
             /dashboard/deploy/push-settings.ts
+            /dashboard/deploy/watch-home.ts
+            /dashboard/worker/src/guardrails/wake-call.ts
+            /dashboard/worker/src/round-stamp.ts
             /dashboard/wrangler.toml
             /tools/service-catalog/signals.py
             /tools/settings/d1-settings.mts
@@ -101,6 +107,7 @@ jobs:
         run: echo "revision=$(git rev-parse HEAD:private)" >> "$GITHUB_OUTPUT"
       # Only this step gets the key that may write to the private repository, before any private code runs.
       - uses: ./.github/actions/private-checkout
+        id: private
         with:
           revision: ${{ steps.pin.outputs.revision }}
           path: private
@@ -128,3 +135,14 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/private-signals.json"' EXIT
           env -u CLOUDFLARE_API_TOKEN python3 tools/service-catalog/signals.py --private private --output "$RUNNER_TEMP/private-signals.json"
           node dashboard/deploy/push-settings.ts --private-signals "$RUNNER_TEMP/private-signals.json" --revision "$PRIVATE_REVISION"
+      # Whatever the steps above did: a refused setting must not hide that Home stopped. The token starts that one task and
+      # reads nothing; the script prints only its fixed codes.
+      - name: Wake the repair run when Home stopped
+        if: ${{ !cancelled() && steps.private.outcome == 'success' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+          REPAIR_WAKE_TOKEN: ${{ secrets.DASHBOARD_REPAIR_WAKE_TOKEN }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/ops-policy.json"' EXIT
+          env -u CLOUDFLARE_API_TOKEN -u REPAIR_WAKE_TOKEN python3 private/ops/generate.py generate --output "$RUNNER_TEMP/ops-policy.json"
+          node dashboard/deploy/watch-home.ts --policy "$RUNNER_TEMP/ops-policy.json"

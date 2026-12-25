@@ -201,7 +201,7 @@ describe('the ops and cloudflare views', () => {
     expect(text).not.toContain('owner@example.com');
   });
 
-  it('turns the strip to a warning when the cron ticks stopped, however clean the last items were', async () => {
+  it('turns the strip to critical when the cron ticks stopped, however clean the last items were', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
     await h.tick(NOW - 60_000);
     expect((await h.snapshot()).overall).toEqual({ level: 'ok', items: [] });
@@ -210,8 +210,8 @@ describe('the ops and cloudflare views', () => {
     const stale = await h.snapshot();
     expect(stale.digest.items).toEqual([]);
     expect(stale.overall).toEqual({
-      level: 'warning',
-      items: [{ source: 'dashboard', code: 'tick_stale', severity: 'warning' }],
+      level: 'critical',
+      items: [{ source: 'dashboard', code: 'tick_stale', loss: 'now' }],
     });
   });
 
@@ -246,7 +246,7 @@ describe('the ops and cloudflare views', () => {
     expect(snap.overall.items).toContainEqual({
       source: 'dashboard',
       code: 'usage_not_configured',
-      severity: 'warning',
+      loss: 'later',
     });
     expect(h.analytics.requests).toEqual([]);
   });

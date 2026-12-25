@@ -214,7 +214,7 @@ test("the monthly restore drill: its age once one passed, a failed drill's code,
   const failed = watchStatus(target, env, NOW, { backup: NONE, drill });
   expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
   expect(drillCodes(failed)).toMatchObject([
-    { code: 'restore_drill_failed', severity: 'warning', metrics: { evidence_mismatch: 1, age_hours: 1 } },
+    { code: 'restore_drill_failed', metrics: { evidence_mismatch: 1, age_hours: 1 } },
   ]);
   expect((failed as unknown as { counters: Record<string, number> }).counters['restore_drill_age_hours']).toBe(3);
   const never = watchStatus(target, env, NOW, {
@@ -222,9 +222,7 @@ test("the monthly restore drill: its age once one passed, a failed drill's code,
     drill: { ...drill, last: null, last_passed_at: null },
   });
   expect(validate(SCHEMA, 'OpsStatus', never)).toEqual([]);
-  expect(drillCodes(never)).toMatchObject([
-    { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
-  ]);
+  expect(drillCodes(never)).toMatchObject([{ code: 'restore_drill_stale', metrics: { has_passed: 0 } }]);
   expect((never as unknown as { counters: Record<string, number> }).counters).not.toHaveProperty(
     'restore_drill_age_hours',
   );

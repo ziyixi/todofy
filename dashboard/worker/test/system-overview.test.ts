@@ -43,10 +43,10 @@ const input = (overrides: Partial<OverviewInput> = {}): OverviewInput => ({
 const item = (overrides: Partial<ItemRow>): ItemRow => ({
   app: 'mail-hero',
   code: 'queue_old',
-  severity: 'warning',
   active: 0,
   opened_at: NOW - 30 * HOUR,
   last_seen: NOW - 28 * HOUR,
+  loss: 'later',
   ...overrides,
 });
 
@@ -142,9 +142,9 @@ describe('how the entries stood', () => {
 
   it('keeps a critical half hour over a warning, and an open condition without an end', () => {
     const items = [
-      item({ app: 'dashboard', code: 'tick_late', severity: 'critical', active: 1, last_seen: NOW }),
-      item({ app: 'dashboard', severity: 'warning', last_seen: NOW }),
-      item({ app: 'dashboard', severity: 'info', code: 'quiet' }),
+      item({ app: 'dashboard', code: 'tick_late', loss: 'now', active: 1, last_seen: NOW }),
+      item({ app: 'dashboard', last_seen: NOW }),
+      item({ app: 'dashboard', code: 'quiet', loss: 'nothing' }),
     ];
     const home = systemOverview(input({ items })).entries[1];
     expect(home?.levels.endsWith('c')).toBe(true);

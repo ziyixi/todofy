@@ -160,7 +160,14 @@
     {"field": "dashboard.ui.v1.OpsHealth.agent_missing", "number": 5, "since": "2026-12-24", "reason": "no scheduled round exists any more: the repair run is woken when there is work"},
     {"field": "dashboard.ui.v1.PasskeyPurpose.plan_id", "number": 3, "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
     {"field": "dashboard.ui.v1.PasskeyPurpose.fingerprint", "number": 4, "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
-    {"field": "dashboard.ui.v1.PasskeyPurpose.incident", "number": 8, "since": "2026-12-24", "reason": "the guardrails' incidents and their latches are gone: a cap ends by itself, and no round has a window"}
+    {"field": "dashboard.ui.v1.PasskeyPurpose.incident", "number": 8, "since": "2026-12-24", "reason": "the guardrails' incidents and their latches are gone: a cap ends by itself, and no round has a window"},
+    {"field": "ops.v1.Signal.severity", "number": 2, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
+    {"field": "ops.v1.OpsReportItem.severity", "number": 3, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
+    {"field": "dashboard.ui.v1.AttentionItem.severity", "number": 3, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
+    {"field": "dashboard.ui.v1.StageSignal.severity", "number": 2, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
+    {"field": "dashboard.ui.v1.UnclassifiedSignal.severity", "number": 3, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
+    {"field": "dashboard.ui.v1.TopSignal.severity", "number": 2, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
+    {"field": "dashboard.ui.v1.RegistryEntry.app_only_signals", "number": 10, "since": "2026-12-24", "reason": "Registry.signals holds every error's card; only a page loaded before it read this list"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -428,6 +435,7 @@
     {"message": "dashboard.ui.v1.OpsPlan", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
     {"message": "dashboard.ui.v1.OpsApproval", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
     {"message": "common.jobs.v1.ListJobsRequest", "since": "2026-12-24", "reason": "no service ever served it and nothing calls it: a job travels in ops.v1.OpsStatus and in Fleet's host report"},
-    {"message": "common.jobs.v1.ListJobsResponse", "since": "2026-12-24", "reason": "no service ever served it and nothing calls it: a job travels in ops.v1.OpsStatus and in Fleet's host report"}
+    {"message": "common.jobs.v1.ListJobsResponse", "since": "2026-12-24", "reason": "no service ever served it and nothing calls it: a job travels in ops.v1.OpsStatus and in Fleet's host report"},
+    {"message": "ops.v1.Severity", "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"}
   ]
 }

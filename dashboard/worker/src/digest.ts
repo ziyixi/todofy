@@ -5,10 +5,8 @@
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import {
   GUARD_SHED_PERCENT,
-  QUOTA_CRITICAL_PERCENT,
   type CanaryStage,
   type OpsApp,
-  type OpsSeverity,
   type OpsStatus,
   type QuotaPlan,
   type QuotaRow,
@@ -25,12 +23,11 @@ import {
 import { actionsConditions, type ActionsDoc, type PrivateWorkflowCheck } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
-import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
+import { reachesPercent } from './guard.ts';
 import { DIGEST_ITEMS_MAX } from './idl.ts';
 import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
-import { REGISTRY } from './registry.ts';
-import { severityOf } from './signal-cards.ts';
+import { LOSS_RANK, lossOf, type SignalCard } from './signal-cards.ts';
 import type { StoreOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 import type { ForecastDoc } from './usage-history.ts';
@@ -47,7 +44,6 @@ export const TICK_STALE_MS = 75 * MINUTE_MS;
 export interface Candidate {
   readonly source: string;
   readonly code: string;
-  readonly severity: OpsSeverity;
   readonly metrics: Readonly<Record<string, number>>;
   readonly since?: string;
 }
@@ -71,7 +67,6 @@ export interface DigestInput {
     /** The databases and buckets over their declared size (store-limits.ts); absent in tests that predate it. */
     readonly stores_over_limit?: readonly StoreOverLimit[];
   };
-  readonly desired: DesiredGuard;
   readonly guardFailures: Readonly<Record<OpsApp, number>>;
   /** The run that finished most recently, if any. */
   readonly latestFinished: CanaryRecord | null;
@@ -135,7 +130,6 @@ export function tickStale(lastTickAt: number | null, now: number): Candidate | n
   return {
     source: 'dashboard',
     code: 'tick_stale',
-    severity: 'warning',
     metrics: lastTickAt === null ? {} : { minutes_since: Math.floor((now - lastTickAt) / MINUTE_MS) },
     ...(lastTickAt === null ? {} : { since: iso(lastTickAt) }),
   };
@@ -148,10 +142,10 @@ export function configurationDrift(doc: DriftDoc): Candidate | null {
   const metrics: Record<string, number> = { total };
   for (const category of CONFIG_DRIFT_CATEGORIES)
     if (doc.counts[category] > 0) metrics[category] = doc.counts[category];
-  return { source: 'dashboard', code: 'config_drift', severity: 'warning', metrics };
+  return { source: 'dashboard', code: 'config_drift', metrics };
 }
 
-/** Every warning or critical condition of this tick (§5.5 table). */
+/** Every condition of this tick (§5.5 table). */
 export function candidates(input: DigestInput): Candidate[] {
   const { now } = input;
   const out: Candidate[] = [];
@@ -173,14 +167,10 @@ export function candidates(input: DigestInput): Candidate[] {
   return out;
 }
 
-/** A condition of Home's own, as bad as its card says. */
-const own = (condition: BackupCondition | DrillCondition): Candidate => ({
-  source: 'dashboard',
-  severity: severityOf(REGISTRY.signals, 'dashboard', condition.code),
-  ...condition,
-});
+/** A condition of Home's own. */
+const own = (condition: BackupCondition | DrillCondition): Candidate => ({ source: 'dashboard', ...condition });
 
-/** Home's own conditions: its backup, second copy and restore drill, the workflows on main, and a shed guard. */
+/** Home's own conditions: its backup, second copy and restore drill, and the workflows on main. */
 function homeCandidates(input: DigestInput, out: Candidate[]): void {
   const { now } = input;
   // Home's own backup, like an app's: stale, or the last job, verification or second copy failed.
@@ -189,23 +179,14 @@ function homeCandidates(input: DigestInput, out: Candidate[]): void {
   out.push(...drillConditions(input.drill ?? null, now).map(own));
 
   // A workflow on main whose latest decisive run failed, scheduled ones that stopped running, and reads of them that keep
-  // failing (warnings).
+  // failing.
   if (input.actions !== undefined) out.push(...actionsConditions(input.actions, now, input.privateWorkflows));
-
-  if (input.desired.level === 'shed') {
-    out.push({
-      source: 'dashboard',
-      code: 'guard_shed',
-      severity: 'warning',
-      metrics: { hours_left: hoursLeft(input.desired.until, now), manual: input.desired.source === 'owner' ? 1 : 0 },
-    });
-  }
 }
 
 /** The declared capabilities' conditions. */
 function capabilityCandidates(input: DigestInput, out: Candidate[]): void {
   const { now } = input;
-  // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
+  // A declared capability that a fresh status has not reported past its deadline (one per source).
   if (input.capabilityWatch !== undefined) {
     out.push(
       ...capabilityConditions(
@@ -223,7 +204,7 @@ function capabilityCandidates(input: DigestInput, out: Candidate[]): void {
 function usageCandidates(input: DigestInput, out: Candidate[]): void {
   const { now, usage } = input;
   if (!usage.configured) {
-    out.push({ source: 'dashboard', code: 'usage_not_configured', severity: 'warning', metrics: {} });
+    out.push({ source: 'dashboard', code: 'usage_not_configured', metrics: {} });
   } else if (
     usage.consecutive_failures > 0 &&
     (usage.fetched_at === null || now - usage.fetched_at >= USAGE_UNAVAILABLE_AFTER_MS)
@@ -231,7 +212,6 @@ function usageCandidates(input: DigestInput, out: Candidate[]): void {
     out.push({
       source: 'dashboard',
       code: 'usage_unavailable',
-      severity: 'warning',
       metrics: { consecutive_failures: usage.consecutive_failures, http_status: usage.last_http_status ?? 0 },
     });
   }
@@ -252,7 +232,6 @@ function usageCandidates(input: DigestInput, out: Candidate[]): void {
     out.push({
       source: 'cloudflare',
       code: `${anomaly.quota}_anomaly`,
-      severity: 'warning',
       metrics: { used: anomaly.used, baseline: anomaly.baseline, ratio: anomaly.ratio },
     });
   }
@@ -264,7 +243,7 @@ function usageCandidates(input: DigestInput, out: Candidate[]): void {
 }
 
 /**
- * The stores over the size their app declares (warnings, one per kind, beside the storage row's own condition): the
+ * The stores over the size their app declares (one per kind, beside the storage row's own condition): the
  * furthest over in `percent`, `used_bytes` and `limit_bytes`, and each store's size under its name.
  */
 function storeCandidates(over: readonly StoreOverLimit[] | undefined, out: Candidate[]): void {
@@ -275,7 +254,6 @@ function storeCandidates(over: readonly StoreOverLimit[] | undefined, out: Candi
     out.push({
       source: 'cloudflare',
       code: `${kind}_store_over_limit`,
-      severity: 'warning',
       metrics: {
         stores_over_limit: stores.length,
         percent: Math.round((worst.used_bytes / worst.limit_bytes) * 1000) / 10,
@@ -302,7 +280,6 @@ function rowCandidates(
       out.push({
         source: 'cloudflare',
         code: 'do_namespace_duration_high',
-        severity: 'warning',
         metrics: {
           used: top.value,
           percent: Math.round((top.value / row.limit) * 1000) / 10,
@@ -318,7 +295,6 @@ function rowCandidates(
     out.push({
       source: 'cloudflare',
       code: `${row.id}_high`,
-      severity: reachesPercent(row, QUOTA_CRITICAL_PERCENT) ? 'critical' : 'warning',
       metrics,
     });
     return;
@@ -337,7 +313,6 @@ function rowCandidates(
     out.push({
       source: 'cloudflare',
       code: `${row.id}_projected_high`,
-      severity: 'warning',
       metrics: {
         percent: row.percent,
         used: row.used,
@@ -354,7 +329,6 @@ function exhaustionCandidate(forecast: ForecastDoc['forecasts'][number]): Candid
   return {
     source: 'cloudflare',
     code: `${forecast.quota}_exhaustion`,
-    severity: 'warning',
     metrics: {
       days_left: forecast.days_left ?? 0,
       period_days_left: forecast.period_days_left,
@@ -378,7 +352,6 @@ function driftCandidates({ doc, awaited }: NonNullable<DigestInput['drift']>, ou
     out.push({
       source: 'dashboard',
       code: 'drift_unavailable',
-      severity: 'warning',
       metrics: { consecutive_failed_days: doc.consecutive_failed_days },
     });
   }
@@ -394,7 +367,7 @@ function canaryCandidate(run: CanaryRecord | null): Candidate | null {
       timed_out: run.code === 'timeout' ? 1 : 0,
     };
     if (run.delivery.last_http_status !== null) metrics.last_http_status = run.delivery.last_http_status;
-    return { source: 'dashboard', code: CANARY_CODES[run.stage], severity: 'critical', since, metrics };
+    return { source: 'dashboard', code: CANARY_CODES[run.stage], since, metrics };
   }
   if (run.outcome === 'skipped' && run.code !== CANARY_DISABLED_CODE) {
     // (A run ended by switching the canary off is the owner's doing, not a condition to report: the
@@ -405,7 +378,6 @@ function canaryCandidate(run: CanaryRecord | null): Candidate | null {
     return {
       source: 'dashboard',
       code: 'canary_skipped',
-      severity: 'warning',
       since,
       metrics: run.code !== null && isOpsCode(run.code) ? { [run.code]: 1 } : {},
     };
@@ -422,7 +394,6 @@ function appCandidates(input: DigestInput, out: Candidate[]): void {
       out.push({
         source: app,
         code: 'guard_apply_failed',
-        severity: 'warning',
         metrics: { consecutive_failures: input.guardFailures[app] },
       });
     }
@@ -430,73 +401,72 @@ function appCandidates(input: DigestInput, out: Candidate[]): void {
       out.push({
         source: app,
         code: 'app_unreachable',
-        severity: 'critical',
         metrics: { consecutive_failures: health.consecutive_failures },
       });
     }
     const status = health.status;
     if (status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
     if (status.health === 'down' && unreadRelay(status) === null)
-      out.push({ source: app, code: 'app_down', severity: 'critical', metrics: {} });
+      out.push({ source: app, code: 'app_down', metrics: {} });
     out.push(...signalItems(app, status));
   }
   for (const [entry, health] of Object.entries(input.probed ?? {})) {
     const status = health.status;
     if (status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
-    if (status.health === 'down') out.push({ source: entry, code: 'app_down', severity: 'critical', metrics: {} });
+    if (status.health === 'down') out.push({ source: entry, code: 'app_down', metrics: {} });
     out.push(...signalItems(entry, status));
   }
 }
 
-/** An app status's warning and critical signals as items of `source`. */
+/** An app status's signals as items of `source`. */
 function signalItems(source: string, status: OpsStatus): Candidate[] {
   return status.signals.flatMap((signal): Candidate[] =>
-    signal.severity === 'info' || !isOpsCode(signal.code)
-      ? []
-      : [
+    isOpsCode(signal.code)
+      ? [
           {
             source,
             code: signal.code,
-            severity: signal.severity,
             metrics: signal.metrics,
             ...(isTimestamp(signal.since) ? { since: signal.since } : {}),
           },
-        ],
+        ]
+      : [],
   );
 }
-
-const RANK: Readonly<Record<OpsSeverity, number>> = { critical: 0, warning: 1, info: 2 };
 
 export function itemKey(item: { readonly source: string; readonly code: string }): string {
   return `${item.source}:${item.code}`;
 }
 
+/** What turns the conditions into items: the errors' cards, when each was first seen (itemKey), and how many are kept. */
+export interface ItemRules {
+  readonly cards: readonly SignalCard[];
+  readonly firstSeen: ReadonlyMap<string, number>;
+  readonly limit?: number;
+}
+
 /**
- * Warning/critical only, deduplicated by source:code (highest severity wins), critical first then
- * source then code, at most 20. `since` is the app's own when it has one, else `firstSeen` of the key.
+ * The conditions the owner misses something by, one per source and code, those that cost something now first, then by
+ * source and code, at most 20. `since` is the app's own when it has one, else `firstSeen` of the key.
  */
 export function finalizeItems(
   list: readonly Candidate[],
-  firstSeen: ReadonlyMap<string, number>,
+  { cards, firstSeen, limit = DIGEST_ITEMS_MAX }: ItemRules,
   now: number,
-  limit = DIGEST_ITEMS_MAX,
 ): OpsReportItem[] {
-  const byKey = new Map<string, Candidate>();
+  const byKey = new Map<string, Candidate & { readonly rank: number }>();
   for (const candidate of list) {
-    if (candidate.severity === 'info' || !isOpsSource(candidate.source) || !isOpsCode(candidate.code)) continue;
+    const loss = lossOf(cards, candidate.source, candidate.code);
+    if (loss === 'nothing' || !isOpsSource(candidate.source) || !isOpsCode(candidate.code)) continue;
     const key = itemKey(candidate);
-    const existing = byKey.get(key);
-    if (existing === undefined || RANK[candidate.severity] < RANK[existing.severity]) byKey.set(key, candidate);
+    if (!byKey.has(key)) byKey.set(key, { ...candidate, rank: LOSS_RANK[loss] });
   }
   return [...byKey.values()]
-    .sort(
-      (a, b) => RANK[a.severity] - RANK[b.severity] || a.source.localeCompare(b.source) || a.code.localeCompare(b.code),
-    )
+    .sort((a, b) => a.rank - b.rank || a.source.localeCompare(b.source) || a.code.localeCompare(b.code))
     .slice(0, limit)
     .map((c) => ({
       source: c.source,
       code: c.code,
-      severity: c.severity,
       since: c.since ?? iso(firstSeen.get(itemKey(c)) ?? now),
       metrics: cleanMetrics(c.metrics),
     }));

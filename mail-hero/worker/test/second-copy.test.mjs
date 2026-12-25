@@ -146,7 +146,7 @@ const secondCopy = (value) => ({
   counters: Object.fromEntries(Object.entries(value.counters).filter(([name]) => name.startsWith('second_copy'))),
   signals: value.signals
     .filter((signal) => signal.code.startsWith('second_copy'))
-    .map((signal) => [signal.severity, signal.code, signal.metrics]),
+    .map((signal) => [signal.code, signal.metrics]),
 });
 
 test('Ops: the counters once a copy completed, second_copy_failed with its code, second_copy_stale after 36 hours', () => {
@@ -168,11 +168,11 @@ test('Ops: the counters once a copy completed, second_copy_failed with its code,
   });
   assert.equal(status(copied).health, 'ok');
   assert.deepEqual(secondCopy(status({ ...copied, status: 'failed', code: 'storage_error' })).signals, [
-    ['warning', 'second_copy_failed', { storage_error: 1 }],
+    ['second_copy_failed', { storage_error: 1 }],
   ]);
   const old = { ...copied, backup_at: NOW - SECOND_COPY_STALE_MS - 1000 };
   assert.deepEqual(secondCopy(status(old)).signals, [
-    ['warning', 'second_copy_stale', { age_seconds: SECOND_COPY_STALE_MS / 1000 + 1, has_copy: 1 }],
+    ['second_copy_stale', { age_seconds: SECOND_COPY_STALE_MS / 1000 + 1, has_copy: 1 }],
   ]);
   assert.equal(status(old).health, 'degraded');
   const none = {
@@ -184,7 +184,7 @@ test('Ops: the counters once a copy completed, second_copy_failed with its code,
   };
   assert.deepEqual(secondCopy(status(none)), {
     counters: {},
-    signals: [['warning', 'second_copy_stale', { has_copy: 0 }]],
+    signals: [['second_copy_stale', { has_copy: 0 }]],
   });
   assert.equal(SECOND_COPY_STALE_MS, 36 * HOUR, "backup_stale's own bound (alerts.ts)");
 });
@@ -668,7 +668,7 @@ test("on a new account the old account's snapshots are held for 60 days while Op
   };
   const warning = held(NOW, retentionHold(env, kv, NOW));
   assert.deepEqual(secondCopy(warning).signals, [
-    ['warning', 'second_copy_retention_held', { lineage_changed: 1, hold_days_left: 60 }],
+    ['second_copy_retention_held', { lineage_changed: 1, hold_days_left: 60 }],
   ]);
   assert.equal(warning.health, 'degraded');
   assert.deepEqual(secondCopy(held(NOW + LINEAGE_HOLD_MS, retentionHold(env, kv, NOW))).signals, []);

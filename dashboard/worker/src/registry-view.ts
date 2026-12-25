@@ -74,12 +74,6 @@ export function registryView(build: string, registry: RegistryDef = REGISTRY): R
       url: entry.url,
       access: entry.access,
       tile_metric: tileMetricView(entry.tile_metric),
-      app_only_signals: [
-        ...(entry.app_only_signals ?? []),
-        ...registry.signals.flatMap((card) =>
-          card.source === entry.id && card.stage === undefined ? [card.code] : [],
-        ),
-      ],
       order: entry.order,
       status_type: entry.status.type,
       host: hostOf(entry.url),

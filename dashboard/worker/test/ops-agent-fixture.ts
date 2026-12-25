@@ -199,7 +199,7 @@ export interface Opening extends ItemUpdate {
 export function open({ inbox }: Pick<Ops, 'inbox'>, code: string, given: Opening = {}): Item {
   const { app = APP, object = '', evidence = NO_EVIDENCE, at: opened = NOW - HOUR, ...changes } = given;
   const item = inbox.create(
-    { app, code, object, severity: 'warning', signature: code, evidence, linked_to: null, linked_until: null },
+    { app, code, object, signature: code, evidence, linked_to: null, linked_until: null },
     opened,
   );
   return inbox.update(item, { handler: 'claude', ...changes });

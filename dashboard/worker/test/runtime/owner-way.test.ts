@@ -108,7 +108,7 @@ it('takes a yes to wider access only on Home, with a passkey proof for exactly t
 
 it('asks the owner for a step only they can take, looks again when they say it is done, and leaves what follows from it', async () => {
   r = await Repairs.start();
-  const at = (code: string) => ({ ...signal(code), severity: 'critical' }) as const;
+  const at = (code: string) => ({ ...signal(code) }) as const;
   await r.reports('mailsort', at('gmail_auth_failed'), signal('sync_stale'));
   await r.tick(T, T + 30 * MIN);
   expect(await r.held('gmail_auth_failed')).toBe('owner new');

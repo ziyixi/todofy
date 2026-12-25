@@ -574,10 +574,9 @@ describe('pause_capture through the Ops entrypoint', () => {
     ]);
     const status = (await h.opsStatus()) as {
       health: string;
-      signals: { code: string; severity: string; metrics: Record<string, number> }[];
+      signals: { code: string; metrics: Record<string, number> }[];
     };
     expect(status.signals.find((signal) => signal.code === 'op_paused')).toMatchObject({
-      severity: 'info',
       metrics: { seconds_left: 7200 },
     });
 

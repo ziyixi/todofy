@@ -187,12 +187,10 @@
     "signals": [
       {
         "code": "backup_failed",
-        "severity": "warning",
         "metrics": {}
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "age_seconds": 345600,
           "has_backup": 1
@@ -261,7 +259,6 @@
     "signals": [
       {
         "code": "endpoint_blocked",
-        "severity": "critical",
         "metrics": {
           "waiting_deliveries": 3,
           "current_blocked": 1,
@@ -271,7 +268,6 @@
       },
       {
         "code": "capacity_70",
-        "severity": "warning",
         "metrics": {
           "used_bytes": 3865470566,
           "logical_bytes": 3758096384,
@@ -283,7 +279,6 @@
       },
       {
         "code": "guard_shed",
-        "severity": "info",
         "metrics": {
           "seconds_left": 32100
         }
@@ -335,7 +330,6 @@
     "signals": [
       {
         "code": "maintenance_mode",
-        "severity": "critical",
         "metrics": {}
       }
     ],
@@ -416,12 +410,10 @@
     "signals": [
       {
         "code": "backup_failed",
-        "severity": "warning",
         "metrics": {}
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "age_seconds": 345660,
           "has_backup": 1
@@ -477,28 +469,24 @@
     "signals": [
       {
         "code": "gmail_auth_failed",
-        "severity": "critical",
         "metrics": {
           "failures": 3
         }
       },
       {
         "code": "breaker_tripped",
-        "severity": "warning",
         "metrics": {
           "applied_today": 150
         }
       },
       {
         "code": "ai_quota_exhausted",
-        "severity": "warning",
         "metrics": {
           "deferred": 0
         }
       },
       {
         "code": "guard_shed",
-        "severity": "warning",
         "metrics": {
           "seconds_left": 39600
         }
@@ -651,7 +639,6 @@
     "signals": [
       {
         "code": "items_rejected",
-        "severity": "critical",
         "metrics": {
           "count": 3,
           "cause_invalid_item": 3
@@ -659,14 +646,12 @@
       },
       {
         "code": "no_captures",
-        "severity": "critical",
         "metrics": {
           "visits": 12
         }
       },
       {
         "code": "reads_over_budget",
-        "severity": "critical",
         "metrics": {
           "rows_read": 1000000,
           "budget": 1500000
@@ -674,7 +659,6 @@
       },
       {
         "code": "archive_behind",
-        "severity": "warning",
         "metrics": {
           "hours": 26
         },
@@ -682,7 +666,6 @@
       },
       {
         "code": "device_stale",
-        "severity": "warning",
         "metrics": {
           "count": 1,
           "hours": 30
@@ -691,7 +674,6 @@
       },
       {
         "code": "storage_high",
-        "severity": "warning",
         "metrics": {
           "used_mib": 870,
           "budget_mib": 900
@@ -699,7 +681,6 @@
       },
       {
         "code": "upload_over_budget",
-        "severity": "warning",
         "metrics": {}
       }
     ],
@@ -762,7 +743,6 @@
     "signals": [
       {
         "code": "status_unavailable",
-        "severity": "critical",
         "metrics": {}
       }
     ],
@@ -829,14 +809,12 @@
     "signals": [
       {
         "code": "attention",
-        "severity": "critical",
         "metrics": {
           "count": 2
         }
       },
       {
         "code": "gemini_budget_80",
-        "severity": "critical",
         "metrics": {
           "used_tokens": 2460000,
           "reserved_tokens": 12000,
@@ -846,7 +824,6 @@
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "age_seconds": 792000,
           "has_backup": 1
@@ -854,7 +831,6 @@
       },
       {
         "code": "guard_shed",
-        "severity": "info",
         "metrics": {
           "seconds_left": 32400
         }
@@ -939,7 +915,6 @@
     "signals": [
       {
         "code": "scheduler_stale",
-        "severity": "critical",
         "metrics": {
           "hours": 13
         },
@@ -947,7 +922,6 @@
       },
       {
         "code": "watches_broken",
-        "severity": "critical",
         "metrics": {
           "count": 2,
           "cause_http_error": 1,
@@ -957,12 +931,10 @@
       },
       {
         "code": "backup_failed",
-        "severity": "warning",
         "metrics": {}
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "age_seconds": 345600,
           "has_backup": 1
@@ -970,7 +942,6 @@
       },
       {
         "code": "guard_shed",
-        "severity": "info",
         "metrics": {
           "seconds_left": 39600
         }
@@ -1128,85 +1099,6 @@
   "read/invalid/OpsStatus/mail-content-in-metric.json": null,
   "read/invalid/OpsStatus/missing-guard.json": null,
   "read/invalid/OpsStatus/offset-timestamp.json": null,
-  "read/invalid/OpsStatus/signal-severity-null.json": {
-    "version": "ops-v1",
-    "app": "todofy",
-    "generated_at": "2026-09-29T15:00:00Z",
-    "health": "degraded",
-    "modes": {
-      "maintenance": false,
-      "processing_paused": false,
-      "force_pause_todoist": false,
-      "reminder_enabled": true,
-      "backup_active": false
-    },
-    "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-30T00:00:00Z",
-      "set_at": "2026-09-29T14:05:00Z",
-      "deferred": [
-        "weekly_backup",
-        "retention",
-        "metrics_rollup",
-        "gtd_snapshot"
-      ]
-    },
-    "signals": [
-      {
-        "code": "attention",
-        "severity": "critical",
-        "metrics": {
-          "count": 2
-        }
-      },
-      {
-        "code": "backup_stale",
-        "severity": "warning",
-        "metrics": {
-          "age_seconds": 792000,
-          "has_backup": 1
-        }
-      },
-      {
-        "code": "gemini_budget_80",
-        "severity": "critical",
-        "metrics": {
-          "used_tokens": 2460000,
-          "reserved_tokens": 12000,
-          "budget_tokens": 3000000,
-          "percent": 82.4
-        }
-      },
-      {
-        "code": "guard_shed",
-        "severity": "info",
-        "metrics": {
-          "seconds_left": 32400
-        }
-      }
-    ],
-    "counters": {
-      "active_events": 2,
-      "attention_events": 2,
-      "received_24h": 63,
-      "oldest_due_age_seconds": 0,
-      "gemini_used_tokens": 2460000,
-      "gemini_reserved_tokens": 12000,
-      "gemini_token_budget": 3000000,
-      "gemini_calls": 64,
-      "todoist_window_calls": 3,
-      "todoist_window_limit": 1000,
-      "backup_age_seconds": 792000
-    },
-    "last_backup_at": "2026-09-20T10:00:04Z",
-    "ui_url": "https://todofy.example.com/",
-    "capabilities": [
-      "canary_consumer",
-      "guard",
-      "ops_digest"
-    ]
-  },
   "read/invalid/OpsStatus/string-mode.json": null,
   "read/invalid/SetGuardInput/free-text-reason.json": null,
   "read/invalid/SetGuardInput/level-null.json": null,

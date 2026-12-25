@@ -139,11 +139,10 @@ describe('capabilityConditions', () => {
   it('warns for a backup unreported for 26 hours', () => {
     expect(CAPABILITY_DEADLINE_HOURS.backup).toBe(26);
     expect(at(26)).toEqual([
-      { source: 'demo', code: 'capability_unreported', severity: 'warning', metrics: { backup_unreported_hours: 26 } },
+      { source: 'demo', code: 'capability_unreported', metrics: { backup_unreported_hours: 26 } },
       {
         source: 'vps-demo',
         code: 'capability_unreported',
-        severity: 'warning',
         metrics: { backup_unreported_hours: 26 },
       },
     ]);

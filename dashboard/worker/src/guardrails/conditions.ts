@@ -25,7 +25,7 @@ export function guardConditions(
   now: number,
 ): InboxCondition[] {
   if (switches.effective('agent_mode', state) !== 'allow_t1' || !wake.unanswered(now)) return [];
-  return [{ source: HOME_SOURCE, code: REPAIR_UNANSWERED_CODE, severity: 'warning', metrics: {} }];
+  return [{ source: HOME_SOURCE, code: REPAIR_UNANSWERED_CODE, metrics: {} }];
 }
 
 /**

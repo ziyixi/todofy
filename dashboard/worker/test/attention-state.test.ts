@@ -56,9 +56,9 @@ function fixture() {
 const item = (code: string): AttentionItem => ({
   source: 'newsletter',
   code,
-  severity: 'warning',
   since: null,
   metrics: {},
+  loss: 'later',
   target: { view: 'ops', entry: 'newsletter' },
 });
 type Metrics = AttentionItem['metrics'];
@@ -88,14 +88,7 @@ describe('what makes a condition a new occurrence', () => {
       { count: 32, unknown_revision: 34 },
       { count: 34, unknown_revision: 35 },
     ],
-    [
-      "an older Fleet's batch's revision, not its count",
-      'newsletter_unknown',
-      { unknown_count: 34, unknown_revision: 34 },
-      { unknown_count: 32, unknown_revision: 34 },
-      { unknown_count: 34, unknown_revision: 35 },
-    ],
-    ["a batch's count without a revision", 'newsletter_unknown', { unknown_count: 32 }, {}, { unknown_count: 33 }],
+    ["a batch's count without a revision", 'newsletter_side_effect_unknown', { count: 32 }, {}, { count: 33 }],
   ] as [string, string, Metrics, Metrics, Metrics][])('%s (%s)', (_case, code, first, same, other) => {
     const of = (metrics: Metrics) => signature({ ...item(code), metrics });
     expect(of({ ...first, ...same })).toBe(of(first));
@@ -114,7 +107,7 @@ describe('what makes a condition a new occurrence', () => {
       expect(at(code, later, source), code).not.toBe(at(code, first, source));
     expect(at('host_stale', later)).toBe(at('host_stale', first));
     const warning = item('host_stale');
-    expect(signature({ ...warning, severity: 'critical' })).toBe(signature(warning));
+    expect(signature({ ...warning })).toBe(signature(warning));
     expect(signature({ ...warning, observed: 'critical' })).not.toBe(signature({ ...warning, observed: 'warning' }));
   });
 
@@ -249,11 +242,6 @@ describe('Newsletter batch items', () => {
     expect(
       newsletterBatchCleared('newsletter_side_effect_unknown', { ...counters, unknown_delivery: 1, unknown_count: 6 }),
     ).toBe(false);
-    // The older batch counts every record.
-    expect(newsletterBatchCleared('newsletter_unknown', counters)).toBe(false);
-    expect(newsletterBatchCleared('newsletter_unknown', { ...ZERO, unknown_count: 0, unknown_revision: 45 })).toBe(
-      true,
-    );
   });
 
   it('counts every record of a status that does not classify them, as Fleet does', () => {
@@ -264,7 +252,6 @@ describe('Newsletter batch items', () => {
       true,
     );
     expect(newsletterBatchCleared('newsletter_side_effect_unknown', {})).toBe(false);
-    expect(newsletterBatchCleared('newsletter_unknown', {})).toBe(false);
   });
 });
 

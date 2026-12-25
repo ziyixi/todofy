@@ -10,6 +10,7 @@ import { ITEMS_TABLE } from './items/schema.ts';
 import { HISTORY_END, HISTORY_PREFIX, releaseHistoryView, type CommitRow } from './release-history.ts';
 import { pollLedger, storedLedger, VIEW_BUDGET, type LedgerDoc, type LedgerPoll } from './release-ledger.ts';
 import { releasesView } from './releases-view.ts';
+import { lossOf } from './signal-cards.ts';
 import { HomeViews } from './state-views.ts';
 import {
   OVERVIEW_ITEMS_MAX,
@@ -117,12 +118,12 @@ export abstract class HomeOverview extends HomeViews {
       map: this.map,
       days: this.statusDays.days(overviewFirstDay(now), utcDay(now)),
       statuses: input.statuses,
-      items: this.rows<ItemRow & Record<string, SqlStorageValue>>(
-        `SELECT app, code, severity, active, opened_at, last_seen FROM ${ITEMS_TABLE}
+      items: this.rows<Omit<ItemRow, 'loss'> & Record<string, SqlStorageValue>>(
+        `SELECT app, code, active, opened_at, last_seen FROM ${ITEMS_TABLE}
          WHERE last_seen >= ? ORDER BY opened_at DESC LIMIT ?`,
         overviewStart(now),
         OVERVIEW_ITEMS_MAX,
-      ),
+      ).map((item) => ({ ...item, loss: lossOf(this.registry.signals, item.app, item.code) })),
     });
     return JSON.stringify(overview);
   }

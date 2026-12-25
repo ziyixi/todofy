@@ -30,7 +30,6 @@ import {
   type Item,
   type Scalar,
 } from './schema.ts';
-import type { OpsSeverity } from '../api-types.ts';
 
 export type ItemStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 export type ItemOutcome =
@@ -86,14 +85,12 @@ interface ItemRow extends Record<string, SqlStorageValue> {
   app: string;
   code: string;
   object: string;
-  severity: string;
   state: string;
   etag: string;
   signature: string;
   active: number;
   first_seen: number;
   opened_at: number;
-  critical_at: number | null;
   last_seen: number;
   state_at: number;
   harmless_until: number | null;
@@ -147,14 +144,12 @@ function fromRow(row: ItemRow): Item {
     app: row.app,
     code: row.code,
     object: row.object,
-    severity: row.severity as OpsSeverity,
     state: row.state as Item['state'],
     etag: row.etag,
     signature: row.signature,
     active: row.active === 1,
     first_seen: row.first_seen,
     opened_at: row.opened_at,
-    critical_at: row.critical_at,
     last_seen: row.last_seen,
     state_at: row.state_at,
     harmless_until: row.harmless_until,
@@ -381,27 +376,22 @@ export class ItemStore {
    * sighting is `firstSeen` (a tick before it opened, when the projection waited for its condition to persist).
    */
   create(
-    fields: Pick<
-      Item,
-      'app' | 'code' | 'object' | 'severity' | 'signature' | 'evidence' | 'linked_to' | 'linked_until'
-    >,
+    fields: Pick<Item, 'app' | 'code' | 'object' | 'signature' | 'evidence' | 'linked_to' | 'linked_until'>,
     now: number,
     firstSeen = now,
   ): Item {
     const row = this.readRows<ItemRow>(
-      `INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
-        critical_at, last_seen, state_at, attempts, evidence, linked_to, linked_until, openings)
-        VALUES (?, ?, ?, ?, 'new', ?, ?, 1, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)
+      `INSERT INTO ops_items (app, code, object, state, etag, signature, active, first_seen, opened_at, last_seen,
+        state_at, evidence, linked_to, linked_until, openings)
+        VALUES (?, ?, ?, 'new', ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING *`,
       fields.app,
       fields.code,
       fields.object,
-      fields.severity,
       newEtag(),
       fields.signature,
       Math.min(firstSeen, now),
       now,
-      fields.severity === 'critical' ? now : null,
       now,
       now,
       JSON.stringify(fields.evidence),

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { rollupAttention, sortAttention } from '../src/attention-rollup.ts';
 
-const warning = { severity: 'warning' } as const;
-const critical = { severity: 'critical' } as const;
-const observedUnknown = { severity: 'warning', observed: 'unknown' } as const;
+const warning = { loss: 'later' } as const;
+const critical = { loss: 'now' } as const;
+const observedUnknown = { loss: 'later', observed: 'unknown' } as const;
 
 describe('attention rollup (evaluation, dispositions and the UI cache share it)', () => {
   it('is ok when every item was dismissed (no open item is left)', () => {

@@ -212,9 +212,9 @@ function businessSources() {
             item: {
               source: 'recall',
               code: 'archive_not_connected',
-              severity: 'warning',
               since: at,
               metrics: {},
+              loss: 'later',
               target: { view: 'ops', entry: 'recall' },
             },
           },

@@ -56,6 +56,15 @@ copied_source_files(
     visibility = ["//visibility:public"],
 )
 
+# What the check on GitHub that looks for a stopped Home (//dashboard/deploy:watch-home.ts) shares with Home.
+copied_source_files(
+    name = "watch_home_sources",
+    srcs = [
+        "guardrails/wake-call.ts",
+        "round-stamp.ts",
+    ],
+)
+
 filegroup(
     name = "generated_reports",
     srcs = [

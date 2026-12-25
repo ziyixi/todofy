@@ -882,12 +882,11 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     try {
       const broken = (await (await ops.fetch(origin)).json()) as {
         counters: Record<string, number>;
-        signals: { code: string; severity: string; metrics: Record<string, number> }[];
+        signals: { code: string; metrics: Record<string, number> }[];
       };
       expect(broken.counters.budget_calls_over_bound_month).toBe(1);
       expect(broken.signals).toContainEqual({
         code: 'budget_premise_broken',
-        severity: 'warning',
         metrics: { calls_over_bound: 1, batches_over_reservation: 0 },
       });
     } finally {

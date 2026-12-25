@@ -6,7 +6,6 @@
         "item": {
           "source": "mail-hero",
           "code": "endpoint_blocked",
-          "severity": "critical",
           "since": "2026-09-29T10:02:11.000Z",
           "metrics": {
             "waiting_deliveries": 3,
@@ -29,7 +28,6 @@
         "item": {
           "source": "watch",
           "code": "scheduler_stale",
-          "severity": "critical",
           "since": "2026-10-01T01:00:00Z",
           "metrics": {
             "hours": 13
@@ -50,7 +48,6 @@
         "item": {
           "source": "watch",
           "code": "watches_broken",
-          "severity": "critical",
           "since": "2026-09-26T14:00:00Z",
           "metrics": {
             "count": 2,
@@ -73,7 +70,6 @@
         "item": {
           "source": "todofy",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -91,7 +87,6 @@
         "item": {
           "source": "links",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -109,7 +104,6 @@
         "item": {
           "source": "notion-publish",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -127,7 +121,6 @@
         "item": {
           "source": "newsletter",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -145,7 +138,6 @@
         "item": {
           "source": "fleet",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -163,7 +155,6 @@
         "item": {
           "source": "mailsort",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -181,7 +172,6 @@
         "item": {
           "source": "recall",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -199,7 +189,6 @@
         "item": {
           "source": "tasks",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -217,7 +206,6 @@
         "item": {
           "source": "personal-mcp",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -235,7 +223,6 @@
         "item": {
           "source": "codex-gateway",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -253,7 +240,6 @@
         "item": {
           "source": "model-router",
           "code": "unreachable",
-          "severity": "warning",
           "since": null,
           "metrics": {},
           "target": {
@@ -271,7 +257,6 @@
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -287,7 +272,6 @@
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
-          "severity": "warning",
           "since": "2026-09-28T22:40:00.000Z",
           "metrics": {
             "used_bytes": 3865470566,
@@ -312,7 +296,6 @@
         "item": {
           "source": "watch",
           "code": "backup_failed",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -329,7 +312,6 @@
         "item": {
           "source": "watch",
           "code": "backup_stale",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
             "age_seconds": 345600,
@@ -369,12 +351,10 @@
         "top_signals": [
           {
             "code": "endpoint_blocked",
-            "severity": "critical",
             "since": "2026-09-29T10:02:11.000Z"
           },
           {
             "code": "capacity_70",
-            "severity": "warning",
             "since": "2026-09-28T22:40:00.000Z"
           }
         ],
@@ -411,17 +391,14 @@
         "top_signals": [
           {
             "code": "scheduler_stale",
-            "severity": "critical",
             "since": "2026-10-01T01:00:00Z"
           },
           {
             "code": "watches_broken",
-            "severity": "critical",
             "since": "2026-09-26T14:00:00Z"
           },
           {
             "code": "backup_failed",
-            "severity": "warning",
             "since": null
           }
         ],
@@ -621,7 +598,6 @@
         "item": {
           "source": "mail-hero",
           "code": "endpoint_blocked",
-          "severity": "critical",
           "since": "2026-09-29T10:02:11.000Z",
           "metrics": {
             "waiting_deliveries": 3,
@@ -644,7 +620,6 @@
         "item": {
           "source": "watch",
           "code": "scheduler_stale",
-          "severity": "critical",
           "since": "2026-10-01T01:00:00Z",
           "metrics": {
             "hours": 13
@@ -665,7 +640,6 @@
         "item": {
           "source": "watch",
           "code": "watches_broken",
-          "severity": "critical",
           "since": "2026-09-26T14:00:00Z",
           "metrics": {
             "count": 2,
@@ -688,7 +662,6 @@
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -704,7 +677,6 @@
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
-          "severity": "warning",
           "since": "2026-09-28T22:40:00.000Z",
           "metrics": {
             "used_bytes": 3865470566,
@@ -729,7 +701,6 @@
         "item": {
           "source": "watch",
           "code": "backup_failed",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -746,7 +717,6 @@
         "item": {
           "source": "watch",
           "code": "backup_stale",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
             "age_seconds": 345600,
@@ -766,7 +736,6 @@
         "item": {
           "source": "codex-gateway",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -785,7 +754,6 @@
         "item": {
           "source": "fleet",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -804,7 +772,6 @@
         "item": {
           "source": "links",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -823,7 +790,6 @@
         "item": {
           "source": "mailsort",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -842,7 +808,6 @@
         "item": {
           "source": "model-router",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -861,7 +826,6 @@
         "item": {
           "source": "newsletter",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -880,7 +844,6 @@
         "item": {
           "source": "notion-publish",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -899,7 +862,6 @@
         "item": {
           "source": "personal-mcp",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -918,7 +880,6 @@
         "item": {
           "source": "recall",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -937,7 +898,6 @@
         "item": {
           "source": "tasks",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -956,7 +916,6 @@
         "item": {
           "source": "todofy",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -984,7 +943,6 @@
     "item": {
       "source": "mail-hero",
       "code": "endpoint_blocked",
-      "severity": "critical",
       "since": "2026-09-29T10:02:11.000Z",
       "metrics": {
         "waiting_deliveries": 3,
@@ -1010,7 +968,6 @@
         "item": {
           "source": "watch",
           "code": "scheduler_stale",
-          "severity": "critical",
           "since": "2026-10-01T01:00:00Z",
           "metrics": {
             "hours": 13
@@ -1031,7 +988,6 @@
         "item": {
           "source": "watch",
           "code": "watches_broken",
-          "severity": "critical",
           "since": "2026-09-26T14:00:00Z",
           "metrics": {
             "count": 2,
@@ -1054,7 +1010,6 @@
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -1070,7 +1025,6 @@
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
-          "severity": "warning",
           "since": "2026-09-28T22:40:00.000Z",
           "metrics": {
             "used_bytes": 3865470566,
@@ -1095,7 +1049,6 @@
         "item": {
           "source": "watch",
           "code": "backup_failed",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -1112,7 +1065,6 @@
         "item": {
           "source": "watch",
           "code": "backup_stale",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
             "age_seconds": 345600,
@@ -1132,7 +1084,6 @@
         "item": {
           "source": "codex-gateway",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1151,7 +1102,6 @@
         "item": {
           "source": "fleet",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1170,7 +1120,6 @@
         "item": {
           "source": "links",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1189,7 +1138,6 @@
         "item": {
           "source": "mailsort",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1208,7 +1156,6 @@
         "item": {
           "source": "model-router",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1227,7 +1174,6 @@
         "item": {
           "source": "newsletter",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1246,7 +1192,6 @@
         "item": {
           "source": "notion-publish",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1265,7 +1210,6 @@
         "item": {
           "source": "personal-mcp",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1284,7 +1228,6 @@
         "item": {
           "source": "recall",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1303,7 +1246,6 @@
         "item": {
           "source": "tasks",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1322,7 +1264,6 @@
         "item": {
           "source": "todofy",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 2
@@ -1347,7 +1288,6 @@
         "item": {
           "source": "watch",
           "code": "watches_broken",
-          "severity": "critical",
           "since": "2026-09-26T14:00:00Z",
           "metrics": {
             "count": 3
@@ -1388,12 +1328,10 @@
         "top_signals": [
           {
             "code": "endpoint_blocked",
-            "severity": "critical",
             "since": "2026-09-29T10:02:11.000Z"
           },
           {
             "code": "capacity_70",
-            "severity": "warning",
             "since": "2026-09-28T22:40:00.000Z"
           }
         ],
@@ -1430,17 +1368,14 @@
         "top_signals": [
           {
             "code": "scheduler_stale",
-            "severity": "critical",
             "since": "2026-10-01T01:00:00Z"
           },
           {
             "code": "watches_broken",
-            "severity": "critical",
             "since": "2026-09-26T14:00:00Z"
           },
           {
             "code": "backup_failed",
-            "severity": "warning",
             "since": null
           }
         ],
@@ -1640,7 +1575,6 @@
         "item": {
           "source": "watch",
           "code": "scheduler_stale",
-          "severity": "critical",
           "since": "2026-10-01T01:00:00Z",
           "metrics": {
             "hours": 13
@@ -1661,7 +1595,6 @@
         "item": {
           "source": "dashboard",
           "code": "usage_not_configured",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -1677,7 +1610,6 @@
         "item": {
           "source": "mail-hero",
           "code": "capacity_70",
-          "severity": "warning",
           "since": "2026-09-28T22:40:00.000Z",
           "metrics": {
             "used_bytes": 3865470566,
@@ -1702,7 +1634,6 @@
         "item": {
           "source": "watch",
           "code": "backup_failed",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {},
           "target": {
@@ -1719,7 +1650,6 @@
         "item": {
           "source": "watch",
           "code": "backup_stale",
-          "severity": "warning",
           "since": "2026-10-01T14:00:00.000Z",
           "metrics": {
             "age_seconds": 345600,
@@ -1739,7 +1669,6 @@
         "item": {
           "source": "codex-gateway",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1758,7 +1687,6 @@
         "item": {
           "source": "fleet",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1777,7 +1705,6 @@
         "item": {
           "source": "links",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1796,7 +1723,6 @@
         "item": {
           "source": "mailsort",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1815,7 +1741,6 @@
         "item": {
           "source": "model-router",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1834,7 +1759,6 @@
         "item": {
           "source": "newsletter",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1853,7 +1777,6 @@
         "item": {
           "source": "notion-publish",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1872,7 +1795,6 @@
         "item": {
           "source": "personal-mcp",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1891,7 +1813,6 @@
         "item": {
           "source": "recall",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1910,7 +1831,6 @@
         "item": {
           "source": "tasks",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1929,7 +1849,6 @@
         "item": {
           "source": "todofy",
           "code": "app_unreachable",
-          "severity": "critical",
           "since": "2026-10-01T14:30:00.000Z",
           "metrics": {
             "consecutive_failures": 3
@@ -1948,7 +1867,6 @@
         "item": {
           "source": "watch",
           "code": "watches_broken",
-          "severity": "critical",
           "since": "2026-09-26T14:00:00Z",
           "metrics": {
             "count": 3

@@ -176,8 +176,8 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
 (`OPS_LIMITS.statusMinIntervalSeconds`).
 
 - `health`: `down` when maintenance mode is on or the snapshot could not be read (signal
-  `status_unavailable`, `counters` then empty); otherwise `degraded` when any signal is `warning` or
-  `critical`; otherwise `ok` (`info` signals allowed). An app that can still be read during maintenance reports
+  `status_unavailable`, `counters` then empty); otherwise `degraded` when any signal costs the owner something (its
+  card's `loss` is `now` or `later`); otherwise `ok`. An app that can still be read during maintenance reports
   `maintenance_mode` and keeps its other observations.
 - `modes`: booleans; `maintenance` always present. Mail Hero: `force_send_paused` (deployment variable),
   `send_paused` (owner switch), `forwarding` (mode forward with a current endpoint), `backup_active`.
@@ -195,7 +195,7 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   stays the hard bound: an app acts on the stricter of it and the runtime state an operation of its catalog sets
   (IMPLEMENTATION.md §1), and that state is reported as the signal `op_paused`, never as a mode.
 - `guard`: the effective `GuardState` (below).
-- `signals`: active conditions only, at most 16, sorted by severity (critical first) then code. `metrics`
+- `signals`: active conditions only, at most 16, sorted by what they cost the owner (their cards' `loss`, `now` first), then code. `metrics`
   are numbers only; `since` when the app tracks the start of the episode.
 - `counters`: numbers only, at most 32 keys; a counter the app could not read is left out.
 - `last_backup_at`: the app's last complete backup, or null.
@@ -211,8 +211,8 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
 
 The codes an app may report are its cards, `[[signals]]` in its `app.toml` and in the `plugin.toml` of the plugins it
 uses ([Signals](../../docs/service-catalog.md#signals)): each with its name, what it costs the owner, who repairs it and
-how. A card's `loss` decides the signal's severity (`now` is critical, `later` warning, `nothing` info), so the
-same code never weighs differently in two places. When exactly a code is raised stands with the code that raises it.
+how. How bad a signal is stands there alone, so the same code never weighs differently in two places: the field `severity`
+of earlier releases is retired (`proto/retired.json`), and a reader ignores it. When exactly a code is raised stands with the code that raises it.
 
 Counter names are listed per app in `IMPLEMENTATION.md`. New codes and counters may be added in ops-v1;
 the dashboard shows unknown ones generically.
@@ -363,7 +363,7 @@ Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
   generically.
 - Anything else (a removed or retyped field, a changed meaning, a new required input) is `ops-v2`: a new
   entrypoint class `OpsV2` and a new directory, served next to `Ops` until the dashboard moved. That includes
-  a new value of any enum ops-v1 writes (`Health`, `Severity`, `GuardLevel`, each `State`): they are closed
+  a new value of any enum ops-v1 writes (`Health`, `GuardLevel`, each `State`): they are closed
   (`(common.wire.v1.closed)`), because the dashboard branches on every value, so every reader refuses an
   unknown one and `profile_breaking.py` refuses the change (`PROFILE_ENUM_CLOSED`). A changed value rule of an
   output (a format, a bound, a closed list) is refused too (`PROFILE_RULE_SAME`): older dashboards read newer

@@ -593,12 +593,6 @@ note = "控制台半小时一次的检查停了，或者每次都在处理事项
 test = "dashboard/faults/signals.fault.test.ts"
 
 [[signals]]
-from = "status"
-code = "guard_shed"
-note = "额度快用完了，控制台让几个应用推迟了不急的后台工作；到时间自己恢复。"
-test = "dashboard/faults/cloudflare.fault.test.ts"
-
-[[signals]]
 from = "backup"
 codes = ["backup_verify_failed", "restore_drill_failed", "restore_drill_stale"]
 

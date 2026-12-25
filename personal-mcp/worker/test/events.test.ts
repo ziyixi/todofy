@@ -310,9 +310,9 @@ it('baselines Home attention at head and excludes every Personal MCP issue ident
   const item = {
     source: 'recall',
     code: 'archive_not_connected',
-    severity: 'warning' as const,
     since: AT,
     metrics: { private_metric: 7 },
+    loss: 'later' as const,
     target: { view: 'ops' as const, entry: 'recall' },
   };
   const env = sourceEnv({
@@ -359,9 +359,9 @@ it('does not alert on dismissal or restore, and alerts on a new recurrence seque
   const item = {
     source: 'recall',
     code: 'archive_not_connected',
-    severity: 'warning' as const,
     since: AT,
     metrics: {},
+    loss: 'later' as const,
     target: { view: 'ops' as const, entry: 'recall' },
   };
   let current = snapshot({ head_seq: 9, attention: [{ occurrence_seq: 9, item }] });

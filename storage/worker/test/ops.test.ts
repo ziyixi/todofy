@@ -63,7 +63,7 @@ function status(value?: StatusFacts): wire.OpsStatus {
   fromWire(OpsStatusSchema, answer as never, { strict: true });
   return answer;
 }
-const codes = (answer: wire.OpsStatus) => answer.signals.map((signal) => [signal.code, signal.severity]);
+const codes = (answer: wire.OpsStatus) => answer.signals.map((signal) => signal.code);
 
 describe('the ops-v1 status', () => {
   it('reports a healthy store with its byte counters and the op_catalog capability', () => {
@@ -90,57 +90,53 @@ describe('the ops-v1 status', () => {
       health: 'down',
       capabilities: ['op_catalog'],
       counters: {},
-      signals: [{ code: 'status_unavailable', severity: 'critical' }],
+      signals: [{ code: 'status_unavailable' }],
     });
   });
 
   it('raises the quota, provider, scan, backup and restore signals, what is missing now first', () => {
     const quota = facts().quota;
     expect(codes(status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES * 0.8, state: 'warning' } })))).toEqual([
-      ['quota_warning', 'warning'],
+      'quota_warning',
     ]);
     const exceeded = status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
     expect(exceeded.signals).toEqual([
       {
         code: 'quota_exceeded',
-        severity: 'critical',
         metrics: { used_bytes: MAX_QUOTA_BYTES, limit_bytes: MAX_QUOTA_BYTES },
       },
     ]);
     expect(exceeded.health).toBe('degraded');
     // A provider error counts while it still occurs; a full Dropbox until a write succeeds after it.
     const error = (reason: string, time = NOW - 30_000) => ({ providerError: { reason, time } });
-    expect(codes(status(facts(error('CONNECTION_INVALID'))))).toEqual([['provider_connection_invalid', 'critical']]);
+    expect(codes(status(facts(error('CONNECTION_INVALID'))))).toEqual(['provider_connection_invalid']);
     expect(
       codes(status(facts({ ...error('INSUFFICIENT_SPACE'), lastSuccess: NOW, lastWriteSuccess: NOW - HOUR }))),
-    ).toEqual([['provider_insufficient_space', 'critical']]);
+    ).toEqual(['provider_insufficient_space']);
     expect(codes(status(facts({ ...error('INSUFFICIENT_SPACE'), lastWriteSuccess: NOW })))).toEqual([]);
-    expect(codes(status(facts(error('PROVIDER_RESPONSE_INVALID'))))).toEqual([['provider_error', 'warning']]);
+    expect(codes(status(facts(error('PROVIDER_RESPONSE_INVALID'))))).toEqual(['provider_error']);
     expect(codes(status(facts(error('CONNECTION_INVALID', NOW - HOUR))))).toEqual([]);
     const unavailable = status(facts(error('UNAVAILABLE')));
     expect(unavailable).toMatchObject({
       health: 'ok',
-      signals: [{ code: 'provider_unavailable', severity: 'info', metrics: { age_seconds: 30 } }],
+      signals: [{ code: 'provider_unavailable', metrics: { age_seconds: 30 } }],
     });
     expect(codes(status(facts({ connected: false, ...error('CONNECTION_INVALID') })))).toEqual([
-      ['provider_not_connected', 'critical'],
+      'provider_not_connected',
     ]);
     // No scan set the totals for a week, or ever.
     expect(status(facts({ quota: { ...quota, reconciled: NOW - SCAN_STALE_SIGNAL_MS - HOUR } })).signals).toEqual([
-      { code: 'scan_stale', severity: 'warning', metrics: { age_hours: 7 * 24 + 1, has_scan: 1 } },
+      { code: 'scan_stale', metrics: { age_hours: 7 * 24 + 1, has_scan: 1 } },
     ]);
     expect(status(facts({ quota: { ...quota, reconciled: 0 } })).signals).toEqual([
-      { code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } },
+      { code: 'scan_stale', metrics: { has_scan: 0 } },
     ]);
     expect(codes(status(facts({ connected: false, quota: { ...quota, reconciled: 0 } })))).toEqual([
-      ['provider_not_connected', 'critical'],
+      'provider_not_connected',
     ]);
     expect(
       codes(status(facts({ backup: { status: 'failed', last_backup_at: NOW - 80 * HOUR, last_key: '', since: 0 } }))),
-    ).toEqual([
-      ['backup_failed', 'warning'],
-      ['backup_stale', 'warning'],
-    ]);
+    ).toEqual(['backup_failed', 'backup_stale']);
     // Its own second copy: the counter Home reads, and the shared warnings.
     const copied = { status: 'ok', copied_at: NOW - HOUR, backup_at: NOW - HOUR, code: null, since: NOW } as const;
     expect(status(facts({ copy: copied }))).toMatchObject({
@@ -148,16 +144,10 @@ describe('the ops-v1 status', () => {
       signals: [],
     });
     const behind = { ...copied, status: 'failed', backup_at: NOW - 80 * HOUR, code: 'storage_not_connected' } as const;
-    expect(codes(status(facts({ copy: behind })))).toEqual([
-      ['second_copy_failed', 'warning'],
-      ['second_copy_stale', 'warning'],
-    ]);
+    expect(codes(status(facts({ copy: behind })))).toEqual(['second_copy_failed', 'second_copy_stale']);
     const restoring = status(facts({ restoring: true, quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
     expect(restoring).toMatchObject({ health: 'down', modes: { maintenance: true } });
-    expect(codes(restoring)).toEqual([
-      ['maintenance_mode', 'critical'],
-      ['quota_exceeded', 'critical'],
-    ]);
+    expect(codes(restoring)).toEqual(['maintenance_mode', 'quota_exceeded']);
   });
 });
 
@@ -193,10 +183,9 @@ describe('the restore drills in the status', () => {
     expect(warned.signals).toEqual([
       {
         code: 'restore_drill_failed',
-        severity: 'warning',
         metrics: { apps: 1, app_tasks: 1, reason_count_mismatch: 1 },
       },
-      { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1, app_storage: 1 } },
+      { code: 'restore_drill_stale', metrics: { apps: 1, app_storage: 1 } },
     ]);
     expect(warned.health).toBe('degraded');
   });
@@ -272,9 +261,7 @@ describe('refused application keys (src/refusals.ts)', () => {
     });
     noteRefused(store, 1, NOW);
     const warned = status(facts({ refused: refusedState(store) }));
-    expect(warned.signals).toEqual([
-      { code: 'machine_auth_refused', severity: 'warning', metrics: { refused: REFUSED_WARN } },
-    ]);
+    expect(warned.signals).toEqual([{ code: 'machine_auth_refused', metrics: { refused: REFUSED_WARN } }]);
     expect(warned.health).toBe('degraded');
     // The next UTC day keeps yesterday's count for the warning; the day after, both are gone.
     const tomorrow = NOW + 24 * HOUR;
@@ -287,7 +274,7 @@ describe('refused application keys (src/refusals.ts)', () => {
     };
     expect(refusedAt(tomorrow)).toEqual({
       today: 0,
-      signals: [{ code: 'machine_auth_refused', severity: 'warning', metrics: { refused: REFUSED_WARN } }],
+      signals: [{ code: 'machine_auth_refused', metrics: { refused: REFUSED_WARN } }],
     });
     noteRefused(store, 2, tomorrow);
     expect(refusedState(store)).toEqual({ day: '2026-11-29', count: 2, previous: REFUSED_WARN });

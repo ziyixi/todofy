@@ -313,7 +313,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     const ops = await harness.mf.getWorker('router-ops-probe');
     type Status = {
       counters: Record<string, number>;
-      signals: { code: string; severity: string; metrics: Record<string, number> }[];
+      signals: { code: string; metrics: Record<string, number> }[];
     };
     const status = (await (await ops.fetch(origin)).json()) as Status;
     const roundUsd = (microusd: number) => Math.round(microusd / 10_000) / 100;
@@ -328,13 +328,11 @@ describe('Monthly spend limits and caller policies on the Router', () => {
       expect.arrayContaining([
         {
           code: 'anthropic_spend_80',
-          severity: 'warning',
           metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
         },
-        { code: 'api_spend_limit', severity: 'critical', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
+        { code: 'api_spend_limit', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
         {
           code: 'caller_spend_limit',
-          severity: 'critical',
           metrics: {
             count: 3,
             caller_todofy: used('todofy', anthropic),
@@ -342,7 +340,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
             caller_console: used('console', consoleOpenAI),
           },
         },
-        { code: 'provider_auth_failed', severity: 'critical', metrics: { anthropic_auth_failures: 3 } },
+        { code: 'provider_auth_failed', metrics: { anthropic_auth_failures: 3 } },
       ]),
     );
     expect(status.signals.map((signal) => signal.code)).not.toContain('machine_credential_short');
@@ -363,7 +361,7 @@ it('accepts the optional previous Newsletter token and flags a short one', async
     expect((await list('synthetic-other-token')).status).toBe(401);
     const ops = await harness.mf.getWorker('router-ops-probe');
     const status = (await (await ops.fetch(origin)).json()) as { signals: { code: string }[] };
-    expect(status.signals).toContainEqual({ code: 'machine_credential_short', severity: 'warning', metrics: {} });
+    expect(status.signals).toContainEqual({ code: 'machine_credential_short', metrics: {} });
   } finally {
     await harness.dispose();
   }
