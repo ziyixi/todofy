@@ -6,98 +6,167 @@
       "code": "actions_ci_failed",
       "name": "ci",
       "overdue_hours": 0,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        5,
+        10,
+        15,
+        25,
+        30,
+        35,
+        45,
+        60,
+        90
+      ]
     },
     {
       "file": "deploy.yml",
       "code": "actions_deploy_failed",
       "name": "deploy",
       "overdue_hours": 24,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        5,
+        10,
+        15,
+        20,
+        40,
+        45,
+        60,
+        70,
+        200
+      ]
     },
     {
       "file": "deploy-state.yml",
       "code": "actions_deploy_state_failed",
       "name": "deploy_state",
       "overdue_hours": 30,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        5,
+        10
+      ]
     },
     {
       "file": "personal-cloud-reconcile.yml",
       "code": "actions_reconcile_failed",
       "name": "reconcile",
       "overdue_hours": 48,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        5,
+        15,
+        20,
+        60
+      ]
     },
     {
       "file": "private-ops.yml",
       "code": "actions_private_ops_failed",
       "name": "private_ops",
       "overdue_hours": 840,
-      "event": "schedule"
+      "event": "schedule",
+      "limit_minutes": [
+        5,
+        45,
+        200
+      ]
     },
     {
       "file": "content-config.yml",
       "code": "actions_content_config_failed",
       "name": "content_config",
       "overdue_hours": 0,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        10
+      ]
     },
     {
       "file": "settings.yml",
       "code": "actions_settings_failed",
       "name": "settings",
       "overdue_hours": 30,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        5
+      ]
     },
     {
       "file": "secrets-sync.yml",
       "code": "actions_secrets_sync_failed",
       "name": "secrets_sync",
       "overdue_hours": 24,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        10
+      ]
     },
     {
       "file": "code-backup.yml",
       "code": "actions_code_backup_failed",
       "name": "code_backup",
       "overdue_hours": 48,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        60
+      ]
     },
     {
       "file": "dependency-audit.yml",
       "code": "actions_dependency_audit_failed",
       "name": "dependency_audit",
       "overdue_hours": 48,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        10,
+        60
+      ]
     },
     {
       "file": "vps-drill.yml",
       "code": "actions_vps_drill_failed",
       "name": "vps_drill",
       "overdue_hours": 216,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        25,
+        90
+      ]
     },
     {
       "file": "account-drill.yml",
       "code": "actions_account_drill_failed",
       "name": "account_drill",
       "overdue_hours": 216,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        5,
+        30,
+        60
+      ]
     },
     {
       "file": "branch-cleanup.yml",
       "code": "actions_branch_cleanup_failed",
       "name": "branch_cleanup",
       "overdue_hours": 216,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        10
+      ]
     },
     {
       "file": "tasks-mac.yml",
       "code": "actions_tasks_mac_failed",
       "name": "tasks_mac",
       "overdue_hours": 0,
-      "event": ""
+      "event": "",
+      "limit_minutes": [
+        10,
+        40
+      ]
     }
   ],
   "enabled": [

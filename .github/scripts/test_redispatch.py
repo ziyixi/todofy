@@ -5,6 +5,7 @@ dispatch (github_workflows checks the bounds), and Deploy must run the script on
 """
 
 import contextlib
+import http.client
 import io
 import tempfile
 import unittest
@@ -121,6 +122,14 @@ class RedispatchTest(unittest.TestCase):
         self.assertEqual(sent.call_count, 1)
         self.assertEqual(sent.call_args.kwargs, {"timeout": redispatch.REQUEST_SECONDS})
 
+    def test_an_answer_that_breaks_off_is_a_failed_request(self) -> None:
+        broken = http.client.IncompleteRead(b"{")
+        with (
+            patch.object(redispatch.urllib.request, "urlopen", side_effect=broken),
+            self.assertRaisesRegex(redispatch.GithubError, "GITHUB_REQUEST_FAILED"),
+        ):
+            redispatch.github("token")("GET", "/x", None)
+
     def test_without_a_token_or_repository_it_fails(self):
         with (
             patch.dict("os.environ", {"GH_TOKEN": "", "GITHUB_REPOSITORY": "o/r"}),
@@ -142,8 +151,8 @@ class DeployJobTest(unittest.TestCase):
         checkout, step = job["steps"]
         self.assertEqual(checkout["with"]["persist-credentials"], False)
         self.assertEqual(
-            set(checkout["with"]["sparse-checkout"].split()),
-            {"/.github/scripts/redispatch.py", "/config/github-workflows.toml"},
+            {REPO / path[1:] for path in checkout["with"]["sparse-checkout"].split()},
+            {REPO / ".github/scripts/redispatch.py", redispatch.LIST, redispatch.HOME_COPY},
         )
         self.assertEqual(step["run"], "python3 .github/scripts/redispatch.py")
         self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})

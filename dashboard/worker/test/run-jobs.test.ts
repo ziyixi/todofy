@@ -6,20 +6,29 @@ import { formatMatches } from '@ziyixi/proto/wire-json';
 import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
 import { describe, expect, it } from 'vitest';
 import cases from './fixtures/run-jobs-cases.json';
-import { failedJobIds, runJobs, RUN_JOBS_NAMED_MAX } from '../src/run-jobs.ts';
+import { failedJobIds, outOfTime, runJobs, RUN_JOBS_NAMED_MAX } from '../src/run-jobs.ts';
 
 describe('the jobs of a failed run', () => {
-  it.each(cases.cases)('$name', ({ answer, expected }) => {
-    expect(runJobs(answer)).toEqual(expected);
+  const LIMITS = cases.limit_minutes;
+
+  it.each(cases.cases)('$name', ({ answer, expected, out_of_time: late }) => {
+    expect(runJobs(answer, LIMITS)).toEqual(expected);
+    expect(outOfTime(answer, LIMITS)).toBe(late);
+    // A workflow whose jobs may run longer: nothing it ended early was at a limit.
+    expect(outOfTime(answer, [60])).toBe(false);
   });
 
   it('are not known from an answer that is no listing of jobs', () => {
-    for (const answer of [null, [], 'text', {}, { jobs: {} }, { total_count: 1, jobs: ['text'] }])
-      expect(runJobs(answer), JSON.stringify(answer)).toBeNull();
+    for (const answer of [null, [], 'text', {}, { jobs: {} }, { total_count: 1, jobs: ['text'] }]) {
+      expect(runJobs(answer, LIMITS), JSON.stringify(answer)).toBeNull();
+      expect(outOfTime(answer, LIMITS), JSON.stringify(answer)).toBe(false);
+    }
   });
 
   it('are named by ids an item can hold, a step only when the job came to one', () => {
-    const named = cases.cases.map(({ answer }) => runJobs(answer)).map((jobs) => (jobs ? failedJobIds(jobs) : {}));
+    const named = cases.cases
+      .map(({ answer }) => runJobs(answer, LIMITS))
+      .map((jobs) => (jobs ? failedJobIds(jobs) : {}));
     expect(named[2]).toEqual({
       failed_job: 'Build-and-test',
       failed_step: 'Run-the-tests',

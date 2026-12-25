@@ -533,11 +533,6 @@ def idle_operations(root: Path, apps: Mapping[str, dict]) -> list[tuple[str, str
     return found
 
 
-# The cards no fault test proves yet. The file only shrinks: a new card names its test.
-BASELINE = "tools/service-catalog/signal_baseline.json"
-PRIVATE_BASELINE = "ops/signal_baseline.json"
-
-
 def unproven(signals: Signals) -> set[str]:
     """`<source>/<code>` of every card without a test."""
     return {card.key for card in signals.all() if card.test is None}
@@ -551,20 +546,6 @@ def missing_tests(signals: Signals, root: Path) -> list[str]:
         return path.is_file() and re.search(rf"\b{code}\b", path.read_text(encoding="utf-8")) is not None
 
     return [card.key for card in signals.all() if card.test is not None and not names(card.test, card.code)]
-
-
-def read_baseline(root: Path, name: str = BASELINE) -> set[str]:
-    if not (root / name).is_file():
-        return set()
-    data = json.loads((root / name).read_text(encoding="utf-8"))
-    known = data.get("unproven") if isinstance(data, dict) and set(data) == {"unproven"} else None
-    if not isinstance(known, list) or known != sorted(set(map(str, known))):
-        raise SignalError(name)
-    return set(known)
-
-
-def baseline_text(known: Iterable[str]) -> str:
-    return json.dumps({"unproven": sorted(known)}, ensure_ascii=False, indent=2) + "\n"
 
 
 # ---- what is written from the cards ----------------------------------------------------------------------------------

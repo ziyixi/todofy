@@ -167,6 +167,7 @@ describe('a read', () => {
       // When GitHub created the run, and Home's first read of the workflow.
       started_at: NOW - HOUR - 10 * MIN,
       watched_since: NOW,
+      passed: null,
     });
     const text = JSON.stringify(doc);
     for (const word of ['https:', 'github.com', 'synthetic', 'title', 'message', 'Synthetic'])
@@ -221,6 +222,7 @@ describe('a read', () => {
       unassigned_since: null,
       started_at: null,
       watched_since: NOW + 2 * HOUR,
+      passed: null,
     });
     expect(kept.workflows['ci.yml']).toEqual(doc.workflows['ci.yml']);
   });

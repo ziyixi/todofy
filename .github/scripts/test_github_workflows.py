@@ -68,6 +68,24 @@ class ListTest(unittest.TestCase):
                 self.assertIn(listed["watch"] if listed["watch"] != "home" else listed["file"], read)
 
 
+class LimitTest(unittest.TestCase):
+    def test_home_knows_the_time_limits_of_a_workflows_jobs_and_of_those_it_calls(self) -> None:
+        files = {
+            "outer.yml": "on: push\njobs:\n"
+            "  one:\n    timeout-minutes: 20\n"
+            "  two:\n    timeout-minutes: ${{ inputs.full && 90 || 20 }}\n"
+            "  three:\n    uses: ./.github/workflows/inner.yml\n",
+            "inner.yml": "on: workflow_call\njobs:\n  four:\n    timeout-minutes: 5\n  five: {}\n",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / ".github" / "workflows"
+            folder.mkdir(parents=True)
+            for name, text in files.items():
+                (folder / name).write_text(text)
+            copy = gw.home_copy([entry("outer.yml", "outer", watch="home")], Path(tmp))
+        self.assertEqual(copy["workflows"][0]["limit_minutes"], [5, 20, 90, 360])
+
+
 class RefusalTest(unittest.TestCase):
     def check(self, files: dict[str, str], listed: list[dict]) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,9 +144,9 @@ class RefusalTest(unittest.TestCase):
         listed = [entry("nightly.yml", "nightly", schedule=["5 4 * * *"], watch="home", overdue_hours=48)]
         listed[0]["redispatch_hours"] = 40
         self.assertEqual(self.check({"nightly.yml": SCHEDULED}, listed), [])
-        for hours in (5, 43, "40"):
+        for hours in (1, 43, "40"):
             listed[0]["redispatch_hours"] = hours
-            self.assertIn("redispatch_hours must be 6 to", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+            self.assertIn("redispatch_hours must be 2 to", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
         listed[0]["redispatch_hours"] = 40
         listed[0]["events"] = "schedule"
         self.assertIn("without events", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))

@@ -12,7 +12,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import catalog
 import completeness
-import signals
 
 PROFILE = """version = 1
 zone = "ziyixi.science"
@@ -299,20 +298,11 @@ class FindingTests(unittest.TestCase):
         self.assertEqual(Fixture(self).findings(), [])
 
     def test_a_card_names_the_fault_test_that_proves_it(self):
-        """A new card without one is a finding; one of the baseline is not, until it has one."""
         fixture = Fixture(self)
         fixture.demo(signals=card("sync_failed", extra=""))
-        unproven = [("PLATFORM_SIGNAL_UNPROVEN", "demo", "signals")]
-        self.assertEqual(fixture.findings(), unproven)
-        fixture.write(signals.BASELINE, signals.baseline_text(["demo/sync_failed"]))
+        self.assertEqual(fixture.findings(), [("PLATFORM_SIGNAL_UNPROVEN", "demo", "signals")])
+        fixture.demo(signals=card("sync_failed"))
         self.assertEqual(fixture.findings(), [])
-        # The baseline only shrinks: writing it drops the proved card and adds no new one.
-        fixture.demo(signals=card("sync_failed") + card("sync_late", extra=""))
-        self.assertEqual(sorted(fixture.findings()), [("PLATFORM_SIGNAL_BASELINE", "demo", "signals"), *unproven])
-        with contextlib.redirect_stdout(io.StringIO()):
-            completeness.main(["--root", str(fixture.root), "--write-baseline"])
-        self.assertEqual((fixture.root / signals.BASELINE).read_text(), signals.baseline_text([]))
-        self.assertEqual(fixture.findings(), unproven)
 
     def test_a_dependency_without_a_card_for_its_failure(self):
         """An app Home does not read itself: only a card of the app that needs it says that it failed."""
@@ -882,12 +872,9 @@ metadata:
         self.assertEqual(
             findings(), [("PLATFORM_SIGNAL_DEPENDENCY", "alpha"), ("PLATFORM_SIGNAL_UNPROVEN", "alpha-ops")]
         )
-        fixture.write("private/ops/signal_baseline.json", signals.baseline_text(["alpha-ops/engine_silent"]))
         fixture.write("private/alpha/app.toml", needs + card("engine_silent", extra=proved))
-        self.assertEqual(findings(), [("PLATFORM_SIGNAL_BASELINE", "alpha-ops"), ("PLATFORM_SIGNAL_TEST", "alpha-ops")])
+        self.assertEqual(findings(), [("PLATFORM_SIGNAL_TEST", "alpha-ops")])
         fixture.write(f"private/{test}", "engine_silent")
-        with contextlib.redirect_stdout(io.StringIO()):
-            completeness.main(["--root", str(fixture.root), "--private", str(private), "--write-baseline"])
         self.assertEqual(findings(), [])
 
     def test_private_checkout_under_the_same_rules(self):

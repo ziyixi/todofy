@@ -2,20 +2,28 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { MISSING_TABLE } from '../../../tools/settings/d1-settings.mts';
-import { AGAIN_MS, STOPPED_MS, wakeTask, watchHome, WOKEN_ROW } from '../watch-home.ts';
+import { AGAIN_MS, STOPPED_MS, wakeTask, WOKEN_ROW } from '../../worker/src/home-down.ts';
+import { watchHome } from '../watch-home.ts';
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const TASK = 'task_synthetic01';
 const TOKEN = 'synthetic-token-0123456789';
 
-/** Home's settings rows as `updated_ms` by name, and what was sent and written. */
-function world(rows, status = 200) {
+const policy = JSON.parse(readFileSync(new URL('../../worker/test/fixtures/ops-policy.json', import.meta.url), 'utf8'));
+const naming = (wake_task) => JSON.stringify({ ...policy, policy: { ...policy.policy, fix_run: { wake_task } } });
+
+/** Home's settings rows as `updated_ms` by name beside the policy that names `task`, and what was sent and written. */
+function world(rows, status = 200, task = TASK) {
   const sent = [];
   const written = [];
   const query = (sql, params) => {
     if (sql.startsWith('SELECT')) {
       if (rows === MISSING_TABLE) return Promise.resolve(rows);
-      return Promise.resolve(Object.entries(rows).map(([name, updated_ms]) => ({ name, updated_ms })));
+      const known = { ops_policy: 1, ...rows };
+      const body = (name) => (name === 'ops_policy' ? naming(task) : '');
+      return Promise.resolve(
+        Object.entries(known).map(([name, updated_ms]) => ({ name, body: body(name), updated_ms })),
+      );
     }
     written.push(params);
     return Promise.resolve([]);
@@ -26,7 +34,7 @@ function world(rows, status = 200) {
       ? Promise.reject(new Error('synthetic-token-0123456789 lost'))
       : Promise.resolve(new Response('synthetic private text', { status }));
   };
-  const watch = (wake = {}) => watchHome(query, { task: TASK, token: TOKEN, fetcher, ...wake }, NOW);
+  const watch = (token = TOKEN) => watchHome(query, token, NOW, fetcher);
   return { sent, written, watch };
 }
 
@@ -75,16 +83,19 @@ test('counts an unclear answer as a wake and a refused one as an error, by its c
   const refused = world(down, 401);
   await assert.rejects(refused.watch(), { message: 'HOME_WATCH_WAKE_HTTP_401' });
   assert.deepEqual(refused.written, []);
-  for (const wake of [{ task: null }, { token: undefined }, { token: 'short' }])
-    await assert.rejects(world(down).watch(wake), { message: 'HOME_WATCH_WAKE_NOT_CONFIGURED' });
+});
+
+test('says that it could wake nobody: without a token also while Home is well, without a task once it is down', async () => {
+  const [well, down] = [{ home_round: NOW }, { home_round: NOW - STOPPED_MS }];
+  const refused = { message: 'HOME_WATCH_WAKE_NOT_CONFIGURED' };
+  for (const rows of [well, down])
+    for (const token of ['', 'short']) await assert.rejects(world(rows).watch(token), refused);
+  assert.equal(await world(well, 200, null).watch(''), 'alive');
+  await assert.rejects(world(down, 200, null).watch(), refused);
 });
 
 test('reads the task of the compiled policy, and nothing that cannot be one', () => {
-  const policy = JSON.parse(
-    readFileSync(new URL('../../worker/test/fixtures/ops-policy.json', import.meta.url), 'utf8'),
-  );
   assert.equal(wakeTask(JSON.stringify(policy)), null);
-  const naming = (wake_task) => JSON.stringify({ ...policy, policy: { ...policy.policy, fix_run: { wake_task } } });
   assert.equal(wakeTask(naming(TASK)), TASK);
-  assert.equal(wakeTask(naming('../other/task')), null);
+  for (const body of [naming('../other/task'), 'null', '{', undefined]) assert.equal(wakeTask(body), null);
 });

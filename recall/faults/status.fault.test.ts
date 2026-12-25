@@ -92,6 +92,17 @@ serviceTest('says when an upload loses invalid items, naming the reason, until a
   expect(await reported(service)).not.toContain('items_rejected');
 });
 
+serviceTest('says when its database nears the budget, until it is smaller again', async ({ start }) => {
+  const service = await start();
+  const holds = (mib: number) =>
+    service.call({ binding: 'RECALL', object: 'recall-v1' }, 'serviceTestDatabaseSize', mib * 1024 * 1024);
+  expect(await reported(service)).not.toContain('storage_high');
+  await holds(851);
+  expect(await reported(service)).toContain('storage_high');
+  await holds(850);
+  expect(await reported(service)).not.toContain('storage_high');
+});
+
 serviceTest('says when daily write or read budgets run out, until the next UTC day', async ({ start }) => {
   const service = await start();
   const startNow = Date.now();
