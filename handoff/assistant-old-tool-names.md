@@ -1,10 +1,8 @@
 # The old names of the assistant's reading tools
 
-Branch: none
-Status: follow-up
 Updated: 2026-12-24
 Area: personal-mcp
-Check: owner: none; an agent deletes the old names once the counts show that nobody calls them
+Check: agent: deletes the old names once the counts show that nobody calls them
 
 ## Remaining
 

@@ -12,9 +12,10 @@
  * backup for CODE_STALE_MS) and `code_drill_stale` (no passed drill for CODE_DRILL_STALE_MS), each counted from the first
  * time this object saw the key. Kept free of `cloudflare:workers` so Node tests import it.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { ClientRow } from './store.ts';
 import { batchKeys, fixedClient, machineKey } from './vps-backup.ts';
+import { SIGNALS } from './signals.ts';
+import type { SignalFacts } from '@ziyixi/ops-kit';
 
 export const CODE_NAMESPACE = 'code-copies';
 /** The usage counters' client id: never a generated `clients/{uuid}` id. */
@@ -76,13 +77,13 @@ const hours = (ms: number) => Math.max(Math.floor(ms / 3_600_000), 0);
 /** ops-v1: the two ages once each committed, and code_backup_stale / code_drill_stale (warnings). */
 export function codeOps(state: CodeBackupState | null, now: number) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (state === null) return { counters, signals };
   if (state.at !== null) counters.code_backup_age_hours = hours(now - state.at);
   if (state.drill !== null) counters.code_drill_age_hours = hours(now - state.drill);
   if (now - (state.at ?? state.since) > CODE_STALE_MS)
-    signals.push({ code: 'code_backup_stale', severity: Severity.WARNING, metrics: { has_backup: state.at ? 1 : 0 } });
+    signals.push({ code: 'code_backup_stale', metrics: { has_backup: state.at ? 1 : 0 } });
   if (now - (state.drill ?? state.since) > CODE_DRILL_STALE_MS)
-    signals.push({ code: 'code_drill_stale', severity: Severity.WARNING, metrics: { has_drill: state.drill ? 1 : 0 } });
+    signals.push({ code: 'code_drill_stale', metrics: { has_drill: state.drill ? 1 : 0 } });
   return { counters, signals };
 }

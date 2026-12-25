@@ -4,10 +4,11 @@
  * item once the error stayed away. An operation that does not help runs once more, then the repair run gets the item:
  * Home wakes it from its Alarm, hands it the ticket with its lock and takes its report, and the merged fix is verified
  * like the operation was. Each step leaves the object's Alarm armed for the next one. A repair nobody reported is taken
- * back. The questions a run asks the owner are in runtime/owner-way.test.ts. Synthetic values only.
+ * back, and what a run set aside wakes nobody while it stays as it is. The questions a run asks the owner are in
+ * runtime/owner-way.test.ts. Synthetic values only.
  */
 import { afterEach, expect, it } from 'vitest';
-import { HOUR, MIN, Repairs, signal, T } from './repairs.ts';
+import { HOUR, MIN, quiet, Repairs, signal, T } from './repairs.ts';
 
 let r: Repairs;
 afterEach(async () => {
@@ -171,4 +172,47 @@ it('takes back a repair nobody reported and wakes the next run, and one that did
   expect(await r.ticket(T + 6 * HOUR + 5 * MIN)).toMatchObject({
     view: { item: { report: { result: 'merged', pull_request: 42 } } },
   });
+});
+
+it('wakes nobody for what a run set aside, while it stays as it is, until its time is over', async () => {
+  r = await Repairs.start();
+  const blocked = signal('endpoint_blocked');
+  // Mail Hero's failed deliveries follow from its blocked endpoint.
+  const failed = signal('delivery_failed');
+  const both = [blocked, failed];
+  await r.reports('mail-hero', ...both);
+  await r.tick(T, T + 30 * MIN);
+  expect(await r.wakes(T + 31 * MIN)).toBe(1);
+  const ticket = await r.ticket(T + 32 * MIN);
+  expect(ticket.view.item).toMatchObject({ code: 'endpoint_blocked' });
+  const report = {
+    result: 'explained' as const,
+    reason: 'expected' as const,
+    days: 5,
+    summary: 'Synthetic: known, and waiting.',
+  };
+  expect(await r.report(ticket, report, T + 40 * MIN)).toMatchObject({ ok: true, item: { state: 'harmless' } });
+
+  // The hours after: as it was, called worse by its app, with other numbers, gone for one tick, and after a release.
+  const worse = { ...blocked, severity: 'critical' as const };
+  const counted = { ...blocked, metrics: { blocked_minutes: 240 } };
+  const hours = [both, [worse, failed], [counted, failed], [failed], both];
+  for (const [n, signals] of hours.entries()) {
+    const at = T + (n + 1) * HOUR;
+    await r.reports('mail-hero', ...signals);
+    await r.tick(at);
+    if (n === 3) await r.openHome(at + MIN);
+    await quiet(r.flows, at);
+    await r.reports('mail-hero', ...signals);
+    expect([await r.wakes(at + 2 * MIN), await r.tickets(at + 3 * MIN)], `hour ${String(n + 1)}`).toEqual([0, []]);
+    expect(await r.held('endpoint_blocked')).toBe('nobody harmless');
+  }
+
+  // Five days are over and it is still there: it is a run's again.
+  const over = T + 40 * MIN + 5 * 24 * HOUR;
+  await quiet(r.flows, over);
+  await r.reports('mail-hero', ...both);
+  await r.tick(over);
+  expect(await r.wakes(over + MIN)).toBe(1);
+  expect(await r.ticket(over + 2 * MIN)).toMatchObject({ view: { item: { code: 'endpoint_blocked' } } });
 });

@@ -5,6 +5,8 @@
 # The schedule itself lives in the project's scheduled task: change both together.
 # schedule   daily, monday, or first-monday (the task fires every Monday; the run works once a month)
 # catch_up   whether a missed run is started again. Not the ops fix run: Home wakes one itself when a repair waits.
+# connections   the connector tools the run may use besides the project's own; `begin` refuses it every other one
+#               (limits.py). A run that needs one more gets it here.
 
 timezone = "America/Los_Angeles"
 
@@ -13,27 +15,37 @@ id = "private_review"
 schedule = "daily"
 at = "09:37"
 catch_up = true
+connections.Personal_Cloud = [
+    "graph_review_pack",
+    "graph_review_packs",
+    "graph_review_report",
+    "graph_review_submit",
+]
 
 [[run]]
 id = "ops_fix"
 schedule = "daily"
 at = "12:05"
 catch_up = false
+connections.ops = ["ops_fix_list", "ops_fix_report"]
 
 [[run]]
 id = "dependency_upgrade"
 schedule = "monday"
 at = "13:23"
 catch_up = true
+connections.Personal_Cloud = ["cloud_app_status", "cloud_status", "run_report"]
 
 [[run]]
 id = "weekly_upkeep"
 schedule = "monday"
 at = "14:47"
 catch_up = true
+connections.Personal_Cloud = ["inbox_list", "inbox_resolve", "run_report"]
 
 [[run]]
 id = "security_recheck"
 schedule = "first-monday"
 at = "15:29"
 catch_up = true
+connections.Personal_Cloud = ["cloud_status", "run_report"]

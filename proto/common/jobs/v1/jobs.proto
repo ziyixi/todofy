@@ -4,19 +4,15 @@
 // What a job is called, when it runs and how long it may take is the declaration, which its reader has already; only what
 // the service alone knows is here, so a job that a service does not answer for shows as missing.
 //
-// Running a job now is not a method here: an operation of the service's own list (`backup_now`, ops.catalog.v1) starts
-// one, with its limits and its record, and a job on the VPS has `job <id> --now`.
-//
-// (-- api-linter: core::0121::resource-must-support-get=disabled
-//     aip.dev/not-precedent: a service has a handful of jobs, and whoever wants one reads the list. --)
+// A job travels in the answers of others: a Worker's in ops.v1.OpsStatus, a container's in Fleet's host report. Running
+// one now is an operation of the service's own list (`backup_now`, ops.catalog.v1), with its limits and its record, and a
+// job on the VPS has `job <id> --now`.
 syntax = "proto3";
 
 package common.jobs.v1;
 
 import "common/operations/v1/operations.proto";
 import "common/wire/v1/wire.proto";
-import "google/api/annotations.proto";
-import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
@@ -24,34 +20,6 @@ import "google/protobuf/timestamp.proto";
 option java_multiple_files = true;
 option java_outer_classname = "JobsProto";
 option java_package = "science.ziyixi.common.jobs.v1";
-
-// Reads a service's jobs; the service serves it beside its own API.
-service JobService {
-  option (google.api.default_host) = "jobs.ziyixi.science";
-
-  // Every job the service declares, by name. It reads only the record of the runs, so it answers while a job runs and
-  // for one that never ran.
-  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
-    option (google.api.http) = {get: "/api/v1/jobs"};
-    option (google.api.method_signature) = "";
-  }
-}
-
-// Input of ListJobs.
-message ListJobsRequest {
-  // The most jobs to answer; a service has few, and 0 or more than 50 means 50.
-  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
-  // The previous answer's `next_page_token`.
-  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
-}
-
-// Output of ListJobs.
-message ListJobsResponse {
-  // The jobs, by name.
-  repeated Job jobs = 1 [(common.wire.v1.field).max_items = 50];
-  // Empty when these are all.
-  string next_page_token = 2;
-}
 
 // One declared job and how it goes.
 message Job {

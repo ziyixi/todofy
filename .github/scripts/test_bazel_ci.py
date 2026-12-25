@@ -30,9 +30,9 @@ class BazelCI(unittest.TestCase):
             "checks",
             "artifacts",
             "private",
-            "private-order",
             "vps-drill",
             "vps-drill-again",
+            "new-account",
         }
     )
 
@@ -72,22 +72,30 @@ class BazelCI(unittest.TestCase):
         order, so none is cancelled by a newer one."""
         private = workflow_data(ROOT / ".github/workflows/private-check.yml")
         drill = workflow_data(ROOT / ".github/workflows/vps-drill.yml")
-        own = "github.run_id, inputs.order"
-        for job, slots, fallback in (
-            (self.jobs["checks"], "needs.changes.outputs.checks_slots", "'ci-{0}-checks-{1}', github.run_id"),
-            (self.jobs["artifacts"], "needs.changes.outputs.artifacts_slots", "'ci-{0}-artifacts-{1}', github.run_id"),
-            (private["jobs"]["plan"], "inputs.slots", f"'private-check-{{0}}-{{1}}-plan', {own}"),
-            (private["jobs"]["shards"], "inputs.slots", f"'private-check-{{0}}-{{1}}-shard-{{2}}', {own}"),
-            (drill["jobs"]["drill"], "inputs.slots", "'vps-drill-{0}', github.run_id"),
+        account = workflow_data(ROOT / ".github/workflows/account-drill.yml")
+        each = "strategy.job-index"
+        for job, slots, index, fallback in (
+            (self.jobs["checks"], "needs.changes.outputs.checks_slots", each, "'ci-{0}-checks-{1}', github.run_id"),
+            (
+                self.jobs["artifacts"],
+                "needs.changes.outputs.artifacts_slots",
+                each,
+                "'ci-{0}-artifacts-{1}', github.run_id",
+            ),
+            (private["jobs"]["plan"], "inputs.slots", "0", "'private-check-{0}-plan', github.run_id"),
+            (private["jobs"]["shards"], "inputs.slots", each, "'private-check-{0}-shard-{1}', github.run_id"),
+            # The two drills of one run share a list, so each takes a slot of its own.
+            (drill["jobs"]["drill"], "inputs.slots", "0", "'vps-drill-{0}', github.run_id"),
+            (account["jobs"]["plan"], "inputs.slots", "1", "'account-drill-{0}', github.run_id"),
         ):
             with self.subTest(slots=slots, fallback=fallback):
-                matrix = "strategy" in job
-                index, suffix = ("strategy.job-index", ", strategy.job-index") if matrix else ("0", "")
+                self.assertEqual("strategy" in job, index == each)
+                suffix = f", {each}" if index == each else ""
                 group = f"${{{{ fromJSON({slots} || '[]')[{index}] || format({fallback}{suffix}) }}}}"
                 self.assertEqual(job["concurrency"], {"group": group, "cancel-in-progress": "false", "queue": "max"})
         for steps, uses in (
             (self.jobs["changes"], "checks artifacts drill"),
-            (self.jobs["private-prep"], "private private_order"),
+            (self.jobs["private-prep"], "private"),
         ):
             with self.subTest(uses=uses):
                 step = next(step for step in steps["steps"] if step.get("id") == "slots")
@@ -125,22 +133,8 @@ class BazelCI(unittest.TestCase):
             [{"name": "bazel-plan-${{ needs.changes.outputs.tree }}"}],
         )
 
-    def test_the_gate_waits_for_every_producer_and_counts_the_order_run_when_required(self):
-        self.assertEqual(
-            set(self.jobs["gate"]["needs"]),
-            self.PRODUCERS,
-        )
-        # The Private order run counts only when the preparation required it; then only its success passes.
-        for required, result, expected in (
-            ("true", "success", 0),
-            ("true", "failure", 1),
-            ("true", "cancelled", 1),
-            ("true", "skipped", 1),
-            ("false", "skipped", 0),
-            ("", "skipped", 0),
-        ):
-            with self.subTest(order=required, result=result):
-                self.assertEqual(self.run_gate(PRIVATE_ORDER=result, HAS_PRIVATE_ORDER=required), expected)
+    def test_the_gate_waits_for_every_producer(self):
+        self.assertEqual(set(self.jobs["gate"]["needs"]), self.PRODUCERS)
 
     def test_a_branch_that_changes_a_vps_service_passes_the_drill_before_it_merges(self):
         """The decision step reads the plan; the drill runs from this workflow, once more on fresh machines when a run
@@ -160,7 +154,7 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(decide["env"], {"VERIFIED_ANCESTOR": "${{ steps.baseline.outputs.verified_ancestor }}"})
         self.assertEqual(
             decide["run"],
-            "python3 .github/scripts/vps_drill_needed.py --plan bazel-plan.json "
+            "python3 .github/scripts/drills_needed.py --plan bazel-plan.json "
             '--ancestor "$VERIFIED_ANCESTOR" --github-output "$GITHUB_OUTPUT"',
         )
         self.assertEqual(changes["outputs"]["vps_drill"], "${{ steps.drill.outputs.vps_drill }}")
@@ -200,6 +194,32 @@ class BazelCI(unittest.TestCase):
                 self.assertIs(evaluate(second["if"], context, strict=True), again)
                 outcome = self.run_gate(HAS_DRILL=needed, DRILL_PASSED=passed, DRILL_AGAIN=result)
                 self.assertEqual(outcome == 0, green)
+
+    def test_a_branch_that_changes_the_rebuild_passes_the_account_drill_before_it_merges(self):
+        """The same decision step, the drill's quick form, and a gate that takes nothing but its success."""
+        output = "needs.changes.outputs.account_drill"
+        self.assertEqual(self.jobs["changes"]["outputs"]["account_drill"], "${{ steps.drill.outputs.account_drill }}")
+        job = self.jobs["new-account"]
+        self.assertEqual(job["uses"], "./.github/workflows/account-drill.yml")
+        self.assertEqual(job["with"], {"quick": "true", "slots": "${{ needs.changes.outputs.drill_slots }}"})
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertNotIn("secrets", job)
+        self.assertEqual(job["needs"], "changes")
+        gate = self.jobs["gate"]["steps"][0]["env"]
+        self.assertEqual(gate["HAS_ACCOUNT"], f"${{{{ {output} }}}}")
+        self.assertEqual(gate["ACCOUNT"], "${{ needs.new-account.result }}")
+        # An empty answer: main, a dispatch or a settings change, which decide nothing.
+        for needed, result, green in (
+            ("", "skipped", True),
+            ("false", "skipped", True),
+            ("true", "success", True),
+            ("true", "failure", False),
+            ("true", "cancelled", False),
+            ("true", "skipped", False),
+        ):
+            with self.subTest(needed=needed, result=result):
+                self.assertIs(evaluate(job["if"], {output: needed}, strict=True), needed == "true")
+                self.assertEqual(self.run_gate(HAS_ACCOUNT=needed, ACCOUNT=result) == 0, green)
 
     def test_a_drill_that_breaks_off_leaves_no_red_job_while_another_try_follows(self):
         drill = workflow_data(ROOT / ".github/workflows/vps-drill.yml")
@@ -1058,11 +1078,10 @@ class BazelCI(unittest.TestCase):
             "needs.changes.result": "success",
             "needs.changes.outputs.reuse_scope": "none",
             "needs.private-prep.result": "success",
-            "needs.private-prep.outputs.order": "false",
         }
         started = {name for name, job in self.jobs.items() if "if" not in job or evaluate(job["if"], run)}
         self.assertEqual(started, {"changes", "private-prep", "supersede", "gate"})
-        skipped = {"CHECKS": "skipped", "ARTIFACTS": "skipped", "PRIVATE": "skipped", "PRIVATE_ORDER": "skipped"}
+        skipped = {"CHECKS": "skipped", "ARTIFACTS": "skipped", "PRIVATE": "skipped"}
         lane_gate = {**skipped, "HAS_CHECKS": "", "HAS_ARTIFACTS": "", "HAS_PRIVATE": "false"}
         self.assertEqual(self.run_gate(**lane_gate), 0)
         self.assertNotEqual(self.run_gate(**lane_gate, CHANGES="failure"), 0)
@@ -1194,7 +1213,7 @@ class BazelCI(unittest.TestCase):
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         self.assertEqual(set(workflow["on"]), {"workflow_call"})
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        for job_name in ("plan", "shards", "pin", "check"):
+        for job_name in ("plan", "shards", "check"):
             self.assertNotIn("environment", workflow["jobs"][job_name])
         plan_steps = workflow["jobs"]["plan"]["steps"]
         plan_checkout = next(step for step in plan_steps if step.get("with", {}).get("path") == "private")
@@ -1206,7 +1225,7 @@ class BazelCI(unittest.TestCase):
                 "path": "private",
                 "ssh-key": "${{ secrets.private_ssh_key }}",
                 "history": "ancestry",
-                "branch": "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}",
+                "branch": "${{ inputs.require_on_main && 'main' || 'any' }}",
             },
         )
         plan_checkout = next(step for step in plan_steps if step.get("uses", "").startswith("actions/checkout@"))
@@ -1221,7 +1240,7 @@ class BazelCI(unittest.TestCase):
                 "path": "private",
                 "ssh-key": "${{ secrets.private_ssh_key }}",
                 "history": "commit",
-                "branch": "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}",
+                "branch": "any",
             },
         )
         for job_name in ("plan", "shards"):
@@ -1229,61 +1248,29 @@ class BazelCI(unittest.TestCase):
             cache_actions = [step["uses"].split("@")[0] for step in steps if "cache" in step.get("uses", "")]
             self.assertEqual(cache_actions, ["actions/cache/restore"] * 3)
 
-    def test_branch_pushes_require_the_pinned_private_commit_on_the_private_main(self):
-        """A main run checks out the pinned private commit only once it is on the private main, so code off that main
-        never runs where main-scoped caches are saved. A branch push checks the same thing in its own job, and the
-        private check, and so the gate, fails until the private change has landed; a main run or a dispatch never
-        waits for that job."""
+    def test_the_private_check_waits_for_its_plan_and_shards(self):
+        """Nothing in it waits for the pinned commit to be on the private main: Settings moves that branch after the
+        merge, and only a production job, which asks for it, stops until then."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
-        branch_push = "github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order"
-        pin = workflow["jobs"]["pin"]
-        self.assertEqual(pin["if"], branch_push)
-        self.assertNotIn("needs", pin)
-        self.assertNotIn("permissions", pin)
-        self.assertEqual(int(pin["timeout-minutes"]), 10)
-        self.assertEqual(
-            [step["uses"].split("@")[0] for step in pin["steps"]],
-            ["actions/checkout", "./.github/actions/private-checkout"],
-        )
-        self.assertEqual(pin["steps"][0]["with"], {"persist-credentials": "false"})
-        self.assertEqual(
-            pin["steps"][1]["with"],
-            {
-                "revision": "${{ inputs.revision }}",
-                "path": ".private-main",
-                "ssh-key": "${{ secrets.private_ssh_key }}",
-                "history": "commit",
-                "branch": "main",
-            },
-        )
+        self.assertEqual(set(workflow["jobs"]), {"plan", "shards", "check"})
         check = workflow["jobs"]["check"]
-        self.assertEqual(check["needs"], ["plan", "shards", "pin"])
-        self.assertEqual(check["if"], "always()")
+        self.assertEqual((check["needs"], check["if"]), (["plan", "shards"], "always()"))
         step = check["steps"][0]
-        self.assertEqual(step["env"]["PIN_RESULT"], "${{ needs.pin.result }}")
-        self.assertEqual(step["env"]["PIN_REQUIRED"], "${{ " + branch_push + " }}")
-        cases = [
-            ("true", "success", 0),
-            ("true", "failure", 1),
-            ("true", "cancelled", 1),
-            ("true", "skipped", 1),
-            ("false", "skipped", 0),
-        ]
-        for required, result, status in cases:
-            with self.subTest(required=required, result=result):
-                environment = {
-                    **os.environ,
-                    "PLAN_RESULT": "success",
-                    "SHARDS_RESULT": "skipped",
-                    "RUN_MODE": "single",
-                    "VERIFIED": "false",
-                    "PIN_RESULT": result,
-                    "PIN_REQUIRED": required,
-                }
-                completed = subprocess.run(
-                    ["bash", "-e", "-c", step["run"]], env=environment, capture_output=True, check=False
+        for plan, shards, mode, verified, status in (
+            ("success", "skipped", "single", "false", 0),
+            ("failure", "skipped", "single", "false", 1),
+            ("success", "success", "sharded", "false", 0),
+            ("success", "failure", "sharded", "false", 1),
+            ("success", "skipped", "sharded", "false", 1),
+            ("success", "skipped", "sharded", "true", 0),
+        ):
+            with self.subTest(plan=plan, shards=shards, mode=mode, verified=verified):
+                results = {"PLAN_RESULT": plan, "SHARDS_RESULT": shards, "RUN_MODE": mode, "VERIFIED": verified}
+                self.assertEqual(set(step["env"]), set(results))
+                done = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]], env={**os.environ, **results}, capture_output=True, check=False
                 )
-                self.assertEqual(completed.returncode, status)
+                self.assertEqual(done.returncode, status)
 
     # A stand-in for Bazel. It records its arguments and answers `info output_path` with a directory (bazel-out) in
     # whose configuration's testlogs (SYNTHETIC_CONFIG, k8-fastbuild by default), like a real run, `test` keeps each
@@ -1978,8 +1965,7 @@ exec "$SYNTHETIC_GIT" "$@"
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         sharded = "${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}"
-        # The order run (order: true) runs in the same workflow run as the branch's own, under its own name.
-        artifact = "private-target-index-${{ github.sha }}${{ inputs.order && '-order' || '' }}"
+        artifact = "private-target-index-${{ github.sha }}"
         transfers = [
             (job, step)
             for job, body in workflow["jobs"].items()
@@ -2219,8 +2205,9 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertFalse((temporary / "private-shard-targets.txt").exists())
 
     def test_private_handoff_deny_list_runs_on_branch_pushes_only(self):
-        """The pinned private revision's deny-list scans the public handoff files on branch pushes, never on main or
-        a dispatch, with no secret, token or input; a revision without it is skipped, and its verdict passes through."""
+        """The pinned private revision's deny-list scans the public notes and the descriptions of the branch's pull
+        requests on branch pushes, never on main or a dispatch; descriptions that cannot be read leave the files to
+        judge, a revision without the list is skipped, and its verdict passes through."""
         name = "Check the public handoff files against the private deny-list"
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         matching = [index for index, step in enumerate(steps) if step.get("name") == name]
@@ -2228,7 +2215,7 @@ exec "$SYNTHETIC_GIT" "$@"
         index = matching[0]
         step = steps[index]
         self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
-        self.assertNotIn("env", step)
+        self.assertEqual(step["env"], {"BRANCH": "${{ github.ref_name }}", "GH_TOKEN": "${{ github.token }}"})
         self.assertNotIn("with", step)
         self.assertNotIn("uses", step)
         self.assertNotIn("continue-on-error", step)
@@ -2247,8 +2234,9 @@ exec "$SYNTHETIC_GIT" "$@"
 
         # A python3 stub first on PATH stands in for the deny-list: under Bazel the test's own Python environment
         # would leak into a real system python3, and the step's job is only the guard and passing the verdict through.
-        for code in (None, 0, 1, 2):
-            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+        scan = "private/ci/handoff_privacy.py --public-root ."
+        for code, readable in ((None, True), (0, True), (1, True), (2, True), (0, False)):
+            with self.subTest(code=code, readable=readable), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
                 work = temporary / "work"
                 work.mkdir()
@@ -2259,11 +2247,14 @@ exec "$SYNTHETIC_GIT" "$@"
                 stub.write_text(
                     "#!/bin/sh\n"
                     f'echo "python3 $*" >> "{calls}"\n'
-                    'echo "synthetic deny-list arguments: $*"\n'
+                    'echo "descriptions: $(cat "$5")"\n'
                     "echo 'synthetic deny-list finding' >&2\n"
                     f"exit {code or 0}\n"
                 )
                 stub.chmod(0o755)
+                reader = tools / "gh"
+                reader.write_text(f"#!/bin/sh\necho 'Synthetic description'\nexit {0 if readable else 1}\n")
+                reader.chmod(0o755)
                 if code is not None:
                     (work / "private/ci").mkdir(parents=True)
                     (work / "private/ci/handoff_privacy.py").write_text("")
@@ -2271,12 +2262,22 @@ exec "$SYNTHETIC_GIT" "$@"
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
                     cwd=work,
-                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+                    env={
+                        **os.environ,
+                        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                        "RUNNER_TEMP": str(temporary),
+                        "GITHUB_REPOSITORY": "synthetic/parent",
+                        "GITHUB_REPOSITORY_OWNER": "synthetic",
+                        "BRANCH": "synthetic-branch",
+                    },
                     capture_output=True,
                     text=True,
                     check=False,
                 )
                 logged = calls.read_text().splitlines() if calls.exists() else []
+                shown = "descriptions: Synthetic description\n"
+                if not readable:
+                    shown = "::warning::HANDOFF_PRIVACY_DESCRIPTIONS_UNREAD\ndescriptions: \n"
                 if code is None:
                     self.assertEqual(
                         (result.returncode, result.stdout, result.stderr, logged),
@@ -2287,21 +2288,21 @@ exec "$SYNTHETIC_GIT" "$@"
                         (result.returncode, result.stdout, result.stderr, logged),
                         (
                             code,
-                            "synthetic deny-list arguments: private/ci/handoff_privacy.py --public-root .\n",
+                            shown,
                             "synthetic deny-list finding\n",
-                            ["python3 private/ci/handoff_privacy.py --public-root ."],
+                            [f"python3 {scan} --descriptions {temporary}/public-descriptions.txt"],
                         ),
                     )
 
     def test_public_names_are_judged_on_branch_pushes_only(self):
         """Rule PUBLIC-NAMES judges the branch's name and its open pull requests' titles with the pinned private words:
-        on branch pushes only, not in the order run; titles that cannot be read leave the name to judge."""
+        on branch pushes only; titles that cannot be read leave the name to judge."""
         name = "Keep private features out of the branch name and pull request titles"
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
         self.assertEqual(names.count(name), 1)
         step = steps[names.index(name)]
-        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order")
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
         self.assertEqual(
             step["env"],
             {
@@ -2371,8 +2372,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(len(matching), 1)
         index = matching[0]
         step = steps[index]
-        # The order run checks the merge base's tree, not the branch's change, so it skips the gate.
-        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order")
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
         self.assertEqual(
             step["env"],
             {
@@ -2497,35 +2497,13 @@ exec "$SYNTHETIC_GIT" "$@"
 
     def test_private_check_holds_the_private_apps_to_the_domain_rules(self):
         """The pinned private revision's applications name their domain and cross into another only as the public ones
-        may (rule ISOLATION), before the private targets run; the log prints finding codes only. Only an order run,
-        which has the merge base's tools, may lack the check; anywhere else its absence fails the step."""
+        may (rule ISOLATION), before the private targets run; the log prints finding codes only."""
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
         step = next(step for step in steps if step.get("name") == "Check the private applications' domains")
         self.assertEqual(step["if"], "${{ !inputs.verified }}")
-        self.assertEqual(step["env"], {"ORDER": "${{ inputs.order }}"})
-        self.assertNotIn("${{", step["run"])
-        with tempfile.TemporaryDirectory() as directory:
-            tool = Path(directory, "tools/service-catalog/domains.py")
-            for present, order, expected in (
-                (False, "true", (0, "The merge base has no domain check.\n")),
-                (False, "false", (2, "")),
-                (True, "true", (3, "--private private\n")),
-                (True, "false", (3, "--private private\n")),
-            ):
-                with self.subTest(present=present, order=order):
-                    if present:
-                        tool.parent.mkdir(parents=True, exist_ok=True)
-                        tool.write_text("import sys\nprint(*sys.argv[1:])\nsys.exit(3)\n", encoding="utf-8")
-                    done = subprocess.run(
-                        ["bash", "-e", "-c", step["run"]],
-                        cwd=directory,
-                        env={"PATH": os.environ["PATH"], "ORDER": order},
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    self.assertEqual((done.returncode, done.stdout), expected)
+        self.assertNotIn("env", step)
+        self.assertEqual(step["run"].strip(), "python3 tools/service-catalog/domains.py --private private")
         self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
         self.assertLess(steps.index(step), names.index("Build and test private targets"))
 
@@ -2547,9 +2525,9 @@ exec "$SYNTHETIC_GIT" "$@"
             steps.index(step),
         )
         self.assertLess(steps.index(step), names.index("Build and test private targets"))
-        for present, failing, older in ((False, "", False), (True, "", False), (True, "node", False), (True, "", True)):
+        for present, failing in ((False, ""), (True, ""), (True, "node")):
             with (
-                self.subTest(present=present, failing=failing, older=older),
+                self.subTest(present=present, failing=failing),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 temporary = Path(directory)
@@ -2557,9 +2535,6 @@ exec "$SYNTHETIC_GIT" "$@"
                 (work / "private/ops").mkdir(parents=True)
                 if present:
                     (work / "private/ops/generate.py").write_text("")
-                if older:
-                    (work / "tools/service-catalog").mkdir(parents=True)
-                    (work / "tools/service-catalog/fix_splits.py").write_text("")
                 tools = temporary / "bin"
                 tools.mkdir()
                 calls = temporary / "calls.log"
@@ -2587,10 +2562,6 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertEqual(result.returncode == 0, failing == "", result.stderr)
                 logged = calls.read_text().splitlines() if calls.exists() else []
-                if older:
-                    self.assertIn("fix_splits.py --private private --output", logged.pop(2))
-                    self.assertRegex(logged[4], r" \S+private-catalog\S+ \S+fix-splits\S+ \S+private-signals")
-                    logged[4] = re.sub(r"\S+fix-splits\S+ ", "", logged[4])
                 self.assertEqual(
                     [line.split()[0] for line in logged],
                     ["python3", "python3", "python3", "bazel", "node"] if present else [],
@@ -2606,97 +2577,11 @@ exec "$SYNTHETIC_GIT" "$@"
                     )
                 self.assertEqual(list(temporary.glob("gate-*.json")), [])
 
-    def test_the_order_run_checks_the_pin_with_the_merge_base_public_files(self):
-        """The public half first: a branch push that moves the gitlink and changes public files also runs the private
-        check with `order: true`, which the gate requires. Each of its jobs puts the merge base's tree in place right
-        after its checkouts, the planner names the branch's commit, and the jobs that judge the branch's own change
-        skip. The ops-only order step is gone: the order run's own policy gate checks the base's Home."""
-        prep = self.jobs["private-prep"]
-        names = [step.get("name") for step in prep["steps"]]
-        decide = prep["steps"][names.index("Decide whether the pin needs the merge base's public files check")]
-        self.assertEqual(
-            prep["steps"].index(decide), names.index("Resolve cumulative base and same-SHA verification") + 1
-        )
-        self.assertEqual(decide["id"], "order")
-        self.assertEqual(decide["env"], {"BASE_SHA": "${{ steps.baseline.outputs.base }}"})
-        self.assertEqual(
-            decide["run"].strip(),
-            'python3 tools/bazel/ci/private_order.py required --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"',
-        )
-        self.assertEqual(prep["outputs"]["order"], "${{ steps.order.outputs.order }}")
-        caller, own = self.jobs["private-order"], self.jobs["private"]
-        self.assertEqual(caller["name"], "Private order")
-        self.assertEqual(caller["needs"], "private-prep")
-        self.assertEqual(
-            caller["if"], "github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true'"
-        )
-        self.assertEqual(caller["uses"], own["uses"])
-        self.assertEqual(
-            caller["with"],
-            {
-                "revision": "${{ needs.private-prep.outputs.private_sha }}",
-                "base": "${{ needs.private-prep.outputs.base }}",
-                "order": "true",
-                "slots": "${{ needs.private-prep.outputs.private_order_slots }}",
-            },
-        )
-        self.assertEqual((caller["secrets"], caller["permissions"]), (own["secrets"], own["permissions"]))
-        gate = self.jobs["gate"]["steps"][0]
-        self.assertEqual(gate["env"]["PRIVATE_ORDER"], "${{ needs.private-order.result }}")
-        self.assertEqual(
-            gate["env"]["HAS_PRIVATE_ORDER"],
-            "${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true' }}",
-        )
-
-        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
-        self.assertEqual(
-            workflow["on"]["workflow_call"]["inputs"]["order"],
-            {"type": "boolean", "required": "false", "default": "false"},
-        )
-        command = 'python3 tools/bazel/ci/private_order.py tree --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"'
-        tree = "Put the merge base's public files in place of the branch's"
-        for job, after in (("plan", "Verify the parent submodule revision"), ("shards", None)):
-            with self.subTest(job=job):
-                steps = workflow["jobs"][job]["steps"]
-                names = [step.get("name") for step in steps]
-                self.assertEqual(names.count(tree), 1)
-                step = steps[names.index(tree)]
-                if after is None:
-                    after_index = max(index for index, entry in enumerate(steps) if "checkout" in entry.get("uses", ""))
-                else:
-                    after_index = names.index(after)
-                self.assertEqual(names.index(tree), after_index + 1)
-                # Every step that reads public files or Bazel comes after it.
-                for index, entry in enumerate(steps[: names.index(tree)]):
-                    self.assertNotIn("setup-bazel", entry.get("uses", ""), index)
-                    self.assertNotIn("bazel ", entry.get("run", ""), index)
-                self.assertEqual(step["if"], "inputs.order")
-                self.assertEqual(step["env"], {"BASE_SHA": "${{ inputs.base }}"})
-                self.assertEqual(step["run"].strip(), command)
-        shard_checkout = next(
-            step for step in workflow["jobs"]["shards"]["steps"] if step.get("uses", "").startswith("actions/checkout@")
-        )
-        self.assertEqual(shard_checkout["with"]["fetch-depth"], "${{ inputs.order && '0' || '1' }}")
-        plan = workflow["jobs"]["plan"]["steps"]
-        self.assertEqual(next(step for step in plan if step.get("name") == tree)["id"], "order")
-        # The jobs and steps that judge the branch's own change skip in the order run.
-        skipped = {
-            ("plan", "Check a fix run's change against the guarded paths and its size bounds"),
-        }
-        for job, name in skipped:
-            step = next(step for step in workflow["jobs"][job]["steps"] if step.get("name") == name)
-            self.assertTrue(step["if"].rstrip("} ").endswith("&& !inputs.order"), (job, name))
-        self.assertTrue(workflow["jobs"]["pin"]["if"].endswith("&& !inputs.order"))
-        text = (ROOT / ".github/workflows/private-check.yml").read_text()
-        self.assertNotIn("check_order", text)
-        self.assertNotIn("merge base's Home", text)
-
     def test_the_private_planner_gets_the_commits_that_narrow_its_selection(self):
-        """The branch's commit only in the order run; else a branch's earlier green commit, or main's merged heads."""
+        """A branch's earlier green commit, or main's merged heads."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         plan = workflow["jobs"]["plan"]["steps"]
         step = next(step for step in plan if step.get("name") == "Select the pinned private checks and release inputs")
-        self.assertEqual(step["env"]["ORDER_HEAD"], "${{ steps.order.outputs.head }}")
         self.assertEqual(step["env"]["ANCESTOR"], "${{ inputs.ancestor }}")
         self.assertEqual(step["env"]["MERGED"], "${{ inputs.merged }}")
         for name in ("ancestor", "merged"):
@@ -2710,23 +2595,19 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.jobs["private-prep"]["outputs"][f"private_{name}"],
                 f"${{{{ steps.baseline.outputs.private_{name} }}}}",
             )
-            self.assertNotIn(name, self.jobs["private-order"]["with"])
-        # The planner's options by the order run's commit, the earlier green commit, main's merged heads and whether the
-        # pinned planner knows the options for them (an older one selects as before). The order run's commit wins, and a
-        # head that cannot be fetched is left out.
-        order, ancestor, merged, gone = "c" * 40, "d" * 40, "e" * 40, "f" * 40
-        for head, earlier, heads, known, narrower in (
-            ("", "", "", True, ""),
-            (order, "", "", True, f" --changed-from {order}"),
-            ("", ancestor, "", True, f" --verified-ancestor {ancestor}"),
-            ("", ancestor, "", False, ""),
-            (order, ancestor, "", True, f" --changed-from {order}"),
-            ("", "", f"{gone} {merged}", True, f" --merged-head {merged}"),
-            ("", "", f"{merged} {ancestor}", True, f" --merged-head {merged} --merged-head {ancestor}"),
-            ("", "", merged, False, ""),
+        # The planner's options by the earlier green commit, main's merged heads and whether the pinned planner knows
+        # the options for them (an older one selects as before). A head that cannot be fetched is left out.
+        ancestor, merged, gone = "d" * 40, "e" * 40, "f" * 40
+        for earlier, heads, known, narrower in (
+            ("", "", True, ""),
+            (ancestor, "", True, f" --verified-ancestor {ancestor}"),
+            (ancestor, "", False, ""),
+            ("", f"{gone} {merged}", True, f" --merged-head {merged}"),
+            ("", f"{merged} {ancestor}", True, f" --merged-head {merged} --merged-head {ancestor}"),
+            ("", merged, False, ""),
         ):
             with (
-                self.subTest(head=head, earlier=earlier, heads=heads, known=known),
+                self.subTest(earlier=earlier, heads=heads, known=known),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 temporary = Path(directory)
@@ -2752,7 +2633,6 @@ exec "$SYNTHETIC_GIT" "$@"
                         "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
                         "BASE_SHA": "b" * 40,
                         "VERIFIED": "false",
-                        "ORDER_HEAD": head,
                         "ANCESTOR": earlier,
                         "MERGED": heads,
                         "GITHUB_OUTPUT": str(output),
@@ -2778,7 +2658,6 @@ exec "$SYNTHETIC_GIT" "$@"
                         "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
                         "BASE_SHA": "b" * 40,
                         "VERIFIED": "true",
-                        "ORDER_HEAD": "",
                         "ANCESTOR": "",
                         "MERGED": "",
                         "GITHUB_OUTPUT": str(output),
@@ -2828,9 +2707,8 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertIn("plan", callers["private-deploy.yml"])
 
     def test_private_check_holds_the_guarded_public_paths(self):
-        """The pinned private revision's guarded-path check runs right after the submodule revision is verified (and
-        the order run's tree is in place), with a pinned GUARD_SINCE and the run's base only: required from
-        GUARD_SINCE on (missing -> a fixed error), skipped
+        """The pinned private revision's guarded-path check runs right after the submodule revision is verified, with a
+        pinned GUARD_SINCE and the run's base only: required from GUARD_SINCE on (missing -> a fixed error), skipped
         for an older revision, refused when the revision carries the check without GUARD_SINCE in its history (a stale
         GUARD_SINCE), and the check's verdict and output pass through with the shared cases file."""
         name = "Check the guarded public paths"
@@ -2848,9 +2726,7 @@ exec "$SYNTHETIC_GIT" "$@"
             self.assertNotIn(key, step)
         self.assertNotIn("${{", step["run"])
         self.assertEqual(step["run"].count("python3 private/ops/check_paths.py"), 1)
-        # Only the order run's tree step (which puts the base's public files in place) comes between.
-        self.assertEqual(index, names.index("Put the merge base's public files in place of the branch's") + 1)
-        self.assertEqual(index, names.index("Verify the parent submodule revision") + 2)
+        self.assertEqual(index, names.index("Verify the parent submodule revision") + 1)
         self.assertLess(index, names.index("Check the public handoff files against the private deny-list"))
         setup = next(
             position for position, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"
@@ -2996,7 +2872,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(
                     upload["with"],
                     {
-                        "name": "private-failure-logs-${{ github.job }}${{ inputs.order && '-order' || '' }}-"
+                        "name": "private-failure-logs-${{ github.job }}-"
                         "${{ strategy.job-index }}-${{ github.run_attempt }}",
                         "path": "${{ runner.temp }}/private-failure-logs.bin",
                         "retention-days": "3",
@@ -3064,32 +2940,45 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(step["env"]["GIT_CONFIG_VALUE_0"], "none")
         self.assertIn("private", (ROOT / ".bazelignore").read_text().splitlines())
 
-    def test_handoff_branches_are_checked_on_branch_pushes_only(self):
-        """The git half of the handoff rule fails Changes (and so the gate) on a branch push, never on main or
-        a dispatch, so another branch's deletion can never block a production deploy."""
+    def test_a_branch_archives_no_handoff_note(self):
+        """A pull request is the record of finished work: a branch push that adds an archived note fails Changes, never
+        a run on main, where an older branch may still land one."""
         changes = self.jobs["changes"]
         names = [step.get("name") for step in changes["steps"]]
-        step = changes["steps"][names.index("Check that handoff files describe unmerged branches")]
+        step = changes["steps"][names.index("Check that the branch archives no handoff note")]
         self.assertEqual(names.index(step["name"]), names.index("Select the cumulative comparison base") + 1)
         self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
-        self.assertEqual(
-            step["env"],
-            {
-                "BASE": "${{ steps.baseline.outputs.base }}",
-                "BRANCH": "${{ github.ref_name }}",
-            },
-        )
-        # Branch names and the base reach the script through env, never as inline expressions.
-        self.assertEqual(
-            step["run"].strip(),
-            'python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"',
-        )
+        for key in ("env", "with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
         self.assertNotIn("${{", step["run"])
-        self.assertNotIn("secrets", str(step))
-        self.assertNotIn("GH_TOKEN", str(step))
-        self.assertNotIn("uses", step)
-        self.assertNotIn("continue-on-error", step)
-        self.assertTrue((ROOT / "tools/handoff/merged.py").is_file())
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+
+            def git(*arguments):
+                identity = ["-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"]
+                subprocess.run(["git", *identity, *arguments], cwd=work, check=True, capture_output=True)
+
+            def commit(path):
+                (work / path).parent.mkdir(parents=True, exist_ok=True)
+                (work / path).write_text("synthetic\n")
+                git("add", "-A")
+                git("commit", "-qm", "synthetic")
+
+            def run():
+                return subprocess.run(
+                    ["bash", "-e", "-c", step["run"]], cwd=work, capture_output=True, text=True, check=False
+                )
+
+            git("init", "-q", "-b", "work")
+            commit("docs/history/handoff/2026-12-01-older.md")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            commit("handoff/still-open.md")
+            result = run()
+            self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+            commit("docs/history/handoff/2026-12-24-finished.md")
+            result = run()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("::error::Finished work needs no archived note", result.stdout)
         # The names a Worker gave up are compared with the same base, on the same pushes.
         retired = changes["steps"][names.index("Check that names a Worker gave up are retired")]
         self.assertEqual(retired["if"], step["if"])

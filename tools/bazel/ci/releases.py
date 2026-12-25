@@ -33,8 +33,6 @@ MAX_JOB_PAGES = 10
 OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 GATE = "CI gate"
 PRIVATE_CHECK = "Private Bazel / Build and test pinned private sources"
-PRIVATE_PLAN = "Private Bazel / Plan and check private targets"
-PRIVATE_SHARDS = "Private Bazel / Test private targets shard "
 # ci.yml's job of one group of the plan.
 GROUP_JOB = "Bazel ({group})"
 
@@ -809,7 +807,7 @@ def earlier_runs(
     with a readable push plan of that commit's tree. `nearest` is the first that proved a leaf, however it ended: a
     group's job passes only when each of its leaves did, and the plan also names the leaves it left out because the run
     before it had proved them, so one commit stands for the whole branch. `green` is the first whose `CI gate` passed,
-    or None: only that one passed the clean VPS drill it needed. A failed lookup ends the search with what it found.
+    or None: only that one passed the drills it needed. A failed lookup ends the search with what it found.
     """
     if env.get("GITHUB_EVENT_NAME") != "push" or main_push(env):
         return None, "NOT_BRANCH_PUSH"
@@ -846,20 +844,9 @@ def earlier_runs(
 
 
 def private_tests_passed(jobs: list[dict]) -> bool:
-    """Whether a finished branch run planned its private checks and every private test it planned passed.
-
-    The run itself may be red: until the pinned private commit is on the private main its pin job fails on purpose,
-    and so does the private check that gathers the jobs. That job starts last, so once it ended by itself every shard
-    is listed; a skipped shard entry is a plan without shards. A listing as long as the bound may be cut short."""
-    if len(jobs) >= MAX_JOB_PAGES * JOB_PAGE_SIZE:
-        return False
-    results = {job["name"]: job["conclusion"] for job in jobs if job["status"] == "completed"}
-    shards = [job["conclusion"] for job in jobs if job["name"].startswith(PRIVATE_SHARDS)]
-    return (
-        results.get(PRIVATE_CHECK) in ("success", "failure")
-        and results.get(PRIVATE_PLAN) == "success"
-        and (set(shards) == {"skipped"} or set(shards) == {"success"})
-    )
+    """Whether a branch run planned its private checks and every private test it planned passed, whatever became of its
+    other jobs: the job that gathers the private ones succeeds only then."""
+    return any(job["name"] == PRIVATE_CHECK and job["conclusion"] == "success" for job in jobs)
 
 
 def private_test_run(repository: str, workflow: int, commit: str, get: Callable[[str], dict]) -> str:
@@ -1241,7 +1228,7 @@ def main(argv: list[str] | None = None) -> None:
             reason = fast_lane(os.environ, values, shadow, documents, args.repository_cache_hit or "")
             print(fast_lane_line(reason), flush=True)
             # A branch push also writes its earlier runs for an incremental plan, to the same file, which only a main
-            # push's reuse has written, and names the green one, whose run passed the clean VPS drill.
+            # push's reuse has written, and names the green one, whose run passed the drills it needed.
             earlier, why = earlier_runs(os.environ, *bounded_reads())
             print(incremental_line(earlier["nearest"]["head"] if earlier else "", why), flush=True)
             if earlier:

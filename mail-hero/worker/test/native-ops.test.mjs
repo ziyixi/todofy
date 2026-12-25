@@ -24,7 +24,6 @@ import {
   opsCall,
   opsSetGuard,
   startCanary,
-  uiURL,
 } from '../src/ops-core.ts';
 
 /** `value` after a strict read with the contract's rules (it throws on anything the contract refuses). */
@@ -224,7 +223,7 @@ test('status: ok with every counter and the modes when nothing is wrong', () => 
   assert.deepEqual(value.capabilities, ['canary_producer', 'guard', 'op_catalog']);
 });
 
-test('status: alert signals with since, ops signals, severity order and health', () => {
+test('status: alert signals with since, ops signals, what is missing now first, and health', () => {
   const value = status({
     env: { ...env, FORCE_SEND_PAUSED: 'true' },
     coordinator: {
@@ -259,16 +258,16 @@ test('status: alert signals with since, ops signals, severity order and health',
   assert.deepEqual(
     value.signals.map((signal) => [signal.severity, signal.code]),
     [
-      ['critical', 'backup_stale'],
       ['critical', 'endpoint_blocked'],
-      ['warning', 'force_send_paused'],
+      ['critical', 'parse_failed'],
+      ['critical', 'pending_stale'],
+      ['warning', 'backup_stale'],
       ['warning', 'ingest_quota_80'],
-      ['warning', 'parse_failed'],
-      ['warning', 'pending_stale'],
-      ['warning', 'send_paused'],
       ['info', 'backup_active'],
+      ['info', 'force_send_paused'],
       ['info', 'forwarding_off'],
       ['info', 'guard_shed'],
+      ['info', 'send_paused'],
     ],
   );
   const byCode = Object.fromEntries(value.signals.map((signal) => [signal.code, signal]));
@@ -341,7 +340,6 @@ test('status: maintenance is down; an unreadable source is down with only status
   );
   assert.equal(status({ env: { ...env, PUBLIC_HOST: 'Mail.Example.org' } }).ui_url, null);
   assert.equal(status({ env: { ...env, PUBLIC_HOST: undefined } }).ui_url, null);
-  assert.equal(uiURL('mail.example.org/../x'), null);
   const noCapacity = status({ coordinator: { ...coordinator, capacity: null } });
   assert.equal('capacity_used_bytes' in noCapacity.counters, false, 'a counter that was not read is left out');
 });

@@ -46,7 +46,7 @@ worker = "newsletter-console"
 name = "Newsletter"
 paths = [""]
 runtime_paths = ["/api/newsletter/v1/*"]
-session = "24h"
+session = "168h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
 # (faults/) take them from here.
@@ -96,6 +96,7 @@ loss = "now"
 loss_text = "每日简报的控制台打不开"
 repair = "claude"
 note = "PUBLIC_HOST 不是一个普通的主机名，或静态文件里没有页面。看 wrangler.toml 和最近一次发布。"
+test = "newsletter-console/faults/newsletter-console.fault.test.ts"
 
 [[signals]]
 code = "upstream_not_configured"
@@ -104,3 +105,4 @@ loss = "now"
 loss_text = "控制台读不到任何一期简报"
 repair = "claude"
 note = "NEWSLETTER_ORIGIN 不是一个准确的 https 地址。看 wrangler.toml 和最近一次发布。"
+test = "newsletter-console/faults/newsletter-console.fault.test.ts"

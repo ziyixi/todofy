@@ -242,7 +242,7 @@ describe('pull-back', () => {
     // The app's status says what it waits for.
     const facts = copyFacts(fresh);
     expect(facts).toMatchObject({ status: 'failed', code, copied_at: null });
-    expect(copyOps(facts, T0, FAILED_RETRY_MS).warnings).toEqual([
+    expect(copyOps(facts, T0, FAILED_RETRY_MS).signals).toEqual([
       { code: 'second_copy_failed', metrics: { [code]: 1 } },
     ]);
 

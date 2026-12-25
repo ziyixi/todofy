@@ -7,10 +7,12 @@
 import type { FlowLink, FlowStop } from '@ziyixi/ui-charts';
 import {
   colourOf,
+  EQUITY_INCOME_NAME,
   income,
   inRange,
   PLAIN,
   ranked,
+  RETIREMENT_INCOME_NAME,
   SAVED,
   spending,
   sumBy,
@@ -19,7 +21,7 @@ import {
   type Row,
 } from './book.ts';
 import type { MonthRange } from './months.ts';
-import { placed, type Move } from './savings.ts';
+import { estimatedPlaces, placed, type Move } from './savings.ts';
 
 /** What a stop opens. */
 export type Target =
@@ -36,6 +38,7 @@ export interface Graph {
   readonly stops: readonly FlowStop[];
   readonly links: readonly FlowLink[];
   readonly targets: ReadonlyMap<string, Target>;
+  readonly estimatedStops: ReadonlySet<string>;
   readonly income: number;
   readonly spending: number;
 }
@@ -73,11 +76,13 @@ class Sketch {
   readonly stops: FlowStop[] = [];
   readonly links: FlowLink[] = [];
   readonly targets = new Map<string, Target>();
+  readonly estimatedStops = new Set<string>();
 
-  stop(stop: FlowStop, target: Target): void {
+  stop(stop: FlowStop, target: Target, estimated = false): void {
     if (this.targets.has(stop.id)) return;
     this.stops.push(stop);
     this.targets.set(stop.id, target);
+    if (estimated) this.estimatedStops.add(stop.id);
   }
 
   link(from: string, to: string, value: number, colour: FlowStop['colour']): void {
@@ -112,27 +117,33 @@ export function brief(name: string): string {
 }
 
 function sources(sketch: Sketch, rows: readonly Row[], short: boolean): void {
-  const earned = ranked(
-    sumBy(
-      rows.filter((row) => row.kind === 'income'),
-      (row) => row.group,
-    ),
-  )
+  const incomeRows = rows.filter((row) => row.kind === 'income');
+  const estimatedGroups = new Set(incomeRows.filter((row) => row.estimated === true).map((row) => row.group));
+  const earned = ranked(sumBy(incomeRows, (row) => row.group))
     .map(([name, cents]): [string, number] => [name, -cents])
     .reverse();
-  const [shown, rest] = largest(earned, SHOWN_SOURCES);
+  const equity = earned.find(([name, cents]) => name === EQUITY_INCOME_NAME && cents > 0);
+  const nonEquity = earned.filter(([name]) => name !== EQUITY_INCOME_NAME);
+  const [otherShown, rest] = largest(nonEquity, equity === undefined ? SHOWN_SOURCES : SHOWN_SOURCES - 1);
+  // Keep employer stock vesting as its own dedicated left-side branch (never buried in 其他收入), ordered largest first.
+  const shown = (equity === undefined ? otherShown : [...otherShown, equity]).sort((a, b) => b[1] - a[1]);
   for (const [name, cents] of shown) {
     const id = `source:${name}`;
+    const shortName =
+      name === EQUITY_INCOME_NAME ? '股票(估)' : name === RETIREMENT_INCOME_NAME ? '退休(估)' : brief(name);
+    const label = short ? shortName : name;
     sketch.stop(
-      { id, name: short ? brief(name) : name, column: 0, colour: PLAIN },
+      { id, name: label, column: 0, colour: PLAIN },
       { view: 'source', name, of: [name] },
+      estimatedGroups.has(name),
     );
     sketch.link(id, 'in', cents, PLAIN);
   }
   if (rest <= 0) return;
-  const of = earned.slice(shown.length).flatMap(([name, cents]) => (cents > 0 ? [name] : []));
+  const of = nonEquity.slice(otherShown.length).flatMap(([name, cents]) => (cents > 0 ? [name] : []));
   const name = '其他收入';
-  sketch.stop({ id: 'source:', name, column: 0, colour: PLAIN }, { view: 'source', name, of });
+  const restEstimated = of.some((group) => estimatedGroups.has(group));
+  sketch.stop({ id: 'source:', name, column: 0, colour: PLAIN }, { view: 'source', name, of }, restEstimated);
   sketch.link('source:', 'in', rest, PLAIN);
 }
 
@@ -198,6 +209,7 @@ function takenBack(places: readonly [string, number][], stayed: number): Taken[]
 
 function saved(sketch: Sketch, left: number, all: readonly Move[], column: number, detailed: boolean): void {
   const places = placed(all);
+  const estimated = estimatedPlaces(all);
   const stayed = left - places.reduce((sum, [, cents]) => sum + cents, 0);
   const [into, others] = largest(places, SHOWN_PLACES);
   const kept = into.reduce((sum, [, cents]) => sum + cents, others) + Math.max(0, stayed);
@@ -214,16 +226,31 @@ function saved(sketch: Sketch, left: number, all: readonly Move[], column: numbe
   }
   if (kept <= 0) return;
   const moved = kept > Math.max(0, left);
-  sketch.stop({ id: 'saved', name: moved ? '存进账户' : '存下来', column, colour: SAVED }, { view: 'saved' });
+  sketch.stop(
+    { id: 'saved', name: moved ? '存进账户' : '存下来', column, colour: SAVED },
+    { view: 'saved' },
+    estimated.size > 0,
+  );
   sketch.link('in', 'saved', left, SAVED);
   for (const { stop, cents, spent } of taken) sketch.link(stop.id, 'saved', cents - spent, SAVED);
   if (!detailed) return;
   for (const [name, cents] of into) {
-    sketch.stop({ id: `place:${name}`, name, column: column + 1, colour: SAVED }, { view: 'place', name });
+    const isEst = estimated.has(name);
+    const label = isEst && !name.includes('估算') ? `${name}（估算）` : name;
+    sketch.stop(
+      { id: `place:${name}`, name: label, column: column + 1, colour: SAVED },
+      { view: 'place', name },
+      isEst,
+    );
     sketch.link('saved', `place:${name}`, cents, SAVED);
   }
   if (others > 0) {
-    sketch.stop({ id: 'place:', name: '别的去处', column: column + 1, colour: SAVED }, { view: 'saved' });
+    const otherNames = places.slice(into.length).map(([name]) => name);
+    sketch.stop(
+      { id: 'place:', name: '别的去处', column: column + 1, colour: SAVED },
+      { view: 'saved' },
+      otherNames.some((name) => estimated.has(name)),
+    );
     sketch.link('saved', 'place:', others, SAVED);
   }
   if (stayed > 0) {

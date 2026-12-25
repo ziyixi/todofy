@@ -18,21 +18,8 @@
   },
   "signals": [
     {
-      "code": "backup_stale",
-      "severity": "critical",
-      "metrics": {
-        "age_seconds": 345600,
-        "has_backup": 1
-      }
-    },
-    {
-      "code": "backup_failed",
-      "severity": "warning",
-      "metrics": {}
-    },
-    {
       "code": "scheduler_stale",
-      "severity": "warning",
+      "severity": "critical",
       "metrics": {
         "hours": 13
       },
@@ -40,11 +27,26 @@
     },
     {
       "code": "watches_broken",
-      "severity": "warning",
+      "severity": "critical",
       "metrics": {
-        "count": 2
+        "count": 2,
+        "cause_http_error": 1,
+        "cause_selector_miss": 1
       },
       "since": "2026-09-26T14:00:00Z"
+    },
+    {
+      "code": "backup_failed",
+      "severity": "warning",
+      "metrics": {}
+    },
+    {
+      "code": "backup_stale",
+      "severity": "warning",
+      "metrics": {
+        "age_seconds": 345600,
+        "has_backup": 1
+      }
     },
     {
       "code": "guard_shed",

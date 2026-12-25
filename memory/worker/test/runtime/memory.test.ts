@@ -132,6 +132,94 @@ describe('reading', () => {
       expect(list).toContain('后没有确认');
       expect(tidy).toContain('- standing-desk: ');
     }));
+
+  it('expands one topic, reports single-topic overflow and missing topics, and refuses query with topic', () =>
+    withMemory(async (memory) => {
+      const api = memory.assistant('openai');
+      // Empty store: topic lookup gives the empty hint and records no usage.
+      const empty = await api.recallMemories({ topic: '家里' });
+      expect(empty.list).toBe('');
+      expect(empty.hint).toContain('Nothing is remembered yet');
+      expect((await memory.owner.queryMemoryUse({ startDay: '2026-01-01', endDay: '2026-12-31' })).uses).toEqual([]);
+
+      // Fill over 12,000 chars of PREFERENCE rows in one topic so an older FACT in another topic is hidden in L0.
+      const pad = '合成测试长摘要'.repeat(25); // 175 chars
+      for (let at = 0; at < 72; at += 1) {
+        await api.saveMemory({
+          memoryId: `archive-${String(at).padStart(2, '0')}`,
+          summary: `档案第 ${String(at).padStart(2, '0')} 条 ${pad}`,
+          topic: '档案',
+          kind: Kind.PREFERENCE,
+          separate: true,
+        });
+      }
+      await api.saveMemory({ ...DESK, detail: '支架可调到 120 厘米' });
+      await api.saveMemory(TEA);
+      await api.saveMemory({
+        memoryId: 'old-trip',
+        summary: '前年去了海边',
+        topic: '出行',
+        firstDay: '2024-01-01',
+        lastDay: '2024-01-05',
+      });
+
+      // L0 hides the FACT in 家里 and points callers to topic expansion or query.
+      const index = await api.recallMemories({});
+      expect(index.list).toContain('## 家里\n- （另有 1 条，用 topic 展开或 query 查）');
+      expect(index.list).not.toContain('standing-desk');
+
+      // L1 expands 家里 and reveals the FACT hidden in L0, with a hint explaining `+` -> query.
+      const home = await api.recallMemories({ topic: '家里' });
+      expect(home.list).toBe(`## 家里\n- standing-desk: ${DESK.summary} + ?`);
+      expect(home.hint).toContain('query');
+      expect(home.hint).toContain('never permits an action');
+
+      // Single topic >12,000 chars explicitly reports the omitted row count instead of silently truncating.
+      const big = await api.recallMemories({ topic: '档案' });
+      expect(big.list.length).toBeLessThanOrEqual(12_000);
+      const bigLines = big.list.split('\n');
+      const overflow = /^- （另有 (\d+) 条未列出，用 query 查）$/.exec(bigLines.at(-1) ?? '');
+      expect(overflow).not.toBeNull();
+      expect(bigLines.length - 2 + Number(overflow?.[1])).toBe(72);
+
+      // Unknown or expired-only topics return an empty list and name the currently active topics.
+      for (const topic of ['不存在', '出行']) {
+        const missing = await api.recallMemories({ topic });
+        expect(missing.list).toBe('');
+        expect(missing.hint).toContain('Available topics: ');
+        expect(missing.hint).toContain('档案');
+        expect(missing.hint).toContain('家里');
+        expect(missing.hint).toContain('饮食');
+        expect(missing.hint).not.toContain('出行');
+      }
+
+      // Passing both query and topic is refused as BAD_REQUEST without logging either value.
+      expect(await refusal(api.recallMemories({ query: '桌子', topic: '家里' }))).toBe('BAD_REQUEST');
+      expect(memory.logs.join('\n')).not.toMatch(/桌子|家里/);
+    }));
+
+  it('returns tidy clues on demand with include_tidy without touching the scheduled_run weekly lock', () =>
+    withMemory(async (memory) => {
+      const api = memory.assistant('openai');
+      await api.saveMemory({ ...DESK, kind: Kind.ONGOING });
+      await memory.pass(35);
+
+      // Repeated include_tidy: true calls always return tidy clues and leave the weekly lock untouched.
+      const first = await api.recallMemories({ includeTidy: true });
+      const second = await api.recallMemories({ includeTidy: true });
+      expect(first.tidy).toContain('Once a week');
+      expect(first.tidy).toContain('- standing-desk: ');
+      expect(second.tidy).toBe(first.tidy);
+
+      // scheduled_run still gets its weekly tidy once, then locks out a second scheduled_run in the same week.
+      expect((await api.recallMemories({ scheduledRun: true })).tidy).toContain('Once a week');
+      expect((await api.recallMemories({ scheduledRun: true })).tidy).toBe('');
+
+      // Even after scheduled_run locked the week, include_tidy: true still returns tidy clues.
+      const afterLock = await api.recallMemories({ includeTidy: true });
+      expect(afterLock.tidy).toContain('Once a week');
+      expect(afterLock.tidy).toContain('- standing-desk: ');
+    }));
 });
 
 describe('the history', () => {

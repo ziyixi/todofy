@@ -22,7 +22,6 @@
  * Only the Alarm calls R2. Logs carry prefixes, counts and codes only.
  */
 import { DependencyTimeout } from '@ziyixi/worker-kit/dependency';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   DrillFailure,
   drillState,
@@ -38,6 +37,8 @@ import {
 } from './drill.ts';
 import { hex } from './keys.ts';
 import { VPS_APP } from './vps-backup.ts';
+import { SIGNALS } from './signals.ts';
+import type { SignalFacts } from '@ziyixi/ops-kit';
 
 /** The copies' place in the bucket, beside Storage's own `backups/` and `latest.json`. */
 export const COPY_ROOT = 'vps-copies/';
@@ -262,19 +263,18 @@ export async function copyStep(
 }
 
 /**
- * ops-v1: `vps_copy_age_hours` once a copy completed, and `vps_copy_stale` (warning, metric `has_copy`) once the newest
+ * ops-v1: `vps_copy_age_hours` once a copy completed, and `vps_copy_stale` (metric `has_copy`) once the newest
  * committed backup (`committed`, vps-backup.ts) is newer than the last copy and that copy is older than COPY_STALE_MS.
  */
 export function copyOps(state: VpsCopyState | null, committed: number | null, now: number) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (state === null) return { counters, signals };
   if (state.at !== null) counters.vps_copy_age_hours = Math.max(Math.floor((now - state.at) / 3_600_000), 0);
   const last = state.at ?? state.since;
   if (committed !== null && committed > last && now - last > COPY_STALE_MS) {
     signals.push({
       code: 'vps_copy_stale',
-      severity: Severity.WARNING,
       metrics: { has_copy: state.at === null ? 0 : 1 },
     });
   }

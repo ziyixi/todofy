@@ -3,7 +3,8 @@ import type { NewsletterConfigSync } from '@ziyixi/proto/fleet/telemetry/v1/host
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import appsFixture from '../../../contracts/fleet-report-v1/fixtures/workload_apps.json';
 import inventoryFixture from '../../../contracts/fleet-report-v1/fixtures/workload_inventory.json';
-import { DAEMON_UNKNOWN_GRACE_MS, dueDeliveryDate, statusSnapshot, WORKLOAD_UNREADY_GRACE_MS } from '../src/health.ts';
+import { dueDeliveryDate, statusSnapshot, WORKLOAD_UNREADY_GRACE_MS } from '../src/health.ts';
+import type { App } from '../src/apps.ts';
 import { freshness, parseReport, reportCodes } from '../src/report.ts';
 
 const NOW = Date.parse('2026-10-03T00:00:00Z');
@@ -11,7 +12,6 @@ const read = (value: unknown = fixture) => parseReport(JSON.stringify(value), 'v
 
 const NO_UNKNOWN = {
   interrupted_activities: 0,
-  packets: 0,
   workflow_attempts: 0,
   delivery: 0,
 };
@@ -42,7 +42,7 @@ const delivered = (state: string, time: string) => {
 };
 type Since = (code: string) => number | null;
 /** The status of `app` from a parsed report received at `received`, asked for at `now`. */
-const snapshot = (app: string, report: ReturnType<typeof parseReport>, since?: Since, received = NOW, now = received) =>
+const snapshot = (app: App, report: ReturnType<typeof parseReport>, since?: Since, received = NOW, now = received) =>
   statusSnapshot(app, report, received, now, { publicHost: 'fleet.example.test', since });
 const newsletterStatus = (report: unknown) => snapshot('newsletter', read(report));
 const codes = (report: unknown, now = NOW) =>
@@ -58,8 +58,7 @@ const classifiedReport = () => ({
     unknown_count: 4,
     unknown_revision: 7,
     unknown_by_kind: {
-      interrupted_activities: 2,
-      packets: 1,
+      interrupted_activities: 3,
       workflow_attempts: 0,
       delivery: 1,
     },
@@ -105,7 +104,7 @@ describe('metadata report boundary', () => {
       reportCodes(read({ ...fixture, daemons: { ...fixture.daemons, cloudflared: { state: 'failed' } } })),
     ).toContain('daemon_cloudflared_failed');
   });
-  it('keeps an unreadable daemon a warning for one freshness window, then critical like any daemon state', () => {
+  it('tells a daemon whose state could not be read from one that failed', () => {
     const configured = {
       k3s: { state: 'active' },
       ssh: { state: 'unknown' },
@@ -115,11 +114,7 @@ describe('metadata report boundary', () => {
       daemons: { ...configured, cloudflared: { state: 'active' } },
       configured_daemons: configured,
     });
-    const severity = (since?: (code: string) => number | null) =>
-      snapshot('fleet', report, since).signals.find((item) => item.code === 'daemon_ssh_unknown')?.severity;
-    expect(severity(() => NOW - 60_000)).toBe('warning');
-    expect(severity(() => NOW - DAEMON_UNKNOWN_GRACE_MS - 1)).toBe('critical');
-    expect(severity()).toBe('critical');
+    expect(snapshot('fleet', report).signals).toContainEqual(raised('daemon_ssh_unknown', 'warning'));
     const failed = { ...configured, ssh: { state: 'failed' } };
     expect(
       statusSnapshot(
@@ -129,7 +124,7 @@ describe('metadata report boundary', () => {
         NOW,
         { publicHost: 'fleet.example.test', since: () => NOW },
       ).signals,
-    ).toContainEqual(raised('daemon_ssh_failed', 'critical'));
+    ).toContainEqual(raised('daemon_ssh_failed', 'warning'));
   });
   it('refuses empty, incomplete, unknown or inconsistent configured daemon maps', () => {
     for (const configured of [
@@ -296,11 +291,13 @@ describe('independent workload inventory', () => {
     const unready = (since?: (code: string) => number | null) =>
       status(since).signals.find((item) => item.code === 'workload_unready');
     expect(unready(() => NOW - 60_000)).toBeUndefined();
-    expect(unready(() => NOW - WORKLOAD_UNREADY_GRACE_MS)).toEqual(raised('workload_unready', 'warning', { count: 1 }));
-    expect(unready()).toMatchObject({ severity: 'warning' });
+    expect(unready(() => NOW - WORKLOAD_UNREADY_GRACE_MS)).toEqual(
+      raised('workload_unready', 'critical', { count: 1 }),
+    );
+    expect(unready()).toMatchObject({ severity: 'critical' });
     expect(status().counters).toMatchObject({ workloads: 2, workloads_unready: 1, jobs_failed: 0 });
     const apps = snapshot('fleet', read(appsFixture), () => NOW);
-    expect(apps.signals).toContainEqual(raised('workload_job_failed', 'warning', { count: 1, job_sample_backup: 1 }));
+    expect(apps.signals).toContainEqual(raised('workload_job_failed', 'critical', { count: 1, job_sample_backup: 1 }));
     expect(apps.counters).toMatchObject({ workloads: 4, workloads_unready: 0, jobs_failed: 1 });
     const partial = read({ ...appsFixture, workload_inventory: { state: 'truncated', workloads: [] } });
     expect(snapshot('fleet', partial).signals.find((item) => item.code === 'workload_inventory_incomplete')).toEqual(
@@ -323,7 +320,7 @@ describe('independent workload inventory', () => {
       ],
     };
     const report = read({ ...appsFixture, workload_inventory: inventory });
-    const workload = (app: string) =>
+    const workload = (app: App) =>
       Object.fromEntries(
         snapshot(app, report, () => NOW - WORKLOAD_UNREADY_GRACE_MS)
           .signals.filter((item) => item.code.startsWith('workload_'))
@@ -334,7 +331,7 @@ describe('independent workload inventory', () => {
     // Newsletter: its other Deployment and its job; its own process is judged by its process evidence.
     expect(workload('newsletter')).toEqual({ workload_unready: 1, workload_job_failed: 1 });
     expect(workload('codex-gateway')).toEqual({});
-    const counters = (app: string) => snapshot(app, report).counters;
+    const counters = (app: App) => snapshot(app, report).counters;
     expect(counters('fleet')).toMatchObject({ workloads: 7, workloads_unready: 4, jobs_failed: 3 });
     expect(counters('newsletter')).toMatchObject({ workloads: 3, workloads_unready: 2, jobs_failed: 1 });
   });
@@ -364,11 +361,11 @@ describe('independent workload inventory', () => {
     const report = read({ ...appsFixture, workload_inventory: inventory });
     expect(report.workload_inventory?.workloads?.[1]?.image_pull_failed).toBe(true);
     expect(reportCodes(report)).toEqual(['workload_image_pull_failed', 'workload_unready']);
-    const pull = (app: string, since: number) =>
+    const pull = (app: App, since: number) =>
       snapshot(app, report, () => since).signals.find((item) => item.code === 'workload_image_pull_failed');
     expect(pull('fleet', NOW - 60_000)).toBeUndefined();
     expect(pull('fleet', NOW - WORKLOAD_UNREADY_GRACE_MS)).toEqual(
-      raised('workload_image_pull_failed', 'warning', { count: 2 }),
+      raised('workload_image_pull_failed', 'critical', { count: 2 }),
     );
     expect(pull('newsletter', NOW - WORKLOAD_UNREADY_GRACE_MS)).toBeUndefined();
     const quiet = inventory.workloads.slice(0, 1);
@@ -377,20 +374,6 @@ describe('independent workload inventory', () => {
     ]);
     const invalid = { state: 'observed', workloads: [{ ...quiet[0], image_pull_failed: 'yes' }] };
     expect(() => read({ ...appsFixture, workload_inventory: invalid })).toThrow('invalid_report');
-  });
-  it('reports a VPS app with no process evidence of its own by its workloads alone', () => {
-    const inventory = {
-      state: 'observed',
-      workloads: [{ workload_key: 'sample-api', state: 'ready', readiness_probe: true, app: 'sample' }],
-      jobs: [{ workload_key: 'sample-backup', state: 'degraded', readiness_probe: false, app: 'sample' }],
-    };
-    const status = snapshot('sample', read({ ...appsFixture, workload_inventory: inventory }));
-    expect(status).toMatchObject({ app: 'sample', health: 'degraded' });
-    expect(status.signals).toEqual([raised('workload_job_failed', 'warning', { count: 1, job_sample_backup: 1 })]);
-    expect(status.counters).toMatchObject({ workloads: 2, workloads_unready: 0, jobs_failed: 1 });
-    expect(statusSnapshot('sample', null, null, NOW, { publicHost: 'h' }).signals).toEqual([
-      raised('host_never_seen', 'warning'),
-    ]);
   });
 });
 
@@ -406,17 +389,17 @@ describe('Newsletter process and release projection', () => {
       raised('newsletter_unknown', 'info', { unknown_count: 4, unknown_revision: 7 }),
     );
     expect(view.signals).toContainEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, unknown_revision: 7 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 1, delivery: 1, unknown_revision: 7 }),
     );
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
-    expect(view.counters).toMatchObject({ unknown_interrupted_activities: 2, unknown_delivery: 1 });
+    expect(view.counters).toMatchObject({ unknown_interrupted_activities: 3, unknown_delivery: 1 });
   });
   it('reports a latest provider rejection without inventing a stopped process', () => {
     const report = classifiedReport();
     report.newsletter.latest_delivery_state = 'rejected';
     const view = newsletterStatus(report);
     expect(view.signals).toContainEqual({
-      ...raised('newsletter_delivery_rejected', 'warning'),
+      ...raised('newsletter_delivery_rejected', 'critical'),
       since: '2026-10-02T23:30:00Z',
     });
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
@@ -455,8 +438,7 @@ describe('Newsletter process and release projection', () => {
   });
   it('warns about unknown side effects without claiming a process fault', () => {
     const { report } = historicalUnknown({
-      delivery: 1,
-      packets: 2,
+      delivery: 3,
       workflow_attempts: 5,
     });
     const view = newsletterStatus(report);
@@ -554,7 +536,7 @@ describe('Newsletter daily delivery evidence', () => {
     const view = newsletterStatus(delivered('provider_accepted', '2026-10-01T22:00:00Z'));
     expect(view.health).toBe('degraded');
     expect(view.signals).toContainEqual({
-      ...raised('newsletter_delivery_overdue', 'warning'),
+      ...raised('newsletter_delivery_overdue', 'critical'),
       since: '2026-10-01T22:00:00Z',
     });
   });
@@ -619,7 +601,7 @@ describe('Newsletter outcome receipt boundary', () => {
     const view = newsletterStatus({ ...report, newsletter });
     expect(view.counters).toMatchObject({ unknown_count: 7, unknown_page_writes: 3 });
     expect(view.signals).toContainEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, unknown_revision: 7 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 1, delivery: 1, unknown_revision: 7 }),
     );
   });
   it('refuses inconsistent, incomplete or misnamed category counts', () => {
@@ -722,7 +704,7 @@ describe('Codex gateway process projection', () => {
   it('shows a degraded gateway as its login, not as an outage or a pending release', () => {
     const report = gatewayReport('degraded');
     const status = snapshot('codex-gateway', report);
-    expect(status.signals).toEqual([raised('codex_login_invalid', 'warning')]);
+    expect(status.signals).toEqual([raised('codex_login_invalid', 'critical')]);
     const fleetCodes = (value: ReturnType<typeof gatewayReport>) =>
       snapshot('fleet', value).signals.map((item) => item.code);
     expect(fleetCodes(report)).toEqual(fleetCodes(gatewayReport()));

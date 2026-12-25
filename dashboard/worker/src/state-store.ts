@@ -31,7 +31,7 @@ import { changesView, storedChanges } from './infra-changes.ts';
 import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { recordAudit } from './items/audit.ts';
 import { PASSKEY_SCHEMA, passkeyConfig, Passkeys, type PasskeyAuditEvent, type PasskeyPurpose } from './passkeys.ts';
-import { addCardColumns } from './items/move.ts';
+import { addCardColumns, dropSeverity } from './items/move.ts';
 import { ItemStore } from './items/store.ts';
 import { Guardrails } from './guardrails/gate.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
@@ -472,6 +472,7 @@ export abstract class HomeStore extends DurableObject<Env> {
       migrateCanaryId(ctx.storage);
       migrateGuardApplied(ctx.storage);
       addCardColumns(ctx.storage, Date.now());
+      dropSeverity(ctx.storage.sql);
       dropRemovedApps(ctx.storage);
       // The one global override of releases before 2026-10-04 becomes each guarded app's own. Kept because
       // production DO state cannot be read to prove no such document is left; nothing writes one any more.

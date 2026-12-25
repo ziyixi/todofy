@@ -85,6 +85,8 @@ One of many things (an app, a source) is chosen in a `Rail` beside its page (`.p
   full name and number stay in its tip. The final column remains visible. `systemMap` scrolls sideways under 720 px.
   Without room at their right ends, the names of several lines stand over the chart (`lines.named` when the page has its
   own legend); a grid's long group names get a line of their own above their rows.
+- **Nothing to draw.** A `flow` without a positive link draws the kit's empty state. A page that knows why there is none
+  says so in the chart's place.
 - **Motion says something.** Only `systemMap` moves by itself: dots all travel at one speed, closer together where more
   went along, and none on a line nothing counts, to a broken stop, or for a reader who asked for less motion. `flow` with
   `moving` glides to newly chosen amounts and lets small grains run for a few seconds, or along the lit path; it stands

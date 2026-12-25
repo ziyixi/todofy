@@ -121,7 +121,7 @@ flowchart TB
    - [自动化](flows/README.md) 把几个应用用小步骤连起来，例如论文链接放上书架、写三句话、建一条阅读任务；流程画在页面上、自己跑，每次运行都查得到。
    - [程序入口](api/README.md) 让脚本与编码代理经 HTTPS 或 MCP 调用各应用的同一套接口：每个程序一把钥匙，只能用给过它的方法。
 4. **控制面、预算与数据安全**
-   - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，按每个错误的卡片处理它们，敏感操作由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Traces](traces/README.md) 记录每个请求经过哪些服务、每步多久（目前只有 VPS 服务上报）；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
+   - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态与合成金丝雀，按每个错误的卡片处理它们，敏感操作由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Traces](traces/README.md) 记录每个请求经过哪些服务、每步多久（目前只有 VPS 服务上报）；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
 
 ---
 
@@ -175,8 +175,9 @@ flowchart TB
 | `infra/` | OpenTofu 管理的 Cloudflare Access / D1 / R2 / Tunnel 配置，远端状态强制加密 | [infra/README.md](infra/README.md) |
 | `config/` | 公开部署身份（`cloud.toml`）与生成的资源 ID 登记（`resources.toml`），不含秘密 | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel 规则宏、服务目录与配置生成器、新应用脚手架、机器检查规则与恢复演练工具 | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
+| `skills/` | 可跨项目复用的代理技能（`SKILL.md`、独立脚本与单元测试） | [skills/README.md](skills/README.md) |
 | `docs/` | 架构、CI/CD、依赖、文档整理、重建与历史归档文档 | [文档导航](docs/README.md) |
-| `handoff/` | 进行中分支的交接说明与已上线待跟进事项（`HANDOFF.md` 静态说明流程） | [HANDOFF.md](HANDOFF.md) |
+| `handoff/` | 合并后仍开着的事项（`HANDOFF.md` 静态说明流程） | [HANDOFF.md](HANDOFF.md) |
 | `private/` | 私有应用子模块（构建时作为 `@private` 挂载，复用父仓工具链与锁文件；公开构建无需初始化） | [private/AGENTS.md](private/AGENTS.md) |
 
 ---
@@ -233,9 +234,9 @@ bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句�
 
 1. **先读入口**：从 [AGENTS.md](AGENTS.md) 的总索引找到目标应用的 `AGENTS.md` / `README.md`，再看 [HANDOFF.md](HANDOFF.md) 及相关 `handoff/*.md`。
    - 多 Agent 协作约定：Codex 与 Antigravity 读取 `AGENTS.md`，Claude Code 读取同目录只含 `@AGENTS.md` 的 `CLAUDE.md`；规则只写在 `AGENTS.md`。
-2. **分支与交接**：切新分支并在首个提交加入 `handoff/<slug>.md`（泛称 slug，记录已完成/待完成/验证证据）；改代码时同步更新相关文档（每周的 [docs/doc-upkeep.md](docs/doc-upkeep.md) 只负责补漏）。
+2. **分支与 PR**：切新分支，首次推送就开 PR（没做完开 draft），说明里写已完成、待完成与验证证据；改代码时同步更新相关文档（每周的 [docs/doc-upkeep.md](docs/doc-upkeep.md) 只负责补漏）。
 3. **本地验证与查错**：按影响范围跑对应的 `bazel test`；任何机器规则报错都会给出规则编号（如 `rule SIZE`、`rule DOCS`、`rule UI-KIT`），直接在 [tools/rules/rules.toml](tools/rules/rules.toml) 查对应修法。
-4. **合并与自动发布**：尽早推送分支通过 `CI gate`（分支 CI 不部署）；合并前最后一个提交把 `handoff/<slug>.md` 归档至 `docs/history/handoff/`。合入 `main` 后，CI 按 Bazel 依赖图只构建受影响的 Worker 归档与 VPS 镜像，由 Deploy 工作流按期望状态发布，最终以同 SHA 的 `Personal cloud reconcile` 通过为准（详见 [docs/ci-cd.md](docs/ci-cd.md)）。
+4. **合并与自动发布**：尽早推送分支通过 `CI gate`（分支 CI 不部署）；合并后仍开着的事才在 `handoff/` 留一份笔记。合入 `main` 后，CI 按 Bazel 依赖图只构建受影响的 Worker 归档与 VPS 镜像，由 Deploy 工作流按期望状态发布，最终以同 SHA 的 `Personal cloud reconcile` 通过为准（详见 [docs/ci-cd.md](docs/ci-cd.md)）。
 
 ---
 

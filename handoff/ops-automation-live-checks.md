@@ -1,10 +1,8 @@
 # Repairs by the cards: what only the running system shows
 
-Branch: none
-Status: follow-up
 Updated: 2026-12-24
 Area: dashboard, personal-mcp, ops
-Check: owner: confirm that the morning report told what broke and what was repaired, without a request to approve anything
+Check: agent: see that the morning report told what broke and what was repaired, without a request to approve anything
 
 - The first item after the release that Home cannot repair wakes the repair run within one tick, and the run takes every
   waiting ticket. Home's page shows who has each item.

@@ -21,6 +21,7 @@ import (
 	"github.com/ziyixi/todofy/kv-store/go/auth"
 	"github.com/ziyixi/todofy/kv-store/go/engine"
 	goaccess "github.com/ziyixi/todofy/packages/go-access"
+	goservice "github.com/ziyixi/todofy/packages/go-service"
 )
 
 const (
@@ -221,5 +222,56 @@ func TestDualIngressRoundtripIsolationAndSlowBlobDoesNotBlockHealthz(t *testing.
 	close(release)
 	if status := <-blobDone; status != http.StatusOK {
 		t.Fatalf("expected 200 from slow blob fetch, got %d", status)
+	}
+}
+
+// Whoever asks for a blob must be able to tell one that is lost for good from a Storage that does not answer.
+func TestBlobWhoseLocalFileIsGone(t *testing.T) {
+	raw := bytes.Repeat([]byte("C"), engine.InlineLimitBytes+2048)
+	digest := shaHex(raw)
+	for name, test := range map[string]struct {
+		status int
+		body   string
+		want   int
+		reason string
+	}{
+		"gone in Storage":    {http.StatusNotFound, "", http.StatusNotFound, "KV_BLOB_NOT_FOUND"},
+		"damaged in Storage": {http.StatusOK, "other bytes", http.StatusNotFound, "KV_REMOTE_BLOB_CORRUPT"},
+		"a refused key":      {http.StatusForbidden, "", http.StatusInternalServerError, "KV_REMOTE_BLOB_REFUSED"},
+		"Storage is down":    {http.StatusServiceUnavailable, "", http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE"},
+		"still in Storage":   {http.StatusOK, string(raw), http.StatusOK, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			eng, err := engine.Open(dir, engine.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer eng.Close()
+			if _, _, err := eng.BatchPut("alpha", []engine.PutSpec{{Key: "text", Value: raw}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(dir, "blobs", digest[:2], digest)); err != nil {
+				t.Fatal(err)
+			}
+			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer remote.Close()
+			storage, err := goservice.DependencySpec{
+				ID: "storage", Attempt: time.Second, Deadline: 3 * time.Second, Attempts: 1,
+			}.OpenAt(remote.URL, "synthetic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodGet, "/api/kv/v1/blobs/"+digest, nil)
+			req.Header.Set("Authorization", "Bearer "+testTokenAlpha)
+			rec := httptest.NewRecorder()
+			NewHandler(eng, newTestPolicy(t), Options{FetchBlob: RemoteBlobs(storage)}).ServeHTTP(rec, req)
+			if rec.Code != test.want || !strings.Contains(rec.Body.String(), test.reason) {
+				t.Fatalf("got %d %.300s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }

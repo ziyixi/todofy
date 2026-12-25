@@ -7,6 +7,7 @@ and the two daily runs begin by asking which run was due and has no such record:
     python3 tools/scheduled-runs/runs.py begin <run> --by <link>
     python3 tools/scheduled-runs/runs.py check --by <link>      # the daily runs, right after begin
     python3 tools/scheduled-runs/runs.py end <run> --by <link> --result changed|nothing|stopped --note <one line>
+    python3 tools/scheduled-runs/runs.py limit <run>            # a run outside its slot, in place of begin
 
 <link> is the session's own, as in its commits' Claude-Session line.
 
@@ -19,6 +20,12 @@ begin prints one line and exits 0 only when the run is this session's to do:
 
     RUN_DUE slot=<day> last_done=<time|none> first_this_month=<yes|no>          exit 0
     RUN_NOT_DUE | RUN_DONE_ALREADY slot=<day> | RUN_HELD slot=<day> by=<link>   exit 3
+
+Before RUN_DUE, in a cloud session, it leaves the session only the run's own connector tools (limits.py) and prints how
+the session checks that. When it cannot, it exits 1, and the run must not go on. `limit` does this alone:
+
+    RUN_LIMITED check: ...
+    LIMITS_NOT_SET: ...                                                         exit 1
 
 check prints what to do about the other runs, each finding once:
 
@@ -39,9 +46,12 @@ import tomllib
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+import limits
 
 RUNS = Path(__file__).absolute().parent / "runs.toml"
 STATE = Path("/mnt/project-files/schedule-state/")
@@ -58,6 +68,10 @@ UNFINISHED = timedelta(hours=20)
 LOOK_BACK_DAYS = 62
 KEEP_DAYS = 200
 SKIP = 3
+LIMITED = (
+    "RUN_LIMITED check: ToolSearch select:mcp__ops-owner__ops_brief must find nothing; "
+    "if it finds the tool, end this run as stopped and tell the coordinator"
+)
 
 Record = dict[str, Any]
 
@@ -73,6 +87,7 @@ class Run:
     hour: int
     minute: int
     catch_up: bool
+    connections: dict[str, list[str]]
 
     def falls_on(self, day: date) -> bool:
         if self.schedule == "daily":
@@ -85,7 +100,7 @@ def load_runs(path: Path = RUNS) -> tuple[ZoneInfo, dict[str, Run]]:
     runs: dict[str, Run] = {}
     for entry in data["run"]:
         hour, minute = (int(part) for part in entry["at"].split(":"))
-        run = Run(entry["id"], entry["schedule"], hour, minute, entry["catch_up"])
+        run = Run(entry["id"], entry["schedule"], hour, minute, entry["catch_up"], entry["connections"])
         if run.schedule not in SCHEDULES or run.id in runs:
             raise Refused("RUNS_INVALID")
         runs[run.id] = run
@@ -190,11 +205,21 @@ def end(state: State, run: Run, by: str, result: str, note: str) -> str:
     if not mine:
         raise Refused("RUN_NOT_BEGUN")
     day, record = mine[0]
-    state.write(run, day, record | {"ended_at": _text(state.now), "result": result, "note": note})
+    ending = {"ended_at": _text(state.now), "result": result, "note": note}
+    state.write(run, day, record | ending | {"limited": limits.in_force(run.connections)})
     for path in (state.folder / run.id).glob("????-??-??*.json"):
         if state.now.date() - _day(path) > timedelta(days=KEEP_DAYS):
             path.unlink()
     return f"RUN_ENDED slot={day} result={result}"
+
+
+def _limit(run: Run) -> None:
+    """Leave this session only the run's own connector tools, or refuse the run."""
+    try:
+        if limits.apply(run.connections):
+            print(LIMITED)
+    except limits.UNUSABLE as error:
+        raise Refused("LIMITS_NOT_SET: end this run as stopped and tell the coordinator") from error
 
 
 def _stopped_twice(state: State, run: Run) -> date | None:
@@ -247,9 +272,10 @@ def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--state", type=Path, default=STATE)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("begin", "check", "end"):
+    for name in ("begin", "check", "end", "limit"):
         command = commands.add_parser(name)
-        command.add_argument("--by", required=True, help="this session's link")
+        if name != "limit":
+            command.add_argument("--by", required=True, help="this session's link")
         if name != "check":
             command.add_argument("run")
         if name == "end":
@@ -258,17 +284,25 @@ def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
     options = parser.parse_args(argv)
     try:
         zone, runs = load_runs()
-        state = State(options.state, zone, now or datetime.now(UTC))
+        state = partial(State, options.state, zone, now or datetime.now(UTC))
         if options.command == "check":
-            print("\n".join(check(state, runs, options.by)))
+            print("\n".join(check(state(), runs, options.by)))
             return 0
         if options.run not in runs:
             raise Refused("RUN_UNKNOWN")
         run = runs[options.run]
-        if options.command == "end":
-            print(end(state, run, options.by, options.result, options.note))
+        if options.command == "limit":
+            _limit(run)
             return 0
-        line, mine = begin(state, run, options.by)
+        if options.command == "end":
+            print(end(state(), run, options.by, options.result, options.note))
+            return 0
+        mine = True  # A broken record does not stop a run (docs/scheduled-runs.md), so that run is limited too.
+        try:
+            line, mine = begin(state(), run, options.by)
+        finally:
+            if mine:
+                _limit(run)
         print(line)
         return 0 if mine else SKIP
     except Refused as error:

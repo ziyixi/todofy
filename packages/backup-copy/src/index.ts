@@ -27,19 +27,16 @@ export {
   type Newest,
   type SourceObject,
 } from './copy.ts';
-export { limitedBucket } from './limits.ts';
 export { evidenceSource, familyParts, isCount, isRecord, manifestJson, partObjects } from './manifest.ts';
 export {
   COPY_FAILURES,
   COPY_STATUSES,
   copyFacts,
   copyOps,
-  copySignals,
   copyStale,
   type CopyFacts,
   type CopySignal,
   type CopyStatus,
-  type CopyWarning,
 } from './status.ts';
 export {
   copyDue,

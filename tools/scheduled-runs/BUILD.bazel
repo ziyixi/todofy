@@ -6,7 +6,10 @@ load("//tools/bazel/python:tests.bzl", "unittest_test")
 # release depends on it.
 py_library(
     name = "runs",
-    srcs = ["runs.py"],
+    srcs = [
+        "limits.py",
+        "runs.py",
+    ],
     data = ["runs.toml"],
     imports = ["."],
 )

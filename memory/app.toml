@@ -44,7 +44,7 @@ kind = "owner"
 worker = "memory"
 name = "memory"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
 [[dependencies]]

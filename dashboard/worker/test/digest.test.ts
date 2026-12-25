@@ -309,7 +309,7 @@ describe('digest items', () => {
     backup: { backup: null, verify: null, copy: null, restoring: false, unrestored: null, ...report },
   });
 
-  it("reports Home's own backup: stale (critical), a failed last job and verification (warnings), nothing without its bucket", () => {
+  it("reports Home's own backup: stale, a failed last job and verification, nothing without its bucket", () => {
     const day = 86_400_000;
     expect(items(backup({}))).toEqual([]);
     const ok = {
@@ -326,8 +326,8 @@ describe('digest items', () => {
     ]);
     const failed = raised('backup_failed', {});
     expect(items(backup({ backup: { ...ok, status: 'failed', last_backup_at: NOW - 4 * day } }))).toEqual([
-      raised('backup_stale', { age_seconds: 4 * 86_400, has_backup: 1 }, { severity: 'critical' }),
       failed,
+      raised('backup_stale', { age_seconds: 4 * 86_400, has_backup: 1 }),
     ]);
     // Through the retry jobs too, so a retry does not close the reminder and open a new one.
     expect(items(backup({ backup: { ...ok, status: 'running', retrying: true } }))).toEqual([failed]);
@@ -338,7 +338,7 @@ describe('digest items', () => {
     expect(items(backup({ backup: ok, verify: { ...verify, failures: {}, code: null } }))).toEqual([]);
   });
 
-  it("reports Home's own second copy: failed and stale (warnings), nothing without its binding", () => {
+  it("reports Home's own second copy: failed and stale, nothing without its binding", () => {
     const day = 86_400_000;
     const copy = {
       status: 'ok' as const,
@@ -362,7 +362,7 @@ describe('digest items', () => {
     ]);
   });
 
-  it("reports Home's own restore drill: the newest failed by its code, and none passed for 35 days (warnings)", () => {
+  it("reports Home's own restore drill: the newest failed by its code, and none passed for 35 days", () => {
     const day = 86_400_000;
     const passed = {
       started_at: NOW - 2 * day,
@@ -408,35 +408,6 @@ describe('digest items', () => {
       ['restore_drill_failed', { part_missing: 1, age_hours: 3 }],
       ['restore_drill_stale', { has_passed: 0 }],
     ]);
-  });
-
-  it("compares the offline copy's fingerprints with each fresh status's credentials", () => {
-    const held = {
-      ...(todofyOk as OpsStatus),
-      credentials: [
-        { name: 'EXAMPLE_TOKEN', fingerprint: 'fedcba9876543210' },
-        { name: 'EXAMPLE_KEY', fingerprint: '00000000000000aa' },
-      ],
-    };
-    const apps = { ...input().apps, todofy: { consecutive_failures: 0, status: held, status_at: NOW - 60_000 } };
-    // No credential reported anywhere: nothing to compare, nothing reported.
-    expect(items({ vaultCopy: 'unset' })).toEqual([]);
-    // Without the copy's fingerprints (or unreadable ones): one warning of Home's.
-    expect(items({ apps, vaultCopy: 'unset' })).toEqual([
-      raised('vault_copy_unchecked', { credentials_reported: 2, fingerprints_invalid: 0 }),
-    ]);
-    expect(items({ apps, vaultCopy: 'invalid' })[0]?.metrics).toEqual({
-      credentials_reported: 2,
-      fingerprints_invalid: 1,
-    });
-    // Every held one in the copy: nothing; one the copy lacks: the app's warning.
-    expect(items({ apps, vaultCopy: new Set(['fedcba9876543210', '00000000000000aa']) })).toEqual([]);
-    expect(items({ apps, vaultCopy: new Set(['fedcba9876543210']) })).toEqual([
-      raised('vault_copy_stale', { credentials_unmatched: 1, credentials_reported: 2 }, { source: 'todofy' }),
-    ]);
-    // A status older than an hour is not compared.
-    const stale = { ...apps, todofy: { ...apps.todofy, status_at: NOW - 2 * 3_600_000 } };
-    expect(items({ apps: stale, vaultCopy: new Set(['fedcba9876543210']) })).toEqual([]);
   });
 
   it('reports a declared capability a fresh status has not reported past its deadline', () => {

@@ -221,7 +221,6 @@ message RegistryEntry {
       allowed: [
         "ops_v1",
         "public_http",
-        "analytics",
         "self",
         "link_only",
         "none"

@@ -212,7 +212,8 @@ Mailsort 的请求含脱敏邮件，书架的含书页，自动化的含论文�
 这些调用只存元数据与用量。自动化用 `flows.paper-summary` 和 `flows.worth-a-look` 区分用途。
 已过期的内容不因查看旧记录而恢复。旧记录及其原请求保持可读，目录和历史索引用真实模型身份。
 部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟（batch turn 为 7 小时，私有批次为 25 小时）的这类记录标为
-interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见。
+interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见，带上个数、最早一个等了
+多少分钟（`oldest_minutes`）和每家模型各几个（`provider_<名字>`）。
 未报告的服务端模型身份继续显示未知，不把配置值冒充供应商回报。
 
 用量由 `console-usage.ts` 从请求记录聚合。`GetUsage` 一天的范围按 UTC 小时、更长按 UTC 日分桶，每桶一个调用方和一个
@@ -254,16 +255,16 @@ Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API
 
 ### Ops signals
 
-`MAINTENANCE_MODE=true` 时，Ops 返回 `health=down`、`modes.maintenance=true` 和 critical 级的
+`MAINTENANCE_MODE=true` 时，Ops 返回 `health=down`、`modes.maintenance=true` 和
 `maintenance_mode` 信号，同时保留请求、备份和预算状态。仅暂停后台调用方时，信息提示不影响健康状态。
 D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=down` 和 critical 级的 `status_unavailable`，不让 Home 等到超时。
 
 Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
-`anthropic_spend_80`（warning）在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`（warning）
-列出已到停止线的供应商；`caller_spend_limit`（warning）列出本月记录估价已到 `budget.json` 月度上限的调用方：`count` 是几个，
-每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几；`provider_auth_failed`（critical）在某家 API 一天内、
-上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short`（warning）在 Newsletter 机器令牌
-（含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused`（warning）在最新推上来的预算没被采用时出现，
+`anthropic_spend_80` 在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`
+列出已到停止线的供应商；`caller_spend_limit` 列出本月记录估价已到 `budget.json` 月度上限的调用方：`count` 是几个，
+每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几；`provider_auth_failed` 在某家 API 一天内、
+上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short` 在 Newsletter 机器令牌
+（含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused` 在最新推上来的预算没被采用时出现，
 Router 继续用上一份（没有上一份时所有调用都停，`health=down`），Home 再问一次 `listSettings`，把是哪个版本、为什么写进事项。
 
 ## 备份
@@ -282,4 +283,4 @@ owner 可以让助理经 Home 调 `pause_background_callers`（T2，Home 自己�
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式重试
 （[ops-v1 实现参考](../../contracts/ops-v1/IMPLEMENTATION.md#model-router)），24 小时的暂停不会让邮件放弃。
 暂停状态在 `RouterEngine` 自己的存储里，不进 D1、不进备份。两个私有调用方的无状态路由每个 isolate 最多每分钟向引擎读一次
-暂停状态（读不到时沿用上次的结果），等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。
+暂停状态（读不到时沿用上次的结果），等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`。

@@ -96,7 +96,7 @@ func TestInlineBlobSpillLRULazyFetchAndCorruptRejection(t *testing.T) {
 	_, err = eng.GetBlob(shaB, "", func(_ string) ([]byte, error) {
 		return []byte("tampered-bytes"), nil
 	})
-	assertKvReason(t, err, "", "KV_REMOTE_BLOB_CORRUPT")
+	assertKvReason(t, err, "NOT_FOUND", "KV_REMOTE_BLOB_CORRUPT")
 }
 
 func TestFTS5IsolationAndInjectionDefense(t *testing.T) {

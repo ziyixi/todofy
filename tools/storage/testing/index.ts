@@ -32,7 +32,8 @@ export interface FakeStorage {
   readonly accept: Action<RawRequest, RawReply>;
 }
 
-const PAGE = 1000;
+/** The most objects of one page, and the page of a caller that names none (proto/storage/objects/v1). */
+const PAGE = 100;
 const BLOCK = 4 * 1024 * 1024;
 const sha256 = (data: Uint8Array): Buffer => createHash('sha256').update(data).digest();
 
@@ -51,6 +52,12 @@ const json = (value: unknown): RawReply => ({
 
 interface Batch {
   readonly objects: readonly { readonly key: string; readonly size_bytes: number; readonly content_hash: string }[];
+}
+
+interface ListRequest {
+  readonly prefix: string;
+  readonly cursor: string;
+  readonly page_size?: number;
 }
 
 export function fakeStorage(
@@ -81,14 +88,15 @@ export function fakeStorage(
   onCall(upload).willByDefault(accept);
   onCall(list).willByDefault(
     reply<RawRequest, RawReply>(({ body }) => {
-      const { prefix, cursor } = JSON.parse(Buffer.from(body).toString()) as { prefix: string; cursor: string };
+      const { prefix, cursor, page_size } = JSON.parse(Buffer.from(body).toString()) as ListRequest;
+      const page = Math.min(page_size || PAGE, PAGE);
       const keys = [...objects.keys()].filter((key) => key.startsWith(prefix) && key > cursor).sort();
       return json({
-        objects: keys.slice(0, PAGE).map((key) => {
+        objects: keys.slice(0, page).map((key) => {
           const data = objects.get(key) as Uint8Array;
           return { key, revision: '1', size_bytes: data.byteLength, content_hash: contentHash(data) };
         }),
-        next_cursor: keys.length > PAGE ? keys[PAGE - 1] : '',
+        next_cursor: keys.length > page ? keys[page - 1] : '',
       });
     }),
   );

@@ -116,4 +116,4 @@ loss = "later"
 loss_text = "那一天的追踪还只有一份"
 repair = "claude"
 caused_by = [{ code = "maintenance_mode" }]
-note = "指标 days 是最早那天等了几天；数据还在库里，没有丢。看归档那一步的错误码；写入恢复后自己补上。"
+note = "指标 days 是最早那天等了几天；数据还在库里，没有丢。指标里 cause_ 开头的是归档那一步的错误码；写入恢复后自己补上。"

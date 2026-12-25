@@ -246,7 +246,7 @@ export class HomeState extends HomeTick {
     return this.holdingDocs(async () => {
       await this.bringAlarm();
       if (this.waitsForBackup()) {
-        const asked = await Promise.all(OPS_APPS.map((app) => opsStatus(this.env, app)));
+        const asked = await Promise.all(OPS_APPS.map((app) => opsStatus(this.env, app, this.registry.signals)));
         const answered = asked.filter(({ ok }) => ok).length;
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished', answered }));
         return { ran: false };

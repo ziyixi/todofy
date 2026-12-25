@@ -28,6 +28,8 @@ release, so the account inventory does not report it as unregistered. So is a D1
 only after the apply: every later plan's summary prints it (`record in config/resources.toml [d1_databases] ...`), and
 the change that records and binds it removes the entry.
 The receiving subdomain's Email Routing setup and root mailbox DNS remain outside this directory.
+A sign-in to an owner app lasts a week (`session` in its `app.toml`) and goes straight to GitHub, the only provider. It
+lasts a day where a page hands out keys (`api`) and on Personal MCP's connections, which sign in through OAuth.
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.
 
@@ -128,14 +130,18 @@ There are three write paths for these resources, all on main and under the same 
 
 1. Routine reconcile repairs only the dedicated runtime/API CNAMEs, back to the Tunnel this state owns
    ([reconcile_policy.py](scripts/reconcile_policy.py)). The Tunnel's routes are left to the next path.
-2. [Infra auto apply](../.github/workflows/infra-auto-apply.yml) follows each reconcile run on main whose comparison
-   found drift that the repair did not fix. It plans main's newest commit whose CI succeeded (never one behind the
-   newest Infra apply dispatch) and applies the plan with every gate of Infra apply, its own counts and fingerprint as
-   the expect, unless the plan deletes, replaces or forgets a resource or creates again an object that disappeared
-   outside OpenTofu (it would come back empty): such a plan is held, nothing is written, and the reconcile keeps
-   failing until a reviewed dispatch. After an apply that changed something it starts the reconcile again as a check;
-   that check never starts another automatic apply. A merged change to `infra/` therefore reaches Cloudflare without
-   a dispatch.
+2. [Deploy](../.github/workflows/deploy.yml) treats `infra/` as its first unit (job `infra deploy`,
+   [desired state](../tools/deploy-state/README.md#desired-state)): after main's CI, when `infra/` changed since the
+   last apply, or on its next run after a reconcile found drift that the repair did not fix. It plans main's newest
+   commit whose CI succeeded (never one behind the newest Infra apply dispatch) and applies the plan with every gate
+   of Infra apply, its own counts and fingerprint as the expect, unless the plan deletes, replaces or forgets a
+   resource or creates again an object that disappeared outside OpenTofu (it would come back empty): such a plan is
+   held, nothing is written, and the reconcile keeps failing until a reviewed dispatch. The Workers of the same run
+   release after it, so a new application finds what it binds; a failed apply holds back none of them and is tried
+   again like a failed release, or as soon as a newer commit is green. Once it has the lock it asks again whether its
+   commit is still the newest ([infra_newest.py](../tools/deploy-state/infra_newest.py)): after a later Deploy or an
+   Infra apply from a newer commit it applies nothing. After an apply that changed something the reconcile runs again as a check; that check
+   never starts another automatic apply. A merged change to `infra/` therefore reaches Cloudflare without a dispatch.
 3. [Infra apply](../.github/workflows/infra-apply.yml) applies what the automatic path holds. Its `expect` input is the
    action counts and plan fingerprint that the reconcile's Infrastructure summary prints for the reviewed address
    table; it plans again and applies only a plan with the same actions on the same addresses. Attribute values and the
@@ -186,8 +192,8 @@ Sensitive outputs are private bootstrap inputs and never part of the public summ
 1. Declare its service and owned resources through the catalog and HCL ([a new
    service](../docs/service-kit.md#a-new-service)). A Worker whose Durable Object namespace has no id yet is named in
    `FIRST_DEPLOY_PENDING` ([inventory.py](../tools/service-catalog/inventory.py)).
-2. After the change reaches `main`, Deploy releases the Worker and Infra auto apply creates the resources. Until the
-   Access application exists and its audience is recorded, the app answers every owner request as unavailable.
+2. After the change reaches `main`, Deploy creates the resources and then releases the Worker. Until the Access
+   application's audience is recorded, the app answers every owner request as unavailable.
 3. In a second change, record what now exists in `config/resources.toml`: the apply's summary (and every later
    reconcile's) prints the new application's id and AUD (`record in config/resources.toml ...`). Record the namespace
    too, empty `FIRST_DEPLOY_PENDING` and run `tools/cloud-config/generate.py`.

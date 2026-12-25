@@ -8,7 +8,7 @@ import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { apiEntrypoint } from '@ziyixi/worker-kit/entrypoint';
 import { REQUEST_ID } from '@ziyixi/worker-kit/owner-service';
 import { handlers, linksError, type ApiContext } from './api.ts';
-import type { Env } from './env.ts';
+import { withLimits, type Env } from './env.ts';
 import { checkRestored } from './gate.ts';
 import { API_DOMAIN, API_OPTIONS, API_PREFIX } from './http.ts';
 
@@ -25,5 +25,5 @@ async function answer(request: Request, env: Env): Promise<Response> {
 export const LinksApi = apiEntrypoint<Env>({
   domain: API_DOMAIN,
   prefix: API_PREFIX,
-  object: (env) => ({ fetch: (request) => answer(request, env) }),
+  object: (env) => ({ fetch: (request) => answer(request, withLimits(env)) }),
 });

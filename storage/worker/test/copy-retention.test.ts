@@ -7,7 +7,6 @@
  * when the next plan is due. Synthetic keys, revisions and hashes only.
  */
 import { createHash } from 'node:crypto';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { describe, expect, it } from 'vitest';
 import { MAX_ENTRIES, MAX_MANIFEST_BYTES, parseManifest, parseTarget } from '../src/cleanup.ts';
@@ -496,7 +495,7 @@ describe('retentionOps', () => {
       signals: [],
     });
     expect(retentionOps({ namespaces: { a: namespace(0, FAILED_ERRORS), b: namespace(1, 0) } }).signals).toEqual([
-      { code: 'copy_retention_failed', severity: Severity.WARNING, metrics: { namespaces: 1 } },
+      { code: 'copy_retention_failed', metrics: { namespaces: 1, cause_unavailable: 1 } },
     ]);
   });
 });

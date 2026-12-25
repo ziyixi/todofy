@@ -180,7 +180,7 @@ moment after it answered.
 | Action | What the dependency does |
 | --- | --- |
 | `reply(answer)` | Answers; a proto method takes the message or a function of the request |
-| `replyError(code)`, `replyHttp(status)`, `fail(message)` | Refuses |
+| `replyError(code, reason)`, `replyHttp(status)`, `fail(message)` | Refuses. A method of an entrypoint rejects with the reason or the message; `replyHttp` and `garbage` are for calls over HTTP |
 | `fail(message, { after })` | Does what that reply does, and says it failed: the connection was lost behind a write |
 | `blackhole()` | Takes the call and never answers |
 | `blackhole({ after })` | Does what that reply does, and its answer never comes: a write that was stored unheard |
@@ -362,5 +362,5 @@ A release never deletes by omission: an object that is no longer generated must 
 
 Work that outlives its request (a job, a model batch, a computation on another machine) has one shape,
 [`common.operations.v1`](../proto/common/operations/v1/operations.proto): a service's own typed method starts it and
-answers an `Operation`; `GetOperation` and `CancelOperation` are the same everywhere; the result comes from the service's
-own typed method.
+answers an `Operation`, and the result comes from the service's own typed method. No service offers `GetOperation` and
+`CancelOperation` of that package yet: today operations are the runs of [jobs](jobs.md), which travel in their service's status.

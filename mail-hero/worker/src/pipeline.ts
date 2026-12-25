@@ -16,18 +16,9 @@ import { parseJob } from './pipeline-parse.ts';
 import { startAt } from './r2.ts';
 
 export { enqueue, wake } from './pipeline-common.ts';
-export { buildPayload, isCanaryRunID, syntheticCanaryMail, syntheticTestMail } from './pipeline-payload.ts';
-export type { PayloadInput } from './pipeline-payload.ts';
-export {
-  canaryActionID,
-  createDelivery,
-  createSyntheticCanaryDelivery,
-  createSyntheticTestDelivery,
-  handleDeliveryRequest,
-  requestDelivery,
-} from './pipeline-create.ts';
-export type { CreateOptions, DeliveryRequest } from './pipeline-create.ts';
-export { CANARY_CONTENT_DAYS, cleanupCanaryContent, deleteMessageContent } from './pipeline-content.ts';
+export { buildPayload, syntheticCanaryMail, syntheticTestMail } from './pipeline-payload.ts';
+export { canaryActionID, handleDeliveryRequest, requestDelivery } from './pipeline-create.ts';
+export { deleteMessageContent } from './pipeline-content.ts';
 export { cleanupPreviousParses, markInterruptedJob } from './pipeline-parse.ts';
 
 // 404/405/3xx are often a transient deploy or routing gap; auth failures are not.

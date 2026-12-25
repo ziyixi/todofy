@@ -186,17 +186,17 @@
     },
     "signals": [
       {
+        "code": "backup_failed",
+        "severity": "warning",
+        "metrics": {}
+      },
+      {
         "code": "backup_stale",
-        "severity": "critical",
+        "severity": "warning",
         "metrics": {
           "age_seconds": 345600,
           "has_backup": 1
         }
-      },
-      {
-        "code": "backup_failed",
-        "severity": "warning",
-        "metrics": {}
       }
     ],
     "counters": {
@@ -415,17 +415,17 @@
     },
     "signals": [
       {
+        "code": "backup_failed",
+        "severity": "warning",
+        "metrics": {}
+      },
+      {
         "code": "backup_stale",
-        "severity": "critical",
+        "severity": "warning",
         "metrics": {
           "age_seconds": 345660,
           "has_backup": 1
         }
-      },
-      {
-        "code": "backup_failed",
-        "severity": "warning",
-        "metrics": {}
       }
     ],
     "counters": {
@@ -449,53 +449,6 @@
     "ui_url": "https://sort.example.com/",
     "capabilities": [
       "op_catalog"
-    ]
-  },
-  "read/OpsStatus/mailsort-credentials.json": {
-    "version": "ops-v1",
-    "app": "mailsort",
-    "generated_at": "2026-10-06T14:00:00Z",
-    "health": "ok",
-    "modes": {
-      "maintenance": false,
-      "live": true,
-      "sorting_off": false,
-      "mode_limited": false,
-      "breaker": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
-    "signals": [],
-    "counters": {
-      "decided_today": 34,
-      "applied_today": 21,
-      "unsure_today": 6,
-      "review_pending": 1,
-      "pending": 1,
-      "gmail_calls_today": 120,
-      "neurons_today": 1520,
-      "neuron_budget": 7000,
-      "last_sync_minutes": 4
-    },
-    "last_backup_at": null,
-    "ui_url": "https://sort.example.com/",
-    "capabilities": [
-      "guard"
-    ],
-    "credentials": [
-      {
-        "name": "GMAIL_CLIENT_ID",
-        "fingerprint": "1d5b9068a61fb1c0"
-      },
-      {
-        "name": "GMAIL_REFRESH_TOKEN",
-        "fingerprint": "593734b04ac2a060"
-      }
     ]
   },
   "read/OpsStatus/mailsort-degraded.json": {
@@ -538,14 +491,14 @@
       },
       {
         "code": "ai_quota_exhausted",
-        "severity": "info",
+        "severity": "warning",
         "metrics": {
           "deferred": 0
         }
       },
       {
         "code": "guard_shed",
-        "severity": "info",
+        "severity": "warning",
         "metrics": {
           "seconds_left": 39600
         }
@@ -697,6 +650,29 @@
     },
     "signals": [
       {
+        "code": "items_rejected",
+        "severity": "critical",
+        "metrics": {
+          "count": 3,
+          "cause_invalid_item": 3
+        }
+      },
+      {
+        "code": "no_captures",
+        "severity": "critical",
+        "metrics": {
+          "visits": 12
+        }
+      },
+      {
+        "code": "reads_over_budget",
+        "severity": "critical",
+        "metrics": {
+          "rows_read": 1000000,
+          "budget": 1500000
+        }
+      },
+      {
         "code": "archive_behind",
         "severity": "warning",
         "metrics": {
@@ -712,28 +688,6 @@
           "hours": 30
         },
         "since": "2026-10-09T08:00:00Z"
-      },
-      {
-        "code": "items_rejected",
-        "severity": "warning",
-        "metrics": {
-          "count": 3
-        }
-      },
-      {
-        "code": "no_captures",
-        "severity": "warning",
-        "metrics": {
-          "visits": 12
-        }
-      },
-      {
-        "code": "reads_over_budget",
-        "severity": "warning",
-        "metrics": {
-          "rows_read": 1000000,
-          "budget": 1500000
-        }
       },
       {
         "code": "storage_high",
@@ -875,27 +829,27 @@
     "signals": [
       {
         "code": "attention",
-        "severity": "warning",
+        "severity": "critical",
         "metrics": {
           "count": 2
         }
       },
       {
-        "code": "backup_stale",
-        "severity": "critical",
-        "metrics": {
-          "age_seconds": 792000,
-          "has_backup": 1
-        }
-      },
-      {
         "code": "gemini_budget_80",
-        "severity": "warning",
+        "severity": "critical",
         "metrics": {
           "used_tokens": 2460000,
           "reserved_tokens": 12000,
           "budget_tokens": 3000000,
           "percent": 82.4
+        }
+      },
+      {
+        "code": "backup_stale",
+        "severity": "warning",
+        "metrics": {
+          "age_seconds": 792000,
+          "has_backup": 1
         }
       },
       {
@@ -984,21 +938,8 @@
     },
     "signals": [
       {
-        "code": "backup_stale",
-        "severity": "critical",
-        "metrics": {
-          "age_seconds": 345600,
-          "has_backup": 1
-        }
-      },
-      {
-        "code": "backup_failed",
-        "severity": "warning",
-        "metrics": {}
-      },
-      {
         "code": "scheduler_stale",
-        "severity": "warning",
+        "severity": "critical",
         "metrics": {
           "hours": 13
         },
@@ -1006,11 +947,26 @@
       },
       {
         "code": "watches_broken",
-        "severity": "warning",
+        "severity": "critical",
         "metrics": {
-          "count": 2
+          "count": 2,
+          "cause_http_error": 1,
+          "cause_selector_miss": 1
         },
         "since": "2026-09-26T14:00:00Z"
+      },
+      {
+        "code": "backup_failed",
+        "severity": "warning",
+        "metrics": {}
+      },
+      {
+        "code": "backup_stale",
+        "severity": "warning",
+        "metrics": {
+          "age_seconds": 345600,
+          "has_backup": 1
+        }
       },
       {
         "code": "guard_shed",
@@ -1121,7 +1077,6 @@
   "read/invalid/OpsReportReceipt/too-many.json": null,
   "read/invalid/OpsStatus/address-as-counter-name.json": null,
   "read/invalid/OpsStatus/code-trailing-newline.json": null,
-  "read/invalid/OpsStatus/credential-value.json": null,
   "read/invalid/OpsStatus/extra-field-subject.json": {
     "version": "ops-v1",
     "app": "mail-hero",
@@ -1173,7 +1128,85 @@
   "read/invalid/OpsStatus/mail-content-in-metric.json": null,
   "read/invalid/OpsStatus/missing-guard.json": null,
   "read/invalid/OpsStatus/offset-timestamp.json": null,
-  "read/invalid/OpsStatus/signal-severity-null.json": null,
+  "read/invalid/OpsStatus/signal-severity-null.json": {
+    "version": "ops-v1",
+    "app": "todofy",
+    "generated_at": "2026-09-29T15:00:00Z",
+    "health": "degraded",
+    "modes": {
+      "maintenance": false,
+      "processing_paused": false,
+      "force_pause_todoist": false,
+      "reminder_enabled": true,
+      "backup_active": false
+    },
+    "guard": {
+      "level": "shed",
+      "reason": "d1_reads_high",
+      "until": "2026-09-30T00:00:00Z",
+      "set_at": "2026-09-29T14:05:00Z",
+      "deferred": [
+        "weekly_backup",
+        "retention",
+        "metrics_rollup",
+        "gtd_snapshot"
+      ]
+    },
+    "signals": [
+      {
+        "code": "attention",
+        "severity": "critical",
+        "metrics": {
+          "count": 2
+        }
+      },
+      {
+        "code": "backup_stale",
+        "severity": "warning",
+        "metrics": {
+          "age_seconds": 792000,
+          "has_backup": 1
+        }
+      },
+      {
+        "code": "gemini_budget_80",
+        "severity": "critical",
+        "metrics": {
+          "used_tokens": 2460000,
+          "reserved_tokens": 12000,
+          "budget_tokens": 3000000,
+          "percent": 82.4
+        }
+      },
+      {
+        "code": "guard_shed",
+        "severity": "info",
+        "metrics": {
+          "seconds_left": 32400
+        }
+      }
+    ],
+    "counters": {
+      "active_events": 2,
+      "attention_events": 2,
+      "received_24h": 63,
+      "oldest_due_age_seconds": 0,
+      "gemini_used_tokens": 2460000,
+      "gemini_reserved_tokens": 12000,
+      "gemini_token_budget": 3000000,
+      "gemini_calls": 64,
+      "todoist_window_calls": 3,
+      "todoist_window_limit": 1000,
+      "backup_age_seconds": 792000
+    },
+    "last_backup_at": "2026-09-20T10:00:04Z",
+    "ui_url": "https://todofy.example.com/",
+    "capabilities": [
+      "canary_consumer",
+      "guard",
+      "ops_digest"
+    ]
+  },
   "read/invalid/OpsStatus/string-mode.json": null,
   "read/invalid/SetGuardInput/free-text-reason.json": null,
   "read/invalid/SetGuardInput/level-null.json": null,

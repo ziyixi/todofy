@@ -548,6 +548,18 @@ describe('flow', () => {
     expect(pickStop).toHaveBeenCalledWith('a');
   });
 
+  it('says that there is nothing to draw when no link is positive, and draws again with the next answer', () => {
+    const nothing = links.map((link) => ({ ...link, value: 0 }));
+    for (const none of [[], nothing]) {
+      const { host, view } = paint(flow({ label: '去向', stops, links: none, moving: true }));
+      expect(host.querySelector('.pc-empty')?.textContent).toBe('还没有流向可画');
+      expect(host.querySelector('svg')).toBeNull();
+      view.update(flow({ label: '去向', stops, links, moving: true }));
+      expect(host.querySelector('.pc-empty')).toBeNull();
+      expect(host.querySelectorAll('.pc-chart-stop')).toHaveLength(4);
+    }
+  });
+
   it('leaves a number to the tip where the next column is too near to print it', () => {
     const chain = Array.from({ length: 9 }, (_, column) => ({
       id: String(column),

@@ -116,6 +116,17 @@ class CardTests(Case):
             "its plugins have cards: copy", ui={**app("ui", plugins=("copy",)), "signals_none": "没有可报的错"}
         )
 
+    def test_a_card_needs_a_status_that_can_carry_its_error(self):
+        for status in ("none", "public_http"):
+            with self.subTest(status):
+                self.refused(f'a status of type "{status}"', shelf=app("shelf", row("stuck"), status=status))
+        quiet = {**app("shelf", status="none"), "signals_none": "没有自己的状态入口"}
+        self.assertEqual(self.load(shelf=quiet).none, {"shelf": "没有自己的状态入口"})
+        # One whose entrypoint Home binds later already has its status.
+        early = app("shelf", row("stuck"), status="none")
+        early["entries"][0]["status"]["reason"] = "binding_pending"
+        self.assertEqual([card.key for card in self.load(shelf=early).of("shelf")], ["shelf/stuck"])
+
     def test_every_plugin_has_its_file(self):
         self.refused("plugins without a plugin.toml: jobs", mail=app("mail", row("stuck"), plugins=("jobs",)))
         self.write("tools/empty/plugin.toml", 'id = "empty"\n')
@@ -167,8 +178,8 @@ class CardTests(Case):
     def test_a_dependency_is_covered_by_home_or_by_a_card(self):
         apps = {
             "mail": app("mail", row("stuck")),
-            "engine": app("engine", row("late"), status="none"),
-            "store": app("store", row("full"), status="none"),
+            "engine": {**app("engine", status="none"), "signals_none": "没有自己的状态入口"},
+            "store": {**app("store", status="none"), "signals_none": "没有自己的状态入口"},
         }
         apps["mail"]["dependencies"] = [{"id": "engine", "app": "engine"}, {"id": "tasks", "app": "tasks"}]
         apps["tasks"] = app("tasks", row("late"))
@@ -243,7 +254,8 @@ class PrivateTests(Case):
 
     def test_the_command_writes_the_setting_or_one_code(self):
         self.write("tools/service-catalog/signals.py", Path(signals.__file__).read_text(encoding="utf-8"))
-        self.write("mail/app.toml", f'entries = [{{ id = "mail" }}]\n[[signals]]\n{row("stuck")}')
+        entry = 'entries = [{ id = "mail", status = { type = "ops_v1" } }]'
+        self.write("mail/app.toml", f"{entry}\n[[signals]]\n{row('stuck')}")
         self.write("private/demo/app.toml", f"[[signals]]\n{row('jam')}")
         output = self.root / "signals.json"
         done = self.cli(self.root / "private", output)
@@ -279,6 +291,27 @@ class FileTests(Case):
                     f"repair: 'claude', wait_minutes: {signals.WAIT_DEFAULT} }},"
                 ),
             ],
+        )
+
+    def test_an_apps_status_may_carry_the_codes_of_its_cards_and_no_other(self):
+        apps = {"mail": app("mail", row("stuck"), row("busy", QUIET), plugins=("copy",))}
+        (path, text), *others = signals.status_files(self.load(**apps), apps).items()
+        self.assertEqual((path, others), ("mail/worker/src/signals.ts", []))
+        self.assertEqual(
+            text.partition("export")[2],
+            " const SIGNALS = {\n  busy: 'nothing',\n  copy_failed: 'later',\n  stuck: 'now',\n} as const;\n",
+        )
+
+    def test_an_app_that_answers_for_others_has_their_codes_apart(self):
+        behind = app("side-car", row("stuck"))
+        behind["entries"][0]["status"]["provider"] = "mail"
+        apps = {"mail": app("mail", row("busy", QUIET)), "side-car": behind}
+        files = signals.status_files(self.load(**apps), apps)
+        self.assertEqual(list(files), ["mail/worker/src/signals.ts"])
+        self.assertEqual(
+            files["mail/worker/src/signals.ts"].partition("export")[2],
+            " const SIGNALS = {\n  mail: {\n    busy: 'nothing',\n  },\n"
+            "  'side-car': {\n    stuck: 'now',\n  },\n} as const;\n",
         )
 
     def test_the_baseline_is_a_sorted_list(self):

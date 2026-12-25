@@ -163,8 +163,7 @@ children's. The root's `AUDIT_ROOTS` builds both `//:repository_audit_files` (th
 `//:repository_doc_files` (`docs_test` only), so a documentation edit does not reselect the whole-repository audits.
 Target Determinator also reselects every target of a rule whose `.bzl` file, or a file it loads, changed. The Website
 release depends on rules in `website/bazel.bzl`, so an edit to that file publishes the Website; its source and audit
-groups are in `website/sources.bzl`, which may change without a release. `tools/bazel/audit/sources.bzl` still holds an
-older `source_audit_files` that emits no `doc_audit_files`; `test_audit_sources` refuses a BUILD file that loads it.
+groups are in `website/sources.bzl`, which may change without a release.
 `.github/scripts/test_*.py` runs in three targets, split by what a module reads, so that a change selects only the
 checks it can alter: `//.github/scripts:ci_test` the modules that read only `.github`, `tools`, `config` and the root's
 files (`CI_TESTS` in the BUILD), `python_types_test` mypy over the packages' Python (`//:repository_python_files`, from
@@ -255,10 +254,10 @@ Private proto packages use the public code-generation rules with explicit packag
 runtime. Private JavaScript builds link the root's `tools/bazel/js-deps` importer; private Python dependencies are
 resolved in the root lock. No application source is copied into the public repository.
 
-Push a private commit before updating the parent's gitlink to it, so every recorded revision can be checked out, and
-land it on the private `main` before the parent change merges; production jobs refuse a pinned commit that is not on
-that `main`.
-[CI/CD](ci-cd.md#private-checks) describes its separate check and cache boundary.
+Push a private commit before updating the parent's gitlink to it, so every recorded revision can be checked out. Once the
+parent change has merged, Settings moves the private `main` to the pinned commit; production jobs refuse one that is not
+on that `main`. [CI/CD](ci-cd.md#a-private-change) describes the steps, and
+[Private checks](ci-cd.md#private-checks) the separate check and cache boundary.
 
 ## Targets
 
@@ -312,5 +311,5 @@ Docker remains a host prerequisite. The [AppArmor compile check](../platform/app
 parser and policy includes. Provider credentials, deployment locks, infrastructure apply, production verification and repair remain
 Actions/operator operations. A successful build does not prove a live rollout.
 
-[HANDOFF](../HANDOFF.md) says where current work and separate business/recovery checks are: one `handoff/<slug>.md`
-per branch or follow-up, checked by `//handoff:check`.
+[HANDOFF](../HANDOFF.md) says where current work is: the open pull requests, and one `handoff/<slug>.md` for each thing
+that stays open after a merge, checked by `//handoff:check`.

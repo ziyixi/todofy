@@ -173,6 +173,8 @@ on a short link only a request that carries a token is checked, so `curl` withou
 ## 8. Cost of a request
 
 The redirect performs one indexed D1 read and zero writes. Owner list/export/import paths stay paged and bounded.
+A redirect waits 5 s for D1, the owner API and programs 15 s for each statement or batch; then they answer 503
+(`UNAVAILABLE`), and a change is repeated with its `request_id`.
 The real workerd CPU suite (`cpu.test.ts`) measures first and warm requests, including JWT verification, against the
 bounds committed in it.
 

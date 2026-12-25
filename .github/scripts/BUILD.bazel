@@ -20,7 +20,6 @@ CI_TESTS = [
     "test_private_source",
     "test_redispatch",
     "test_target_determinator_setup",
-    "test_vps_drill_needed",
     "test_workflow_sources",
 ]
 

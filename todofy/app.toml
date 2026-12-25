@@ -51,7 +51,7 @@ kind = "owner"
 worker = "todofy"
 name = "Todofy"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The other applications it asks (docs/service-kit.md): first the core's, then the gateway's.
 [[dependencies]]
@@ -96,8 +96,8 @@ id = "newsletter_archive"
 app = "external"
 via = "binding"
 name = "NEWSLETTER_ARCHIVE"
-attempt_ms = 60000
-deadline_ms = 60000
+attempt_ms = 110000
+deadline_ms = 110000
 attempts = 1
 
 [[dependencies]]
@@ -222,6 +222,7 @@ order = 3
 [[signals]]
 from = "status"
 codes = ["guard_shed", "op_paused"]
+test = "todofy/faults/status.fault.test.ts"
 
 [[signals]]
 from = "backup"
@@ -241,13 +242,7 @@ name = "备份进行中"
 loss = "nothing"
 repair = "self"
 note = "备份跑完自己消失。"
-
-[[signals]]
-code = "backup_disabled"
-name = "备份未启用"
-loss = "nothing"
-repair = "self"
-note = "这份部署没有开备份，是设置成这样的。"
+test = "todofy/faults/status.fault.test.ts"
 
 [[signals]]
 code = "attention"
@@ -269,6 +264,7 @@ caused_by = [
 ]
 stage = "mail-to-task/tasks"
 note = "重试后还卡着的，看它们最后的错误码和模型路由答了什么。"
+test = "todofy/faults/service.fault.test.ts"
 
 [[signals]]
 code = "due_backlog"
@@ -279,6 +275,7 @@ repair = "claude"
 caused_by = [{ code = "maintenance_mode" }, { code = "processing_paused" }, { code = "op_paused" }]
 stage = "mail-to-task/consume"
 note = "看最早到期的那件事和协调器的定时器。"
+test = "todofy/faults/status.fault.test.ts"
 
 [[signals]]
 code = "processing_paused"
@@ -288,6 +285,7 @@ repair = "self"
 held = true
 stage = "mail-to-task/consume"
 note = "有人让处理停着；恢复后积下的邮件会接着处理。"
+test = "todofy/faults/status.fault.test.ts"
 
 [[signals]]
 code = "gemini_budget_80"
@@ -297,6 +295,7 @@ loss_text = "今天后面的新邮件要到明天才有摘要"
 repair = "self"
 stage = "mail-to-task/consume"
 note = "自动摘要最多用当天额度的 80%，UTC 零点后接着做。"
+test = "todofy/faults/status.fault.test.ts"
 
 [[signals]]
 code = "gemini_budget_95"
@@ -307,3 +306,4 @@ repair = "owner"
 owner_step = "把「邮件 › 摘要」的模型额度调高，或者等它重算"
 stage = "mail-to-task/consume"
 note = "先看是不是一时涌进了很多邮件。"
+test = "todofy/faults/status.fault.test.ts"

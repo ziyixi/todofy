@@ -5,7 +5,7 @@
  * looked at: `redirect: 'manual'` (a redirect is an answer, never followed), no credentials or cookies,
  * and the body is cancelled unread, except for a probe with `body: 'ops_v1'` (an app Home cannot bind, such as a
  * private one): its passing answer is read, at most PROBE_BODY_MAX_BYTES, as a contracts/ops-v1 OpsStatus (the caller's
- * `conform`, ops-client.ts asAnyStatus), and an answer that is not one fails the probe as `content_type` (the answer is
+ * `conform`, ops-client.ts asEntryStatus), and an answer that is not one fails the probe as `content_type` (the answer is
  * not the app's own).
  */
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';

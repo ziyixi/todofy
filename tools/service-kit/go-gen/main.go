@@ -1,5 +1,5 @@
 // Command go-gen writes the Go half of a proto service: the interface its handlers implement, their routes on a
-// goservice.Mux, and a client over a goservice.Dependency. defs.bzl's go_service_library runs it on the descriptors
+// goservice.Mux, and a client over a goservice.Dependency. go.bzl's go_service_library runs it on the descriptors
 // Bazel already built, so there is no protoc plugin to install and nothing generated is committed.
 //
 //	go-gen -proto kvstore/v1/kvstore.proto -messages <import path> -importpath <import path> -out x.go set.bin...

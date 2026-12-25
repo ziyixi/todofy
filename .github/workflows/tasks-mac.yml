@@ -2,7 +2,8 @@
 # sign, pack and publish it as a GitHub Release `tasks-mac-v<version>` (never marked latest) and refresh the Sparkle
 # update feed on the fixed release `tasks-mac-appcast`, as the Recall extension publishes its zips (ci.yml).
 # A separate workflow because Bazel's Linux runners cannot run Xcode; the paths below are the inputs that
-# tasks/mac/scripts/generate.sh and build.sh read. Only the Buf pin in the pnpm catalog affects generation.
+# tasks/mac/scripts/generate.sh and build.sh read. A push may touch them without changing the app, so a Linux job first
+# compares it with the one already built and asks for no Mac when they are the same (mac_app_changed.py).
 # The release signing identity and Sparkle key are used on main only; branch builds are signed ad hoc.
 name: Tasks Mac app
 
@@ -35,49 +36,28 @@ concurrency:
 
 jobs:
   inputs:
-    name: Check native build inputs
+    name: Compare the app with the one already built
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
-      catalog_only: ${{ steps.filter.outputs.catalog_only }}
-      own_changes: ${{ steps.own.outputs.own_changes }}
+      unchanged: ${{ steps.app.outputs.unchanged }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The release's tag that the update feed names, or the merge base with main.
           fetch-depth: 0
           persist-credentials: false
-      # The commit before this push may never have built (its run failed or was replaced while it waited), so main
-      # compares with its newest release and a branch with its merge base; without either, the app is built.
-      - id: filter
-        name: Exclude catalog-only updates that leave Buf unchanged
+      - name: Generate and compare both
+        id: app
         env:
-          BEFORE: ${{ github.event.before }} # empty on a manual run, which always builds
-        run: |
-          [ -n "$BEFORE" ] || exit 0
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
-            base="$(git describe --tags --abbrev=0 --match 'tasks-mac-v*' HEAD)" || exit 0
-          else
-            base="$(git merge-base HEAD origin/main)" || exit 0
-          fi
-          raw_inputs="$(python3 .github/scripts/own_changes.py --workflow .github/workflows/tasks-mac.yml --pathspecs)"
-          inputs=()
-          while IFS= read -r line; do
-            [ -n "$line" ] && inputs+=("$line")
-          done <<< "$raw_inputs"
-          if git diff --quiet "$base" HEAD -- "${inputs[@]}" ':!pnpm-workspace.yaml' &&
-             git diff --quiet -G'@bufbuild/buf' "$base" HEAD -- pnpm-workspace.yaml; then
-            echo "catalog_only=true" >> "$GITHUB_OUTPUT"
-          fi
-      # GitHub's filter also starts this on a branch that only merged main's changes to these paths; main's run builds
-      # those.
-      - name: Compare the branch with its merge base on the paths above
-        id: own
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-        run: python3 .github/scripts/own_changes.py --workflow .github/workflows/tasks-mac.yml --github-output "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }} # reads the published update feed
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/mac_app_changed.py --github-output "$GITHUB_OUTPUT"
 
   build:
     name: Build and test
     needs: inputs
-    if: needs.inputs.outputs.catalog_only != 'true' && needs.inputs.outputs.own_changes != 'false'
+    if: needs.inputs.outputs.unchanged != 'true'
     runs-on: macos-26
     timeout-minutes: 40
     permissions:
@@ -204,16 +184,26 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write # creates the version's release and replaces the feed asset on tasks-mac-appcast
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The built commit, to compare it with main's newest one.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the commit that the release names
+        id: target
+        run: python3 .github/scripts/mac_app_changed.py --release --github-output "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tasks-mac-${{ github.sha }}
           path: ${{ runner.temp }}/release
       - name: Publish the version and its update feed
+        if: steps.target.outputs.commit != ''
         env:
+          TARGET: ${{ steps.target.outputs.commit }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
@@ -253,12 +243,12 @@ jobs:
               # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
               echo 'Install or update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`; afterwards the app updates itself.'
             } > "$RUNNER_TEMP/notes.md"
-            gh release create "$tag" "$dir/Tasks-$VERSION.zip" --target "$GITHUB_SHA" --latest=false \
+            gh release create "$tag" "$dir/Tasks-$VERSION.zip" --target "$TARGET" --latest=false \
               --title "Tasks for Mac $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
           if [ -f "$dir/appcast.xml" ] && [ "${feed:-0}" -le "$BUILD_NUMBER" ]; then
             if ! gh release view tasks-mac-appcast >/dev/null 2>&1; then
-              gh release create tasks-mac-appcast --target "$GITHUB_SHA" --latest=false --title "Tasks for Mac update feed" \
+              gh release create tasks-mac-appcast --target "$TARGET" --latest=false --title "Tasks for Mac update feed" \
                 --notes "Sparkle's update feed of Tasks for Mac; each version is its own tasks-mac-v release."
             fi
             gh release upload tasks-mac-appcast "$dir/appcast.xml" --clobber

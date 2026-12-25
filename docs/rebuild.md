@@ -44,6 +44,8 @@ zone_id = "<目标域 ID>"
 
 将 [私有输入示例](../tools/cloud-bootstrap/example.private.json)复制到仓库外，设为 mode 600，填写 owner、收信地址、OAuth 和外部服务凭据。
 保留已有环境时用 `adopt` 模式、现有清单、原 state passphrase 和原应用密钥。旧数据不能用 `fresh` 生成的新密钥解密。
+要在新账户里恢复旧备份，先在 owner 的电脑上用私有仓库的保管库工具把原密钥加进私有输入，再把它写出的新文件交给下面的 `prepare`：
+`python3 private/ci/vault.py bootstrap-input --in <填好的私有输入> --out <新文件>`。它只输出名字，并列出保管库里缺的和还没填的。
 
 后文在仓库根目录运行。路径改成自己的值：
 
@@ -70,6 +72,7 @@ cloud_private="$HOME/.config/todofy-cloud/prepared.json"
 ```
 
 成功结果：`input_ready`。如果输出 `missing`，补列出的凭据，再运行 `check`；重复运行保留已生成密钥。
+还留着示例里 `<…>` 的字段以 `PRIVATE_INPUT_UNFILLED` 停下并列出名字，不会当成真值写出去。
 
 ## 3. 创建或采用 Cloudflare 资源
 
@@ -218,7 +221,7 @@ Fleet 显示检查时间、差异和下一步，Home 提醒仍可关闭。
 | --- | --- |
 | clean | 无需操作 |
 | repairable | 运行 repair，等待实际状态再次核验 |
-| Access/密钥/字段归属变化 | 无需操作：Infra auto apply 用最新通过 CI 的 main 自动应用，随后再对账；若它停下（删除、替换、移除或重建已消失的对象），核对地址表后按 expect 在 main 上运行 Infra apply |
+| Access/密钥/字段归属变化 | 无需操作：下一次 Deploy（每次 main 的 CI 之后和每小时）用最新通过 CI 的 main 自动应用，随后再对账；若它停下（删除、替换、移除或重建已消失的对象），核对地址表后按 expect 在 main 上运行 Infra apply |
 | 数据库、桶、DO 或 PVC 身份缺失/变化 | 进入恢复，普通 repair 不创建空资源替代 |
 | `D1_AHEAD_OF_SOURCE` | 一次发布已迁移 D1 但检查失败、留在新版本：repair 不放回旧代码，由 Deploy 重试或修复后的新提交向前修好 |
 | VPS 服务没有就绪或版本不符 | Flux 会一直重试；仍不恢复时在 main 上修复或 revert，下一次 Deploy 发布的版本会替换它（[发布失败](../platform/flux/README.md#a-failed-release)） |
@@ -360,6 +363,6 @@ Storage 每月把每个第二副本的最新一份（含 VPS 备份）逐表恢�
 Ops 状态；其余应用的恢复只有本地测试的证据。
 新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)持续核对，main 上失败时 Home 报 `actions_vps_drill_failed`；
 换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）为一个合成账户
-离线核对，main 上失败时 Home 报 `actions_account_drill_failed`，要核对分支就在该分支手动触发。两个演练何时运行、证明了什么见
-[实施记录](rebuild-verification.md)。
+离线核对：改到重建输入的分支合并前必须通过它的快速版，完整版每周在 main 上跑，失败时 Home 报 `actions_account_drill_failed`，
+也可以在分支上手动触发。两个演练何时运行、证明了什么见[实施记录](rebuild-verification.md)。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。

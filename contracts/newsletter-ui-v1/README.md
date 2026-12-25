@@ -109,10 +109,10 @@ that login expires.
 - **What stopped a run** (`RunFailure`). The earliest failed or unknown attempt of a node whose failure stops the run,
   else the first degraded node, else the run's own stop code. `timeout` is `NODE_BUDGET`; `interrupted` is
   `RUN_DEADLINE` when the attempt ended at or after the run's deadline, else `INTERRUPTED`; the run's
-  `workflow_deadline` is `RUN_DEADLINE` too; `authentication`, `rate_limit`, `unavailable` and `invalid_output` are
-  `MODEL_ERROR`; `no_findings` is `NO_FINDINGS`; the run's `no_publishable_content` is `NOTHING_PUBLISHABLE` and
-  `workflow_storage` is `STORAGE`. A timed-out attempt may run past its budget by up to about 30 seconds while its
-  model conversation closes.
+  `workflow_deadline` is `RUN_DEADLINE` too; `authentication`, `configuration`, `quota` (the subscription or its credits
+  are used up), `rate_limit` (too many requests at once), `unavailable` and `invalid_output` are `MODEL_ERROR`;
+  `no_findings` is `NO_FINDINGS`; the run's `no_publishable_content` is `NOTHING_PUBLISHABLE` and `workflow_storage` is
+  `STORAGE`. A timed-out attempt may run past its budget by up to about 30 seconds while its model conversation closes.
 - **Archived copy** (`ArchiveCopy.State`). `WAITING` until the consumer has sent it; `RETRYING` when the last attempt
   failed, whatever was stored before; `REMOVED` when the owner deleted the document, which is not made again;
   `OUTDATED` when the record's fingerprint, the consumer's own, is no longer the one the copy was made from; else

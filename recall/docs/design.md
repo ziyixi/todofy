@@ -280,7 +280,8 @@ code change and the original CPU/scale/bundle checks.
 ### 5.4 The alarm
 
 The daily alarm runs at 04:00 UTC. Changes while Dropbox is connected schedule an archive pass about an hour later;
-connection and Home's `archive_sync_now` (§9) schedule one immediately and a backlog continues a minute later. It purges deleted-page rows, expires
+connection, deletions (including ones accepted while a pass is running, within today's maintenance allowance) and Home's
+`archive_sync_now` (§9) schedule one immediately and a backlog continues a minute later. It purges deleted-page rows, expires
 small bookkeeping records, demotes old index text when needed, writes the archive, then removes confirmed hot files.
 Maintenance stops at its row allowance and resumes on the next daily run. No separate scheduler runs.
 
@@ -476,7 +477,7 @@ until then: an upload is still read and answered with every item accepted, so th
 it is stored or written (no visit, text, screenshot, diagnostic or device row), so what is captured meanwhile is lost
 for good and the archive has nothing to catch up. Search, owner edits and the archive go on. The pause is three meta
 rows; a later run replaces it and an `until` at or before now ends it at once (counter `ended`). While it holds, the
-status reports `op_paused` (info, `seconds_left`). A desktop's heartbeats are not recorded either, so `device_stale`
+status reports `op_paused` (`seconds_left`). A desktop's heartbeats are not recorded either, so `device_stale`
 can rise during the pause and lasts until the first kept upload after it; the operation declares it as expected.
 
 Stopping the extension stops capture; disabling a credential stops its uploads after digest-cache expiry. Dropbox

@@ -16,9 +16,10 @@
  * Rows read by status() (SQLite rows are a budget: docs/design.md §8): the watches (at most 50), the new changes
  * through `changes_state` up to NEW_CHANGES_COUNTED, a few meta rows.
  */
-import { GuardLevel, Severity, type GuardState, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
+import { GuardLevel, type GuardState } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import {
+  causeMetrics,
   guardAnswer,
   guardInForce,
   setGuardRows,
@@ -26,6 +27,7 @@ import {
   statusTime,
   writeStatus,
   type GuardOutcome,
+  type SignalFacts,
   type ShedRules,
 } from '@ziyixi/ops-kit';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
@@ -36,6 +38,7 @@ import { publicHost, type Env } from './env.ts';
 import { utcDay } from './etiquette.ts';
 import { ALARM_IDLE_MS, DAY, HOUR } from './limits.ts';
 import type { Store } from './store.ts';
+import { SIGNALS } from './signals.ts';
 
 /**
  * What every status names: the guard, and ops.catalog.v1 operation runs (op-runs.ts, ops.ts). Facts of this version,
@@ -87,17 +90,23 @@ interface WatchCounts {
   broken: number;
   failing: number;
   brokenSince: number | null;
+  /** Why the last check of each broken watch failed: how many watches by failure code. */
+  causes: Map<string, number>;
 }
 
 function watchCounts(store: Store): WatchCounts {
-  const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null };
-  for (const row of store.all<{ state: string; failures: number; failure_start: number | null }>(
-    `SELECT state, failures, failure_start FROM watches`,
-  )) {
+  const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null, causes: new Map() };
+  for (const row of store.all<{
+    state: string;
+    failures: number;
+    failure_start: number | null;
+    last_failure: string | null;
+  }>(`SELECT state, failures, failure_start, last_failure FROM watches`)) {
     if (row.state === 'active') out.active++;
     else if (row.state === 'paused') out.paused++;
     else if (row.state === 'broken') {
       out.broken++;
+      if (row.last_failure !== null) out.causes.set(row.last_failure, (out.causes.get(row.last_failure) ?? 0) + 1);
       if (row.failure_start !== null)
         out.brokenSince = Math.min(out.brokenSince ?? row.failure_start, row.failure_start);
     }
@@ -108,12 +117,21 @@ function watchCounts(store: Store): WatchCounts {
 }
 
 /** The signals of the store's own state: broken watches, a stale scheduler, a shed guard, a pause. */
-function stateSignals(store: Store, now: number, watches: WatchCounts, guard: GuardState): Signal[] {
+function stateSignals(
+  store: Store,
+  now: number,
+  watches: WatchCounts,
+  guard: GuardState,
+): SignalFacts<keyof typeof SIGNALS>[] {
   const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
-  const signals: Signal[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (watches.broken > 0)
     signals.push(
-      signal('watches_broken', Severity.WARNING, { count: watches.broken }, watches.brokenSince ?? undefined),
+      signal(
+        'watches_broken',
+        { count: watches.broken, ...causeMetrics(watches.causes) },
+        watches.brokenSince ?? undefined,
+      ),
     );
   // The scheduler: no pass for twice the idle interval while there is something to check. status() arms a missing
   // alarm itself (state.ts), so this stays up only while passes fail or never run.
@@ -121,17 +139,12 @@ function stateSignals(store: Store, now: number, watches: WatchCounts, guard: Gu
   if (watches.active + watches.broken > 0 && (ranAt === null || now - ranAt > SCHEDULER_STALE_MS)) {
     // `hours` since the last pass; none when no pass ever ran.
     signals.push(
-      signal(
-        'scheduler_stale',
-        Severity.WARNING,
-        ranAt === null ? {} : { hours: Math.floor((now - ranAt) / HOUR) },
-        ranAt ?? undefined,
-      ),
+      signal('scheduler_stale', ranAt === null ? {} : { hours: Math.floor((now - ranAt) / HOUR) }, ranAt ?? undefined),
     );
   }
   if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
     signals.push(
-      signal('guard_shed', Severity.INFO, {
+      signal('guard_shed', {
         seconds_left: Math.max(0, Math.round((Date.parse(guard.until) - now) / 1000)),
       }),
     );
@@ -139,9 +152,7 @@ function stateSignals(store: Store, now: number, watches: WatchCounts, guard: Gu
   // pause_checks (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
   const pause = activePause(store, now);
   if (pause !== null)
-    signals.push(
-      signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since),
-    );
+    signals.push(signal('op_paused', { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
   return signals;
 }
 
@@ -154,6 +165,7 @@ export function watchStatus(
   return writeStatus(
     {
       app: 'watch',
+      cards: SIGNALS,
       now,
       host: publicHost(env),
       capabilities: WATCH_CAPABILITIES,
@@ -168,18 +180,14 @@ export function watchStatus(
           NEW_CHANGES_COUNTED,
         )?.n ?? 0;
       const ledger = store.ledger(utcDay(now));
-      const signals = stateSignals(store, now, watches, guard);
       // The backup and its second copy (@ziyixi/backup-kit store.ts): maintenance_mode while the store waits for a
-      // restore and backup_stale (critical), backup_failed, second_copy_failed and second_copy_stale (warnings), and
+      // restore and backup_stale, backup_failed, second_copy_failed and second_copy_stale, and
       // their counters.
       const backup = storeReport(backups, now);
       const lastBackup = backups.backup?.last_backup_at;
-      for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics ?? {}));
       // Its monthly restore drill (restore.ts; @ziyixi/backup-kit drill.ts): restore_drill_failed and
-      // restore_drill_stale (warnings), restore_drill_age_hours once one passed.
-      const drills = drillOps(drill, now, { warning: Severity.WARNING });
-      for (const item of drills.signals) signals.push(signal(item.code, item.severity, item.metrics));
-
+      // restore_drill_stale, restore_drill_age_hours once one passed.
+      const drills = drillOps(drill, now);
       const counters = {
         watches_active: watches.active,
         watches_paused: watches.paused,
@@ -193,7 +201,7 @@ export function watchStatus(
       return {
         modes: { maintenance: backups.restoring },
         guard,
-        signals,
+        signals: [...stateSignals(store, now, watches, guard), ...backup.signals, ...drills.signals],
         counters,
         lastBackupAt: lastBackup ? statusTime(lastBackup) : null,
         jobs: backup.jobs ?? [],

@@ -6,6 +6,16 @@ import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledg
 import type { Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import type { Colour } from '@ziyixi/ui-charts';
 import { monthOf, within, type DayRange, type MonthRange } from './months.ts';
+import {
+  classifyLedger,
+  type BalanceKind,
+  type BalancePoint,
+  type ClassifiedEntry,
+  type ReviewItem,
+} from './rules/index.ts';
+
+export type { BalanceKind, BalancePoint, ReviewItem } from './rules/index.ts';
+export { EQUITY_INCOME_NAME, RETIREMENT_INCOME_NAME, toBalancePoint } from './rules/index.ts';
 
 export type RowKind = 'spending' | 'income' | 'transfer';
 
@@ -24,6 +34,16 @@ export interface Row {
   readonly account: string;
   /** The account's name and last digits at the bank: how a transfer writes them. */
   readonly bank: { readonly name: string; readonly ending: string };
+  /** Estimated from daily balance jumps rather than an exact transaction row. */
+  readonly estimated?: boolean;
+  /** Known savings/investment destination resolved by classification rules. */
+  readonly place?: string;
+  /** Broad savings placement category. */
+  readonly savingsKind?: 'investment' | 'retirement' | 'savings';
+  /** Marks employer stock vesting so the flow chart keeps it as its own branch. */
+  readonly sourceKind?: 'equity';
+  /** Internal rebalance/fund purchase inside an HSA or investment account. */
+  readonly skipMove?: boolean;
 }
 
 /** A top category and the colour it keeps in every chart, whatever range is shown. */
@@ -46,6 +66,10 @@ export interface Book {
   readonly excluded: number;
   /** The spending rows without a category. */
   readonly unsorted: readonly Row[];
+  /** Items needing owner review (待查), excluded from both income and spending totals. */
+  readonly review: readonly ReviewItem[];
+  /** Known account kinds by display account name, derived from daily account balances. */
+  readonly accountKinds: ReadonlyMap<string, BalanceKind>;
 }
 
 export const UNSORTED = '没有分类';
@@ -68,15 +92,20 @@ export type Entry = Pick<
 >;
 
 /** An account goes by its name, and by its last digits too when another one has that name, with digits or without. */
-function accountNames(entries: readonly Entry[]): (entry: Entry) => string {
+function accountNames(
+  entries: readonly Entry[],
+  balances: readonly BalancePoint[],
+): (entry: Pick<Entry, 'account' | 'accountEnding'>) => string {
   const endings = new Map<string, Set<string>>();
   for (const { account, accountEnding } of entries)
+    endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
+  for (const { account, accountEnding } of balances)
     endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
   return ({ account, accountEnding }) =>
     accountEnding !== '' && (endings.get(account)?.size ?? 0) > 1 ? `${account} ··${accountEnding}` : account;
 }
 
-function rowOf(entry: Entry, accountName: string): Row | null {
+function rowOf(entry: ClassifiedEntry, accountName: string): Row | null {
   const kind = KINDS[entry.kind];
   if (kind === undefined) return null;
   const nameless = kind === 'spending' ? UNSORTED : entry.merchant;
@@ -91,6 +120,11 @@ function rowOf(entry: Entry, accountName: string): Row | null {
     category,
     account: accountName,
     bank: { name: entry.account, ending: entry.accountEnding },
+    ...(entry.estimated === true ? { estimated: true } : {}),
+    ...(entry.place === undefined ? {} : { place: entry.place }),
+    ...(entry.savingsKind === undefined ? {} : { savingsKind: entry.savingsKind }),
+    ...(entry.sourceKind === undefined ? {} : { sourceKind: entry.sourceKind }),
+    ...(entry.skipMove === true ? { skipMove: true } : {}),
   };
 }
 
@@ -131,11 +165,15 @@ export interface BookOptions {
   readonly missing: readonly DayRange[];
   /** Categories that come first, in this order: an earlier year keeps the colours of the newest one. */
   readonly first?: readonly string[];
+  /** Daily account balances for balance-driven classification rules. */
+  readonly balances?: readonly BalancePoint[];
 }
 
-export function makeBook(entries: readonly Entry[], { first = [], ...days }: BookOptions): Book {
-  const counted = entries.filter((entry) => !entry.excluded);
-  const nameOf = accountNames(entries);
+export function makeBook(entries: readonly Entry[], { first = [], balances = [], ...days }: BookOptions): Book {
+  const excludedCount = entries.filter((entry) => entry.excluded).length;
+  const classified = classifyLedger(entries, balances);
+  const counted = classified.entries.filter((entry) => !entry.excluded);
+  const nameOf = accountNames(entries, balances);
   const rows = counted.map((entry) => rowOf(entry, nameOf(entry))).filter((row) => row !== null);
   const spent = rows.filter((row) => row.kind === 'spending');
   const names = ranked(sumBy(spent, (row) => row.group))
@@ -149,8 +187,10 @@ export function makeBook(entries: readonly Entry[], { first = [], ...days }: Boo
     rows,
     groups,
     ...days,
-    excluded: entries.length - counted.length,
+    excluded: excludedCount,
     unsorted: spent.filter((row) => row.category === UNSORTED),
+    review: classified.review,
+    accountKinds: classified.accountKinds,
   };
 }
 

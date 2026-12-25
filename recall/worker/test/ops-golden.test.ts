@@ -182,23 +182,26 @@ test('every answer passes the generated schema', () => {
   for (const [name, value] of Object.entries(cases())) expect(validate(SCHEMA, 'OpsStatus', value), name).toEqual([]);
 });
 
-test('the signals: warnings make the status degraded, a first day is only information, a full store is critical', () => {
+test('the signals weigh what their cards say: one that costs the owner something makes the status degraded', () => {
   type Status = { health: string; signals: { code: string; severity: string; metrics: Record<string, number> }[] };
   const all = cases() as Record<string, Status>;
   const degraded = all['status/degraded'] as Status;
   expect(degraded.health).toBe('degraded');
   expect(degraded.signals.map((s) => [s.code, s.severity])).toEqual([
+    ['items_rejected', 'critical'],
+    ['no_captures', 'critical'],
+    ['reads_over_budget', 'critical'],
     ['archive_behind', 'warning'],
     ['device_stale', 'warning'],
-    ['items_rejected', 'warning'],
-    ['no_captures', 'warning'],
-    ['reads_over_budget', 'warning'],
     ['storage_high', 'warning'],
     ['upload_over_budget', 'warning'],
   ]);
   // One device is stale (the other was given up); only the lost items count, not the newer extension's.
   expect(degraded.signals.find((s) => s.code === 'device_stale')?.metrics).toEqual({ count: 1, hours: 30 });
-  expect(degraded.signals.find((s) => s.code === 'items_rejected')?.metrics).toEqual({ count: 3 });
+  expect(degraded.signals.find((s) => s.code === 'items_rejected')?.metrics).toEqual({
+    count: 3,
+    cause_invalid_item: 3,
+  });
   // A change has waited 26 hours for Dropbox.
   expect(degraded.signals.find((s) => s.code === 'archive_behind')?.metrics).toEqual({ hours: 26 });
   expect(all['status/ok']).toMatchObject({ health: 'ok', signals: [] });
@@ -220,7 +223,7 @@ test('the signals: warnings make the status degraded, a first day is only inform
   });
   expect(all['status/storage-full']).toMatchObject({
     health: 'degraded',
-    signals: [{ code: 'storage_high', severity: 'critical' }],
+    signals: [{ code: 'storage_high', severity: 'warning' }],
   });
   expect(all['status/unavailable']).toMatchObject({
     health: 'down',

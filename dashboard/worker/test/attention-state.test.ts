@@ -100,7 +100,7 @@ describe('what makes a condition a new occurrence', () => {
     expect(of(other)).not.toBe(of(first));
   });
 
-  it('its start for a run that ended (the canary, the website sync, a rejected delivery), its level for any', () => {
+  it('its start for a run that ended (the canary, the website sync, a rejected delivery), its level when only observed', () => {
     const at = (code: string, since: string, source = 'newsletter') =>
       signature({ ...item(code), source, since, metrics: { run_id: Number(since.slice(8, 10)) } });
     const [first, later] = ['2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z'];
@@ -112,7 +112,7 @@ describe('what makes a condition a new occurrence', () => {
       expect(at(code, later, source), code).not.toBe(at(code, first, source));
     expect(at('host_stale', later)).toBe(at('host_stale', first));
     const warning = item('host_stale');
-    expect(signature({ ...warning, severity: 'critical' })).not.toBe(signature(warning));
+    expect(signature({ ...warning, severity: 'critical' })).toBe(signature(warning));
     expect(signature({ ...warning, observed: 'critical' })).not.toBe(signature({ ...warning, observed: 'warning' }));
   });
 
@@ -220,7 +220,6 @@ describe('bounded reminder dispositions', () => {
 describe('Newsletter batch items', () => {
   const ZERO = {
     unknown_delivery: 0,
-    unknown_packets: 0,
     unknown_workflow_attempts: 0,
     unknown_interrupted_activities: 0,
   };
@@ -228,12 +227,9 @@ describe('Newsletter batch items', () => {
   it('ends a side-effect batch once none of its own records are left, whatever interrupted activities remain', () => {
     const counters = { ...ZERO, unknown_interrupted_activities: 5, unknown_count: 5, unknown_revision: 45 };
     expect(newsletterBatchCleared('newsletter_side_effect_unknown', counters)).toBe(true);
-    for (const kind of ['unknown_delivery', 'unknown_packets']) {
-      expect(
-        newsletterBatchCleared('newsletter_side_effect_unknown', { ...counters, [kind]: 1, unknown_count: 6 }),
-        kind,
-      ).toBe(false);
-    }
+    expect(
+      newsletterBatchCleared('newsletter_side_effect_unknown', { ...counters, unknown_delivery: 1, unknown_count: 6 }),
+    ).toBe(false);
     // The older batch counts every record.
     expect(newsletterBatchCleared('newsletter_unknown', counters)).toBe(false);
     expect(newsletterBatchCleared('newsletter_unknown', { ...ZERO, unknown_count: 0, unknown_revision: 45 })).toBe(
@@ -247,10 +243,6 @@ describe('Newsletter batch items', () => {
     );
     expect(newsletterBatchCleared('newsletter_side_effect_unknown', { unknown_count: 0, unknown_revision: 45 })).toBe(
       true,
-    );
-    // Some kinds classified but not all: still every record.
-    expect(newsletterBatchCleared('newsletter_side_effect_unknown', { unknown_delivery: 0, unknown_count: 5 })).toBe(
-      false,
     );
     expect(newsletterBatchCleared('newsletter_side_effect_unknown', {})).toBe(false);
     expect(newsletterBatchCleared('newsletter_unknown', {})).toBe(false);

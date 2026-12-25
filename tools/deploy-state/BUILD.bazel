@@ -33,12 +33,37 @@ py_library(
     data = ["//config:deploy.toml"],
     imports = ["."],
     deps = [
+        ":infra_unit",
         ":same_content",
         ":state",
         "//tools/bazel/ci:planner",
         "//tools/cloud-config:cloud_profile",
         "//tools/cloud-release:api",
         "//tools/cloud-release:busy_times",
+        "//tools/cloud-release:deployments",
+    ],
+)
+
+# When infra/ is applied: Deploy's first release unit.
+py_library(
+    name = "infra_unit",
+    srcs = ["infra_unit.py"],
+    imports = ["."],
+    deps = [
+        ":state",
+        "//tools/cloud-release:api",
+    ],
+)
+
+# Asked again under the infrastructure lock: whether that commit is still the newest (deploy.yml's infra job).
+py_library(
+    name = "infra_newest",
+    srcs = ["infra_newest.py"],
+    imports = ["."],
+    deps = [
+        ":desired",
+        ":state",
+        "//tools/cloud-release:api",
         "//tools/cloud-release:deployments",
     ],
 )

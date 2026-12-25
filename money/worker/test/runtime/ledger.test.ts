@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type * as feed from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
-import { ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { AccountKind, ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { reasonOf, rejection, startHarness, type Harness } from './harness.ts';
@@ -204,6 +204,79 @@ describe('the net worth', () => {
       expect(await rejection(h.replaceNetWorth(input)), code).toMatchObject({ message: `worth: ${code}` });
     expect(await read()).toEqual([]);
     const tooLong = h.api.queryNetWorth({ name: 'ledger', startDay: ago(3661), endDay: ago(0) });
+    expect(reasonOf(await rejection(tooLong))).toBe('BAD_REQUEST');
+  });
+});
+
+describe('the account balances', () => {
+  const balance = (
+    day: string,
+    account: string,
+    kind: feed.AccountKind,
+    cents: number,
+    account_ending = '',
+  ): feed.AccountBalanceDay => ({
+    day,
+    account,
+    account_ending,
+    kind,
+    balance_cents: cents,
+  });
+  const read = async () =>
+    (await h.api.queryAccountBalances({ name: 'ledger', startDay: ago(3660), endDay: ago(0) })).balances.map((row) => [
+      row.day,
+      row.account,
+      row.accountEnding,
+      row.kind,
+      row.balanceCents,
+    ]);
+
+  it('is replaced by range with missing days omitted, splits endings and counts changes', async () => {
+    const first = {
+      start_day: ago(14),
+      end_day: ago(0),
+      balances: [
+        balance(ago(10), 'Example Brokerage (0042)', 'investment', 250_000),
+        balance(ago(10), 'Example Retirement', 'retirement_401k', 900_000, '0099'),
+        balance(ago(2), 'Example Brokerage', 'investment', 260_000, '0042'),
+      ],
+    };
+    expect(await h.replaceAccountBalances(first)).toEqual({ balance_count: 3, changed_count: 0 });
+    expect(await h.replaceAccountBalances(first)).toEqual({ balance_count: 3, changed_count: 0 });
+    const updated = {
+      ...first,
+      balances: [
+        balance(ago(10), 'Example Brokerage', 'investment', 255_000, '0042'),
+        balance(ago(10), 'Example Retirement', 'retirement_401k', 900_000, '0099'),
+        balance(ago(0), 'Example Stock Plan', 'stock_plan', 1_200_000),
+      ],
+    };
+    expect(await h.replaceAccountBalances(updated)).toEqual({ balance_count: 3, changed_count: 1 });
+    expect(await read()).toEqual([
+      [ago(10), 'Example Brokerage', '0042', AccountKind.INVESTMENT, 255_000],
+      [ago(10), 'Example Retirement', '0099', AccountKind.RETIREMENT_401K, 900_000],
+      [ago(0), 'Example Stock Plan', '', AccountKind.STOCK_PLAN, 1_200_000],
+    ]);
+  });
+
+  it('refuses outside days, duplicates after normalization, empty calls and invalid ranges', async () => {
+    const call = (...rows: object[]) => ({ start_day: ago(9), end_day: ago(0), balances: rows });
+    const refused: [object, string][] = [
+      [call(balance(ago(10), 'Example Brokerage', 'investment', 100)), 'day_outside_range'],
+      [
+        call(
+          balance(ago(1), 'Example Brokerage (0042)', 'investment', 100),
+          balance(ago(1), 'Example Brokerage', 'investment', 200, '0042'),
+        ),
+        'duplicate_key',
+      ],
+      [call(), 'invalid_input'],
+      [call({ day: ago(1), account: 'Example', kind: 'unknown', balance_cents: 100 }), 'invalid_input'],
+    ];
+    for (const [input, code] of refused)
+      expect(await rejection(h.replaceAccountBalances(input)), code).toMatchObject({ message: `balances: ${code}` });
+    expect(await read()).toEqual([]);
+    const tooLong = h.api.queryAccountBalances({ name: 'ledger', startDay: ago(3661), endDay: ago(0) });
     expect(reasonOf(await rejection(tooLong))).toBe('BAD_REQUEST');
   });
 });

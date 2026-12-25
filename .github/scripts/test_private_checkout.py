@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from workflow_sources import ROOT, evaluate, workflow_data
 
@@ -21,10 +22,11 @@ GITHUB_FINGERPRINTS = {
     "p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM",
     "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
 }
-# Records each call, fails the first calls with the scripted messages, then serves the synthetic repository the way
-# GitHub's SSH endpoint would.
+# Records each call, fails the first calls with the scripted messages (null serves the call), then serves the
+# synthetic repository the way GitHub's SSH endpoint would. A push finds main at FAKE_SSH_RACE, as if someone had
+# merged since the fetch.
 FAKE_SSH = """\
-import json, os, stat, sys
+import json, os, stat, subprocess, sys
 args = sys.argv[1:]
 key = args[args.index("-i") + 1]
 known = next(a.split("=", 1)[1] for a in args if a.startswith("UserKnownHostsFile="))
@@ -39,12 +41,19 @@ with open(os.environ["FAKE_SSH_RECORD"], "a") as handle:
 with open(os.environ["FAKE_SSH_RECORD"]) as handle:
     call = len(handle.readlines())
 failures = json.loads(os.environ["FAKE_SSH_FAILURES"])
-if call <= len(failures):
+if call <= len(failures) and failures[call - 1] is not None:
     print(failures[call - 1], file=sys.stderr)
     sys.exit(255)
-if args[-2:] != ["git@github.com", "git-upload-pack '" + os.environ["FAKE_SSH_EXPECTED"] + ".git'"]:
+repository = os.environ["FAKE_SSH_REPOSITORY"]
+service = args[-1].split(" ")[0]
+if service not in ("git-upload-pack", "git-receive-pack"):
     sys.exit(254)
-os.execvp("git", ["git", "upload-pack", os.environ["FAKE_SSH_REPOSITORY"]])
+if args[-2:] != ["git@github.com", service + " '" + os.environ["FAKE_SSH_EXPECTED"] + ".git'"]:
+    sys.exit(254)
+if service == "git-receive-pack" and os.environ["FAKE_SSH_RACE"]:
+    race = ["git", "-C", repository, "update-ref", "refs/heads/main", os.environ["FAKE_SSH_RACE"]]
+    subprocess.run(race, check=True)
+os.execvp("git", ["git", service.removeprefix("git-"), repository])
 """
 
 
@@ -53,9 +62,15 @@ def checkout_script():
     return next(step["run"] for step in steps if "run" in step)
 
 
+def base_environment():
+    """This process's environment without Git's GIT_CONFIG_* settings: a machine may use them to rewrite GitHub's
+    addresses, and then a push below would pass the fake ssh by and reach the real repository."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("GIT_CONFIG")}
+
+
 def git_environment():
     return {
-        **os.environ,
+        **base_environment(),
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_AUTHOR_NAME": "Synthetic",
@@ -82,6 +97,7 @@ def run_checkout(
     branch="any",
     key="synthetic-read-only-key\n",
     failures=(),
+    race="",
 ):
     """Run the action's own step against a local repository behind recording stand-ins for ssh and sleep."""
     tools = Path(temporary) / "fake-ssh"
@@ -102,7 +118,9 @@ def run_checkout(
         ["bash", "-e", "-c", checkout_script()],
         cwd=workspace,
         env={
-            **os.environ,
+            **base_environment(),
+            # Should an address be rewritten all the same, Git refuses any transport but the fake ssh.
+            "GIT_ALLOW_PROTOCOL": "ssh",
             "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
             "RUNNER_TEMP": str(runner_temp),
             "PRIVATE_CHECKOUT_REVISION": revision,
@@ -116,6 +134,7 @@ def run_checkout(
             "FAKE_SSH_REPOSITORY": str(repository),
             "FAKE_SSH_EXPECTED": REPOSITORY,
             "FAKE_SSH_FAILURES": json.dumps(list(failures)),
+            "FAKE_SSH_RACE": race,
             "FAKE_SLEEP_RECORD": str(sleeps(temporary)),
         },
         capture_output=True,
@@ -149,6 +168,15 @@ def synthetic_repository(directory):
     return source, commits
 
 
+def commit_on(source, parent, name, text):
+    """A commit on `parent` that writes one file."""
+    git(source, "checkout", "--quiet", "--detach", parent)
+    (source / name).write_text(text)
+    git(source, "add", name)
+    git(source, "commit", "--quiet", "-m", "synthetic-private-subject")
+    return git(source, "rev-parse", "HEAD")
+
+
 class PrivateCheckout(unittest.TestCase):
     def test_every_private_fetch_uses_the_quiet_action(self):
         sources = sorted((ROOT / ".github/workflows").glob("*.yml")) + sorted(
@@ -179,7 +207,6 @@ class PrivateCheckout(unittest.TestCase):
                 "private-check.yml",
                 "private-check.yml",
                 "private-check.yml",
-                "private-check.yml",
                 "private-release.yml",
                 "settings.yml",
             ],
@@ -188,35 +215,35 @@ class PrivateCheckout(unittest.TestCase):
             with self.subTest(caller=name, path=values["path"]):
                 self.assertEqual(set(values), {"revision", "path", "ssh-key", "history", "branch"})
                 self.assertIn(values["history"], {"commit", "ancestry"})
-                # Production callers (the private release, the administration workflow, the Home registration the
-                # release feeds and the Settings workflow's ops policy), the main run's private check (which saves the
-                # caches production restores) and a branch push's pin job take only commits already on the private main
-                # branch, and so does the plan of a caller that asks for it (the Private lane's, a rehearsal's
-                # included). A branch push's private check takes the pinned commit wherever it is, and the baseline is a
-                # commit the parent's main has already pinned.
-                if name != "private-check.yml" or values["path"] == ".private-main":
+                # Production callers (the private release, the administration workflow and the Home registration the
+                # release feeds) take only commits already on the private main branch, and so does the plan of a caller
+                # that asks for it (the Private lane's, a rehearsal's included). Settings alone moves that branch to the
+                # commit first, after the merge. CI's private check, which saves nothing production reads, takes the
+                # pinned commit wherever it is, and the baseline is a commit the parent's main has already pinned.
+                if name == "settings.yml":
+                    expected = "advance"
+                elif name != "private-check.yml":
                     expected = "main"
                 elif values["path"] == "private" and values["history"] == "ancestry":
-                    expected = "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}"
-                elif values["path"] == "private":
-                    expected = "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}"
+                    expected = "${{ inputs.require_on_main && 'main' || 'any' }}"
                 else:
-                    self.assertEqual(values["path"], ".private-baseline")
+                    self.assertIn(values["path"], {"private", ".private-baseline"})
                     expected = "any"
                 self.assertEqual(values["branch"], expected)
-                # Nothing calls the administration workflow or Settings, so each reads the repository secret itself.
-                self.assertIn(
-                    values["ssh-key"],
-                    {"${{ secrets.TODOFY_PRIVATE_SSH_KEY }}"}
-                    if name in {"private-admin.yml", "settings.yml"}
-                    else {"${{ secrets.private_ssh_key }}", "${{ inputs.private-ssh-key }}"},
-                )
+                # Nothing calls the administration workflow or Settings, so each reads its secret itself; only Settings,
+                # which moves the private main, takes the key that may write.
+                own = {
+                    "private-admin.yml": {"${{ secrets.TODOFY_PRIVATE_SSH_KEY }}"},
+                    "settings.yml": {"${{ secrets.TODOFY_PRIVATE_LEDGER_KEY }}"},
+                }
+                passed = {"${{ secrets.private_ssh_key }}", "${{ inputs.private-ssh-key }}"}
+                self.assertIn(values["ssh-key"], own.get(name, passed))
         self.assertIn("git@github.com:" + REPOSITORY + ".git", ACTION.read_text())
 
-    def test_the_plan_takes_only_main_commits_on_main_and_when_its_caller_requires_it(self):
-        """The private check's plan job checks out the pinned commit's ancestry; a main run, and any run whose caller
-        sets require_on_main (the Private lane's plan), takes it only from the private main. The input defaults to off,
-        so a branch push's check still takes any pushed commit and leaves that to its pin job."""
+    def test_the_plan_takes_only_main_commits_when_its_caller_requires_it(self):
+        """The private check's plan job checks out the pinned commit's ancestry; a run whose caller sets
+        require_on_main (the Private lane's plan) takes it only from the private main. The input defaults to off, so
+        CI's own check, on a branch and on main, takes any pushed commit."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         declared = workflow["on"]["workflow_call"]["inputs"]["require_on_main"]
         self.assertEqual(declared, {"type": "boolean", "required": "false", "default": "false"})
@@ -226,16 +253,9 @@ class PrivateCheckout(unittest.TestCase):
             if step.get("uses") == "./.github/actions/private-checkout" and step["with"]["path"] == "private"
         )
         expression = step["with"]["branch"]
-        rows = (
-            (False, "refs/heads/main", "main"),
-            (False, "refs/heads/feature", "any"),
-            (True, "refs/heads/main", "main"),
-            (True, "refs/heads/feature", "main"),
-        )
-        for required, ref, expected in rows:
-            with self.subTest(require_on_main=required, ref=ref):
-                context = {"inputs.require_on_main": required, "github.ref": ref}
-                self.assertEqual(evaluate(expression, context), expected)
+        for required, expected in ((False, "any"), (True, "main")):
+            with self.subTest(require_on_main=required):
+                self.assertEqual(evaluate(expression, {"inputs.require_on_main": required}), expected)
 
     def test_known_hosts_are_githubs_published_keys(self):
         lines = [line.strip() for line in checkout_script().splitlines() if line.strip().startswith("github.com ")]
@@ -486,6 +506,106 @@ class PrivateCheckout(unittest.TestCase):
                     self.assertEqual(
                         [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
                     )
+
+    def test_advance_moves_the_private_main_to_hold_the_commit_without_dropping_its_own(self):
+        """Settings moves the private main itself: to the pinned commit, or to a merge when main has commits of its own,
+        those that arrived just before the push included."""
+        with tempfile.TemporaryDirectory() as directory:
+            source, commits = synthetic_repository(directory)
+            own = commit_on(source, commits[0], "own.txt", "own")
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            cases = (
+                # Main before, the pinned commit, where main moves to meanwhile, how often the step pushes, and the
+                # parents of the merge it pushes, if any.
+                ("already there", commits[2], commits[1], "", 0, []),
+                ("forward", commits[0], commits[2], "", 1, []),
+                ("diverged", own, commits[2], "", 1, [own, commits[2]]),
+                ("lost race", commits[0], commits[2], own, 2, [own, commits[2]]),
+            )
+            for index, (case, before, revision, race, pushes, parents) in enumerate(cases):
+                with self.subTest(case=case):
+                    git(source, "update-ref", "refs/heads/main", before)
+                    result, calls, runner_temp = run_checkout(
+                        workspace,
+                        directory,
+                        source,
+                        revision=revision,
+                        path=f"advanced-{index}",
+                        history="commit",
+                        branch="advance",
+                        race=race,
+                    )
+                    notice = "::notice::PRIVATE_MAIN_ADVANCED\n" if pushes else ""
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (0, notice))
+                    self.assertEqual(sum("git-receive-pack" in call["args"][-1] for call in calls), pushes)
+                    self.assertEqual(git(workspace / f"advanced-{index}", "rev-parse", "HEAD"), revision)
+                    if parents:
+                        self.assertEqual(git(source, "show", "-s", "--format=%P", "main").split(), parents)
+                        files = {name: git(source, "show", f"main:{name}") for name in ("file.txt", "own.txt")}
+                        self.assertEqual(files, {"file.txt": "2", "own.txt": "own"})
+                        self.assertEqual(
+                            git(source, "show", "-s", "--format=%an|%cn|%s", "main"),
+                            "github-actions[bot]|github-actions[bot]|Merge the commit that the public main pins",
+                        )
+                    else:
+                        self.assertEqual(git(source, "rev-parse", "main"), revision if pushes else before)
+                    self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
+                    self.assertEqual(
+                        [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
+                    )
+
+    def test_an_advance_that_cannot_land_leaves_the_private_main_as_it_was(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, commits = synthetic_repository(directory)
+            clash = commit_on(source, commits[0], "file.txt", "clash")
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            read_only = "ERROR: The key you are authenticating with has been marked as read only."
+            denied = "git@github.com: Permission denied (publickey)."
+            cases = (
+                (clash, commits[2], [], "PRIVATE_MAIN_CONFLICT", 0),
+                # The two fetches before the first push succeed, and so does the one after each refused push.
+                (commits[0], commits[2], [None, None, *[read_only, None] * 3], "PRIVATE_MAIN_PUSH_FAILED", 3),
+                (commits[0], commits[2], [None, None, denied], "PRIVATE_CHECKOUT_AUTH_FAILED", 1),
+                (commits[0], "f" * 40, [], "PRIVATE_CHECKOUT_REVISION_MISSING", 0),
+            )
+            for before, revision, failures, code, pushes in cases:
+                with self.subTest(code=code):
+                    git(source, "update-ref", "refs/heads/main", before)
+                    result, calls, runner_temp = run_checkout(
+                        workspace,
+                        directory,
+                        source,
+                        revision=revision,
+                        path="private",
+                        history="commit",
+                        branch="advance",
+                        failures=failures,
+                    )
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (1, f"::error::{code}\n"))
+                    self.assertEqual(sum("git-receive-pack" in call["args"][-1] for call in calls), pushes)
+                    self.assertEqual(git(source, "rev-parse", "main"), before)
+                    self.assertFalse((workspace / "private").exists())
+                    self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
+                    self.assertEqual(
+                        [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
+                    )
+
+    def test_a_machines_address_rewrite_does_not_carry_these_tests_past_the_fake_ssh(self):
+        rewrite = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "url.file:///nonexistent/.insteadOf",
+            "GIT_CONFIG_VALUE_0": "git@github.com:",
+        }
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, rewrite):
+            source, commits = synthetic_repository(directory)
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            result, calls, _ = run_checkout(
+                workspace, directory, source, revision=commits[2], path="private", history="commit"
+            )
+            self.assertEqual((result.returncode, result.stdout + result.stderr, len(calls)), (0, "", 1))
 
     def test_the_key_is_only_tested_and_written_to_its_file_without_tracing(self):
         script = checkout_script()

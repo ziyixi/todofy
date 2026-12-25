@@ -1,14 +1,18 @@
 /** Pure projection into Home ops-v1. Process health never claims provider success. */
-import { writeStatus, type SignalFacts } from '@ziyixi/ops-kit';
+import { writeStatus, type Loss, type SignalFacts } from '@ziyixi/ops-kit';
 import type { NewsletterConfigSync, WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { JobReport } from '@ziyixi/worker-jobs';
+import { answersFor, type App } from './apps.ts';
 import type { Report } from './report.ts';
 import { failedJob, FRESH_MS, freshness, pullFailed, reportCodes, unready } from './report.ts';
-import { STATUS_APPS } from './status-apps.ts';
+import { SIGNALS } from './signals.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
 import { configState } from './limits.ts';
+
+/** A code of Fleet's own status or of an app it answers for. */
+type Code = { [A in App]: keyof (typeof SIGNALS)[A] }[App];
+type Signal = SignalFacts<Code>;
 
 const HOUR_MS = 3_600_000;
 /**
@@ -21,9 +25,6 @@ export const DELIVERY_ZONE = 'America/Los_Angeles';
 export const DELIVERY_DUE_MINUTES = 9 * 60 + 30;
 /** A provider outcome still unknown after one run budget plus a margin will not settle by itself. */
 export const DELIVERY_UNSETTLED_MS = 2.5 * HOUR_MS;
-/** Kinds whose unknown outcome may hide a real email or packet; the rest are bookkeeping. */
-const DELIVERY_KINDS = ['delivery', 'packets'] as const;
-
 /** The workload key of the CronJob that starts the daily edition. */
 const DAILY_JOB = 'newsletter-daily';
 
@@ -62,19 +63,17 @@ function stoppedRun(newsletter: Report['newsletter'], failed: readonly WorkloadO
  * day's job failed (`daily_job_failed`): then `workload_job_failed` reports the same failure with its reason. Both
  * carry what the day's run ended with (runEnd).
  */
-function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: number): SignalFacts[] {
-  const signals: SignalFacts[] = [];
+function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: number): Signal[] {
+  const signals: Signal[] = [];
   const state = newsletter.latest_delivery_state;
   const since = newsletter.latest_delivery_time == null ? {} : { since: newsletter.latest_delivery_time };
-  if (state === 'provider_accepted')
-    signals.push({ code: 'newsletter_delivery_accepted', severity: Severity.INFO, ...since, metrics: {} });
-  if (state === 'rejected')
-    signals.push({ code: 'newsletter_delivery_rejected', severity: Severity.WARNING, ...since, metrics: {} });
+  if (state === 'provider_accepted') signals.push({ code: 'newsletter_delivery_accepted', ...since, metrics: {} });
+  if (state === 'rejected') signals.push({ code: 'newsletter_delivery_rejected', ...since, metrics: {} });
   if (deliveryOverdue(newsletter, now)) {
     const job = workload_inventory?.jobs?.find((item) => item.workload_key === DAILY_JOB);
     const failed = job !== undefined && failedJob(job) ? { daily_job_failed: 1 } : {};
     const metrics = { ...failed, ...dueRun(newsletter, now) };
-    signals.push({ code: 'newsletter_delivery_overdue', severity: Severity.WARNING, ...since, metrics });
+    signals.push({ code: 'newsletter_delivery_overdue', ...since, metrics });
   }
 
   const unknownCount = newsletter.unknown_count ?? 0;
@@ -83,16 +82,15 @@ function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: num
   if (unknownCount > 0)
     signals.push({
       code: 'newsletter_unknown',
-      severity: Severity.INFO,
       metrics: { unknown_count: unknownCount, ...revision },
     });
   const byKind = newsletter.unknown_by_kind;
-  // A legacy observer does not classify, so every unknown record may be a delivery's.
-  const delivery = byKind ? DELIVERY_KINDS.reduce((total, kind) => total + (byKind[kind] ?? 0), 0) : unknownCount;
+  // Only an unknown delivery may hide a real email; the other kinds are bookkeeping. A legacy observer does not
+  // classify, so every unknown record may be a delivery's.
+  const delivery = byKind ? (byKind.delivery ?? 0) : unknownCount;
   if (delivery > 0) {
     signals.push({
       code: 'newsletter_side_effect_unknown',
-      severity: Severity.WARNING,
       metrics: { count: delivery, delivery, ...revision },
     });
   }
@@ -138,13 +136,6 @@ function deliveryOverdue(newsletter: Report['newsletter'], now: number): boolean
 }
 
 /**
- * How long a daemon whose state the observer could not read (`daemon_<name>_unknown`) stays a warning: one freshness
- * window of reports. Unknown means a gap in observation, not a stopped service; a real outage also shows as
- * `cluster_*` or an app's own unavailability. Past this it is critical like any other daemon state.
- */
-export const DAEMON_UNKNOWN_GRACE_MS = FRESH_MS;
-
-/**
  * How long a labelled Deployment may stay not ready before it warns: one freshness window, so a rollout or a Pod's
  * restart passes quietly. Any app's workload counts, found by its label alone (no list in Fleet).
  */
@@ -158,7 +149,7 @@ const PROCESS_JUDGED: ReadonlySet<string> = new Set(['newsletter', 'codex-gatewa
  * judged above); Fleet's own status has the rest (other apps', private apps' and unlabelled ones).
  */
 function alertedWorkloads(rows: readonly WorkloadObservation[], app: string): WorkloadObservation[] {
-  if (app === 'fleet') return rows.filter((item) => item.app === undefined || !STATUS_APPS.includes(item.app));
+  if (app === 'fleet') return rows.filter((item) => !answersFor(item.app));
   return rows.filter((item) => item.app === app && !(PROCESS_JUDGED.has(app) && item.workload_key === app));
 }
 
@@ -211,12 +202,7 @@ function jobReasons(jobs: readonly WorkloadObservation[], max: number): Record<s
  * image, after the same grace, so a registry hiccup that the next pull clears passes quietly), each with its count;
  * `workload_job_failed` also names the failed jobs (namedJobs) and, with room left, their reasons (jobReasons).
  */
-function workloadSignals(
-  report: Report,
-  app: string,
-  now: number,
-  since: (code: string) => number | null,
-): SignalFacts[] {
+function workloadSignals(report: Report, app: string, now: number, since: (code: string) => number | null): Signal[] {
   const deployments = alertedWorkloads(report.workload_inventory?.workloads ?? [], app);
   const jobs = alertedWorkloads(report.workload_inventory?.jobs ?? [], app);
   const notReady = deployments.filter(unready).length;
@@ -224,21 +210,21 @@ function workloadSignals(
   const failed = failedJobs.length;
   const pulls = [...deployments, ...jobs].filter(pullFailed).length;
   const settled = (code: string): boolean => (since(code) ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS;
-  const signals: SignalFacts[] = [];
+  const signals: Signal[] = [];
   if (notReady > 0 && settled('workload_unready'))
-    signals.push({ code: 'workload_unready', severity: Severity.WARNING, metrics: { count: notReady } });
+    signals.push({ code: 'workload_unready', metrics: { count: notReady } });
   if (failed > 0) {
     const run = app === 'newsletter' ? stoppedRun(report.newsletter, failedJobs) : {};
     const named = { ...namedJobs(failedJobs, NAMED_MAX - Object.keys(run).length), ...run };
     const metrics = { count: failed, ...named, ...jobReasons(failedJobs, NAMED_MAX - Object.keys(named).length) };
-    signals.push({ code: 'workload_job_failed', severity: Severity.WARNING, metrics });
+    signals.push({ code: 'workload_job_failed', metrics });
   }
   if (pulls > 0 && settled('workload_image_pull_failed'))
-    signals.push({ code: 'workload_image_pull_failed', severity: Severity.WARNING, metrics: { count: pulls } });
+    signals.push({ code: 'workload_image_pull_failed', metrics: { count: pulls } });
   return signals;
 }
 
-type Add = (code: string, severity?: Severity, metrics?: Record<string, number>) => void;
+type Add = (code: Code) => void;
 
 /** How a status is served: the Worker's public host, and when each report code's current run began. */
 export interface StatusView {
@@ -253,7 +239,7 @@ export interface StatusView {
 }
 
 export function statusSnapshot(
-  app: string,
+  app: App,
   report: Report | null,
   receivedAt: number | null,
   now: number,
@@ -261,21 +247,27 @@ export function statusSnapshot(
 ): ops.OpsStatus {
   const age = freshness(receivedAt, now);
   const fresh = age === 'fresh' ? report : null;
-  const signals: SignalFacts[] = [];
-  const add: Add = (code, severity = Severity.WARNING, metrics = {}) => {
-    signals.push({ code, severity, metrics });
+  const signals: Signal[] = [];
+  const add: Add = (code) => {
+    signals.push({ code });
   };
-  if (age !== 'fresh') {
-    const code = age === 'never_seen' ? 'host_never_seen' : age === 'stale' ? 'host_stale' : 'host_missing';
-    add(code, age === 'missing' ? Severity.CRITICAL : Severity.WARNING);
-  }
+  if (age !== 'fresh') add(`host_${age}`);
   const since = view.since ?? (() => null);
+  const cards: Partial<Record<Code, Loss>> = SIGNALS[app];
   if (fresh && app === 'codex-gateway') gatewaySignals(fresh, add);
   else if (fresh && app === 'newsletter') signals.push(...newsletterSignals(fresh, now, add));
-  else if (fresh && app === 'fleet') fleetSignals(fresh, { now, since }, add);
+  else if (fresh && app === 'fleet') fleetSignals(fresh, add);
   if (fresh) signals.push(...workloadSignals(fresh, app, now, since));
   return writeStatus(
-    { app, now, milliseconds: true, host: view.publicHost, capabilities: [], knownModes: { maintenance: false } },
+    {
+      app,
+      cards,
+      now,
+      milliseconds: true,
+      host: view.publicHost,
+      capabilities: [],
+      knownModes: { maintenance: false },
+    },
     () => ({
       modes: {
         maintenance: false,
@@ -295,7 +287,7 @@ export function statusSnapshot(
 }
 
 /** Historical outcomes and configuration checks do not change process availability. */
-function degrades({ code }: SignalFacts): boolean {
+function degrades({ code }: Signal): boolean {
   return code !== 'newsletter_side_effect_unknown' && !code.startsWith('newsletter_config_');
 }
 
@@ -304,12 +296,12 @@ function gatewaySignals(report: Report, add: Add): void {
   // A pod may be draining or starting while the gateway still answers the health check.
   // degraded: the gateway serves, but its own calls saw repeated model-auth failures (its /healthz login_state).
   if (runtime?.health_state === 'degraded') add('codex_login_invalid');
-  else if (runtime?.health_state !== 'healthy') add('codex_gateway_unavailable', Severity.CRITICAL);
+  else if (runtime?.health_state !== 'healthy') add('codex_gateway_unavailable');
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
 }
 
 /** Adds the newsletter's own signals and returns its outcome signals. */
-function newsletterSignals(report: Report, now: number, add: Add): SignalFacts[] {
+function newsletterSignals(report: Report, now: number, add: Add): Signal[] {
   const runtime = workload(report, 'newsletter');
   const healthy =
     runtime?.process_state === 'running' &&
@@ -319,27 +311,20 @@ function newsletterSignals(report: Report, now: number, add: Add): SignalFacts[]
     report.cluster.ready_count === 1 &&
     report.newsletter.state === 'healthy' &&
     report.newsletter.worker_healthy === true;
-  if (!healthy) add('newsletter_unavailable', Severity.CRITICAL);
+  if (!healthy) add('newsletter_unavailable');
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
-  if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused', Severity.INFO);
+  if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused');
   const outcomes = newsletterOutcomes(report, now);
-  const config = configState(report.newsletter.config_sync, now);
-  add(`newsletter_config_${config}`, config === 'failed' || config === 'stale' ? Severity.WARNING : Severity.INFO);
+  add(`newsletter_config_${configState(report.newsletter.config_sync, now)}`);
   return outcomes;
 }
 
-function fleetSignals(
-  report: Report,
-  { now, since }: { readonly now: number; readonly since: (code: string) => number | null },
-  add: Add,
-): void {
+function fleetSignals(report: Report, add: Add): void {
   for (const code of reportCodes(report)) {
     if (code.startsWith('newsletter_')) continue;
     if (WORKLOAD_CODES.has(code)) continue;
-    const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
-    const critical = (code.startsWith('daemon_') && !unobserved) || code === 'cluster_unavailable';
-    const quiet = code === 'workload_inventory_incomplete';
-    add(code, critical ? Severity.CRITICAL : quiet ? Severity.INFO : Severity.WARNING);
+    // The host names its daemons, so a new one's code may have no card yet: it goes out, and Home has one written.
+    add(code as Code);
   }
 }
 

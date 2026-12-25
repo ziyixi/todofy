@@ -4,7 +4,10 @@ package(default_visibility = ["//fleet:__subpackages__"])
 
 worker_faults(
     data = ["//contracts:fleet-report-v1/fixtures/healthy.json_data"],
-    protos = ["//proto/fleet/ui/v1:ts"],
+    protos = [
+        "//proto/fleet/telemetry/v1:ts",
+        "//proto/fleet/ui/v1:ts",
+    ],
     vars = {
         "HOST_KEY": "vps",
         "PUBLIC_HOST": "fleet.example.com",

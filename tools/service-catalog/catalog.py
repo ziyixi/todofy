@@ -663,7 +663,6 @@ WORKER_FIELDS = {
     "optional_secrets",
     "owner_machine_secrets",
     "release_secrets",
-    "derived_secrets",
     "identity_from",
     "release",
 }
@@ -683,12 +682,11 @@ ENTRY_FIELDS = {
     "position",
 }
 ENTRY_REQUIRED = ENTRY_FIELDS - {"worker", "url_path", "tile_metric"}
-STATUS_FIELDS = {"type", "provider", "binding", "guard", "probe", "enabled", "max_idle_hours", "reason", "note"}
+STATUS_FIELDS = {"type", "provider", "binding", "guard", "probe", "enabled", "reason", "note"}
 # Each status type's (allowed, required) fields.
 STATUS_SHAPES = {
     "ops_v1": ({"type", "provider", "binding", "guard", "probe"}, {"type", "binding", "guard"}),
     "public_http": ({"type", "enabled", *PROBE_FIELDS}, {"type", "path", "expect", "enabled"}),
-    "analytics": ({"type", "max_idle_hours"}, {"type", "max_idle_hours"}),
     "self": ({"type"}, {"type"}),
     "none": ({"type", "reason", "note"}, {"type", "reason", "note"}),
 }
@@ -860,15 +858,6 @@ def _worker_secret_lists(worker: dict, app: str) -> None:
         and set(written) <= set(worker.get("manual_secrets", [])),
         f"{app}.worker release_secrets",
     )
-    # Secrets the owner's machine derives from the offline copy itself (Home's copy of the copy's fingerprints):
-    # a rebuild writes them again from it, so the vault checklist leaves them out too.
-    derived = worker.get("derived_secrets", [])
-    require(
-        isinstance(derived, list)
-        and len(derived) == len(set(derived))
-        and set(derived) <= set(worker.get("owner_machine_secrets", [])),
-        f"{app}.worker derived_secrets",
-    )
 
 
 def _bootstrap_config(config: dict, hosts: list[str], profile: dict, app: str) -> dict:
@@ -957,8 +946,6 @@ def _entry_status(
     if kind == "ops_v1":
         # Home's binding to it is generated (dashboard/wrangler.toml region `ops-bindings`).
         state.ops_bindings[entry_id] = _ops_binding(status, app, data, worker, entry_id=entry_id)
-    if kind == "analytics":
-        require(type(status["max_idle_hours"]) is int and 1 <= status["max_idle_hours"] <= 168, f"{app}.idle")
     return status
 
 
@@ -1333,13 +1320,12 @@ def job_files(catalog: Catalog) -> dict[str, str]:
 
 def vault_checklist(catalog: Catalog) -> list[dict]:
     """What a rebuild must find outside the account: every Worker secret set by hand or from the owner's machine (but
-    the ones every release writes again, `release_secrets`, and the ones the owner's machine derives from the vault
-    itself, `derived_secrets`), and every held credential marked for the vault. Values never pass through here; only
-    names."""
+    the ones every release writes again, `release_secrets`), and every held credential marked for the vault. Values
+    never pass through here; only names."""
     rows = []
     for app in sorted(catalog.apps):
         for worker in catalog.apps[app].get("workers", []):
-            written = set(worker.get("release_secrets", [])) | set(worker.get("derived_secrets", []))
+            written = set(worker.get("release_secrets", []))
             for kind in ("manual_secrets", "owner_machine_secrets"):
                 for name in worker.get(kind, []):
                     if name not in written:
@@ -1357,65 +1343,9 @@ def vault_checklist(catalog: Catalog) -> list[dict]:
     return sorted({(r["app"], r["name"]): r for r in rows}.values(), key=lambda r: (r["app"], r["name"]))
 
 
-# The credentials an app's app.toml marks for the offline copy that the app itself holds (vault_checklist's
-# Worker secrets and do_state credentials) are the ones its Ops status fingerprints (OpsStatus.credentials,
-# packages/ops-kit src/credentials.ts), for Home to compare with the copy's own fingerprints: VAULT_CREDENTIALS between
-# these markers, in the one TypeScript source of the app that reports them, is generated here. Every public app with
-# such credentials holds exactly one, so a credential added to app.toml is reported (its Env must declare it) or the
-# check fails.
-VAULT_CREDENTIALS_REGION = "vault-credentials"
-VAULT_REPORTED = ("worker_secret", "do_state")
-MAX_VAULT_CREDENTIALS = 16
-# Apps that hold vaulted credentials but report none, each with its reason; they hold no region.
-VAULT_REPORT_EXEMPT = {
-    "website-relay": "the offline copy still files its token under the website, where Home would call it stale",
-}
-
-
 # Generated TypeScript keeps the generator's layout: each top-level statement of a region says so to Prettier, and the
 # declaration around a region inside a literal carries the same comment in the hand-written file.
 PRETTIER_IGNORE = "// prettier-ignore"
-
-
-def vault_credentials_region(app: str, names: list[str]) -> str:
-    rows = "".join(f"    '{name}',\n" for name in names)
-    return (
-        f"{PRETTIER_IGNORE}\nexport const VAULT_CREDENTIALS = {{\n  app: '{app}',\n  names: [\n{rows}  ],\n}} as const;"
-    )
-
-
-def vault_credentials_files(catalog: Catalog) -> dict[str, str]:
-    """Each app's TypeScript file holding its VAULT_CREDENTIALS region, regenerated from its vaulted credentials."""
-    wanted: dict[str, list[str]] = {}
-    for row in vault_checklist(catalog):
-        if row["held_in"] in VAULT_REPORTED:
-            wanted.setdefault(row["app"], []).append(row["name"])
-    marker = f"// BEGIN service-catalog {VAULT_CREDENTIALS_REGION}\n"
-    files = {}
-    for app in catalog.apps:
-        holders = []
-        for directory, dirs, names in os.walk(catalog.root / app, followlinks=False):
-            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and d != "test" and not d.startswith("."))
-            holders += [
-                Path(directory) / name
-                for name in sorted(names)
-                if name.endswith(".ts")
-                and not name.endswith(".test.ts")
-                and marker in (Path(directory) / name).read_text()
-            ]
-        require(app not in VAULT_REPORT_EXEMPT or app in wanted, f"{app} vault credentials (exempt, but none held)")
-        required = app in wanted and app not in VAULT_REPORT_EXEMPT
-        require(
-            len(holders) == (1 if required else 0), f"{app} vault credentials (one {VAULT_CREDENTIALS_REGION} region)"
-        )
-        if not holders:
-            continue
-        require(len(wanted[app]) <= MAX_VAULT_CREDENTIALS, f"{app} vault credentials")
-        path = holders[0].relative_to(catalog.root).as_posix()
-        files[path] = replace_region(
-            holders[0].read_text(), VAULT_CREDENTIALS_REGION, vault_credentials_region(app, wanted[app]), "//"
-        )
-    return files
 
 
 def replace_markdown_region(original: str, name: str, body: str) -> str:
@@ -1879,15 +1809,6 @@ def plugin_bindings_region(catalog: Catalog, name: str, optional: frozenset[str]
     return "\n\n".join(blocks)
 
 
-def fleet_status_apps_region(catalog: Catalog) -> str:
-    """The VPS apps whose status Fleet provides (fleet/worker/src/status-apps.ts STATUS_APPS), by id."""
-    return "\n".join(
-        f"  '{b['props']['app']}',"
-        for b in sorted(catalog.ops_bindings.values(), key=lambda b: b.get("props", {}).get("app", ""))
-        if "props" in b
-    )
-
-
 def fleet_day_jobs_region(catalog: Catalog) -> str:
     """The VPS jobs of the day (`once_per`), whose service keeps its own record: Fleet tells of them from the runs of
     their CronJobs (fleet/worker/src/job-records.ts)."""
@@ -2010,10 +1931,6 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     )
     fleet_path = "fleet/web/src/apps.ts"
     fleet = replace_region((catalog.root / fleet_path).read_text(), "vps-apps", vps_apps_region(catalog), "  //")
-    status_apps_path = "fleet/worker/src/status-apps.ts"
-    status_apps = replace_region(
-        (catalog.root / status_apps_path).read_text(), "fleet-status-apps", fleet_status_apps_region(catalog), "  //"
-    )
     day_jobs_path = "fleet/worker/src/job-records.ts"
     day_jobs = replace_region(
         (catalog.root / day_jobs_path).read_text(), "fleet-day-jobs", fleet_day_jobs_region(catalog), "  //"
@@ -2081,7 +1998,6 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         reports_path: reports,
         limits_path: limits,
         fleet_path: fleet,
-        status_apps_path: status_apps,
         day_jobs_path: day_jobs,
         ci_path: ci,
         deploy_path: deploy,
@@ -2089,9 +2005,9 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         reconcile_path: reconcile,
         recipe_path: recipe,
         signal_cards.HOME_FILE: signal_cards.home_file(catalog.signals),
+        **signal_cards.status_files(catalog.signals, catalog.apps),
         **operation_table_files(catalog),
         **job_files(catalog),
-        **vault_credentials_files(catalog),
         **vps_release_files(catalog),
     }
 

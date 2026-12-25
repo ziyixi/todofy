@@ -41,7 +41,7 @@ describe('private Home snapshot', () => {
     await h.answer('mail-hero', 'status', {
       value: await status('mail-hero', {
         health: 'degraded',
-        signals: [{ code: 'delivery_failed', severity: 'warning', metrics: { count: 2 } }],
+        signals: [{ code: 'delivery_failed', severity: 'critical', metrics: { count: 2 } }],
       }),
     });
     await h.tick(NOW);
@@ -50,7 +50,7 @@ describe('private Home snapshot', () => {
     const outboundBefore = h.outboundLog.length;
     const baseline = await read();
     expect(baseline.refresh).toMatchObject({ last_tick_at: new Date(NOW).toISOString(), refreshed: false });
-    expect(baseline.entries.find((entry) => entry.id === 'mail-hero')?.level).toBe('warning');
+    expect(baseline.entries.find((entry) => entry.id === 'mail-hero')?.level).toBe('critical');
     const episode = baseline.attention.find((item) => item.item.code === 'delivery_failed');
     expect(episode?.occurrence_seq).toBeGreaterThan(0);
     expect((await read(baseline.head_seq)).attention).toEqual([]);

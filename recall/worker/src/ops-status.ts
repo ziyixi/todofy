@@ -5,25 +5,23 @@
  * extension's outbox), so it refuses setGuard. Capability `op_catalog`, in every status (the snapshot readable or
  * not): the Ops entrypoint also answers ops.catalog.v1 (ops-catalog.ts).
  *
- * Signals: `device_stale` (warning: a device seen in the last 30 days without an upload for 24 hours),
- * `archive_not_connected` (warning: the Dropbox backup is not connected, or Dropbox refused its token), `archive_behind`
- * (warning: a change has waited more than 24 hours for Dropbox, counted from the connection at the earliest; the feed's
- * own consumers are shown in 设置 and raise nothing), `no_captures` (warning: yesterday had visits of ten seconds or
+ * Signals: `device_stale` (a device seen in the last 30 days without an upload for 24 hours),
+ * `archive_not_connected` (the Dropbox backup is not connected, or Dropbox refused its token), `archive_behind`
+ * (a change has waited more than 24 hours for Dropbox, counted from the connection at the earliest; the feed's
+ * own consumers are shown in 设置 and raise nothing), `no_captures` (yesterday had visits of ten seconds or
  * more on pages that keep their text, and no capture of them arrived, not even one recall skipped as a text it had),
- * `items_rejected` (warning: uploads lost
- * items in the last 24 hours; an `unsupported_item` is not lost), `storage_high` (warning past STORAGE_HIGH_MIB,
- * critical at the budget), `upload_over_budget` (warning: today's write budget ran out), `reads_over_budget` (warning:
- * today's reads stopped the change feed, or the searches too), `restore_drill_failed` (warning: the last monthly read-back
- * of the archive found it is not what recall wrote or holds, until one passes), `restore_drill_stale` (warning: no passed
- * read-back for 35 days, counted from the archive's first complete pass) and `no_device` (information, before the first
- * upload);
- * `status_unavailable` (critical) when the snapshot cannot be read. A paused retention window raises nothing of its
+ * `items_rejected` (uploads lost
+ * items in the last 24 hours; an `unsupported_item` is not lost), `storage_high` (past
+ * STORAGE_HIGH_MIB), `upload_over_budget` (today's write budget ran out), `reads_over_budget`
+ * (today's reads stopped the change feed, or the searches too), `restore_drill_failed` (the last monthly read-back
+ * of the archive found it is not what recall wrote or holds, until one passes), `restore_drill_stale` (no passed
+ * read-back for 35 days, counted from the archive's first complete pass) and `no_device` (before the first upload);
+ * `status_unavailable` when the snapshot cannot be read. A paused retention window raises nothing of its
  * own: it pauses only while the backup is not connected or failing, which `archive_not_connected` and `archive_behind`
  * already report.
  */
-import { Severity, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { statusSignal as signal, writeStatus } from '@ziyixi/ops-kit';
+import { causeMetrics, type SignalFacts, statusSignal as signal, writeStatus } from '@ziyixi/ops-kit';
 import { readRestore } from './archive-restore.ts';
 import { LOST_REASONS } from './ingest.ts';
 import { connected, drillReport, waitingSince } from './backup.ts';
@@ -42,62 +40,57 @@ import {
 } from './limits.ts';
 import { devices, rejectedItems } from './status.ts';
 import { utcDay, type Store } from './store.ts';
+import { SIGNALS } from './signals.ts';
 
 // The owner UI's URL (@ziyixi/ops-kit status.ts), under the name this app's tests import.
 export { uiUrl } from '@ziyixi/ops-kit';
 
 /** The signals of the snapshot, in any order (the status writes them most severe first, then by code). */
-function signals(store: Store, now: number): Signal[] {
-  const out: Signal[] = [];
+function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[] {
+  const out: SignalFacts<keyof typeof SIGNALS>[] = [];
   const known = devices(store);
-  if (known.length === 0) out.push(signal('no_device', Severity.INFO, {}));
+  if (known.length === 0) out.push(signal('no_device'));
   const staleDevices = known.filter(
     (row) => row.mobile === 0 && now - row.last_seen_ms <= ACTIVE_MS && now - row.last_seen_ms > STALE_MS,
   );
   if (staleDevices.length > 0) {
     const since = Math.min(...staleDevices.map((row) => row.last_seen_ms));
     out.push(
-      signal(
-        'device_stale',
-        Severity.WARNING,
-        { count: staleDevices.length, hours: Math.floor((now - since) / (DAY / 24)) },
-        since,
-      ),
+      signal('device_stale', { count: staleDevices.length, hours: Math.floor((now - since) / (DAY / 24)) }, since),
     );
   }
-  if (!connected(store)) out.push(signal('archive_not_connected', Severity.WARNING, {}));
+  if (!connected(store)) out.push(signal('archive_not_connected'));
   const waiting = waitingSince(store);
   if (waiting !== null && now - waiting > ARCHIVE_BEHIND_MS)
-    out.push(signal('archive_behind', Severity.WARNING, { hours: Math.floor((now - waiting) / HOUR) }, waiting));
+    out.push(signal('archive_behind', { hours: Math.floor((now - waiting) / HOUR) }, waiting));
   // The monthly read-back of the archive (backup.ts drillPass): a finding, or no pass for 35 days.
   const drill = drillReport(store, now);
-  if (drill.failed) out.push(signal('restore_drill_failed', Severity.WARNING, {}));
-  if (drill.stale) out.push(signal('restore_drill_stale', Severity.WARNING, {}));
+  if (drill.failed) out.push(signal('restore_drill_failed'));
+  if (drill.stale) out.push(signal('restore_drill_stale'));
   const yesterday = store.usage(utcDay(now - DAY));
   if (yesterday.long_visits > 0 && yesterday.captures === 0)
-    out.push(signal('no_captures', Severity.WARNING, { visits: yesterday.long_visits }));
+    out.push(signal('no_captures', { visits: yesterday.long_visits }));
   const lost = rejectedItems(store, now).filter(
     (item) => LOST_REASONS.includes(item.reason) && now - item.lastMs <= DAY,
   );
   if (lost.length > 0)
-    out.push(signal('items_rejected', Severity.WARNING, { count: lost.reduce((sum, item) => sum + item.count, 0) }));
+    out.push(
+      signal('items_rejected', {
+        count: lost.reduce((sum, item) => sum + item.count, 0),
+        ...causeMetrics(lost.map(({ reason, count }) => [reason, count])),
+      }),
+    );
   const usedMib = store.databaseSize / MIB;
-  if (usedMib >= STORAGE_BUDGET_MIB)
-    out.push(
-      signal('storage_high', Severity.CRITICAL, { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }),
-    );
-  else if (usedMib > STORAGE_HIGH_MIB)
-    out.push(
-      signal('storage_high', Severity.WARNING, { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }),
-    );
+  if (usedMib > STORAGE_HIGH_MIB)
+    out.push(signal('storage_high', { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }));
   const today = store.usage(utcDay(now));
-  if (today.over_budget === 1) out.push(signal('upload_over_budget', Severity.WARNING, {}));
+  if (today.over_budget === 1) out.push(signal('upload_over_budget'));
   if (today.rows_read >= FEED_READ_LIMIT)
-    out.push(signal('reads_over_budget', Severity.WARNING, { rows_read: today.rows_read, budget: DAILY_READ_BUDGET }));
+    out.push(signal('reads_over_budget', { rows_read: today.rows_read, budget: DAILY_READ_BUDGET }));
   // pause_capture (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
   const pause = activePause(store, now);
   if (pause !== null)
-    out.push(signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
+    out.push(signal('op_paused', { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
   return out;
 }
 
@@ -107,7 +100,7 @@ export const RECALL_CAPABILITIES = ['op_catalog'] as const;
 /** status(): a few indexed reads and meta rows. */
 export function recallStatus(store: Store, host: string | null, now: number): wire.OpsStatus {
   return writeStatus(
-    { app: 'recall', now, host, capabilities: RECALL_CAPABILITIES, knownModes: { maintenance: false } },
+    { app: 'recall', cards: SIGNALS, now, host, capabilities: RECALL_CAPABILITIES, knownModes: { maintenance: false } },
     () => {
       const found = signals(store, now);
       const today = store.usage(utcDay(now));

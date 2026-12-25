@@ -446,7 +446,7 @@ _REFUSED = frozenset(
 _CATEGORIES = {
     "auth": "authentication",
     "bad_answer": "invalid_output",
-    "quota": "rate_limit",
+    "quota": "quota",
     "rate_limit": "rate_limit",
     "timeout": "timeout",
     "unavailable": "unavailable",
@@ -632,7 +632,9 @@ class ModelEditor:
         try:
             await self.client.create_conversation(request)
         except models.ModelRouterError as error:
-            if error.code in _REFUSED:
+            # A service without its settings stays so: waiting helps no more
+            # than for a caller it refuses.
+            if error.code in _REFUSED or error.meaning[0] == "configuration":
                 raise
             raise _NotOpenedError from None
 

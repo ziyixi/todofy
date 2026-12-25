@@ -29,7 +29,19 @@ import { cursorOf } from '@ziyixi/worker-kit/status';
 import { callerOf, SCHEDULE } from './caller.ts';
 import { addDays, isDay, ownerDay, weekOf } from './days.ts';
 import { PAGE_MAX, USE_DAYS_MAX } from './limits.ts';
-import { EMPTY_HINT, EXPIRED_HINT, LIST_HINT, listText, NOTHING_HINT, SIMILAR_HINT, tidyText } from './list.ts';
+import {
+  EMPTY_HINT,
+  EXPIRED_HINT,
+  LIST_HINT,
+  listText,
+  missingTopicHint,
+  NOTHING_HINT,
+  SIMILAR_HINT,
+  tidyText,
+  TOPIC_HINT,
+  topicListText,
+  topicNames,
+} from './list.ts';
 import {
   deleteMemory,
   etagOf,
@@ -112,39 +124,69 @@ const revisionCursor = (value: unknown): RevisionCursor | null =>
     ? [value[0], value[1], value[2]]
     : null;
 
-/** The whole memory as a reader gets it; for a scheduled run once a week with what to tidy. */
-function wholeList(call: Call, scheduled: boolean): RecallMemoriesResponse {
+/** Computes tidy clues: always when `includeTidy` is set, else once a week for a scheduled run. */
+function tidyFor(call: Call, rows: readonly MemoryRow[], scheduled: boolean, includeTidy: boolean): string {
+  if (rows.length === 0) return '';
+  if (includeTidy) return tidyText(rows, call.now);
+  return scheduled && call.env.store.startTidying(weekOf(ownerDay(call.now))) ? tidyText(rows, call.now) : '';
+}
+
+/** The whole memory as a reader gets it; for a scheduled run once a week (or on demand) with what to tidy. */
+function wholeList(call: Call, scheduled: boolean, includeTidy: boolean): RecallMemoriesResponse {
   const { env, now } = call;
   const today = ownerDay(now);
   const rows = env.store.memories().filter((row) => holds(row, today));
-  const tidy = scheduled && rows.length > 0 && env.store.startTidying(weekOf(today)) ? tidyText(rows, now) : '';
   return create(RecallMemoriesResponseSchema, {
     list: listText(rows, now),
     hint: rows.length === 0 ? EMPTY_HINT : LIST_HINT,
-    tidy,
+    tidy: tidyFor(call, rows, scheduled, includeTidy),
+  });
+}
+
+/** One exact topic expanded (L1); when absent or empty, lists the topics that currently have active memories. */
+function topicList(call: Call, topic: string, includeTidy: boolean): RecallMemoriesResponse {
+  const { env, now } = call;
+  const today = ownerDay(now);
+  const rows = env.store.memories().filter((row) => holds(row, today));
+  const list = topicListText(rows, topic, now);
+  return create(RecallMemoriesResponseSchema, {
+    list,
+    hint: list === '' ? missingTopicHint(topicNames(rows)) : TOPIC_HINT,
+    tidy: tidyFor(call, rows, false, includeTidy),
   });
 }
 
 /** What matches a sentence among what holds; a memory asked for by its name in whatever state it is. */
-function found(call: Call, query: string): RecallMemoriesResponse {
+function found(call: Call, query: string, includeTidy: boolean): RecallMemoriesResponse {
   const today = ownerDay(call.now);
   const id = query.replace(/^memories\//, '');
-  const rows = call.env.store.memories().filter((row) => row.id === id || holds(row, today));
+  const all = call.env.store.memories();
+  const active = all.filter((row) => holds(row, today));
+  const rows = all.filter((row) => row.id === id || holds(row, today));
   const memories = matches(rows.map(worded), query).map(({ row }) => briefMessage(row, today));
-  return create(RecallMemoriesResponseSchema, { memories, hint: memories.length === 0 ? NOTHING_HINT : '' });
+  return create(RecallMemoriesResponseSchema, {
+    memories,
+    hint: memories.length === 0 ? NOTHING_HINT : '',
+    tidy: tidyFor(call, active, false, includeTidy),
+  });
 }
 
 export const handlers: ServiceHandlers<ShapeOf<typeof MemoryUiService>, Call> = {
   recallMemories(request, call) {
     const query = request.query.trim();
+    const topic = request.topic.trim();
     if (Array.from(query).length > 1000) bad('query is at most 1000 characters');
+    if (Array.from(topic).length > 200) bad('topic is at most 200 characters');
+    if (query !== '' && topic !== '') bad('give either query or topic, not both');
     const { env, now } = call;
     const reader = request.scheduledRun ? SCHEDULE : callerOf(call.request);
     return Promise.resolve(
       env.transact(() => {
         // Reading an empty memory leaves it empty, so that an older backup that turns up later can still be restored.
         if (env.store.holdsAny()) env.store.countUse(ownerDay(now), reader, query === '' ? 'lists' : 'searches');
-        return query === '' ? wholeList(call, request.scheduledRun) : found(call, query);
+        if (query !== '') return found(call, query, request.includeTidy);
+        if (topic !== '') return topicList(call, topic, request.includeTidy);
+        return wholeList(call, request.scheduledRun, request.includeTidy);
       }),
     );
   },

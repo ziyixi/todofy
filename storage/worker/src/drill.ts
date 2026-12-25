@@ -21,7 +21,6 @@
  * restore code (each app's own tests restore into its real schema). No backup and no copy is changed; the drill only
  * reads. Logs and the status carry app ids, counts and codes, never row content.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { evidenceFiles } from './drill-evidence.ts';
@@ -37,6 +36,8 @@ import {
 import { inTime, type Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 import { KV_BASE_MANIFEST, KV_MANIFEST_FORMAT, parseKvManifest } from './kv-backup.ts';
+import { SIGNALS } from './signals.ts';
+import type { SignalFacts } from '@ziyixi/ops-kit';
 
 const DAY_MS = 86_400_000;
 /**
@@ -892,7 +893,7 @@ function ownDrilled(own: OwnDrill, copy: Drilled | undefined): Drilled {
  */
 export function drillOps(state: DrillState | null, apps: readonly string[], now: number, own?: OwnDrill | null) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   const copies: Drilled[] = state === null ? [] : apps.map((app) => drilledApp(state, app));
   const results = own
     ? [
@@ -916,10 +917,8 @@ export function drillOps(state: DrillState | null, apps: readonly string[], now:
     if (now - (okAt ?? since) > (waiting ? FIRST_BACKUP_MS : DRILL_STALE_MS))
       stale.push({ app, reason: waiting ? 'no_backup' : null });
   }
-  if (failed.length > 0)
-    signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: namedMetrics(failed) });
-  if (stale.length > 0)
-    signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: namedMetrics(stale) });
+  if (failed.length > 0) signals.push({ code: 'restore_drill_failed', metrics: namedMetrics(failed) });
+  if (stale.length > 0) signals.push({ code: 'restore_drill_stale', metrics: namedMetrics(stale) });
   return { counters, signals };
 }
 

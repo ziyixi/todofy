@@ -98,7 +98,7 @@ kind = "owner"
 worker = "example"
 name = "Example"
 paths = [""]                   # host itself; "/_/*" is a path scope
-session = "24h"                # 6h, 24h or 168h
+session = "168h"               # 6h, 24h or 168h; an owner app's page has a week
 ```
 
 An owner application may also gate paths on the data-plane tunnel host (`vps.platform_services_host` in
@@ -146,9 +146,8 @@ Each entry has one status kind:
 
 | Kind | Fields and meaning |
 | --- | --- |
-| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (`fleet/worker/src/status-apps.ts` region `fleet-status-apps`), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
+| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (the keys of `fleet/worker/src/signals.ts`, with each app's own errors), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
-| `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
 | `none` | No direct Home status method for this entry; it must not imply health. Always declared: `reason` and a Chinese one-line `note` of at most 40 characters. `binding_pending`: the app answers its own `Ops` entrypoint and a later Home release binds it (the only `none` that may declare operations; Home reaches them once bound); `via_fleet`: a VPS application whose state Fleet's status shows |
 
@@ -315,8 +314,9 @@ job's own time zone. The Go package has no such slot yet, so only a job with
 
 Every error an app can report has one card: what it is called, what the owner misses, who repairs it and which test
 proves it. Home's pages take every name and explanation from here, and Home waits, joins and repairs by the cards
-([Home's design](../dashboard/docs/design.md#11-incident-inbox)). A status still carries a severity: it orders the strip and
-the digest, and a shelved error opens again when it becomes critical.
+([Home's design](../dashboard/docs/design.md#11-incident-inbox)). An app reports a code with its numbers and never says how
+bad it is: the catalog writes the codes with their `loss` into the app's `src/signals.ts`, a status with another code does
+not compile, and the severity on the wire follows from `loss`.
 
 ```toml
 [[signals]]
@@ -338,7 +338,7 @@ test = "mail-hero/faults/mail-hero.fault.test.ts"
 | `loss` | What the owner is missing: something at once (`now`), something once it lasts (`later`), or nothing they would notice (`nothing`, whose repair is `self`). It orders the inbox |
 | `repair` | `self`: it passes, nobody acts. `op`: `op` names a ready T1 [operation](#operations) of the app (`op_app`: of another one). `claude`: the repair run changes the code or the configuration. `owner`: only they can, and `owner_step` is their smallest step; for a login that is theirs, money, a permission or deleting data |
 | `wait_minutes` | How long Home waits first, 0 to 10080. Default 30 |
-| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, this one belongs to it. No circles |
+| `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, and for an hour after, this one belongs to it. No circles |
 | `dependencies` | The app's `[[dependencies]]` whose failure this card reports, `<app>/<id>` |
 | `stage` | The flow stage that shows it, `<flow>/<stage>`. Without one only the app's own page does |
 | `held` | `true`: somebody set a switch. Shown as paused, never as a fault |
@@ -349,6 +349,11 @@ A plugin's cards are in the `plugin.toml` beside its code (`packages/<name>/` or
 uses the plugin has them, so a shared error is written once. A plugin's card marked `extra` is only for the apps that ask for it.
 An app takes such a card, or another app's, with `from = "<plugin or app>"` and `code`, and writes only the fields that
 differ. Where a shared card's operation is not one the app has, its repair is `claude`.
+
+The app's own log is out of reach of whoever repairs it, so a signal carries the reason in its numbers: `cause_<code>`,
+the error code the app itself recorded, with how often it met it (`causeMetrics` in
+[ops-kit](../packages/ops-kit/README.md)). A code is a word of the code, never an address, a name or a message. An
+error whose code says it all needs none.
 
 Home's own cards are in `dashboard/app.toml`: about itself (`source` left out), about the account (`source =
 "cloudflare"`) and about any app (`source = "*"`, such as an app that cannot be reached). An app that can report nothing
@@ -591,7 +596,7 @@ to bring the app back on a new account; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
 `DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the app's
 `restore_drill_failed` and `restore_drill_stale` cards or, with `job`, that CronJob; a switcher place, the app's row in its domain. A `pending`
-opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
+opt-out names an open `handoff/<slug>.md`: deleting that note while the capability is still pending fails the
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
 The reverse holds too, so nothing deployable is unowned: an R2 binding whose name contains `BACKUP` is its app's declared
@@ -611,7 +616,7 @@ Fleet adds to its status (`workload_unready`, `workload_job_failed`, `workload_i
 The private applications follow the same rules. A private application is a directory of the private repository with an
 `app.toml` holding a top-level `target` and the same `[platform]` block (Home's tiles stay in the private catalogue).
 The private-check job runs `completeness.py --private private` on the pinned checkout: it applies the same declaration
-rules (a `covered_by` may name a public app; `pending` names a handoff in the private repository's `handoff/`), reads
+rules (a `covered_by` may name a public app; `pending` names a note in the private repository's `handoff/`), reads
 the evidence from the files under each application's directory (its Worker configs, its k3s manifests and the volume
 claims its installer creates, `backup_stale` for a `process` backup, `restore_drill_stale` or `restore_check_stale` for
 its own drill, its page's `mountAppSwitcher` `extra` with its domain for a switcher place), and finds every Worker config, k3s
@@ -624,16 +629,7 @@ must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | 
 `vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
 marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry, but the Worker's
 `release_secrets` (a subset of `manual_secrets` that every release writes again from its own inputs, such as the parts of
-Home's private registration) and its `derived_secrets` (a subset of `owner_machine_secrets` that the owner's
-machine writes from the vault itself, Home's `VAULT_FINGERPRINTS`).
-
-Each app's Ops status reports the fingerprints of the vaulted credentials it holds (contracts/ops-v1 `credentials`), and
-Home compares them with the vault's own (`vault_copy_stale`, `vault_copy_unchecked`). Their names are generated:
-`VAULT_CREDENTIALS` between `// BEGIN service-catalog vault-credentials` and its `END`, in the one source file of the app
-that reports them, holds the app's name and every vaulted Worker secret and `do_state` credential of its app.toml. Every
-public app with such credentials holds exactly one region, so a credential added to app.toml is reported or the check
-fails. `catalog.VAULT_REPORT_EXEMPT` names the apps that report none, each with its reason: the website relay, whose
-token the vault still files under the website.
+Home's private registration).
 
 ## Generated outputs and consumers
 
@@ -770,11 +766,10 @@ another dependency map. A metadata edit is published only where actual build/rel
 
 A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话" --domain <domain>` (or
 `bazel run //tools:new_app -- <id> …`, with the locked pnpm and Prettier) writes
-`<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
-budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
-`pnpm install --lockfile-only`. Outside `<id>/` only its signals are written by hand: a row in the signal table of
-[contracts/ops-v1](../contracts/ops-v1/README.md) and its line in `contractSignals()` of
-`dashboard/worker/test/registry.test.ts`. `//tools/new-app:new_app_test` makes an app
+`<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests and deploy
+wrapper) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
+`pnpm install --lockfile-only`. Nothing outside `<id>/` is written by hand: the errors it can report are its
+[`[[signals]]` cards](#signals) in `app.toml`. `//tools/new-app:new_app_test` makes an app
 on a staged copy of the files the generators read and fails when `new_app.py` itself changes a file outside its
 directory, or when a check of the generated files fails. `--target vps` writes a Go program on the VPS instead, from
 [tools/new-app/template-vps](../tools/new-app/template-vps) (`:new_vps_app_test`). The Worker template declares its owner Access application.

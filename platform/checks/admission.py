@@ -8,8 +8,8 @@ AppArmor types, the loopback address, the AppArmor annotation's prefix, the prob
 repeated here.
 
 Two places answer the crafted cases of admission_cases.py: the tests in platform/tests/admission_policy with this
-mirror, and the clean-host drill with the real CEL on a node. The drill is a workflow of its own, outside the CI gate,
-so a drift between the CEL and this mirror shows there and nowhere else.
+mirror, and the clean-host drill with the real CEL on a node. The CI gate requires the drill of a branch that changes
+the policy (docs/ci-cd.md, "The clean VPS drill"); a drift between the CEL and this mirror shows there and nowhere else.
 
 Nothing here reads a cluster: the input is the resources as written, rendered with `kubectl kustomize`. The API server
 judges them after its defaults and conversions; where those change what a rule reads (the service account), the rule

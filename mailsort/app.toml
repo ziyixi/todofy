@@ -51,7 +51,7 @@ kind = "owner"
 worker = "mailsort"
 name = "mailsort"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
 # (faults/) take them from here.
@@ -212,6 +212,7 @@ loss_text = "新邮件不再自动分级和归档"
 repair = "owner"
 owner_step = "在本机用 mailsort/deploy/mint-token.mjs 重新授权 Gmail"
 note = "Google 连续三次拒绝了授权，应用就不再调用。重新登录授权后自己接着分拣。"
+test = "mailsort/faults/gmail.fault.test.ts"
 
 [[signals]]
 code = "gmail_not_configured"
@@ -221,6 +222,7 @@ loss_text = "邮件还没有开始自动分级和归档"
 repair = "owner"
 owner_step = "在本机用 mailsort/deploy/mint-token.mjs 授权 Gmail"
 note = "还没有存过 Gmail 的授权。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 code = "sync_stale"
@@ -229,7 +231,8 @@ loss = "now"
 loss_text = "新邮件没有在分级和归档"
 repair = "claude"
 caused_by = [{ code = "gmail_auth_failed" }, { code = "gmail_not_configured" }, { code = "maintenance_mode" }]
-note = "30 分钟没有完整同步过一次。看最近一次同步的错误码和定时器。"
+note = "30 分钟没有完整同步过一次。指标里 cause_ 开头的是最近几次同步的错误码；一个都没有，就看定时器。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 codes = { claude_not_configured = "Claude", openai_not_configured = "OpenAI", google_not_configured = "Gemini" }
@@ -239,6 +242,7 @@ loss_text = "新邮件分不了级，先留在收件箱"
 repair = "owner"
 owner_step = "从本机把这家供应商的钥匙写进模型路由"
 note = "模型路由说它没有这家供应商的钥匙。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 code = "codex_not_configured"
@@ -247,6 +251,7 @@ loss = "now"
 loss_text = "新邮件分不了级，先留在收件箱"
 repair = "claude"
 note = "模型路由没有接上 Codex 网关。看路由到网关的地址和钥匙有没有随发布送到；登录失效会在 Codex 网关另有一条。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 codes = { claude_auth = "Claude", openai_auth = "OpenAI", google_auth = "Gemini" }
@@ -256,6 +261,7 @@ loss_text = "新邮件分不了级，先留在收件箱"
 repair = "claude"
 caused_by = [{ source = "model-router", code = "provider_auth_failed" }]
 note = "指标 http_status、rpc_code 是模型路由答的错误。供应商拒绝了路由的钥匙，会在模型路由另有一条；只有这一条时，看绑定的 props.app 和 caller-models.json 里有没有这个模型。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 code = "codex_auth"
@@ -265,6 +271,7 @@ loss_text = "新邮件分不了级，先留在收件箱"
 repair = "claude"
 caused_by = [{ source = "codex-gateway", code = "codex_login_invalid" }]
 note = "指标 http_status、rpc_code 是模型路由答的错误。登录失效会在 Codex 网关另有一条；只有这一条时，看绑定的 props.app 和 caller-models.json 里有没有这个模型。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 codes = { claude_unavailable = "Claude", openai_unavailable = "OpenAI", google_unavailable = "Gemini" }
@@ -275,6 +282,7 @@ wait_minutes = 180
 repair = "claude"
 caused_by = [{ source = "model-router", code = "maintenance_mode" }]
 note = "多半是供应商那边一时的问题，会自己重试。指标 age_hours 是连续失败了多久；超过三小时，或 rpc_code 不是 14，就看模型路由答的原因（如 model_unavailable：换掉的模型名）。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 code = "codex_unavailable"
@@ -288,6 +296,7 @@ caused_by = [
   { source = "model-router", code = "maintenance_mode" },
 ]
 note = "多半是 Codex 那边一时的问题，会自己重试。指标 age_hours 是连续失败了多久；超过三小时，或 rpc_code 不是 14，就看模型路由答的原因（如 model_unavailable：换掉的模型名）。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 code = "claude_spend_limit"
@@ -301,6 +310,7 @@ caused_by = [
   { source = "model-router", code = "caller_spend_limit" },
 ]
 note = "上限在 model-router/settings/budget.json。"
+test = "mailsort/faults/classify.fault.test.ts"
 
 [[signals]]
 code = "codex_quota"
@@ -309,6 +319,7 @@ loss = "now"
 loss_text = "新邮件要等额度恢复才分级"
 repair = "self"
 note = "订阅的额度到时间自己恢复，邮件会补分。"
+test = "mailsort/faults/status.fault.test.ts"
 
 [[signals]]
 code = "prompt_changed"
@@ -316,3 +327,4 @@ name = "分级提示词近期改过"
 loss = "nothing"
 repair = "self"
 note = "最近 7 天保存过分级提示词，分级结果有变化是正常的。"
+test = "mailsort/faults/status.fault.test.ts"

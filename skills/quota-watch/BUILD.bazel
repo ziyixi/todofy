@@ -1,0 +1,34 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//skills:__subpackages__"])
+
+filegroup(
+    name = "skill",
+    srcs = [
+        "SKILL.md",
+        "quota.py",
+    ],
+)
+
+py_library(
+    name = "quota",
+    srcs = ["quota.py"],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "quota_test",
+    srcs = ["test_quota.py"],
+    imports = ["."],
+    modules = ["test_quota"],
+    deps = [":quota"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":quota_test"],
+)
+
+source_audit_files()

@@ -26,7 +26,8 @@ this.backup = backupHost(ctx.storage, {
   two operations and the platform capabilities.
 
 D1 statements, batches and bucket calls have a 30-second limit. Storage calls have two minutes. A failed step
-can then retry without blocking the Alarm. An app that reads the bucket itself uses `limitedBucket`.
+can then retry without blocking the Alarm. An app that reads the bucket itself uses `limitedBucket` of
+`@ziyixi/worker-kit/dependency`.
 
 The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
 no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own
@@ -34,7 +35,8 @@ code stopped. Only a different scheduled time or a new try starts the backup ove
 operations share the run ledger: `hosts` says what runs them (Mailsort's two mode operations, Model Router's and Watch's
 pauses). An app that names no `operations` gets no ledger: Todofy's backup has no operation, and Home, whose operation
 queue keeps the runs, starts and reads a check with `startCheck`, `checkProgress` and `lastCheck`.
-`backupParts(report, now, severity)` gives the same counters and conditions with severities of the app's own.
+`backupParts(report, now)` gives the backup's and the second copy's counters and conditions; an app with the operation
+`backup_verify` joins `verifyOps(report.verify)`. What each condition costs the owner is on its card (`plugin.toml`).
 
 ## A store that restores itself (`storeHost`)
 
@@ -168,7 +170,7 @@ Steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a second apart, a failed step a
 proved (`provenBackup` of the drill record; contracts/backup-retention-v1), and the job's state in the object's KV under
 `backup` with the field names the apps always stored. Backups that may live only so long set `expires` (Model Router's
 request texts): exactly `keep` scheduled ones are kept, nothing is pinned, and a manual one goes with the scheduled
-ones of its age. `backupOps(facts, now, severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`.
+ones of its age. `backupOps(facts, now)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`.
 `storePart` is exported for Traces, whose daily archive writes files of the same form.
 
 ## Restoring (`sqlRestore`) and drills
@@ -223,7 +225,7 @@ only counts and codes.
   problem. Problems are counted by code, and the first one becomes the run's code.
 - `startProgress()` gives a run's progress before its first step. `verifyEnd(progress, stopped)` gives its problems and
   code at the end.
-- `verifyOps(last, severity)` gives the Ops view:
+- `verifyOps(last)` gives the Ops view:
   - the counters `backup_verify_at_ms`, `backup_verify_ok` and `backup_verify_backup_at_ms`;
   - while the run failed, the signal `backup_verify_failed`.
 

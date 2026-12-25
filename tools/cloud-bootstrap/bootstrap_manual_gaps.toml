@@ -14,7 +14,7 @@ PRIVATE_RECOVERY_SECRETS = "optional private-lane recovery secret map outside pu
 TASKS_MAC_SIGNING_P12 = "optional Apple Developer ID signing certificate supplied by owner for macOS release"
 TASKS_MAC_SIGNING_PASSWORD = "optional password for TASKS_MAC_SIGNING_P12"
 TASKS_MAC_SPARKLE_PRIVATE_KEY = "optional Sparkle EdDSA signing key supplied by owner for macOS appcast"
-TODOFY_PRIVATE_LEDGER_KEY = "optional write deploy key for the separate private repository's deploy-state ledger branch"
+TODOFY_PRIVATE_LEDGER_KEY = "write deploy key for the separate private repository, for its deploy-state ledger branch and its main"
 TODOFY_PRIVATE_SSH_KEY = "read-only deploy key for the separate private repository"
 
 [workflow_vars]

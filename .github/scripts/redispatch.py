@@ -51,8 +51,8 @@ JOB_TOKEN_ACTOR = "github-actions[bot]"
 # The events whose runs do what the schedule does; a push run may only test (code-backup's dry run).
 EVENTS = ("schedule", "workflow_dispatch")
 RUNS_PER_PAGE = 20
-# Pages read to find a workflow's newest run that did something. One started after every CI run is skipped nearly always
-# (infra-auto-apply: about seven runs an hour), so these cover most of a day of it; other workflows need the first.
+# Pages read to find a workflow's newest run that did something: one started after every CI run may skip nearly always,
+# so these cover most of a day of it; other workflows need the first.
 RERUN_PAGES = 6
 # The events that start a workflow on main without a person (SELF_EVENTS in dashboard/worker/src/github-actions.ts).
 SELF_EVENTS = ("push", "schedule", "workflow_run")

@@ -44,10 +44,6 @@ test_suite(
         ":metrics_test",
         ":private_diagnostics_test",
         ":private_failure_logs_test",
-        ":private_handoff_test",
-        ":private_merge_audit_test",
-        ":private_merge_test",
-        ":private_order_test",
         ":private_target_index_test",
         ":private_test_summary_test",
         ":public_names_test",
@@ -76,24 +72,11 @@ py_test(
 )
 
 # Agent tool (`python3 tools/bazel/ci/merge_ready.py <head>`): whether a green branch merges onto a main that moved
-# without merging main in first (Git only). With `--private-pr`, whether a private PR may merge, and with `--merge` its
-# merge (private_merge.py, GitHub through `gh api`). `private_handoff.py` lets the pinned commit's run speak for a head
-# that differs in handoff notes only, by the same checks the private repository runs on them.
-# `private_merge_audit.py` checks the week's private merges after the fact for the weekly CI health run. No workflow
-# runs them.
+# without merging main in first (Git only). No workflow runs it.
 py_library(
     name = "merge_ready",
-    srcs = [
-        "merge_ready.py",
-        "private_handoff.py",
-        "private_merge.py",
-        "private_merge_audit.py",
-    ],
+    srcs = ["merge_ready.py"],
     imports = ["."],
-    deps = [
-        "//.github/scripts:doc_links_lib",
-        "//tools/handoff:handoff_check",
-    ],
 )
 
 py_test(
@@ -101,35 +84,6 @@ py_test(
     srcs = ["test_merge_ready.py"],
     legacy_create_init = False,
     main = "test_merge_ready.py",
-    deps = [":merge_ready"],
-)
-
-py_test(
-    name = "private_handoff_test",
-    srcs = ["test_private_handoff.py"],
-    legacy_create_init = False,
-    main = "test_private_handoff.py",
-    deps = [":merge_ready"],
-)
-
-# The workflow files are data so a job rename fails the job-name contract.
-py_test(
-    name = "private_merge_test",
-    srcs = ["test_private_merge.py"],
-    data = [
-        "//.github/workflows:ci.yml",
-        "//.github/workflows:private-check.yml",
-    ],
-    legacy_create_init = False,
-    main = "test_private_merge.py",
-    deps = [":merge_ready"],
-)
-
-py_test(
-    name = "private_merge_audit_test",
-    srcs = ["test_private_merge_audit.py"],
-    legacy_create_init = False,
-    main = "test_private_merge_audit.py",
     deps = [":merge_ready"],
 )
 
@@ -150,6 +104,7 @@ py_test(
     srcs = ["test_metrics.py"],
     data = [
         "metrics_fixture.json",
+        "//.github/workflows:account-drill.yml",
         "//.github/workflows:ci.yml",
         "//.github/workflows:deploy.yml",
         "//.github/workflows:private-check.yml",
@@ -229,23 +184,6 @@ py_test(
     legacy_create_init = False,
     main = "test_branch_slots.py",
     deps = [":branch_slots"],
-)
-
-# CI's private preparation decides whether a pin needs the Private order run (`python3 tools/bazel/ci/private_order.py
-# required`) and each of that run's jobs checks out the merge base's tree with the branch's gitlink (`... tree`); it
-# prints fixed codes and parent commits only.
-py_library(
-    name = "private_order",
-    srcs = ["private_order.py"],
-    imports = ["."],
-)
-
-py_test(
-    name = "private_order_test",
-    srcs = ["test_private_order.py"],
-    legacy_create_init = False,
-    main = "test_private_order.py",
-    deps = [":private_order"],
 )
 
 # CI's Changes and private preparation jobs decide whether a branch changes only settings

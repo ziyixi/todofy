@@ -15,21 +15,20 @@ credentials, production locks, deployment ordering and live verification.
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS (a new service without a release on record is named, not waited for) and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; when Deploy state records another Newsletter image; manual | Validates the configuration in a released image and publishes the bundle when it changed. The image the server runs has to read it too ([Settings](#settings)). It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
-| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the cards of the private apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
-| [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
+| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the cards of the private apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It first moves the private `main` forward to the pinned commit when that is not there yet. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
-| [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
-| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main` that did not skip (one that a job's token started is recorded with the next: GitHub sends no event for it); every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
-| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
+| [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)). Its other jobs keep the browsers' Ubuntu packages in the Actions cache for CI |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile and Infra apply run on `main` that did not skip (one that a job's token started is recorded with the next: GitHub sends no event for it); every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, Deploy's newest apply, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, applies a new `infra/` tree that removes nothing ([infra](../infra/README.md#apply-p4)), then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
 | [Deploy resume](../.github/workflows/deploy-resume.yml) | Dispatched by Deploy when a release waits out a [busy time](#busy-times) | Sleeps until that time ends, then starts Deploy again; it runs beside Deploy, so no other release waits for it |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
-| [New account drill](../.github/workflows/account-drill.yml) | On `main` when the rebuild path changes; weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([CI tools](../tools/bazel/ci/README.md)) |
+| [New account drill](../.github/workflows/account-drill.yml) | Called by CI for a branch that changes what the rebuild reads (only the Python tests); weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([the drill](#the-new-account-drill)) |
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
-| [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
+| [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app when it differs from the one already built; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
@@ -72,14 +71,14 @@ GitHub's own.
 | Add, remove or reschedule a workflow | Edit its entry in `config/github-workflows.toml` in the same change, then `python3 .github/scripts/github_workflows.py` to regenerate Home's copy |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Merge a green branch after `main` moved | `python3 tools/bazel/ci/merge_ready.py <head>`: merge now, or take `main` in once first ([Merging a green branch](#merging-a-green-branch)) |
-| Merge a private PR | `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`: it merges only what it judged `PRIVATE_MERGE_READY` ([Public half first](#public-half-first)) |
+| Land a private change | Push its branch, pin its head in a public PR and merge that: Settings moves the private `main` ([A private change](#a-private-change)) |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | A VPS release does not come up | Nothing, or a fix or a revert on `main`: Flux keeps trying it, and Deploy tries the same commit again after its backoff |
 | Restart a VPS service by hand (break-glass) | Private administration `k3s-restart` with its `workload` (it waits for the new Pod) |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
 | Upgrade the VPS's K3s | Move the version in `platform/versions.json` and the upgrade Job's image together ([K3s](../platform/flux/README.md#k3s)) |
 | See the infrastructure plan | Personal cloud reconcile, `check`: its Infrastructure summary has the address table, the reason for each address it does not repair, and the Infra apply `expect` |
-| Apply an infrastructure change | Push it to `main`: once its CI passes and the reconcile finds the drift, Infra auto apply applies it |
+| Apply an infrastructure change | Push it to `main`: once its CI passes, Deploy applies it before it releases any Worker |
 | Apply a held infrastructure change (delete, replace, forget, a vanished object) | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile (it also prints the `gh workflow run` command with `expect` alone, to run only while `main` is still the summary's `Source`); `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
@@ -94,7 +93,7 @@ GitHub's own.
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob starts it at 06:00 America/Los_Angeles and, hourly until 20:00, reruns a date that ended without an edition |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), the Deploy run after it released every unit it named (`DEPLOY_RELEASE`; `desired.json` shows no `due`), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
-Beyond the reconcile's routine repair, Infra auto apply and Infra apply are the only writes of `infra/` resources; see
+Beyond the reconcile's routine repair, Deploy's automatic apply and Infra apply are the only writes of `infra/` resources; see
 the [infra README](../infra/README.md#apply-p4).
 
 ## Application entrypoints
@@ -124,8 +123,8 @@ so main's tree reuse below reads the same plan shape. Merging `main` into a bran
 then reruns only what the merge or the fix touched and what had not passed yet. The baseline step logs `INCREMENTAL
 ancestor=<sha> run=<id> groups=<passed>/<all> green=<sha|none>` or `INCREMENTAL none reason=<code>`, and the plan step
 `INCREMENTAL_REUSE head=<sha> known=<n> unchanged=<n> comparison=<outcome>`; a failed comparison runs every affected leaf.
-Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when that run
-is red because the pinned private commit was not on the private `main` yet (`PRIVATE_INCREMENTAL ancestor=<sha>`).
+Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when a public
+job of that run is red (`PRIVATE_INCREMENTAL ancestor=<sha>`).
 On `main` it drops the leaves that a merged pull request's run already passed on the same inputs, as the `merged` scope
 below does for the public ones (`PRIVATE_MERGED_HEADS commits=<n> heads=<n>`), but only for a pull request that left
 `main` at the base or before it: a run plans what changed since its branch left.
@@ -138,8 +137,8 @@ Markdown is not an input of the whole-repository audit (`//:repository_audit_fil
 to its `doc_audit_files` instead, and `//:repository_doc_files` feeds only `//.github/scripts:docs_test`. That test
 keeps the documentation checks: migration names, documented `wrangler dev` commands, the docs/history.md rollback
 note, the account-ID and email scan of infra's docs, and the private-name scan (word and substring) of every
-document. Editing HANDOFF.md, `handoff/` or the handoff archives selects only `docs_test` and `//handoff:check`,
-never a release. The private submodule runs the same check on its own handoff files with `--profile private`. Other
+document. Editing HANDOFF.md or `handoff/` selects only `docs_test` and `//handoff:check`,
+never a release. The private submodule runs the same check on its own notes with `--profile private`. Other
 documentation selects `docs_test` plus the app tests that read that document (for example Home's design and limits
 docs, `mailsort/docs/backup.md` and the ops-v1 contract README). Some Markdown is still a release input, such as
 Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file label>)"` before treating a
@@ -182,10 +181,8 @@ workflow, `release.py`, `control.py` and `assets-session-retry.sh`, so it would 
 old source. Put the trailer in the trailer block of the commit that lands on `main`: for a squash merge that is the
 squash commit's message, and a trailer that only a branch commit carried is not certain to survive the squash.
 
-On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
-handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
-that names another branch (deleting or archiving one is allowed). It reads only the fetched `origin/*` refs, with no
-token or extra permission, so another branch's state can fail a branch run but never a deploy.
+On branch pushes, never on `main` or a dispatch, the Changes job also refuses a note that the branch archives in a
+`handoff` folder under `docs/history/`: finished work needs none ([HANDOFF](../HANDOFF.md)).
 
 The same pushes run `tools/cloud-release/retired.py`: a release stops at a live binding or variable nobody declares, so a
 change that renames or removes one lists the old name for that Worker in `RETIRED_BINDINGS`
@@ -219,7 +216,7 @@ Ubuntu/Docker integration setup remains an explicit CI environment requirement.
 A container that runs on a runner is no proof that it starts on the VPS: only a cluster sets its variables, volumes and
 Secrets. So a branch push that changes a VPS service must pass the [clean VPS drill](../tools/vps-bootstrap/drill/README.md),
 which starts every VPS service in a new cluster, before it merges. Changes decides it
-(`.github/scripts/vps_drill_needed.py`, one line `VPS_DRILL needed …` or `VPS_DRILL none reason=<code>`): it is needed
+(`.github/scripts/drills_needed.py`, one line `VPS_DRILL needed …` or `VPS_DRILL none reason=<code>`): it is needed
 when the plan holds a VPS image, which a shared package or a dependency changes too, or when the branch changes one of
 the paths of [vps-drill.yml](../.github/workflows/vps-drill.yml), documents excepted. After a green commit of the branch
 only what changed since then counts. Every other branch skips it, and its gate waits for nothing more.
@@ -229,6 +226,20 @@ not repeated, so a program that starts only sometimes does not pass on a second 
 judging the commit (the runner, a download, the install) leaves a warning, and `Clean VPS drill, second try` runs it
 once more on fresh machines; that run has to pass. On `main` the drill is a workflow of its own (when those paths
 change, weekly, manual) and holds up neither CI nor Deploy; Home reports it when it fails.
+
+### The new account drill
+
+A rebuild on another Cloudflare account regenerates the repository from that account's values ([rebuild](rebuild.md)
+steps 2 to 4). A change that forgets one of its steps can still pass every other check, since those read today's
+values. So a branch push that changes what the rebuild reads must pass the quick form of the
+[new account drill](../.github/workflows/account-drill.yml) before it merges: one job beside the other checks, about
+four minutes, regenerates the checkout for a synthetic account and runs the Python tests that read a changed file.
+The same script decides it from the paths in its `ACCOUNT_PATHS` (one line `ACCOUNT_DRILL needed` or `ACCOUNT_DRILL none
+reason=<code>`), and again only what changed since a green commit of the branch counts.
+
+The full form also runs the Node, workerd, browser and other tests, about an hour of runner time, weekly on `main` and
+by hand on any branch; Home reports a failed run on `main`. No push to `main` starts it, so a gap that only one of those
+tests shows, or that two branches make together, waits for the weekly run ([CI tools](../tools/bazel/ci/README.md)).
 
 ### Settings
 
@@ -246,8 +257,8 @@ pass, and the service keeps its last good values when a published one is refused
 
 A branch push that changes only files in these directories takes the settings lane
 ([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
-plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere, a
-handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. An
+plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere means
+the usual plan. An
 repair run's branch gets the usual plan as well, since the fix-run gate ([Private checks](#private-checks))
 guards settings too. The lane uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run
 after the merge checks everything the values reach. To add a group, add its directory and target to `LANES`, and both
@@ -261,22 +272,25 @@ Home needs no
 such check: a policy or `private_signals` it refuses leaves the last one it accepted in force. A version that a service
 refuses all the same is an item on Home that names the setting, the commit and the reason (`setting_refused`).
 
+Before it reads the private policy, Settings makes sure that the private `main` holds the pinned commit, which every
+production job requires ([A private change](#a-private-change)). Its checkout (`branch: advance` of
+[private-checkout](../.github/actions/private-checkout/action.yml)) moves that `main` with the private repository's
+write deploy key and prints `PRIVATE_MAIN_ADVANCED`: to the pinned commit, or, when that `main` has commits of its own,
+to a merge commit that keeps both sides; never by force. When it cannot, the run fails and that `main` stays as it was.
+`PRIVATE_MAIN_CONFLICT`: the two sides do not merge cleanly, so merge them on a private branch and pin its commit.
+`PRIVATE_MAIN_PUSH_FAILED`: three pushes were refused, and the hourly run tries again.
+
 ## Private checks
 
 The reusable [Private Bazel](../.github/workflows/private-check.yml) workflow runs alongside public checks and is
 required by `CI gate` for builds with private access. It checks out the exact `private/` gitlink recorded by the
 parent revision, then builds `@private//:private` and tests `@private//:check` from the parent repository. Push the
-private commit before updating the parent gitlink, and land it on the private repository's `main` before the parent
-change merges. The private release, the private catalogue step and a `main` run of these checks (whose caches
-production restores) check out a private commit only when it is already on that `main` and otherwise stop with
-`PRIVATE_CHECKOUT_NOT_ON_MAIN`. A branch push builds and tests any pushed commit, and its `pin` job fails with the
-same code until the commit is on the private `main`, so `CI gate` stays red before the merge rather than after it.
-Land the private change once every other job is green, `Private order` included ([public half
-first](#public-half-first)): `merge_ready.py --private-pr` checks that and merges. Then re-run the failed jobs: the
-pinned commit is on the private `main` now, so the gitlink stays as it is. On a `main` run that already failed this way,
-land it or merge a re-pin to a later commit on the private `main`. Fork builds without private access skip this job; public checks
-use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
-revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
+private commit before updating the parent gitlink. This check takes any pushed commit, on a branch and on `main`, and
+saves nothing that production reads. The private release, the administration workflow and the private catalogue step
+check out a private commit only when it is already on the private `main`, where Settings puts it right after the merge,
+and otherwise stop with `PRIVATE_CHECKOUT_NOT_ON_MAIN`: see why Settings failed, and run it again. Fork builds without
+private access skip this job; public checks use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
+revision's deny-list over HANDOFF.md and `handoff/`; it prints only path:line and a rule id, and
 a revision without it is skipped.
 
 The `private/` gitlink only moves forward. Right after it imports the base's private history, the plan job checks that
@@ -341,9 +355,7 @@ public dependencies hit the disk cache and private outputs never reach the publi
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
 receive the positions of the selected tests in the private test list, not their names: the plan job runs the planner's
 own query (`bazel query 'tests(@private//:check)'`) and uploads only an index of those positions with the list's size
-and digest (`tools/bazel/ci/private_target_index.py`, artifact `private-target-index-<sha>`, kept 1 day;
-`-order` follows the SHA in the order run). The list's
-order and digest are keyed (HMAC-SHA256) with the pinned private checkout's tree id, which only the index script sees,
+and digest (`tools/bazel/ci/private_target_index.py`, artifact `private-target-index-<sha>`, kept 1 day). The list's order and digest are keyed (HMAC-SHA256) with the pinned private checkout's tree id, which only the index script sees,
 so the positions mean nothing without a private checkout. Each shard runs the same query, refuses a list with another
 digest and takes its share of the selection in the planner's order. The query's output
 stays in a runner file that the step keeps for the sealed failure output (below) only when the query fails
@@ -356,7 +368,7 @@ failing one keeps all of it, failing tests' logs included (`--test_output=errors
 step treats its planner's output the same way: the log shows fixed codes only, and a failure ends with
 `PRIVATE_PLAN_FAILED`, after the planner's own `PRIVATE_PLAN_<CODE>` when it refused its input. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
-artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
+artifact `private-failure-logs-<job>-<index>-<attempt>`, kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
 checkout that holds the pinned commit (the helper refuses to run in Actions; see the private repository's
 `ci/README.md`). The target list, progress lines, result paths and per-test summary are also switched off. Each shard
@@ -479,65 +491,23 @@ Private lane.
 Private infrastructure has its own reviewed plan/apply path; public resources keep their existing publication and
 reconciliation owners.
 
-### Public half first
+### A private change
 
-A branch that moves the `private` gitlink and changes public files carries two halves, and the private half merges
-first, into the private `main` (the branch's pin job waits for that). From then on every other branch that pins the
-private `main` checks it with that branch's own public files, which lack this branch's public half until the parent
-change merges. When the private half needs the public one, every other pin fails meanwhile: on 2026-12-15 an ops
-policy merged an hour ahead of the Home parser it needed (`OPS_POLICY_INVALID`), and later a locked environment ahead
-of the dependency group it read. So a private change merges only once it passes with the parent `main`'s public
-files. The public half it needs merges first, in its own parent PR that does not move the gitlink and that works with
-the private `main` as it is; then the private PR and the pin.
+1. Push the private branch, with everything it needs, and pin its head in a public pull request, which also carries the
+   public files that belong to it. A private pull request is optional: it gives the change a description.
+2. One green `CI gate`, then squash-merge the public pull request ([Merging a green branch](#merging-a-green-branch)).
+   The private commits were tested with exactly the public files they land with, so nothing merges first and nothing
+   has to run twice.
+3. [Settings](#settings) moves the private `main` to the pinned commit within a minute, and GitHub then marks the private
+   pull request as merged. Never merge into the private `main` by hand.
 
-CI holds pins to that order with the `Private order` run. `Prepare private verification` decides it
-(`tools/bazel/ci/private_order.py required`, which prints `PRIVATE_ORDER required=<bool> reason=<code>`): a branch
-push whose merge base pins a private revision that the branch moves, and that changes a public file outside
-`handoff/` and `docs/history/handoff/`. The run calls this same workflow with `order: true`. Each of its jobs, right
-after its checkouts, commits the merge base's tree with the branch's gitlink and checks that commit out
-(`private_order.py tree`, which prints `PRIVATE_ORDER_TREE base=<sha> head=<sha>`), so every later step reads the
-base's public files, the scripts and actions it runs included: the guarded-path, deny-list, inventory, bindings,
-platform and domain checks, the ops policy gate (with the base's Home and catalogue script) and the planner. The planner
-(`plan.py --changed-from <the branch's commit>`) keeps only the tests whose inputs differ both from the base's (the
-private change) and from the branch's commit's (its public half): any other test has the inputs that the branch's own
-run or `main` already tested. When the public half decides no private test differently, the run plans nothing and
-ends with the plan job's checks. It skips the fix-run gate, the public-names check and the on-main pin job, which judge
-the branch's own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
-did.
+When you take the private `main` into your private branch, take the public `main` into your public one too: the private
+`main` already expects the public files that landed with it. When two branches move the pin, the second conflicts on
+`private` with the first: merge the private `main` into the private branch, push it and pin the result.
 
-Merge every private PR with
-`python3 tools/bazel/ci/merge_ready.py --private-pr <private PR> --pin-pr <the parent PR that pins it> --merge`
-(`tools/bazel/ci/private_merge.py`, through `gh api`; without `--merge` it only answers). It checks that the pin PR
-pins the private PR's head and that the newest `CI and deploy` run of the pin's head finished with every job green or
-skipped, `Private order` included, apart from the pin job and the two jobs that gather it (the private check's last
-job and `CI gate`). On `PRIVATE_MERGE_READY` the same call merges exactly the head it judged and prints
-`PRIVATE_MERGED ... commit=<sha>`; a commit pushed meanwhile gives `PRIVATE_MERGE_REFUSED reason=HEAD_MOVED` and nothing
-merges. It makes a merge commit, which holds the pinned commit: re-run the pin run's failed jobs and merge the parent,
-without another pin. `--merge squash` makes a new commit instead, and `--message-file` gives its title and body, for a
-change that must land as one commit; the pinned commit is then not on the private `main`, so pin the printed one and
-wait for CI again. `PRIVATE_MERGE_WAIT` (no run yet, or
-still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, a run in which no
-private check passed, or failing jobs, listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among
-them) exit 1. Never merge a private PR another way: a commit pushed after a separate `READY` answer would reach the
-private `main` without any run, and the private repository has no checks of its own to stop it. The weekly
-[CI health](ci-health.md) run checks the week's private merges against this rule after the fact
-(`tools/bazel/ci/private_merge_audit.py`).
-
-Archive the private handoff note with the change when the work is done before the pin. When it is not, push the
-archive afterwards and merge without a new pin: the pinned commit's run also speaks for a later head of the same PR
-whose tree differs from it only in Markdown files directly in `handoff/` or `docs/history/handoff/`
-(`tools/bazel/ci/private_handoff.py`, which compares the two whole trees). The private checks that read those files,
-the handoff check and rule DOCS' links and fences, then run on the new head inside the same call;
-`reason=HANDOFF_CHECK_FAILED` lists what they report. Any other difference, a merge of the private `main` included, is
-`reason=PIN_MISMATCH` with the paths: move the gitlink to the new head and wait for its CI.
-
-A red `Private order` means the private change needs the public half: do not merge the private PR. Move the public
-files it needs into their own parent PR without the gitlink, merge that, then merge `main` into the pin's branch and
-wait for its CI (the base is the branch's merge base with `main`, so the run then checks against the newest public
-files). A branch that changes the private check's own scripts together with the steps that run them can fail the
-order run, whose steps run the base's scripts; land such a change before the pin too. The reverse order, a public
-change that stops taking something the private `main` still uses, is the branch's own run's job: it checks the pinned
-revision with the branch's public files.
+A new version of a private setting that a public reader must know first (an ops policy with a field that Home does not
+read yet) may land with that reader: Home keeps the last policy it accepted until its own release is live, and Settings
+writes the new one again after that.
 
 ## Private lane
 
@@ -607,7 +577,7 @@ holds the private release lock it first requires the source to still be on `main
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
 application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
-private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
+private ledger`, which holds that repository's write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
 reads the workflows' last states with it; `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`,
 `PRIVATE_LEDGER_NO_DOCUMENT` when the release left none, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so the
 per-application details stay private while this repository's ledger names only the private unit's commit and state.
@@ -685,8 +655,9 @@ Deploy therefore sets the lane's `start_reconcile` input, and that run's last jo
 `lane_run` and `lane_sha`, whatever the run concluded (`PRIVATE_LANE_RECONCILE_STARTED run=<id>`). The reconcile waits
 up to two minutes for the lane run to complete and then treats it like any other lane run: the same answers, the same
 comparisons, and Home counts it. A start that fails three times only warns (`PRIVATE_LANE_RECONCILE_NOT_STARTED`); the
-next lane run or the daily reconcile follows. Infra auto apply does not follow a reconcile started this way, for the
-same reason; the next failed reconcile that GitHub started itself brings it.
+next lane run or the daily reconcile follows. Drift that a reconcile started this way finds does not have Deploy apply
+`infra/` again ([Desired state](../tools/deploy-state/README.md#desired-state)); the next one that GitHub started itself
+does.
 
 What a lane run on `main` decided, from its own jobs: it **failed** (it failed, timed out or never started, or it was
 cancelled after `admit` answered), it **settled** or **deferred** (`Private lane settled` or `Private lane deferred`
@@ -768,8 +739,9 @@ each. A Release-All run then takes one runner and one repository cache download 
 per Worker against the account's 20 concurrent jobs.
 Git identities enter terminal outputs; libraries and ordinary tests remain unstamped.
 
-The `CI gate` requires Changes, every selected check/artifact group and, for a branch that changes a VPS service, the
-[clean VPS drill](#the-clean-vps-drill) to succeed. Failure, cancellation or a skipped required producer does not pass.
+The `CI gate` requires Changes, every selected check/artifact group and each drill that the branch needs (the
+[clean VPS drill](#the-clean-vps-drill), the [new account drill](#the-new-account-drill)) to succeed. Failure,
+cancellation or a skipped required producer does not pass.
 
 `main` runs queue in one concurrency group. A branch run's group is its own commit, and the next push's `Cancel
 superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
@@ -785,8 +757,8 @@ newer push, whose plan starts from the same cumulative base.
 GitHub starts queued jobs in the order they were queued and has no priorities. On 2026-12-21, with 15 branches pushed
 within the hour, about 100 jobs waited, and every stage of a `main` run waited behind them: one took 67 minutes, and the
 releases behind it waited too. So while at least 10 runs are unfinished (branch runs that only wait for one of these
-runners included), a branch run's heavy jobs (Bazel groups, artifacts, the private plan and shards, the clean VPS
-drill) share 16 runners (`tools/bazel/ci/branch_slots.py`): each takes one of 16 concurrency groups,
+runners included), a branch run's heavy jobs (Bazel groups, artifacts, the private plan and shards, the two
+drills) share 16 runners (`tools/bazel/ci/branch_slots.py`): each takes one of 16 concurrency groups,
 `branch-runner-<n>`, which run one job at a time and keep the others in order (`queue: max`). A job that waits for its group is not in the account's queue, so the next `main` job finds a short
 queue and a free runner. With few runs unfinished, and always on `main`, every job has a group of its own and starts at
 once. The log line is `BRANCH_SLOTS crowded=<true|false> runs=<n>`; a failed count shares nothing. A replay of that
@@ -943,16 +915,16 @@ A run never weakens a check to pass it, approves a deployment or changes a repos
 
 ## Desired and observed state
 
-Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, the k3s
-manifests for the VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every
-deploy reads. Observed state is the orphan branch `deploy-state`, which only
-[Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
-each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the commit
-the private lane last settled for the private application, `main`'s newest CI and any newer CI still running,
-reconcile, Infra apply and Infra auto apply results, and each variable's live value (a SHA-256 for keys). Home's 发布
-tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the branch's history is the history of what
-ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
-written by a bot, since its protection needs a green `CI gate` for every commit.
+Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, the k3s manifests for the
+VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every deploy reads. Observed state
+is the orphan branch `deploy-state`, which only [Deploy state](../.github/workflows/deploy-state.yml) writes
+([tools/deploy-state](../tools/deploy-state/README.md)): each release unit's newest verified receipt (its source commit,
+Worker versions or VPS release and images), the commit the private lane last settled for the private application,
+`main`'s newest CI and any newer CI still running, reconcile and Infra apply results, Deploy's newest apply of `infra/`,
+and each variable's live value (a SHA-256 for keys). Home's 发布 tab shows the two sides together, read-only ([Home design
+§4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the
+branch's history is the history of what ran. The record goes through the Git Data API with the run's own token, which
+starts no workflow; `main` is never written by a bot, since its protection needs a green `CI gate` for every commit.
 
 Desired state per release unit is a fold, recorded on the same branch as `desired.json` by
 [Deploy](../.github/workflows/deploy.yml) ([desired state](../tools/deploy-state/README.md#desired-state)). Every green
@@ -1081,13 +1053,13 @@ an optional `[workers.release]` in `app.toml` (what Access must guard, hostnames
 names an app only for a step no other app has: Home's private registration, Model Router's owner connections and the
 trace store's destination. The five VPS images share `publish-image`.
 
-Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
-inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the
-zone's Worker routes, zone and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, the reconcile's infrastructure
-comparison and the private release. Mail Hero deploys with `CF_DEPLOY_TOKEN` too, and Home's analytics keep their own
-read token. A release job never names `CF_API_TOKEN`, even as a fallback, because every secret a job references
-reaches its runner. The deploy token's exact permissions are in
-[Cloudflare initialization](../tools/cloud-bootstrap/README.md#cloudflare-token-权限).
+Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account inventory
+comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the zone's Worker
+routes, zone and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, Deploy's apply of
+`infra/`, the reconcile's infrastructure comparison and the private release. Mail Hero deploys with `CF_DEPLOY_TOKEN`
+too, and Home's analytics keep their own read token. A release job never names `CF_API_TOKEN`, even as a fallback,
+because every secret a job references reaches its runner. The deploy token's exact permissions are in [Cloudflare
+initialization](../tools/cloud-bootstrap/README.md#cloudflare-token-权限).
 
 After merging a green branch ([Merging a green branch](#merging-a-green-branch)), wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove

@@ -15,12 +15,12 @@ const ran = (id: number, at: string, over: Partial<RunSummary> = {}): RunSummary
   requestId: null,
   ...over,
 });
-const receipt = (runId: number, checkedAt: string | null): Receipt => ({
+const receipt = (runId: number, checkedAt: string | null, decision: Receipt['decision'] = 'unchanged'): Receipt => ({
   deploymentId: runId,
   runId,
   attempt: 1,
   checkedAt,
-  decision: checkedAt === null ? 'not_checked' : 'unchanged',
+  decision: checkedAt === null ? 'not_checked' : decision,
 });
 const yesterday = [ran(1, '2026-10-04T10:17:03Z')];
 const failed = { conclusion: 'failure' };
@@ -56,6 +56,29 @@ describe('the record Home shows', () => {
     ]);
     expect(report.recent_runs?.[1]?.end_time).toBe('2026-10-04T10:18:00.000Z');
     expect(dailyReport([], [], NOW).recent_runs).toEqual([]);
+  });
+  it('leaves out a past day whose runs have left the page, unless its check had nothing to publish', () => {
+    const today = ran(30, '2026-10-05T10:17:03Z', { status: 'in_progress', conclusion: null });
+    const tries = [2, 3, 4].map((id) => ran(id, `2026-10-04T1${id - 2}:17:03Z`, failed));
+    const checks = [
+      // The three runs of the 4th read a changed content and could not publish it.
+      ...[2, 3, 4].map((id) => receipt(id, `2026-10-04T1${id - 2}:18:00Z`, 'changed')),
+      receipt(1, '2026-10-03T10:18:00Z'),
+      receipt(0, '2026-10-02T10:18:00Z', 'changed'),
+    ];
+    const days = (runs: RunSummary[]) =>
+      dailyReport(runs, checks, NOW).recent_runs?.map((run) => [run.create_time?.slice(0, 10), run.state]);
+    const pushes = Array.from({ length: 9 }, (_, index) => ran(21 + index, `2026-10-05T0${index}:20:00Z`));
+    const older = [ran(1, '2026-10-03T10:17:03Z'), ran(0, '2026-10-02T10:17:03Z')];
+    expect(days([today, ...tries, ...older])).toEqual([
+      ['2026-10-05', 'running'],
+      ['2026-10-04', 'failed'],
+      ['2026-10-03', 'succeeded'],
+    ]);
+    expect(days([today, ...pushes])).toEqual([
+      ['2026-10-05', 'running'],
+      ['2026-10-03', 'succeeded'],
+    ]);
   });
   it('counts no run after the day’s check as a try', () => {
     const runs = [ran(3, '2026-10-05T10:40:00Z'), ran(2, '2026-10-05T10:17:03Z'), ...yesterday];

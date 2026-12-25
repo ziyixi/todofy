@@ -102,7 +102,7 @@ class DeployStateWorkflow(unittest.TestCase):
         on = self.data["on"]
         self.assertEqual(
             on["workflow_run"]["workflows"],
-            ["CI and deploy", "Deploy", "Private lane", "Personal cloud reconcile", "Infra apply", "Infra auto apply"],
+            ["CI and deploy", "Deploy", "Private lane", "Personal cloud reconcile", "Infra apply"],
         )
         self.assertEqual(on["workflow_run"]["branches"], ["main"])
         self.assertIn("schedule", on)
@@ -284,7 +284,8 @@ class DeployWorkflow(unittest.TestCase):
             self.assertNotIn("environment", job)
             self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
         # Every other job is a release: through the shared recipe or the private publisher (each holds the production
-        # environment), a VPS release in the production environment (published for Flux), or the website's dispatch.
+        # environment), a VPS release in the production environment (published for Flux), the website's dispatch, or the
+        # apply of infra/ (test_infra_workflow.py).
         others = {
             name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"
         }
@@ -293,6 +294,8 @@ class DeployWorkflow(unittest.TestCase):
             {
                 "record",
                 "read",
+                "infra-deploy",
+                "infra-check",
                 "observer-access",
                 "services-tunnel-secret",
                 *(f"{unit}-deploy" for unit in VPS_UNITS),
@@ -415,14 +418,16 @@ class DeployWorkflow(unittest.TestCase):
         keys |= {"platform_gitlink"}
         # Units waiting after a failed release (desired.py main); Workers without a release so far (release_plan).
         keys |= {"failed", "unreleased"}
+        # The apply of infra/, which has no archive of a CI run.
+        keys |= {"infra_deploy", "infra_source"}
         outputs = self.jobs["record"]["outputs"]
         self.assertEqual(set(outputs), keys | {"dashboard_private_pending"})
         for key in keys:
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
         self.assertEqual(
             {name.removesuffix("-deploy") for name in self.jobs}
-            - {"record", "read", "failed-releases", "schedules", "resume", "observe"},
-            units | {"observer-access", "services-tunnel-secret"},
+            - {"record", "read", "infra-check", "failed-releases", "schedules", "resume", "observe"},
+            units | {"infra", "observer-access", "services-tunnel-secret"},
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
         self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")

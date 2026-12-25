@@ -139,10 +139,10 @@ for a reason this build does not know, by google.rpc.Code:
 
 | Kind | Reasons (code) | Handling |
 | --- | --- | --- |
-| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT`, `CALLER_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once. While Claude is selected, its spend limit and the Router's monthly cap for Mailsort wait for the next UTC month. |
+| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT`, `CALLER_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once, also one made while the request was on its way. While Claude is selected, its spend limit and the Router's monthly cap for Mailsort wait for the next UTC month. |
 | Content | `MODEL_INVALID_REQUEST` (3), `MODEL_INVALID_ANSWER`, `MODEL_REFUSED`, `MODEL_OUTPUT_LIMIT`, `MODEL_UNSUPPORTED_TOOL` | Per-mail attempts, at most three, with the per-mail backoff. |
 | Timeout | `MODEL_TIMEOUT` (4) | Per-mail attempts, at most seven (about five hours). |
-| Infrastructure | `MODEL_QUOTA`, `MODEL_RATE_LIMIT`, `CALLER_INFLIGHT_LIMIT`, `MODEL_UNAVAILABLE`, `MODEL_BUSY`, `MODEL_MAINTENANCE`, `MODEL_STORAGE_UNAVAILABLE`, `MODEL_INTERNAL`, any other code, a transport failure | No attempts; the whole pass is deferred 5 minutes, doubling per consecutive deferred pass up to an hour, or longer for the Router's Retry-After; a quota at least an hour. Success resets the backoff. |
+| Infrastructure | `MODEL_QUOTA`, `MODEL_RATE_LIMIT`, `CALLER_INFLIGHT_LIMIT`, `MODEL_UNAVAILABLE`, `MODEL_BUSY`, `MODEL_MAINTENANCE`, `MODEL_STORAGE_UNAVAILABLE`, `MODEL_INTERNAL`, any other code, a transport failure | No attempts; the whole pass is deferred 5 minutes, doubling per consecutive deferred pass up to an hour, or longer for the Router's Retry-After; a quota at least an hour. Success resets the backoff. A model or effort selected meanwhile is asked at once. |
 
 A Router refusal over HTTP (its own auth or maintenance) is read by the same table; an unreadable answer or a network
 failure is infrastructure. A mail with attempts is retried alone, so one mail the model cannot answer never fails
@@ -207,7 +207,7 @@ model answered is sent once more to that model, with the same masked emails, pro
   labels them. Codex, OpenAI and Gemini selections never compare.
 
 Removing the variable turns the run off, and the sums of the last seven days fall to zero. The one run so far ended on
-2026-12-08 ([record](../../docs/history/handoff/2026-12-08-mailsort-haiku.md)).
+2026-12-08.
 
 ## 6. Existing writes and history
 
@@ -269,8 +269,8 @@ day at either end. Old examples and replay results are labelled history.
 
 Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget warnings
 apply only while Claude is selected. For seven days after the owner saves the prompt it carries `prompt_changed` (info,
-`age_seconds`). It also reports the last backup's age and time, `backup_stale` (critical, 3 days) and `backup_failed`
-(warning), and the warnings of the [second copy](backup.md#second-copy) and the
+`age_seconds`). It also reports the last backup's age and time, `backup_stale` (3 days) and
+`backup_failed`, and the signals of the [second copy](backup.md#second-copy) and the
 [restore drill](backup.md#restore-drill), each with its card in `app.toml`. A failing provider's signal carries what the Router said:
 `rpc_code`, `http_status`, its reason and `age_hours` since the first failure in a row (`model-error.ts`). With
 capability `op_catalog` it runs Home's `backup_now` (ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run,

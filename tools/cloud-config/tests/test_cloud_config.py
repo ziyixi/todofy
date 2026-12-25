@@ -566,8 +566,7 @@ NEWSLETTER_URL = "https://news.old.test/"
                 self.refused(root, "demo/app.toml", manifest.replace(old, new), cloud_profile.worker_secret_specs)
 
     def test_owner_machine_secrets_never_reach_the_github_maps_in_the_repository(self):
-        """Provider credentials, Gmail grants, machine-token digests and Home's copy of the vault's fingerprints stay
-        owner-machine only."""
+        """Provider credentials, Gmail grants and machine-token digests stay owner-machine only."""
         source = TOOL.parents[1]
         # Migrated callers retain only their external credentials; model connections belong to Router.
         grant = ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"]
@@ -588,7 +587,7 @@ NEWSLETTER_URL = "https://news.old.test/"
                 "MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS",
             ]
         )
-        expected = {"home": ["VAULT_FINGERPRINTS"], "mailsort": grant, "recall": digests, "model-router": router}
+        expected = {"mailsort": grant, "recall": digests, "model-router": router}
         self.assertEqual(cloud_profile.owner_machine_secrets(source), expected)
         for worker in ("todofy-core", "mailsort"):
             spec = cloud_profile.worker_secret_specs(source)[worker]
@@ -770,6 +769,7 @@ NEWSLETTER_URL = "https://news.old.test/"
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source / worker["config"], destination)
         (root / "watch/worker/src").mkdir(parents=True)
+        (root / "watch/worker/src/index.ts").write_text("")
         (root / "todofy/worker/todofy").mkdir(parents=True)
         (root / "fleet/web/src").mkdir(parents=True)
         return root

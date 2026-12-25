@@ -2220,32 +2220,18 @@ class PrivateAncestorTests(unittest.TestCase):
     COMMITS: ClassVar[list[str]] = ["1" * 40, "2" * 40]
 
     @staticmethod
-    def jobs(plan="success", shards=("success", "success"), check="success", **extra):
-        names = {releases.PRIVATE_PLAN: plan, releases.PRIVATE_CHECK: check, **extra}
-        names |= {f"{releases.PRIVATE_SHARDS}{index}": result for index, result in enumerate(shards)}
+    def jobs(check="success"):
+        """The run's own public checks failed all the same."""
         return [
             {"name": name, "status": "completed" if result else "in_progress", "conclusion": result}
-            for name, result in names.items()
+            for name, result in (("CI gate", "failure"), (releases.PRIVATE_CHECK, check))
         ]
 
     def test_private_tests_passed(self):
-        placeholder = ("skipped",)
-        for name, jobs, expected in (
-            ("sharded", self.jobs(), True),
-            ("no shards", self.jobs(shards=placeholder), True),
-            # The pinned commit is not on the private main yet: the pin job and the check that gathers it fail.
-            ("only the pin failed", self.jobs(check="failure"), True),
-            ("a shard failed", self.jobs(shards=("success", "failure"), check="failure"), False),
-            ("a shard was cancelled", self.jobs(shards=("success", "cancelled"), check="failure"), False),
-            ("the plan failed", self.jobs(plan="failure", shards=placeholder, check="failure"), False),
-            ("cancelled before the shards were listed", self.jobs(shards=(), check="cancelled"), False),
-            ("no shard listed", self.jobs(shards=()), False),
-            ("still running", self.jobs(shards=("success", None), check=None), False),
-            ("no private access", [], False),
-            ("a listing cut short", self.jobs() * 200, False),
-        ):
-            with self.subTest(name):
-                self.assertIs(releases.private_tests_passed(jobs), expected)
+        for check, expected in (("success", True), ("failure", False), ("cancelled", False), (None, False)):
+            with self.subTest(check=check):
+                self.assertIs(releases.private_tests_passed(self.jobs(check)), expected)
+        self.assertIs(releases.private_tests_passed([]), False, "no private access")
 
     def answers(self, runs, *, error=None, pulls=None):
         """GitHub's answers and the list of reads: `runs` lists each commit's runs as (run fields, jobs), `pulls` each
@@ -2291,8 +2277,8 @@ class PrivateAncestorTests(unittest.TestCase):
 
     def test_the_nearest_commit_whose_private_tests_passed(self):
         first, second = self.COMMITS
-        failed = self.jobs(shards=("failure",), check="failure")
-        found, _, _ = self.find({first: [({}, failed)], second: [({}, self.jobs(check="failure"))]})
+        failed = self.jobs("failure")
+        found, _, _ = self.find({first: [({}, failed)], second: [({}, self.jobs())]})
         self.assertEqual(found, (second, "run=20"))
         found, _, _ = self.find({first: [({}, failed), ({}, self.jobs())], second: [({}, self.jobs())]})
         self.assertEqual(found, (first, "run=11"))
@@ -2345,8 +2331,8 @@ class PrivateAncestorTests(unittest.TestCase):
             for number, (commit, head) in enumerate(zip(commits, heads, strict=False), 1)
         } | {commits[3]: []}
         runs = {
-            heads[0]: [({}, self.jobs(check="failure"))],
-            heads[1]: [({}, self.jobs(shards=("failure",), check="failure"))],
+            heads[0]: [({}, self.jobs())],
+            heads[1]: [({}, self.jobs("failure"))],
             heads[2]: [({}, self.jobs())],
         }
         found, printed, _ = self.merged(runs, pulls)

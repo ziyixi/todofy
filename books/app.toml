@@ -44,7 +44,7 @@ kind = "owner"
 worker = "books"
 name = "books"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
 [[dependencies]]
@@ -163,3 +163,4 @@ caused_by = [
   { source = "fleet", code = "host_missing" },
 ]
 note = "指标 waiting_books 是等着的本数。看 books-convert 在服务器上的运行状态和它日志里的事件与原因；令牌不对时日志写着被拒。它恢复后自己接着转，书不用重新上传。"
+test = "books/faults/books.fault.test.ts"

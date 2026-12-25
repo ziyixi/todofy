@@ -2,13 +2,8 @@
  * Mail Hero while the target it delivers to, R2, D1, Storage, Access or the machine fails: the production bundle and
  * its coordinator, from a mail that comes in to the webhook it ends as. Every address and mail is invented.
  */
-import { randomUUID } from 'node:crypto';
-
 import { Health } from '@ziyixi/proto/ops/v1/ops_pb';
-
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
-import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
-import { Endpoint_AuthType } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import { ReceiveMode } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import {
   blackhole,
@@ -20,81 +15,12 @@ import {
   reply,
   replyHttp,
   serviceTest,
-  type RunningService,
-  type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
-import { status, statusFaults } from '@ziyixi/service-test/status';
+import { guardFaults, pauseFaults, status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
-
-const MINUTES = 60_000;
-const DAY = 24 * 60 * MINUTES;
-const TARGET = 'https://hooks.example.com';
-const env = { WEBHOOK_ALLOWED_HOSTS: 'hooks.example.com' };
-
-const mail = (subject: string) => ({
-  from: 'sender@example.net',
-  to: 'inbox@example.com',
-  raw: [
-    'From: Sender <sender@example.net>',
-    'To: inbox@example.com',
-    `Subject: ${subject}`,
-    `Message-ID: <${subject}@example.net>`,
-    'Date: Mon, 21 Dec 2026 10:00:00 +0000',
-    'Content-Type: text/plain; charset=utf-8',
-    '',
-    `The text of ${subject}.`,
-    '',
-  ].join('\r\n'),
-});
-
-const target = ({ mockHost }: ServiceTestContext) => mockHost(TARGET, 'POST', '/mail');
-
-const storage = ({ binding }: ServiceTestContext) => fakeBackupCopies(binding('BACKUP_COPIES'));
-const opened = (service: RunningService): Promise<void> =>
-  eventually(async () => {
-    await service.advanceClock(2000);
-    expect((await status(service)).modes['maintenance']).toBe(false);
-  });
-
-/** A service that forwards what comes in to the target. */
-async function forwarding(context: ServiceTestContext, options: Parameters<ServiceTestContext['start']>[0] = {}) {
-  storage(context);
-  const service = await context.start({ env, ...options });
-  await opened(service);
-  const api = service.client(MailHeroUiService);
-  const { name } = await api.createEndpoint({
-    endpoint: {
-      displayName: 'Consumer',
-      uri: `${TARGET}/mail`,
-      authType: Endpoint_AuthType.BEARER,
-      credential: 'x'.repeat(40),
-    },
-    requestId: randomUUID(),
-  });
-  const { etag } = await api.getSettings({ name: 'settings' });
-  await api.updateSettings({
-    settings: { name: 'settings', etag, mode: ReceiveMode.FORWARD, currentEndpoint: name },
-    updateMask: { paths: ['mode', 'current_endpoint', 'etag'] },
-  });
-  return service;
-}
-
-/** Lets the coordinator work: each step of the clock runs what is due by then. */
-async function work(service: RunningService, steps = 6, ms = 2000): Promise<void> {
-  for (let step = 0; step < steps; step++) await service.advanceClock(ms);
-}
-
-const states = async (service: RunningService): Promise<Delivery_State[]> =>
-  (await service.client(MailHeroUiService).listDeliveries({})).deliveries.map(({ state }) => state);
-
-/** Waits until `count` mails are delivered, `ms` of the service's clock at a time. */
-const delivered = (service: RunningService, count = 1, ms = 2000): Promise<void> =>
-  eventually(async () => {
-    await service.advanceClock(ms);
-    expect((await states(service)).filter((state) => state === Delivery_State.DELIVERED)).toHaveLength(count);
-  });
+import { DAY, MINUTES, delivered, env, forwarding, mail, opened, quiet, storage, target, work } from './mail.ts';
 
 serviceTest('delivers a mail that comes in', async (context) => {
   expectCall(target(context)).willOnce(replyHttp(204));
@@ -260,4 +186,7 @@ programFilesFaults('MailHeroUiApi', async (context) => {
   };
   return { service, files };
 });
-statusFaults('mail-hero', ['DB'], storage);
+statusFaults('mail-hero', ['DB'], storage, opened);
+/** After an hour without mail it asks Mailsort whether any arrived. */
+guardFaults(quiet, opened);
+pauseFaults('pause_sending', quiet, opened);

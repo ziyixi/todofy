@@ -1,10 +1,9 @@
 /** Real workerd/SQLite and an isolated test clock. Probe never appears in the production module. */
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import type { Response as MiniflareResponse } from 'miniflare';
 import { createHash, createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
-import { workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+import { readAtOnce, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 
 export const NOW = '2026-10-03T00:00:00Z';
 export const AT = Date.parse(NOW);
@@ -23,9 +22,9 @@ const PROBE = `export default {
 const workerBundle = workerBundler(build, resolve('.'), { mainFields: [], conditions: [] });
 export interface Harness {
   readonly mf: Miniflare;
-  send(data: unknown, signature?: string): Promise<MiniflareResponse>;
+  send(data: unknown, signature?: string): Promise<Response>;
   view(at?: number): Promise<Record<string, unknown>>;
-  accept(data: unknown, at: number): Promise<MiniflareResponse>;
+  accept(data: unknown, at: number): Promise<Response>;
   status(app: 'fleet' | 'newsletter', at: number): Promise<Record<string, unknown>>;
 }
 export async function startHarness(
@@ -76,21 +75,25 @@ export async function startHarness(
     async send(data, signature) {
       const body = JSON.stringify(data);
       const signed = signature ?? createHmac('sha256', Buffer.from(KEY, 'hex')).update(body).digest('hex');
-      return mf.dispatchFetch('http://127.0.0.1/api/internal/fleet/v1/receipt', {
-        method: 'POST',
-        body,
-        headers: { 'content-type': 'application/json', 'x-fleet-key-id': 'primary', 'x-fleet-signature': signed },
-      });
+      return readAtOnce(
+        mf.dispatchFetch('http://127.0.0.1/api/internal/fleet/v1/receipt', {
+          method: 'POST',
+          body,
+          headers: { 'content-type': 'application/json', 'x-fleet-key-id': 'primary', 'x-fleet-signature': signed },
+        }),
+      );
     },
     async view(at = AT) {
       return (await (await probe.fetch(`http://probe/view?at=${String(at)}`)).json()) as Record<string, unknown>;
     },
     async accept(data, at) {
       const text = JSON.stringify(data);
-      return probe.fetch(`http://probe/accept?at=${String(at)}`, {
-        method: 'POST',
-        body: JSON.stringify({ text, hash: createHash('sha256').update(text).digest('hex') }),
-      });
+      return readAtOnce(
+        probe.fetch(`http://probe/accept?at=${String(at)}`, {
+          method: 'POST',
+          body: JSON.stringify({ text, hash: createHash('sha256').update(text).digest('hex') }),
+        }),
+      );
     },
     async status(app, at) {
       return (await (await probe.fetch(`http://probe/status?app=${app}&at=${String(at)}`)).json()) as Record<

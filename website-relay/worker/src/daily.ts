@@ -12,7 +12,7 @@ import { requestSync } from './request.ts';
 // prettier-ignore
 const JOBS = {
   // BEGIN service-catalog jobs
-  'website-sync': { id: 'website-sync', schedule: '17 10 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 1, giveUpHours: 22 },
+  'website-sync': { id: 'website-sync', schedule: '17 10 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 15, giveUpHours: 22 },
   // END service-catalog jobs
 } as const satisfies Readonly<Record<string, Job>>;
 const JOB = JOBS['website-sync'];
@@ -67,14 +67,27 @@ function daySlot(runs: readonly RunSummary[], checks: readonly Receipt[], at: nu
   };
 }
 
-/** The job's record for Home, as far back as GitHub's receipts go. */
+/** The time since which `runs` holds every run: a page that is not full holds them all. */
+function wholeSince(runs: readonly RunSummary[]): number {
+  return runs.length < STATUS_RUN_PAGE ? -Infinity : Math.min(...runs.map((run) => Date.parse(run.createdAt)));
+}
+
+/**
+ * The job's record for Home, as far back as GitHub's receipts go. When the runs of a past day have left the page, only a
+ * receipt with nothing to publish still says how that day went: a changed content may have failed after its check.
+ */
 export function dailyReport(runs: readonly RunSummary[], checks: readonly Receipt[], now: number) {
-  const oldest = Math.min(...checks.map((check) => Date.parse(check.checkedAt ?? '')).filter(Number.isFinite));
+  const timeOf = (check: Receipt) => Date.parse(check.checkedAt ?? '');
+  const oldest = Math.min(...checks.map(timeOf).filter(Number.isFinite));
+  const newest = newestSlot(JOB, now);
+  const since = wholeSince(runs);
+  const settled = (at: number, end: number) =>
+    checks.some((check) => check.decision === 'unchanged' && timeOf(check) >= at && timeOf(check) < end);
   const slots: Slot[] = [];
-  let at = newestSlot(JOB, now);
-  while (at !== null && at >= oldest && slots.length < REPORTED_SLOTS) {
-    slots.unshift(daySlot(runs, checks, at, now));
-    at = newestSlot(JOB, at - 1);
+  let [at, end] = [newest, Infinity];
+  for (let day = 0; day < REPORTED_SLOTS && at !== null && at >= oldest; day += 1) {
+    if (at === newest || at >= since || settled(at, end)) slots.unshift(daySlot(runs, checks, at, now));
+    [at, end] = [newestSlot(JOB, at - 1), at];
   }
   return jobReport(JOB, slots, now);
 }

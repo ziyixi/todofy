@@ -99,7 +99,8 @@ class Flux(unittest.TestCase):
             self.assertIn(flag, container["args"])
 
     def test_every_release_file_is_applied(self):
-        # catalog.py writes one for each app with a `[deployment]`; its line in the kustomization is written by hand.
+        # catalog.py writes one for each app with a `[deployment]`, and its line in the kustomization; only
+        # releases.yaml is written by hand.
         directory = ROOT / "flux/releases"
         listed = yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"]
         self.assertEqual(listed, sorted({item.name for item in directory.iterdir()} - {"kustomization.yaml"}))

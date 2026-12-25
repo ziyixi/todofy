@@ -26,6 +26,7 @@ import {
 } from "./content-sync";
 import { GitHubClient } from "./github";
 import { optionsFromEnvironment, passedGate } from "./green-commit";
+import { LIVE_IDENTITY, waitForIdentity } from "./live-identity";
 import {
   GateStateSchema,
   ReleasePayloadSchema,
@@ -49,7 +50,7 @@ import {
   type ReleaseDeps,
   type UploadResult,
 } from "./steps";
-import { run, runDeploymentTests, startLocalServer, waitForIdentity } from "./verify";
+import { run, runDeploymentTests, startLocalServer } from "./verify";
 import { liveOrigin, otherOrigins, readWorkerConfig } from "./worker-config";
 
 const execFileAsync = promisify(execFile);
@@ -152,14 +153,12 @@ async function expectedIdentity(): Promise<BuildIdentity> {
   return PublicationIdentitySchema.parse(await readJson(files.buildInfo));
 }
 
-/** Identity read of a live hostname: waits for a new hostname, then 3 matches in a row. */
+/** Identity read of a live hostname: waits for a new hostname, then until its servers agree. */
 function verifyLiveIdentity(origin: string, identity: BuildIdentity): Promise<void> {
   return waitForIdentity(origin, identity, {
+    ...LIVE_IDENTITY,
     reachAttempts: 20,
     reachDelayMs: 15_000,
-    attempts: 12,
-    consecutive: 3,
-    delayMs: 5_000,
   });
 }
 
@@ -484,7 +483,7 @@ const commands: Record<string, () => Promise<void>> = {
       expectedBuildInfoPath: files.buildInfo,
       contractPath: files.contract,
     });
-    // The other listed hostnames (the apex) serve the same version: the identity, 3 times in a row.
+    // The other listed hostnames (the apex) serve the same version, by the same check of the identity.
     const config = await readWorkerConfig(path.join(root, "wrangler.toml"));
     for (const origin of otherOrigins(config, siteUrl())) {
       await verifyLiveIdentity(origin, payload.identity);

@@ -1,5 +1,4 @@
 /** Short links while D1, R2, Storage, Access or Home fails: the production bundle, its real D1, R2 and Durable Object. */
-import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { Link_Visibility } from '@ziyixi/proto/links/ui/v1/link_pb';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import {
@@ -12,7 +11,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
-import { backupFaults } from '@ziyixi/service-test/backup';
+import { backupFaults, firstWrite } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
@@ -26,15 +25,7 @@ const makeLink = (service: RunningService, key: string) =>
 /** Leave the two retry minutes clear of the 05:25 daily run. A silent Storage can delay the first write by an hour. */
 async function firstLink(service: RunningService): Promise<void> {
   await service.advanceClock(untilUtc('12:00'));
-  for (let waited = 0; ; waited += 10) {
-    try {
-      await makeLink(service, 'docs');
-      return;
-    } catch (error) {
-      if (!(error instanceof RpcStatusError) || error.status.reason !== 'RESTORE_RUNNING' || waited >= 70) throw error;
-      await service.advanceClock(10 * 60_000);
-    }
-  }
+  await firstWrite(service, () => makeLink(service, 'docs'));
 }
 
 /** The backup's second copy goes to Storage. */
@@ -69,6 +60,20 @@ linksTest('answers a short link in time while D1 hangs', async ({ binding, start
   await makeLink(service, 'docs');
   expectCall(binding('DB'), { sql: /FROM links WHERE key/ }).willOnce(blackhole());
   expect((await service.fetch('/docs', { signal: AbortSignal.timeout(5000) })).status).toBe(503);
+});
+
+linksTest('refuses both callers of the owner API in time while D1 hangs, and serves them again', async (test) => {
+  const service = await test.start({ timeScale: 0.02 });
+  await makeLink(service, 'docs');
+  const programs = service.client(LinksUiService, { binding: { entrypoint: 'LinksApi', props: { access: 'read' } } });
+  const silent = expectCall(test.binding('DB'), { sql: /FROM links/ });
+  silent.willOnce(blackhole()).willOnce(blackhole());
+  const page = await service.fetch('/_/api/v1/links', { signal: AbortSignal.timeout(5000) });
+  expect(page.status).toBe(503);
+  await expect(programs.listLinks({})).rejects.toMatchObject({
+    status: { reason: 'UNAVAILABLE' },
+  });
+  expect((await programs.listLinks({})).links).toHaveLength(1);
 });
 
 linksTest('serves the launcher without the switcher while Home is silent', async ({ binding, start }) => {

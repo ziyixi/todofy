@@ -1995,6 +1995,55 @@
         ]
       }
     },
+    "GET /api/v1/ledger:queryAccountBalances?start_day=2025-01-01&end_day=2026-12-31": {
+      "status": 200,
+      "body": {
+        "balances": [
+          {
+            "day": "2026-08-08",
+            "account": "公司股票账户",
+            "account_ending": "",
+            "kind": "stock_plan",
+            "balance_cents": 3000000
+          },
+          {
+            "day": "2026-08-10",
+            "account": "公司股票账户",
+            "account_ending": "",
+            "kind": "stock_plan",
+            "balance_cents": 3800000
+          },
+          {
+            "day": "2026-08-14",
+            "account": "养老401k",
+            "account_ending": "",
+            "kind": "retirement_401k",
+            "balance_cents": 4000000
+          },
+          {
+            "day": "2026-08-15",
+            "account": "养老401k",
+            "account_ending": "",
+            "kind": "retirement_401k",
+            "balance_cents": 4150000
+          },
+          {
+            "day": "2026-08-19",
+            "account": "养老401k",
+            "account_ending": "",
+            "kind": "retirement_401k",
+            "balance_cents": 4150000
+          },
+          {
+            "day": "2026-08-20",
+            "account": "养老401k",
+            "account_ending": "",
+            "kind": "retirement_401k",
+            "balance_cents": 5150000
+          }
+        ]
+      }
+    },
     "GET /api/v1/backupStatus": {
       "status": 200,
       "body": {

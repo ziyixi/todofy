@@ -70,7 +70,7 @@ def test_status_validates_and_carries_no_mail_content(stack: OpsStack) -> None:
         "ok",
         ["canary_consumer", "guard", "op_catalog"],
     )
-    assert [s["code"] for s in status["signals"]] == ["backup_disabled"]
+    assert [s["code"] for s in status["signals"]] == []
     assert set(status["modes"]) == {"maintenance", "processing_paused", "backup_active"}
     assert status["counters"]["received_24h"] >= 1
     assert status["ui_url"] == "https://todofy.localhost/"
@@ -234,8 +234,8 @@ def test_a_processing_pause_holds_a_canary_as_processing_never_failed(paused_sta
     assert paused.ok("canaryResult", event_id, definition="CanaryResult") == held
 
     status = paused.ok("status", definition="OpsStatus")
-    assert (status["health"], status["modes"]["processing_paused"]) == ("degraded", True)
-    assert ("processing_paused", "warning") in [(s["code"], s["severity"]) for s in status["signals"]]
+    assert (status["health"], status["modes"]["processing_paused"]) == ("ok", True)
+    assert ("processing_paused", "info") in [(s["code"], s["severity"]) for s in status["signals"]]
 
 
 def test_maintenance_reads_as_down_and_the_surface_keeps_working(maintenance_stack: OpsStack) -> None:

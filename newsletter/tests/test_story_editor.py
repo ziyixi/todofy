@@ -760,6 +760,7 @@ async def test_unsafe_input_is_rejected_before_model(rig, override):
         ("authentication", "writer"),
         ("configuration", "review"),
         ("rate_limit", "repair"),
+        ("quota", "writer"),
     ],
 )
 async def test_account_level_failure_propagates_to_stop_following_model_jobs(

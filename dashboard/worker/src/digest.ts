@@ -14,8 +14,8 @@ import {
   type QuotaRow,
 } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
-import { backupConditions, drillConditions, type StoreReport } from './backup.ts';
-import type { DrillRecord } from '@ziyixi/backup-kit';
+import { backupConditions, drillConditions, type BackupCondition, type StoreReport } from './backup.ts';
+import type { DrillCondition, DrillRecord } from '@ziyixi/backup-kit';
 import {
   CAPABILITY_REPORTS,
   capabilityConditions,
@@ -29,7 +29,8 @@ import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
 import { DIGEST_ITEMS_MAX } from './idl.ts';
 import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
-import { vaultCopyConditions, type CredentialReport, type VaultCopy } from './vault-copy.ts';
+import { REGISTRY } from './registry.ts';
+import { severityOf } from './signal-cards.ts';
 import type { StoreOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 import type { ForecastDoc } from './usage-history.ts';
@@ -100,8 +101,6 @@ export interface DigestInput {
   readonly usageHistory?: Pick<ForecastDoc, 'anomalies' | 'forecasts'> | null;
   /** Its monthly restore drill's record (restore.ts): null before the first drill; absent in tests that predate it. */
   readonly drill?: DrillRecord | null;
-  /** The fingerprints of the owner's offline copy (vault-copy.ts, VAULT_FINGERPRINTS); absent in tests that predate it. */
-  readonly vaultCopy?: VaultCopy;
   /**
    * When each declared capability was first seen unreported (capability-report.ts, HomeState's `capability_watch`);
    * absent in tests that predate it.
@@ -170,18 +169,24 @@ export function candidates(input: DigestInput): Candidate[] {
   if (canary !== null) out.push(canary);
 
   appCandidates(input, out);
-  credentialCandidates(input, out);
+  capabilityCandidates(input, out);
   return out;
 }
+
+/** A condition of Home's own, as bad as its card says. */
+const own = (condition: BackupCondition | DrillCondition): Candidate => ({
+  source: 'dashboard',
+  severity: severityOf(REGISTRY.signals, 'dashboard', condition.code),
+  ...condition,
+});
 
 /** Home's own conditions: its backup, second copy and restore drill, the workflows on main, and a shed guard. */
 function homeCandidates(input: DigestInput, out: Candidate[]): void {
   const { now } = input;
-  // Home's own backup, like an app's: stale (critical), or the last job, verification or second copy failed (warnings).
-  if (input.backup !== undefined)
-    for (const condition of backupConditions(input.backup, now)) out.push({ source: 'dashboard', ...condition });
-  // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days (warnings).
-  for (const condition of drillConditions(input.drill ?? null, now)) out.push({ source: 'dashboard', ...condition });
+  // Home's own backup, like an app's: stale, or the last job, verification or second copy failed.
+  if (input.backup !== undefined) out.push(...backupConditions(input.backup, now).map(own));
+  // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days.
+  out.push(...drillConditions(input.drill ?? null, now).map(own));
 
   // A workflow on main whose latest decisive run failed, scheduled ones that stopped running, and reads of them that keep
   // failing (warnings).
@@ -197,20 +202,9 @@ function homeCandidates(input: DigestInput, out: Candidate[]): void {
   }
 }
 
-/** The offline copy's and the declared capabilities' conditions. */
-function credentialCandidates(input: DigestInput, out: Candidate[]): void {
+/** The declared capabilities' conditions. */
+function capabilityCandidates(input: DigestInput, out: Candidate[]): void {
   const { now } = input;
-  // The offline copy against the credentials each app with a fresh status holds (warnings).
-  if (input.vaultCopy !== undefined) {
-    const reports: CredentialReport[] = [];
-    for (const app of OPS_APPS) {
-      const health = input.apps[app];
-      if (health.status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS)
-        continue;
-      reports.push({ source: app, credentials: health.status.credentials ?? [] });
-    }
-    out.push(...vaultCopyConditions(input.vaultCopy, reports));
-  }
   // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
   if (input.capabilityWatch !== undefined) {
     out.push(

@@ -160,7 +160,7 @@ def by_claude(asked: dict[str, Any]) -> Reply:
 
 
 def _login() -> str:
-    """The owner's login of the Model Router, which `cloudflared access login` keeps on this machine for a day."""
+    """The owner's login of the Model Router, which `cloudflared access login` keeps on this machine for a week."""
     done = subprocess.run(
         ["cloudflared", "access", "token", f"--app={ROUTER}"], capture_output=True, text=True, check=False
     )

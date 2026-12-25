@@ -57,8 +57,11 @@ Each stage is one `pnpm release <command>`, run from `website/`:
 9. `deploy` rechecks hostnames and the active version, activates the new version, confirms the active
    version and applies the configured hostnames. Cloudflare's deployments list can lag an activation by a
    few seconds, so after its own activation (and after a rollback's) the release reads it again for about a
-   minute before trusting a disagreeing answer. `verify-live` checks the live identity, route contract and
-   all other configured hostnames; `mark-success` completes the release ledger.
+   minute before trusting a disagreeing answer. The servers behind the hostname also take the version one after
+   another. `verify-live` therefore reads the identity over four new connections at a time until three rounds in a
+   row agree, and the route contract's test does so again before its first check; a wrong build that stays for
+   about a minute fails. `verify-live` then checks the other configured hostnames, and `mark-success`
+   completes the release ledger.
 10. A failed deploy or live verification restores and verifies the previous recorded version when
     possible. The release record becomes failure/error and blocks ordinary releases until recovery.
 11. `sync-finalize` runs with `always()`. It records success only for an unchanged completed check or a

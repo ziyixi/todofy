@@ -13,13 +13,13 @@ import {
   type DrillPace,
   type DrillScratch,
   type DrillState,
-  limitedBucket,
   partLines,
   readParts,
   RESTORE_CONTINUE_MS,
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
 } from '@ziyixi/backup-kit';
+import { limitedBucket } from '@ziyixi/worker-kit/dependency';
 import { BACKUP_KEEP, BODIES, readText, REQUESTS } from './backup.ts';
 import { DAY } from './store.ts';
 

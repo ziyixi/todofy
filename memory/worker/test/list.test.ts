@@ -1,7 +1,8 @@
 /** The list a reader is handed and the weekly tidying (src/list.ts). Invented memories only. */
 import { Memory_Kind as Kind } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { expect, it } from 'vitest';
-import { listText, tidyText } from '../src/list.ts';
+import { LIST_MAX_CHARS } from '../src/limits.ts';
+import { EMPTY_HINT, listText, missingTopicHint, tidyText, topicListText, topicNames } from '../src/list.ts';
 import type { MemoryRow } from '../src/store.ts';
 
 const NOW = Date.parse('2026-12-22T20:00:00Z');
@@ -56,8 +57,64 @@ it('keeps its size: preferences and decisions stay, the oldest facts are counted
     '## 家里',
     '- new-fact: Invented new-fact',
     '- rule: Invented rule',
-    '- （另有 1 条，用 query 查）',
+    '- （另有 1 条，用 topic 展开或 query 查）',
   ]);
+});
+
+it('expands one exact topic sorted by weight, including older facts hidden in the L0 index', () => {
+  const rows = [
+    row('old-fact', { confirmed_at: NOW - 2 * DAY, detail: 'extra detail' }),
+    row('new-fact', { confirmed_at: NOW - DAY }),
+    row('rule', { kind: Kind.PREFERENCE, confirmed_at: NOW - 300 * DAY }),
+    row('other-prefix', { topic: '家里-旧' }),
+    row('tea', { topic: '饮食' }),
+  ];
+  expect(listText(rows, NOW, 70)).toContain('- （另有 1 条，用 topic 展开或 query 查）');
+  expect(topicListText(rows, '家里', NOW).split('\n')).toEqual([
+    '## 家里',
+    '- rule: Invented rule',
+    '- new-fact: Invented new-fact',
+    '- old-fact: Invented old-fact +',
+  ]);
+  expect(topicListText(rows, '不存在', NOW)).toBe('');
+  expect(topicNames(rows)).toEqual(['家里', '家里-旧', '饮食']);
+  expect(missingTopicHint(topicNames(rows))).toBe(
+    'No active memories under this topic. Available topics: 家里, 家里-旧, 饮食.',
+  );
+  expect(missingTopicHint([])).toBe(EMPTY_HINT);
+});
+
+it('never silently truncates a single topic over 12,000 chars and names how many rows were omitted', () => {
+  const body = '合成测试条目内容'.repeat(20); // 160 chars per summary
+  const rows = Array.from({ length: 90 }, (_, at) =>
+    row(`item-${String(at).padStart(2, '0')}`, {
+      topic: '大主题',
+      summary: `${String(at).padStart(2, '0')} ${body}`,
+      kind: at === 89 ? Kind.PREFERENCE : Kind.FACT,
+      confirmed_at: NOW - at * DAY,
+    }),
+  );
+  const text = topicListText(rows, '大主题', NOW);
+  expect(text.length).toBeLessThanOrEqual(LIST_MAX_CHARS);
+  const lines = text.split('\n');
+  expect(lines[0]).toBe('## 大主题');
+  expect(lines[1]).toContain('- item-89: ');
+  const last = lines.at(-1) ?? '';
+  const match = /^- （另有 (\d+) 条未列出，用 query 查）$/.exec(last);
+  expect(match).not.toBeNull();
+  const omitted = Number(match?.[1]);
+  const shown = lines.length - 2;
+  expect(omitted).toBeGreaterThan(0);
+  expect(shown + omitted).toBe(rows.length);
+
+  // Exact fit needs no overflow notice; one character tighter must report the omitted count explicitly.
+  const pair = [row('a'), row('b', { confirmed_at: NOW - DAY })];
+  const exact = topicListText(pair, '家里', NOW, 1000);
+  expect(topicListText(pair, '家里', NOW, exact.length)).toBe(exact);
+  const tight = topicListText(pair, '家里', NOW, exact.length - 1);
+  expect(tight).toMatch(/- （另有 \d+ 条未列出，用 query 查）$/);
+  // Even a tiny cap reports every omitted row rather than dropping rows silently.
+  expect(topicListText(pair, '家里', NOW, 10).split('\n')).toEqual(['## 家里', '- （另有 2 条未列出，用 query 查）']);
 });
 
 it('says once a week what is double, stale or without the owner’s words, and nothing about the rest', () => {

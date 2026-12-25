@@ -409,7 +409,7 @@ message InfraState {
   FinishedRun reconcile = 2 [(google.api.field_behavior) = REQUIRED];
   // The newest Infra apply a person dispatched that succeeded.
   FinishedRun infra_apply = 3 [(google.api.field_behavior) = REQUIRED];
-  // The newest Infra auto apply run that succeeded or failed.
+  // The newest apply that Deploy made itself.
   FinishedRun infra_auto_apply = 4 [(google.api.field_behavior) = REQUIRED];
 
   // How the infrastructure stands.
@@ -420,7 +420,7 @@ message InfraState {
     STATE_UNSPECIFIED = 0;
     // The newest reconcile found no drift.
     STATE_IN_SYNC = 1;
-    // The newest reconcile found drift: Infra auto apply applies what removes nothing, the rest is Infra apply's.
+    // The newest reconcile found drift: Deploy applies what removes nothing, the rest is Infra apply's.
     STATE_DRIFT = 2;
     // The newest reconcile reached no verdict (main moved on during it, or an API failed).
     STATE_NO_VERDICT = 3;

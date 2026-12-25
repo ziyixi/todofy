@@ -57,21 +57,36 @@ async function handOver(): Promise<void> {
     end_day: today,
     net_worth_days: [{ day: yesterday, assets_cents: 5000, debts_cents: 700 }],
   });
+  await h.replaceAccountBalances({
+    start_day: yesterday,
+    end_day: today,
+    balances: [
+      { day: yesterday, account: 'Example Checking', account_ending: '0011', kind: 'checking', balance_cents: 4300 },
+      {
+        day: today,
+        account: 'Example Retirement',
+        account_ending: '0099',
+        kind: 'retirement_401k',
+        balance_cents: 90000,
+      },
+    ],
+  });
 }
 
 const everything = async () => ({
   ledger: await h.api.getLedger({ name: 'ledger' }),
   transactions: (await h.api.searchTransactions({ startDay: yesterday, endDay: today })).transactions,
   worth: (await h.api.queryNetWorth({ name: 'ledger', startDay: yesterday, endDay: today })).netWorthDays,
+  balances: (await h.api.queryAccountBalances({ name: 'ledger', startDay: yesterday, endDay: today })).balances,
 });
 
 const restore = (backup = '') => h.backupApi.restoreBackup({ name: 'backupStatus', backup });
 
 it('keeps its rows when a store of the first version is upgraded', async () => {
   await handOver();
-  const before = await everything();
+  const { balances: _dropped, ...before } = await everything();
   await h.upgradeFromFirst();
-  expect(await everything()).toEqual(before);
+  expect(await everything()).toEqual({ ...before, balances: [] });
 });
 
 it('shows a refusal that an earlier release stored until the ledger is accepted', async () => {
@@ -114,6 +129,7 @@ describe('the backup', () => {
     const copied = (await h.copies()).objects.map(({ key }) => key);
     expect(copied).toContain(`${lastBackup}manifest.json`);
     expect(copied.some((key) => key.includes('/tables/transactions/'))).toBe(true);
+    expect(copied.some((key) => key.includes('/tables/account_balances/'))).toBe(true);
     expect(copied.some((key) => key.includes('/tables/requests/'))).toBe(false);
     expect((await h.copies()).calls.map(({ props }) => props)).toContainEqual({
       app: 'money',

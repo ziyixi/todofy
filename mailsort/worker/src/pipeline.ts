@@ -13,6 +13,7 @@ import {
   type ClassificationItem as ClaudeItem,
 } from './classification-model.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
+import { classifierEffort, classifierModel } from './classifier-config.ts';
 import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
 import { applyFeedback } from './feedback.ts';
@@ -139,8 +140,23 @@ async function compareBatch(pass: Pass, batch: Batch, model: string, primary: re
   }
 }
 
-function deferModel(store: Store, until: number, now: number, transact: PassDeps['transact']): number {
+/**
+ * Whether the owner has selected another model or effort since this pass read the settings. That save set the model's
+ * next turn to now (api-settings.ts); what this pass learned of the old selection must not put it off again.
+ */
+function reselected({ ctx, settings }: Pass): boolean {
+  const saved = readSettings(ctx.store);
+  return (
+    saved.classificationProvider !== settings.classificationProvider ||
+    classifierModel(saved) !== classifierModel(settings) ||
+    classifierEffort(saved) !== classifierEffort(settings)
+  );
+}
+
+function deferModel(pass: Pass, until: number, now: number): number {
+  const { store, transact } = pass.ctx;
   return transact(() => {
+    if (reselected(pass)) return 0;
     const total = store.count(`SELECT count(*) AS n FROM pending WHERE not_before < ?`, until);
     store.run(`UPDATE pending SET deferred = ? WHERE not_before < ? AND deferred = 0`, now, until);
     store.setMeta('next_model_at', String(until));
@@ -755,7 +771,7 @@ async function passSteps(pass: Pass): Promise<void> {
     ctx.provider === 'claude' &&
     (providerLimited || store.claudeUsage(month).cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS)
   ) {
-    tally.deferred = deferModel(store, nextUtcMonth(deps.now()), deps.now(), transact);
+    tally.deferred = deferModel(pass, nextUtcMonth(deps.now()), deps.now());
     tally.code = 'claude_spend_limit';
   } else if (deps.now() >= nextModelAt) await classifyDue(pass, month);
   tally.applied += ctx.counter.applied;
@@ -808,6 +824,7 @@ async function classifyDue(pass: Pass, month: string): Promise<void> {
   // own retry may bring the next turn forward but never puts it off, so mail that arrives meanwhile is not held up.
   const pending = store.count(`SELECT count(*) AS n FROM pending`);
   transact(() => {
+    if (reselected(pass)) return;
     const at = deps.now();
     const interval = at + readSettings(store).classificationIntervalMinutes * MINUTE;
     const waiting = store.one<{ at: number | null }>('SELECT min(not_before) AS at FROM pending')?.at ?? interval;
@@ -926,19 +943,21 @@ function modelFailed(
   tally.code = errorCode;
   if (spendLimited) {
     const until = nextUtcMonth(at);
-    tally.deferred = deferModel(store, until, at, transact);
+    tally.deferred = deferModel(pass, until, at);
     return until;
   }
-  // A configuration fix comes from the owner: try hourly, or at once after a settings save (api.ts).
-  if (failure?.kind === 'configuration') return at + CONFIGURATION_RETRY_MS;
-  if (failure?.kind === 'infrastructure') {
+  // A configuration fix comes from the owner: try hourly, or at once after a settings save (api-settings.ts), also one
+  // that came while this request was on its way.
+  if (failure?.kind === 'configuration')
+    return readSettings(store).etag === pass.settings.etag ? at + CONFIGURATION_RETRY_MS : null;
+  if (failure?.kind === 'infrastructure' && !reselected(pass)) {
     // An outage or capacity limit is nobody's mail: the whole pass waits.
     const deferrals = Number(store.getMeta('model_deferrals') ?? 0) + 1;
     transact(() => {
       store.setMeta('model_deferrals', String(deferrals));
     });
     const until = at + outageWaitMs(failure, deferrals);
-    tally.deferred = deferModel(store, until, at, transact);
+    tally.deferred = deferModel(pass, until, at);
     return until;
   }
   return null;

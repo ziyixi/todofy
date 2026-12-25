@@ -4,7 +4,7 @@
  * saving: the card's purchases already count as spending. What moves between the owner's everyday accounts and cards is
  * none either, and a savings account counts by its net change, its interest and its fees included.
  */
-import type { Row } from './book.ts';
+import type { BalanceKind, Row } from './book.ts';
 import { addDays } from './months.ts';
 
 /** A row that changed what an account keeps: positive into `place`, negative back out of it. */
@@ -12,6 +12,8 @@ export interface Move {
   readonly row: Row;
   readonly place: string;
   readonly cents: number;
+  readonly estimated?: boolean;
+  readonly savingsKind?: 'investment' | 'retirement' | 'savings';
 }
 
 /** An account that pays for fewer things than this keeps money, it does not spend it, */
@@ -101,9 +103,26 @@ function useOf({ name, rows, spending, income, arrived, cardPaid, paysCard }: Ha
   return spending >= EVERYDAY_PAYMENTS && spending >= rows * EVERYDAY_SHARE ? 'daily' : 'savings';
 }
 
-/** What each account is for, by its name and by what the ledger shows of it. */
-export function accountUses(rows: readonly Row[], sides = otherSides(rows)): Map<string, Use> {
-  return new Map([...habitsOf(rows, sides)].map(([account, habits]) => [account, useOf(habits)]));
+function useFromKind(kind: BalanceKind): Use | null {
+  if (kind === 'checking') return 'daily';
+  if (kind === 'credit') return 'card';
+  if (kind === 'other') return null;
+  return 'savings';
+}
+
+/** What each account is for, by declared balance kind first, then by its name and ledger habits. */
+export function accountUses(
+  rows: readonly Row[],
+  sides = otherSides(rows),
+  accountKinds?: ReadonlyMap<string, BalanceKind>,
+): Map<string, Use> {
+  return new Map(
+    [...habitsOf(rows, sides)].map(([account, habits]) => {
+      const declared = accountKinds?.get(account);
+      const fromKind = declared === undefined ? null : useFromKind(declared);
+      return [account, fromKind ?? useOf(habits)];
+    }),
+  );
 }
 
 /** The arriving side of each transfer that has one in the ledger, by the leaving side. */
@@ -129,29 +148,38 @@ function otherSides(rows: readonly Row[]): Map<Row, Row> {
 }
 
 function move(row: Row, place: string, cents: number): Move[] {
-  return [{ row, place, cents }];
+  return [
+    {
+      row,
+      place,
+      cents,
+      ...(row.estimated === true ? { estimated: true } : {}),
+      ...(row.savingsKind === undefined ? {} : { savingsKind: row.savingsKind }),
+    },
+  ];
 }
 
 /** A transfer only one side of which the ledger has. */
 function lonely(row: Row, use: Use | undefined, accounts: readonly Account[]): Move[] {
   // The side of the savings account itself: it says where the money is.
-  if (use === 'savings') return move(row, row.account, -row.cents);
+  if (use === 'savings') return move(row, row.place ?? row.account, -row.cents);
   if (use === 'card' || CARD_PAYMENT.test(row.merchant)) return [];
-  return move(row, placeName(row.merchant, accounts), row.cents);
+  return move(row, row.place ?? placeName(row.merchant, accounts), row.cents);
 }
 
 /** Every row that put savings somewhere or took them back, in the ledger's order. */
-export function moves(rows: readonly Row[]): Move[] {
+export function moves(rows: readonly Row[], accountKinds?: ReadonlyMap<string, BalanceKind>): Move[] {
   const sides = otherSides(rows);
-  const uses = accountUses(rows, sides);
+  const uses = accountUses(rows, sides, accountKinds);
   const keeps = [...new Map(rows.map((row) => [row.account, row])).values()].filter(
     ({ account }) => uses.get(account) === 'savings',
   );
   const arrived = new Set(sides.values());
   return rows.flatMap((row) => {
-    if (arrived.has(row)) return [];
-    // Interest that a savings account earns stays in it, and a fee comes out of it.
-    if (row.kind !== 'transfer') return uses.get(row.account) === 'savings' ? move(row, row.account, -row.cents) : [];
+    if (arrived.has(row) || row.skipMove === true) return [];
+    // Interest, equity vesting and direct 401(k) deposits stay in their savings/investment/retirement account.
+    if (row.kind !== 'transfer')
+      return uses.get(row.account) === 'savings' ? move(row, row.place ?? row.account, -row.cents) : [];
     const other = sides.get(row);
     if (other === undefined) return lonely(row, uses.get(row.account), keeps);
     const [out, into] = [uses.get(row.account), uses.get(other.account)];
@@ -162,6 +190,11 @@ export function moves(rows: readonly Row[]): Move[] {
     if (out === 'savings') return move(row, row.account, -row.cents);
     return [];
   });
+}
+
+/** Places whose net moves include at least one balance-estimated deposit. */
+export function estimatedPlaces(all: readonly Move[]): Set<string> {
+  return new Set(all.filter((item) => item.estimated === true).map((item) => item.place));
 }
 
 /** What each place took in over the moves of a range, less what was taken back, the largest first. */

@@ -109,6 +109,17 @@ export function freshStatus(doc: StatusDoc | undefined, now: number): OpsStatus 
   return doc !== undefined && doc.status !== null && recent(doc.status_at, now) ? doc.status : null;
 }
 
+/** The errors that make an app `down` by themselves (packages/ops-kit writeStatus); any other is what it leaves undone. */
+const DOWN_CODES: readonly string[] = ['maintenance_mode', 'status_unavailable'];
+
+/** Why an app says it is down: the error that makes it so, else its first one that breaks something now. */
+function downReason({ signals }: OpsStatus): string {
+  const reason =
+    signals.find((signal) => DOWN_CODES.includes(signal.code)) ??
+    signals.find((signal) => signal.severity === 'critical');
+  return reason?.code ?? 'app_down';
+}
+
 /**
  * Reachability of an ops_v1 entry: never read → unknown; 2 failed polls in a row → critical, 1 →
  * warning; no status fresher than OBSERVATION_STALE_MS → unknown (`unreachable` when the last poll
@@ -126,8 +137,7 @@ function reachability(doc: StatusDoc | undefined, now: number): Verdict {
   const unread = unreadRelay(status);
   if (unread !== null) return worse(verdict, { level: 'unknown', reason: unread });
   if (status.health === 'down') {
-    const code = status.signals.find((signal) => signal.severity === 'critical')?.code ?? 'app_down';
-    verdict = worse(verdict, { level: 'critical', reason: code });
+    verdict = worse(verdict, { level: 'critical', reason: downReason(status) });
   }
   return verdict;
 }
@@ -267,26 +277,6 @@ function entryVerdict(
         ? statusVerdict(entry.id, input.statuses[entry.id], verdict, now, registry)
         : verdict;
     }
-    case 'analytics': {
-      const doc = input.scripts;
-      if (!input.analyticsConfigured || doc === null) return { level: 'unknown', reason: 'never_checked' };
-      if (!scriptsFresh(doc, now)) return { level: 'unknown', reason: 'stale' };
-      const activity = activityOf(entryScripts(entry.id, registry), doc, now);
-      let verdict: Verdict = OK;
-      const errors = errorLevel(activity.requests, activity.errors);
-      if (errors !== 'ok') verdict = { level: errors, reason: 'error_rate' };
-      const idleMs = status.max_idle_hours * HOUR_MS;
-      if (activity.last_active_hour === null) {
-        // Nothing seen since discovery started: judged only once discovery has watched long enough.
-        verdict = worse(
-          verdict,
-          now - doc.since > idleMs ? { level: 'warning', reason: 'idle' } : { level: 'unknown', reason: 'never_seen' },
-        );
-      } else if (now - (activity.last_active_hour + HOUR_MS) > idleMs) {
-        verdict = worse(verdict, { level: 'warning', reason: 'idle' });
-      }
-      return verdict;
-    }
     case 'ops_v1': {
       const doc = input.statuses[entry.id];
       const verdict = statusVerdict(entry.id, doc, reachability(doc, now), now, registry);
@@ -397,8 +387,6 @@ function entryChecks(entry: EntryDef, input: EvalInput, registry: RegistryDef): 
       return opsChecks(entry.id, entry.status.probe !== undefined, input, registry);
     case 'public_http':
       return probeChecks(entry.id, entry.status.body === 'ops_v1', input, registry);
-    case 'analytics':
-      return { ...UNCHECKED, checkedAt: input.scripts?.observed_at ?? null };
     case 'self':
       return { ...UNCHECKED, checkedAt: input.lastTickAt };
     case 'link_only':

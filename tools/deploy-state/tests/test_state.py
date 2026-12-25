@@ -70,6 +70,18 @@ def statuses(identifier: int, states: list[str]) -> dict[str, object]:
     }
 
 
+def deploy_state_branch(desired: dict) -> dict[str, object]:
+    """The deploy-state branch holding this desired.json."""
+    text = json.dumps(desired)
+    blob = state.blob_sha(text)
+    return {
+        f"{BASE}/git/ref/heads/deploy-state": {"object": {"sha": "a" * 40}},
+        f"{BASE}/git/commits/{'a' * 40}": {"tree": {"sha": "b" * 40}},
+        f"{BASE}/git/trees/{'b' * 40}?recursive=1": {"tree": [{"path": "desired.json", "type": "blob", "sha": blob}]},
+        f"{BASE}/git/blobs/{blob}": {"content": base64.b64encode(text.encode()).decode()},
+    }
+
+
 class Variables(unittest.TestCase):
     def test_the_repository_file_declares_valid_variables(self):
         declared = state.load_declared()
@@ -432,11 +444,7 @@ class Checks(unittest.TestCase):
                 }
             }
             | self.runs("infra-apply.yml", "success", [])
-            | self.runs(
-                "infra-auto-apply.yml",
-                "completed",
-                [run | {"conclusion": "cancelled", "id": 4}, run | {"conclusion": "failure", "id": 5, "head_sha": B}],
-            )
+            | deploy_state_branch({"units": {"infra": {"applied": {"source": B, "verified_at": "t", "run": "u"}}}})
         )
         known = {"tasks", "model-router", "kv-store", "platform", "dashboard"}
         found = state.checks(api, REPO, known)
@@ -451,14 +459,17 @@ class Checks(unittest.TestCase):
         self.assertEqual(found["reconcile"]["infrastructure"], "failure")
         self.assertEqual(found["reconcile"]["comparison"], "success")
         self.assertIsNone(found["infra_apply"])
-        self.assertEqual((found["infra_auto_apply"]["conclusion"], found["infra_auto_apply"]["source"]), ("failure", B))
-        # A workflow that is not on main yet answers 404: no run, not a failed record.
-        path = f"{BASE}/actions/workflows/infra-auto-apply.yml/runs?branch=main&per_page={state.RUN_PAGE}"
-        del api.answers[path]
+        self.assertEqual(
+            found["infra_auto_apply"],
+            {"source": B, "event": None, "conclusion": "success", "finished_at": "t", "run": "u"},
+        )
+        # A plan that was held applied nothing.
+        held = {"source": B, "verified_at": "t", "run": "u", "held": True}
+        api.answers |= deploy_state_branch({"units": {"infra": {"applied": held}}})
+        self.assertEqual(state.checks(api, REPO)["infra_auto_apply"]["conclusion"], "skipped")
+        # Before Deploy applied anything itself there is none.
+        api.answers |= deploy_state_branch({"units": {"infra": {"source": A}}})
         self.assertIsNone(state.checks(api, REPO)["infra_auto_apply"])
-        api.answers[path] = ReleaseError("PROVIDER_HTTP_500")
-        with self.assertRaisesRegex(ReleaseError, "500"):
-            state.checks(api, REPO)
         self.assertNotIn(f"{BASE}/actions/runs/1/jobs?per_page=100", api.reads)
         # GitHub's status-filtered run listing lags the runs: no listing asks for one.
         self.assertEqual([path for path in api.reads if "status=" in path], [])

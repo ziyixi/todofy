@@ -47,7 +47,7 @@ kind = "owner"
 worker = "watch"
 name = "watch"
 paths = [""]
-session = "24h"
+session = "168h"
 
 # The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
 # (faults/) take them from here.
@@ -182,6 +182,7 @@ order = 7
 [[signals]]
 from = "status"
 codes = ["guard_shed", "op_paused"]
+test = "tools/status/testing/index.ts"
 
 [[signals]]
 from = "backup"
@@ -195,7 +196,8 @@ loss_text = "那几个网页变了也不会告诉你"
 wait_minutes = 720
 repair = "claude"
 stage = "web-watch/check"
-note = "指标是连续三次以上检查失败的监视数，多半是网站改版或拒绝访问。逐个看错误码：改选择器或检查方式；网站确实不再让看的，停掉那个监视并说明。"
+note = "count 是连续三次以上检查失败的监视数，cause_ 开头的是各种原因各几个。parse_error、internal_error、mojibake、too_large、browser_unavailable、evidence_unavailable 是我们自己的，修代码。selector_miss、value_missing、block_lost 是网站改版，http_error、challenge_page、robots_disallowed、rate_limited 是网站不让看：代码修不了，写明是哪一种、几个，由助理请主人在监视页上改或停掉。"
+test = "watch/faults/watch.fault.test.ts"
 
 [[signals]]
 code = "scheduler_stale"
@@ -208,3 +210,4 @@ op_app = "dashboard"
 caused_by = [{ code = "maintenance_mode" }]
 stage = "web-watch/check"
 note = "超过 12 小时没有一轮检查。读一次状态会重新上好丢了的定时器，所以刷新后仍这样，就是那一轮自己失败：看最近一轮和它的错误。"
+test = "watch/faults/watch.fault.test.ts"

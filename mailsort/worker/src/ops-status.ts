@@ -6,9 +6,9 @@
  * Signals cover Gmail auth/freshness and the selected provider's configuration, availability and spend failures.
  * Claude has no Cloudflare guard capability; old shed requests are refused and legacy normal requests clear state.
  */
-import { Severity, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import {
+  causeMetrics,
   setGuardRows,
   statusSignal as signal,
   statusTime,
@@ -26,6 +26,7 @@ import { authState } from './session.ts';
 import { effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
 import { comparisonCounters } from './comparison.ts';
+import { SIGNALS } from './signals.ts';
 
 /**
  * What every status names: ops.catalog.v1 operation runs (op-runs.ts, ops.ts), and no guard. A fact of this version, so
@@ -61,7 +62,7 @@ export function setGuard(store: Store, input: unknown, write = true): GuardOutco
  * caller the Router does not allow), Codex capacity (quota, rate limit) and everything else unavailable. Claude's
  * spend limit has its own signal.
  */
-function modelSignal(provider: ClassificationProviderName, code: string): string {
+function modelSignal(provider: ClassificationProviderName, code: string): keyof typeof SIGNALS {
   const failure = code.slice(provider.length + 1);
   if (failure === 'not_configured') return `${provider}_not_configured`;
   if (['auth', 'not_allowed', '401', '403'].includes(failure)) return `${provider}_auth`;
@@ -70,9 +71,14 @@ function modelSignal(provider: ClassificationProviderName, code: string): string
 }
 
 /** The provider's failure as its signal, with what the Router said (model-error.ts). */
-function failureSignal(store: Store, provider: ClassificationProviderName, code: string, now: number): Signal {
+function failureSignal(
+  store: Store,
+  provider: ClassificationProviderName,
+  code: string,
+  now: number,
+): SignalFacts<keyof typeof SIGNALS> {
   const { metrics, since } = modelErrorFacts(store, provider, code, now);
-  return signal(modelSignal(provider, code), Severity.WARNING, metrics, since);
+  return signal(modelSignal(provider, code), metrics, since);
 }
 
 type StatusEnv = Pick<
@@ -80,11 +86,11 @@ type StatusEnv = Pick<
   'PUBLIC_HOST' | 'MODE' | 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN' | 'MODEL_ROUTER'
 >;
 
-/** `prompt_changed` (info, `age_seconds`, since the save) for PROMPT_CHANGED_MS after the owner saved the prompt. */
-function promptSignals(store: Store, now: number): Signal[] {
+/** `prompt_changed` (`age_seconds`, since the save) for PROMPT_CHANGED_MS after the owner saved the prompt. */
+function promptSignals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[] {
   const saved = readClassificationPrompt(store).updateTime;
   if (saved === undefined || saved > now || now - saved >= PROMPT_CHANGED_MS) return [];
-  return [signal('prompt_changed', Severity.INFO, { age_seconds: Math.floor((now - saved) / SECOND) }, saved)];
+  return [signal('prompt_changed', { age_seconds: Math.floor((now - saved) / SECOND) }, saved)];
 }
 
 /** The selected provider's signal, if any: Claude's spend limit first, else its last error or a missing binding. */
@@ -94,11 +100,11 @@ function providerSignals(
   provider: ClassificationProviderName,
   claude: { readonly month: string; readonly costMicros: number },
   now: number,
-): Signal[] {
+): SignalFacts<keyof typeof SIGNALS>[] {
   if (provider === 'claude') {
     const modelError = store.getMeta('claude_error') ?? (env.MODEL_ROUTER === undefined ? 'claude_not_configured' : '');
     if (store.getMeta('claude_limited_month') === claude.month || claude.costMicros >= CLAUDE_MONTHLY_LIMIT_MICROS)
-      return [signal('claude_spend_limit', Severity.WARNING, {})];
+      return [signal('claude_spend_limit')];
     return modelError !== '' && modelError !== 'claude_spend_limit'
       ? [failureSignal(store, provider, modelError, now)]
       : [];
@@ -109,18 +115,23 @@ function providerSignals(
 }
 
 /** Gmail's signals while sorting is on: its authorization, and a sync older than SYNC_STALE_MS. */
-function gmailSignals(store: Store, auth: ReturnType<typeof authState>, synced: number | null, now: number): Signal[] {
+function gmailSignals(
+  store: Store,
+  auth: ReturnType<typeof authState>,
+  synced: number | null,
+  now: number,
+): SignalFacts<keyof typeof SIGNALS>[] {
   if (auth === 'failed')
-    return [
-      signal('gmail_auth_failed', Severity.CRITICAL, { failures: Number(store.getMeta('auth_failures') ?? '0') }),
-    ];
-  if (auth === 'not_configured') return [signal('gmail_not_configured', Severity.WARNING, {})];
+    return [signal('gmail_auth_failed', { failures: Number(store.getMeta('auth_failures') ?? '0') })];
+  if (auth === 'not_configured') return [signal('gmail_not_configured')];
   if (auth === 'ok' && (synced === null || now - synced > SYNC_STALE_MS))
     return [
       signal(
         'sync_stale',
-        Severity.WARNING,
-        synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) },
+        {
+          ...(synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) }),
+          ...causeMetrics(store.errors().map((code) => [code, 1])),
+        },
         synced ?? undefined,
       ),
     ];
@@ -145,6 +156,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
   return writeStatus(
     {
       app: 'mailsort',
+      cards: SIGNALS,
       now,
       host,
       capabilities: MAILSORT_CAPABILITIES,
@@ -164,8 +176,8 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
       const report = facts.backup ?? NO_BACKUP;
       const backups = storeReport(report, now);
       const lastBackup = report.backup?.last_backup_at;
-      const drills = drillOps(facts.drill ?? null, now, { warning: Severity.WARNING });
-      const signals: SignalFacts[] = [...backups.signals, ...drills.signals];
+      const drills = drillOps(facts.drill ?? null, now);
+      const signals: SignalFacts<keyof typeof SIGNALS>[] = [...backups.signals, ...drills.signals];
       if (mode !== 'off')
         signals.push(
           ...gmailSignals(store, auth, synced, now),

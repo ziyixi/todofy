@@ -4,7 +4,7 @@ Fleet 保存 VPS 的有界状态报告，显示 k3s、系统 daemon、Newsletter
 它没有 SSH、远程命令或 Kubernetes 修改权限。Newsletter 仍是独立 VPS 服务。
 
 Newsletter 的未确认数量是几类记录的合计，可能包含历史运行中断及重叠计数，不能当作失败邮件数。
-只有投递和采编的未确认记录、最近一次投递被邮件服务拒绝，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
+只有投递的未确认记录、最近一次投递被邮件服务拒绝，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
 才作为警告交给 Home；其余计数只作提示。时限依据 06:00（洛杉矶）开始、之后每小时接续的每日任务，按当地日历日期判断，夏令时不影响，见 `worker/src/health.ts`。
 Fleet 只显示计数；运行、期刊与思源存档的详情在 Newsletter 控制台，按 Newsletter 自己的 SQLite 记录读取。
 Fleet 保留只读；提醒的关闭与恢复在 Home 管理。Newsletter 控制台的地址由本应用 `wrangler.toml` 的公开
@@ -117,17 +117,17 @@ Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪
 “没有读到清单”，不显示正常；没读到的任务只画从前的记录。已经读到的坏消息照样报。“k3s”一步要集群就绪、每个服务都就绪才是正常，
 停着的、状态不明的各自数出来。缺少计数显示未知；没有声明探针时明确显示
 “没有就绪检查”。这些观测使用报告时间，发布版本仍由独立的运行时与发布证据核验。提醒只按状态得出，不按应用写死：
-常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败或新版本没有送到为 `workload_job_failed`（警告，下次成功即消失；
+常驻服务未就绪超过 10 分钟为 `workload_unready`，定时任务上次运行失败或新版本没有送到为 `workload_job_failed`（下次成功即消失；
 指标除计数外逐个列出失败任务的别名 `job_<别名>`，连字符换成下划线，最多 11 个，Home 的事项因此说明是哪个任务；
 observer 读到上次运行为何结束时名字带上原因、值是退出码，如 `job_sample_backup_oom_killed: 137` 是超出内存上限被杀，
 原因只有 `oom_killed`、`deadline_exceeded`、`evicted`、`error` 四种；任务自己的记录写明了原因的，另有一项
 `reason_<代码>`，如 `reason_model_unusable: 1`，值是有几个任务因此失败），
 服务或定时任务的 Pod 等待镜像（`ErrImagePull`、`ImagePullBackOff`，observer 只报 `image_pull_failed`）超过 10 分钟为
-`workload_image_pull_failed`（警告，计数是这样的行数），按该应用的恢复手册重新发布一次即可；
-清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
+`workload_image_pull_failed`（计数是这样的行数），按该应用的恢复手册重新发布一次即可；
+清单不完整为 `workload_inventory_incomplete`。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
 由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、KV 存储、书架转换、
 私有应用、未归属）算在服务器（Fleet）自己的状态上。
 主机上的 k3s 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报 `current`/`outdated`/`unknown`），服务器（Fleet）的
-状态出现 `host_component_outdated`（警告）。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，
+状态出现 `host_component_outdated`。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，
 Fleet 从不自动升级。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

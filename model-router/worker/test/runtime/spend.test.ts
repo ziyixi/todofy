@@ -331,10 +331,10 @@ describe('Monthly spend limits and caller policies on the Router', () => {
           severity: 'warning',
           metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
         },
-        { code: 'api_spend_limit', severity: 'warning', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
+        { code: 'api_spend_limit', severity: 'critical', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
         {
           code: 'caller_spend_limit',
-          severity: 'warning',
+          severity: 'critical',
           metrics: {
             count: 3,
             caller_todofy: used('todofy', anthropic),
@@ -439,7 +439,7 @@ describe('Private calls at the same time', () => {
       await seedCost(harness, cap - Math.round(1.5 * most), { app: 'private-app' });
       const first = await batch();
       expect(first.status).toBe(200);
-      const { name } = (await first.json()) as { name: string };
+      const { name } = await first.json<{ name: string }>();
       // The settlement as another isolate leaves it: only the row in D1 says the batch cost nothing.
       await harness.db
         .prepare(

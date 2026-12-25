@@ -165,6 +165,7 @@ function Infra({ view, now }: { view: ReleasesData; now: Date }) {
                   </RunLink>
                   {' · '}
                   <Commit repository={repository} sha={run.source} />
+                  {key === 'auto' && run.conclusion === 'skipped' && ' · 计划要删或替换，没有应用'}
                 </span>
               )
             }

@@ -6,7 +6,8 @@ name: Settings
 # has to read the value too, so the writer also asks that release's own reader, and Deploy state starts the
 # workflow again when the next release is live. Every hour it compares again, so a failed write, a restored database or
 # a new account catches up. Today: Model Router's monthly budget into its D1, and into Home's the ops policy of the
-# private commit that main pins and what that commit's apps let a code change name.
+# private commit that main pins and what that commit's apps let a code change name. The Home job first moves the private
+# main forward to that commit when it is not there yet; the hourly run catches up a move that failed.
 on:
   push:
     branches: [main]
@@ -67,9 +68,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: node model-router/tools/push-settings.ts --revision "$(git rev-parse HEAD)" --reader "${RUNNING_READER:-}"
 
-  # The pull request that moved the pin checked this policy with Home's own parser (private-check.yml), and the private
-  # commit is on the private main (private-checkout). Home checks it again; one it refuses, such as a format that waits
-  # for its release, leaves the last policy it accepted in force.
+  # The pull request that moved the pin checked this policy with Home's own parser (private-check.yml), and this job
+  # first moves the private main to the pinned commit, since every production job takes only commits on it. Home checks
+  # the policy again; one it refuses, such as a format that waits for its release, leaves the last policy it accepted
+  # in force.
   home:
     name: Home
     if: github.ref == 'refs/heads/main'
@@ -97,13 +99,14 @@ jobs:
       - name: Read the private commit main pins
         id: pin
         run: echo "revision=$(git rev-parse HEAD:private)" >> "$GITHUB_OUTPUT"
+      # Only this step gets the key that may write to the private repository, before any private code runs.
       - uses: ./.github/actions/private-checkout
         with:
           revision: ${{ steps.pin.outputs.revision }}
           path: private
-          ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+          ssh-key: ${{ secrets.TODOFY_PRIVATE_LEDGER_KEY }}
           history: commit
-          branch: main
+          branch: advance
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version

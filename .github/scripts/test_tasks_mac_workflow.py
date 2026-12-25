@@ -1,11 +1,10 @@
-"""The Tasks Mac workflow after a run that failed: the next push still builds an unpublished Mac change, and re-running
-a failed publish brings the update feed up to its release. The workflow's own scripts run here as real shell, in a
-throwaway repository and against a synthetic gh."""
+"""The Tasks Mac workflow after a run that failed: re-running a failed publish brings the update feed up to its release.
+The workflow's own step runs here as real shell, against a synthetic gh. Which pushes build the app at all is
+test_mac_app_changed.py's."""
 
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,7 +18,8 @@ FEED = """<item>
 </item>
 """
 # Releases are directories of assets; `release upload --clobber` deletes the old asset first, and fails while the file
-# `broken` names the asset. The file `unread` names what cannot be read: the feed's release, or its asset.
+# `broken` names the asset. The file `unread` names what cannot be read: the feed's release, or its asset. The file
+# `created` gets the arguments of every new release.
 GH = r"""#!/bin/bash
 set -eu
 cd "$RELEASES"
@@ -31,7 +31,7 @@ case "$1 $2" in
     ls tasks-mac-appcast ;;
   "api "*) for tag in */; do echo "refs/tags/${tag%/}"; done ;;
   "release view") test -d "$3" ;;
-  "release create") mkdir "$3"; if [ "$3" != tasks-mac-appcast ]; then cp "$4" "$3/"; fi ;;
+  "release create") echo "$*" >> ../created; mkdir "$3"; if [ "$3" != tasks-mac-appcast ]; then cp "$4" "$3/"; fi ;;
   "release upload")
     release="$3" asset="$(basename "$4")"
     rm -f "${release:?}/${asset:?}"
@@ -45,74 +45,6 @@ esac
 def script(job: str, name: str) -> str:
     steps = workflow_data(ROOT / WORKFLOW)["jobs"][job]["steps"]
     return next(step["run"] for step in steps if step.get("name") == name)
-
-
-class CatalogFilterTest(unittest.TestCase):
-    def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.git("init", "-q", "-b", "main")
-        (self.root / ".git/bin").mkdir()
-        (self.root / ".git/bin/python3").symlink_to(sys.executable)
-        for name in (WORKFLOW, ".github/scripts/own_changes.py"):
-            (self.root / name).parent.mkdir(parents=True)
-            shutil.copy(ROOT / name, self.root / name)
-        self.catalog = 0
-        self.bump_catalog()
-
-    def git(self, *arguments: str) -> str:
-        identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-        return subprocess.check_output(["git", *identity, *arguments], cwd=self.root, text=True).strip()
-
-    def write(self, name: str, text: str) -> None:
-        (self.root / name).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / name).write_text(text)
-        self.git("add", ".")
-        self.git("commit", "-qm", "fixture")
-
-    def bump_catalog(self) -> None:
-        self.catalog += 1
-        self.write("pnpm-workspace.yaml", f'  "@bufbuild/buf": "1"\n  other: "{self.catalog}"\n')
-
-    def builds(self, ref: str) -> bool:
-        """Whether a push of the last commit alone builds the app."""
-        output = self.root / ".git/result"
-        output.write_text("")
-        env = os.environ | {
-            "PATH": f"{self.root}/.git/bin{os.pathsep}{os.environ['PATH']}",
-            "GITHUB_OUTPUT": str(output),
-            "GITHUB_REF": ref,
-            "BEFORE": self.git("rev-parse", "HEAD^"),
-        }
-        command = script("inputs", "Exclude catalog-only updates that leave Buf unchanged")
-        subprocess.run(["bash", "-e", "-c", command], cwd=self.root, env=env, check=True, capture_output=True)
-        return output.read_text() != "catalog_only=true\n"
-
-    def test_main_builds_until_the_mac_change_is_released(self) -> None:
-        self.write("tasks/mac/A.swift", "1")
-        self.bump_catalog()
-        self.assertTrue(self.builds("refs/heads/main"), "nothing was ever released")
-        self.git("tag", "tasks-mac-v1.0")
-        self.write("links/worker.ts", "1")
-        self.bump_catalog()
-        self.assertFalse(self.builds("refs/heads/main"), "only the catalog and another app changed since the release")
-        # The run of this change failed, so no release holds it when the next push only bumps the catalog.
-        self.write("tasks/mac/A.swift", "2")
-        self.bump_catalog()
-        self.assertTrue(self.builds("refs/heads/main"))
-        self.git("tag", "tasks-mac-v1.1")
-        self.bump_catalog()
-        self.assertFalse(self.builds("refs/heads/main"))
-
-    def test_a_branch_builds_its_own_mac_change_after_a_catalog_push(self) -> None:
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.git("checkout", "-q", "-b", "topic")
-        self.bump_catalog()
-        self.assertFalse(self.builds("refs/heads/topic"))
-        self.write("tasks/mac/A.swift", "1")
-        self.bump_catalog()
-        self.assertTrue(self.builds("refs/heads/topic"))
 
 
 class PublishTest(unittest.TestCase):
@@ -139,6 +71,7 @@ class PublishTest(unittest.TestCase):
             "VERSION": "1.2",
             "BUILD_NUMBER": "900",
             "GITHUB_SHA": "a" * 40,
+            "TARGET": "b" * 40,
             "RUN_URL": "https://example.invalid/run",
             "GITHUB_STEP_SUMMARY": f"{self.root}/summary",
         }
@@ -185,6 +118,8 @@ class PublishTest(unittest.TestCase):
         shutil.rmtree(self.feed.parent)
         self.assertEqual(self.publish("first"), (0, ""))
         self.assertEqual((self.published(), self.feed.read_text()), ("first", FEED.format(900) + "first"))
+        created = (self.root / "created").read_text().splitlines()
+        self.assertEqual([line.count(f"--target {'b' * 40} ") for line in created], [1, 1])
 
 
 if __name__ == "__main__":

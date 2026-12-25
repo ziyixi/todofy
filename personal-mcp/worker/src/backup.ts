@@ -12,8 +12,7 @@
  * too, but a refused run is no data (NO_DATA_ROWS): it never makes a store non-empty, and a restore deletes it before it
  * loads.
  */
-import { BACKUP_KEY, DRILL_KEY, drillOps, type DrillRecord, sqlBackup } from '@ziyixi/backup-kit';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { BACKUP_KEY, DRILL_KEY, sqlBackup } from '@ziyixi/backup-kit';
 import { step } from '@ziyixi/tracing';
 import { jobKey, ScheduledJob } from '@ziyixi/worker-jobs';
 import { JOBS } from './jobs.ts';
@@ -96,10 +95,3 @@ export const backupJob = sqlBackup({
   manual: true,
   around: (name, job, run) => step(`backup.${name}`, [`personal-mcp-${job}`], run),
 });
-/**
- * Ops' view of the monthly restore drill (restore.ts): the counter restore_drill_age_hours once one passed, and the
- * warnings restore_drill_failed (the newest drill failed; its code is the metric) and restore_drill_stale (no passed
- * drill for 35 days). Nothing before the first drill.
- */
-export const restoreDrillOps = (record: DrillRecord | null, now: number) =>
-  drillOps(record, now, { warning: Severity.WARNING });

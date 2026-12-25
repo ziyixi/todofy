@@ -1,4 +1,4 @@
-"""Check the root HANDOFF.md, the per-branch handoff/<slug>.md files and their archives (rule HANDOFF of
+"""Check the root HANDOFF.md and the notes on unfinished work, handoff/<slug>.md (rule HANDOFF of
 tools/rules/rules.toml).
 
 The check reads only the files it is given, so Bazel can cache it (//handoff:check). Locally:
@@ -12,27 +12,20 @@ Rules (each message names its file, line and rule id, never the text that matche
 - R2  the root is static: no Branch/Status/Updated lines and no backticked commit SHAs (fenced
       code blocks, such as the file template, are exempt).
 - R3  handoff/ holds only BUILD.bazel and <slug>.md files; any other file there still gets the R8 scan.
-- R4  each handoff file is at most HANDOFF_MAX_BYTES.
-- R5  each handoff file starts with `Branch: <name>|none`, `Status: <state>` and `Updated: YYYY-MM-DD`
-      before its first section; `none` goes only with `Status: follow-up`, `main` is never a branch here,
-      and active `Status: follow-up` files also declare `Area: <slug[, slug...]>` and `Check: <probe | owner: action>`.
-- R7  a slug is used once: an active handoff/<slug>.md fails while docs/history/handoff/<date>-<slug>.md
-      exists. Archives carry Branch, `Status: merged|abandoned` and `Archived:` equal to the date in their name.
-- R8  privacy, on the root, handoff/ and every archive: no private application name, no email outside
-      example.org/example.com, no 32-hex identifier, no link into private/ other than private/HANDOFF.md;
-      on the root and handoff/ also no Actions run link and no UUID-like version identifier.
+- R4  each note is at most HANDOFF_MAX_BYTES.
+- R5  each note declares `Updated: YYYY-MM-DD`, `Area: <slug[, slug...]>` and `Check:` (a probe, `agent: <look>` or
+      `owner: <step>`) before its first section. A note about a branch or finished work is refused: its pull request
+      is the record.
+- R8  privacy, on the root and handoff/: no private application name, no email outside example.org/example.com, no
+      32-hex identifier, no link into private/ other than private/HANDOFF.md, no Actions run link and no UUID-like
+      version identifier.
 
 --profile private checks the private submodule's own files. They are about the private application and may hold its
-identifiers, so R8 there keeps file names, emails and (in live files) Actions run links, and drops the name in text,
-links into private/, 32-hex and UUID-like identifiers. The submodule's deny-list covers the public files instead
-(private/ci/handoff_privacy.py, run by the Private Bazel workflow). Its R1 and R2 follow PRIVATE_ROOT_RULES_ENFORCED,
-not ROOT_RULES_ENFORCED, so each root is enforced on its own. Paths passed with --root-file/--handoff/--archive are
+identifiers, so R8 there keeps file names, emails and Actions run links, and drops the name in text, links into
+private/, 32-hex and UUID-like identifiers. The submodule's deny-list covers the public files instead
+(private/ci/handoff_privacy.py, run by the Private Bazel workflow). Paths passed with --root-file/--handoff are
 reported and classified relative to the root file's directory, so Bazel's ../<repository>/ paths for an external
 repository's files classify like the main repository's.
-
-R1 and R2 are errors for both roots: the public one follows ROOT_RULES_ENFORCED and the private submodule's
-PRIVATE_ROOT_RULES_ENFORCED, and if a root's switch is set back to False its R1 and R2 are reported as warnings.
-merged.py holds the git half of the merged-branch rule and runs in CI on branch pushes only.
 """
 
 from __future__ import annotations
@@ -51,34 +44,23 @@ from typing import TextIO
 
 ROOT_MAX_BYTES = 6144
 HANDOFF_MAX_BYTES = 8192
-# R1/R2 are errors; False makes them advisory again (rollback only; test_root_rules_are_enforced asserts True,
-# so update it in the same change).
-ROOT_RULES_ENFORCED = True
-# The same switch for --profile private (the private submodule's root), flipped on its own after the public one;
-# test_root_rules_are_enforced asserts True, so a rollback updates it in the same change.
-PRIVATE_ROOT_RULES_ENFORCED = True
-ROOT_RULES = frozenset({"R1", "R2"})
-
 ROOT_NAME = "HANDOFF.md"
 HANDOFF_DIR = "handoff"
 HANDOFF_BUILD = f"{HANDOFF_DIR}/BUILD.bazel"
-ARCHIVE_DIR = "docs/history/handoff"
-LEGACY_ARCHIVE_DIR = "docs/history"
 ALLOWED_PRIVATE_LINK = "private/HANDOFF.md"
 PROFILES = ("public", "private")
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+){0,5}"
 MAX_NAME = 48
 HANDOFF_NAME = re.compile(rf"{SLUG}\.md")
-ARCHIVE_NAME = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}})-({SLUG})\.md")
-LEGACY_ARCHIVE_NAME = re.compile(r"handoff-\d{4}-\d{2}-\d{2}\.md")
-BRANCH_NAME = re.compile(r"[A-Za-z0-9._/-]+")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-NONE = "none"
-ACTIVE_STATUSES = ("in-progress", "blocked", "ready-to-merge", "follow-up")
-ARCHIVE_STATUSES = ("merged", "abandoned")
-HEADER_KEYS = ("Branch", "Status", "Updated", "Archived", "Area", "Check")
-HEADER = re.compile(r"(Branch|Status|Updated|Archived|Area|Check):[ \t]*(.*?)[ \t]*")
+REQUIRED = ("Updated", "Area", "Check")
+# Lines that older notes carry, with the only value that still fits a note: anything else tells of a branch.
+OLD_LINES = {"Branch": "none", "Status": "follow-up"}
+HEADER_KEYS = (*REQUIRED, *OLD_LINES)
+# Checks that no program can try: `agent:` is read by whoever works on the area, `owner:` only the owner can do.
+PEOPLE = ("agent", "owner")
+HEADER = re.compile(r"(Branch|Status|Updated|Area|Check):[ \t]*(.*?)[ \t]*")
 AREA_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 WORKFLOW_FILE = re.compile(r"[A-Za-z0-9._-]+\.ya?ml")
 CHECK_KEY_VALUE = re.compile(r"([a-z]+)=([^\s]+)")
@@ -153,18 +135,6 @@ def header_value(lines: list[str], key: str) -> str | None:
     return values[0][0] if values else None
 
 
-def valid_branch(name: str) -> bool:
-    return bool(
-        BRANCH_NAME.fullmatch(name)
-        and name not in {"main", "HEAD", NONE}
-        and not name.startswith(("-", "/", "."))
-        and not name.endswith(("/", ".", ".lock"))
-        and ".." not in name
-        and "//" not in name
-        and "/." not in name
-    )
-
-
 def valid_date(value: str) -> bool:
     if not DATE.fullmatch(value):
         return False
@@ -217,12 +187,12 @@ def _valid_file_absent_check(rest: str) -> bool:
 
 
 def valid_check(value: str) -> bool:
-    """Structured follow-up completion check: `actions:`, `healthz:`, `file-absent:`, or `owner:`."""
+    """Structured follow-up completion check: `actions:`, `healthz:`, `file-absent:`, `agent:` or `owner:`."""
     kind, sep, rest = value.partition(":")
     if not sep:
         return False
     body = rest.strip()
-    if kind == "owner":
+    if kind in PEOPLE:
         return bool(body)
     if kind == "actions":
         return _valid_actions_check(body)
@@ -265,11 +235,9 @@ def private_link(document_path: str, target: str) -> bool:
     return False
 
 
-def privacy(document: Document, *, live: bool, profile: str = "public") -> list[Finding]:
-    """R8. `live` adds the root and handoff/ rules: no Actions run links and no UUID-like identifiers.
-
-    The private profile keeps only the file name, email and run-link rules: the private submodule's own files may name
-    the private application and hold its identifiers."""
+def privacy(document: Document, *, profile: str = "public") -> list[Finding]:
+    """R8. The private profile keeps only the file name, email and run-link rules: the private submodule's own files may
+    name the private application and hold its identifiers."""
     public = profile == "public"
     findings = []
 
@@ -291,9 +259,9 @@ def privacy(document: Document, *, live: bool, profile: str = "public") -> list[
         targets = link_targets(line) + URL.findall(line)
         if public and any(private_link(document.path, target) for target in targets):
             add(number, f"links into private/; only {ALLOWED_PRIVATE_LINK} may be linked")
-        if live and RUN_LINK.search(line):
+        if RUN_LINK.search(line):
             add(number, "links an Actions run; handoff files keep no run-ID ledger")
-        if public and live and UUID.search(line):
+        if public and UUID.search(line):
             add(number, "has a UUID-like version identifier; handoff files keep no Worker version ledger")
     return findings
 
@@ -318,71 +286,58 @@ def root_rules(document: Document) -> list[Finding]:
             )
         if BACKTICKED_SHA.search(line):
             findings.append(
-                Finding(document.path, number, "R2", "has a backticked commit SHA; release records go to the archives")
+                Finding(document.path, number, "R2", "has a backticked commit SHA; release records stay in Actions")
             )
     return findings
 
 
-def header_rules(document: Document, *, archive: bool) -> list[Finding]:
-    rule = "R7" if archive else "R5"
-    kind = "archive" if archive else "handoff file"
+def header_rules(document: Document) -> list[Finding]:
     header = parse_header(document.lines)
     findings = []
 
     def add(number: int, message: str) -> None:
-        findings.append(Finding(document.path, number, rule, message))
+        findings.append(Finding(document.path, number, "R5", message))
 
-    required = ("Branch", "Status", "Archived") if archive else ("Branch", "Status", "Updated")
+    for key, expected in OLD_LINES.items():
+        for value, number in header.get(key, [])[:1]:
+            if value != expected:
+                add(
+                    number,
+                    "is a note about a branch; a pull request's description is its record. Delete the note, or keep "
+                    "only what stays open after the merge",
+                )
+                return findings
     values: dict[str, tuple[str, int]] = {}
     for key in HEADER_KEYS:
         entries = header.get(key, [])
         if len(entries) > 1:
-            add(entries[1][1], f"repeats `{key}:`; a {kind} has one")
+            add(entries[1][1], f"repeats `{key}:`; a note has one")
         if entries:
             values[key] = entries[0]
-        elif key in required:
+        elif key in REQUIRED:
             add(0, f"needs a `{key}:` line before its first section")
-    if "Archived" in values and not archive:
-        add(values["Archived"][1], "has `Archived:`; only archives under docs/history/handoff/ carry it")
-    branch = values.get("Branch")
-    if branch and branch[0] != NONE and not valid_branch(branch[0]):
-        add(branch[1], "needs `Branch:` to be a branch name other than main, or none")
-    status = values.get("Status")
-    statuses = ARCHIVE_STATUSES if archive else ACTIVE_STATUSES
-    if status and status[0] not in statuses:
-        add(status[1], "needs `Status:` to be one of " + ", ".join(statuses))
-    if not archive and branch and status and branch[0] == NONE and status[0] != "follow-up":
-        add(branch[1], "has `Branch: none`, which goes only with `Status: follow-up`")
-    for key in ("Updated", "Archived"):
-        if key in values and not valid_date(values[key][0]):
-            add(values[key][1], f"needs `{key}:` to be a date, YYYY-MM-DD")
+    if "Updated" in values and not valid_date(values["Updated"][0]):
+        add(values["Updated"][1], "needs `Updated:` to be a date, YYYY-MM-DD")
     if "Area" in values and parse_areas(values["Area"][0]) is None:
         add(values["Area"][1], "needs `Area:` to be comma-separated lowercase slugs (e.g. `kv-store, storage`)")
     if "Check" in values and not valid_check(values["Check"][0]):
         add(
             values["Check"][1],
             "needs `Check:` to start with `actions: <workflow> since=YYYY-MM-DD`, `healthz: https://...`, "
-            "`file-absent: <path>`, or `owner: <action>`",
+            "`file-absent: <path>`, `agent: <what to look at>` or `owner: <step>`",
         )
-    if not archive and status and status[0] == "follow-up":
-        if "Area" not in values:
-            add(0, "needs an `Area:` line before its first section for `Status: follow-up`")
-        if "Check" not in values:
-            add(0, "needs a `Check:` line before its first section for `Status: follow-up`")
     return findings
 
 
 def check(
     root: Document | None,
     handoffs: list[Document],
-    archives: list[Document],
     *,
     handoff_entries: Sequence[str] = (),
-    archive_entries: Sequence[str] = (),
     profile: str = "public",
 ) -> list[Finding]:
-    """All findings. `handoff_entries`/`archive_entries` are other names found in those directories; `profile` is
-    "public" for this repository and "private" for the private submodule's own files."""
+    """All findings. `handoff_entries` are other names found in handoff/; `profile` is "public" for this repository
+    and "private" for the private submodule's own files."""
     if profile not in PROFILES:
         raise ValueError("unknown profile")
     findings: list[Finding] = []
@@ -390,32 +345,7 @@ def check(
         findings.append(Finding(ROOT_NAME, 0, "R0", "is missing"))
     else:
         findings += root_rules(root)
-        findings += privacy(root, live=True, profile=profile)
-
-    archived_slugs: dict[str, str] = {}
-    for document in archives:
-        name = posixpath.basename(document.path)
-        if posixpath.dirname(document.path) == LEGACY_ARCHIVE_DIR and LEGACY_ARCHIVE_NAME.fullmatch(name):
-            findings += privacy(document, live=False, profile=profile)
-            continue
-        match = ARCHIVE_NAME.fullmatch(name)
-        if posixpath.dirname(document.path) != ARCHIVE_DIR or not match or len(match[2]) + 3 > MAX_NAME:
-            findings.append(
-                Finding(document.path, 0, "R7", f"is not an archive name; use {ARCHIVE_DIR}/<YYYY-MM-DD>-<slug>.md")
-            )
-            findings += privacy(document, live=False, profile=profile)
-            continue
-        archived_slugs.setdefault(match[2], document.path)
-        findings += header_rules(document, archive=True)
-        archived = header_value(document.lines, "Archived")
-        if archived and valid_date(archived) and archived != match[1]:
-            line = parse_header(document.lines)["Archived"][0][1]
-            findings.append(Finding(document.path, line, "R7", "needs `Archived:` to equal the date in its name"))
-        if not valid_date(match[1]):
-            findings.append(Finding(document.path, 0, "R7", "has no valid date in its name"))
-        findings += privacy(document, live=False, profile=profile)
-    for entry in archive_entries:
-        findings.append(Finding(entry, 0, "R7", f"is not an archive; {ARCHIVE_DIR}/ holds <YYYY-MM-DD>-<slug>.md only"))
+        findings += privacy(root, profile=profile)
 
     for entry in handoff_entries:
         findings.append(
@@ -435,7 +365,7 @@ def check(
                     f"is not allowed; {HANDOFF_DIR}/ holds only BUILD.bazel and <slug>.md files",
                 )
             )
-            findings += privacy(document, live=True, profile=profile)
+            findings += privacy(document, profile=profile)
             continue
         if not HANDOFF_NAME.fullmatch(name) or len(name) > MAX_NAME:
             findings.append(
@@ -449,41 +379,10 @@ def check(
             )
         size = len(document.data)
         if size > HANDOFF_MAX_BYTES:
-            findings.append(
-                Finding(document.path, 0, "R4", f"is {size} bytes; a handoff file is at most {HANDOFF_MAX_BYTES}")
-            )
-        findings += header_rules(document, archive=False)
-        slug = name.removesuffix(".md")
-        if slug in archived_slugs:
-            findings.append(
-                Finding(
-                    document.path,
-                    0,
-                    "R7",
-                    f"uses a slug already archived as {shown(archived_slugs[slug])}; "
-                    "archive this file too or start a new slug",
-                )
-            )
-        findings += privacy(document, live=True, profile=profile)
+            findings.append(Finding(document.path, 0, "R4", f"is {size} bytes; a note is at most {HANDOFF_MAX_BYTES}"))
+        findings += header_rules(document)
+        findings += privacy(document, profile=profile)
     return findings
-
-
-def root_rules_enforced(profile: str = "public") -> bool:
-    """Whether this profile's root rules (R1/R2) are errors: each root has its own switch."""
-    if profile not in PROFILES:
-        raise ValueError("unknown profile")
-    return PRIVATE_ROOT_RULES_ENFORCED if profile == "private" else ROOT_RULES_ENFORCED
-
-
-def split(
-    findings: list[Finding], enforce_root: bool | None = None, *, profile: str = "public"
-) -> tuple[list[Finding], list[Finding]]:
-    """(errors, warnings): root rules are warnings until the profile's switch (ROOT_RULES_ENFORCED for the public
-    root, PRIVATE_ROOT_RULES_ENFORCED for the private submodule's) is True."""
-    enforce = root_rules_enforced(profile) if enforce_root is None else enforce_root
-    errors = [finding for finding in findings if enforce or finding.rule not in ROOT_RULES]
-    warnings = [finding for finding in findings if not enforce and finding.rule in ROOT_RULES]
-    return errors, warnings
 
 
 def read(path: Path, display: str | None = None) -> Document:
@@ -514,31 +413,21 @@ def tree_files(repo: Path, directory: str) -> tuple[list[Document], list[str]]:
     return documents, entries
 
 
-def from_repo(repo: Path) -> tuple[Document | None, list[Document], list[Document], list[str], list[str]]:
-    """The working tree's root, handoff files, archives and directory entries that are not regular files."""
+def from_repo(repo: Path) -> tuple[Document | None, list[Document], list[str]]:
+    """The working tree's root, notes and directory entries that are not regular files."""
     root_path = repo / ROOT_NAME
     root = read(root_path, ROOT_NAME) if root_path.is_file() else None
     handoffs, handoff_entries = tree_files(repo, HANDOFF_DIR)
     handoffs = [document for document in handoffs if document.path != HANDOFF_BUILD]
-    archives = []
-    legacy = repo / LEGACY_ARCHIVE_DIR
-    if legacy.is_dir():
-        for entry in sorted(legacy.glob("handoff-*.md")):
-            archives.append(read(entry, f"{LEGACY_ARCHIVE_DIR}/{entry.name}"))
-    archived, archive_entries = tree_files(repo, ARCHIVE_DIR)
-    return root, handoffs, archives + archived, handoff_entries, archive_entries
+    return root, handoffs, handoff_entries
 
 
-def report(findings: list[Finding], files: int, out: TextIO | None = None, *, profile: str = "public") -> int:
+def report(findings: list[Finding], files: int, out: TextIO | None = None) -> int:
     out = out or sys.stdout
-    errors, warnings = split(findings, profile=profile)
-    switch = "PRIVATE_ROOT_RULES_ENFORCED" if profile == "private" else "ROOT_RULES_ENFORCED"
-    for finding in warnings:
-        print(f"warning: {finding} (advisory until {switch})", file=out)
-    for finding in errors:
+    for finding in findings:
         print(f"error: {finding}", file=out)
-    print(f"handoff check: {files} files, {len(errors)} errors, {len(warnings)} warnings", file=out)
-    return 1 if errors else 0
+    print(f"handoff check: {files} files, {len(findings)} errors", file=out)
+    return 1 if findings else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -549,9 +438,6 @@ def main(argv: list[str] | None = None) -> int:
         "--handoff", type=Path, nargs="*", default=[], help="every file under handoff/ (R3 refuses all but <slug>.md)"
     )
     parser.add_argument(
-        "--archive", type=Path, nargs="*", default=[], help="every file under docs/history/handoff/ and the dailies"
-    )
-    parser.add_argument(
         "--profile",
         choices=PROFILES,
         default="public",
@@ -559,14 +445,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     arguments = parser.parse_args(argv)
     if arguments.repo:
-        if arguments.root_file or arguments.handoff or arguments.archive:
+        if arguments.root_file or arguments.handoff:
             parser.error("--repo reads the working tree; do not pass files as well")
-        root, handoffs, archives, handoff_entries, archive_entries = from_repo(arguments.repo)
+        root, handoffs, handoff_entries = from_repo(arguments.repo)
     else:
         if not arguments.root_file:
             parser.error("pass --repo or --root-file")
         # Every path is classified and reported relative to the root file's directory, so Bazel's ../<repository>/
-        # runfiles paths for an external repository's files read as handoff/... and docs/history/... too.
+        # runfiles paths for an external repository's files read as handoff/... too.
         base = arguments.root_file.parent
 
         def display(path: Path) -> str:
@@ -574,20 +460,12 @@ def main(argv: list[str] | None = None) -> int:
 
         root = read(arguments.root_file, ROOT_NAME)
         # An empty Bazel glob can expand to one empty argument. check() classifies each path, so a stray or
-        # nested file Bazel's `**` glob passes in is refused (R3/R7) and still scanned for privacy (R8).
+        # nested file Bazel's `**` glob passes in is refused (R3) and still scanned for privacy (R8).
         handoffs = [read(path, display(path)) for path in arguments.handoff if str(path) not in ("", ".")]
         handoffs = [document for document in handoffs if document.path != HANDOFF_BUILD]
-        archives = [read(path, display(path)) for path in arguments.archive if str(path) not in ("", ".")]
-        handoff_entries, archive_entries = [], []
-    findings = check(
-        root,
-        handoffs,
-        archives,
-        handoff_entries=handoff_entries,
-        archive_entries=archive_entries,
-        profile=arguments.profile,
-    )
-    return report(findings, (root is not None) + len(handoffs) + len(archives), profile=arguments.profile)
+        handoff_entries = []
+    findings = check(root, handoffs, handoff_entries=handoff_entries, profile=arguments.profile)
+    return report(findings, (root is not None) + len(handoffs))
 
 
 if __name__ == "__main__":

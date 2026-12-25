@@ -419,6 +419,13 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn('type       = "onetimepin"', identity)
         self.assertNotIn("identity_provider.email", code + (INFRA / "platform.tf").read_text())
 
+    def test_a_sign_in_lasts_a_week_and_goes_straight_to_the_only_provider(self):
+        """But a day where the page hands out keys, and for the assistant's connections, whose clients use OAuth."""
+        code = (INFRA / "access.tf").read_text()
+        day = {key for key, value in hcl_map(code, "owner_apps").items() if 'session = "168h"' not in value}
+        self.assertEqual(day, {"api", "personal-mcp"})
+        self.assertEqual(code.count('auto_redirect_to_identity  = each.key != "personal-mcp"'), 1)
+
     def test_recall_machine_routes_bypass_only_the_exact_upload_path(self):
         """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy and
         the extension's exact upload route alone, never the export routes, the owner API, the UI or the whole host."""
@@ -533,9 +540,9 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]", code)
 
     def test_platform_services_tunnel_routes_data_plane_workloads_by_cluster_dns(self):
-        """The cluster's tunnel routes codex-gateway, kv-store, the Newsletter console read API, the release daemon and
-        the Kubernetes API to in-cluster addresses with their application audiences, and exports only its tunnel ID via
-        sensitive handoff. The host's older tunnel routes nothing, and the hostnames leave it first."""
+        """The cluster's tunnel routes codex-gateway, kv-store, the Newsletter console read API, the platform's status
+        API and the Kubernetes API to in-cluster addresses with their application audiences, and exports only its tunnel
+        ID via sensitive handoff. The host's older tunnel routes nothing, and the hostnames leave it first."""
         code = (INFRA / "platform.tf").read_text()
         tunnel = re.search(
             r'resource "cloudflare_zero_trust_tunnel_cloudflared" "platform_services" \{(.*?)^\}',

@@ -154,9 +154,9 @@ fix = "Fill the app.toml [platform] block and write a [[signals]] card for each 
 
 [[rule]]
 id = "HANDOFF"
-rule = "每个分支维护自己的 handoff/<slug>.md，合并前归档；Status: follow-up 须声明 Area: 与 Check:；公开交接文件不写私有应用名、邮箱或运行标识。"
+rule = "handoff/<slug>.md 只记合并后仍开着的事，须声明 Updated:、Area: 与 Check:，做完就删；进行中和已合并的工作以 PR 说明为记录；公开笔记不写私有应用名、邮箱或运行标识。"
 check = ["tools/handoff/handoff_check.py"]
-fix = "python3 tools/handoff/handoff_check.py --repo . names each file, line and rule (R0–R8)."
+fix = "python3 tools/handoff/handoff_check.py --repo . names each file, line and rule (R0–R5, R8)."
 
 [[rule]]
 id = "DOCS"

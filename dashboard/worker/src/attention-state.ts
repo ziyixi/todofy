@@ -79,28 +79,27 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
 /** Newsletter record batches: a new revision means new records, a lower count alone does not. */
 export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_unknown', 'newsletter_side_effect_unknown'];
 /**
- * The Newsletter status counters of records that may hide an email or a packet: Fleet's side-effect kinds
- * (fleet/worker/src/health.ts DELIVERY_KINDS) as its `unknown_<kind>` counters.
- */
-const SIDE_EFFECT_COUNTERS = ['unknown_delivery', 'unknown_packets'] as const;
-/**
  * Whether a Newsletter batch's own records are gone, by the counters of a fresh status: the inbox's recovery of a batch
  * item (state.ts projectInbox). The strip keeps a dismissed batch through a zero count instead (state.ts
  * attentionResolved), and other records never end a side-effect batch: interrupted activities and workflow attempts
  * alone never warn. A status that does not classify its records counts every one, as Fleet does.
  */
 export function newsletterBatchCleared(code: string, counters: Readonly<Record<string, number>>): boolean {
-  if (
-    code === 'newsletter_side_effect_unknown' &&
-    SIDE_EFFECT_COUNTERS.every((key) => typeof counters[key] === 'number')
-  ) {
-    return SIDE_EFFECT_COUNTERS.every((key) => counters[key] === 0);
-  }
+  // Only an unknown delivery may hide an email (fleet/worker/src/health.ts newsletterOutcomes).
+  if (code === 'newsletter_side_effect_unknown' && typeof counters.unknown_delivery === 'number')
+    return counters.unknown_delivery === 0;
   return counters.unknown_count === 0;
 }
 /** A workflow's failures on main: a new start (failures after a success the reads missed) is a new occurrence. */
 const ACTIONS_FAILED_CODES: readonly string[] = ACTIONS_WORKFLOWS.map((workflow) => workflow.code);
-/** A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it. */
+/** A free allowance almost used up (digest.ts rowCandidates) is something else than one that is only filling. */
+const almostUsedUp = (item: Pick<AttentionItem, 'source' | 'code' | 'severity'>): boolean =>
+  item.source === 'cloudflare' && item.code.endsWith('_high') && item.severity === 'critical';
+
+/**
+ * A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it.
+ * Its severity is no part of it: an error's card gives that, so another card opens nothing that was set aside.
+ */
 export function signature(
   item: Pick<AttentionItem, 'source' | 'code' | 'severity' | 'since' | 'metrics' | 'observed'>,
 ): string {
@@ -116,7 +115,7 @@ export function signature(
     (item.source === 'dashboard' && ACTIONS_FAILED_CODES.includes(item.code))
       ? item.since
       : null;
-  return JSON.stringify([item.severity, item.observed ?? null, counts, completedRun]);
+  return JSON.stringify([item.observed ?? null, almostUsedUp(item) ? [...counts, 'critical'] : counts, completedRun]);
 }
 
 export class AttentionState {

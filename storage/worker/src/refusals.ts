@@ -7,7 +7,8 @@
  * `refused`, the larger day). Counts only: never a key, a digest or a path. A malformed key is not counted: it never
  * looked like one. Kept free of `cloudflare:workers` so Node tests import it.
  */
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import type { SignalFacts } from '@ziyixi/ops-kit';
+import type { SIGNALS } from './signals.ts';
 
 export const REFUSED_KEY = 'machine_refused';
 /** machine_auth_refused from this many refusals in one UTC day. */
@@ -53,9 +54,8 @@ export function noteRefused(kv: Kv, count: unknown, now: number): void {
 export function refusedOps(state: RefusedState | null, now: number) {
   const { today, yesterday } = days(state, now);
   const counters: Record<string, number> = { machine_refused_today: today };
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   const refused = Math.max(today, yesterday);
-  if (refused >= REFUSED_WARN)
-    signals.push({ code: 'machine_auth_refused', severity: Severity.WARNING, metrics: { refused } });
+  if (refused >= REFUSED_WARN) signals.push({ code: 'machine_auth_refused', metrics: { refused } });
   return { counters, signals };
 }

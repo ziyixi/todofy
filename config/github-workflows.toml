@@ -81,14 +81,6 @@ watch = "home"
 overdue_hours = 48
 
 [[workflow]]
-file = "infra-auto-apply.yml"
-repository = "public"
-name = "infra_auto_apply"
-purpose = "Applies infrastructure drift that removes nothing after a reconcile run found it."
-schedule = []
-watch = "home"
-
-[[workflow]]
 file = "private-deploy.yml"
 repository = "public"
 name = "private_lane"
@@ -118,7 +110,7 @@ watch = "home"
 file = "settings.yml"
 repository = "public"
 name = "settings"
-purpose = "Writes a changed run-time setting, the monthly model budget or the ops policy with its paths, where its app reads it."
+purpose = "Writes a changed run-time setting, the monthly model budget or the ops policy with its paths, where its app reads it, and moves the private main to the commit that main pins."
 schedule = ["27 * * * *"]
 watch = "home"
 overdue_hours = 30
@@ -148,7 +140,7 @@ redispatch_hours = 40
 file = "dependency-audit.yml"
 repository = "public"
 name = "dependency_audit"
-purpose = "Daily OSV-Scanner check of the locked Node, Python and Go dependencies."
+purpose = "Daily OSV-Scanner check of the locked Node, Python and Go dependencies; also caches the browsers' Ubuntu packages."
 schedule = ["41 7 * * *"]
 watch = "home"
 overdue_hours = 48
@@ -168,7 +160,7 @@ redispatch_hours = 192
 file = "account-drill.yml"
 repository = "public"
 name = "account_drill"
-purpose = "Weekly rebuild of this commit for a synthetic new Cloudflare account, then the tests it affects."
+purpose = "Weekly rebuild of this commit for a synthetic new Cloudflare account, then every test it affects."
 schedule = ["41 10 * * 4"]
 watch = "home"
 overdue_hours = 216

@@ -15,17 +15,17 @@
   },
   "signals": [
     {
+      "code": "backup_failed",
+      "severity": "warning",
+      "metrics": {}
+    },
+    {
       "code": "backup_stale",
-      "severity": "critical",
+      "severity": "warning",
       "metrics": {
         "age_seconds": 345600,
         "has_backup": 1
       }
-    },
-    {
-      "code": "backup_failed",
-      "severity": "warning",
-      "metrics": {}
     }
   ],
   "counters": {
