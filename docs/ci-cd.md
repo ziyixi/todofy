@@ -45,15 +45,22 @@ also has `redispatch_hours`: once its newest run on `main` that a schedule start
 dispatched, is older than that, Deploy's job `schedules` (`.github/scripts/redispatch.py`, after every CI run on `main`
 and hourly) dispatches it on `main` and logs `REDISPATCH_STARTED`. Home counts that run like a scheduled one, so a
 skipped schedule runs within a few hours of its bound instead of waiting for the next one, and `overdue_hours` remains
-the alarm when even that does not happen (at least six hours after `redispatch_hours`).
+the alarm when even that does not happen (at least six hours after `redispatch_hours`). [Settings](#settings) has the
+shortest bound, two hours, because it also looks for a Home that stopped.
 
 When GitHub finds no machine for a job within about 15 minutes, it cancels the job before its first step and the run
 fails although nothing of it ran (about half the macOS jobs in December 2026). Home reports that as `actions_no_runner`
 and not as a failed workflow, and the same Deploy job runs the failed jobs of such a run again (`RERUN_STARTED`): only
 the workflow's newest run that no person started (nothing older when that one was cancelled), an hour after its first
 attempt and two hours after each later one, for three days after the run was created (`RERUN_GIVEN_UP` after that). A run
-in which a job failed or ran out of time on its machine is never started again by itself; a gate that only started once
-the other jobs were over, and failed because of the job without a machine, does not count. No paid runner stands in for
+in which a job failed by itself is never started again; a gate that only started once the other jobs were over, and
+failed because of the job without a machine, does not count.
+
+A job that reaches its `timeout-minutes` is cancelled, and GitHub then calls the whole run cancelled, just as when a
+person or a newer run stops it. Home and the Deploy job tell them apart by the job's length, which is just over that job's
+own limit (Home's copy of the list carries each job's limit). Home reports the run as failed, and the Deploy
+job runs its failed jobs again once, straight away: a machine that hung is gone by then, and what takes too long fails
+again and stays failed (`RERUN_GIVEN_UP … at_limit=1`). No paid runner stands in for
 GitHub's own.
 
 | I want to | Use |

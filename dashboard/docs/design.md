@@ -150,7 +150,8 @@ whoever dispatched it, and the website's release is the relay's evidence. Up to 
 whose kept run failed, those read least recently, are read again on each tick right after the read in turn, so a
 failure that a later run fixed recovers within a tick or two; the reads left go on in turn, so a new failure or a missed
 schedule shows within a few ticks too. A failed run a read finds has its jobs read once
-([`run-jobs.ts`](../worker/src/run-jobs.ts)), at most `ACTIONS_JOB_READS_MAX` (two) a tick; so a tick makes at most
+([`run-jobs.ts`](../worker/src/run-jobs.ts)), and so has a cancelled one that may have reached a time limit (below), at
+most `ACTIONS_JOB_READS_MAX` (two) a tick; so a tick makes at most
 `ACTIONS_CALLS_PER_TICK` (eight) GETs, in `outboundPerTick()`. A failed read ends the tick's reads, but one of jobs only
 leaves them unknown until the workflow's next read. Only the runs GitHub starts by itself (`push`,
 `schedule`, `workflow_run`) count, and a run of theirs that someone dispatches is neither a failure nor a recovery; an
@@ -170,6 +171,12 @@ While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_
 `workflow_id` and `jobs_failed`; `since` the first failure after the last success, which a failed re-run keeps), until a
 later run succeeds. Its item names the failed jobs and steps (`failed_job`, `failed_step`, `failed_job_2` …), so the
 place is known without opening GitHub.
+
+GitHub cancels a job that reaches its `timeout-minutes` and calls the whole run cancelled, as it does when a person or a
+newer run stops it. The jobs tell them apart: one that ran on its machine for just over its own limit (`limit_minutes`
+in the bundled copy, by the job's name) was ended by it. Such a run counts as `timed_out`, and its item names that job
+first; any other cancelled run is passed over and not asked about again, and a run out of time is found behind it. Deploy starts the failed jobs of a run out of time
+again once ([CI/CD](../../docs/ci-cd.md)), and a success then closes the item.
 
 A run that failed only because GitHub found no machine for a job (it cancels such a job after about 15 minutes, before
 its first step; a gate that fails after it counts as its consequence) is no failure of the workflow. While that is a
@@ -878,10 +885,18 @@ ten minutes from a run's last call.
   restore drops the document.
 
 **When Home itself stops**, nothing above works. Every finished round writes its time into a row of Home's D1
-(`round-stamp.ts`), and the hourly [Settings](../../docs/ci-cd.md#settings) workflow on GitHub reads it
-([`deploy/watch-home.ts`](../deploy/watch-home.ts)). Two hours after the last round it starts the same task with the same
-token and a text of its own (`home_down`), once in six hours while Home stays down. The run then looks for the cause
-without Home: the last release, its checks and its logs.
+(`round-stamp.ts`), and two sides read it ([`home-down.ts`](../worker/src/home-down.ts)):
+
+- The Worker's cron handler after every round, outside the `HomeState` object. So a round that fails or hangs is noticed
+  two hours after the last good one.
+- The [Settings](../../docs/ci-cd.md#settings) workflow on GitHub ([`deploy/watch-home.ts`](../deploy/watch-home.ts)), for
+  a Worker or a cron trigger that does not run at all. GitHub really starts its hourly schedule every three to eight
+  hours, and Deploy starts it once its last run is two hours old, so this side comes some hours later.
+
+Two hours after the last round they start the same task with the same token and a text of its own (`home_down`), once in six
+hours while Home stays down; the row `home_round_woken` holds that for both, and is written before the call, so they never
+both send one. They do not read the agent mode, which stands in the object that may have stopped. The run then looks for
+the cause without Home: the last release, its checks and its logs.
 
 **The owner's decisions** (`gate-owner.ts`). `owner_done` (the step is taken), `answer` (yes or no to a run's question),
 `note`, `shelve` until a day within the policy's bound, `close` with a reason. Three things only Home takes, with the

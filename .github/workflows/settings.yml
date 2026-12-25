@@ -9,8 +9,10 @@ name: Settings
 # private commit that main pins and what that commit's apps let a code change name. The Home job first moves the private
 # main forward to that commit when it is not there yet; the hourly run catches up a move that failed.
 #
-# The same hourly job looks at Home from outside: every finished round of Home writes a row beside those settings, and
-# when the last one is two hours old the job starts Claude's repair run, which Home itself cannot do any more.
+# The same job looks at Home from outside: every finished round of Home writes a row beside those settings, and when the
+# last one is two hours old the job starts Claude's repair run. Home's own cron trigger does the same every half hour;
+# this is for a Home that does not run at all. GitHub starts the hourly run three to eight hours apart, so Deploy starts
+# it again after two (redispatch_hours in config/github-workflows.toml).
 on:
   push:
     branches: [main]
@@ -98,10 +100,14 @@ jobs:
             /dashboard/deploy/push-settings.ts
             /dashboard/deploy/watch-home.ts
             /dashboard/worker/src/guardrails/wake-call.ts
+            /dashboard/worker/src/home-down.ts
             /dashboard/worker/src/round-stamp.ts
             /dashboard/wrangler.toml
             /tools/service-catalog/signals.py
             /tools/settings/d1-settings.mts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Read the private commit main pins
         id: pin
         run: echo "revision=$(git rev-parse HEAD:private)" >> "$GITHUB_OUTPUT"
@@ -114,9 +120,6 @@ jobs:
           ssh-key: ${{ secrets.TODOFY_PRIVATE_LEDGER_KEY }}
           history: commit
           branch: advance
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
       # The generator prints only its fixed codes and the script only the setting's name and outcome.
       - name: Write the ops policy
         env:
@@ -135,14 +138,11 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/private-signals.json"' EXIT
           env -u CLOUDFLARE_API_TOKEN python3 tools/service-catalog/signals.py --private private --output "$RUNNER_TEMP/private-signals.json"
           node dashboard/deploy/push-settings.ts --private-signals "$RUNNER_TEMP/private-signals.json" --revision "$PRIVATE_REVISION"
-      # Whatever the steps above did: a refused setting must not hide that Home stopped. The token starts that one task and
-      # reads nothing; the script prints only its fixed codes.
+      # Whatever the steps above did: a refused setting or a failed checkout must not hide that Home stopped. The token
+      # starts that one task, which the policy written above names, and reads nothing; the script prints only its fixed codes.
       - name: Wake the repair run when Home stopped
-        if: ${{ !cancelled() && steps.private.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           REPAIR_WAKE_TOKEN: ${{ secrets.DASHBOARD_REPAIR_WAKE_TOKEN }}
-        run: |
-          trap 'rm -f "$RUNNER_TEMP/ops-policy.json"' EXIT
-          env -u CLOUDFLARE_API_TOKEN -u REPAIR_WAKE_TOKEN python3 private/ops/generate.py generate --output "$RUNNER_TEMP/ops-policy.json"
-          node dashboard/deploy/watch-home.ts --policy "$RUNNER_TEMP/ops-policy.json"
+        run: node dashboard/deploy/watch-home.ts
