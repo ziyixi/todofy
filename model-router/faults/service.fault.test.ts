@@ -17,7 +17,7 @@ import {
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { pauseFaults, statusFaults } from '@ziyixi/service-test/status';
 import { claude, codex } from './providers.ts';
 
 const BATCH = {
@@ -87,4 +87,5 @@ programsFaults(
   (test) => onCall(claude.route(test)).willByDefault(claude.fine),
 );
 statusFaults('model-router', ['DB']);
+pauseFaults('pause_background_callers');
 backupFaults({ copies: null });

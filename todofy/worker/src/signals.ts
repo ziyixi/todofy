@@ -2,7 +2,6 @@
 export const SIGNALS = {
   attention: 'now',
   backup_active: 'nothing',
-  backup_disabled: 'nothing',
   backup_failed: 'later',
   backup_stale: 'later',
   due_backlog: 'now',

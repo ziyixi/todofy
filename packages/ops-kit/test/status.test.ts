@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import {
+  causeMetrics,
   accessSignals,
   activeShed,
   GUARD_KEYS,
@@ -78,6 +79,26 @@ describe('the status pieces', () => {
     expect(uiUrl('Synthetic.Example.com')).toBeUndefined();
     expect(uiUrl(null)).toBeUndefined();
     expect(uiUrl('synthetic.example.com', '/_/')).toBe('https://synthetic.example.com/_/');
+  });
+
+  it('says why things failed by the codes of the app, the most frequent first, and no more than fit', () => {
+    expect(causeMetrics([])).toEqual({});
+    expect(
+      Object.entries(
+        causeMetrics([
+          ['timeout', 1],
+          ['HTTP-error', 2],
+          [null, 4],
+          ['', 1],
+          ['timeout', 2],
+        ]),
+      ),
+    ).toEqual([
+      ['cause_timeout', 3],
+      ['cause_http_error', 2],
+    ]);
+    const many = Array.from({ length: 20 }, (_, index) => [`code_${index.toString()}`, index] as const);
+    expect(Object.values(causeMetrics(many))).toEqual([19, 18, 17, 16, 15, 14, 13, 12]);
   });
 });
 

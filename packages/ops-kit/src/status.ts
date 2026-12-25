@@ -56,6 +56,25 @@ export function statusSignal<const Code extends string>(
 export const flagMetrics = (names: readonly string[]): Record<string, number> =>
   Object.fromEntries(names.map((name) => [name, 1]));
 
+/** How many of a signal's numbers may say why: the contract allows 12 in all. */
+const CAUSES_SHOWN = 8;
+/**
+ * Why, as a signal's metrics: `cause_<code>` with how many of the things that failed it holds for, the most frequent
+ * first. A code is one of the app's own, never text from outside. Whoever repairs the error reads the status and not
+ * the app's data, so the code is what tells them where to look.
+ */
+export function causeMetrics(
+  failed: Iterable<readonly [code: string | null | undefined, count: number]>,
+): Record<string, number> {
+  const causes = new Map<string, number>();
+  for (const [code, count] of failed) {
+    if (code === null || code === undefined || code === '') continue;
+    const name = `cause_${code.toLowerCase().replace(/[^a-z0-9]+/gu, '_')}`.slice(0, 64);
+    causes.set(name, (causes.get(name) ?? 0) + count);
+  }
+  return Object.fromEntries([...causes].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, CAUSES_SHOWN));
+}
+
 /**
  * The signals of the owner's login: `access_not_configured` while `problems` names a setting that keeps every owner
  * request from being verified (@ziyixi/worker-kit owner-service `accessProblems`), each a metric of 1, so the report

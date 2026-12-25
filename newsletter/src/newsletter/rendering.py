@@ -31,7 +31,6 @@ _KIND_LABELS = {
     "context": "背景与观察",
 }
 _DATED = re.compile(r"\d{1,2}/\d{1,2}(?:\s|$)")
-_OPEN_LEGEND = "○ 不是你自己做的才要处理"
 # Headings above each run of same-subject stories; the first one leads alone.
 _LEAD_GROUP = "头条"
 _GROUP_LABELS = {
@@ -111,14 +110,11 @@ def _source_links(references: list[types.Payload]) -> list[types.Payload]:
 
 
 def _chips(names: list[str]) -> list[types.Payload]:
-    """Names that each start with a mark (● or ○); none when any does not."""
-    marks = {name[:1] for name in names}
-    if not marks <= {"●", "○"}:
+    """Names that each start with the mark ●; none when any does not."""
+    if not all(name.startswith("●") for name in names):
         return []
-    if len(marks) == 1:
-        # One mark on every name tells nothing apart, so it goes.
-        return [{"text": name[1:], "open": False} for name in names]
-    return [{"text": name, "open": name.startswith("○")} for name in names]
+    # A template frozen with an earlier run still asks whether one is open.
+    return [{"text": name[1:], "open": False} for name in names]
 
 
 def personal_rows(items: list[types.Payload]) -> types.Payload:
@@ -279,13 +275,8 @@ def render_edition(
         personal["meta"] = " · ".join(meta)
         personal["provenance"] = " · ".join(provenance)
         personal.update(personal_rows(personal["items"]))
-        personal["legend"] = (
-            _OPEN_LEGEND
-            if any(
-                chip["open"] for r in personal["rows"] for chip in r["chips"]
-            )
-            else ""
-        )
+        # Only a template frozen with an earlier run still draws it.
+        personal["legend"] = ""
     edition = edition_context(draft, packets, figures)
     draft = edition["draft"]
     fixture = bool(

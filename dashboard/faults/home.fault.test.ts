@@ -2,11 +2,8 @@
  * Home while the apps it watches, its own stores or Storage are silent, slow or wrong: the production bundle with its
  * real Durable Object, D1 and R2. Every app of app.toml's `[[dependencies]]` takes its turn, a new one by itself.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import {
-  act,
   blackhole,
   delay,
   expect,
@@ -16,73 +13,17 @@ import {
   reply,
   serviceTest,
   untilUtc,
-  waitFor,
   type Action,
   type BindingCall,
-  type Dependency,
   type RawReply,
   type RunningService,
-  type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { fakeBackupCopies } from '@ziyixi/service-test/storage';
+import { allHealthy, approvedPolicy, apps, healthy, HOME, MINUTE, publishPolicy, ready, round } from './support.ts';
 
-const MINUTE = 60_000;
-const ROUND = 30 * MINUTE;
 const TICKED = /"event":"tick","ran":true/u;
-
-/** The dependencies whose state Home reads on every round, and the app each one answers for. */
-const apps = ({ dependencies }: ServiceTestContext): { readonly app: string; readonly binding: string }[] =>
-  dependencies
-    .filter(({ service }) => service === 'ops.v1.OpsService')
-    .map(({ id, name }: Dependency) => ({ app: id.replaceAll('_', '-'), binding: name }));
-
-/** A healthy app's answers: its state, nothing deferred, and no canary under way. */
-const healthy = (app: string): Action<BindingCall, unknown> =>
-  act(({ method }) =>
-    method === 'status'
-      ? reply({
-          version: 'ops-v1',
-          app,
-          generated_at: new Date().toISOString(),
-          health: 'ok',
-          modes: { maintenance: false },
-          guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-          signals: [],
-          counters: {},
-          last_backup_at: null,
-          ui_url: `https://${app}.example.com/`,
-          capabilities: [],
-        })
-      : fail('unavailable'),
-  );
-
-/** Every app healthy, the website never synced and Storage taking copies, until a test says otherwise. */
-function allHealthy(context: ServiceTestContext): void {
-  for (const { app, binding } of apps(context)) onCall(context.binding(binding)).willByDefault(healthy(app));
-  onCall(context.binding('WEBSITE_SYNC')).willByDefault(fail('unavailable'));
-  fakeBackupCopies(context.binding('BACKUP_COPIES'));
-}
-
-/** The first scheduled tick arms recovery, even when there is nothing to pull. Access is tested separately. */
-async function ready(service: RunningService): Promise<void> {
-  await service.cron('*/30 * * * *');
-  await waitFor(
-    async () => {
-      await service.advanceClock(1000);
-      await service.call({ binding: 'HOME', object: 'home-v1' }, 'view', 'home', false, null);
-    },
-    { timeout: 10_000 },
-  );
-}
-
-/** One round, as the cron trigger runs it half an hour after the one before. */
-async function round(service: RunningService): Promise<void> {
-  await service.advanceClock(ROUND);
-  await service.cron('*/30 * * * *');
-}
 
 /** What the last round found, by app: no error, or its code. */
 async function errors(service: RunningService): Promise<Record<string, string | undefined>> {
@@ -209,34 +150,20 @@ serviceTest('asks the website for one sync when its answer was lost, and learns 
   expect(sent.calls).toBe(1);
 });
 
-/** The synthetic ops policy, approved, with a scheduled task for Home to start; compiled as the generator does. */
-function approvedPolicy(): string {
-  const file = new URL('../worker/test/fixtures/ops-policy.json', import.meta.url);
-  const { ops, policy, reserved_apps } = JSON.parse(readFileSync(file, 'utf8')) as {
-    readonly ops: unknown;
-    readonly policy: { readonly fix_run: object };
-    readonly reserved_apps: unknown;
-  };
-  const fix_run = { ...policy.fix_run, wake_task: 'trig_synthetic01' };
-  const body = { ops, policy: { ...policy, fix_run }, reserved_apps };
-  const end = { status: 'approved', version: 1 };
-  const sha256 = createHash('sha256')
-    .update(JSON.stringify({ ...body, ...end }))
-    .digest('hex');
-  return JSON.stringify({ ...body, sha256, ...end });
-}
+/** An approved policy with a scheduled task for Home to start. */
+const wakingPolicy = (): string =>
+  approvedPolicy((policy) => ({ ...policy, fix_run: { ...policy['fix_run'], wake_task: 'trig_synthetic01' } }));
 
 serviceTest('opens repair_unanswered once Home called the repair run twice and nobody came', async (context) => {
   allHealthy(context);
   const task = context.mockHost('https://api.anthropic.com', 'POST', '/v1/claude_code/routines/trig_synthetic01/fire');
   onCall(task).willByDefault(reply<unknown, RawReply>({ status: 200 }));
   const service = await context.start({ timeScale: 0.1, env: { REPAIR_WAKE_TOKEN: 'synthetic_repair_wake_token' } });
-  await service.sql('DB', "INSERT INTO settings VALUES ('ops_policy', ?, 'synthetic', 0)", approvedPolicy());
+  await publishPolicy(service, wakingPolicy());
   await ready(service);
   // The owner raised the agent's switch on Home, which takes their passkey.
   const raised = { value: 'allow_t1', at: Date.now(), via: 'home', reason: 'synthetic' };
-  const home = { binding: 'HOME', object: 'home-v1' };
-  await service.call(home, 'putDoc', 'ops_switches', { agent_mode: raised }, Date.now());
+  await service.call(HOME, 'putDoc', 'ops_switches', { agent_mode: raised }, Date.now());
   const open = async () => (await service.client(DashboardUiService).listOpsItems({})).opsItems.map(({ code }) => code);
 
   // A new key is tried once with nothing to repair, and a second time when no run came.

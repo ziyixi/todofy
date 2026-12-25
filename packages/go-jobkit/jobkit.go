@@ -384,12 +384,8 @@ type RequestOptions struct {
 	Transport Transport
 }
 
-// Request sends an HTTP request with User-Agent: personal-cloud-job/1 and bounded retries on retryable statuses.
-func Request(url string, opts RequestOptions) (Response, error) {
-	return RequestContext(context.Background(), url, opts)
-}
-
-// RequestContext is Request until ctx ends: that stops the attempt under way, and none follows it.
+// RequestContext sends an HTTP request with User-Agent: personal-cloud-job/1 and bounded retries on retryable
+// statuses, until ctx ends: that stops the attempt under way, and none follows it.
 func RequestContext(ctx context.Context, url string, opts RequestOptions) (Response, error) {
 	method := opts.Method
 	if method == "" {

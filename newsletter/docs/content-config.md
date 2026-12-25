@@ -229,7 +229,7 @@ User-Agent 按维基媒体政策写明公开仓库地址。不用 In the news（
 校验会离线渲染完整和可选栏目缺席两种输入，检查章节、图表解释、来源、阅读卡、私人事件和用量页脚没有丢失。
 每条新闻的 `section.group`（题材小标题，同题材只在第一条给出）、
 `section.sources`（按网站名列出的来源）和 `section.figure`（四种小图，见[工作流](workflow.md#选什么怎样讲清楚)）
-都要画出来；个人事项用 `personal.rows`（左侧的时间或类别、正文、并排的名称）、`personal.legend` 和 `personal.coming`（接下来几天，左侧是日期），位置不限，用量页脚仍在最后。
+都要画出来；个人事项用 `personal.rows`（左侧的时间或类别、正文、并排的名称）和 `personal.coming`（接下来几天，左侧是日期），位置不限，用量页脚仍在最后。
 使用 email-safe 表格和内联样式；不依赖 JavaScript、远程字体或邮件客户端不一致支持的折叠组件。
 
 模板热更新只用于绑定整期运行的邮件。纯渲染不再提供HTTP入口；`rendering.render_edition()`

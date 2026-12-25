@@ -64,6 +64,7 @@ unittest_test(
 unittest_test(
     name = "test_observe",
     srcs = ["test_observe.py"],
+    data = ["//platform:released_manifests"],
     imports = [
         ".",
         "..",

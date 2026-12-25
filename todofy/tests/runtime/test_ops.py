@@ -70,7 +70,7 @@ def test_status_validates_and_carries_no_mail_content(stack: OpsStack) -> None:
         "ok",
         ["canary_consumer", "guard", "op_catalog"],
     )
-    assert [s["code"] for s in status["signals"]] == ["backup_disabled"]
+    assert [s["code"] for s in status["signals"]] == []
     assert set(status["modes"]) == {"maintenance", "processing_paused", "backup_active"}
     assert status["counters"]["received_24h"] >= 1
     assert status["ui_url"] == "https://todofy.localhost/"

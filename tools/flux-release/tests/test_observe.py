@@ -1,12 +1,13 @@
 """observe.py and compare.py: a release counts only once the status API reports its own Pod running."""
 
 import json
+import re
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from compare import compare, never_released
+from compare import PAUSE_SECONDS, compare, never_released
 from evidence import write_evidence
 from observe import observe
 from release_identity import UNITS
@@ -14,6 +15,8 @@ from synthetic import DIGEST, OLD, SOURCE, Answers, node, status, target, worklo
 from transport import ReleaseFailure
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
+ROOT = Path(__file__).absolute().parents[3]
+GRACE = re.compile(r"terminationGracePeriodSeconds: (\d+)")
 ARTIFACT = "sha256:" + "d" * 64
 
 
@@ -76,6 +79,14 @@ class Compare(unittest.TestCase):
         answers = Answers(stopping, stopping, node())
         self.assertEqual(compare(status(answers)), ([], []))
         self.assertEqual(answers.calls, 3)
+
+    def test_no_service_may_stop_longer_than_it_is_waited_for(self):
+        manifests = [path.read_text() for unit in UNITS for path in (ROOT / "platform/k3s" / unit).glob("*.yaml")]
+        longest = max(int(found) for text in manifests for found in GRACE.findall(text))
+        others = [workload(unit) for unit in UNITS if unit != "codex-gateway"]
+        stopping = node(*others, replace(workload("codex-gateway"), process_state="starting"))
+        answers = Answers(*[stopping] * (longest // PAUSE_SECONDS), node())
+        self.assertEqual(compare(status(answers)), ([], []))
 
     def test_a_new_service_before_its_first_release_is_not_waited_for(self):
         records = {unit: {"kind": "vps", "source": "a" * 40} for unit in UNITS}

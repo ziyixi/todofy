@@ -18,7 +18,8 @@
       "code": "items_rejected",
       "severity": "critical",
       "metrics": {
-        "count": 3
+        "count": 3,
+        "cause_invalid_item": 3
       }
     },
     {

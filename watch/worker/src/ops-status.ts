@@ -19,6 +19,7 @@
 import { GuardLevel, type GuardState } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import {
+  causeMetrics,
   guardAnswer,
   guardInForce,
   setGuardRows,
@@ -89,17 +90,23 @@ interface WatchCounts {
   broken: number;
   failing: number;
   brokenSince: number | null;
+  /** Why the last check of each broken watch failed: how many watches by failure code. */
+  causes: Map<string, number>;
 }
 
 function watchCounts(store: Store): WatchCounts {
-  const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null };
-  for (const row of store.all<{ state: string; failures: number; failure_start: number | null }>(
-    `SELECT state, failures, failure_start FROM watches`,
-  )) {
+  const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null, causes: new Map() };
+  for (const row of store.all<{
+    state: string;
+    failures: number;
+    failure_start: number | null;
+    last_failure: string | null;
+  }>(`SELECT state, failures, failure_start, last_failure FROM watches`)) {
     if (row.state === 'active') out.active++;
     else if (row.state === 'paused') out.paused++;
     else if (row.state === 'broken') {
       out.broken++;
+      if (row.last_failure !== null) out.causes.set(row.last_failure, (out.causes.get(row.last_failure) ?? 0) + 1);
       if (row.failure_start !== null)
         out.brokenSince = Math.min(out.brokenSince ?? row.failure_start, row.failure_start);
     }
@@ -119,7 +126,13 @@ function stateSignals(
   const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
   const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (watches.broken > 0)
-    signals.push(signal('watches_broken', { count: watches.broken }, watches.brokenSince ?? undefined));
+    signals.push(
+      signal(
+        'watches_broken',
+        { count: watches.broken, ...causeMetrics(watches.causes) },
+        watches.brokenSince ?? undefined,
+      ),
+    );
   // The scheduler: no pass for twice the idle interval while there is something to check. status() arms a missing
   // alarm itself (state.ts), so this stays up only while passes fail or never run.
   const ranAt = Number.isFinite(lastAlarm) && lastAlarm > 0 ? lastAlarm : null;

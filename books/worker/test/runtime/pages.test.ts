@@ -144,10 +144,12 @@ it('takes only a picture it can send on, from the converter that has the book', 
     }),
     duplex: 'half',
   } as RequestInit);
+  // Read at once: the Worker closes this connection, and an answer left unread is lost with it.
+  const answers: [number, unknown][] = [[early.status, await early.json()]];
   const complete = await h.completePicture(pagePath(), lease, oversized);
-  for (const answer of [early, complete]) {
-    const rejection: unknown = await answer.json();
-    expect(answer.status).toBe(400);
+  answers.push([complete.status, await complete.json()]);
+  for (const [status, rejection] of answers) {
+    expect(status).toBe(400);
     expect(reasonOf(rejection)).toBe('BAD_REQUEST');
     expect(rejection).toMatchObject({ error: { message: 'the picture has no length, or is too large' } });
   }

@@ -3,8 +3,8 @@
 Each case is a small, valid resource and the code of the validation that must refuse it first (the API server reports
 the first refused validation), or "" when the policy must admit it. Every validation has at least one case. Two
 places answer the same cases: platform/tests/admission_policy (the Python mirror, admission.py) and the clean-host drill
-(the real CEL on a node that runs the workloads, by server-side dry runs). The drill runs in its own workflow, not in
-the CI gate.
+(the real CEL on a node that runs the workloads, by server-side dry runs), which the CI gate requires of a branch that
+changes a VPS service or this policy (docs/ci-cd.md, "The clean VPS drill").
 
 Standard library only: the drill imports it with the runner's own Python.
 """

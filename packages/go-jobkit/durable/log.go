@@ -97,27 +97,54 @@ func (l *jobLog) owe(job Job, at time.Time) error {
 	return logError(err)
 }
 
-// owed brings the job's slots up to now and returns the open ones that are still to run, oldest first.
-func (l *jobLog) owed(job Job, now time.Time) ([]Record, error) {
+// ask owes a run on demand. The scheduled slots before it come first: the newest known slot is where the next look
+// starts to list them. A job seen for the first time owes no past.
+func (l *jobLog) ask(job Job, now time.Time) error {
+	fresh, firstSeen, err := l.fresh(job, now)
+	if err != nil {
+		return err
+	}
+	if firstSeen {
+		fresh = nil
+	}
+	for _, at := range append(fresh, now) {
+		if err := l.owe(job, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fresh lists the scheduled slots up to now that the log does not have yet; of a job seen for the first time only the
+// newest.
+func (l *jobLog) fresh(job Job, now time.Time) (slots []time.Time, firstSeen bool, err error) {
 	schedule, err := job.schedule()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	newest, ok := newestSlot(schedule, now)
-	if !ok {
-		return nil, nil
-	}
-	fresh, firstSeen := []time.Time{newest}, false // a job seen for the first time owes no past
 	var last string
 	err = l.db.QueryRow("SELECT slot FROM job_slots WHERE job = ? ORDER BY slot DESC LIMIT 1", job.ID).Scan(&last)
-	if err == nil {
-		known, timeErr := slotTime(last)
-		if timeErr != nil {
-			return nil, timeErr
+	if errors.Is(err, sql.ErrNoRows) {
+		if newest, ok := newestSlot(schedule, now); ok {
+			slots = append(slots, newest)
 		}
-		fresh = slotsAfter(schedule, known, now)
-	} else if firstSeen = errors.Is(err, sql.ErrNoRows); !firstSeen {
-		return nil, logError(err)
+		return slots, true, nil
+	}
+	if err != nil {
+		return nil, false, logError(err)
+	}
+	known, err := slotTime(last)
+	if err != nil {
+		return nil, false, err
+	}
+	return slotsAfter(schedule, known, now), false, nil
+}
+
+// owed brings the job's slots up to now and returns the open ones that are still to run, oldest first.
+func (l *jobLog) owed(job Job, now time.Time) ([]Record, error) {
+	fresh, firstSeen, err := l.fresh(job, now)
+	if err != nil {
+		return nil, err
 	}
 	for _, at := range fresh {
 		if err := l.owe(job, at); err != nil {

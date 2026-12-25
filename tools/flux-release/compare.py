@@ -16,14 +16,13 @@ from collections.abc import Collection
 from pathlib import Path
 
 from cloud_profile import load_profile
+from observe import DRAINING_SECONDS
 from release_identity import UNITS, workload_key
 from status import Status, connect, current, settled
 from transport import ReleaseFailure
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
 ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
-# A Newsletter that is stopping has up to half an hour to finish its step.
-TIMEOUT_SECONDS = 2100
 PAUSE_SECONDS = 30
 # The file that holds releases.json of the deploy-state branch (tools/deploy-state/README.md).
 RELEASES = "DEPLOY_RELEASES"
@@ -39,7 +38,7 @@ def _missing(item: pb.WorkloadStatus | None) -> bool:
 
 
 def compare(
-    status: Status, unrecorded: Collection[str] = (), timeout: float = TIMEOUT_SECONDS
+    status: Status, unrecorded: Collection[str] = (), timeout: float = DRAINING_SECONDS
 ) -> tuple[list[str], list[str]]:
     """The services that do not run their release, after giving them `timeout` to, and those of `unrecorded` that are
     not there at all, which nobody waits for."""

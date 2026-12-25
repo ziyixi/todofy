@@ -1,7 +1,7 @@
 /**
  * An app's backup as 备份 and its page show it (docs/design.md "Home's pages"), from what the app itself reports:
- * ops-v1's `last_backup_at` and its backup signals (`backup_active`, `backup_failed`, `backup_stale`,
- * `backup_disabled`), and for Home its own GetBackupStatus (common.backup.v1); its second copy and newest verification as GetBackupOverview
+ * ops-v1's `last_backup_at` and its backup signals (`backup_active`, `backup_failed`, `backup_stale`),
+ * and for Home its own GetBackupStatus (common.backup.v1); its second copy and newest verification as GetBackupOverview
  * answers them (components/AppSections.tsx BackupExtraFacts). Nothing is inferred: an app that reports no backup is
  * 没有报告, not 正常.
  */
@@ -40,7 +40,6 @@ export function appBackup(card: AppDetail | undefined): BackupState {
   if (signal('backup_stale')) return { label: '备份过旧', tone: 'warn', at, note: null };
   if (signal('backup_failed'))
     return { label: '上次失败', tone: 'warn', at, note: at === null ? null : '之前的完整备份仍在。' };
-  if (signal('backup_disabled')) return { label: '未启用', tone: 'neutral', at, note: null };
   if (at !== null) return { label: '正常', tone: 'ok', at, note: null };
   return { label: NOT_REPORTED, tone: 'neutral', at: null, note: '这个应用不报告备份。' };
 }

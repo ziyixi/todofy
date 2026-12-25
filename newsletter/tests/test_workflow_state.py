@@ -924,9 +924,7 @@ async def test_dag_pipeline_collect_next_handles_outer_timeout_and_store_errors(
     assert runs.get(second["id"])["error_code"] == "workflow_storage"
 
 
-def test_dag_pipeline_archive_candidates_handles_empty_and_populated_pools(
-    store, tmp_path
-):
+def test_an_edition_marks_the_candidates_its_stories_cite(store, tmp_path):
     sample.install(tmp_path / "config")
     settings = newsletter_settings.Settings(
         data_dir=tmp_path / "data",
@@ -957,31 +955,34 @@ def test_dag_pipeline_archive_candidates_handles_empty_and_populated_pools(
         node for node in definition.nodes if node.type == "deduplicate"
     )
 
-    # Empty candidate pool returns early without archiving a packet
     pipeline.repository.output = lambda _run_id, _node_id: {"candidates": []}
-    pipeline.archive_candidates(run, definition, [], [])
-    assert (
-        store.db.execute(
-            "SELECT * FROM workflow_archives WHERE run_id=?", (run["id"],)
-        ).fetchone()
-        is None
-    )
+    pipeline.mark_used_candidates(run, definition, [], [])
 
-    # Populated candidate pool marks used candidates and writes index packet
-    cand = workflow_content.candidate(
-        id="cand-1", url="https://example.org/paper-1"
+    # A full pool: more candidates than one packet has room for sources.
+    pool = [
+        workflow_content.candidate(
+            id=f"cand-{number}", url=f"https://example.org/paper-{number}"
+        )
+        for number in range(40)
+    ]
+    state.remember(pool, "2026-09-06")
+    pipeline.repository.output = lambda _run_id, _node_id: {"candidates": pool}
+    cited = workflow_state.packet(store, "pkt-1")
+    cited["content"]["sources"][0]["url"] = "https://example.org/paper-7"
+    unused = workflow_state.packet(store, "pkt-2")
+    unused["content"]["sources"][0]["url"] = "https://example.org/paper-8"
+    stored = store.db.execute("SELECT COUNT(*) FROM packets").fetchone()[0]
+    pipeline.mark_used_candidates(
+        run, definition, [cited["id"]], [cited, unused]
     )
-    state.remember([cand], "2026-09-06")
-    pipeline.repository.output = lambda _run_id, _node_id: {
-        "candidates": [cand]
+    marks = {
+        item["id"]: item["disposition"] for item in state.history("2026-09-07")
     }
-    pkt = workflow_state.packet(store, "pkt-1")
-    pkt["content"]["sources"][0]["url"] = "https://example.org/paper-1"
-    pipeline.archive_candidates(run, definition, [pkt["id"]], [pkt])
-    archived = store.db.execute(
-        "SELECT * FROM workflow_archives WHERE run_id=?", (run["id"],)
-    ).fetchone()
-    assert archived is not None and archived["packet_id"]
+    assert len(marks) == 40
+    assert {key for key, mark in marks.items() if mark == "used"} == {"cand-7"}
+    assert (
+        store.db.execute("SELECT COUNT(*) FROM packets").fetchone()[0] == stored
+    )
     prog = pipeline.graph_progress(run["id"])
     assert prog["id"] == definition.id
     assert any(n["id"] == dedup_node.id for n in prog["nodes"])

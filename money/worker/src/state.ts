@@ -40,6 +40,8 @@ const answer = objectApi<ApiState>(
 /** What the Ops status reads (ops-status.ts). */
 export interface StateReport extends StoreReport {
   readonly feedTime: number | null;
+  /** Why the newest hand-over that was refused was; null when none was since the last accepted one. */
+  readonly refusal: string | null;
 }
 
 export class MoneyState extends DurableObject<Env> {
@@ -91,7 +93,8 @@ export class MoneyState extends DurableObject<Env> {
   }
 
   report(): StateReport {
-    return { feedTime: this.api.store.feedTime(), ...this.api.backup.report(Date.now()) };
+    const { store, backup } = this.api;
+    return { feedTime: store.feedTime(), refusal: store.refusal()?.code ?? null, ...backup.report(Date.now()) };
   }
 
   override fetch(request: Request): Promise<Response> {

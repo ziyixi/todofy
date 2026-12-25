@@ -93,7 +93,9 @@
         "code": "watches_broken",
         "severity": "critical",
         "metrics": {
-          "count": 2
+          "count": 2,
+          "cause_http_error": 1,
+          "cause_selector_miss": 1
         },
         "since": "2026-09-26T14:00:00Z"
       },

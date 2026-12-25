@@ -22,7 +22,8 @@ const MAX_ARCHIVE_BYTES = 9 * 1024 * 1024;
 const DAY_S = 86_400;
 /** How long the two applications behind the newsletter's routes get, as ../../app.toml declares. */
 const NEWSLETTER_NOTES_MS = 10_000;
-const NEWSLETTER_ARCHIVE_MS = 60_000;
+/** A write there may take almost that long; given up earlier, it is sent again while the first still runs. */
+const NEWSLETTER_ARCHIVE_MS = 110_000;
 
 /**
  * The UTC hour (YYYY-MM-DDTHH) in which the core last answered a failed Basic login with 429.

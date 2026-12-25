@@ -26,7 +26,7 @@ Unknown hosts and paths return 404 without a DO call. Hosts are matched lowercas
 from its headers is cancelled; a body forwarded to the core/assets is not consumed twice.
 
 Every call of the core ends within a limit (`gateway/worker/src/coordinator.ts`): 60 s, and 210 s where a report may be
-computed for the request. The relays to Personal MCP (10 s) and the notes application (60 s) have the limits `app.toml`
+computed for the request. The relays to Personal MCP (10 s) and the notes application (110 s) have the limits `app.toml`
 declares. A call that fails or does not answer in time is `unavailable` (503), which Mail Hero and the newsletter repeat.
 
 ### 2.1 Hooks hosts

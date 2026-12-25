@@ -1,6 +1,6 @@
 /** What the platform sees of its server while the cluster, Newsletter or Fleet hangs, answers nonsense or is gone. */
 import { createHmac } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RuntimeService } from '@ziyixi/proto/platform/runtime/v1/runtime_service_pb';
 import {
@@ -101,6 +101,13 @@ serviceTest('says a workload runs what was released', async ({ mockRoute, start 
   expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
   // The page names another service, so it says nothing about this one.
   expect(await workload(service, 'codex-gateway')).toEqual(['running', 'unknown', 'unknown']);
+});
+
+serviceTest('says so without a disk of its own', async ({ mockRoute, start }) => {
+  server(mockRoute);
+  const service = await start();
+  expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
+  expect(await readdir(service.dataDir)).toEqual([]);
 });
 
 serviceTest('answers in time that it does not know while the cluster hangs', async ({ mockRoute, start, limits }) => {
