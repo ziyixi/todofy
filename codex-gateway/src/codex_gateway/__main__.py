@@ -12,13 +12,14 @@ from ziyixi_tracing import App, Traced, start
 from codex_gateway.app import create_app
 from codex_gateway.modelrouter import ModelExecutor
 
-# A conversation lives only in this process, so a stop waits for the open ones. The Pod's grace period
+# A conversation lives only in this process, so a stop waits for the open ones. Its turns too: once the server stops
+# listening it answers nobody, and the next Pod starts only after this one. The Pod's grace period
 # (codex-gateway/app.toml, stop_seconds) covers this wait and one longest turn after it.
 DRAIN_SECONDS = 1800
 
 
 class Server(uvicorn.Server):
-    """After a stop signal it keeps serving, new conversations included, until none is open."""
+    """After a stop signal it keeps serving, new calls included, until no conversation is open and no turn runs."""
 
     def __init__(self, config: uvicorn.Config, executor: ModelExecutor) -> None:
         super().__init__(config)
@@ -30,7 +31,7 @@ class Server(uvicorn.Server):
             return False
         if self.stop_at is None:
             self.stop_at = time.monotonic() + DRAIN_SECONDS
-        return self.force_exit or not self.executor.contexts or time.monotonic() >= self.stop_at
+        return self.force_exit or not self.executor.busy() or time.monotonic() >= self.stop_at
 
 
 def serve(app: App, executor: ModelExecutor) -> None:

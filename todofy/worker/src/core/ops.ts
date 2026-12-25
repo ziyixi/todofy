@@ -274,7 +274,6 @@ export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
       ...mailSignals(facts, oldestAge),
       ...budgetSignals(facts),
       ...kept.signals,
-      ...(backup === null ? [statusSignal('backup_disabled')] : []),
       ...(backupActive ? [statusSignal('backup_active')] : []),
       ...holdSignals(facts),
     ],

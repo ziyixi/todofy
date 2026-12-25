@@ -11,7 +11,7 @@ export const REPORT_KEY_ID = 'primary';
 export const FRESH_MS = 10 * 60_000;
 export const MISSING_MS = 20 * 60_000;
 /** The kinds every engine counts; one that counts others names them alike. */
-const UNKNOWN_KINDS = ['interrupted_activities', 'packets', 'workflow_attempts', 'delivery'];
+const UNKNOWN_KINDS = ['interrupted_activities', 'workflow_attempts', 'delivery'];
 const KIND = /^[a-z][a-z0-9_]{0,39}$/;
 
 function validNewsletter(report: Report['newsletter']): boolean {

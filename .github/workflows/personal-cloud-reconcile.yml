@@ -336,7 +336,7 @@ jobs:
     needs: context
     if: needs.context.outputs.enabled == 'true' && vars.VPS_DEPLOY_ENABLED == 'true' && needs.context.outputs.operation != 'record'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60 # compare.py waits up to 50
     environment: production
     permissions:
       contents: read

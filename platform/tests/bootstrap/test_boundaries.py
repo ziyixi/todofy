@@ -131,7 +131,7 @@ class BootstrapBoundaries(unittest.TestCase):
             item for item in documents("../platform/platform-runtime.yaml") if item["kind"] == "Deployment"
         ]
         pod = deployment["spec"]["template"]["spec"]
-        # The owner of the state volume's files.
+        # The image's own user, which reads the token that the init container prepared.
         self.assertEqual((pod["securityContext"]["runAsUser"], pod["securityContext"]["runAsGroup"]), (10001, 10001))
         self.assertEqual([item["name"] for item in pod["volumes"] if "hostPath" in item], [])
 
@@ -193,9 +193,11 @@ class BootstrapBoundaries(unittest.TestCase):
                         for item in container.get("volumeMounts", [])
                         if not item.get("readOnly")
                     }
-                    self.assertTrue(
-                        writable,
-                        f"{manifest.name}:{resource['metadata']['name']}:{container['name']} has no writable mount",
+                    # The status daemon alone writes nothing: it reads the cluster anew for every answer.
+                    self.assertEqual(
+                        bool(writable),
+                        container["name"] != "platform-runtime",
+                        f"{manifest.name}:{resource['metadata']['name']}:{container['name']}: writable {writable}",
                     )
                     if resource["metadata"]["name"].startswith("kv-store"):
                         self.assertIn("/tmp", writable)

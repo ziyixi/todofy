@@ -14,7 +14,15 @@ const NOW = Date.parse('2026-11-28T12:00:00Z');
 
 /** The answer of a working store that received an export a minute ago and binds no backup, but for `facts`. */
 function status(facts: Partial<AppFacts> = {}): ReturnType<typeof appStatus> {
-  const working = { ingest: true, receivedAt: NOW - 60_000, requests: 1200, failed: 3, archivedDays: 40, lateDays: 0 };
+  const working = {
+    ingest: true,
+    receivedAt: NOW - 60_000,
+    requests: 1200,
+    failed: 3,
+    archivedDays: 40,
+    lateDays: 0,
+    archiveFailure: null,
+  };
   const copy = copyFacts({} as never);
   const idle = { restoring: false, unrestored: null, backup: null, verify: null, copy };
   const answer = appStatus({ ...working, ...idle, ...facts }, NOW);
@@ -55,6 +63,10 @@ describe('the ops-v1 status', () => {
       ['backup_stale', 'warning'],
       ['second_copy_stale', 'warning'],
     ]);
+    expect(status({ lateDays: 2, archiveFailure: 'archive_storage_error' }).signals[0]?.metrics).toEqual({
+      days: 2,
+      cause_archive_storage_error: 1,
+    });
     expect(status({ restoring: true })).toMatchObject({ health: 'down', modes: { maintenance: true } });
   });
 });

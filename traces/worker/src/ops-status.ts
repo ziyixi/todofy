@@ -7,7 +7,7 @@
  * maintenance_mode (the archive's index is being restored) and the backup's and its second copy's.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
-import { joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
+import { causeMetrics, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type { StateReport } from './state.ts';
 import { SIGNALS } from './signals.ts';
@@ -41,7 +41,9 @@ export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
         },
         signals: [
           ...ingestSignals(facts, now),
-          ...(facts.lateDays >= LATE_DAYS ? [statusSignal('archive_late', { days: facts.lateDays })] : []),
+          ...(facts.lateDays >= LATE_DAYS
+            ? [statusSignal('archive_late', { days: facts.lateDays, ...causeMetrics([[facts.archiveFailure, 1]]) })]
+            : []),
         ],
       };
       return { modes: { maintenance: facts.restoring }, ...joinParts(app, storeReport(facts, now)) };

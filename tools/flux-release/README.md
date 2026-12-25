@@ -24,9 +24,9 @@ its backoff, and a revert on `main` goes back.
 
 After a green `main` and once a day, Personal cloud reconcile runs `compare.py`: it names a service whose running Pod is
 not the release its own objects name. Flux puts such a service back by itself, so nothing here repairs it. It gives a
-service that is being replaced up to 35 minutes, but does not wait for one that is not there and has no release on record
-(`releases.json` of the [deploy-state](../deploy-state/README.md) branch): a new service's first release may still be
-under way or waiting for a retry. It is printed as `VPS_WORKLOAD_UNRELEASED` and is no drift.
+service that is being replaced up to 50 minutes (matching `observe.py`), but does not wait for one that is not there and
+has no release on record (`releases.json` of the [deploy-state](../deploy-state/README.md) branch): a new service's first
+release may still be under way or waiting for a retry. It is printed as `VPS_WORKLOAD_UNRELEASED` and is no drift.
 
 To add a service: `[deployment]` in its `app.toml`, which its manifests, its Flux release and its CI and Deploy jobs are
 written from ([Releasing to the VPS](../../docs/service-kit.md#releasing-to-the-vps)).

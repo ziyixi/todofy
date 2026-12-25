@@ -367,7 +367,8 @@ class TodofyArchive:
         username: str,
         password: str,
         *,
-        timeout: float = 60,
+        # Longer than Todofy waits for the notes application (110 s).
+        timeout: float = 115,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._origin = newsletter_todofy.validate_todofy_configuration(

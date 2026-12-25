@@ -148,7 +148,6 @@ Each entry has one status kind:
 | --- | --- |
 | `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (the keys of `fleet/worker/src/signals.ts`, with each app's own errors), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
-| `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
 | `none` | No direct Home status method for this entry; it must not imply health. Always declared: `reason` and a Chinese one-line `note` of at most 40 characters. `binding_pending`: the app answers its own `Ops` entrypoint and a later Home release binds it (the only `none` that may declare operations; Home reaches them once bound); `via_fleet`: a VPS application whose state Fleet's status shows |
 
@@ -348,6 +347,11 @@ A plugin's cards are in the `plugin.toml` beside its code (`packages/<name>/` or
 uses the plugin has them, so a shared error is written once. A plugin's card marked `extra` is only for the apps that ask for it.
 An app takes such a card, or another app's, with `from = "<plugin or app>"` and `code`, and writes only the fields that
 differ. Where a shared card's operation is not one the app has, its repair is `claude`.
+
+The app's own log is out of reach of whoever repairs it, so a signal carries the reason in its numbers: `cause_<code>`,
+the error code the app itself recorded, with how often it met it (`causeMetrics` in
+[ops-kit](../packages/ops-kit/README.md)). A code is a word of the code, never an address, a name or a message. An
+error whose code says it all needs none.
 
 Home's own cards are in `dashboard/app.toml`: about itself (`source` left out), about the account (`source =
 "cloudflare"`) and about any app (`source = "*"`, such as an app that cannot be reached). An app that can report nothing

@@ -16,7 +16,7 @@ import {
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { pauseFaults, statusFaults } from '@ziyixi/service-test/status';
 import { normalizeUrl, pageIdOf } from '../shared/url.ts';
 import { FakeDropbox } from '../worker/test/runtime/fake-dropbox.ts';
 
@@ -154,3 +154,4 @@ programsFaults('RecallUiApi', RecallUiService, {
     }),
 });
 statusFaults('recall', []);
+pauseFaults('pause_capture');

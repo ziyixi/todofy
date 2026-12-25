@@ -19,6 +19,7 @@ import newsletter.notes_archive as notes_archive
 import newsletter.reader_notes as reader_notes
 import newsletter.todofy as todofy
 import newsletter.workflow.pipeline as pipeline
+import newsletter.workflow.story_recipe as story_recipe
 
 APP = pathlib.Path(__file__).resolve().parents[1] / "app.toml"
 ORIGIN = ("https://todofy.example.com", "synthetic", "synthetic-password")
@@ -29,7 +30,11 @@ def declared(name):
         item["id"]: item
         for item in tomllib.loads(APP.read_text())["dependencies"]
     }[name]
-    return found["attempt_ms"] / 1000, found["deadline_ms"] / 1000
+    return (
+        found["attempt_ms"] / 1000,
+        found["deadline_ms"] / 1000,
+        found["attempts"],
+    )
 
 
 @pytest.fixture
@@ -47,10 +52,12 @@ def waits(monkeypatch):
 
 async def test_a_model_turn_and_its_context(waits, tmp_path):
     asked = []
+    turns = []
 
     async def router(call):
         asked.append(call.timeout_seconds)
         if call.path.endswith(":generate"):
+            turns.append(call.path)
             raise models.ModelRouterError("UNAVAILABLE")
         return models.HttpResult(200, b"{}")
 
@@ -67,7 +74,10 @@ async def test_a_model_turn_and_its_context(waits, tmp_path):
     }
     with pytest.raises(errors.EditorError):
         await editor.execute("{}", schema, "Synthetic", tmp_path)
-    assert (max(asked), max(waits)) == declared("model_router")
+    attempt, deadline, attempts = declared("model_router")
+    assert (max(asked), max(waits), len(turns)) == (attempt, deadline, attempts)
+    # The wait for a context that could not be opened ends with the node.
+    assert deadline == story_recipe.MAX_NODE_SECONDS
 
 
 async def test_every_call_of_todofy(waits):
@@ -88,4 +98,7 @@ async def test_every_call_of_todofy(waits):
     digest = todofy.Todofy(*ORIGIN, time_zone="UTC", transport=transport)
     await digest.fetch(datetime.datetime.now(datetime.UTC).date().isoformat())
     assert len(asked) >= 4
-    assert (max(asked), max(waits)) == declared("todofy")
+    assert (max(asked), max(waits)) == declared("todofy")[:2]
+    # A copy outlasts the 110 s its relay waits for the notes application: one
+    # given up earlier is sent again while the first is still being written.
+    assert max(asked) > 110

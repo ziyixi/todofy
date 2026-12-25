@@ -14,7 +14,6 @@ import model_router_client as models
 import newsletter.collection.instructions as newsletter_collection_instructions
 import newsletter.collection.repository as repository
 import newsletter.content_config as content_config
-import newsletter.contracts as contracts
 import newsletter.diagnostics as diagnostics
 import newsletter.editor as newsletter_editor
 import newsletter.settings as newsletter_settings
@@ -427,35 +426,30 @@ class DagPipeline:
             run["id"], state="editing", edition_id=edition["id"], error_code=""
         )
         try:
-            self.archive_candidates(
+            self.mark_used_candidates(
                 run, definition, required, result["packets"]
             )
         except Exception as exc:  # noqa: BLE001
-            # Isolate this run or optional tail without logging payloads.
+            # The edition stands; only later runs' view of the pool suffers.
             diagnostics.record_failure(
                 _LOGGER,
-                phase="workflow_archive",
+                phase="candidate_history",
                 error=exc,
                 reference=run["id"],
             )
-            self.state.archive_result(
-                run["id"], error_code="candidate_archive_failed"
-            )
 
-    def archive_candidates(
+    def mark_used_candidates(
         self,
         run: types.Payload,
         definition: newsletter_workflow_definition.WorkflowDefinition,
         required: list[str],
         packets: list[types.Payload],
     ) -> None:
-        """Archive selected-topic provenance independently of publication."""
+        """Remember which candidates' sources the edition's stories cite."""
         node = next(
             node for node in definition.nodes if node.type == "deduplicate"
         )
         candidates = self.repository.output(run["id"], node.id)["candidates"]
-        if not candidates:
-            return
         source_keys = set().union(
             *(
                 sources.identity_keys({"url": source["url"]})
@@ -464,54 +458,15 @@ class DagPipeline:
                 for source in packet["content"]["sources"]
             )
         )
-        used = [
-            c["id"]
-            for c in candidates
-            if sources.identity_keys(c) & source_keys
-        ]
         self.state.mark(
-            used, "used", "本期正文引用关联的公开来源；不推断读者点击偏好。"
-        )
-        rows = [
-            f"本期 {len(candidates)} 条候选。以下为发现元数据，"
-            "不是已验证研究结论；邮件只采用部分深读材料。"
-        ]
-        for index, candidate in enumerate(candidates, 1):
-            status = (
-                "本期关联采用" if candidate["id"] in used else "候选/继续观察"
-            )
-            rows.append(
-                f"{index}. [{status}] {candidate['title'][:180]}\n"
-                f"{candidate['summary'][:600]}\n"
-                f"为何现在关注：{candidate['why_now'][:300]}\n"
-                f"见来源 {index}；发现元数据尚非结论。"
-            )
-        body = {
-            "title": run["issue_date"] + " · 今日选题池",
-            "body": "\n\n".join(rows),
-            "sources": [
-                {
-                    "id": "candidate-" + str(i),
-                    "title": c["title"][:500],
-                    "url": c["url"],
-                    "excerpt": "发现元数据；未在此页认证研究结论。",
-                    "access_scope": "metadata",
-                    "published_at": c["published_at"],
-                }
-                for i, c in enumerate(candidates, 1)
+            [
+                c["id"]
+                for c in candidates
+                if sources.identity_keys(c) & source_keys
             ],
-            "tags": ["candidate-index", "unverified", "workflow"],
-        }
-        contracts.validate_packet_body(body)
-        packet = self.runs.store.put_packet(
-            {
-                "request_key": run["id"] + ":candidate-index",
-                "workflow_id": "candidate-index",
-                "content": body,
-            },
-            "workflow-index",
+            "used",
+            "本期正文引用关联的公开来源；不推断读者点击偏好。",
         )
-        self.state.archive_result(run["id"], packet_id=packet["id"])
 
     def advance(self) -> bool:
         """Advance frozen editions through publication barriers."""

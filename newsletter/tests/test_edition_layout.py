@@ -120,7 +120,7 @@ DIGEST = {
     "summary": "",
     "items": [
         {"rank": 1, "title": "12:30｜虚构餐厅午餐", "detail": "虚构路 1 号"},
-        {"rank": 2, "title": "授权｜●甲银行　○丁网站", "detail": "凌晨两点"},
+        {"rank": 2, "title": "授权｜●甲银行　●丁网站", "detail": "凌晨两点"},
         {"rank": 3, "title": "12/23 周三｜15:00 虚构取书", "detail": "预约"},
     ],
     "time_window_hours": 24,
@@ -175,7 +175,7 @@ def test_the_personal_block_opens_the_mail_and_subjects_are_named_once(
     rendered,
 ):
     visible = body_text(rendered["html"])
-    order = ["今天与你有关", "12:30", "●甲银行", "○丁网站"]
+    order = ["今天与你有关", "12:30", "甲银行", "丁网站"]
     order += ["接下来几天", "12/23 周三", "15:00 虚构取书"]
     order += ["头条", "虚构第 0 条", "虚构第 1 条", "经济与产业", "科学"]
     places = [visible.index(text) for text in order]
@@ -183,6 +183,24 @@ def test_the_personal_block_opens_the_mail_and_subjects_are_named_once(
     for group in ("头条", "经济与产业", "健康", "科学"):
         assert visible.count(group) == 1
     assert "是什么" not in visible and "为什么" not in visible
+
+
+def test_a_long_name_breaks_inside_its_mark_on_a_phone(source):
+    # As long as a notice without a short name of its own can make it.
+    name = "虚构平台有一次新的登录，请核对是不是你本人操作的"
+    html = rendering.render_edition(
+        draft(["world"]),
+        [packet(0)],
+        ISSUE_DATE,
+        personal_digest={
+            **DIGEST,
+            "items": [{"rank": 1, "title": f"账号｜●{name}", "detail": "合成"}],
+        },
+        template_source=source,
+    )["html"]
+    opening = html[: html.index(name)].rpartition("<span ")[2]
+    assert "display:inline-block" in opening
+    assert "overflow-wrap:anywhere" in opening and "nowrap" not in opening
 
 
 def test_an_ordinary_issue_leaves_no_empty_block(source):
