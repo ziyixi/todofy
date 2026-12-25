@@ -2,6 +2,7 @@ import SwiftUI
 import TasksKit
 
 // feature: focus.still-going
+// ui: focus/still-going
 /// The time to log, chosen while the session asks "Still going?" (planning-ui TimeChoices): one choice for the whole
 /// app, kept by NativeSurfaces. One choice alone is no question, so then nothing shows.
 struct TimeToLog: View {

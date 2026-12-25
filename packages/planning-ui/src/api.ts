@@ -169,6 +169,7 @@ function focusEntry(entry: ApiFocusEntry): FocusEntry {
     source: entry.source === FocusEntry_Source.TIMER ? 'timer' : 'manual',
     area: area(entry.area),
     etag: entry.etag,
+    ...(entry.clockSeconds ? { clockSeconds: entry.clockSeconds } : {}),
   };
 }
 function dayQueue(day: ApiFocusDay): DayQueue {
@@ -176,6 +177,16 @@ function dayQueue(day: ApiFocusDay): DayQueue {
     date: day.day,
     taskIds: day.taskIds,
     completedTaskIds: day.doneTaskIds,
+  };
+}
+/** What "Still going?" (timer-ask.ts) and Pause when away need of a session, each only when Tasks says it. */
+function askFacts(timer: ApiFocusTimer): Partial<NonNullable<FocusState['timer']>> {
+  const sessionStartedAt = isoTime(timer.startTime);
+  return {
+    ...(sessionStartedAt ? { sessionStartedAt } : {}),
+    ...(timer.askAfterSeconds === undefined ? {} : { askAfterSeconds: timer.askAfterSeconds }),
+    ...(timer.suggestedSeconds === undefined ? {} : { suggestedSeconds: timer.suggestedSeconds }),
+    ...(timer.offComputer ? { offComputer: true } : {}),
   };
 }
 function timerSnapshot(timer: ApiFocusTimer, entry?: ApiFocusEntry): TimerSnapshot {
@@ -204,6 +215,7 @@ function timerSnapshot(timer: ApiFocusTimer, entry?: ApiFocusEntry): TimerSnapsh
       elapsedSeconds: timer.savedSeconds,
       ...(timer.targetSeconds ? { mode: 'pomodoro' as const, targetSeconds: timer.targetSeconds } : {}),
       startedAt: isoTime(timer.segmentStartTime) ?? new Date().toISOString(),
+      ...askFacts(timer),
       ...(timer.pauseTime ? { pausedAt: exactTime(timer.pauseTime) } : {}),
       etag: timerEtag,
     },
@@ -591,17 +603,18 @@ function focusActions({
     async readTimer() {
       return timerSnapshot(await tasks.getFocusTimer({ name: 'focusTimer' }));
     },
-    async timer(action, taskId, state, { targetSeconds, area: taskArea, at } = {}) {
+    async timer(action, taskId, state, { targetSeconds, area: taskArea, at, recordedSeconds } = {}) {
       const actions = {
         start: CommandFocusTimerRequest_Action.START,
         pause: CommandFocusTimerRequest_Action.PAUSE,
         resume: CommandFocusTimerRequest_Action.RESUME,
         stop: CommandFocusTimerRequest_Action.STOP,
         finish: CommandFocusTimerRequest_Action.FINISH,
+        keep: CommandFocusTimerRequest_Action.KEEP,
       };
       const start = action === 'start';
       const confirmed = await once(
-        `timer:${action}:${taskId}:${state.timerEtag}:${start ? `${targetSeconds ?? 0}:${wireArea(taskArea)}` : ''}:${at ?? ''}`,
+        `timer:${action}:${taskId}:${state.timerEtag}:${start ? `${targetSeconds ?? 0}:${wireArea(taskArea)}` : ''}:${at ?? ''}:${recordedSeconds ?? ''}`,
         (requestId) =>
           tasks.commandFocusTimer({
             name: 'focusTimer',
@@ -616,6 +629,7 @@ function focusActions({
                 }
               : {}),
             ...(at ? { effectiveTime: timestampFromDate(new Date(at)) } : {}),
+            ...(recordedSeconds === undefined ? {} : { recordedSeconds }),
           }),
       );
       if (!confirmed.timer) throw new Error('The timer could not be read.');

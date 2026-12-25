@@ -20,6 +20,7 @@ import { readableDate } from './PlanningCalendar';
 import { LoggedTime } from './StatusMarks';
 import { words } from './i18n';
 import type { IdlePause } from './useIdlePause';
+import type { TimerAsk } from './useTimerAsk';
 import type {
   Area,
   DayPlan,
@@ -84,6 +85,8 @@ interface Props {
   idlePause?: IdlePause['toggle'];
   /** The away question while it waits: the session's card answers it in Resume's place, as the timer bar does. */
   away?: IdlePause['question'];
+  /** "Still going?" while the session asks: the session's card and the timer bar answer it. */
+  ask?: TimerAsk;
 }
 
 // feature: plan.day-queue
@@ -472,6 +475,7 @@ function DayHero(
       language={language}
       busy={props.busy || Boolean(props.completing?.has(hero.taskId))}
       away={props.away}
+      ask={props.ask}
       onTimer={block(hero.taskId, 0, 'today').onTimer}
       complete={props.complete}
     />
@@ -518,6 +522,7 @@ function blockProps(props: DayProps, facts: DayFacts, targetSeconds: number, her
       else if (task) onTimer(action, taskId, targetSeconds || undefined, effectiveArea(task, plan.tasks));
     },
     away: props.away,
+    ask: props.ask,
     editTask: props.editTask,
     complete: props.complete,
     onOpenTask: props.onOpenTask,

@@ -3,6 +3,7 @@ import { Check, Pause, Play, Square } from 'lucide-react';
 import { duration, elapsed, formattedMinutes } from './domain';
 import { words } from './i18n';
 import type { FocusState, Language } from './model';
+import { askedTime, type TimerAsk } from './useTimerAsk';
 
 type Timer = NonNullable<FocusState['timer']>;
 
@@ -83,7 +84,7 @@ export interface MiniTimerProps {
    */
   clock: Window;
   language: Language;
-  /** Focus with its session; the time shown is `elapsed(focus)`. */
+  /** Focus with its session; the time shown is `elapsed(focus)`, or what a Stop saves while the session asks. */
   focus: FocusState & { timer: Timer };
   /** The step's title; undefined when no step is known, which shows "Focus". */
   title?: string;
@@ -102,15 +103,21 @@ export interface MiniTimerProps {
   onComplete?: () => void;
   /** Pause when away's question, while it waits: it fills the window, with Keep and Discard in the controls' place. */
   away?: { minutes: number; keep: () => void; discard: () => void };
+  /**
+   * "Still going?" while the session asks, after the away question. The window has no room for the choices, so its
+   * buttons name the time chosen on the timer bar or the session card.
+   */
+  ask?: TimerAsk;
 }
 
 // feature: focus.mini-timer
+// feature: focus.still-going
 /**
  * A compact session: task identity, a steady clock, visible controls and logged time against the estimate.
  * The same content reflows down to Chrome's 64px viewport. Only this component ticks once a second.
  */
 export function MiniTimer(props: MiniTimerProps) {
-  const { clock, language, focus, title, estimate, recorded, busy, failed, away } = props;
+  const { clock, language, focus, title, estimate, recorded, busy, failed, away, ask } = props;
   const timer = focus.timer;
   const running = timer.status === 'running';
   useSecondTick(clock, running, timer.startedAt);
@@ -125,6 +132,7 @@ export function MiniTimer(props: MiniTimerProps) {
       data-status={timer.status}
       data-progress={rule.band}
       data-away={away ? '' : undefined}
+      data-ask={ask && !away ? '' : undefined}
       data-failed={failed ? '' : undefined}
       aria-busy={busy}
       style={
@@ -138,11 +146,18 @@ export function MiniTimer(props: MiniTimerProps) {
       }
     >
       <MiniHeading {...props} figures={figures} name={name} />
-      <div className="mini-time" role="timer" aria-label={figures.clockLabel}>
-        {figures.time}
-      </div>
+      {ask ? (
+        <p className="mini-time">
+          {askedTime(ask, focus)} <small>{words(language).toLog}</small>
+        </p>
+      ) : (
+        <div className="mini-time" role="timer" aria-label={figures.clockLabel}>
+          {figures.time}
+        </div>
+      )}
       <MiniControls {...props} name={name} />
-      <MiniFoot language={language} failed={failed} figures={figures} />
+      {/* The rule measures the growing clock, so it leaves while the session asks. */}
+      {(!ask || failed) && <MiniFoot language={language} failed={failed} figures={figures} />}
     </div>
   );
 }
@@ -200,18 +215,30 @@ function miniFigures({
 
 type MiniFigures = ReturnType<typeof miniFigures>;
 
-/** The outcome, then the step and its mode, or the away question in their place. */
+/** The outcome, then the step and its mode, or the away question in their place; the step over "Still going?". */
 function MiniHeading({
   language,
   focus,
   title,
   outcome,
   away,
+  ask,
   figures,
   name,
 }: MiniTimerProps & { figures: MiniFigures; name: string }) {
   const text = words(language);
   const running = focus.timer.status === 'running';
+  if (ask && !away)
+    return (
+      <div className="mini-heading">
+        <p className="mini-outcome" title={name}>
+          {name}
+        </p>
+        <p className="mini-message mini-question" role="status">
+          {ask.question}
+        </p>
+      </div>
+    );
   return (
     <div className="mini-heading">
       {outcome && (
@@ -245,8 +272,42 @@ function MiniHeading({
   );
 }
 
-/** Pause or Resume, Stop and Complete; Keep and Discard while the away question waits. */
-function MiniControls({ language, focus, busy, onTimer, onComplete, away, name }: MiniTimerProps & { name: string }) {
+/** Still going, then Stop and Done with the time they save. */
+function MiniAskControls({
+  ask,
+  language,
+  focus,
+  busy,
+  onTimer,
+  onComplete,
+  name,
+}: MiniTimerProps & { ask: TimerAsk; name: string }) {
+  const text = words(language);
+  const time = askedTime(ask, focus);
+  return (
+    <div className="mini-answers">
+      {ask.keep && (
+        <button type="button" aria-label={`${text.keepGoing}: ${name}`} disabled={busy} onClick={ask.keep}>
+          {text.keepGoing}
+        </button>
+      )}
+      <Control label={text.stopSaving(time)} title={name} busy={busy} onClick={() => onTimer('stop')}>
+        <Square />
+        {time}
+      </Control>
+      {onComplete && (
+        <Control label={text.doneSaving(time)} title={name} busy={busy} onClick={onComplete}>
+          <Check />
+          {time}
+        </Control>
+      )}
+    </div>
+  );
+}
+
+/** Pause or Resume, Stop and Complete; Keep and Discard while the away question waits; else "Still going?"'s answers. */
+function MiniControls(props: MiniTimerProps & { name: string }) {
+  const { language, focus, busy, onTimer, onComplete, away, ask, name } = props;
   const text = words(language);
   const running = focus.timer.status === 'running';
   if (away)
@@ -260,6 +321,7 @@ function MiniControls({ language, focus, busy, onTimer, onComplete, away, name }
         </button>
       </div>
     );
+  if (ask) return <MiniAskControls {...props} ask={ask} />;
   return (
     <div className="mini-controls">
       <Control

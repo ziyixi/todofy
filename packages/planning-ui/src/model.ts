@@ -126,6 +126,8 @@ export interface FocusEntry {
   /** The task's area when the time was logged; it does not follow later changes. */
   area: Area;
   etag: string;
+  /** What its timer counted, when the record holds another time: the owner, or Tasks, said how long it really was. */
+  clockSeconds?: number;
 }
 /** One day's Focus queue in Tasks, with the time records counted on the day. */
 export interface DayPlan {
@@ -231,6 +233,14 @@ export interface FocusState extends DayPlan {
     mode?: 'countup' | 'pomodoro';
     targetSeconds?: number;
     startedAt: string;
+    /** When the session first started (ISO); `startedAt` is its running segment's. */
+    sessionStartedAt?: string;
+    /** Once it counted this long, "Still going?" asks (timer-ask.ts); absent for a pomodoro. */
+    askAfterSeconds?: number;
+    /** What a session that asks is saved with unless the owner says another time. */
+    suggestedSeconds?: number;
+    /** Started away from a computer (a phone's widget), so an idle computer says nothing about it. */
+    offComputer?: boolean;
     /** When a paused session paused (ISO); absent unless paused, and for a pause made before Tasks kept it. */
     pausedAt?: string;
     etag: string;
@@ -281,15 +291,20 @@ export interface PlanUpdate {
   blocked?: boolean;
   singleAction?: boolean;
 }
+/** What a timer command does; `keep` says the owner is still at it, so the question comes later. */
+export type TimerAction = 'start' | 'pause' | 'resume' | 'stop' | 'finish' | 'keep';
 /**
  * A timer command's optional parts. Start takes a pomodoro's `targetSeconds` (none counts up) and an `area`, which
  * stays on the session's record. `at` (ISO) is when a Pause or Resume takes effect, which Tasks moves into its range:
- * a Pause between its running segment's start and now, a Resume between `pausedAt` and now. Without it, now.
+ * a Pause between its running segment's start and now, a Resume between `pausedAt` and now. Without it, now. A Stop's
+ * `recordedSeconds` is how long the session really was, in whole minutes; without it Tasks saves what it counted, or
+ * its suggestion once the session asks.
  */
 export interface TimerOptions {
   targetSeconds?: number | undefined;
   area?: Area | undefined;
   at?: string | undefined;
+  recordedSeconds?: number | undefined;
 }
 export interface PlusActions {
   load: (weekStart?: string) => Promise<PlusData>;
@@ -355,12 +370,7 @@ export interface PlusActions {
   /** Tasks' timer, without rereading task lists. */
   readTimer?: () => Promise<TimerSnapshot>;
   /** One timer command; Start counts on Tasks' today (TimerOptions says what else it may carry). */
-  timer: (
-    action: 'start' | 'pause' | 'resume' | 'stop' | 'finish',
-    taskId: string,
-    focus: FocusState,
-    options?: TimerOptions,
-  ) => Promise<TimerSnapshot>;
+  timer: (action: TimerAction, taskId: string, focus: FocusState, options?: TimerOptions) => Promise<TimerSnapshot>;
   /** One Focus day, with its records and the tasks they name. */
   readFocus: (day: string) => Promise<FocusRange>;
   /** Adds time by hand, on a day no later than Tasks' today. */

@@ -45,6 +45,30 @@ js_library(
 )
 
 js_library(
+    name = "timer-ask",
+    srcs = [":timer-ask.ts"],
+    types = [":timer-ask.ts"],
+    deps = [
+        ":domain",
+        ":i18n",
+        ":model",
+    ],
+)
+
+js_library(
+    name = "useTimerAsk",
+    srcs = [":useTimerAsk.ts"],
+    types = [":useTimerAsk.ts"],
+    deps = [
+        ":domain",
+        ":mail",
+        ":model",
+        ":timer-ask",
+        "//packages/planning-ui:node_modules/react",
+    ],
+)
+
+js_library(
     name = "StatusMarks",
     srcs = [":StatusMarks.tsx"],
     types = [":StatusMarks.tsx"],
@@ -52,6 +76,7 @@ js_library(
         ":domain",
         ":i18n",
         ":model",
+        ":timer-ask",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
     ],
@@ -424,6 +449,7 @@ js_library(
         ":i18n",
         ":model",
         ":plan-updates",
+        ":timer-ask",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
     ],
@@ -459,6 +485,7 @@ js_library(
         ":model",
         ":planning-outcomes",
         ":useIdlePause",
+        ":useTimerAsk",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
     ],
@@ -488,7 +515,9 @@ js_library(
         ":model",
         ":planning-outcomes",
         ":StatusMarks",
+        ":timer-ask",
         ":useIdlePause",
+        ":useTimerAsk",
         "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
@@ -516,6 +545,7 @@ js_library(
         ":planning-outcomes",
         ":row-drag",
         ":useIdlePause",
+        ":useTimerAsk",
         "//packages/planning-ui:node_modules/@dnd-kit/collision",
         "//packages/planning-ui:node_modules/@dnd-kit/dom",
         "//packages/planning-ui:node_modules/@dnd-kit/react",
@@ -550,6 +580,7 @@ js_library(
         ":domain",
         ":i18n",
         ":model",
+        ":useTimerAsk",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
     ],
@@ -604,6 +635,7 @@ js_library(
     srcs = [":App.tsx"],
     types = [":App.tsx"],
     deps = [
+        ":FocusHero",
         ":FocusView",
         ":MiniTimer",
         ":PlanView",
@@ -620,6 +652,7 @@ js_library(
         ":plan-view-state",
         ":planning-outcomes",
         ":useIdlePause",
+        ":useTimerAsk",
         "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
@@ -786,8 +819,10 @@ copied_source_files(
         "planning-outcomes.ts",
         "review-lanes.ts",
         "row-drag.ts",
+        "timer-ask.ts",
         "today.ts",
         "useIdlePause.ts",
+        "useTimerAsk.ts",
         "weekly-review.ts",
     ],
 )

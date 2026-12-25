@@ -36,6 +36,7 @@ body {
 }
 .mini-title,
 .mini-outcome,
+.mini-time,
 .mini-message {
   margin: 0;
   min-width: 0;
@@ -111,6 +112,12 @@ body {
   color: var(--plus-accent);
   cursor: pointer;
 }
+.mini-answers button:has(svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
 .mini-controls button:hover {
   background: color-mix(in srgb, var(--plus-text) 5%, var(--plus-bg));
   color: var(--plus-text);
@@ -182,10 +189,41 @@ body {
   grid-column: 1 / -1;
   font-size: 12px;
 }
+.mini-time small {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--plus-muted);
+}
 .mini-answers {
   grid-area: controls;
   display: flex;
   gap: 10px;
+}
+/* "Still going?": the step, the question, the time to log and the answers, each on its own line, since the answers name
+   the time too. */
+.mini[data-ask] {
+  --time-size: clamp(20px, 18vh, 40px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+}
+.mini[data-ask] .mini-heading {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mini[data-ask] .mini-question {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini[data-ask] .mini-answers {
+  gap: 16px;
+}
+.mini-answers svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
 }
 .mini-error {
   grid-area: foot;
@@ -230,6 +268,10 @@ body {
     min-height: 3px;
   }
   .mini-label {
+    display: none;
+  }
+  /* The answers still say how much is logged. */
+  .mini[data-ask] .mini-time {
     display: none;
   }
   .mini-compact-label {

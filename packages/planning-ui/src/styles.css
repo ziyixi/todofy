@@ -436,18 +436,38 @@
 }
 .plus-timer-bar > small.plus-away-question {
   flex: 0 0 100%;
+}
+.plus-timer-bar .plus-away-question {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--plus-text);
 }
+/* "Still going?" looks the same, with how long it was to the right, or on a line of its own where that is narrow. The
+   row below has no clock, so the step takes its room and the actions stay at the right. */
+.plus-timer-bar > .plus-timer-ask {
+  flex: 0 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 4px;
+}
+.plus-timer-ask ~ .plus-timer-step {
+  flex: 1 1 0;
+}
 .plus-away-answers {
   display: inline-flex;
   gap: 14px;
 }
-/* The bar centres its items: the answers' padding sets their baseline on the time's. */
+/* The bar centres its items: the answers' padding sets their baseline on the time's; beside icons alone, it centres
+   them. */
+.plus-timer-ask ~ .plus-away-answers {
+  --answer-padding: 5px 0 3px;
+}
 .plus-root .plus-away-answers button {
-  padding: 7px 0 1px;
+  padding: var(--answer-padding, 7px 0 1px);
   font-size: 13px;
   font-weight: 500;
   color: var(--plus-accent);
@@ -543,6 +563,10 @@
   }
   .plus-timer-bar > div {
     flex: 1 1 auto;
+  }
+  /* On a phone the choices always take their own line, whatever the question's length. */
+  .plus-timer-ask > .plus-away-question {
+    flex: 0 0 100%;
   }
   .plus-subtitle > span {
     display: none;

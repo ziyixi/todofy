@@ -47,9 +47,10 @@ public enum TimerAsk {
         return min(counted, suggested)
     }
 
-    /// The clock's whole minutes when a record is shorter than its clock ran; nil when there is nothing to say.
+    /// The clock's whole minutes when a record is shorter than its clock ran; nil when there is nothing to say. One
+    /// minute says nothing: All pressed as a minute passes is saved without it.
     public static func clockMinutes(seconds: Int, clockSeconds: Int?) -> Int? {
-        guard let minutes = clockSeconds.map({ $0 / 60 }), minutes * 60 > seconds else { return nil }
+        guard let minutes = clockSeconds.map({ $0 / 60 }), minutes * 60 - seconds > 60 else { return nil }
         return minutes
     }
 

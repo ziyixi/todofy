@@ -237,13 +237,11 @@ final class NativeSurfaces {
 
     // feature: focus.still-going
     /// What `timer` asks at `now`, with the time chosen for it. The counted seconds alone decide, so the question also
-    /// shows once the Mac wakes, without a read.
+    /// shows once the Mac wakes, without a read; "yesterday" goes by the same clock, since the day last read may be over.
     func stillGoing(_ timer: TasksApi.FocusTimer, now: Date) -> TimerAsk.Question? {
-        let planning = PlanningModel.shared
-        let zone = timeZone.isEmpty ? planning.plan.timeZone : timeZone
+        let zone = timeZone.isEmpty ? PlanningModel.shared.plan.timeZone : timeZone
         return TimerAsk.question(
-            timer, counted: timer.counted(now: now), choice: choice,
-            today: planning.today.isEmpty ? TaskDates.today(zone, now: now) : planning.today, timeZone: zone)
+            timer, counted: timer.counted(now: now), choice: choice, today: TaskDates.today(zone, now: now), timeZone: zone)
     }
 
     /// The owner chose how long the session was, `minutes` or TimerAsk.all.

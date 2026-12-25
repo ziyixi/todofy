@@ -417,11 +417,16 @@ web = [
 mac = [
   "tasks/mac/Sources/TasksApp/Planning/FocusPage.swift",
   "tasks/mac/Sources/TasksApp/Planning/FocusBar.swift",
+  "tasks/mac/Sources/TasksApp/Planning/StillGoing.swift",
 ]
 
 [[screen.element]]
 id = "hero"
 title = "The running step in a large card above the day: timer ring (fixtures/ui.json sessionRing) and clock, In focus or Paused, the step's task, Pause, Done and Stop; before a session, the day's first step with Start"
+
+[[screen.element]]
+id = "still-going"
+title = "A session that may be forgotten: Started 13:46. Still going?, the times to log with the suggestion chosen, then Done, Stop and Still going, on the large card and in the small timer; its clock gives way to the time to log"
 
 [[screen.element]]
 id = "settings"

@@ -162,6 +162,24 @@
       "minutes": null
     },
     {
+      "name": "one minute short says nothing: All was pressed as a minute passed",
+      "seconds": 11460,
+      "clockSeconds": 11520,
+      "minutes": null
+    },
+    {
+      "name": "two minutes short names both",
+      "seconds": 11400,
+      "clockSeconds": 11520,
+      "minutes": 192
+    },
+    {
+      "name": "a record made longer than its clock says nothing",
+      "seconds": 12000,
+      "clockSeconds": 11530,
+      "minutes": null
+    },
+    {
       "name": "a record without a clock says nothing",
       "seconds": 2700,
       "clockSeconds": null,

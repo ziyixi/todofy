@@ -38,7 +38,10 @@ host keep the app mounted behind its other pages, where it renders only the runn
 Focus mini timer (a Document Picture-in-Picture window) and keeps them working. `idlePause`/`onIdlePause` are the
 host's per-device Pause when away setting: where the browser has the Idle Detection API, a running count-up
 pauses in Tasks at the moment the owner left, and on return Focus asks whether to count that time
-(`src/idle-pause.ts`, `src/useIdlePause.ts`). `timerSeconds`/`onTimerSeconds` are the
+(`src/idle-pause.ts`, `src/useIdlePause.ts`); a session started off the computer (`offComputer`) is left alone. A
+count-up that ran past the time Tasks gives asks "Still going?" and how long it was, from the counted seconds alone
+(`src/timer-ask.ts`, exported for the shared parity cases, and `src/useTimerAsk.ts`): one choice for every surface of the
+window, which each Stop then sends. `timerSeconds`/`onTimerSeconds` are the
 timer length chosen last on the device, kept by the host as well. `describeError` words a failed read or write; a host
 write that throws `PlanningError` has its message shown as it is. `focusDay` opens a date selected in Tasks GTD with
 Completed checked so the records of finished steps are visible. The checkbox and daily navigation then stay local.
@@ -60,6 +63,6 @@ Package scripts delegate to these Bazel checks. A frozen pnpm workspace install 
 journeys in `tasks/web/test/browser/planning-*.spec.ts` cover the complete interaction.
 
 [Interface behavior](docs/interface.md) defines Plan/Focus layout, execution kinds, readiness and dependencies,
-weekly rollover/review, completion, timer and record editing, mini timer, idle pause and ordered writes. It is the
+weekly rollover/review, completion, timer and record editing, mini timer, "Still going?", idle pause and ordered writes. It is the
 shared behavior reference; [Tasks readiness](../../tasks/docs/planning-readiness.md) defines the host's readiness
 rules.
