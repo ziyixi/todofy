@@ -32,7 +32,7 @@ import { errorLevel, errorPercent, todayOf, workerRows, type CfScriptsDoc } from
 import type { ProbeDoc, StatusDoc } from './docs.ts';
 import { usageFresh, type DesiredGuard } from './guard.ts';
 import { REGISTRY, entryProbe, stageScripts } from './registry.ts';
-import { cardOf, heldOf } from './signal-cards.ts';
+import { cardOf, heldOf, lossOf } from './signal-cards.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
 import { unreadRelay } from './website-sync.ts';
 
@@ -709,7 +709,7 @@ export interface AttentionInput {
   readonly evaluation?: EvalInput;
 }
 
-type AttentionSource = Omit<AttentionItem, 'target' | 'since'> & { readonly since: string };
+type AttentionSource = Omit<AttentionItem, 'target' | 'since' | 'loss'> & { readonly since: string };
 
 export const NO_BADGES: Badges = { home: 0, flows: 0, cloudflare: 0, ops: 0 };
 
@@ -737,6 +737,7 @@ function observedItem(
     metrics,
     target,
     observed: level,
+    loss: level === 'critical' ? 'now' : 'later',
   };
 }
 
@@ -915,7 +916,7 @@ export function attentionView(
       continue;
     }
     if (ownerShed && item.source === 'dashboard' && item.code === 'guard_shed') continue;
-    items.push({ ...item, target });
+    items.push({ ...item, target, loss: lossOf(registry.signals, item.source, item.code) });
   }
   if (!input.neverRan && input.evaluation !== undefined)
     items.push(...observedItems(items, input.evaluation, registry));
@@ -928,6 +929,7 @@ export function attentionView(
           since: null,
           metrics: {},
           target: targetOf(CANARY_DISABLED_ITEM.source, CANARY_DISABLED_ITEM.code, registry),
+          loss: 'nothing',
         },
       ];
   const level = rollupAttention(items, input.neverRan);

@@ -284,6 +284,7 @@ describe('GetHomeView and RefreshHomeView', () => {
       metrics: { http_status },
       target: { view: 'home', entry: source },
       observed: 'critical',
+      loss: 'now',
     });
     expect(attentionFacts(home.attention.items).sort((a, b) => a.source.localeCompare(b.source))).toEqual([
       observed('links', 'content_type', 200),
