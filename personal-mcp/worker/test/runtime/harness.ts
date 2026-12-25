@@ -181,6 +181,8 @@ export async function startWorker(options: WorkerOptions): Promise<Miniflare> {
   return runtime;
 }
 
+export const OLDER_PROTOCOL = '2025-06-18';
+
 /** One MCP request, as a client of the 2026-07-28 protocol sends it. */
 export function mcp(
   runtime: Miniflare,
@@ -213,6 +215,32 @@ export function mcp(
     }),
   };
   return readAtOnce(runtime.dispatchFetch(url, request));
+}
+
+/**
+ * One MCP message as a client of a 2025 protocol sends it: no `_meta`, no method header, and the version in a header only
+ * after `initialize`. A message without an id is a notification. The body of a reply is JSON or one server-sent event.
+ */
+export async function olderMcp(
+  runtime: Miniflare,
+  message: { id?: number; method: string; params?: Record<string, unknown> },
+  { url = 'http://127.0.0.1/mcp', headers = {} }: { url?: string; headers?: Record<string, string> } = {},
+): Promise<{ status: number; reply: unknown }> {
+  const response = await readAtOnce(
+    runtime.dispatchFetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        ...(message.method === 'initialize' ? {} : { 'MCP-Protocol-Version': OLDER_PROTOCOL }),
+        ...headers,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', ...message }),
+    }),
+  );
+  const text = await response.text();
+  const data = /^data: (.+)$/m.exec(text)?.[1] ?? text;
+  return { status: response.status, reply: data === '' ? null : (JSON.parse(data) as unknown) };
 }
 
 /** The result of an MCP request that must succeed. */

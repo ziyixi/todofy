@@ -5,7 +5,6 @@ import {
   AssistantStore,
   type Client,
   clientIn,
-  clientOf,
   CLIENTS_MAX,
   SEEN_STEP_MS,
 } from '../src/assistants.ts';
@@ -33,18 +32,11 @@ it('names an assistant by its vendor, and one it does not know by its own name',
     expect(assistantOfName(name), String(name)).toBe(code);
 });
 
-it('reads the client from the envelope alone, and takes nothing that is no name', async () => {
+it('reads the client from the envelope alone, and takes nothing that is no name', () => {
   expect(clientIn(meta({ name: ' claude-ai ', version: '2' }))).toEqual({ name: 'claude-ai', version: '2' });
   expect(clientIn(meta({ name: 'x'.repeat(200) }))).toEqual({ name: 'x'.repeat(80), version: '' });
   for (const envelope of [null, undefined, 'claude', {}, meta(null), meta({}), meta({ name: 1 }), meta({ name: ' ' })])
     expect(clientIn(envelope)).toBeNull();
-
-  const post = (body: string) => new Request('https://mcp.example.org/mcp', { method: 'POST', body });
-  const call = { method: 'tools/call', params: { arguments: meta({ name: 'argument' }), _meta: meta(client('a')) } };
-  expect(await clientOf(post(JSON.stringify(call)))).toEqual({ name: 'a', version: '1' });
-  for (const body of ['', 'not json', 'null', '[]', '{"params":null}', '{"params":{"_meta":3}}'])
-    expect(await clientOf(post(body)), body).toBeNull();
-  expect(await clientOf(new Request('https://mcp.example.org/mcp'))).toBeNull();
 });
 
 it('keeps which client reached which connection, and writes a repeated call at most once an hour', () => {

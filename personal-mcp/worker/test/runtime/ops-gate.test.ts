@@ -13,7 +13,7 @@ import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/wor
 import { COMPATIBILITY_DATE } from '../../../../tools/worker-test/worker-test.mts';
 import assistantCatalog from '../../src/assistant-catalog.json' with { type: 'json' };
 import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from '../ops-answers.ts';
-import { cleanUp, mcp, startWorker, temporary } from './harness.ts';
+import { cleanUp, mcp, OLDER_PROTOCOL, olderMcp, startWorker, temporary } from './harness.ts';
 
 type Role = 'main' | 'ops_agent' | 'ops_owner';
 type Reply = Pick<Response, 'status' | 'json' | 'text'>;
@@ -370,6 +370,54 @@ it('the operations connections take the owner alone, and the main connection as 
   }
   // The owner's address matches without regard to case on every connection.
   expect(await toolNames('ops_owner', await login(AUDIENCES.ops_owner, 'Owner@Example.org'))).toEqual(OWNER_TOOLS);
+});
+
+it('a client of an older protocol is served on the main connection alone, behind the same checks', async () => {
+  const list = async (role: Role, token?: string) =>
+    olderMcp(
+      mf,
+      { id: 1, method: 'tools/list' },
+      {
+        url: `https://${HOSTS[role]}/mcp`,
+        headers: token === undefined ? {} : { 'cf-access-jwt-assertion': token },
+      },
+    );
+  const owner = await login(AUDIENCES.main);
+  const lastRefusal = async () => {
+    const status = await callTool('main', owner, 'connection_status', {});
+    return (status.result?.structuredContent as { status: { last_refused_request: unknown } }).status
+      .last_refused_request;
+  };
+  const served = await list('main', owner);
+  expect(served.status).toBe(200);
+  const { tools } = (served.reply as { result: { tools: { name: string }[] } }).result;
+  expect(tools.map((tool) => tool.name).sort()).toEqual(MAIN_TOOLS);
+  expect(await lastRefusal()).toBeNull();
+
+  for (const token of [undefined, await login(AUDIENCES.ops_agent), await login(AUDIENCES.main, 'someone@example.org')])
+    expect((await list('main', token)).status).toBe(401);
+  // Who is not let in leaves nothing behind.
+  expect(await lastRefusal()).toBeNull();
+
+  for (const [role, token] of [
+    ['ops_agent', await login(AUDIENCES.ops_agent)],
+    ['ops_owner', await login(AUDIENCES.ops_owner)],
+    ['main', await service(AUDIENCES.main, AUTOMATION_TOKEN)],
+  ] as const) {
+    const refusal = await list(role, token);
+    expect(refusal.status, role).toBe(400);
+    expect(refusal.reply).not.toHaveProperty('result');
+    const { code } = (refusal.reply as { error: { code: number } }).error;
+    expect(await lastRefusal()).toEqual({
+      at: expect.any(Number) as number,
+      connection: role,
+      http_status: 400,
+      rpc_code: code,
+      method: 'tools/list',
+      protocol_version: OLDER_PROTOCOL,
+      client: null,
+    });
+  }
 });
 
 it("hosts and paths a connection does not serve are not found, and a browser Origin must be the connection's own", async () => {

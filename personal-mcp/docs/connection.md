@@ -46,6 +46,20 @@ If a write loses its reply, verify the state and reuse its original input and re
 Successful calls increment a local counter by UTC date, connection and registered tool name. No arguments, response
 contents or client identities enter those counters. Automation uses the main connection under its existing restrictions.
 
+### Protocol versions
+
+The main connection serves MCP 2026-07-28 and, with the same tools behind the same Access check, clients of the versions
+before it (`initialize`, no `_meta` on a request): one assistant's chat, its tool list and its phone widgets need not
+speak the same version, and a client that is refused says only that it cannot connect. An older client gets no session;
+each of its requests stands alone. It names itself only in `initialize`, so `assistant_check` lists it but its tool calls
+count as an assistant without a name. The two operations connections and automation callers must speak 2026-07-28.
+
+`cloud_status` with app `personal-mcp` shows in `connection.status` when an older client was last served
+(`last_older_protocol_at`) and the newest request that Access let in and the server refused (`last_refused_request`: time,
+connection, HTTP status, error code, method, protocol version and the client's own name, never an argument or a URL).
+When a client reports an error and neither of them nor `last_tool_at` moved, its request did not get past Access or was
+never sent.
+
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
 ## Day brief
@@ -227,7 +241,7 @@ through the existing signed delivery attempts; a successful callback records `ac
 accepted it, not that the assistant performed the intended work.
 
 `cloud_status` with app `personal-mcp` answers in `connection` the current source-check times, safe delivery/source errors,
-and how often each tool was called over 90 days (no arguments and no answers are kept). `connection_status` is its old
+the [last refused request](#protocol-versions), and how often each tool was called over 90 days (no arguments and no answers are kept). `connection_status` is its old
 name. Home monitors the same app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the
 Ops entrypoint), only every 15 minutes, until the shed's end; a source that may have more to read is still checked
 again a minute later until it has caught up. Its changes then arrive later and none is lost; queued
