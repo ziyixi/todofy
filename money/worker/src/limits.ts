@@ -10,10 +10,14 @@ export const IMPORT_MAX_ROWS = 2000;
 export const SEARCH_PAGE_MAX = 2000;
 /** The largest and the default page of QueryAccountBalances. */
 export const BALANCE_PAGE_MAX = 4000;
+/** The largest and the default page of QueryAccountHoldings. */
+export const HOLDING_PAGE_MAX = 4000;
 /** The longest range of net worth one call replaces or reads, in days. */
 export const NET_WORTH_MAX_DAYS = 3661;
 /** The longest range of daily account balances one call replaces or reads, in days. */
 export const ACCOUNT_BALANCES_MAX_DAYS = 3661;
+/** The longest range of daily account holdings one call replaces or reads, in days. */
+export const ACCOUNT_HOLDINGS_MAX_DAYS = 3661;
 /** The most daily balance rows one StageBalanceImport chunk accepts. */
 export const BALANCE_IMPORT_CHUNK_MAX = 5000;
 /** The most daily balance rows one staged balance import session holds. */
@@ -28,6 +32,7 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 /** Text bounds of a transaction, in UTF-16 code units. */
 export const MERCHANT_MAX = 200;
 export const LABEL_MAX = 80;
+export const SECURITY_MAX = 40;
 
 /** A range that held this many transactions and would keep fewer than half is refused (ERROR_CODE_TOO_FEW). */
 export const TOO_FEW_FLOOR = 20;

@@ -240,6 +240,7 @@ export function splitCdMaturity(
       kind: INCOME,
       category: '利息',
       parentCategory: '利息',
+      sourceKind: 'interest',
       rule: 'cd-maturity',
     };
     return [principalRow, interestRow];

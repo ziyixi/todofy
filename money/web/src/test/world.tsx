@@ -5,6 +5,7 @@ import { BackupStatus_State, BackupStatusSchema } from '@ziyixi/proto/common/bac
 import { LedgerSchema, type TransactionSchema } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import {
   QueryAccountBalancesResponseSchema,
+  QueryAccountHoldingsResponseSchema,
   QueryNetWorthResponseSchema,
   SearchTransactionsResponseSchema,
 } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
@@ -60,6 +61,8 @@ export const ANSWERS: Answers = {
     ),
   '/api/v1/ledger:queryAccountBalances': () =>
     toWire(QueryAccountBalancesResponseSchema, create(QueryAccountBalancesResponseSchema, { balances: [] })),
+  '/api/v1/ledger:queryAccountHoldings': () =>
+    toWire(QueryAccountHoldingsResponseSchema, create(QueryAccountHoldingsResponseSchema, { holdings: [] })),
   '/api/v1/backupStatus': () =>
     toWire(
       BackupStatusSchema,

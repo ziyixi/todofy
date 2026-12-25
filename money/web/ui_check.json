@@ -2047,8 +2047,28 @@
             "account_ending": "0088",
             "kind": "loan",
             "balance_cents": 1450000
+          },
+          {
+            "day": "2026-08-01",
+            "account": "示例国债账户",
+            "account_ending": "0077",
+            "kind": "investment",
+            "balance_cents": 5000000
+          },
+          {
+            "day": "2026-08-31",
+            "account": "示例国债账户",
+            "account_ending": "0077",
+            "kind": "investment",
+            "balance_cents": 5021000
           }
         ]
+      }
+    },
+    "GET /api/v1/ledger:queryAccountHoldings?start_day=2025-01-01&end_day=2026-12-31": {
+      "status": 200,
+      "body": {
+        "holdings": []
       }
     },
     "GET /api/v1/backupStatus": {

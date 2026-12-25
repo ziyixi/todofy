@@ -15,6 +15,7 @@ import {
   CommitBalanceImportResponseSchema,
   PreviewBalanceImportResponseSchema,
   QueryAccountBalancesResponseSchema,
+  QueryAccountHoldingsResponseSchema,
   QueryNetWorthResponseSchema,
   SearchTransactionsResponseSchema,
   StageBalanceImportResponseSchema,
@@ -40,11 +41,13 @@ import {
 } from './ledger.ts';
 import {
   ACCOUNT_BALANCES_MAX_DAYS,
+  ACCOUNT_HOLDINGS_MAX_DAYS,
   BALANCE_IMPORT_CHUNK_MAX,
   BALANCE_IMPORT_MAX_ROWS,
   BALANCE_IMPORT_MAX_SESSIONS,
   BALANCE_IMPORT_TTL_MS,
   BALANCE_PAGE_MAX,
+  HOLDING_PAGE_MAX,
   IMPORT_MAX_DAYS,
   IMPORT_MAX_ROWS,
   MISSING_RANGES_MAX,
@@ -191,6 +194,19 @@ function balanceCursor(pageToken: string, range: DayRange): readonly [string, st
   );
 }
 
+function holdingCursor(pageToken: string, range: DayRange): readonly [string, string, string, string] | null {
+  return cursorOf(bad, pageToken, { ...range }, (cursor) =>
+    Array.isArray(cursor) &&
+    cursor.length === 4 &&
+    typeof cursor[0] === 'string' &&
+    typeof cursor[1] === 'string' &&
+    typeof cursor[2] === 'string' &&
+    typeof cursor[3] === 'string'
+      ? ([cursor[0], cursor[1], cursor[2], cursor[3]] as const)
+      : null,
+  );
+}
+
 export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
   getLedger(request, call) {
     ledgerName(request.name);
@@ -253,6 +269,34 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
         nextPageToken:
           rows.length > size && last !== undefined
             ? encodePageToken([last.day, last.account, last.account_ending, last.kind], { ...range })
+            : '',
+      }),
+    );
+  },
+
+  queryAccountHoldings(request, call) {
+    ledgerName(request.name);
+    const range = readRange(request);
+    if (dayCount(range) > ACCOUNT_HOLDINGS_MAX_DAYS) bad('the range is longer than 3661 days');
+    if (request.pageSize < 0) bad('page_size is negative');
+    const size = request.pageSize === 0 ? HOLDING_PAGE_MAX : Math.min(request.pageSize, HOLDING_PAGE_MAX);
+    const after = holdingCursor(request.pageToken, range);
+    const rows = call.env.store.holdingPage(range, after, size + 1);
+    const page = rows.slice(0, size);
+    const last = page.at(-1);
+    return Promise.resolve(
+      create(QueryAccountHoldingsResponseSchema, {
+        holdings: page.map((row) => ({
+          day: row.day,
+          account: row.account,
+          accountEnding: row.account_ending,
+          security: row.security,
+          quantityMicros: String(row.quantity_micros),
+          priceMicros: String(row.price_micros),
+        })),
+        nextPageToken:
+          rows.length > size && last !== undefined
+            ? encodePageToken([last.day, last.account, last.account_ending, last.security], { ...range })
             : '',
       }),
     );

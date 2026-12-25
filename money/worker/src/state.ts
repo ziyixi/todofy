@@ -23,7 +23,13 @@ import { objectApi, ownerApi } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, handlers, type ApiState } from './api.ts';
 import { moneyBackup } from './backup.ts';
 import type { Env } from './env.ts';
-import { replaceAccountBalances, replaceLedgerDays, replaceNetWorthDays, type FeedAnswer } from './feed.ts';
+import {
+  replaceAccountBalances,
+  replaceAccountHoldings,
+  replaceLedgerDays,
+  replaceNetWorthDays,
+  type FeedAnswer,
+} from './feed.ts';
 import { API, moneyError } from './reasons.ts';
 import { Store } from './store.ts';
 
@@ -90,6 +96,10 @@ export class MoneyState extends DurableObject<Env> {
 
   replaceAccountBalances(input: unknown): FeedAnswer<wire.ReplaceAccountBalancesResponse> {
     return this.handOver(replaceAccountBalances, input);
+  }
+
+  replaceAccountHoldings(input: unknown): FeedAnswer<wire.ReplaceAccountHoldingsResponse> {
+    return this.handOver(replaceAccountHoldings, input);
   }
 
   report(): StateReport {

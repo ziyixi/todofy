@@ -2,7 +2,13 @@
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { createHttpClient } from '@ziyixi/proto/http-client';
-import type { AccountBalanceDay, Ledger, NetWorthDay, Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
+import type {
+  AccountBalanceDay,
+  AccountHoldingDay,
+  Ledger,
+  NetWorthDay,
+  Transaction,
+} from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import {
   MoneyUiService,
   type CommitBalanceImportResponse,
@@ -47,6 +53,14 @@ export function accountBalances({ start, end }: DayRange): Promise<AccountBalanc
   return listAll(async (pageToken) => {
     const answer = await api.queryAccountBalances({ name: LEDGER, startDay: start, endDay: end, pageToken });
     return { items: answer.balances, next: answer.nextPageToken };
+  });
+}
+
+/** Every daily security holding of the days, oldest first, paginated across all pages. */
+export function accountHoldings({ start, end }: DayRange): Promise<AccountHoldingDay[]> {
+  return listAll(async (pageToken) => {
+    const answer = await api.queryAccountHoldings({ name: LEDGER, startDay: start, endDay: end, pageToken });
+    return { items: answer.holdings, next: answer.nextPageToken };
   });
 }
 

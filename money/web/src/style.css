@@ -277,6 +277,156 @@ body {
   color: var(--pc-danger);
 }
 
+/* ---- Three-part money breakdown (挣到的钱 / 转来转去的钱 / 账面涨跌) ---- */
+
+.panel-summary-aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-summary-total {
+  color: var(--pc-fg);
+  font-size: var(--pc-text-l);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.income-buckets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.income-bucket {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface-2);
+}
+
+.income-bucket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--pc-text-s);
+}
+
+.income-bucket-label {
+  color: var(--pc-fg-2);
+  font-weight: 500;
+}
+
+.income-bucket-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.income-bucket-value {
+  color: var(--pc-fg);
+  font-size: var(--pc-text-l);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.retirement-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pc-line);
+}
+
+.retirement-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.retirement-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--pc-text-s);
+}
+
+.retirement-note {
+  margin-top: 4px;
+}
+
+.transfer-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transfer-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--pc-line);
+  font-size: var(--pc-text-s);
+}
+
+.transfer-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.transfer-route {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.transfer-amount {
+  flex-shrink: 0;
+  color: var(--pc-fg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-card {
+  display: grid;
+  gap: 10px;
+}
+
+.market-value {
+  font-size: var(--pc-text-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-gain {
+  color: var(--pc-gain);
+}
+
+.market-loss {
+  color: var(--pc-loss);
+}
+
+.market-flat {
+  color: var(--pc-fg);
+}
+
+.market-note {
+  margin-top: 0;
+}
+
 @media (max-width: 719px) {
   .pc-detail > .pc-detail-columns:first-child > :not(:first-child) > h3 {
     margin-top: 18px;

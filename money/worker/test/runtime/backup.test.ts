@@ -71,6 +71,20 @@ async function handOver(): Promise<void> {
       },
     ],
   });
+  await h.replaceAccountHoldings({
+    start_day: yesterday,
+    end_day: today,
+    holdings: [
+      {
+        day: today,
+        account: 'Example Retirement',
+        account_ending: '0099',
+        security: 'EXIDX',
+        quantity_micros: '4500000',
+        price_micros: '200000000',
+      },
+    ],
+  });
 }
 
 const everything = async () => ({
@@ -78,23 +92,24 @@ const everything = async () => ({
   transactions: (await h.api.searchTransactions({ startDay: yesterday, endDay: today })).transactions,
   worth: (await h.api.queryNetWorth({ name: 'ledger', startDay: yesterday, endDay: today })).netWorthDays,
   balances: (await h.api.queryAccountBalances({ name: 'ledger', startDay: yesterday, endDay: today })).balances,
+  holdings: (await h.api.queryAccountHoldings({ name: 'ledger', startDay: yesterday, endDay: today })).holdings,
 });
 
 const restore = (backup = '') => h.backupApi.restoreBackup({ name: 'backupStatus', backup });
 
 it('keeps its rows when a store of the first version is upgraded', async () => {
   await handOver();
-  const { balances: _dropped, ...before } = await everything();
+  const { balances: _dropped, holdings: _droppedHoldings, ...before } = await everything();
   await h.upgradeFromFirst();
-  expect(await everything()).toEqual({ ...before, balances: [] });
+  expect(await everything()).toEqual({ ...before, balances: [], holdings: [] });
 });
 
-it('migrates schema v3 account_balances to v4 preserving rows and allowing same-name+mask different kinds', async () => {
+it('migrates schema v3 account_balances to v5 preserving rows and allowing same-name+mask different kinds', async () => {
   await handOver();
-  const before = await everything();
+  const { holdings: _droppedHoldings, ...before } = await everything();
   await h.upgradeFromV3();
-  expect(await everything()).toEqual(before);
-  // Schema v4 PK includes kind: same (day, account, account_ending) with another kind succeeds cleanly.
+  expect(await everything()).toEqual({ ...before, holdings: [] });
+  // Schema v4/v5 PK includes kind: same (day, account, account_ending) with another kind succeeds cleanly.
   const result = await h.replaceAccountBalances({
     start_day: yesterday,
     end_day: today,
@@ -104,6 +119,29 @@ it('migrates schema v3 account_balances to v4 preserving rows and allowing same-
     ],
   });
   expect(result).toEqual({ balance_count: 2, changed_count: 0 });
+});
+
+it('migrates schema v4 to v5 preserving balances and adding account_holdings', async () => {
+  await handOver();
+  const { holdings: _droppedHoldings, ...before } = await everything();
+  await h.upgradeFromV4();
+  expect(await everything()).toEqual({ ...before, holdings: [] });
+  expect(
+    await h.replaceAccountHoldings({
+      start_day: today,
+      end_day: today,
+      holdings: [
+        {
+          day: today,
+          account: 'Example Retirement',
+          account_ending: '0099',
+          security: 'EXIDX',
+          quantity_micros: '4500000',
+          price_micros: '200000000',
+        },
+      ],
+    }),
+  ).toEqual({ holding_count: 1, changed_count: 0 });
 });
 
 it('shows a refusal that an earlier release stored until the ledger is accepted', async () => {
@@ -155,6 +193,7 @@ describe('the backup', () => {
     expect(copied).toContain(`${lastBackup}manifest.json`);
     expect(copied.some((key) => key.includes('/tables/transactions/'))).toBe(true);
     expect(copied.some((key) => key.includes('/tables/account_balances/'))).toBe(true);
+    expect(copied.some((key) => key.includes('/tables/account_holdings/'))).toBe(true);
     expect(copied.some((key) => key.includes('/tables/requests/'))).toBe(false);
     expect(copied.some((key) => key.includes('/tables/balance_import_sessions/'))).toBe(false);
     expect(copied.some((key) => key.includes('/tables/balance_import_staging/'))).toBe(false);
@@ -172,12 +211,20 @@ describe('the backup', () => {
     expect(JSON.stringify(h.logs)).not.toMatch(/Example|Groceries/);
   }, 90_000);
 
-  it('restores a schema v3 backup into a v4 store without losing account_balances', async () => {
-    const before = await backedUp();
+  it('restores a schema v3 backup into a v5 store without losing account_balances', async () => {
+    const { holdings: _dropped, ...before } = await backedUp();
     const { lastBackup } = await status();
     await h.downgradeManifestToV3(lastBackup);
     await h.loseEverything();
-    await comesBack(before);
+    await comesBack({ ...before, holdings: [] });
+  }, 90_000);
+
+  it('restores a schema v4 backup (without account_holdings) cleanly into a v5 store', async () => {
+    const { holdings: _dropped, ...before } = await backedUp();
+    const { lastBackup } = await status();
+    await h.downgradeManifestToV4(lastBackup);
+    await h.loseEverything();
+    await comesBack({ ...before, holdings: [] });
   }, 90_000);
 
   it('comes back from the second copy on a new account', async () => {

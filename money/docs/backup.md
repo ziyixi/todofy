@@ -17,7 +17,7 @@ newest 30 complete backups stay
   tables (`balance_import_sessions`, `balance_import_staging`), and two `meta` rows, the schema version and the last
   refusal.
 - A new table is backed up without a change here; it needs a primary key. A change of a table raises `SCHEMA_VERSION`
-  in `worker/src/store.ts` (`SCHEMA_VERSION = 4`; backups created under v1, v2, and v3 restore cleanly into v4).
+  in `worker/src/store.ts` (`SCHEMA_VERSION = 5`; backups created under v1, v2, v3, and v4 restore cleanly into v5).
 - An empty store writes no backup, so the newest one always holds real data.
 
 ## Second copy

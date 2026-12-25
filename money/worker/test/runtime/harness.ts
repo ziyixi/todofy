@@ -39,13 +39,16 @@ export interface Harness {
   replace(input: unknown, other?: boolean): Promise<feed.ReplaceLedgerDaysResponse>;
   replaceNetWorth(input: unknown): Promise<feed.ReplaceNetWorthDaysResponse>;
   replaceAccountBalances(input: unknown): Promise<feed.ReplaceAccountBalancesResponse>;
+  replaceAccountHoldings(input: unknown): Promise<feed.ReplaceAccountHoldingsResponse>;
   opsStatus(): Promise<Record<string, unknown>>;
   /** With `backups`: test-worker.ts's calls, what the second copy holds, and the bucket emptied or without one part. */
   startBackup(): Promise<void>;
   loseEverything(): Promise<void>;
   upgradeFromFirst(): Promise<void>;
   upgradeFromV3(): Promise<void>;
+  upgradeFromV4(): Promise<void>;
   downgradeManifestToV3(backup: string): Promise<void>;
+  downgradeManifestToV4(backup: string): Promise<void>;
   restartAsleep(): Promise<void>;
   copies(): Promise<FakeState>;
   emptyBucket(): Promise<void>;
@@ -108,6 +111,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
               if (op === 'other') return Response.json({ ok: await env.OTHER.replaceLedgerDays(args[0]) })
               if (op === 'worth') return Response.json({ ok: await env.FEED.replaceNetWorthDays(args[0]) })
               if (op === 'balances') return Response.json({ ok: await env.FEED.replaceAccountBalances(args[0]) })
+              if (op === 'holdings') return Response.json({ ok: await env.FEED.replaceAccountHoldings(args[0]) })
               if (op === 'object') return Response.json({ ok: (await env.MONEY.get(env.MONEY.idFromName('money-v1'))[args[0]]()) ?? null })
               if (op === 'ops') return Response.json({ ok: await env.OPS.status() })
               return Response.json({ error: 'unknown op' })
@@ -160,6 +164,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
       (await probe(other ? 'other' : 'replace', [input])) as feed.ReplaceLedgerDaysResponse,
     replaceNetWorth: async (input) => (await probe('worth', [input])) as feed.ReplaceNetWorthDaysResponse,
     replaceAccountBalances: async (input) => (await probe('balances', [input])) as feed.ReplaceAccountBalancesResponse,
+    replaceAccountHoldings: async (input) => (await probe('holdings', [input])) as feed.ReplaceAccountHoldingsResponse,
     opsStatus: async () => (await probe('ops', [])) as Record<string, unknown>,
     startBackup: async () => {
       await probe('object', ['startBackup']);
@@ -173,6 +178,9 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
     upgradeFromV3: async () => {
       await probe('object', ['upgradeFromV3']);
     },
+    upgradeFromV4: async () => {
+      await probe('object', ['upgradeFromV4']);
+    },
     downgradeManifestToV3: async (backup) => {
       const bucket = await mf.getR2Bucket('BACKUPS', 'money');
       const manifestKey = `${backup}manifest.json`;
@@ -183,9 +191,24 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
         tables: { name: string; key?: string[] }[];
       };
       manifest.schema_version = 3;
-      manifest.tables = manifest.tables.map((table) =>
-        table.name === 'account_balances' ? { ...table, key: ['day', 'account', 'account_ending'] } : table,
-      );
+      manifest.tables = manifest.tables
+        .filter((table) => table.name !== 'account_holdings')
+        .map((table) =>
+          table.name === 'account_balances' ? { ...table, key: ['day', 'account', 'account_ending'] } : table,
+        );
+      await bucket.put(manifestKey, JSON.stringify(manifest));
+    },
+    downgradeManifestToV4: async (backup) => {
+      const bucket = await mf.getR2Bucket('BACKUPS', 'money');
+      const manifestKey = `${backup}manifest.json`;
+      const object = await bucket.get(manifestKey);
+      if (object === null) throw new Error('manifest missing');
+      const manifest = (await object.json()) as {
+        schema_version: number;
+        tables: { name: string; key?: string[] }[];
+      };
+      manifest.schema_version = 4;
+      manifest.tables = manifest.tables.filter((table) => table.name !== 'account_holdings');
       await bucket.put(manifestKey, JSON.stringify(manifest));
     },
     restartAsleep: async () => {

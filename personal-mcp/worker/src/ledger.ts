@@ -10,6 +10,8 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
   ReplaceAccountBalancesRequestSchema,
   ReplaceAccountBalancesResponseSchema,
+  ReplaceAccountHoldingsRequestSchema,
+  ReplaceAccountHoldingsResponseSchema,
   ReplaceLedgerDaysRequestSchema,
   ReplaceLedgerDaysResponseSchema,
   ReplaceNetWorthDaysRequestSchema,
@@ -32,8 +34,11 @@ export interface LedgerToolEnv {
 const MAX_TRANSACTIONS = 500;
 const MAX_WORTH_DAYS = 400;
 const MAX_BALANCE_ENTRIES = 2000;
+const MAX_HOLDING_ENTRIES = 2000;
 /** The contract's cents are int32. */
 const MOST_CENTS = 2 ** 31 - 1;
+/** Exact fixed-point micros ceiling (10^6 scale, <= 15 digits, safely within JS safe integers). */
+const MOST_MICROS = 999_999_999_999_999;
 
 const ONCE_MORE =
   'If this call was the second try, stop: report the code and leave it to the next daily run, which covers these days again.';
@@ -91,6 +96,28 @@ const dollars = z
   );
 const cents = (value: number): number => Math.round(value * 100);
 
+/** Converts a non-negative finite number with <= 6 decimals into exact fixed-point micros without float drift. */
+function decimalToMicros(value: number): string | null {
+  if (!Number.isFinite(value) || value < 0) return null;
+  const text = value.toString();
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const [whole = '0', frac = ''] = text.split('.');
+    if (frac.length > 6) return null;
+    const scaled = Number(whole) * 1_000_000 + Number(frac.padEnd(6, '0'));
+    return Number.isSafeInteger(scaled) && scaled >= 0 && scaled <= MOST_MICROS ? String(scaled) : null;
+  }
+  const scaled = Math.round(value * 1_000_000);
+  if (Math.abs(value * 1_000_000 - scaled) >= 0.001) return null;
+  return Number.isSafeInteger(scaled) && scaled >= 0 && scaled <= MOST_MICROS ? String(scaled) : null;
+}
+
+const microNumber = z
+  .number()
+  .refine(
+    (value) => decimalToMicros(value) !== null,
+    'Give a non-negative decimal number with at most six decimal places.',
+  );
+
 const KINDS: Readonly<Record<'REGULAR' | 'INCOME' | 'INTERNAL_TRANSFER', LedgerTransaction_Kind>> = {
   REGULAR: 'spending',
   INCOME: 'income',
@@ -121,6 +148,23 @@ const balanceEntry = z.strictObject({
     .describe('Tells accounts of the same name apart.'),
   kind: z.enum(ACCOUNT_KINDS),
   balance: dollars.describe('Daily balance in US dollars as the finance app shows it.'),
+});
+
+const holdingEntry = z.strictObject({
+  date: day,
+  account: z.string().max(80).default(''),
+  account_mask: z
+    .string()
+    .regex(/^[A-Za-z0-9]{0,8}$/)
+    .default('')
+    .describe('Tells accounts of the same name apart.'),
+  security: z
+    .string()
+    .min(1)
+    .max(40)
+    .refine((value) => value.trim().length > 0, 'Give a ticker symbol, CUSIP or security identifier.'),
+  quantity: microNumber.describe('Exact share or unit quantity (up to 6 decimal places, non-negative).'),
+  price: microNumber.describe('Unit price in US dollars (up to 6 decimal places, non-negative).'),
 });
 
 const transaction = z.strictObject({
@@ -281,6 +325,47 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
                 account_ending: entry.account_mask,
                 kind: entry.kind,
                 balance_cents: cents(entry.balance),
+              })),
+            }),
+          ),
+        ),
+      ),
+  );
+
+  registerReplaceHoldingsTool(server, env);
+}
+
+function registerReplaceHoldingsTool(server: McpServer, env: LedgerToolEnv): void {
+  server.registerTool(
+    'ledger_replace_holdings',
+    {
+      title: 'Hand daily security holdings to the money app',
+      description:
+        "Make the money app's daily security holdings of these days exactly what the finance app has. Copy each holding's date, account, mask, security symbol, exact share/unit count and unit price as they are without summing; omit missing days. Rejects 100x unit-count anomalies (such as short-term Treasury bills quoted at face value). At most 2000 entries a call." +
+        ' ' +
+        PRIVATE,
+      inputSchema: z.strictObject({
+        start_day: day,
+        end_day: day,
+        holdings: z.array(holdingEntry).min(1).max(MAX_HOLDING_ENTRIES),
+      }),
+      annotations: WRITES,
+    },
+    ({ start_day, end_day, holdings }) =>
+      ledgerAnswer(async () =>
+        response(
+          ReplaceAccountHoldingsResponseSchema,
+          await env.MONEY_FEED.replaceAccountHoldings(
+            request(ReplaceAccountHoldingsRequestSchema, {
+              start_day,
+              end_day,
+              holdings: holdings.map((entry) => ({
+                day: entry.date,
+                account: balanceAccountOf(entry.account),
+                account_ending: entry.account_mask,
+                security: balanceAccountOf(entry.security).toUpperCase(),
+                quantity_micros: decimalToMicros(entry.quantity) ?? '0',
+                price_micros: decimalToMicros(entry.price) ?? '0',
               })),
             }),
           ),

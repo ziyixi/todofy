@@ -8,7 +8,7 @@ import {
   type LedgerTotals,
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { addDays, dayCount, dayOf, isDay, type DayRange } from './days.ts';
-import { FEED_STALE_MS, LABEL_MAX, MERCHANT_MAX } from './limits.ts';
+import { FEED_STALE_MS, LABEL_MAX, MERCHANT_MAX, SECURITY_MAX } from './limits.ts';
 
 const KINDS: readonly Kind[] = [Kind.SPENDING, Kind.INCOME, Kind.TRANSFER];
 const ACCOUNT_KINDS: readonly AccountKind[] = [
@@ -34,6 +34,16 @@ export interface AccountBalance {
   readonly accountEnding: string;
   readonly kind: AccountKind;
   readonly balanceCents: number;
+}
+
+/** One security holding inside an account on a day, as the feed receives it. */
+export interface AccountHolding {
+  readonly day: string;
+  readonly account: string;
+  readonly accountEnding: string;
+  readonly security: string;
+  readonly quantityMicros: number;
+  readonly priceMicros: number;
 }
 
 /** A transaction of either API: both messages have these fields. */
@@ -108,6 +118,118 @@ export function balanceProblem(balance: AccountBalance, range: DayRange): 'inval
   )
     return 'invalid';
   return balance.day < range.start || balance.day > range.end ? 'outside' : null;
+}
+
+const MICROS_DIGITS = /^[0-9]{1,15}$/;
+const MAX_MICROS = 999_999_999_999_999;
+
+/** Parses a non-negative fixed-point micros string (10^-6 scale), or returns null if malformed or out of range. */
+export function parseMicros(text: string): number | null {
+  if (!MICROS_DIGITS.test(text)) return null;
+  const value = Number(text);
+  return Number.isSafeInteger(value) && value >= 0 && value <= MAX_MICROS ? value : null;
+}
+
+/** Normalizes a security identifier (ticker or CUSIP): collapses whitespace, trims, uppercases. */
+export function normalizeSecurity(text: string): string {
+  return text
+    .replace(/[\s\uFFFD]+/gu, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+/** Canonical primary-key identity for one daily holding: (day, account, account_ending, security). */
+export function holdingKey(day: string, account: string, ending: string, security: string): string {
+  return `${day}\0${account}\0${ending}\0${security}`;
+}
+
+/** Normalizes a holding entry's account name, trailing last digits, and security identifier. */
+export function normalizeHolding<
+  T extends { readonly account: string; readonly accountEnding: string; readonly security: string },
+>(entry: T): T {
+  const withAcct = normalizeBalance(entry);
+  return { ...withAcct, security: normalizeSecurity(entry.security) };
+}
+
+/** Exact USD cents = round(quantityMicros * priceMicros / 10^10), using BigInt to avoid float drift. */
+export function holdingValueCents(quantityMicros: number, priceMicros: number): number {
+  const product = BigInt(quantityMicros) * BigInt(priceMicros);
+  return Number((product + 5_000_000_000n) / 10_000_000_000n);
+}
+
+/** What a holding entry breaks, or null. Empty account name is allowed. */
+export function holdingProblem(holding: AccountHolding, range: DayRange): 'invalid' | 'outside' | null {
+  if (
+    !isDay(holding.day) ||
+    holding.account.length > LABEL_MAX ||
+    !ENDING.test(holding.accountEnding) ||
+    !filled(holding.security, SECURITY_MAX) ||
+    !Number.isSafeInteger(holding.quantityMicros) ||
+    holding.quantityMicros < 0 ||
+    holding.quantityMicros > MAX_MICROS ||
+    !Number.isSafeInteger(holding.priceMicros) ||
+    holding.priceMicros < 0 ||
+    holding.priceMicros > MAX_MICROS
+  )
+    return 'invalid';
+  return holding.day < range.start || holding.day > range.end ? 'outside' : null;
+}
+
+const ANOMALY_BALANCE_FLOOR_CENTS = 10_000;
+const ANOMALY_BALANCE_MULTIPLE = 20;
+const ANOMALY_QTY_MIN = 50;
+const ANOMALY_QTY_MAX = 200;
+const ANOMALY_VALUE_MULTIPLE = 20;
+const ANOMALY_MAX_GAP_DAYS = 15;
+
+export interface HoldingAnomalyInput {
+  readonly day: string;
+  readonly account: string;
+  readonly account_ending: string;
+  readonly security: string;
+  readonly quantity_micros: number;
+  readonly price_micros: number;
+}
+
+function is100xJump(prev: HoldingAnomalyInput, curr: HoldingAnomalyInput): boolean {
+  if (prev.quantity_micros <= 0 || curr.quantity_micros <= 0) return false;
+  if (dayCount({ start: prev.day, end: curr.day }) > ANOMALY_MAX_GAP_DAYS) return false;
+  const qtyRatio = curr.quantity_micros / prev.quantity_micros;
+  const hundredX =
+    (qtyRatio >= ANOMALY_QTY_MIN && qtyRatio <= ANOMALY_QTY_MAX) ||
+    (qtyRatio >= 1 / ANOMALY_QTY_MAX && qtyRatio <= 1 / ANOMALY_QTY_MIN);
+  if (!hundredX) return false;
+  const prevVal = holdingValueCents(prev.quantity_micros, prev.price_micros);
+  const currVal = holdingValueCents(curr.quantity_micros, curr.price_micros);
+  if (prevVal <= 0 || currVal <= 0) return false;
+  const valRatio = currVal / prevVal;
+  return valRatio >= ANOMALY_VALUE_MULTIPLE || valRatio <= 1 / ANOMALY_VALUE_MULTIPLE;
+}
+
+/**
+ * Guard against 100x quantity anomalies (e.g. short-term Treasury bills quoted as face value vs 100-unit price):
+ * refuses a batch when an implied holding value is >= 20x the account's same-day positive balance or when a security
+ * jumps ~100x in quantity with a matching >= 20x jump in implied value.
+ */
+export function holdingAnomalyProblem(
+  rows: readonly HoldingAnomalyInput[],
+  positiveBalanceByDayAndAccount: ReadonlyMap<string, number>,
+  priorByAccountAndSecurity: ReadonlyMap<string, HoldingAnomalyInput>,
+): 'quantity_anomaly' | null {
+  const sorted = [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  const lastSeen = new Map<string, HoldingAnomalyInput>(priorByAccountAndSecurity);
+  for (const row of sorted) {
+    const acctBal = positiveBalanceByDayAndAccount.get(`${row.day}\0${row.account}\0${row.account_ending}`);
+    if (acctBal !== undefined && acctBal >= ANOMALY_BALANCE_FLOOR_CENTS) {
+      const valueCents = holdingValueCents(row.quantity_micros, row.price_micros);
+      if (valueCents >= acctBal * ANOMALY_BALANCE_MULTIPLE) return 'quantity_anomaly';
+    }
+    const secKey = `${row.account}\0${row.account_ending}\0${row.security}`;
+    const prev = lastSeen.get(secKey);
+    if (prev !== undefined && is100xJump(prev, row)) return 'quantity_anomaly';
+    lastSeen.set(secKey, row);
+  }
+  return null;
 }
 
 /** Last digits at the end of an account's name, with the signs banks put before them: "Card (…1234)", "Card - 1234". */

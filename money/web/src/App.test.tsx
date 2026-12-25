@@ -4,6 +4,7 @@ import {
   CommitBalanceImportResponseSchema,
   PreviewBalanceImportResponseSchema,
   QueryAccountBalancesResponseSchema,
+  QueryAccountHoldingsResponseSchema,
   StageBalanceImportResponseSchema,
 } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
 import { create } from '@ziyixi/proto/protobuf';
@@ -760,5 +761,117 @@ describe('classification rules in the UI', () => {
     fireEvent.click(button('查看待查'));
     expect(detail().getByRole('heading', { level: 2, name: '待查条目' })).toBeVisible();
     expect(detail().getByText(/养老401k单日余额跳动/)).toBeVisible();
+  });
+
+  it('shows the three-part income, transfers, and market view with exact holdings vesting and retirement', async () => {
+    const balances = toWire(
+      QueryAccountBalancesResponseSchema,
+      create(QueryAccountBalancesResponseSchema, {
+        balances: [
+          {
+            day: '2026-12-01',
+            account: '示例股票计划',
+            accountEnding: '0001',
+            kind: AccountKind.STOCK_PLAN,
+            balanceCents: 1_000_000,
+          },
+          {
+            day: '2026-12-10',
+            account: '示例股票计划',
+            accountEnding: '0001',
+            kind: AccountKind.STOCK_PLAN,
+            balanceCents: 1_500_000,
+          },
+          {
+            day: '2026-12-01',
+            account: '示例养老401k',
+            accountEnding: '0002',
+            kind: AccountKind.RETIREMENT_401K,
+            balanceCents: 4_000_000,
+          },
+          {
+            day: '2026-12-15',
+            account: '示例养老401k',
+            accountEnding: '0002',
+            kind: AccountKind.RETIREMENT_401K,
+            balanceCents: 4_120_000,
+          },
+          {
+            day: '2026-12-01',
+            account: '示例国债账户',
+            accountEnding: '0003',
+            kind: AccountKind.INVESTMENT,
+            balanceCents: 10_000_000,
+          },
+          {
+            day: '2026-12-31',
+            account: '示例国债账户',
+            accountEnding: '0003',
+            kind: AccountKind.INVESTMENT,
+            balanceCents: 10_040_000,
+          },
+        ],
+      }),
+    );
+    const holdings = toWire(
+      QueryAccountHoldingsResponseSchema,
+      create(QueryAccountHoldingsResponseSchema, {
+        holdings: [
+          {
+            day: '2026-12-01',
+            account: '示例股票计划',
+            accountEnding: '0001',
+            security: 'EXMP',
+            quantityMicros: '100000000',
+            priceMicros: '100000000',
+          },
+          {
+            day: '2026-12-10',
+            account: '示例股票计划',
+            accountEnding: '0001',
+            security: 'EXMP',
+            quantityMicros: '150000000',
+            priceMicros: '100000000',
+          },
+          {
+            day: '2026-12-01',
+            account: '示例养老401k',
+            accountEnding: '0002',
+            security: 'FUNDX',
+            quantityMicros: '400000000',
+            priceMicros: '100000000',
+          },
+          {
+            day: '2026-12-15',
+            account: '示例养老401k',
+            accountEnding: '0002',
+            security: 'FUNDX',
+            quantityMicros: '412000000',
+            priceMicros: '100000000',
+          },
+        ],
+      }),
+    );
+    await open({
+      '/api/v1/transactions:search': answerRows([
+        earned('2026-12-01', '示例雇主工资', 400_000),
+        paid('2026-12-03', '街角超市', 50_000),
+      ]),
+      '/api/v1/ledger:queryAccountBalances': () => balances,
+      '/api/v1/ledger:queryAccountHoldings': () => holdings,
+    });
+    const earnedPanel = screen.getByRole('heading', { name: '挣到的钱' }).closest('section');
+    expect(earnedPanel).not.toBeNull();
+    const earnedScope = within(earnedPanel!);
+    expect(earnedScope.getByText('到手工资')).toBeInTheDocument();
+    expect(earnedScope.getByText('退休存入')).toBeInTheDocument();
+    expect(earnedScope.getByText('单列')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '转来转去的钱' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '账面涨跌' })).toBeInTheDocument();
+    expect(screen.getByText('不算收入')).toBeInTheDocument();
+    expect(earnedScope.getByText('到手工资').closest('.income-bucket')).toHaveTextContent('$4,000');
+    expect(earnedScope.getByText('归属股票').closest('.income-bucket')).toHaveTextContent('$5,000');
+    expect(earnedScope.getByText('利息与分红').closest('.income-bucket')).toHaveTextContent('$400');
+    expect(earnedScope.getByText('退休存入').closest('.retirement-block')).toHaveTextContent('$1,200');
   });
 });

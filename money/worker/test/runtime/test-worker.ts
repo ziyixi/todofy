@@ -23,6 +23,7 @@ export class MoneyState extends ShippedState {
       'transactions',
       'net_worth',
       'account_balances',
+      'account_holdings',
       'balance_import_sessions',
       'balance_import_staging',
       'requests',
@@ -40,6 +41,7 @@ export class MoneyState extends ShippedState {
   }
 
   upgradeFromFirst(): void {
+    this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS account_holdings`);
     this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_staging`);
     this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_sessions`);
     this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS account_balances`);
@@ -50,8 +52,9 @@ export class MoneyState extends ShippedState {
     new Store(this.ctx.storage.sql).migrate();
   }
 
-  /** Simulates a schema v3 store (3-column PK on account_balances) upgrading live to schema v4. */
+  /** Simulates a schema v3 store (3-column PK on account_balances) upgrading live to schema v5. */
   upgradeFromV3(): void {
+    this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS account_holdings`);
     this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_staging`);
     this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_sessions`);
     this.ctx.storage.sql.exec(`CREATE TABLE account_balances_v3 (
@@ -67,6 +70,13 @@ export class MoneyState extends ShippedState {
     this.ctx.storage.sql.exec(`DROP TABLE account_balances`);
     this.ctx.storage.sql.exec(`ALTER TABLE account_balances_v3 RENAME TO account_balances`);
     this.ctx.storage.sql.exec(`UPDATE meta SET value = '3' WHERE key = 'schema_version'`);
+    new Store(this.ctx.storage.sql).migrate();
+  }
+
+  /** Simulates a schema v4 store (without account_holdings) upgrading live to schema v5. */
+  upgradeFromV4(): void {
+    this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS account_holdings`);
+    this.ctx.storage.sql.exec(`UPDATE meta SET value = '4' WHERE key = 'schema_version'`);
     new Store(this.ctx.storage.sql).migrate();
   }
 }
