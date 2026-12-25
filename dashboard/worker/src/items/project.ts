@@ -6,12 +6,12 @@
  * and the owner writes that rebuild it), never while a view is built, and it changes nothing the strip, its occurrences
  * or readHome answer. What an error's card says of it is cards.ts'.
  *
- * - A condition without an open item (a new identity, or the return of a closed item's recovered condition) opens it
- *   only once it stood as long as its card says; one that passes by itself opens none, nor again one that ended or was
- *   set aside. Its sightings add up while each comes within SIGHTING_GAP_MS of the one before, so a condition that keeps
- *   coming back opens its item too, and the projection keeps them in HomeState's `state` (store.ts SIGHTINGS_KEY). One
- *   waiting is counted `held`; its closed item stays as it is. So is one that its source has reported ever since Home
- *   first read it (`notYet`): the thing was never set up, which is no failure.
+ * - A condition without an open item (a new identity, or the return of a recovered condition that opens its closed or
+ *   harmless item again) opens it only once it stood as long as its card says; one that passes by itself opens none, nor
+ *   again one that ended or was set aside. Its sightings add up while each comes within SIGHTING_GAP_MS of the one
+ *   before, so a condition that keeps coming back opens its item too, and the projection keeps them in HomeState's
+ *   `state` (store.ts SIGHTINGS_KEY). One waiting is counted `held`; its ended item stays as it is. So is one that its
+ *   source has reported ever since Home first read it (`notYet`): the thing was never set up, which is no failure.
  * - A new identity is a `new` item, first seen at its first sighting. At ITEMS_MAX rows the oldest recovered item closed
  *   before the recurrence window makes room; without one the condition waits for a later run (counted `unavailable`).
  * - A present condition refreshes the item's evidence and marks it active; a changed signature (the strip's own:
@@ -204,6 +204,12 @@ function reopens(item: Item, changed: boolean, now: number): boolean {
   );
 }
 
+/** Whether a condition seen on its item is another one than the item holds, by another failed job (`joined`) or at all. */
+function compared(item: Item, condition: InboxCondition): { readonly joined: boolean; readonly changed: boolean } {
+  const joined = jobJoined(item, evidenceOf(condition));
+  return { joined, changed: joined || item.signature !== signature(signed(condition)) };
+}
+
 /** What a condition seen again on its item changed of it. */
 interface Seen {
   readonly reopen: boolean;
@@ -226,11 +232,9 @@ function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, ris
  */
 function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): boolean {
   const { store, now } = run;
-  const wanted = signature(signed(condition));
-  const seen = evidenceOf(condition);
-  const joined = jobJoined(found, seen);
-  const evidence = withJoined(found.code, seen, joined ? iso(now) : found.evidence.times[JOINED_TIME]);
-  const changed = found.signature !== wanted || joined;
+  const { joined, changed } = compared(found, condition);
+  const joinedAt = joined ? iso(now) : found.evidence.times[JOINED_TIME];
+  const evidence = withJoined(found.code, evidenceOf(condition), joinedAt);
   const reopen = reopens(found, changed, now);
   const risen = changed && (condition.observed === 'critical' || almostUsedUp(condition));
   const item = moved(run, found, { reopen, joined, risen });
@@ -239,7 +243,7 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
     ...(item.active ? {} : { active: true }),
     ...(reopen ? run.link(item.number, item.app, item.code) : {}),
     // A reopen took a new etag already.
-    ...(changed ? { signature: wanted, ...(reopen ? {} : { etag: newEtag() }) } : {}),
+    ...(changed ? { signature: signature(signed(condition)), ...(reopen ? {} : { etag: newEtag() }) } : {}),
   };
   if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS)
     store.update(item, { ...update, last_seen: now });
@@ -247,11 +251,14 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
 }
 
 /**
- * Whether a seen condition's item opens only once the condition stood its `wait` again: a closed one whose condition had
- * recovered, and for an error that passes by itself (null) any that is not open, which stays as it is.
+ * Whether a seen condition's item opens only once the condition stood its `wait` again: one that would open again now
+ * though its condition had recovered (a closed one, or a harmless one as `reopens` says), and for an error that passes by
+ * itself (null) any that is not open, which stays as it is.
  */
-const returning = (item: Item, wait: number | null): boolean =>
-  wait === null ? !OPEN_STATES.includes(item.state) : item.state === 'closed' && !item.active;
+const returning = (item: Item, condition: InboxCondition, wait: number | null, now: number): boolean =>
+  wait === null
+    ? !OPEN_STATES.includes(item.state)
+    : !item.active && reopens(item, compared(item, condition).changed, now);
 
 /**
  * The conditions without an open item that ticks saw, as stored (store.ts sightings), but those whose last sighting is
@@ -328,7 +335,7 @@ function joinCauses(run: ProjectionRun & Reading, present: ReadonlySet<string>):
 type Counts = { -readonly [K in keyof Projection]: number };
 
 /**
- * One condition into the inbox: its open item seen again, or, once it persisted (`sightings`), its closed item opened
+ * One condition into the inbox: its open item seen again, or, once it persisted (`sightings`), its ended item opened
  * again or a new item; `size` is the inbox's row count once a creation read it.
  */
 function projectCondition(
@@ -341,7 +348,7 @@ function projectCondition(
     code = condition.code;
   const item = store.find(app, code);
   const wait = waitOf(cardOf(run.cards, app, code));
-  if (item !== null && !returning(item, wait)) {
+  if (item !== null && !returning(item, condition, wait, now)) {
     if (wait === null && item.state === 'new') apply(store, item, { kind: 'dropped' }, now);
     else if (seenAgain(run, item, condition)) counts.reopened++;
     return;

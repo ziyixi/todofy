@@ -651,8 +651,9 @@ never hides the next.
 recovery. (A Newsletter batch is gone once a fresh status shows none of its records left.) Six hours after it went away
 (`RECOVERED_CLOSE_MS`) Home closes the item with the reason `recovered`. It closes none that a repair holds, and none that
 keeps coming back before a run looked into it. A closed item opens again when its error returns or changes, a harmless
-one when the error changed or its time is over. Each opening starts anew: the last report, note and rest go. A shelved
-item is new again when its time is over, and at once when the error changed and an allowance is almost used up or another job failed. An error that
+one when the error changed or its time is over; once the error had gone away, either only after it stood as long as its
+card says again. Each opening starts anew: the last report, note and rest go. A shelved item is new again when its time
+is over, and at once when the error changed and an allowance is almost used up or another job failed. An error that
 another item's operation was expected to cause is linked to that item for as long. At 1,024 rows the oldest recovered
 item closed more than 30 days ago makes room; without one a new error waits.
 
