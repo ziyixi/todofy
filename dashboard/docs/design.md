@@ -1,7 +1,7 @@
 # Home dashboard: current design
 
 Home is the owner's launcher and operational view. It reads application Ops contracts, Cloudflare usage and
-resource/configuration observations; its scheduled work applies quota guards, advances a synthetic delivery canary
+resource/configuration observations; its scheduled work advances a synthetic delivery canary
 and keeps an operational digest of current warnings for its pages and the personal MCP. It imports shared contracts,
 proto runtimes and packages, never another application's implementation.
 
@@ -28,7 +28,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts`, `github-actions.ts`, `infra-changes.ts` | Bounded provider reads and normalized observations (§4) |
 | `worker/src/usage-carry.ts` | The last storage readings, kept while a new answer has none (§4) |
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
-| `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
+| `worker/src/canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/signal-cards.ts`, `registry-signals.ts` | Every error's card, generated from the apps' `app.toml` ([Signals](../../docs/service-catalog.md#signals)), and how one is looked up; a test fails on a code Home raises without a card |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, what a card makes of an item, audit and brief builder (§11) |
 | `worker/src/not-yet.ts`, `repair-root.ts` | What was never set up is not broken (§11); where a repair most likely starts (§14) |
@@ -76,8 +76,7 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 
 | State | Contents and bound |
 | --- | --- |
-| `state` documents | Latest per-source observations, usage/discovery/probes/drift, GitHub Actions (§4.1), automatic guard and per-app overrides, digest, request log and revision; each JSON row at most 65,536 characters |
-| `guard_applied` | Last input, successful acknowledgement and failure state per registered guarded producer |
+| `state` documents | Latest per-source observations, usage/discovery/probes/drift, GitHub Actions (§4.1), digest, request log and revision; each JSON row at most 65,536 characters |
 | `canary_runs` | At most one active run; one scheduled and three manual starts per UTC day; history retained 60 days, with indexed active/latest lookups |
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
@@ -107,7 +106,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads a few GitHub Actions workflows in turn and every failing one (§4.1), the merges of one watched path (§4.2) and one read of the production ledger (§4.4), applies guards, advances
+A tick polls due statuses/probes, updates usage, reads a few GitHub Actions workflows in turn and every failing one (§4.1), the merges of one watched path (§4.2) and one read of the production ledger (§4.4), advances
 the canary, updates the digest, goes through the inbox by the cards (§11) and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -286,24 +285,6 @@ GitHub. The page has no control of any kind: what is behind converges by itself 
 
 ## 5. Scheduled decisions
 
-### 5.3 Per-service guard
-
-Only a registry-eligible producer whose successful status advertises `guard` receives writes. Each producer owns
-which jobs a shed defers and their maximum delay ([ops adapter reference](../../contracts/ops-v1/IMPLEMENTATION.md)).
-Each guarded entry declares the guard as its catalog operation `shed` (§12), which says the same in Chinese.
-
-- Fresh complete trigger usage enters shed at actual usage of at least 80%, and holds at least 70% on the same UTC
-  day. Comparisons use measured values, not rounded display percentages. Storage and Workers AI do not trigger.
-- Automatic expiry is next UTC midnight plus one hour, within the contract's 36-hour bound. Monthly R2 operations
-  can carry across midnight within the same month; daily rows cannot. A renewed monthly shed retains that margin.
-- Without usable observations, an existing shed lasts only until its stored expiry; no new shed starts.
-- A manual shed lasts 24 hours for that service. Manual normal suppresses its automatic shed until the next UTC
-  midnight. Other producers retain their own decisions and acknowledgements.
-
-Unchanged acknowledged input makes no call. Lost/expired producer state or a failed pending call causes a later
-retry; normal is sent only to clear a known shed. A failure no longer relevant to the desired state is cleared.
-The UI shows desired state and actual acknowledgement separately.
-
 ### 5.4 Delivery and processing canary
 
 The canary covers Mail Hero webhook delivery, Todofy durable intake and the normal summary/validation step.
@@ -328,8 +309,8 @@ is invented. Re-enabling permits the day's scheduled run if none exists.
 ### 5.5 Digest
 
 The digest is Home's list of the current conditions that cost the owner something, now or later (their cards' `loss`); it is never sent anywhere (Home sends no mail,
-§5.6). Each tick, refresh,
-guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
+§5.6). Each tick and refresh
+rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by loss (what is missed now first), source and code; `since` comes from producer evidence or the first active observation. Codes,
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` and
 `backup_failed` report its own backup, `backup_verify_failed` its last failed verification, and
@@ -368,12 +349,12 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | `GET /api/v1/registry` | Isolate-cached registry; build/catalog ETag, no object call |
 | `homeView`, `flowsView`, `cloudflareView`, `opsView` GETs | One cached HomeState projection with ETag/304 |
 | Home/Cloudflare refresh methods | Separate rate-limited scopes; only due source reads |
-| Guard override and canary run | Serialized, UUID-identified actions with explicit receipts |
+| Canary run | Serialized, UUID-identified actions with explicit receipts |
 | Attention dismiss/restore | Occurrence etag plus UUID; stale conditions return `ATTENTION_CHANGED` |
 | Website sync request | Permanent first receipt; repeat looks up the same request, never dispatches twice |
 | Backup status and restore | common.backup.v1's BackupService, beside DashboardUiService on the same paths: GetBackupStatus reads HomeState's own state (its second copy and last verification too); RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
 | Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
-| Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem, SetOpsSwitch, UndoOpsChange through the guardrails as `home`, each with its request id; a switch raised, an undo and the decisions §14 names take a passkey proof (§19) |
+| Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem and SetOpsSwitch through the guardrails as `home`, each with its request id; a switch raised and the decisions §14 names take a passkey proof (§19) |
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 | Storage recovery | RestoreStorageBatch queues a single batch after the owner confirms it on Home with a passkey (§19) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
@@ -572,7 +553,7 @@ No disposition action immediately sends an external message.
 
 `HomeApi.readHome({after_occurrence_seq})` uses
 [`home_service.proto`](../../proto/dashboard/mcp/v1/home_service.proto) over a private service binding. It reads
-current cached statuses, their observation times and current open reminders. It performs no refresh, canary or guard
+current cached statuses, their observation times and current open reminders. It performs no refresh or canary
 write.
 
 Occurrence sequences increase for a new meaningful condition and survive row deletion; dismiss/restore changes
@@ -582,7 +563,7 @@ not an event history: a short-lived condition recovered between reads is not rep
 stale evidence remain explicit.
 
 `HomeApi.readAppStatus({entry})` answers one entry's card of the ops view (`AppDetail`): its last status attempt and
-last successful ops-v1 answer with every counter, mode, signal and guard, which readHome's entries reduce to a level
+last successful ops-v1 answer with every counter, mode and signal, which readHome's entries reduce to a level
 and one metric. `app` is null for an id Home reads no status for, and `entries` lists the ids it does. It reads the
 stored statuses only and calls no app.
 
@@ -592,7 +573,7 @@ stored statuses only and calls no app.
 
 `bazel test //dashboard:check` covers the original unit, UI, runtime, CPU, tooling, compiler, lint and budget checks.
 `bazel build //dashboard` produces the canonical release archive. Synthetic fixtures and loopback providers exercise
-service failure, guard hysteresis, canary transitions, digest items, reminder control, drift and wire conformity.
+service failure, canary transitions, digest items, reminder control, drift and wire conformity.
 
 Publication uses the tested archive through the shared main-only release pipeline, with existing hostname,
 credentials, ordering and reconcile gates. A local check or branch build is not production verification; dated
@@ -724,30 +705,28 @@ release puts the older Worker back over the moved store.
 
 The apps declare their runtime operations in `app.toml` `[[operations]]` ([service catalog](../../docs/service-catalog.md#operations));
 the catalog generates them into `REGISTRY.operations` (`registry-operations.ts`, region `operations`), and `registry-check.ts`
-validates them again with the IDL's own formats (ops.catalog.v1's `Code`, `RunOpInput.via`) and ops-v1's guard bound
-(`OPS_LIMITS.guardMaxAheadSeconds`). Each row names its entry, id, Chinese title and description, method (`run_op`,
-`set_guard` or `home`), tier, undo, timed bound, target kind, the app's own per-UTC-day limit, the
-callers it accepts, per-run cost caps and the signals a run causes. Every guarded entry declares `shed`, reached through
-`setGuard` (§5.3); the others are ops.catalog.v1 runs. The VPS apps declare none (§17). GetRegistry does not serve them, so the UI and its budgets are unchanged.
+validates them again with the IDL's own formats (ops.catalog.v1's `Code`, `RunOpInput.via`). Each row names its entry, id, Chinese title and description, method
+(`run_op` or `home`), tier, undo, timed bound, target kind, the app's own per-UTC-day limit, the
+callers it accepts, per-run cost caps and the signals a run causes. An app's are ops.catalog.v1 runs. The VPS apps declare none (§17). GetRegistry does not serve them, so the UI and its budgets are unchanged.
 
 | Entry | Operations |
 | --- | --- |
-| Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `retry_failed_deliveries` (T1, idempotent, four a UTC day); `pause_sending` (T2, expires, 24 h) |
-| Todofy | `shed` (T1, expires, 36 h); `retry_stuck_events` (T1, idempotent, three times a UTC day, a model spend cap per run); `pause_processing` (T2, expires, 24 h) |
-| Watch | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `pause_checks` (T2, expires, 24 h) |
+| Mail Hero | `backup_now` (T1, idempotent, once a UTC day); `retry_failed_deliveries` (T1, idempotent, four a UTC day); `pause_sending` (T2, expires, 24 h) |
+| Todofy | `retry_stuck_events` (T1, idempotent, three times a UTC day, a model spend cap per run); `pause_processing` (T2, expires, 24 h) |
+| Watch | `backup_now` (T1, idempotent, once a UTC day); `pause_checks` (T2, expires, 24 h) |
 | Tasks | `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
 | Links | `backup_now` (T1, idempotent, once a UTC day) |
-| Personal MCP | `shed` (T1, expires, 36 h); `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
+| Personal MCP | `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
 | Model Router | `backup_now` (T1, idempotent, once a UTC day); `pause_background_callers` (T2, expires, 24 h) |
 | Recall | `archive_sync_now` (T1, idempotent, once a UTC day); `pause_capture` (T2, expires, 12 h) |
-| Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |
+| Mailsort | `backup_now` (T1, idempotent, once a UTC day) |
 | Storage | `scan_sizes` (T1, idempotent, once a UTC day); `restore_trash` (T2, manual, target `manifest`, `owner_home` only), over Home's `STORAGE` binding |
-| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `usage_window` (T1, expires, 72 h); `backup_verify` (T1, idempotent, once a UTC day); `switch_quota_plan` (T2, manual, `owner_home` only) |
+| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `usage_window` (T1, expires, 72 h); `backup_verify` (T1, idempotent, once a UTC day) |
 
 Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no
 binding reaches and which the operation queue runs (§15): `refresh` is RefreshHomeView's work, `canary_run` a manual
 canary of its own (`canary-<run id>`), `website_sync` the relay's sync request with the run's id, `usage_window` a window
-of expected usage to the run's end (§20), `switch_quota_plan` SwitchQuotaPlan's switch to the other plan,
+of expected usage to the run's end (§20),
 `backup_verify` the check of the newest backup ([backup](backup.md)), whose steps the Alarm takes in place of the
 queue's. `worker/src/op-queue.ts` holds the table Home's code runs
 (`HOME_OPERATIONS`), and `worker/test/home-operations.test.ts`, the dashboard's `operations_test`, holds app.toml's
@@ -755,8 +734,7 @@ declarations and the generated registry equal to it.
 
 **Who starts one.** Home itself starts the T1 operation that an error's card names (§11). The assistant's `ops_command`
 starts those that expire and that the policy lists for it (§14). The owner starts any other in the app itself or on
-Home's page for it: 移回 for `restore_trash`, 用量 for `switch_quota_plan`, both with the passkey. The repair run starts
-none.
+Home's page for it: 移回 for `restore_trash`, with the passkey. The repair run starts none.
 
 `op-catalog-client.ts` runs them: `runOp(env, app, input, status, now)` and `getOpRun(env, app, runId, status)` over
 the app's Ops binding, with `ops-client.ts`'s binding lookup, timeout, wire codec and error mapping. It decides
@@ -767,7 +745,7 @@ contract refuses or the declaration contradicts: a target without a target kind 
 operation that does not expire, none for one that does, one not after now or beyond its bound, a caller the app
 refuses. So it sends no early end of a timed operation (an until at or before now, contracts/ops-v1 IMPLEMENTATION.md
 §1). A run that ends sooner than the pause in force would shorten it, which is a loosening. The client cannot see the
-pause in force, so the guardrails refuse such a run (`pause_in_force`), as they never shorten a shed in force. An answer
+pause in force, so the guardrails refuse such a run (`pause_in_force`). An answer
 must be the run asked for and is read with
 the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
 `getOpRun` keeps the app's `not_found` (ops.catalog.v1's own rejection, not an ops-v1 `ErrorCode`); every other
@@ -816,7 +794,7 @@ the policy. Its scheduled task keeps a short fixed prompt that names only that f
 as data.
 
 **Cross-check.** The policy must agree with the registry, its private registration included. An operation the apps
-declare (`REGISTRY.operations`, §12) has their tier, undo and timed bound, and `shed` is the guard (`set_guard`); one no
+declare (`REGISTRY.operations`, §12) has their tier, undo and timed bound; one no
 app declares yet must be marked `planned`, and Home offers it only once one does. What the owner's commands and the
 Home-only list name is an operation of the policy. The reserved apps, the only private apps OpsReportApi takes a report
 from (§16), have no operation and are no app Home reaches over an Ops binding. Any disagreement makes the policy invalid.
@@ -912,8 +890,7 @@ The assistant gets `home_only` with Home's path for them (`/#/items`). Every `/o
 `request_conflict`.
 
 **Commands.** `ops_command` only tightens: a switch down; one of the policy's listed operations that expire, until a time
-within the operation's bound and the policy's; the undo of a change made through a connection (only a shed has an undo
-so far, any other is `not_yet_available`); a window of expected usage (§20); and an owner's question, an item with the
+within the operation's bound and the policy's; a window of expected usage (§20); and an owner's question, an item with the
 owner's words that the repair run looks into. An operation the policy does not know (`op_unknown`), and whatever only Home
 may do (`home_only`), is refused, and lowers the command switch to read-only when the policy says so. A command's run
 belongs to no item.
@@ -930,21 +907,19 @@ stands above what the policy's state allows (§13).
 | --- | --- |
 | Operations of one app, T1 operations in all, one operation by Home itself | The policy's number a day each; a command's run counts towards the first two |
 | One card's operation on one item | Twice in 30 days |
-| An operation the owner undid | Not run again for the policy's hours (`opposite_op`) |
+| An operation the owner ended early (a usage window, §20) | Not run again for the policy's hours (`opposite_op`); the owner still may on Home |
 | Merges of repair runs | The policy's number a day |
 | Tickets in one call; wakes a day | 8; 6 |
 | The owner's writes through the assistant | The policy's total a day, and its number of closes and shelves; lowering a switch counts towards none |
 | Request ids | 1,024, for two days; at the bound a refusal's goes first and a counted write's last |
 
-**Changes in effect.** Timed runs not yet ended, by the app's own end once it gave one; runs that stay until someone puts
-them back; and switches lowered through a connection or by Home's trigger. A manual run is one only when its declaration
-names the status mode that shows it (`effect_mode`: Mailsort's `mode_off`, `sorting_off`). The first status after the run
-whose mode is false marks it undone, whoever put it back. Any other manual run (`mode_live`, `restore_trash`,
-`switch_quota_plan`) leaves nothing to put back.
+**Changes in effect.** Timed runs not yet ended, by the app's own end once it gave one, and switches lowered through a
+connection or by Home's trigger. Each ends by itself or in the app, a switch on Home: Home undoes no run. A manual run
+(`restore_trash`) leaves nothing that ends.
 
 ## 15. Operation queue
 
-The runs and undos the guardrails accept wait `queued` in the ledger; `worker/src/op-queue.ts` runs them from HomeState's
+The runs the guardrails accept wait `queued` in the ledger; `worker/src/op-queue.ts` runs them from HomeState's
 Alarm, never from the tick. An app's operation is an ops.catalog.v1 run (§12): `runOp` with Home's run id (`op-` and a
 UUID, ops.catalog.v1's `OpRunId`), then `getOpRun` on later Alarms, a minute after the first call and each time twice
 as long, at most 30 minutes apart and 24 calls in all, until the app's run ends. The row is written `sent` before the
@@ -952,34 +927,26 @@ call leaves, so a lost answer (a timeout, an unreachable app, an unreadable answ
 again, with the same run id and input, only when the app answers that it has no such run (at most three sends; the
 apps' runs are idempotent per run id); a run the app held and no longer knows is `lost`. `RunOpInput.via` is the
 connection's (`agent` for what Home runs by an error's card, `owner_mcp`, `owner_home`), its `reason` a closed code
-(`error_card`, `owner_command`, `owner_undo`).
+(`error_card`, `owner_command`).
 
-ops-v1's guard and Home's own operations are HomeState's code. A shed is the app's override until the run's end, applied
-through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again, and
-the one it replaced is put back); its undo removes it. It takes another override's place only to tighten it, else it
-is refused (`override_active`): the agent's shed never replaces an override of the owner's, set on Home or through a
-connection; a stop the owner set on Home changes only on Home; and no shed is shortened. So the owner's command may
-shed over a Home `normal`, and a longer shed replaces a shorter one made through a connection, which is then no longer
-a change in effect; so is a queue's shed that an override the owner sets on Home replaces. Home's operations
-are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
-receipt), a canary already created and a backup verification are read back (a verification its start never recorded
-ends `lost`, `run_lost`); a refresh or a plan switch ends `lost` (`interrupted`) and never runs twice; a shed undone
-or replaced meanwhile ends `lost` (`undone`) and is never applied again.
+Home's own operations are HomeState's code (§12). A start found `sent` on a later Alarm was interrupted: a website
+request (sent once under its receipt), a canary already created, a usage window and a backup verification are read back
+(a verification its start never recorded ends `lost`, `run_lost`); a refresh ends `lost` (`interrupted`) and never runs
+twice.
 
 Before any call a run is refused, with Home's code, when the registry no longer declares its operation (`not_offered`),
-when it was undone before it was sent (`undone`), when the declaration refuses its caller (`via_refused`), when it was
+when the declaration refuses its caller (`via_refused`), when it was
 accepted more than an hour ago (`dispatch_expired`; a send again too, since it starts the run at the app for the first
-time), and an undo of an operation without one (`undo_not_offered`; the guardrails already answer it so). A run Home
+time). A run Home
 started by a card that has not reached its app yet, a send again included, is refused too while the agent may not act
 (its mode in effect below `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the policy
 no longer offers its operation (`op_unknown`, `not_available`): lowering the agent mode stops what is accepted and not
-sent yet, while the owner's runs and undos go on. An app's refusal or failure ends a run with the app's code; a code outside ops-v1's
+sent yet, while the owner's runs go on. An app's refusal or failure ends a run with the app's code; a code outside ops-v1's
 `Code` is kept as `unknown_code`.
 
 Each ended run writes one audit row (`run_result`, by the run's own connection and request id; `ok` or the code), its
 counters and its times in the ledger, and moves its expected signals on the item to its end: the end of
-its effect as the app reports it, an hour after an untimed or a failed one, none for one that never started. An undo
-that was refused or failed leaves its change in effect.
+its effect as the app reports it, an hour after an untimed or a failed one, none for one that never started.
 
 **Whether it helped** (`guardrails/verify.ts`) is judged on the item's error as Home reads it after the run: a tick since
 and, for an app's item, that app's status too. A successful read counts, or any read for an error Home judges from the
@@ -987,7 +954,7 @@ read itself (an app never read, unreachable or stale), so an app that stays unre
 holding it. The verdict is `passed` when the error is gone, `failed` when it is still there, `run_failed` when the run
 failed, was refused or lost, and `pending` until then.
 
-**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun` and `setGuard`, and starts
+**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp` and `getOpRun`, and starts
 at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
 tick's own bound (`MAX_OUTBOUND_PER_TICK`), of them `queueWorkerCallsPerAlarm()` into other Workers, within
 `MAX_WORKER_CALLS` (30: Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An
@@ -1084,14 +1051,9 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
   | `restore_trash`: moving one batch out of Storage's trash (§19) | `batch` |
   | `remove_passkey`: removing a passkey | `passkey` |
   | `register_passkey`: registering another passkey | none |
-  | `quota_plan`: switching the active quota plan (§19) | `value`, the plan |
-  | `guard_clear`: clearing an app's shed (OverrideGuard, level `normal`) | `app` |
-  | `undo`: undoing a change in effect on Home | `change`, its run id |
 
   StartPasskeyAssertion issues a challenge only for a purpose its action can take now: HomeState asks the guardrails
-  (a decision that takes a proof on that item, a switch going up, an undoable change in effect, an offered restore) and
-  the guard (an app whose status was seen
-  with the capability), and the passkeys judge their own (a registration in the window that takes a proof; a removal of
+  (a decision that takes a proof on that item, a switch going up, an offered restore), and the passkeys judge their own (a registration in the window that takes a proof; a removal of
   a registered passkey, never the only one). Otherwise it answers `purpose_closed`, or `last_passkey`, and no proof
   waits for an action that could not take it.
 
@@ -1127,7 +1089,7 @@ ceremonies through the real Worker with a synthetic P-256 authenticator made in 
 事项, 应用, 流程 and 备份 are the owner's view of the incident inbox, the apps, the flows and the backups, and Home's one way to do
 what only Home takes (`worker/src/ops-home.ts`, `web/src/views/`). They read the inbox and an app's record through their
 own owner API methods, never a cached view, and write only through the guardrails (§14) as the connection `home`, or
-through the owner methods Home already had (the guard, the canary, the website sync): the owner behind Access, each
+through the owner methods Home already had (the canary, the website sync): the owner behind Access, each
 mutation checked for Origin and CSRF (§6) and carrying its request id, counted towards none of the owner's caps.
 
 - **Every page's read** stands in the same words (`PageRead.tsx`): on its way, not read with 重试, or an older answer with
@@ -1148,7 +1110,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
     drawn.
   - 明细, one part at a time: 最近做了什么, by day; 开关; 提醒, Home's own reminders; and what the owner's passkeys did
     lately (§18), only while there is any. Above the two switches stand the changes in effect: an operation's, each with
-    its end or 「直到你恢复」 and an undo where Home can run one (a shed so far, purpose `undo`); and a switch that the
+    its end; and a switch that the
     assistant or Home's own trigger lowered, until the owner raises it, as the brief lists it.
   - 还没开通: one quiet line of what never worked yet (§11).
 
@@ -1176,8 +1138,8 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   cards: its last backup with its copy and verification, today's errors, its last release.
 - **An app's 明细**, one part at a time, 信号 first while something is wrong: 操作 (the catalog's operations its app.toml
   declares, each with its tier, how a run is undone, its daily
-  limit, and its description and latest runs with who asked folded under 说明, and the owner's path where Home has one: the guard's shed, the canary and the
-  website sync, the first two also when the record cannot be read; Home runs the others when an error's card names
+  limit, and its description and latest runs with who asked folded under 说明, and the owner's path where Home has one: the canary and the
+  website sync, the first also when the record cannot be read; Home runs the others when an error's card names
   them); 信号 (its signals with their
   reminders and metrics, its modes and every counter, each by its Chinese name; first the entry's own reason when its signals do not show it, a probe's
   failure or a Worker's error rate; on Home's own page its own conditions, the strip's items of the source
@@ -1216,9 +1178,6 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   request receipt and queued T2 run in one transaction. Only Home's page can request it. The existing queue sends
   `restore_trash` as `owner_home`. Storage checks the batch's current state and reports the outcome. A queued answer
   only confirms acceptance. The owner can refresh 回收站 for progress and resume cleanup there after the move.
-- **The guard and the quota plan.** Forcing an app's shed is a click; clearing one takes a passkey proof for that app
-  (`guard_clear`), and switching the active quota plan one for that plan (`quota_plan`): either changes what the guard
-  sheds. HomeState spends the proof after the request id's replay and the guard's own checks.
 - **Switches.** Down in one click (to any lower value, never above the value stored); up only with a passkey proof for
   that switch and value. The value in effect stays within what the policy's state allows; the page says when it caps the
   value stored.
@@ -1273,15 +1232,15 @@ is high; with no window of its line (or of every line) overlapping it, it is an 
 digest's `cloudflare` `<line>_anomaly` (warning; `used`, `baseline`, `ratio`) for the day after; what follows is on that
 error's card (§11).
 
-**Forecast.** For each monthly row of the active plan (Paid's billing-period rows; on Free only R2's UTC month) on a
+**Forecast.** For each monthly row (the billing period's) on a
 fresh read: the rate is the mean of the last seven complete days (at least three known), each without what the windows
 expected that day; what is left is the allowance less the use so far less what the open and future windows still
 expect before the period ends; the days left walk the windows' starts and ends, so a window's extra counts as it falls
 due. Running out before the period ends is the digest's `cloudflare` `<line>_exhaustion` (warning; days left, the
 period's days left, the rate, the remainder at the period's end, the windows' extra, the windows open now and, with
-one, the remainder when the last window ends). On Paid a line with today's forecast no longer raises the straight-line
+one, the remainder when the last window ends). A line with today's forecast no longer raises the straight-line
 `<line>_projected_high` ([limits](limits.md)), which knows no windows; that item stays for a line without one (fewer
-than three known days). A tick, a usage refresh, a window's change and a plan switch compute them again into
+than three known days). A tick, a usage refresh and a window's change compute them again into
 `usage_forecast` (`state`); only today's count. Durable Object requests come first: in the forecasts, the history's
 default line and the brief's headline, which names the line that runs out first (one that lasts its period counts the
 reset and how long a whole allowance lasts at its rate, at most one more period), so a period's last week never reads
@@ -1297,9 +1256,9 @@ from the run's start, or, run from a line's anomaly item, from the start of the 
 window explains it and the item clears. No other usage item clears by a window: an exhaustion item only counts the open
 ones, and a `_high` or `_projected_high` item reads the allowance itself. EndUsageWindow ends an open one now, its extra
 cut to the part it lasted, or removes one still to come; one an operation registered is then no longer a change in
-effect. It has no undo of its own: its line in Home's changes in effect links to 用量, and `ops_command`'s undo of it
-answers `not_yet_available` (§14). A window changes only what Home reports: the days it overlaps open no anomaly item
-and the forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule;
+effect, and the assistant's command registers no other for the policy's hours (§14). Its line in Home's changes in
+effect links to 用量. A window changes only what Home reports: the days it overlaps open no anomaly item
+and the forecast counts its extra. It starts, stops or cancels nothing;
 an exhaustion item carries how many windows are open, for whoever looks into it.
 
 **用量.** The tab at `#/usage` (`#/cloudflare` still opens it): the plan's facts (that all allowances last is said, here
@@ -1307,7 +1266,7 @@ and on 总览, only from a fresh reading), then every allowance as a bar with th
 forecast, whose requests today's are, and each app's requests of the last 28 days. An allowance's window shows its days
 (28, 90 or 400; the baseline of each, high and explained days marked, today so far apart) and what is left; an app's its
 Workers; a day's who used the most. Under the charts, one at a time: the Workers, the resources, the configuration
-check, the windows of expected usage with their form, and the plan.
+check, the windows of expected usage with their form, and the plan with every allowance.
 GetUsageHistory (one line, the days asked, the windows, today's forecasts and anomalies) is read while the tab is shown,
 every five minutes like the views; it reads at most the days asked plus four weeks and the windows, never the views'
 budgets. AddUsageWindow and EndUsageWindow are owner mutations with Origin, CSRF and a request id (USAGE_WINDOW_LIMIT at

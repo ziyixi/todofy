@@ -127,8 +127,7 @@ the platform runtime's releases included; Home does not SSH to the VPS. An entry
 why in the [service catalog](service-catalog.md). Website reachability and content-sync evidence are separate
 observations. Missing, stale or failed observations do not inherit a previous success as current health.
 
-Refresh, drift, probes and the GitHub Actions read have explicit request budgets. Guarding affects only supported
-deferrable work, expires, and preserves manual overrides. Alerts can be dismissed per occurrence; dismissal neither
+Refresh, drift, probes and the GitHub Actions read have explicit request budgets. Alerts can be dismissed per occurrence; dismissal neither
 fixes state nor authorizes replay. The digest of current warnings is shown on Home and read by the personal MCP; it
 creates no task.
 
@@ -227,8 +226,7 @@ initiate `restore_trash`.
   system's own brakes, budgets and deleting data need the owner's yes. The owner may stop all of it with the agent mode.
 - `/ops-owner` requires the owner. It answers items and accepts only tightening commands. A yes to wider access or to
   deleting data is given on Home alone, with the passkey.
-- Bound the response and omit business content. Shedding expires automatically and leaves intake, parsing, delivery,
-  retries and processing running. A pause that stops delivery, processing, checks or collection requires T2 and an
+- Bound the response and omit business content. A pause that stops delivery, processing, checks or collection requires T2 and an
   expiry within the declared `app.toml` maximum. End it when its expiry is at or before the application's clock.
   Mode changes stay within deployment limits. Canaries create no tasks, summaries, reminders or real metrics.
   Todofy calls the current mail model through Router and records a synthetic result.

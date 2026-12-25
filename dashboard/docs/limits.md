@@ -8,7 +8,14 @@ documentation and the code together; this page is not a live billing or account 
 
 ## 1. Configured quota rows
 
-Paid monthly rows track the Workers Paid subscription billing cycle (anchored on the 24th UTC from the 2026-11-24 upgrade, without resetting on the 1st of the calendar month). All Paid monthly rows keep `guardTrigger = no`: exceeding 80% used or 100% projected to the billing-period end (a row with today's exhaustion forecast, [design §20](design.md#20-usage-history), is judged by that forecast instead of the straight-line projection) emits owner alerts warning that spend limits would hard-block Workers / Durable Objects until the billing period ends, without auto-shedding daily apps (background batch jobs read `HomeService.ReadUsage` and yield separately). Durable Object requests exclude cross-Worker `WorkerEntrypoint` RPC calls identified by caller `namespaceId` != `scriptName`, and measure Analytics RPC invocations & alarms (Cloudflare Billing counts RPC sessions).
+The monthly rows track the Workers Paid billing cycle, which starts on the 24th at 00:00 UTC (the day of the upgrade,
+2026-11-24) and not on the 1st of the calendar month. A row at 80% of its allowance, or projected to pass it before the
+billing period ends, raises a warning: past the allowance the account's spend limits would block Workers and Durable
+Objects until the period ends. A row with today's exhaustion forecast ([design §20](design.md#20-usage-history)) is judged
+by that forecast instead of the straight-line projection. Home only warns: it never slows an app down (background batch
+jobs read `HomeService.ReadUsage` and yield by themselves). Durable Object requests leave out cross-Worker
+`WorkerEntrypoint` RPC calls, recognized by a caller `namespaceId` other than `scriptName`, and count Analytics' RPC
+invocations and alarms, where Cloudflare's billing counts RPC sessions.
 
 | Resource id | Period | Allowance | `limits.ts` value | Source |
 | --- | --- | --- | --- | --- |
@@ -49,10 +56,7 @@ The dashboard's accounting policy classifies the following `actionType` values f
 Other operations are conservatively counted as A and reported as unclassified. This mapping describes the
 implemented observation policy, not a promise of provider billing behavior.
 
-## 2. Guard and projection rules
-
-Only the rows whose guard trigger is `yes` can enter automatic shed; its thresholds, its expiry and what it does without
-usable readings are in [guard behavior](design.md#53-per-service-guard).
+## 2. Projection rules
 
 Daily projection is `used × 86400 / elapsed_seconds`, suppressed during the first three UTC hours. Monthly
 projection is `used × period_days / elapsed_days`, suppressed during the first three days of the billing
@@ -63,7 +67,7 @@ The UI labels this a straight-line estimate.
 
 - The edge handler authenticates/routes; aggregate work runs in HomeState. CPU regression thresholds live in
   `worker/test/runtime/cpu.test.ts` and `api-cpu.test.ts` and run without cached CPU results.
-- `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary,
+- `outboundPerTick()` derives the allowed call count from registered statuses/probes, the canary,
   bounded drift steps and the GitHub reads (`ACTIONS_CALLS_PER_TICK` (8), `CHANGES_CALLS_PER_TICK` and
   `RELEASES_CALLS_PER_TICK`) and one service's refused settings
   (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
@@ -75,9 +79,7 @@ The UI labels this a straight-line estimate.
   app's room.
 - Calls into other Workers are held apart within `MAX_WORKER_CALLS` (30): Cloudflare runs at most 32 Workers for one
   request on any plan, each service binding call counting as one. This is the tightest bound on the number of apps. The
-  status reads and every `setGuard` always fit (`workerCallsPerTick()`); the canary, then a `listSettings`, take what
-  the tick has left and otherwise wait for the next one (`roomAfterGuard()`). `setGuard` is called only when a level
-  changes or is lost, so an ordinary tick makes them all. A new app with an Ops entry costs one status read, here and in
+  status reads, the canary's calls and one `listSettings` fit together (`workerCallsPerTick()`). A new app with an Ops entry costs one status read, here and in
   the operation queue's refresh; when either check has no room left, the status reads have to be split over two
   invocations.
 - The operation queue's calls (an app's runOp and getOpRun) happen in the Alarm, at most `queueOutboundPerAlarm()` an
@@ -95,9 +97,9 @@ The UI labels this a straight-line estimate.
 ## 4. Usage history
 
 Home keeps each per-period quota's UTC days, judges a day against the median of the same weekday in the four weeks
-before (three times is high), and forecasts each monthly row of the active plan from the last seven complete days,
+before (three times is high), and forecasts each monthly row from the last seven complete days,
 the windows of expected usage taken out; see [usage history](design.md#20-usage-history). These are estimates for
-the owner and the repair run, not a bill, and they never shed or stop anything.
+the owner and the repair run, not a bill, and they never stop anything.
 
 Run `bazel test //dashboard:check` for acceptance. Historical measurements and live checks are scoped and dated in
 [verification.md](verification.md); current configuration ownership is in [setup.md](setup.md).

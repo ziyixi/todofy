@@ -6,7 +6,7 @@ This page says where each part of Home is described. It is navigation, not a sec
 | --- | --- |
 | Registry, ownership and source reads | [Current design](design.md#2-configuration-and-observations) |
 | Storage and mutation receipts | [State](design.md#3-state-and-serialization) |
-| Guard, canary and digest | [Scheduled decisions](design.md#5-scheduled-decisions) |
+| Canary and digest | [Scheduled decisions](design.md#5-scheduled-decisions) |
 | Views, typed API, ETags and budgets | [Owner API and UI](design.md#6-owner-api-and-ui) |
 | 总览: the system map, the last fourteen days | [The overview](design.md#22-the-overview) |
 | 发布: the production ledger and the last two weeks | [Releases](design.md#44-production-ledger-for-发布) |
