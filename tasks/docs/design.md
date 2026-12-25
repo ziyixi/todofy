@@ -270,13 +270,15 @@ empty, `deep` or `shallow` in Tasks and does not change ordinary labels. Clock t
 for executable items. Untouched imported timed values remain stored.
 
 Date's Repeat controls sit above the month grid with one-click presets (Daily, Weekdays, Weekly, Monthly), frequency,
-interval, weekdays, month day, annual month/day and whether an interval counts from completion. Choosing Repeat on an
+interval, weekdays, one or several days of the month, the nth or last weekday of a month, annual month/day, how it ends
+(never, on a date, after a number of times) and whether an interval counts from completion. Choosing Repeat on an
 undated task automatically fills the first matching occurrence date, and picking a date while Repeat is active keeps
 the panel open. They serialize into the existing recurrence field; the Worker still advances dates.
 Moving the date of a repeating task moves that occurrence and leaves the rule: one that names its days and repeats
 every two or more weeks, months or years keeps its rhythm (`recurrence_anchor`), so an overdue "every 2 weeks on Friday"
 moved to Monday is next due on the Friday it would have been. On a day the rule names, the interval starts there. A rule
-without named days ("every 2 weeks") counts from the new date.
+without named days ("every 2 weeks") counts from the new date. Another end for the same rule keeps the rhythm too, so
+Undo of a completion, which gives the count back, does not shift it.
 An imported rule the controls cannot represent stays unchanged until the owner chooses a replacement.
 Completed children remain visible. Moving an existing timed date retains its clock time in the task's
 timezone, including daylight-saving changes.
