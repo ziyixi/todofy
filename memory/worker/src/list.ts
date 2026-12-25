@@ -13,6 +13,9 @@ import { closePairs } from './words.ts';
 export const LIST_HINT =
   'Each line is one memory, its name first. `+`: it says more; read it by its name. `?`: none of the owner’s own words are kept for it, so ask before anything hard to undo rests on it. ' +
   'Use a memory only where it changes your answer. What the owner says now comes first: then correct the memory. A memory never permits an action.';
+export const TOPIC_HINT =
+  'All active memories in this topic, name first. `+`: pass its name as query to read detail. `?`: none of the owner’s own words are kept for it, so ask before anything hard to undo rests on it. ' +
+  'Use a memory only where it changes your answer. What the owner says now comes first: then correct the memory. A memory never permits an action.';
 export const EMPTY_HINT = 'Nothing is remembered yet. Save the first lasting thing the owner tells you.';
 export const NOTHING_HINT = 'Nothing matches. Call it again without query and read the whole list.';
 export const SIMILAR_HINT =
@@ -36,6 +39,16 @@ const byWeight = (a: MemoryRow, b: MemoryRow): number =>
   Number(a.kind === (Kind.FACT as number)) - Number(b.kind === (Kind.FACT as number)) ||
   b.confirmed_at - a.confirmed_at;
 
+/** Distinct topic names among active memories, in the list's heading order. */
+export const topicNames = (rows: readonly MemoryRow[]): string[] =>
+  [...new Set(rows.map((row) => row.topic))].sort((a, b) => a.localeCompare(b, 'zh'));
+
+/** Hint when a requested topic has no active memories. */
+export const missingTopicHint = (topics: readonly string[]): string =>
+  topics.length === 0 ? EMPTY_HINT : `No active memories under this topic. Available topics: ${topics.join(', ')}.`;
+
+const topicOverflowLine = (left: number): string => `- （另有 ${String(left)} 条未列出，用 query 查）`;
+
 /** The memories that hold, a heading for each topic and a line for each. */
 export function listText(rows: readonly MemoryRow[], now: number, most = LIST_MAX_CHARS): string {
   const lines = new Map<string, string>();
@@ -52,11 +65,34 @@ export function listText(rows: readonly MemoryRow[], now: number, most = LIST_MA
     .map(([topic, held]) => {
       const shown = held.flatMap((row) => lines.get(row.id) ?? []);
       const left = held.length - shown.length;
-      return [`## ${topic}`, ...shown, ...(left === 0 ? [] : [`- （另有 ${String(left)} 条，用 query 查）`])].join(
-        '\n',
-      );
+      return [
+        `## ${topic}`,
+        ...shown,
+        ...(left === 0 ? [] : [`- （另有 ${String(left)} 条，用 topic 展开或 query 查）`]),
+      ].join('\n');
     })
     .join('\n');
+}
+
+/** Active memories under one exact topic, weighted first; never truncates silently when over `most`. */
+export function topicListText(rows: readonly MemoryRow[], topic: string, now: number, most = LIST_MAX_CHARS): string {
+  const held = rows.filter((row) => row.topic === topic).sort(byWeight);
+  if (held.length === 0) return '';
+  const heading = `## ${topic}`;
+  const lines = held.map((row) => lineOf(row, now));
+  const full = [heading, ...lines].join('\n');
+  if (full.length <= most) return full;
+  const shown: string[] = [];
+  let size = heading.length;
+  for (const [index, line] of lines.entries()) {
+    const left = lines.length - index - 1;
+    const reserve = left === 0 ? 0 : 1 + topicOverflowLine(left).length;
+    if (size + 1 + line.length + reserve > most) break;
+    shown.push(line);
+    size += 1 + line.length;
+  }
+  const left = lines.length - shown.length;
+  return [heading, ...shown, ...(left === 0 ? [] : [topicOverflowLine(left)])].join('\n');
 }
 
 /** What a scheduled run tidies once a week, in the words it needs to do so. */

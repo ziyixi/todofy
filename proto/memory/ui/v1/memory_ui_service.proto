@@ -40,8 +40,8 @@ option java_package = "science.ziyixi.memory.ui.v1";
 service MemoryUiService {
   option (google.api.default_host) = "memory.ziyixi.science";
 
-  // What a reader needs (AIP-136): without a query the whole memory, one line each; with one, the memories that match,
-  // in full.
+  // What a reader needs (AIP-136): without a query or topic, the whole memory, one line each; with a topic, that topic
+  // expanded; with a query, the memories that match, in full.
   rpc RecallMemories(RecallMemoriesRequest) returns (RecallMemoriesResponse) {
     option (google.api.http) = {get: "/api/v1/memories:recall"};
   }
@@ -110,18 +110,24 @@ message RecallMemoriesRequest {
   string query = 1 [(google.api.field_behavior) = OPTIONAL];
   // A scheduled run asks. Once a week its answer also says what to tidy.
   bool scheduled_run = 2 [(google.api.field_behavior) = OPTIONAL];
+  // One exact topic name from the list, to expand all of its active memories. Mutually exclusive with query.
+  string topic = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Include tidy clues on demand, without waiting for or consuming the weekly schedule lock.
+  bool include_tidy = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of RecallMemories.
 message RecallMemoriesResponse {
-  // Without a query: Markdown, a heading for each topic and a line for each memory that holds, its name first.
+  // Without a query: Markdown, a heading for each topic (or the requested topic) and a line for each memory that holds,
+  // its name first.
   string list = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // With a query: the memories that match, the best first, at most 8. Without what only the page needs: the cues, the
   // revision and its times.
   repeated Memory memories = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // What to do next, when there is something: how to read a line, or that nothing matched.
+  // What to do next, when there is something: how to read a line, available topics, or that nothing matched.
   string hint = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // For a scheduled run, once a week: what looks double, old or unconfirmed, and what to do about it.
+  // For a scheduled run once a week, or when include_tidy is set: what looks double, old or unconfirmed, and what to do
+  // about it.
   string tidy = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
