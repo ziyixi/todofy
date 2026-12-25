@@ -63,10 +63,10 @@ STORAGE_COPY_NAMESPACE = "storage-copies"
 BACKUP_OBJECT_CALLERS = '{"api":"api-copies","books":"books-copies","flows":"flows-copies","home":"home-copies","links":"links-copies","mail-hero":"mail-hero-copies","mailsort":"mailsort-copies","memory":"memory-copies","money":"money-copies","personal-mcp":"personal-mcp-copies","piano":"piano-copies","private-backup":"private-backup-copies","tasks":"tasks-copies","todofy":"todofy-copies","traces":"traces-copies","watch":"watch-copies"}'
 # END service-catalog second-copy-callers
 # The namespaces whose old backups leave by rule with no approval per run (README "Rolling retention", owner
-# 2026-12-14): every second copy above but the private one, the KV store's, the VPS's and the code backup's. Storage
-# plans each of them itself (src/copy-retention.ts, src/code-retention.ts) but Mail Hero's and the KV store's, whose
-# own apps publish their plans; every batch still goes through the manifest cleanup's checks, trash and grace period.
-BACKUP_ROLLING_RETENTION = '["api-copies","books-copies","code-copies","flows-copies","home-copies","kv-copies","links-copies","mail-hero-copies","mailsort-copies","memory-copies","money-copies","personal-mcp-copies","piano-copies","storage-copies","tasks-copies","todofy-copies","traces-copies","vps-copies","watch-copies"]'
+# 2026-12-14): every second copy above but the private one, the VPS's and the code backup's. Storage plans each of them
+# itself (src/copy-retention.ts, src/code-retention.ts) but Mail Hero's, whose own app publishes its plans; every batch
+# still goes through the manifest cleanup's checks, trash and grace period.
+BACKUP_ROLLING_RETENTION = '["api-copies","books-copies","code-copies","flows-copies","home-copies","links-copies","mail-hero-copies","mailsort-copies","memory-copies","money-copies","personal-mcp-copies","piano-copies","storage-copies","tasks-copies","todofy-copies","traces-copies","vps-copies","watch-copies"]'
 # Monthly restore drills (docs/restore-drill.md): each copy above but the private one, and Storage's own backup, is
 # restored into a scratch Durable Object and checked against its manifest. Anything but "on" stops them.
 RESTORE_DRILLS = "on"

@@ -5,20 +5,12 @@ load("//tools/bazel/lean:defs.bzl", "LEAN_COMPATIBLE_WITH", "lean_contract")
 
 package(default_visibility = ["//contracts:__pkg__"])
 
-# The cleanups' tests read the registry beside the cases: each checks its own entry states its real keep.
-exports_files(
-    ["implementations.json"],
-    visibility = [
-        "//kv-store/go/sync:__pkg__",
-    ],
-)
-
 lean_contract(
     name = "contract",
     src = "BackupRetention.lean",
     cases = "cases",
-    # Public: besides kv-store's sync test here, the private repository's cleanup tests read the cases, and a
-    # visibility list can name no package there without naming its applications.
+    # Public: the private repository's cleanup tests read the cases, and a visibility list can name no package there
+    # without naming its applications.
     cases_visibility = ["//visibility:public"],
     # Every keep in implementations.json: a cleanup whose keep has no cases fails its own test.
     exporter_args = [

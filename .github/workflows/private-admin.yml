@@ -36,7 +36,6 @@ on:
         options:
           - newsletter
           - codex-gateway
-          - kv-store
 
 permissions: {}
 

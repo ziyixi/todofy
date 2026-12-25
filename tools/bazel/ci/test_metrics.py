@@ -303,7 +303,7 @@ class WorkflowContract(unittest.TestCase):
         self.assertFalse(any(name.startswith("Private deploy / ") for name in names))
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
         deploys = self.job_names(".github/workflows/deploy.yml")
-        for unit in ("newsletter", "platform", "codex-gateway", "kv-store"):
+        for unit in ("newsletter", "platform", "codex-gateway", "books-convert"):
             self.assertIn(f"{unit} deploy", deploys)
             self.assertIn(f"{unit} image", names)
             self.assertEqual(metrics.classify_job(f"{unit} deploy"), "vps")

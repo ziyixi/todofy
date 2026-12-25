@@ -1,0 +1,4 @@
+# What the next apply of this directory deletes from the cluster (../README.md, "Removing a service"). Drop an entry in
+# the next change after its apply.
+"Kustomization/kv-store" = "the shared storage service is gone: its one user keeps its data in its own database"
+"OCIRepository/kv-store" = "it held that service's releases"

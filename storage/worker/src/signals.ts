@@ -5,8 +5,6 @@ export const SIGNALS = {
   code_backup_stale: 'later',
   code_drill_stale: 'later',
   copy_retention_failed: 'later',
-  kv_backup_stale: 'later',
-  kv_copy_stale: 'later',
   machine_auth_refused: 'later',
   maintenance_mode: 'now',
   provider_connection_invalid: 'now',

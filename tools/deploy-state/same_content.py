@@ -18,7 +18,6 @@ from api import Reader
 BUILD_INFO = {
     "books-convert": "opt/books-convert/build-info.json",
     "codex-gateway": "opt/codex-gateway/app/codex_gateway/build-info.json",
-    "kv-store": "opt/kv-store/build-info.json",
     "newsletter": "opt/newsletter/build-info.json",
 }
 REVISION = "org.opencontainers.image.revision"

@@ -55,7 +55,7 @@ RETIRED_BINDINGS: dict[str, set[str]] = {}
 # Secrets no code reads any more that a Worker may still hold: allowed live, never required, in no secret manifest. The
 # Worker's next release deletes them (release.py), and a later preflight names the ones it no longer holds
 # (RETIRED_SECRETS_GONE); remove those here.
-RETIRED_SECRETS: dict[str, tuple[str, ...]] = {}
+RETIRED_SECRETS: dict[str, tuple[str, ...]] = {"storage": ("KV_BACKUP_KEY", "KV_BACKUP_KEY_PREVIOUS")}
 
 
 def read_toml(path: Path) -> dict:

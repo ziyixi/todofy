@@ -13,7 +13,6 @@ filegroup(
 filegroup(
     name = "fixed_backup_clients",
     srcs = [
-        "kv-backup.ts",
         "vps-backup.ts",
     ],
     visibility = ["//tools/service-catalog/tests:__pkg__"],

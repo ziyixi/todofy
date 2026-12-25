@@ -2,7 +2,7 @@
 // goservice.Mux, and a client over a goservice.Dependency. defs.bzl's go_service_library runs it on the descriptors
 // Bazel already built, so there is no protoc plugin to install and nothing generated is committed.
 //
-//	go-gen -proto kvstore/v1/kvstore.proto -messages <import path> -importpath <import path> -out x.go set.bin...
+//	go-gen -proto platform/runtime/v1/runtime.proto -messages <import path> -importpath <import path> -out x.go set.bin...
 //
 // A package of several files is `-proto` once for each; one of them holds the service.
 package main

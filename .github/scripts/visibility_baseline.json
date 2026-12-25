@@ -8,7 +8,6 @@
     "dashboard": 1,
     "handoff": 1,
     "infra": 7,
-    "kv-store": 2,
     "mail-hero": 2,
     "packages/ai-kit": 1,
     "packages/backup-copy": 5,

@@ -130,5 +130,14 @@ where = "volume:observer-state"
 loss = "rebuildable"
 max_gb = 0.0625
 
+[[platform.data]]
+# A service that is gone used it. The claim leaves once the copy of its texts elsewhere is proven
+# (platform/k3s/bootstrap/README.md).
+name = "已撤下的存储服务的旧数据"
+kind = "table"
+where = "volume:kv-store-data"
+loss = "rebuildable"
+max_gb = 20
+
 [platform.polls]
 platform-observer = "每五分钟看一次服务器当前的状态，漏一次由下一次补上"

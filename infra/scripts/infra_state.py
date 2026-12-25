@@ -150,6 +150,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_r2_bucket_lifecycle.model_router_backups",
         "cloudflare_zero_trust_access_service_token.codex_gateway",
         "cloudflare_zero_trust_access_service_token.k3s_api",
+        # Being deleted: it leaves this list, and infra_guard.py's, once an apply has deleted it.
         "cloudflare_zero_trust_access_service_token.kv_store",
         "cloudflare_zero_trust_access_service_token.personal_mcp_automation",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
@@ -220,14 +221,12 @@ PUBLIC_OUTPUTS = ("access_aud", "d1_database_ids", "r2_bucket_names")
 # config/resources.toml access_client_digests and its public output. An image bakes the recorded value.
 CLIENT_DIGEST_OUTPUTS = {
     "codex-gateway": "codex_gateway_client_digest",
-    "kv-store": "kv_store_client_digest",
 }
 # The sensitive outputs: the platform's bootstrap and each machine identity's token with its Access application
 # (platform_export.py encrypts them to a one-time owner certificate; never printed).
 TOKEN_OUTPUTS = (
     "codex_gateway_bootstrap",
     "k3s_api_bootstrap",
-    "kv_store_bootstrap",
     "personal_mcp_automation_bootstrap",
     "personal_mcp_ops_bootstrap",
     "tasks_mac_bootstrap",

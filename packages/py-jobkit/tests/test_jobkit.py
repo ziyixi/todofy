@@ -30,10 +30,9 @@ class Storage:
     """A synthetic namespace: answers batches from a script of statuses (200 once it is used up), list pages of
     `page` keys and reads; records each request's headers."""
 
-    def __init__(self, statuses=(), page=3, proven_backup=None):
+    def __init__(self, statuses=(), page=3):
         self.statuses = list(statuses)
         self.page = page
-        self.proven_backup = proven_backup
         self.objects: dict[str, bytes] = {}
         self.batches: list[list[str]] = []
         self.headers: list[dict[str, str]] = []
@@ -76,8 +75,7 @@ class Storage:
                 ],
                 "next_cursor": str(following) if following < len(keys) else "",
             }
-            headers = {"x-storage-proven-backup": self.proven_backup} if self.proven_backup else {}
-            return jobkit.Response(200, headers, json.dumps(page).encode())
+            return jobkit.Response(200, {}, json.dumps(page).encode())
         if request.get_method() == "GET" and url.path == "/api/storage/v1/content":
             key = urllib.parse.parse_qs(url.query)["key"][0]
             if key not in self.objects:
@@ -314,17 +312,12 @@ class StorageTests(unittest.TestCase):
             store.put("b/empty", b"")
 
     def test_lists_and_bounded_reads(self):
-        storage = Storage(page=2, proven_backup="manifests/2026-12-01T040000Z-base.json")
+        storage = Storage(page=2)
         store = jobkit.StorageObjects(ORIGIN, KEY, transport=storage, sleep=lambda _: None)
         for name in ("a/1", "a/2", "a/3", "b/1"):
             store.put(name, name.encode())
         store.flush()
         self.assertEqual(store.keys("a/"), ["a/1", "a/2", "a/3"])
-        self.assertEqual(store.proven_backup, "manifests/2026-12-01T040000Z-base.json")
-        listed = store.list_objects("a/")
-        self.assertEqual([item["key"] for item in listed], ["a/1", "a/2", "a/3"])
-        self.assertEqual(listed[0]["size_bytes"], 3)
-        self.assertEqual(listed[0]["content_hash"], jobkit.content_hash(b"a/1"))
         self.assertEqual(store.read("a/2", 10), b"a/2")
         self.assertEqual((store.reads, store.read_bytes), (1, 3))
         with self.assertRaisesRegex(jobkit.JobError, "^object_too_large$"):
@@ -344,12 +337,6 @@ class StorageTests(unittest.TestCase):
 
         with self.assertRaisesRegex(jobkit.JobError, "^list_invalid$"):
             jobkit.StorageObjects(ORIGIN, KEY, transport=malformed).keys("a/")
-
-        def missing_meta(_request, *, timeout, limit):
-            return jobkit.Response(200, {}, b'{"objects": [{"key": "a/1"}], "next_cursor": ""}')
-
-        with self.assertRaisesRegex(jobkit.JobError, "^list_invalid$"):
-            jobkit.StorageObjects(ORIGIN, KEY, transport=missing_meta).list_objects("a/")
 
     def test_only_an_https_origin_or_the_loopback(self):
         for origin in (

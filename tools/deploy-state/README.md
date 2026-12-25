@@ -135,7 +135,7 @@ every Deploy release reads what to run.
   commit (or `after`) changes; a failed lookup logs `<code> <unit> source=<commit>` and is tried again by the next
   record.
 - **Unchanged public services.** `same_content.py` compares a newly selected push with the verified running
-  release of Books Convert, Codex Gateway, KV Store or Newsletter. The receipt must match the prior desired
+  release of Books Convert, Codex Gateway or Newsletter. The receipt must match the prior desired
   commit and the exact workload and image digest. A newer pending receipt prevents reuse. The candidate must
   pass the same image pinning and provenance checks as a normal release.
   - The ordered layers and runtime configuration must match. The comparison verifies the manifest, configuration
@@ -148,7 +148,7 @@ every Deploy release reads what to run.
     commit compares against the running release again. If its receipt ceases to match, the newer source returns
     to normal pinning. `DEPLOY_DESIRED_SAME` records a match. An unreadable comparison logs a fixed
     `DEPLOY_DESIRED_UNCOMPARED` code and continues with the normal release.
-  - A change to a Secret reference or version in the release files counts. The four services read existing
+  - A change to a Secret reference or version in the release files counts. The three services read existing
     operator-installed resources. After separate maintenance, use the explicit CI dispatch for a fresh release
     or the [existing restart procedure](../../docs/ci-cd.md). A dispatch takes the latest selected source
     and requires fresh verification even if the program is identical. Platform always follows its normal

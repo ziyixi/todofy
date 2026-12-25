@@ -46,7 +46,7 @@ flowchart LR
   Notion -->|validated content snapshot| Website[Static website]
   Relay[Website relay] -->|daily / owner dispatch| Actions[GitHub Actions]
   Actions -->|attested manifests| Flux[Flux on the VPS]
-  Flux --> Newsletter & Codex & Convert & Platform[Platform runtime] & KV[KV store]
+  Flux --> Newsletter & Codex & Convert & Platform[Platform runtime]
   Observer[Observer] -->|bounded signed report| Fleet
   Fleet -->|status projections| Home
   Services[Every VPS service] -->|spans, OTLP| Traces
@@ -162,7 +162,6 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
 | Codex gateway | The subscription login on the VPS, reached by the Router with its own Access identity. Structured inference with an optional web search; no API key, model fallback, shell or other tools, and no retry of a turn. |
 | Platform | Typed status API of the VPS services (what runs, from which commit, built and started for which release). It changes no cluster object; [Flux](../platform/flux/README.md) applies releases. |
-| KV store | Shared VPS SQLite key-value, content-addressed blob and FTS5 service. Each Bearer token maps to one namespace; the public listener checks its own Access service token first, the in-cluster one serves jobs. Create-only deduplicated backups through Storage (`kv-copies`). |
 | Traces | The spans the VPS services send (the Workers' export is [still off](../traces/README.md#how-a-span-gets-here)), kept in one SQLite DO for two weeks and as one archived file a day for a year. An allow-list keeps names, times, states and opaque IDs, never a URL, a query or content. No caller waits for it. |
 | Fleet | Read-only owner view of bounded signed observations, histories and release provenance; never proxies deployment commands. |
 
@@ -205,10 +204,10 @@ instructions. Run application commands from its own directory. Keep configuratio
   A deletion needs a manifest and 14 days in that namespace's trash. Age alone never authorizes deletion.
 
 The owner's 2026-12-14 decision supersedes the narrower December 10 and 13 lists. `BACKUP_ROLLING_RETENTION` covers
-every public second copy, `kv-copies`, `vps-copies` and `code-copies`. Storage writes the manifest for standard layouts.
+every public second copy, `vps-copies` and `code-copies`. Storage writes the manifest for standard layouts.
 Keep the seven newest complete backups and the monthly drill's proven version. Only older versions beyond the two-day
-grace are eligible. For code backups keep every file that any retained run manifest references. Mail Hero and KV store
-write their own manifests with the same retention and checks. For backups in an application's own namespace, the owner
+grace are eligible. For code backups keep every file that any retained run manifest references. Mail Hero
+writes its own manifests with the same retention and checks. For backups in an application's own namespace, the owner
 must enable cleanup there in Storage first. Then the application can list only files in the backup pointer's directory
 under the same rules. Other namespaces stay untouched. Cleanup needs no per-batch approval. Only the owner in Home can
 initiate `restore_trash`.

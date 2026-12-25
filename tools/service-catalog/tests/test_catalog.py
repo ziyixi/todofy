@@ -161,12 +161,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(keyed[("mail-hero", "restore_drill")], ("storage", "drill_mail_hero_age_hours"))
         self.assertEqual(keyed[("model-router", "restore_drill")], ("model-router", "restore_drill_age_hours"))
         self.assertEqual(keyed[("storage", "restore_drill")], ("storage", "drill_storage_age_hours"))
-        # A VPS backup job's evidence is Storage's, under the name Storage keeps that job's copy by (the platform
-        # backup's `vps`, the KV store's `kv`), for the app it backs up, under the app's status entry or first entry.
-        for source, name in (("newsletter", "vps"), ("kv-store", "kv")):
-            self.assertEqual(keyed[(source, "backup")], ("storage", f"{name}_backup_age_hours"))
-            self.assertEqual(keyed[(source, "second_copy")], ("storage", f"{name}_copy_age_hours"))
-            self.assertEqual(keyed[(source, "restore_drill")], ("storage", f"drill_{name}_age_hours"))
+        # A VPS backup job's evidence is Storage's, under the name Storage keeps that job's copy by, for the app it
+        # backs up, under the app's status entry or first entry.
+        self.assertEqual(keyed[("newsletter", "backup")], ("storage", "vps_backup_age_hours"))
+        self.assertEqual(keyed[("newsletter", "second_copy")], ("storage", "vps_copy_age_hours"))
+        self.assertEqual(keyed[("newsletter", "restore_drill")], ("storage", "drill_vps_age_hours"))
         # Home's own backup and second copy are its own conditions; an archive and an opt-out report nothing.
         self.assertEqual({capability for source, capability in keyed if source == "dashboard"}, {"restore_drill"})
         self.assertNotIn(("recall", "backup"), keyed)
@@ -200,10 +199,7 @@ class CatalogTests(unittest.TestCase):
     def test_storage_job_copies_are_the_fixed_clients_storage_keeps(self):
         """STORAGE_JOB_COPIES holds the same (name, namespace) pairs as Storage's fixed backup clients, and each job is
         a VPS backup job an app declares."""
-        sources = {
-            "vps-backup.ts": ("VPS_APP", "VPS_NAMESPACE"),
-            "kv-backup.ts": ("KV_APP", "KV_NAMESPACE"),
-        }
+        sources = {"vps-backup.ts": ("VPS_APP", "VPS_NAMESPACE")}
         pairs = set()
         for name, (app, namespace) in sources.items():
             text = (catalog.REPO / "storage/worker/src" / name).read_text()
@@ -1267,13 +1263,13 @@ class CiJobsTests(unittest.TestCase):
         )
         self.assertTrue(outputs["tools/BUILD.bazel"].startswith("kept\n"))
         released = [app for app in apps if loaded.apps[app]["target"] == "vps"]
-        self.assertLessEqual({"kv-store", "platform"}, set(released))
+        self.assertLessEqual({"codex-gateway", "platform"}, set(released))
         self.assertIn(
             "_RELEASED = [\n" + "".join(f'    "{app}",\n' for app in released) + "]\n",
             outputs["tools/flux-release/BUILD.bazel"],
         )
         generated = [app for app in released if "deployment" in loaded.apps[app]]
-        self.assertIn("kv-store", generated)
+        self.assertIn("codex-gateway", generated)
         self.assertIn(
             "flux-releases\n" + "".join(f"  - {app}.yaml\n" for app in generated) + "  # END",
             outputs["platform/flux/releases/kustomization.yaml"],
@@ -1282,7 +1278,7 @@ class CiJobsTests(unittest.TestCase):
         self.assertEqual([row["workload_key"] for row in observed], sorted([*generated, "platform-runtime"]))
         self.assertIn(manual, observed)
         adapters = {row["workload_key"]: row["adapter"] for row in observed}
-        self.assertEqual((adapters["newsletter"], adapters["kv-store"]), ("newsletter", "service"))
+        self.assertEqual((adapters["newsletter"], adapters["codex-gateway"]), ("newsletter", "service"))
 
     def test_the_agent_index_keeps_what_is_written_and_adds_a_new_app(self):
         """A row in AGENTS.md is worded by hand; an app without one gets it from its app.toml."""
@@ -1291,7 +1287,7 @@ class CiJobsTests(unittest.TestCase):
         rows = catalog.agent_index_region(loaded, written + "\n| gone | [README](gone/README.md) | 已删 |").splitlines()
         self.assertEqual(len(rows), 2 + len(loaded.apps))
         self.assertIn(written, rows)
-        self.assertIn("| kv-store | [README](kv-store/README.md) | VPS 共享 KV、Blob 与全文检索存储服务 |", rows)
+        self.assertIn("| codex-gateway | [README](codex-gateway/README.md) | VPS Codex 结构化推理服务 |", rows)
         self.assertFalse([row for row in rows if "gone" in row])
 
 

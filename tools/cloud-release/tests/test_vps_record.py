@@ -44,7 +44,7 @@ class EvidenceTests(unittest.TestCase):
             ("platform-runtime", "platform"),
             ("newsletter", "newsletter"),
             ("codex-gateway", "codex-gateway"),
-            ("kv-store", "kv-store"),
+            ("books-convert", "books-convert"),
         ):
             value = self.value(workload)
             self.assertEqual(self.read(value), (app, value))

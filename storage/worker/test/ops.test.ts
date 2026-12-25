@@ -16,7 +16,6 @@ import { describe, expect, it } from 'vitest';
 import { heldNamespaces } from '../src/backup-callers.ts';
 import { parseTarget } from '../src/cleanup.ts';
 import { drilledApps, MAX_APP_COUNTERS, SELF_DRILLED } from '../src/drill.ts';
-import { KV_APP } from '../src/kv-backup.ts';
 import {
   OPERATION_TABLE,
   OpRunStore,
@@ -207,7 +206,6 @@ describe('the restore drills in the status', () => {
     };
     const apps = drilledApps(heldNamespaces(config.vars.BACKUP_OBJECT_CALLERS, config.vars.STORAGE_COPY_NAMESPACE), [
       VPS_APP,
-      KV_APP,
     ]);
     const counted = apps.filter((app) => !SELF_DRILLED.has(app));
     expect(counted).toContain('storage');
@@ -231,8 +229,6 @@ describe('the restore drills in the status', () => {
           copy: { status: 'ok', copied_at: at, backup_at: at, code: null, since: at },
           vps: { since: at, at },
           vpsCopy: copy,
-          kv: { since: at, at },
-          kvCopy: copy,
           code: { since: at, at, drill: at },
           retention: { namespaces: {} },
         }),
@@ -456,7 +452,7 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in backup, scan, cleanup, drill, own_drill, copy, kv_copy, retention order, and arms for the earliest next one', () => {
+  it('runs the job due first, a tie in backup, scan, cleanup, drill, own_drill, copy, retention order, and arms for the earliest next one', () => {
     const base = {
       backup: Infinity,
       scan: Infinity,
@@ -464,16 +460,13 @@ describe('the Alarm scheduler', () => {
       drill: Infinity,
       own_drill: Infinity,
       copy: Infinity,
-      kv_copy: Infinity,
       retention: Infinity,
     };
     expect(dueJob({ ...base, backup: NOW, drill: NOW - 1 }, NOW)).toBe('drill');
     expect(dueJob({ ...base, backup: NOW, drill: NOW, copy: NOW - 1 }, NOW)).toBe('copy');
     expect(dueJob({ ...base, drill: NOW, copy: NOW }, NOW)).toBe('drill');
-    expect(dueJob({ ...base, copy: NOW, kv_copy: NOW - 1 }, NOW)).toBe('kv_copy');
-    expect(dueJob({ ...base, copy: NOW, kv_copy: NOW }, NOW)).toBe('copy');
     expect(dueJob({ ...base, cleanup: NOW, retention: NOW }, NOW)).toBe('cleanup');
-    expect(dueJob({ ...base, kv_copy: NOW, retention: NOW - 1 }, NOW)).toBe('retention');
+    expect(dueJob({ ...base, copy: NOW, retention: NOW - 1 }, NOW)).toBe('retention');
     expect(dueJob({ ...base, backup: NOW + 5, scan: NOW + 1 }, NOW)).toBeNull();
     expect(dueJob({ ...base, backup: NOW - 10, scan: NOW - 20 }, NOW)).toBe('scan');
     expect(dueJob({ ...base, backup: NOW - 20, scan: NOW - 10 }, NOW)).toBe('backup');
@@ -495,11 +488,10 @@ describe('the Alarm scheduler', () => {
       drill: NOW,
       own_drill: NOW,
       copy: NOW,
-      kv_copy: NOW,
       retention: NOW,
     };
     const ran: string[] = [];
-    for (let at = NOW; ran.length < 16; at += 1000) {
+    for (let at = NOW; ran.length < 14; at += 1000) {
       const job = dueJob(dues, at);
       if (job === null) continue;
       ran.push(job);
@@ -512,7 +504,6 @@ describe('the Alarm scheduler', () => {
       'drill',
       'own_drill',
       'copy',
-      'kv_copy',
       'retention',
       'backup',
       'scan',
@@ -520,7 +511,6 @@ describe('the Alarm scheduler', () => {
       'drill',
       'own_drill',
       'copy',
-      'kv_copy',
       'retention',
     ]);
   });

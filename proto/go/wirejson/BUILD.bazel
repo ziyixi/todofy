@@ -31,7 +31,6 @@ go_test(
     },
     deps = [
         ":wirejson",
-        "//proto/kvstore/v1:go",
         "//proto/prototest/v1:go",
         "//proto/storage/objects/v1:go",
         "@org_golang_google_protobuf//proto",

@@ -62,18 +62,6 @@ import { backupOnly, dueJob, nextAlarm, type Dues, type Job } from './schedule.t
 import { Store, type ClientRow, type Connection } from './store.ts';
 import { FLUSH_DELAY_MS, outcomeOf, Usage, type Amounts, type Operation } from './usage.ts';
 import {
-  KV_APP,
-  KV_CLIENT_ID,
-  KV_NAMESPACE,
-  kvCleanupCommitted,
-  kvClient,
-  kvCommitted,
-  kvConfigured,
-  kvManifestCommitted,
-  kvState,
-} from './kv-backup.ts';
-import { kvCopyDue, kvCopyState, kvCopyStep, kvCopyWanted, kvDropboxSource } from './kv-copy.ts';
-import {
   manifestCommitted,
   VPS_APP,
   VPS_CLIENT_ID,
@@ -186,11 +174,7 @@ export class StorageState extends DurableObject<Env> {
     });
     // Its own second copy is held like an app's, but not refused: the way back reads it while the store is shut.
     this.copiesHeld = heldNamespaces(env.BACKUP_OBJECT_CALLERS, env.STORAGE_COPY_NAMESPACE);
-    this.rolling = retentionNamespaces(env.BACKUP_ROLLING_RETENTION, this.copiesHeld, [
-      KV_NAMESPACE,
-      VPS_NAMESPACE,
-      CODE_NAMESPACE,
-    ]);
+    this.rolling = retentionNamespaces(env.BACKUP_ROLLING_RETENTION, this.copiesHeld, [VPS_NAMESPACE, CODE_NAMESPACE]);
     const planned = new Map<string, string>();
     for (const [app, namespace] of this.copiesHeld)
       if (this.rolling.has(namespace) && !SELF_RETIRING.has(app) && !DRILL_EXCLUDED.has(app))
@@ -209,13 +193,10 @@ export class StorageState extends DurableObject<Env> {
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
       if (existing === null) this.store.set('cursor_key', this.cursorSecret);
       vpsConfigured(ctx.storage.kv, env.VPS_BACKUP_KEY, Date.now());
-      kvConfigured(ctx.storage.kv, env.KV_BACKUP_KEY, Date.now());
       codeConfigured(ctx.storage.kv, env.CODE_BACKUP_KEY, Date.now());
-      // The VPS's and KV's backups get their second copy once one committed: the release that adds the copy starts it at once.
+      // The VPS's backups get their second copy once one committed: the release that adds the copy starts it at once.
       if (this.copies() && (vpsState(ctx.storage.kv)?.at ?? null) !== null && copyState(ctx.storage.kv) === null)
         copyWanted(ctx.storage.kv, Date.now());
-      if (this.kvCopies() && (kvState(ctx.storage.kv)?.at ?? null) !== null && kvCopyState(ctx.storage.kv) === null)
-        kvCopyWanted(ctx.storage.kv, Date.now());
       // A lost Alarm comes back with the next request: the first backup after the release that bound the bucket too. An
       // Alarm set later than a job already due (one a release turned on, as the restore drills) is moved up.
       if (this.routed()) {
@@ -233,12 +214,11 @@ export class StorageState extends DurableObject<Env> {
     // Before the key is looked up: a store without its keys yet, or with half of them, would refuse callers wrongly.
     this.refuseShut();
     const hash = await digest(authorization.slice('Bearer '.length));
-    // The VPS, KV and code backup fixed keys create, stat, list and read in their own namespace only: append keys
+    // The VPS and code backup fixed keys create, stat, list and read in their own namespace only: append keys
     // without update patterns (access.ts). While the Fleet key changes, each also admits the previous derived key.
     const client =
       this.store.authenticate(hash) ??
       (await vpsClient(this.env.VPS_BACKUP_KEY, hash, this.env.VPS_BACKUP_KEY_PREVIOUS)) ??
-      (await kvClient(this.env.KV_BACKUP_KEY, hash, this.env.KV_BACKUP_KEY_PREVIOUS)) ??
       (await codeClient(this.env.CODE_BACKUP_KEY, hash, this.env.CODE_BACKUP_KEY_PREVIOUS));
     if (client === null || client.namespace === OWN_NAMESPACE) {
       // A key the Worker's gate still held (revoked since it read them): counted like the gate's own refusals.
@@ -304,12 +284,7 @@ export class StorageState extends DurableObject<Env> {
       case 'list': {
         if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get('content-type') ?? '')) badRequest();
         if (operation === 'stat') return { response: await stat(request, client, this.dropbox) };
-        const response = await list(request, client, this.dropbox, this.cursorSecret);
-        if (client.id === KV_CLIENT_ID) {
-          const proven = provenBackup(drillState(this.ctx.storage.kv), KV_APP);
-          if (proven !== undefined) response.headers.set('x-storage-proven-backup', proven);
-        }
-        return { response };
+        return { response: await list(request, client, this.dropbox, this.cursorSecret) };
       }
     }
   }
@@ -350,19 +325,6 @@ export class StorageState extends DurableObject<Env> {
         copyWanted(this.ctx.storage.kv, Date.now());
         await this.arm(Date.now());
       }
-      return;
-    }
-    if (client.id === KV_CLIENT_ID) {
-      if (kvManifestCommitted(batchHeader) !== null) {
-        kvCommitted(this.ctx.storage.kv, Date.now());
-        if (this.kvCopies()) {
-          kvCopyWanted(this.ctx.storage.kv, Date.now());
-          await this.arm(Date.now());
-        }
-      }
-      const cleanupId = kvCleanupCommitted(batchHeader);
-      if (cleanupId !== null && this.rollingNamespaces().has(KV_NAMESPACE))
-        await this.startOwnCleanup(KV_NAMESPACE, cleanupId, 'kv-rolling');
       return;
     }
     if (client.id === CODE_CLIENT_ID) codeCommitted(this.ctx.storage.kv, batchHeader, Date.now());
@@ -440,7 +402,6 @@ export class StorageState extends DurableObject<Env> {
         : Infinity,
       own_drill: this.drills() ? ownDrillDue(this.ctx.storage, this.env.STORAGE_BACKUPS, Date.now()) : Infinity,
       copy: this.copies() ? copyDue(copyState(this.ctx.storage.kv)) : Infinity,
-      kv_copy: this.kvCopies() ? kvCopyDue(kvCopyState(this.ctx.storage.kv)) : Infinity,
       // A plan waits while a batch runs (one at a time) or a scan lists, and needs the connection to write its manifest.
       retention:
         scanning || this.cleanup.active() !== null || this.store.connection() === null
@@ -489,7 +450,6 @@ export class StorageState extends DurableObject<Env> {
   /** The manifest a cleanup in `namespace` must keep as a root: the drill-proven backup's, while it exists. */
   private requiredRoot(namespace: string): string | undefined {
     const drills = drillState(this.ctx.storage.kv);
-    if (namespace === KV_NAMESPACE) return provenBackup(drills, KV_APP);
     const app = this.plannedNamespaces().get(namespace);
     const proven = app === undefined ? this.backupObjectProven(namespace) : provenBackup(drills, app);
     return proven === null || proven === undefined ? undefined : proven + MANIFEST;
@@ -558,11 +518,6 @@ export class StorageState extends DurableObject<Env> {
     return this.env.VPS_BACKUP_KEY !== undefined && this.env.STORAGE_BACKUPS !== undefined;
   }
 
-  /** Whether the KV store's backups get a deduplicated second copy in R2 (kv-copy.ts). */
-  private kvCopies(): boolean {
-    return this.env.KV_BACKUP_KEY !== undefined && this.env.STORAGE_BACKUPS !== undefined;
-  }
-
   /** Whether the monthly restore drills run (drill.ts): the deployment's RESTORE_DRILLS is `on`. */
   private drills(): boolean {
     return this.env.RESTORE_DRILLS === 'on';
@@ -574,7 +529,6 @@ export class StorageState extends DurableObject<Env> {
     const extra: string[] = [];
     if (this.env.VPS_BACKUP_KEY !== undefined && (vpsState(this.ctx.storage.kv)?.at ?? null) !== null)
       extra.push(VPS_APP);
-    if (this.env.KV_BACKUP_KEY !== undefined && (kvState(this.ctx.storage.kv)?.at ?? null) !== null) extra.push(KV_APP);
     return drilledApps(this.copiesHeld, extra);
   }
 
@@ -585,7 +539,6 @@ export class StorageState extends DurableObject<Env> {
       callers: this.copiesHeld,
       drills: drillState(kv),
       ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(kv) }),
-      ...(this.env.KV_BACKUP_KEY === undefined ? {} : { kv: kvState(kv) }),
       ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(kv) }),
       ...(this.drills() ? { own: ownDrillRecord(kv) ?? undefined } : {}),
     });
@@ -599,11 +552,7 @@ export class StorageState extends DurableObject<Env> {
       {
         kv: this.ctx.storage.kv,
         apps: this.drillApps(),
-        source: (app) =>
-          dropboxSource(
-            this.dropbox,
-            app === VPS_APP ? VPS_NAMESPACE : app === KV_APP ? KV_NAMESPACE : (allowlist.get(app) ?? ''),
-          ),
+        source: (app) => dropboxSource(this.dropbox, app === VPS_APP ? VPS_NAMESPACE : (allowlist.get(app) ?? '')),
         scratch,
         build: this.env.BUILD_SHA ?? null,
       },
@@ -778,11 +727,6 @@ export class StorageState extends DurableObject<Env> {
         { kv, source: dropboxSource(this.dropbox, VPS_NAMESPACE), bucket: limited('R2', bucket, COPY_BUCKET_MS) },
         now,
       );
-    else if (job === 'kv_copy' && bucket !== undefined)
-      await kvCopyStep(
-        { kv, source: kvDropboxSource(this.dropbox, KV_NAMESPACE), bucket: limited('R2', bucket, COPY_BUCKET_MS) },
-        now,
-      );
     return null;
   }
 
@@ -906,10 +850,8 @@ export class StorageState extends DurableObject<Env> {
         : {}),
       refused: refusedState(kv),
       ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(kv) }),
-      ...(this.env.KV_BACKUP_KEY === undefined ? {} : { kv: kvState(kv) }),
       ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(kv) }),
       ...(this.copies() ? { vpsCopy: copyState(kv) } : {}),
-      ...(this.kvCopies() ? { kvCopy: kvCopyState(kv) } : {}),
       ...(this.plannedNamespaces().size > 0 ? { retention: retentionState(kv) } : {}),
     };
   }

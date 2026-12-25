@@ -327,8 +327,6 @@
     "storage/code_backup_stale",
     "storage/code_drill_stale",
     "storage/copy_retention_failed",
-    "storage/kv_backup_stale",
-    "storage/kv_copy_stale",
     "storage/machine_auth_refused",
     "storage/maintenance_mode",
     "storage/provider_connection_invalid",

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
-	kvstorev1 "github.com/ziyixi/todofy/proto/kvstore/v1"
+	runtimev1 "github.com/ziyixi/todofy/proto/platform/runtime/v1"
 )
 
 // scripted answers each attempt with the next answer and remembers what was sent.
@@ -71,9 +71,10 @@ func TestDependencySendsOnceWhatMayNotRepeat(t *testing.T) {
 	if reasonOf(err) != "UNAVAILABLE STORAGE_UNAVAILABLE" || len(upstream.sent) != 1 {
 		t.Errorf("%d attempts, error %v", len(upstream.sent), err)
 	}
+	asked := &runtimev1.GetWorkloadRequest{Name: "workloads/a"}
 	for mayRepeat, attempts := range map[bool]int{false: 1, true: 2} {
 		upstream.sent = nil
-		err := dependency.Call(context.Background(), "/x", mayRepeat, new(kvstorev1.BatchGetRequest), new(kvstorev1.BatchGetRequest))
+		err := dependency.Call(context.Background(), "/x", mayRepeat, asked, new(runtimev1.GetWorkloadRequest))
 		if reasonOf(err) != "UNAVAILABLE STORAGE_UNAVAILABLE" || len(upstream.sent) != attempts {
 			t.Errorf("may repeat %t: %d attempts, error %v", mayRepeat, len(upstream.sent), err)
 		}

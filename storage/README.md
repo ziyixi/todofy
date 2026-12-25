@@ -7,7 +7,7 @@ holds the connection state, key hashes, a cursor-signing key, the last provider 
 cached Dropbox space, the newest object scan, the [quota](#quota) with each namespace's tier and bytes, and the
 operation runs of its [Ops entrypoint](#ops). Storage uses no D1 and no cron trigger; counters are written periodically
 from memory (below). Its one R2 bucket holds its own daily [backup](docs/backup.md) and the second copies of the
-VPS's and the KV store's backups ([VPS backup](docs/vps-backup.md#the-second-copy)). Its one alarm runs every job of
+VPS's backups ([VPS backup](docs/vps-backup.md#the-second-copy)). Its one alarm runs every job of
 `worker/src/schedule.ts`, one per invocation: that backup, those copies, a restore, the object scan, the
 [restore drills](docs/restore-drill.md), and the plans and steps of a manifest cleanup. Apps in the same account can
 also write a second copy of their backups through the [`BackupObjects`](#backupobjects) entrypoint.
@@ -32,7 +32,7 @@ authorization, disconnecting removes the local connection, and connecting replac
 Machine requests use `Authorization: Bearer <application key>`. Owner cookies and Access assertions do not replace
 that key. Authentication precedes reading JSON or binary bodies. The ordinary Worker refuses a malformed key, and a
 well-formed key that is not one in force, with 401 before any Durable Object request (`worker/src/machine-gate.ts`):
-it compares the key's SHA-256 with the three derived keys' below, hashed in the Worker, and with the digests of the
+it compares the key's SHA-256 with the two derived keys' below, hashed in the Worker, and with the digests of the
 unrevoked keys, which each isolate reads from the object at most once a minute, and again at most once per 10 seconds
 for a key it does not know (a key created since). The object still checks every key it receives. Only the exact
 paths below are routes; a path under one is 404 for a key in force. The three machine paths are:
@@ -46,10 +46,9 @@ paths below are routes; a path under one is 404 for a key in force. The three ma
 | `PUT /api/storage/v1/content?key=...`  | Binary body and a write precondition                | The complete object metadata                    |
 | `POST /api/storage/v1/content`         | Binary concatenation and `X-Storage-Batch` manifest | Complete object metadata in manifest order      |
 
-Application keys come from the owner console, except three that the deployment derives, each of which may only create
+Application keys come from the owner console, except two that the deployment derives, each of which may only create
 objects in batches, stat, list and read them in its own namespace: the [VPS backup](docs/vps-backup.md) job's key
-(`vps-copies`), the [KV store](../kv-store/README.md) backup's key (`kv-copies`), and the
-[code backup](docs/code-backup.md) workflow's key (`code-copies`).
+(`vps-copies`) and the [code backup](docs/code-backup.md) workflow's key (`code-copies`).
 
 ### Keys and write access
 
@@ -59,8 +58,8 @@ batches), and replaces revision-matched only a key that matches one of the up to
 gave when creating it (each `*` stands for any run of characters, `/` included), such as a newest-backup pointer; any
 other `If-Match` write is 403 `WRITE_MODE_NOT_ALLOWED` before the body is read. Use an append key for an application
 whose data objects never change once written. A key's access and patterns are fixed: to change them, create a new key
-and revoke the old one. The three derived keys (VPS backup, KV backup, and code backup) are append keys without
-patterns, so none can overwrite or delete objects.
+and revoke the old one. The two derived keys (VPS backup and code backup) are append keys without patterns, so
+neither can overwrite or delete objects.
 
 Control JSON uses the repository wire profile in `storage.objects.v1`; failures use `google.rpc.Status`.
 Keys are relative, at most 1,024 ASCII characters. Segments cannot be empty, `.` or `..`; absolute paths,
@@ -127,14 +126,14 @@ retryable 503 like an outage, the token that every call waits for included. The 
 (copies, drills, manifests) or hands an app over `BackupObjects` have 30 seconds and 10 more for each megabyte. A GET's
 bytes go straight to the client, which keeps its own limit.
 
-The VPS and KV second copies give each R2 call two minutes, including the time to stream a part from Dropbox.
+The VPS second copy gives each R2 call two minutes, including the time to stream a part from Dropbox.
 On timeout the alarm stops waiting for the pipe and retries from the same part. Confirmed parts stay complete.
 
 ### Write queue
 
 Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
 different apps can refuse each other. Every write waits in one line (`worker/src/write-queue.ts`), where one commit
-runs at a time, in the order they came: `BackupObjects` creates, the three derived keys' batches, and Storage's own
+runs at a time, in the order they came: `BackupObjects` creates, the two derived keys' batches, and Storage's own
 cleanup moves, deletes and plans. Only the commit waits (`finish_batch_v2`, a move, a delete); reads and upload sessions
 take no lock and do not. A single file's bytes go to Dropbox in a session of its own first, as a batch's do.
 
@@ -226,8 +225,8 @@ A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 da
 also keeps every namespace's byte total as that day's opening one (`namespace_days`, 365 days). Each key's last use and the
 connection's last success and last successful write are written with the counts; a success counted before a reconnect
 is not carried over to the new connection. `GetOverview` answers the settings, keys, 14 days of counts, recent
-failures, the Dropbox space, the newest object scan and the daily history in one call. The three derived keys have no
-row in `clients`: the counts name them `clients/vps-backup`, `clients/kv-backup` and `clients/code-backup`
+failures, the Dropbox space, the newest object scan and the daily history in one call. The two derived keys have no
+row in `clients`: the counts name them `clients/vps-backup` and `clients/code-backup`
 (`worker/src/fixed-clients.ts`).
 
 ## Dropbox space
@@ -310,8 +309,6 @@ Dropbox, and carries the daily backup's job record ([jobs](../docs/jobs.md)):
 | `restore_drill_stale`                                            | An app without a passed restore drill for 35 days, or a new one without a first backup 3 days after its first drill (the same metrics) |
 | `vps_backup_stale`                                               | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`)                                  |
 | `vps_copy_stale`                                                 | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`)           |
-| `kv_backup_stale`                                                | With the KV backup key, no `kv-backup-v1` manifest committed for 36 hours (metric `has_backup`)                                        |
-| `kv_copy_stale`                                                  | A newer KV backup waited 3 days for its deduplicated R2 second copy in the bucket (metric `has_copy`)                                  |
 | `code_backup_stale`                                              | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`)                                   |
 | `code_drill_stale`                                               | With that key, no run's restore drill passed for 8 days (metric `has_drill`)                                                           |
 | `copy_retention_failed`                                          | A second copy's [rolling retention](#rolling-retention) plan failed 3 times in a row (hourly retries; metric `namespaces`)             |
@@ -322,7 +319,7 @@ Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quo
 `backup_age_seconds`, `second_copy_at_ms` after a copy completes and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
 object; a lower bound); with restore drills on, `drill_<app>_age_hours`
 (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`,
-and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`;
+and with the bucket too, `vps_copy_age_hours`;
 with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention,
 `copy_retention_retired` (the copies the newest plans retired). `restore_trash` is described with the manifest cleanup
 below.
@@ -390,7 +387,7 @@ stays under `/namespaces/<namespace>/`: Recall's archive and anything outside St
 ### Rolling retention
 
 Old backups leave a namespace that the deployment variable `BACKUP_ROLLING_RETENTION` lists by rule, with no approval
-per run (owner 2026-12-14): every second copy in `BACKUP_OBJECT_CALLERS` but the private one, `storage-copies`, `kv-copies`,
+per run (owner 2026-12-14): every second copy in `BACKUP_OBJECT_CALLERS` but the private one, `storage-copies`,
 `vps-copies` and `code-copies`. Starting a batch switches that namespace's cleanup on, so the variable is the switch; every later step,
 the `proven_root_missing` guard for drilled copies, the trash, the grace period and `restore_trash` are the same
 ([rolling retention](../docs/backup-second-copies.md#rolling-retention)).
@@ -412,9 +409,7 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
 - **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: the same keep,
   and never a file or a shared asset that a staying run's manifest names ([code backup](docs/code-backup.md#retention)).
 - **The owning app's plan** handles shared objects. Mail Hero keeps the newest seven snapshots, the cutoff day
-  and the last drill-proven snapshot. It calls BackupObjects `retire` with its manifest ID. The fixed
-  `kv-copies` backup client commits `.storage-cleanup/<manifest id>.json` after its base backup while holding its local
-  sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
+  and the last drill-proven snapshot. It calls BackupObjects `retire` with its manifest ID.
 
 The private copy is not listed: the private application's drills restore from Storage's copy too, but its primary
 store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. An app's own

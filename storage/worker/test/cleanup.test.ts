@@ -544,7 +544,7 @@ describe('a cleanup run', () => {
 
   it('refuses a plan that does not root the drill-proven backup, while that backup exists', async () => {
     const proven = 'manifests/2026-11-01T040000Z-base.json';
-    const text = '{"format":"kv-backup-v1"}';
+    const text = '{"format":"sample-backup-v1"}';
     const step = (state: ReturnType<typeof world>, at: number) =>
       state.cleanup.step(state.dropbox.dropbox, state.store.quota, at, () => proven);
     // The same key as a root in another namespace is another object.
@@ -553,7 +553,7 @@ describe('a cleanup run', () => {
       roots: [...manifest.roots, { namespace: 'home', key: proven, revision: 'rev1' }],
     }));
     unpinned.dropbox.put(path('sample', proven), text);
-    unpinned.cleanup.start('sample', ID, 'kv-rolling', NOW);
+    unpinned.cleanup.start('sample', ID, 'rolling', NOW);
     // An outage does not say that the manifest is gone, nor, while the backup is looked up, that the backup is.
     unpinned.dropbox.failures = 1;
     await step(unpinned, NOW);
@@ -579,7 +579,7 @@ describe('a cleanup run', () => {
       JSON.stringify({ ...pinned.manifest, roots }),
     );
     for (const state of [pinned, world(2)]) {
-      state.cleanup.start('sample', ID, 'kv-rolling', NOW);
+      state.cleanup.start('sample', ID, 'rolling', NOW);
       await step(state, NOW);
       expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'checking' });
     }

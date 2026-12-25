@@ -12,7 +12,7 @@ on:
       app:
         description: Application to publish after its checks
         type: choice
-        options: [both, all, todofy, mail-hero, dashboard, website, links, watch, newsletter, fleet, platform, codex-gateway, kv-store, mailsort, recall, storage, tasks, personal-mcp, model-router, newsletter-console]
+        options: [both, all, todofy, mail-hero, dashboard, website, links, watch, newsletter, fleet, platform, codex-gateway, mailsort, recall, storage, tasks, personal-mcp, model-router, newsletter-console]
         default: both
 
 permissions:
@@ -107,7 +107,6 @@ jobs:
       # BEGIN service-catalog vps-image-outputs
       books_convert_deploy: ${{ steps.releases.outputs.books_convert_deploy }}
       codex_gateway_deploy: ${{ steps.releases.outputs.codex_gateway_deploy }}
-      kv_store_deploy: ${{ steps.releases.outputs.kv_store_deploy }}
       newsletter_deploy: ${{ steps.releases.outputs.newsletter_deploy }}
       platform_deploy: ${{ steps.releases.outputs.platform_deploy }}
       # END service-catalog vps-image-outputs
@@ -888,40 +887,6 @@ jobs:
         uses: ./.github/actions/publish-image
         with:
           service: codex-gateway
-          artifact-run-id: ${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}
-
-  kv-store-image:
-    name: kv-store image
-    needs: [changes, gate]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.kv_store_deploy == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read # downloads the checked image artifact
-      packages: write # publishes the image to GHCR
-      attestations: write # publish-image records the pushed digest's provenance attestation
-      id-token: write # the attestation is signed with this job's OIDC token
-    environment: production
-    concurrency:
-      group: kv-store-image-production
-      cancel-in-progress: false
-    outputs:
-      image: ${{ steps.publish.outputs.image }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Publish the tested kv-store image
-        id: publish
-        uses: ./.github/actions/publish-image
-        with:
-          service: kv-store
           artifact-run-id: ${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}
 
   newsletter-image:

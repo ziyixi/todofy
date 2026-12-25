@@ -1801,16 +1801,6 @@
           "source": "deploy"
         },
         {
-          "name": "KV_BACKUP_KEY",
-          "type": "secret_text",
-          "source": "deploy"
-        },
-        {
-          "name": "KV_BACKUP_KEY_PREVIOUS",
-          "type": "secret_text",
-          "source": "deploy"
-        },
-        {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"

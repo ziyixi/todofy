@@ -7,7 +7,6 @@
 import type { DrillRecord } from '@ziyixi/backup-kit';
 import { CODE_CLIENT_ID, CODE_NAMESPACE, type CodeBackupState } from './code-backup.ts';
 import { DRILL_EXCLUDED, INCONCLUSIVE, provenBackup, SELF, type DrillState } from './drill.ts';
-import { KV_APP, KV_NAMESPACE, type KvBackupState } from './kv-backup.ts';
 import { VPS_APP, VPS_NAMESPACE, type VpsBackupState } from './vps-backup.ts';
 
 export type CopyDrill = 'waiting' | 'passed' | 'failed' | 'elsewhere';
@@ -34,7 +33,6 @@ export interface CopySources {
   readonly callers: ReadonlyMap<string, string>;
   /** Absent for a fixed client the deployment has no key for. */
   readonly vps?: VpsBackupState | null;
-  readonly kv?: KvBackupState | null;
   readonly code?: CodeBackupState | null;
   readonly drills: DrillState | null;
   /** Storage's own drill; undefined when it does not run. */
@@ -99,14 +97,13 @@ function ownCopy(record: DrillRecord): CopyFacts {
 
 /** Every copy in app order, then Storage's own backup in its bucket. */
 export function copyFacts(sources: CopySources): CopyFacts[] {
-  const { callers, drills, vps, kv, code, own } = sources;
+  const { callers, drills, vps, code, own } = sources;
   const copies = [...callers].map(([app, namespace]) =>
     DRILL_EXCLUDED.has(app)
       ? { ...NONE, app, namespace, drill: 'elsewhere' as const }
       : drilled(drills, app, namespace),
   );
   if (vps !== undefined) copies.push(drilled(drills, VPS_APP, VPS_NAMESPACE));
-  if (kv !== undefined) copies.push(drilled(drills, KV_APP, KV_NAMESPACE));
   if (code !== undefined) copies.push(codeCopy(code));
   copies.sort((a, b) => (a.app < b.app ? -1 : 1));
   return own === undefined ? copies : [...copies, ownCopy(own)];

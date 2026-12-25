@@ -15,13 +15,12 @@ Follow the parent repository rules. Read README.md before changes.
   straight to Dropbox. Keep that path's requests and answers unchanged unless the task is to change it.
 - Objects leave only through the manifest cleanup (README "Manifest cleanup"), and only in a namespace
   `BACKUP_ROLLING_RETENTION` lists, by rule with no approval per run (owner 2026-12-14: every second copy but the
-  private one, plus `storage-copies`, `kv-copies`, `vps-copies` and `code-copies`; README "Rolling retention"): moved into that namespace's
+  private one, plus `storage-copies`, `vps-copies` and `code-copies`; README "Rolling retention"): moved into that namespace's
   trash first and deleted after the grace period, still only while the namespace allows it, at exactly the trashed
   revision. Storage writes the plan of a copy in the shared `backups/<job start>/` layout itself (`copy-retention.ts`:
   the newest 7 complete backups and the drill-proven one kept, only folders older than the proven one and 2 days old
   retired) and of the code backup (`code-retention.ts`: the same keep, and never a file a staying run's manifest
-  names); Mail Hero (BackupObjects `retire`) and the KV store (the fixed `KV_BACKUP_KEY` batch commit) publish their
-  own, pinning any drill-proven backup as a root. Every plan goes through the same checks, trash and grace period. No
+  names); Mail Hero (BackupObjects `retire`) publishes its own, pinning any drill-proven backup as a root. Every plan goes through the same checks, trash and grace period. No
   operation starts a cleanup. The console's 移回 links to Home. Only the owner on Home may confirm `restore_trash`
   for that batch with a passkey. The namespace then rests until the owner switches its cleanup on. One more case: in a
   namespace whose cleanup the owner switched on in the console, a plan the app's own key creates starts too, only for

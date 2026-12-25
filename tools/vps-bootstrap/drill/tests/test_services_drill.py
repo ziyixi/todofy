@@ -114,7 +114,7 @@ class ServicesDrillTests(unittest.TestCase):
         return services_drill.run(fake.cluster(), images, STORAGE, clean_host.trust_ca, self.scratch)
 
     def test_every_release_the_bundle_leaves_out_starts_runs_its_jobs_stops_and_goes(self) -> None:
-        self.assertLessEqual({"books-convert", "codex-gateway", "kv-store"}, set(services_drill.SERVICES))
+        self.assertLessEqual({"books-convert", "codex-gateway"}, set(services_drill.SERVICES))
         self.assertFalse(set(services_drill.BUNDLED) & set(services_drill.SERVICES))
         fake = FakeCluster()
         count = len(services_drill.SERVICES)
@@ -163,7 +163,7 @@ class ServicesDrillTests(unittest.TestCase):
                     self.run_phase(fake)
 
     def test_a_release_without_its_image_is_never_skipped(self) -> None:
-        missing = {name: image for name, image in IMAGES.items() if name != "kv-store"}
+        missing = {name: image for name, image in IMAGES.items() if name != "codex-gateway"}
         with self.assertRaisesRegex(ServicesDrillError, "SERVICE_IMAGES_MISSING"):
             self.run_phase(FakeCluster(), missing)
 

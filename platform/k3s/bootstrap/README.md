@@ -33,8 +33,9 @@ No long-lived ServiceAccount Secret or host Kubernetes token is provisioned. The
 observer's separate HMAC credential only submits bounded metadata to Fleet; it has
 no deployment credential. See [ServiceAccount lifecycle](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/).
 
-Five static PV/PVC pairs prebind the exact existing single-node directories; the sixth claim, `kv-store-data` of the
-[KV store](../../../kv-store/README.md), gets its volume from K3s's own `local-path` provisioner:
+Five static PV/PVC pairs prebind the exact existing single-node directories. A sixth claim, `kv-store-data`, holds the
+data of a service that is gone and leaves once a copy elsewhere is proven. K3s's own `local-path` provisioner made its
+volume, so deleting the claim deletes the files too:
 
 | Claim | Path below configured state root | Use |
 | --- | --- | --- |

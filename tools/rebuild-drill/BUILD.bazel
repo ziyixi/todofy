@@ -41,7 +41,6 @@ SERVICES = ["//%s/faults:service" % app for app in [
 
 # The programs on the VPS that have data, as their fault tests start them.
 PROGRAMS = ["//%s/faults:service" % app for app in [
-    "kv-store",
     "newsletter",
     "platform",
 ]]
@@ -81,7 +80,6 @@ ts_source_library(
         "//proto/common/backup/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/flows/ui/v1:ts",
-        "//proto/kvstore/v1:ts",
         "//proto/links/ui/v1:ts",
         "//proto/mailhero/ui/v2:ts",
         "//proto/mailsort/ui/v2:ts",

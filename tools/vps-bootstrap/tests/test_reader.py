@@ -144,7 +144,7 @@ class ReaderTests(unittest.TestCase):
         )
         self.assertEqual(
             rules[-1]["resourceNames"],
-            ["newsletter-release", "platform-release", "codex-gateway-release", "kv-store-release"],
+            ["newsletter-release", "platform-release", "codex-gateway-release"],
         )
         serialized = json.dumps(objects).lower()
         for denied in (

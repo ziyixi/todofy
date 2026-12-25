@@ -44,7 +44,6 @@ flowchart TB
     Platform["Platform Daemon + Observer + Backup"]
     Newsletter["Newsletter 引擎（每日简报）"]
     Codex["Codex Gateway（订阅制结构化推理）"]
-    KV["KV Store（共享 KV · Blob · 全文检索）"]
     Convert["Books Convert（PDF 转成可重排的书）"]
   end
 
@@ -85,9 +84,7 @@ flowchart TB
   Convert -->|领取待转换的书| Life
   Platform --> Newsletter
   Platform --> Codex
-  Platform --> KV
   Platform --> Convert
-  KV -->|只增去重备份| Storage
   Platform -->|HMAC 上报| Fleet
   Fleet --> Home
   Traces --> Home
@@ -149,7 +146,6 @@ flowchart TB
 | 平台 | [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
 | 平台 | [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
 | 平台 | [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
-| 平台 | [kv-store](kv-store/README.md) | KV 存储 | VPS 共享 KV、Blob 与全文检索存储服务 | VPS（k3s） |
 | 平台 | [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
 | 平台 | [memory](memory/README.md) | 记忆 | 个人助理的长期记忆：事实、偏好、决定与约定，可查可改 | Cloudflare |
 | 平台 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
@@ -210,7 +206,7 @@ bazel test //.github/scripts:docs_test
 bazel run //:format
 bazel run //:format_ts -- tasks/worker/src/
 bazel run //:format_py -- tools/format.py
-bazel run //:format_go -- kv-store/go/
+bazel run //:format_go -- platform/go/
 
 # 修改了 <app>/app.toml 或 config/*.toml 后重新生成服务目录、配置与重建顺序
 bazel run //tools/cloud-config:generate_cli

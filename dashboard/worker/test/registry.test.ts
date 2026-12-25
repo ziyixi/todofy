@@ -92,7 +92,7 @@ describe('the registry', () => {
       ],
       sites: ['website'],
       services: ['notion-publish', 'newsletter', 'personal-mcp', 'codex-gateway'],
-      hidden: ['home', 'self-hosted', 'platform-runtime', 'kv-store', 'books-convert'],
+      hidden: ['home', 'self-hosted', 'platform-runtime', 'books-convert'],
     };
     for (const [group, ids] of Object.entries(groups)) expect(byGroup(group).slice(0, ids.length)).toEqual(ids);
     const status = Object.fromEntries(REGISTRY.entries.map((e) => [e.id, e.status.type]));
@@ -505,7 +505,6 @@ describe('validateRegistry', () => {
     expect(new Set(declared.map(([, reason]) => reason))).toEqual(new Set(['via_fleet', 'resource_only']));
     expect(Object.fromEntries(declared)).toMatchObject({
       'books-convert': 'via_fleet',
-      'kv-store': 'via_fleet',
       'platform-runtime': 'via_fleet',
       'self-hosted': 'resource_only',
     });

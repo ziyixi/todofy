@@ -3,9 +3,8 @@
 How a scheduled or long-running job is meant to be written: the application declares it and writes its steps; when it
 runs, what is already done, who may run, how long it may take and what is recorded come from one framework.
 
-On the VPS the KV store's two copies ([backup_job.go](../kv-store/go/sync/backup_job.go) and
-[delta_job.go](../kv-store/go/sync/delta_job.go)), the platform's daily backup and some private applications' jobs run on
-[durable](../packages/go-jobkit/durable/run.go); the Workers' daily backups run on
+On the VPS the platform's daily backup ([job.go](../platform/go/backup/job.go)) and some private applications' jobs run
+on [durable](../packages/go-jobkit/durable/run.go); the Workers' daily backups run on
 [worker-jobs](../packages/worker-jobs/README.md). The others move one at a time, in the
 [order below](#order-of-the-move).
 
@@ -175,17 +174,16 @@ see `Step`, `Run` and `StartOver`.
 Each move is one change with its own crash test, and only where a job gains something; a working alarm is not rewritten
 for its own sake. A job has moved when its own retries, locks and catch-up are deleted, in the same change or the next.
 
-1. The KV store: the daily backup, then the hourly delta. Done.
-2. Every other scheduled job is declared where it is, without moving: its code takes the time from the declaration.
+1. Every scheduled job is declared where it is, without moving: its code takes the time from the declaration.
    Done: the catalog refuses a clock trigger that is neither a job's look nor a named poll
    ([Clocks](service-catalog.md#clocks)). That makes the page on Home complete.
-3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`. The
+2. The VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`. The
    platform's daily backup ([job.go](../platform/go/backup/job.go)) and the first private jobs are on it.
-4. The daily mail keeps its own engine, which already resumes. Its slots are declared (`once_per = "day"`) and its
+3. The daily mail keeps its own engine, which already resumes. Its slots are declared (`once_per = "day"`) and its
    CronJob is made from that, and Fleet writes its record from the CronJob's runs until the engine writes its own.
-5. Workers: the daily backups are on worker-jobs. The next job with steps to remember that has to be changed anyway
+4. Workers: the daily backups are on worker-jobs. The next job with steps to remember that has to be changed anyway
    becomes the first Workflow.
-6. Afterwards: a job may declare that releases wait for it; the framework then registers that in the platform's one
+5. Afterwards: a job may declare that releases wait for it; the framework then registers that in the platform's one
    register of such holds, and lets go by itself at the job's limit.
 
 The assistant's scheduled tasks and the Claude project's [scheduled runs](scheduled-runs.md) are other sets and stay so.

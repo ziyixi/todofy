@@ -65,7 +65,6 @@ def resources(namespace: str) -> list[dict]:
                         "newsletter-release",
                         "platform-release",
                         "codex-gateway-release",
-                        "kv-store-release",
                     ],
                     "verbs": ["get"],
                 },

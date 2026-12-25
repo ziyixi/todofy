@@ -35,12 +35,12 @@ class VpsJobsTests(unittest.TestCase):
                 self.assertEqual(deploy[f"{app}-deploy"]["steps"][-1]["with"]["unit"], app)
 
     def test_a_new_service_is_built_published_and_released_from_its_declaration_alone(self) -> None:
-        catalog = with_service(stop_seconds=1500, after=["fleet", "kv-store"])
+        catalog = with_service(stop_seconds=1500, after=["fleet", "codex-gateway"])
         image = jobs(vps_jobs.images_region(catalog))["ledger-image"]
         self.assertIn("needs.changes.outputs.ledger_deploy == 'true'", image["if"])
         release = jobs(vps_jobs.deploys_region(catalog))["ledger-deploy"]
-        self.assertEqual(release["needs"], ["record", "fleet-deploy", "kv-store-deploy"])
-        self.assertIn("needs.record.outputs.kv_store_deploy == 'false'", release["if"])
+        self.assertEqual(release["needs"], ["record", "fleet-deploy", "codex-gateway-deploy"])
+        self.assertIn("needs.record.outputs.codex_gateway_deploy == 'false'", release["if"])
         # The old process may take 25 minutes to finish: the job outlasts it.
         self.assertEqual(release["timeout-minutes"], 50)
         outputs = yaml.safe_load(vps_jobs.outputs_region(catalog))

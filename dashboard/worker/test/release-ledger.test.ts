@@ -116,7 +116,7 @@ const RELEASES = {
       release: 'r-1',
       unverified: { source: sha(1), state: 'in_progress', created_at: '2026-12-15T10:01:00Z' },
     },
-    'kv-store': { state: 'none' },
+    'codex-gateway': { state: 'none' },
     private: { kind: 'private', source: sha(3), verified_at: '2026-12-14T07:00:00Z' },
     'Not A Unit': { source: sha(1) },
   },
@@ -143,7 +143,7 @@ const DESIRED = {
       retry_at: '2026-12-15T12:07:00Z',
     },
     platform: { state: 'due', desired: sha(1), observed: sha(3) },
-    'kv-store': { state: 'unknown', desired: sha(1), observed: null },
+    'codex-gateway': { state: 'unknown', desired: sha(1), observed: null },
     website: { state: 'held', desired: sha(3), observed: sha(3) },
     extension: { state: 'untracked', desired: sha(1), observed: null },
     ui: { state: 'something new', desired: 'not a sha', observed: sha(3) },
@@ -353,8 +353,8 @@ describe('what is kept of the files', () => {
 
   it('keeps known units and variables by their name shapes, and declared values only', () => {
     const units = parseReleases(RELEASES);
-    expect(Object.keys(units ?? {})).toEqual(['kv-store', 'links', 'platform', 'private', 'tasks', 'watch']);
-    expect(units?.['kv-store']).toEqual({
+    expect(Object.keys(units ?? {})).toEqual(['codex-gateway', 'links', 'platform', 'private', 'tasks', 'watch']);
+    expect(units?.['codex-gateway']).toEqual({
       kind: 'unknown',
       source: null,
       verified_at: null,
@@ -390,8 +390,8 @@ describe('what is kept of the files', () => {
     const desired = parseDesired(DESIRED);
     expect(desired).toMatchObject({ controller: true, source: sha(1), run_id: '4100' });
     expect(Object.keys(desired?.units ?? {})).toEqual([
+      'codex-gateway',
       'extension',
-      'kv-store',
       'links',
       'mailsort',
       'platform',
@@ -449,7 +449,7 @@ describe('the view', () => {
       state: 'stuck',
       since: NOW - MIN,
     });
-    expect(unitState('kv-store', unit({ source: null, verified_at: null }), ci)).toEqual({
+    expect(unitState('codex-gateway', unit({ source: null, verified_at: null }), ci)).toEqual({
       state: 'unknown',
       since: null,
     });
@@ -532,7 +532,7 @@ describe('the view', () => {
       'tasks:stuck',
       'platform:converging',
       'watch:converging',
-      'kv-store:unknown',
+      'codex-gateway:unknown',
       'links:in_sync',
       'private:in_sync',
     ]);
