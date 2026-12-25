@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "681a67ffba78fffa9b86e107d19be03e9e169455",
-      "observed": "03fad7fd567eca6f0fc263c52ffdedaa85cf5505",
-      "state": "due"
+      "observed": "681a67ffba78fffa9b86e107d19be03e9e169455",
+      "state": "converged"
     },
     "books": {
       "desired": "0a242ef34ffbfca2142687fe3b7245acc370695b",
@@ -63,8 +63,8 @@
     },
     "memory": {
       "desired": "681a67ffba78fffa9b86e107d19be03e9e169455",
-      "observed": "0a242ef34ffbfca2142687fe3b7245acc370695b",
-      "state": "due"
+      "observed": "681a67ffba78fffa9b86e107d19be03e9e169455",
+      "state": "converged"
     },
     "model-router": {
       "desired": "0a242ef34ffbfca2142687fe3b7245acc370695b",
@@ -73,8 +73,8 @@
     },
     "money": {
       "desired": "681a67ffba78fffa9b86e107d19be03e9e169455",
-      "observed": "03fad7fd567eca6f0fc263c52ffdedaa85cf5505",
-      "state": "due"
+      "observed": "681a67ffba78fffa9b86e107d19be03e9e169455",
+      "state": "converged"
     },
     "newsletter": {
       "desired": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
@@ -88,8 +88,8 @@
     },
     "personal-mcp": {
       "desired": "681a67ffba78fffa9b86e107d19be03e9e169455",
-      "observed": "a0e7fcf5642f86c588945230139f3818f837819e",
-      "state": "due"
+      "observed": "681a67ffba78fffa9b86e107d19be03e9e169455",
+      "state": "converged"
     },
     "piano": {
       "desired": "0a242ef34ffbfca2142687fe3b7245acc370695b",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51775006789,
+  "run": 51778577757,
   "units": {
     "api": {
       "kind": "worker",
