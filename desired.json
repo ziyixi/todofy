@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
-      "observed": "a4fcde68825b0a642523fcf156b97030d331733d",
-      "state": "due"
+      "observed": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
+      "state": "converged"
     },
     "books": {
       "desired": "a4fcde68825b0a642523fcf156b97030d331733d",
@@ -23,8 +23,8 @@
     },
     "dashboard": {
       "desired": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
-      "observed": "a4fcde68825b0a642523fcf156b97030d331733d",
-      "state": "due"
+      "observed": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
+      "state": "converged"
     },
     "fleet": {
       "desired": "a4fcde68825b0a642523fcf156b97030d331733d",
@@ -53,8 +53,8 @@
     },
     "mail-hero": {
       "desired": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
-      "observed": "a4fcde68825b0a642523fcf156b97030d331733d",
-      "state": "due"
+      "observed": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
+      "state": "converged"
     },
     "mailsort": {
       "desired": "a4fcde68825b0a642523fcf156b97030d331733d",
@@ -83,13 +83,13 @@
     },
     "newsletter-console": {
       "desired": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
-      "observed": "a4fcde68825b0a642523fcf156b97030d331733d",
-      "state": "due"
+      "observed": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
-      "observed": "a4fcde68825b0a642523fcf156b97030d331733d",
-      "state": "due"
+      "observed": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
+      "state": "converged"
     },
     "piano": {
       "desired": "a4fcde68825b0a642523fcf156b97030d331733d",
@@ -103,8 +103,8 @@
     },
     "private": {
       "desired": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
-      "observed": "a4fcde68825b0a642523fcf156b97030d331733d",
-      "state": "due"
+      "observed": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
+      "state": "converged"
     },
     "recall": {
       "desired": "a4fcde68825b0a642523fcf156b97030d331733d",
@@ -168,7 +168,6 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51714437354,
   "units": {
     "api": {
       "kind": "worker",
