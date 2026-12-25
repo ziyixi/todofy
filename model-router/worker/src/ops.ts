@@ -1,6 +1,6 @@
 /**
  * Ops (contracts/ops-v1): Home's view of Model Router through its service binding, never a public route: today's request
- * counts, RouterEngine's backup and restore drill and pause_background_callers' pause; no guard. With capability
+ * counts, RouterEngine's backup and restore drill and pause_background_callers' pause. With capability
  * `op_catalog` the same entrypoint (@ziyixi/ops-kit `opsEntrypoint`) answers ops.catalog.v1's runOp and getOpRun from
  * RouterEngine's run ledger, which runs backup_now and pause_background_callers (ops-catalog.ts); and
  * common.settings.v1's listSettings, which Home calls while the status carries setting_refused.

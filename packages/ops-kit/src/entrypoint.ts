@@ -13,7 +13,6 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { answerGetOpRun, answerRunOp, type OpRunOutcome } from './answers.ts';
-import type { GuardOutcome } from './status.ts';
 import { opsCall, type OpRun } from './wire.ts';
 
 /** Where the answers of an app's `Ops` come from. Each function gets the Worker's env; a code it throws is kept. */
@@ -23,8 +22,6 @@ export interface OpsDeclaration<E extends object> {
    * failure is `unavailable`, and so is a binding that names nothing this app speaks for.
    */
   readonly status: (env: E, props: unknown) => Promise<wire.OpsStatus>;
-  /** setGuard(input), for an app that keeps a guard; without it every input is refused with `invalid_input`. */
-  readonly setGuard?: (env: E, input: wire.SetGuardInput) => Promise<GuardOutcome | wire.GuardState>;
   /** Capability `op_catalog`: the object that keeps the run ledger. Its input was read strictly before it is asked. */
   readonly runs?: {
     readonly runOp: (env: E, input: catalog.RunOpInput) => Promise<OpRunOutcome | OpRun>;
@@ -57,13 +54,6 @@ export function opsEntrypoint<E extends object>(declaration: OpsDeclaration<E>):
   class Status extends WorkerEntrypoint<E> implements wire.OpsService {
     status(): Promise<wire.OpsStatus> {
       return opsCall(() => declaration.status(this.env, this.ctx.props), []);
-    }
-
-    setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {
-      return opsCall(async () => {
-        if (declaration.setGuard === undefined) throw new Error('invalid_input');
-        return settled<wire.GuardState>(await declaration.setGuard(this.env, input));
-      });
     }
   }
   if (runs === undefined) return Status;

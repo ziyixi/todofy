@@ -28,13 +28,14 @@ interface AppManifest {
     };
     readonly expected_signals?: readonly { readonly source: string; readonly code: string }[];
   }[];
-  readonly entries: readonly { readonly status: { readonly type: string; readonly guard: boolean } }[];
+  readonly entries: readonly { readonly status: { readonly type: string } }[];
 }
 
 const APP = parse(readFileSync(resolve(import.meta.dirname, '../../app.toml'), 'utf8')) as unknown as AppManifest;
 
-it('every run_op operation matches OPERATION_TABLE', () => {
-  const declared = Object.fromEntries(APP.operations.filter((op) => op.method === 'run_op').map((op) => [op.id, op]));
+it('every operation is a run_op and matches OPERATION_TABLE', () => {
+  expect(APP.operations.filter((op) => op.method !== 'run_op')).toEqual([]);
+  const declared = Object.fromEntries(APP.operations.map((op) => [op.id, op]));
   expect(Object.keys(declared).sort()).toEqual(Object.keys(OPERATION_TABLE).sort());
   for (const [opId, facts] of Object.entries(OPERATION_TABLE)) {
     const op = declared[opId];
@@ -76,8 +77,7 @@ it('pause_processing enforces the declared until bound', () => {
   expect(pauseRefusal(req(now - 1000), false, now)).toBeNull();
 });
 
-it('reports op_catalog capability and shed guard', () => {
+it('reports the op_catalog capability over ops-v1', () => {
   expect(CAPABILITIES).toContain('op_catalog');
-  expect(APP.operations.filter((op) => op.method === 'set_guard').map((op) => op.id)).toEqual(['shed']);
-  expect(APP.entries[0]?.status).toMatchObject({ type: 'ops_v1', guard: true });
+  expect(APP.entries[0]?.status).toMatchObject({ type: 'ops_v1' });
 });

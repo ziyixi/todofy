@@ -287,7 +287,8 @@
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetExample", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "ListExamples", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "DeleteExample", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
-    {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetReplayEvaluation", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetReplayEvaluation", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "ops.v1.OpsService", "name": "SetGuard", "since": "2026-12-26", "reason": "Home's shed is removed: built for the free plan's quotas, nothing triggered it and nobody used it; every app and Home move together"}
   ],
   "messages": [
     {"message": "ops.v1.CredentialFingerprint", "since": "2026-12-24", "reason": "used only by the retired OpsStatus.credentials"},
@@ -482,6 +483,7 @@
     {"message": "mailsort.ui.v2.GetReplayEvaluationRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.GetReplayEvaluation"},
     {"message": "mailsort.ui.v2.ReviewItem", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"message": "mailsort.ui.v2.Candidate", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
-    {"message": "mailsort.ui.v2.Example", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
+    {"message": "mailsort.ui.v2.Example", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"message": "ops.v1.SetGuardInput", "since": "2026-12-26", "reason": "the input of the retired SetGuard"}
   ]
 }

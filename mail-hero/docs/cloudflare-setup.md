@@ -42,16 +42,6 @@
 
 `Ops` 只经同账户 service binding，默认 fetch/email 行为不变，无新增公共入口。status 是有界只读索引查询。输出与[根合同](../../contracts/ops-v1/README.md)一致。
 
-shed guard 最长36小时，自动失效；仅推迟以下任务，距上次完整执行48小时仍运行到追上积压：
-
-| 工作 | shed 下行为 |
-| --- | --- |
-| 收件、配额预留、原件、登记 | 保持 |
-| 解析、投递、重试、阻断复查 | 保持 |
-| 任务修复、容量对账、中断删除续做 | 保持 |
-| 提醒、备份、canary 执行 | 保持 |
-| `raw_reconcile`、`lifecycle_retention`、`canary_cleanup` | 有界推迟，进行中的盘点仍续页 |
-
 `op_catalog` 能力：同一入口另有 `runOp`/`getOpRun`（[`ops.catalog.v1`](../../proto/ops/catalog/v1/op_catalog.proto)），运行记录存于协调器 SQLite，同一 `run_id` 幂等。共三个操作，条件、拒绝原因和记录保留见 [worker/README.md](../worker/README.md#ops-entrypoint-contractsops-v1)：
 
 | 操作 | 作用 | 上限 |

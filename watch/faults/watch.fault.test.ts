@@ -16,7 +16,7 @@ import {
 import { emptyStore } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { guardFaults, pauseFaults, reported, status, statusFaults } from '@ziyixi/service-test/status';
+import { pauseFaults, reported, status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 /** Past the next hourly check, wherever its jitter puts it. */
@@ -145,7 +145,6 @@ programsFaults(
 );
 loginFaults('/api/v1/watches', copies);
 statusFaults('watch', [], copies, emptyStore);
-guardFaults(copies, emptyStore);
 pauseFaults('pause_checks', copies, emptyStore);
 
 serviceTest('says how many watches are broken and why, and names none', async (context) => {

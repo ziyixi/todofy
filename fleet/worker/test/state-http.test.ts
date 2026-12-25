@@ -198,7 +198,7 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     ]);
   });
 
-  it('delegates Ops and VpsOps (by its props) status() and rejects setGuard()', async () => {
+  it('delegates Ops and VpsOps (by its props) status()', async () => {
     const { env } = createFleetState();
     const ctx = (props?: unknown) => ({ props }) as unknown as ExecutionContext;
     const fleetOps = new Ops(ctx(), env);
@@ -206,13 +206,11 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     for (const app of ['newsletter', 'codex-gateway']) {
       const vps = new VpsOps(ctx({ app }), env);
       expect((await vps.status()).app).toBe(app);
-      await expect(vps.setGuard({ level: 'normal', reason: '', until: null })).rejects.toThrow('invalid_input');
     }
     // Only an app Fleet reports for (the keys of SIGNALS, generated from app.toml), named by the binding.
     for (const props of [undefined, {}, { app: 'fleet' }, { app: 'mail-hero' }, { app: 1 }]) {
       await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('unavailable');
     }
-    await expect(fleetOps.setGuard({ level: 'normal', reason: '', until: null })).rejects.toThrow('invalid_input');
   });
 });
 

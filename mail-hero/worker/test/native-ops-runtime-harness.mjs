@@ -44,13 +44,13 @@ export const secretMail = [
   'The vault code is 4242-zebra.',
   '',
 ].join('\r\n');
-// Distinctive statements of the three deferrable jobs (IMPLEMENTATION.md 2.5).
+// Distinctive statements of the three cleanup jobs of a maintenance cycle.
 export const JOB_SQL = {
   raw_reconcile: "VALUES('raw_reconcile_cursor'",
   lifecycle_retention: 'messages_due_missing_idx',
   canary_cleanup: 'messages_canary_idx',
 };
-// Statements of work that shed must never stop.
+// Statements of the rest of a cycle's work.
 export const KEPT_SQL = {
   repair_parse: 'messages_live_lifecycle_idx',
   repair_due_deliveries: 'deliveries_due_idx',

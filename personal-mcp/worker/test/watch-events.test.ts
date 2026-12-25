@@ -5,7 +5,6 @@ import { WorkWatchSource, WATCH_POLL_INTERVAL_MS, WATCH_SOURCE_NAME } from '../s
 import { WorkStore, type WorkAttention } from '../src/work-store.ts';
 import type { WorkCreateInput } from '../src/work-model.ts';
 import type { WatchToolEnv } from '../src/watch.ts';
-import { SHED_CHECK_SPACING_MS } from '../src/guard.ts';
 import { createTestWorkStorage, uuid } from './harness.ts';
 
 const AT = '2026-10-22T12:00:00Z';
@@ -130,7 +129,7 @@ it('skips history at the native baseline and polls only while open work has Watc
   expect(f.calls).toHaveLength(2);
 });
 
-it("reads at the shed's spacing when the Alarm asks for it, and follows a full page a second later at either spacing", async () => {
+it('reads one page when the Alarm asks for one, and follows a full page a second later', async () => {
   let more = true;
   const f = fixture((query) =>
     query.get('baseline') === 'true'
@@ -138,28 +137,28 @@ it("reads at the shed's spacing when the Alarm asks for it, and follows a full p
       : { cursor: `head-${String(40 + f.calls.length)}`, has_more: more },
   );
   f.create(1);
-  await f.source.refresh(SHED_CHECK_SPACING_MS);
+  await f.source.refresh(1);
   expect(f.calls.map((call) => call.baseline)).toEqual([true]);
-  // The Alarm's reads wait for the shed's spacing; a Work tool's refresh keeps the minute's.
-  vi.setSystemTime(Date.now() + SHED_CHECK_SPACING_MS - 1000);
-  await f.source.refresh(SHED_CHECK_SPACING_MS);
+  vi.setSystemTime(Date.now() + WATCH_POLL_INTERVAL_MS - 1000);
+  await f.source.refresh(1);
   expect(f.calls).toHaveLength(1);
   vi.setSystemTime(Date.now() + 1000);
-  await f.source.refresh(SHED_CHECK_SPACING_MS);
+  await f.source.refresh(1);
   expect(f.calls).toHaveLength(2);
-  // That page was full: the next one is due a second later, not a shed's spacing later.
+  // That page was full: the next one is due a second later, not a minute later.
   more = false;
   vi.setSystemTime(Date.now() + 999);
-  await f.source.refresh(SHED_CHECK_SPACING_MS);
+  await f.source.refresh(1);
   expect(f.calls).toHaveLength(2);
   vi.setSystemTime(Date.now() + 1);
-  await f.source.refresh(SHED_CHECK_SPACING_MS);
+  await f.source.refresh(1);
   expect(f.calls).toHaveLength(3);
-  // Caught up: a shed's spacing again, and the minute's for a refresh at the normal spacing.
-  vi.setSystemTime(Date.now() + WATCH_POLL_INTERVAL_MS);
-  await f.source.refresh(SHED_CHECK_SPACING_MS);
+  // Caught up: the minute again.
+  vi.setSystemTime(Date.now() + WATCH_POLL_INTERVAL_MS - 1);
+  await f.source.refresh(1);
   expect(f.calls).toHaveLength(3);
-  await f.source.refresh();
+  vi.setSystemTime(Date.now() + 1);
+  await f.source.refresh(1);
   expect(f.calls).toHaveLength(4);
 });
 

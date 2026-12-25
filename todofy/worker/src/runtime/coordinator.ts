@@ -145,7 +145,7 @@ export class TodofyCore extends DurableObject<Env> {
       this.sql.exec(statement);
     }
     this.ending = new SummaryEnding(ctx.storage, this.backoffBase());
-    this.backup = ledgerBackup(ctx.storage, this.env, (last) => ops.backupDeferUntil(this.sql, nowMs(), last));
+    this.backup = ledgerBackup(ctx.storage, this.env);
   }
 
   // ---- RPC methods (the gateway's COORDINATOR binding) ----
@@ -211,27 +211,8 @@ export class TodofyCore extends DurableObject<Env> {
       return { ok: await ops.readOpsStatus(this.env, this, now) };
     } catch (error) {
       logFields({ ops: 'status_unavailable', error: errorName(error) });
-      return { ok: ops.unavailableOpsStatus(this.env, this.sql, now) };
+      return { ok: ops.unavailableOpsStatus(this.env, now) };
     }
-  }
-
-  async ops_set_guard(inputJson: string): Promise<OpsAnswer<opsWire.GuardState>> {
-    let state: opsWire.GuardState;
-    try {
-      const wanted = opsRules.guardInput(opsRules.loads(inputJson), nowMs());
-      const [nextState, released] = ops.setGuard(this.sql, wanted, nowMs());
-      state = nextState;
-      if (released) {
-        const now = nowS();
-        this.sql.exec('UPDATE control SET next_maintenance = min(next_maintenance, ?) WHERE id = 1', now);
-        metrics.setNextFlush(this.sql, Math.min(metrics.nextFlush(this.sql), now));
-        await this.wake();
-      }
-    } catch (error) {
-      return opsRefusal(error, 'set_guard_failed');
-    }
-    logFields({ ops: 'guard', level: state.level, reason: state.reason });
-    return { ok: state };
   }
 
   async ops_canary_result(eventId: string): Promise<OpsAnswer<opsWire.CanaryResult>> {
@@ -903,27 +884,15 @@ export class TodofyCore extends DurableObject<Env> {
     for (const column of TICK_COLUMNS) {
       const now = nowS();
       if (ctrl[column] > now) continue;
-      if (column === 'next_maintenance') {
-        const held = ops.deferJobUntil(this.sql, opsRules.Job.RETENTION, now);
-        if (held !== null) {
-          this.sql.exec(SET_CONTROL[column], held);
-          continue;
-        }
-      }
       await this.armWatchdog();
-      let finished = false;
       let nextAt: number;
       try {
         nextAt = await this.runTick(column, now);
-        finished = true;
       } catch (error) {
         logFields({ tick: column, error: errorName(error) });
         nextAt = now + TICK_RETRY;
       }
       this.sql.exec(SET_CONTROL[column], nextAt);
-      if (column === 'next_maintenance' && opsRules.completedRun(finished, nextAt, now, RETENTION_CONTINUE)) {
-        ops.recordJobRun(this.sql, opsRules.Job.RETENTION, now);
-      }
     }
     await this.runMetricsTick();
   }
@@ -931,25 +900,15 @@ export class TodofyCore extends DurableObject<Env> {
   private async runMetricsTick(): Promise<void> {
     const now = nowS();
     if (metrics.nextFlush(this.sql) > now) return;
-    const held = ops.deferJobUntil(this.sql, opsRules.Job.METRICS_ROLLUP, now);
-    if (held !== null) {
-      metrics.setNextFlush(this.sql, held);
-      return;
-    }
     await this.armWatchdog();
-    let finished = false;
     let nextAt: number;
     try {
       nextAt = await metrics.flushMetrics(this.env, this.sql, now);
-      finished = true;
     } catch (error) {
       logFields({ tick: 'metrics', error: errorName(error) });
       nextAt = now + TICK_RETRY;
     }
     metrics.setNextFlush(this.sql, nextAt);
-    if (opsRules.completedRun(finished, nextAt, now, metrics.CONTINUE)) {
-      ops.recordJobRun(this.sql, opsRules.Job.METRICS_ROLLUP, now);
-    }
   }
 
   private async runTick(column: TickColumn, now: number): Promise<number> {

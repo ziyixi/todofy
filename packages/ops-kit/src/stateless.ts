@@ -1,6 +1,6 @@
 /**
  * The status of an app that keeps no data (contracts/ops-v1): what it checks about its own configuration, one signal
- * for each check that fails. No counters, no guard, no backup.
+ * for each check that fails. No counters, no backup.
  *
  *   export const Ops = opsEntrypoint<Env>({
  *     status: statelessStatus('demo', SIGNALS, { access_not_configured: service.accessProblems }),

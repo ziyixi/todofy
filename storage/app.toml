@@ -32,10 +32,9 @@ order = 35
 worker = "storage"
 position = 35
 [entries.status]
-# The Ops entrypoint (worker/src/ops.ts): StorageState's own facts and its operation runs; no guard.
+# The Ops entrypoint (worker/src/ops.ts): StorageState's own facts and its operation runs.
 type = "ops_v1"
 binding = "STORAGE"
-guard = false
 
 [[access]]
 key = "storage"

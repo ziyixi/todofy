@@ -1,14 +1,14 @@
-/** Frozen Clef-era Ops replies stay decodable; current Claude status uses actual monthly usage and no guard. */
+/** Frozen Clef-era Ops replies stay decodable; current Claude status uses actual monthly usage. */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { expect, test } from 'vitest';
-import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
+import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { saveClassificationPrompt } from '../src/classification-prompt.ts';
 import { clearModelError, recordModelError } from '../src/model-error.ts';
 import type { BackupFacts } from '@ziyixi/backup-kit';
-import { guardState, iso, PROMPT_CHANGED_MS, setGuard, sortStatus, uiUrl } from '../src/ops-status.ts';
+import { iso, PROMPT_CHANGED_MS, sortStatus, uiUrl } from '../src/ops-status.ts';
 import { writeSettings, DEFAULTS } from '../src/settings.ts';
 import { Store } from '../src/store.ts';
 
@@ -153,12 +153,6 @@ function cases(): Record<string, unknown> {
   degraded.setMeta('auth_failures', '3');
   degraded.setMeta('last_sync_at', String(NOW - 3 * HOUR));
   degraded.setMeta('claude_limited_month', '2026-10');
-  // Persisted state from an earlier deployment must not advertise or activate the retired guard.
-  degraded.setMeta('guard_reason', 'ai_neurons_high');
-  degraded.setMeta('guard_until', String(NOW + HOUR));
-  degraded.setMeta('guard_set_at', String(NOW - HOUR));
-  const shed = { level: 'shed', reason: 'ai_neurons_high', until: '2026-10-07T01:00:00Z' };
-  const guarded = setGuard(degraded, shed);
 
   const unconfigured = store();
   const stale = store();
@@ -166,7 +160,6 @@ function cases(): Record<string, unknown> {
   stale.setMeta('last_sync_at', String(NOW - 2 * HOUR));
   const broken = store();
   broken.run('DROP TABLE usage');
-  const guards = store();
   return {
     'status/ok': sortStatus(ok, env, NOW),
     'status/forced-shadow': sortStatus(ok, { ...env, MODE: 'shadow' }, NOW),
@@ -175,27 +168,15 @@ function cases(): Record<string, unknown> {
     'status/off': sortStatus(unconfigured, { PUBLIC_HOST: 'sort.example.com', MODE: 'off' }, NOW),
     'status/sync-stale': sortStatus(stale, env, NOW),
     'status/unavailable': sortStatus(broken, env, NOW),
-    'guard/normal': guardState(),
-    'guard/set-shed': guarded,
-    'guard/cleared': setGuard(degraded, { level: 'normal', reason: 'quota_recovered', until: null }),
-    'guard/refused-too-far': setGuard(guards, { level: 'shed', reason: 'x', until: iso(NOW + 40 * HOUR) }),
   };
 }
 
 test('the frozen Clef-era Ops golden replies still decode and roundtrip', () => {
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
-  for (const [name, value] of Object.entries(golden)) {
-    const answer = typeof value === 'object' && value !== null && 'ok' in value ? value.ok : value;
-    if (typeof answer === 'object' && answer !== null && 'error' in answer) continue;
-    if (name.startsWith('status/')) {
-      const decoded = fromWire(OpsStatusSchema, answer);
-      expect(decoded.unrecognized, name).toEqual([]);
-      expect(toWire(OpsStatusSchema, decoded.message), name).toEqual(answer);
-    } else {
-      const decoded = fromWire(GuardStateSchema, answer);
-      expect(decoded.unrecognized, name).toEqual([]);
-      expect(toWire(GuardStateSchema, decoded.message), name).toEqual(answer);
-    }
+  for (const [name, answer] of Object.entries(golden)) {
+    const decoded = fromWire(OpsStatusSchema, answer);
+    expect(decoded.unrecognized, name).toEqual([]);
+    expect(toWire(OpsStatusSchema, decoded.message), name).toEqual(answer);
   }
 });
 
@@ -205,12 +186,11 @@ test("the frozen golden preserves the contract's Mailsort fixture bytes", () => 
   expect(JSON.stringify(golden['status/degraded'])).toBe(JSON.stringify(fixture('OpsStatus/mailsort-degraded.json')));
 });
 
-test('current status reports actual monthly Claude usage, operation runs and no guard capability', () => {
+test('current status reports actual monthly Claude usage and operation runs', () => {
   const current = cases();
   expect(current['status/ok']).toMatchObject({
     health: 'ok',
     capabilities: ['op_catalog'],
-    guard: { level: 'normal', deferred: [] },
     counters: {
       decided_today: 34,
       applied_today: 21,
@@ -228,24 +208,14 @@ test('current status reports actual monthly Claude usage, operation runs and no 
   expect(current['status/ok']).not.toHaveProperty('counters.review_pending');
   expect(current['status/forced-shadow']).toMatchObject({ modes: { live: false, mode_limited: true } });
   for (const [name, value] of Object.entries(current)) {
-    if (!name.startsWith('status/')) continue;
-    expect(value, name).toMatchObject({ capabilities: ['op_catalog'], guard: { level: 'normal', deferred: [] } });
+    expect(value, name).toMatchObject({ capabilities: ['op_catalog'] });
     expect(value, name).not.toHaveProperty('counters.neurons_today');
     expect(value, name).not.toHaveProperty('counters.neuron_budget');
   }
-  expect(current['guard/set-shed']).toEqual({ error: 'invalid_input' });
-  expect(current['guard/cleared']).toMatchObject({ ok: { level: 'normal', deferred: [] } });
 });
 
-test('every answer passes the generated schema; a refusal is invalid_input', () => {
-  for (const [name, value] of Object.entries(cases())) {
-    const answer = typeof value === 'object' && value !== null && 'ok' in value ? value.ok : value;
-    if (typeof answer === 'object' && answer !== null && 'error' in answer) {
-      expect(answer, name).toEqual({ error: 'invalid_input' });
-      continue;
-    }
-    expect(validate(SCHEMA, name.startsWith('status/') ? 'OpsStatus' : 'GuardState', answer), name).toEqual([]);
-  }
+test('every answer passes the generated schema', () => {
+  for (const [name, answer] of Object.entries(cases())) expect(validate(SCHEMA, 'OpsStatus', answer), name).toEqual([]);
 });
 
 test('what the owner misses makes the status degraded, by its card', () => {

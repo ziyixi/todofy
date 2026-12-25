@@ -5,14 +5,12 @@
  * backup_now from queued to succeeded, idempotent per run_id, beside a daily schedule it leaves alone; the refusals of a
  * new object, which still takes a restore; no run while a restore is unfinished, and the ledger restored with the store;
  * the restores of the manual backup itself (its own run lost, still counted toward the day) and of a schema version 1
- * backup (no ledger); backup_verify and what the status says of it. Last, ops-v1's guard (src/guard.ts): Home's shed
- * through setGuard, its bound and idempotency, the status's guard and signal, no setGuard while a restore is unfinished,
- * and no shed in a backup or a restore. What the ledger, the job and the check do in every app is tested with the shared
- * packages. Synthetic rows only.
+ * backup (no ledger); backup_verify and what the status says of it. What the ledger, the job and the check do
+ * in every app is tested with the shared packages. Synthetic rows only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
+import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { newestSlot, nextSlot } from '@ziyixi/worker-jobs';
@@ -107,7 +105,7 @@ async function expectScheduledAfter(
 it('runs backup_now from queued to succeeded through Ops, idempotent per run_id, and leaves the daily schedule alone', async () => {
   const rt = await start();
   await rt.settle('owner');
-  expect(await rt.status()).toMatchObject({ app: 'personal-mcp', capabilities: ['guard', 'op_catalog'] });
+  expect(await rt.status()).toMatchObject({ app: 'personal-mcp', capabilities: ['op_catalog'] });
   // A new object has nothing to back up; the refusal is no data, so the object still takes a restore.
   expect(await rt.run('runOp', input('00000001'))).toMatchObject({ state: 'refused', code: 'store_empty' });
   expect(await rt.call('owner', 'beginRestore', 'backups/2020-01-01T000000Z/', Date.now())).toMatchObject({
@@ -292,62 +290,4 @@ it('verifies the newest backup through Ops, part by part from the Alarm, and the
   });
   expect(status.signals.map((signal) => signal.code)).not.toContain('backup_verify_failed');
   expect(await rt.run('runOp', verify('0000a004'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
-});
-
-it("keeps Home's shed through setGuard within ops-v1's bound, reports it, and leaves it out of every backup and restore", async () => {
-  const rt = await start();
-  const now = Date.now();
-  const until = new Date(Math.floor(now / 1000) * 1000 + 9 * 3_600_000).toISOString().replace('.000Z', 'Z');
-  const shed = { level: 'shed', reason: 'do_requests_high', until };
-  // The source object: a store with data and Home's shed, then its daily backup.
-  await rt.call('source', 'seed', 5, 5);
-  await rt.call('source', 'setGuard', { level: 'shed', reason: 'do_requests_high', until: Date.parse(until) });
-  const backup = (await rt.job('source', now)).at(-1)?.state?.last_key ?? '';
-  const manifest = await json<{ excluded: { kv: string[] }; kv: { rows: number } }>(rt.bucket, `${backup}${MANIFEST}`);
-  expect(manifest.excluded.kv).toContain('guard');
-  expect((await rt.call<{ guard: unknown }>('source', 'status')).guard).toMatchObject({ reason: 'do_requests_high' });
-
-  // The served object is new: a restore of that backup holds every write, setGuard too.
-  expect(await rt.call('owner', 'beginRestore', backup, now)).toMatchObject({ status: 202 });
-  expect(await rt.ops('setGuard', shed)).toEqual({ error: 'unavailable' });
-  let restored: RestoreState | null = null;
-  for (let index = 0; index < 20 && restored?.phase !== 'done'; index++) {
-    restored = (await rt.call<{ state: RestoreState | null }>('owner', 'restoreStep', Date.now())).state;
-  }
-  expect(restored?.verification?.every((item) => item.ok)).toBe(true);
-  // The restore brought the source's data and none of its shed.
-  expect((await rt.call<{ guard: unknown }>('owner', 'status')).guard).toBeNull();
-  expect(await rt.status()).toMatchObject({
-    capabilities: ['guard', 'op_catalog'],
-    guard: { level: 'normal', deferred: [] },
-  });
-
-  // Home's shed: accepted within 36 hours of the app's clock, the same one kept with its set_at.
-  const answer = await rt.ops('setGuard', shed);
-  if (!('ok' in answer)) throw new Error(`setGuard rejected: ${answer.error}`);
-  fromWire(GuardStateSchema, answer.ok as never, { strict: true });
-  expect(answer.ok).toMatchObject({
-    level: 'shed',
-    reason: 'do_requests_high',
-    until,
-    deferred: ['source_checks', 'work_watch_checks'],
-  });
-  expect(await rt.ops('setGuard', shed)).toEqual(answer);
-  const later = new Date(Date.parse(until) + 28 * 3_600_000).toISOString();
-  for (const bad of [
-    { ...shed, until: later },
-    { ...shed, until: new Date(now - 60_000).toISOString() },
-    { ...shed, reason: 'Free text' },
-    { level: 'normal', reason: 'owner_clear', until },
-  ])
-    expect(await rt.ops('setGuard', bad), JSON.stringify(bad)).toEqual({ error: 'invalid_input' });
-  const status = await rt.status();
-  expect(status.guard).toEqual(answer.ok);
-  expect(status.signals.map((signal) => signal.code)).toContain('guard_shed');
-
-  // Normal ends it at once.
-  expect(await rt.ops('setGuard', { level: 'normal', reason: 'owner_clear', until: null })).toEqual({
-    ok: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-  });
-  expect((await rt.status()).signals.map((signal) => signal.code)).not.toContain('guard_shed');
 });

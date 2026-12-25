@@ -1,21 +1,12 @@
 /**
- * ops-v1 for mailsort (../../docs/design.md §7, contracts/ops-v1, proto/ops/v1/ops.proto): status() and setGuard()
+ * ops-v1 for mailsort (../../docs/design.md §7, contracts/ops-v1, proto/ops/v1/ops.proto): status()
  * (the operation runs of ops.catalog.v1 are op-runs.ts), built only from MailsortState's own SQLite and the daily
  * backup's facts (backup.ts), with counts and codes only: never a subject, sender, address or label name.
  *
  * Signals cover Gmail auth/freshness and the selected provider's configuration, availability and spend failures.
- * Claude has no Cloudflare guard capability; old shed requests are refused and legacy normal requests clear state.
  */
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import {
-  causeMetrics,
-  setGuardRows,
-  statusSignal as signal,
-  statusTime,
-  writeStatus,
-  type GuardOutcome,
-  type SignalFacts,
-} from '@ziyixi/ops-kit';
+import { causeMetrics, statusSignal as signal, statusTime, writeStatus, type SignalFacts } from '@ziyixi/ops-kit';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
 import { modeCeiling, publicHost, type Env } from './env.ts';
@@ -28,8 +19,8 @@ import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
 import { SIGNALS } from './signals.ts';
 
 /**
- * What every status names: ops.catalog.v1 operation runs (op-runs.ts, ops.ts), and no guard. A fact of this version, so
- * a status the store could not answer names it too.
+ * What every status names: ops.catalog.v1 operation runs (op-runs.ts, ops.ts). A fact of this version, so a status the
+ * store could not answer names it too.
  */
 export const MAILSORT_CAPABILITIES = ['op_catalog'] as const;
 
@@ -39,20 +30,8 @@ export const SYNC_STALE_MS = 6 * ALARM_IDLE_MS;
 /** A saved classification prompt is named this long after its save (`prompt_changed`, info). */
 export const PROMPT_CHANGED_MS = 7 * DAY;
 
-// The ops-v1 timestamp, the owner UI's URL and the normal guard (@ziyixi/ops-kit status.ts), under the names this app's
-// tests import.
-export { normalGuard as guardState, statusTime as iso, uiUrl, type GuardOutcome } from '@ziyixi/ops-kit';
-
-// ---- the guard ------------------------------------------------------------------------------------------------------
-
-/**
- * Claude has no shed action: no shed support, so a shed is `invalid_input`, the guard always reads normal and no clock
- * is read. Normal clears a guard stored by an older release, except while a restore loads the store (`write` false,
- * restore.ts): it refuses every other write, and the restored rows keep any such guard until then.
- */
-export function setGuard(store: Store, input: unknown, write = true): GuardOutcome {
-  return setGuardRows(store, input, 0, null, write);
-}
+// The ops-v1 timestamp and the owner UI's URL (@ziyixi/ops-kit status.ts), under the names this app's tests import.
+export { statusTime as iso, uiUrl } from '@ziyixi/ops-kit';
 
 // ---- status ---------------------------------------------------------------------------------------------------------
 

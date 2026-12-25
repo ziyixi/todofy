@@ -1,6 +1,6 @@
-// contracts/ops-v1, Mail Hero side, without workerd: guard rules and storage, status derivation, canary
-// delivery mapping and input validation. Every produced output is read back strictly with the contract's rules
-// (proto/ops/v1/ops.proto, the wire codec): the producer's view of the generated JSON Schema.
+// contracts/ops-v1, Mail Hero side, without workerd: status derivation, canary delivery mapping and input validation.
+// Every produced output is read back strictly with the contract's rules (proto/ops/v1/ops.proto, the wire codec): the
+// producer's view of the generated JSON Schema.
 // native-ops-runtime.test.mjs covers the real bindings, ops-golden.test.mjs the exact bytes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,23 +8,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import * as ops from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, fromWire } from '@ziyixi/proto/wire-json';
-import {
-  DEFER_BOUND_MS,
-  DEFERRABLE_JOBS,
-  OpsGuardStore,
-  guardState,
-  parseGuardInput,
-  parseTimestamp,
-} from '../src/ops-guard.ts';
 import { evaluateAlerts } from '../src/alerts.ts';
-import {
-  buildStatus,
-  canaryDelivery,
-  canaryDeliveryState,
-  opsCall,
-  opsSetGuard,
-  startCanary,
-} from '../src/ops-core.ts';
+import { buildStatus, canaryDelivery, canaryDeliveryState, opsCall, startCanary } from '../src/ops-core.ts';
 
 /** `value` after a strict read with the contract's rules (it throws on anything the contract refuses). */
 function valid(def, value) {
@@ -35,122 +20,9 @@ const NOW = Date.parse('2026-09-29T12:00:00.000Z');
 const iso = (offset) => new Date(NOW + offset).toISOString();
 const HOUR = 3600_000;
 
-/** The Durable Object SqlStorage surface OpsGuardStore uses, on real SQLite. */
-function sqlStorage() {
-  const db = new DatabaseSync(':memory:');
-  return {
-    exec(sql, ...args) {
-      const rows = db
-        .prepare(sql)
-        .all(...args)
-        .map((row) => ({ ...row }));
-      return { toArray: () => rows, one: () => rows[0] };
-    },
-  };
-}
 async function rejects(promise, code) {
   await assert.rejects(promise, (error) => error instanceof Error && error.message === code);
 }
-
-test('setGuard input: shed needs a future until at most 36 h ahead, normal needs null, codes only', () => {
-  assert.deepEqual(parseGuardInput({ level: 'shed', reason: 'd1_reads_high', until: iso(HOUR) }, NOW), {
-    level: 'shed',
-    reason: 'd1_reads_high',
-    until: NOW + HOUR,
-  });
-  assert.deepEqual(parseGuardInput({ level: 'shed', reason: 'r', until: iso(36 * HOUR) }, NOW).until, NOW + 36 * HOUR);
-  assert.deepEqual(parseGuardInput({ level: 'normal', reason: 'quota_recovered', until: null }, NOW), {
-    level: 'normal',
-    reason: 'quota_recovered',
-    until: null,
-  });
-  for (const input of [
-    null,
-    [],
-    'shed',
-    {},
-    { level: 'shed', reason: 'x' },
-    { level: 'shed', reason: 'x', until: iso(36 * HOUR + 1000) },
-    { level: 'shed', reason: 'x', until: iso(0) },
-    { level: 'shed', reason: 'x', until: iso(-HOUR) },
-    { level: 'shed', reason: 'x', until: null },
-    { level: 'normal', reason: 'x', until: iso(HOUR) },
-    { level: 'shed', reason: 'X', until: iso(HOUR) },
-    { level: 'shed', reason: 'Mail from bob', until: iso(HOUR) },
-    { level: 'shed', reason: 'x\n', until: iso(HOUR) },
-    { level: 'shed', reason: 'x', until: iso(HOUR) + '\n' },
-    { level: 'shed', reason: 'x', until: '2026-09-29T13:00:00+01:00' },
-    { level: 'shed', reason: 'x', until: NOW + HOUR },
-    { level: 'paused', reason: 'x', until: null },
-    { level: 'shed', reason: 'x', until: iso(HOUR), extra: 1 },
-  ])
-    assert.throws(() => parseGuardInput(input, NOW), /^Error: invalid_input$/, JSON.stringify(input));
-  assert.equal(parseTimestamp('2026-02-30T00:00:00Z'), null, 'no calendar rollover');
-  assert.equal(parseTimestamp('2026-09-29T12:00:00.5Z'), NOW + 500);
-});
-
-test('guard store: idempotent set, last writer wins, normal clears, expiry reads normal without an alarm', () => {
-  const store = new OpsGuardStore(sqlStorage());
-  const normal = valid('GuardState', store.read(NOW));
-  assert.deepEqual(normal, { level: 'normal', reason: null, until: null, set_at: null, deferred: [] });
-  const input = { level: 'shed', reason: 'd1_reads_high', until: iso(6 * HOUR) };
-  const first = valid('GuardState', store.set(input, NOW));
-  assert.deepEqual(first, {
-    level: 'shed',
-    reason: 'd1_reads_high',
-    until: iso(6 * HOUR),
-    set_at: iso(0),
-    deferred: [...DEFERRABLE_JOBS],
-  });
-  assert.deepEqual(store.set(input, NOW + 60_000), first, 'the same request keeps set_at');
-  assert.deepEqual(
-    store.set({ ...input, until: '2026-09-29T18:00:00Z' }, NOW + 60_000),
-    first,
-    'the same instant written without milliseconds',
-  );
-  const renewed = valid('GuardState', store.set({ ...input, until: iso(8 * HOUR) }, NOW + 60_000));
-  assert.equal(renewed.set_at, iso(60_000));
-  assert.equal(renewed.until, iso(8 * HOUR));
-  assert.equal(
-    store.set({ ...input, reason: 'r2_ops_high', until: iso(8 * HOUR) }, NOW + 120_000).reason,
-    'r2_ops_high',
-  );
-  assert.deepEqual(store.read(NOW + 8 * HOUR - 1).level, 'shed');
-  assert.deepEqual(store.read(NOW + 8 * HOUR), normal, 'expired at until');
-  assert.throws(() => store.set({ ...input, until: iso(-1000) }, NOW), /invalid_input/);
-  assert.equal(store.read(NOW).level, 'shed', 'a refused request changes nothing');
-  assert.deepEqual(
-    valid('GuardState', store.set({ level: 'normal', reason: 'quota_recovered', until: null }, NOW)),
-    normal,
-  );
-  assert.deepEqual(store.read(NOW), normal);
-  assert.deepEqual(
-    guardState({ level: 'shed', reason: 'bad reason', until: NOW + HOUR, set_at: NOW }, NOW),
-    normal,
-    'a damaged row reads normal',
-  );
-});
-
-test("deferral: only while shed and only within 48 h of the job's last run", () => {
-  // ran() records the real clock, so this test's guard follows the real clock too (a fixed NOW made it
-  // fail once the wall clock passed NOW + 30 h).
-  const t = Date.now();
-  const at = (offset) => new Date(t + offset).toISOString();
-  const store = new OpsGuardStore(sqlStorage());
-  const all = (deferral) => DEFERRABLE_JOBS.filter((job) => deferral.defers(job));
-  assert.deepEqual(all(store.deferral(t)), [], 'normal defers nothing');
-  store.set({ level: 'shed', reason: 'd1_reads_high', until: at(30 * HOUR) }, t);
-  assert.deepEqual(all(store.deferral(t)), [], 'a job that never ran runs once even while shed');
-  const deferral = store.deferral(t);
-  for (const job of DEFERRABLE_JOBS) deferral.ran(job);
-  assert.deepEqual(all(store.deferral(Date.now())), [...DEFERRABLE_JOBS]);
-  const late = t + DEFER_BOUND_MS + 1000;
-  store.set({ level: 'shed', reason: 'd1_reads_high', until: at(DEFER_BOUND_MS + 2 * HOUR) }, late - HOUR);
-  assert.equal(store.read(late).level, 'shed');
-  assert.deepEqual(all(store.deferral(late)), [], 'the bound is reached even under a renewed guard');
-  store.set({ level: 'normal', reason: 'quota_recovered', until: null }, t);
-  assert.deepEqual(all(store.deferral(Date.now())), [], 'normal again');
-});
 
 const env = {
   MAINTENANCE_MODE: 'false',
@@ -159,14 +31,12 @@ const env = {
   INGEST_DAILY_BYTE_LIMIT: '268435456',
   PUBLIC_HOST: 'mail.example.org',
 };
-const normalGuard = { level: 'normal', reason: null, until: null, set_at: null, deferred: [] };
 const coordinator = {
   jobs_pending: 2,
   jobs_failed: 0,
   backup_active: false,
   capacity: { used_bytes: 1000, limit_bytes: 5 * 1024 ** 3 },
   ingest_today: { messages: 4, bytes: 4096 },
-  guard: normalGuard,
 };
 const snapshot = {
   logical_bytes: 900,
@@ -220,7 +90,7 @@ test('status: ok with every counter and the modes when nothing is wrong', () => 
   ]);
   assert.equal(value.last_backup_at, iso(-HOUR));
   assert.equal(value.ui_url, 'https://mail.example.org/');
-  assert.deepEqual(value.capabilities, ['canary_producer', 'guard', 'op_catalog']);
+  assert.deepEqual(value.capabilities, ['canary_producer', 'op_catalog']);
 });
 
 test('status: alert signals with since, ops signals, what is missing now first, and health', () => {
@@ -230,13 +100,6 @@ test('status: alert signals with since, ops signals, what is missing now first, 
       ...coordinator,
       backup_active: true,
       ingest_today: { messages: 250, bytes: 1 },
-      guard: {
-        level: 'shed',
-        reason: 'd1_reads_high',
-        until: iso(HOUR),
-        set_at: iso(0),
-        deferred: [...DEFERRABLE_JOBS],
-      },
     },
     snapshot: {
       ...snapshot,
@@ -266,7 +129,6 @@ test('status: alert signals with since, ops signals, what is missing now first, 
       'backup_active',
       'force_send_paused',
       'forwarding_off',
-      'guard_shed',
       'send_paused',
     ],
   );
@@ -281,7 +143,6 @@ test('status: alert signals with since, ops signals, what is missing now first, 
     byte_limit: 268435456,
     percent: 83.3,
   });
-  assert.deepEqual(byCode.guard_shed.metrics, { seconds_left: 3600 });
   assert.equal(value.counters.oldest_pending_age_seconds, 7200);
   // pause_sending's hold: an info signal with its end as seconds left and its beginning as since; the modes unchanged.
   const held = status({
@@ -308,7 +169,6 @@ test('status: alert signals with since, ops signals, what is missing now first, 
     forwarding: false,
     backup_active: true,
   });
-  assert.equal(value.guard.level, 'shed');
 });
 
 test('status: maintenance is down; an unreadable source is down with only status_unavailable', () => {
@@ -326,16 +186,6 @@ test('status: maintenance is down; an unreadable source is down with only status
     assert.equal(value.last_backup_at, null);
     assert.deepEqual(value.modes, { maintenance: false, force_send_paused: false }, 'only the deployment variables');
   }
-  assert.equal(
-    status({
-      snapshot: null,
-      coordinator: {
-        ...coordinator,
-        guard: { level: 'shed', reason: 'x', until: iso(HOUR), set_at: iso(0), deferred: [] },
-      },
-    }).guard.level,
-    'shed',
-  );
   assert.equal(status({ env: { ...env, PUBLIC_HOST: 'Mail.Example.org' } }).ui_url, null);
   assert.equal(status({ env: { ...env, PUBLIC_HOST: undefined } }).ui_url, null);
   const noCapacity = status({ coordinator: { ...coordinator, capacity: null } });
@@ -363,12 +213,12 @@ test('status: signals, metrics and counters stay within the contract bounds', ()
       ...coordinator,
       backup_active: true,
       ingest_today: { messages: 300, bytes: 268435456 },
-      guard: { level: 'shed', reason: 'x', until: iso(HOUR), set_at: iso(0), deferred: [] },
+      intake: { last_saved_at: NOW - HOUR, since: NOW - HOUR, rejected: 1, trusted: 0, untrusted: 0, auth_none: 0 },
       pause: { until: NOW + HOUR, since: NOW },
     },
   });
   assert.ok(value.signals.length <= fieldRules(ops.OpsStatusSchema.field.signals).maxItems);
-  assert.equal(value.signals.length, 16, 'every Mail Hero signal at once still fits');
+  assert.equal(value.signals.length, 16, 'as many Mail Hero signals at once as the contract holds');
 });
 
 test('canaryDelivery mapping for every delivery state', () => {
@@ -510,10 +360,6 @@ test('input validation rejects with invalid_input before any binding is touched'
       'invalid_input',
     );
   }
-  await rejects(
-    opsCall(() => opsSetGuard(untouchable, { level: 'shed', reason: 'x', until: iso(-HOUR) })),
-    'invalid_input',
-  );
   // Anything else, including provider text, leaves only as `unavailable`.
   await rejects(
     opsCall(async () => {

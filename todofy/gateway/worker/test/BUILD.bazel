@@ -7,7 +7,6 @@ worker_tests(
     data = {
         "ops.test.ts": [
             "//contracts:ops-v1/fixtures/CanaryResult/processing-paused.json_data",
-            "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
             "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
         ],
         "routing.test.ts": ["//todofy/worker/src:gateway_error_contract"],

@@ -7,19 +7,15 @@ import { describe, expect, it } from 'vitest';
 import type { BackupFacts } from '@ziyixi/backup-kit';
 import {
   canaryResult,
-  guardState,
-  NORMAL_GUARD,
   opsStatus,
   unavailableStatus,
   type CanaryRow,
-  type Guard,
   type OpsFacts,
   type Switches,
 } from '../src/core/ops.ts';
 
 const GOLDEN_PATH = resolve(import.meta.dirname, '../../tests/unit/golden/ops-v1.json');
 const NOW = Date.UTC(2026, 8, 29, 15, 0, 0) / 1000;
-const NOW_MS = NOW * 1000;
 const HOUR = 3600;
 
 /** The backup as the kit's host reports it; `last` and `since` in seconds. */
@@ -42,15 +38,7 @@ const FACTS: OpsFacts = {
   geminiBudget: 3_000_000,
   geminiCalls: 64,
   backup: { backup: backup('ok', NOW - 104_400), verify: null, copy: null },
-  guard: NORMAL_GUARD,
   publicHost: 'todofy.example.com',
-};
-
-const SHED: Guard = {
-  level: 'shed',
-  reason: 'd1_reads_high',
-  untilMs: NOW_MS + 9 * HOUR * 1000,
-  setMs: NOW_MS - 3_300_000,
 };
 
 function row(state: string, code = '', updated = NOW - 60): CanaryRow {
@@ -80,7 +68,6 @@ function cases(): Record<string, unknown> {
       geminiUsed: 2_460_000,
       geminiReserved: 12_000,
       backup: { ...FACTS.backup, backup: { ...backup('running', NOW - 792_000), retrying: true } },
-      guard: SHED,
     }),
     'status/every-switch': opsStatus({
       ...FACTS,
@@ -97,15 +84,8 @@ function cases(): Record<string, unknown> {
       backup: { ...FACTS.backup, backup: backup('never', null, NOW - 73 * HOUR) },
       geminiBudget: 0,
     }),
-    'status/unavailable': unavailableStatus(NOW, switches, NORMAL_GUARD, 'todofy.example.com'),
-    'status/unavailable-shed': unavailableStatus(NOW, switches, SHED, 'Bad Host'),
-    'guard/normal': guardState(NORMAL_GUARD, NOW_MS),
-    'guard/shed': guardState(SHED, NOW_MS),
-    'guard/shed-millis': guardState(
-      { level: 'shed', reason: 'r', untilMs: NOW_MS + 1_001, setMs: NOW_MS + 250 },
-      NOW_MS,
-    ),
-    'guard/expired': guardState(SHED, NOW_MS + 10 * HOUR * 1000),
+    'status/unavailable': unavailableStatus(NOW, switches, 'todofy.example.com'),
+    'status/unavailable-bad-host': unavailableStatus(NOW, switches, 'Bad Host'),
     'canary/not-seen': canary(null),
     'canary/real-mail': canaryResult(
       { ...row('complete'), canary_run_id: null },

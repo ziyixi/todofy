@@ -296,12 +296,13 @@ finds RPC_NO_DELETE AcknowledgeChange WatchUiService
 finds MESSAGE_NO_DELETE AcknowledgeChangeRequest
 
 case widen a format (older readers refuse a newer app's longer code)
-file ops/v1/ops.proto
+file ops/catalog/v1/op_catalog.proto
 -  pattern: "[a-z][a-z0-9_]{0,47}"
 +  pattern: "[a-z][a-z0-9_]{0,63}"
-finds PROFILE_RULE_SAME ops.v1.Signal.code (1): changed (format)
-finds PROFILE_RULE_SAME ops.v1.* changed (*format)
-finds PROFILE_RULE_NOT_TIGHTER ops.v1.SetGuardInput.reason (2)
+finds PROFILE_RULE_SAME ops.catalog.v1.OpRun.op (2): changed (format)
+finds PROFILE_RULE_SAME ops.catalog.v1.* changed (*format)
+finds PROFILE_RULE_NOT_TIGHTER ops.catalog.v1.RunOpInput.op (2)
+finds PROFILE_RULE_NOT_TIGHTER ops.catalog.v1.RunOpInput.reason (5)
 
 case open a closed enum
 file ops/v1/ops.proto
@@ -381,12 +382,13 @@ retires methods {"service": "watch.ui.v1.WatchUiService", "name": "AcknowledgeCh
 retires messages {"message": "watch.ui.v1.AcknowledgeChangeRequest"}
 
 case narrow a format (a newer reader refuses an older app's code)
-file ops/v1/ops.proto
+file ops/catalog/v1/op_catalog.proto
 -  pattern: "[a-z][a-z0-9_]{0,47}"
 +  pattern: "[a-z][a-z0-9_]{0,29}"
-finds PROFILE_RULE_SAME ops.v1.Signal.code (1): changed (format)
-finds PROFILE_RULE_SAME ops.v1.* changed (*format)
-finds PROFILE_RULE_NOT_TIGHTER ops.v1.SetGuardInput.reason (2)
+finds PROFILE_RULE_SAME ops.catalog.v1.OpRun.op (2): changed (format)
+finds PROFILE_RULE_SAME ops.catalog.v1.* changed (*format)
+finds PROFILE_RULE_NOT_TIGHTER ops.catalog.v1.RunOpInput.op (2)
+finds PROFILE_RULE_NOT_TIGHTER ops.catalog.v1.RunOpInput.reason (5)
 
 case remove a listed allowed value of an input
 file dashboard/ui/v1/dashboard_ui_service.proto

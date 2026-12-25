@@ -111,7 +111,6 @@ export interface Harness {
   /** When RecallState's alarm is set (null: none); only a harness with real alarms (DEV_MANUAL_ALARMS off) arms one. */
   alarmAt(): Promise<number | null>;
   opsStatus(): Promise<Record<string, unknown>>;
-  opsSetGuard(input: unknown): Promise<unknown>;
   /** ops.catalog.v1 through the Ops entrypoint: runOp(input) and getOpRun(runId); a rejection's message is its code. */
   opsRunOp(input: unknown): Promise<Record<string, unknown>>;
   opsGetOpRun(runId: unknown): Promise<Record<string, unknown>>;
@@ -193,7 +192,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
               if (op === 'alarm') return Response.json({ ok: await stub.alarmAt() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
-              if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
               if (op === 'ops_run') return Response.json({ ok: await env.OPS.runOp(args[0]) })
               if (op === 'ops_get') return Response.json({ ok: await env.OPS.getOpRun(args[0]) })
               return Response.json({ error: 'unknown op' })
@@ -265,7 +263,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     alarmAt: async () => (await probe('alarm', [])) as number | null,
     opsStatus: async () => (await probe('ops_status', [])) as Record<string, unknown>,
-    opsSetGuard: (input) => probe('ops_guard', [input]),
     opsRunOp: async (input) => (await probe('ops_run', [input])) as Record<string, unknown>,
     opsGetOpRun: async (runId) => (await probe('ops_get', [runId])) as Record<string, unknown>,
     r2: () => mf.getR2Bucket('STORE') as unknown as Promise<R2Bucket>,
