@@ -430,6 +430,22 @@ describe('an error that follows from another one', () => {
     expect(causeAt(items, gone + 2 * TICK + CAUSE_GAP_MS, ['backup_failed'])).toBeNull();
   });
 
+  it('belongs to one that is gone for a moment while it waits for its item, an explained one and a new one', () => {
+    for (const explained of [true, false]) {
+      const { items } = inbox();
+      const back = NOW + 5 * TICK;
+      if (explained) {
+        see(items, NOW, [host], { cards: [card({ ...HOST, wait_minutes: 0 })] });
+        items.update(itemOf(items, 'host_missing', 'fleet'), { state: 'harmless', harmless_until: back + TICK });
+        see(items, NOW + TICK, [], { cards });
+      }
+      expect([explained, causeAt(items, back, ['backup_failed', host])]).toEqual([explained, 'fleet/host_missing']);
+      expect(items.find('fleet', 'host_missing')?.active ?? false).toBe(false);
+      expect([explained, causeAt(items, back + TICK, ['backup_failed'])]).toEqual([explained, 'fleet/host_missing']);
+      expect(causeAt(items, back + CAUSE_GAP_MS, ['backup_failed'])).toBeNull();
+    }
+  });
+
   it("takes the same app's error for `*`, never another app's", () => {
     const { items } = inbox();
     const elsewhere = condition('maintenance_mode', { source: 'watch' });
