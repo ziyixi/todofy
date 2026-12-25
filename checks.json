@@ -1,11 +1,11 @@
 {
   "ci": {
-    "conclusion": "success",
+    "conclusion": "failure",
     "deploy_jobs": {},
     "event": "push",
-    "finished_at": "2026-12-25T06:07:36Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51735150804",
-    "source": "6f006320b66aaa30cd2c130f42d956b084216a55"
+    "finished_at": "2026-12-25T06:27:36Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51738587414",
+    "source": "20f3913f85e0436c56631fb928fe9e4ed5f294a2"
   },
   "ci_pending": null,
   "format": "deploy-state-v1",
