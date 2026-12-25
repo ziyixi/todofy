@@ -68,6 +68,7 @@ op_app = "dashboard"
 caused_by = [{ code = "website_sync_provider_unavailable" }]
 stage = "site-publish/publish"
 note = "超过 26 小时没有一次完整的内容检查；网站打得开不代表内容是新的。看 Actions 里最近一次同步停在哪里。"
+test = "website-relay/faults/website-relay.fault.test.ts"
 
 [[signals]]
 code = "website_sync_failed"
@@ -80,6 +81,7 @@ op_app = "dashboard"
 caused_by = [{ code = "website_sync_provider_unavailable" }]
 stage = "site-publish/publish"
 note = "最近一次同步没有成功，网站还是上一版。看那次运行的状态和内容检查。"
+test = "website-relay/faults/website-relay.fault.test.ts"
 
 [[signals]]
 code = "website_sync_blocked"
@@ -110,6 +112,7 @@ repair = "owner"
 owner_step = "给网站同步换一把能读写 Actions、读取 Deployments 的 GitHub 钥匙"
 stage = "site-publish/publish"
 note = "GitHub 拒绝了同步用的钥匙，或没有配置；原因在指标 reason_ 里。"
+test = "website-relay/faults/website-relay.fault.test.ts"
 
 [[signals]]
 code = "website_sync_unobserved"
@@ -121,3 +124,4 @@ repair = "claude"
 caused_by = [{ code = "website_sync_provider_unavailable" }]
 stage = "site-publish/publish"
 note = "原因在指标 reason_ 里：github_ 开头是 GitHub 没有答复，等它；website_ 开头是网站显示的版本和最近一次发布对不上，看那次发布。"
+test = "website-relay/faults/website-relay.fault.test.ts"

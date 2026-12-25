@@ -72,6 +72,8 @@ vitest_test(
     data = [
         ":backup_copy_test_link",
         ":helpers.ts",
+        ":ops_kit_test_link",
+        ":proto_test_link",
         ":worker_kit_test_link",
         "//tools/backup-contract:lib",
         "//packages/backup-kit:package_metadata",

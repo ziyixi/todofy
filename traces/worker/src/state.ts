@@ -36,6 +36,8 @@ export interface StateReport extends StoreReport {
   readonly archivedDays: number;
   /** How many days a closed day has waited for the archive. */
   readonly lateDays: number;
+  /** Why the archive's last step failed; null after one that went through. */
+  readonly archiveFailure: string | null;
 }
 
 export class TracesState extends DurableObject<Env> {
@@ -116,6 +118,7 @@ export class TracesState extends DurableObject<Env> {
       ...this.store.recent(now),
       archivedDays: this.store.archivedDays().length,
       lateDays: this.archive.lateDays(now),
+      archiveFailure: this.archive.failure(),
       ...this.backup.report(now),
     };
   }

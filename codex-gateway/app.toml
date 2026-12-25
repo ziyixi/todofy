@@ -127,6 +127,7 @@ caused_by = [
   { source = "fleet", code = "daemon_k3s_inactive" },
 ]
 note = "最近的报告没有看到它在跑，或它自己说不健康。看它的 Pod、等着的新版本和进程的日志。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "codex_login_invalid"
@@ -136,3 +137,4 @@ loss_text = "用 Codex 订阅的功能都停了，明天可能没有简报"
 repair = "owner"
 owner_step = "重新登录一次 Codex 的订阅账号"
 note = "模型那边连续三次拒绝了登录，之后没有成功过。"
+test = "fleet/faults/signals.fault.test.ts"

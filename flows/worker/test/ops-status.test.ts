@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PLAN_BY_ID, stuckFlowCount } from '../src/engine.ts';
+import { PLAN_BY_ID, stuckFlows } from '../src/engine.ts';
 import { appStatus, type AppFacts } from '../src/ops-status.ts';
 import { DAY } from '../src/store.ts';
 import { emptyStore } from './memory-store.ts';
@@ -13,7 +13,8 @@ const healthy: AppFacts = {
   flows: 3,
   activeRuns: 0,
   failedRuns: 0,
-  stuckFlows: 0,
+  failures: {},
+  stuckFlows: [],
   restoring: false,
   unrestored: null,
   backup: null,
@@ -30,13 +31,24 @@ it('reports clean health with counters when everything is healthy', () => {
 
 it('reports access_not_configured, run_failed, start_stuck and maintenance_mode', () => {
   const status = appStatus(
-    { ...healthy, accessProblems: ['access_audience'], failedRuns: 2, stuckFlows: 1, restoring: true },
+    {
+      ...healthy,
+      accessProblems: ['access_audience'],
+      failedRuns: 2,
+      failures: { watch_unavailable: 2 },
+      stuckFlows: ['RATE-limited'],
+      restoring: true,
+    },
     NOW,
   );
   const codes = status.signals.map(({ code }) => code);
   expect(codes).toContain('access_not_configured');
-  expect(status.signals).toContainEqual(expect.objectContaining({ code: 'run_failed', metrics: { count: 2 } }));
-  expect(status.signals).toContainEqual(expect.objectContaining({ code: 'start_stuck', metrics: { count: 1 } }));
+  expect(status.signals).toContainEqual(
+    expect.objectContaining({ code: 'run_failed', metrics: { count: 2, cause_watch_unavailable: 2 } }),
+  );
+  expect(status.signals).toContainEqual(
+    expect.objectContaining({ code: 'start_stuck', metrics: { count: 1, cause_rate_limited: 1 } }),
+  );
   expect(status.modes).toMatchObject({ maintenance: true });
 });
 
@@ -53,6 +65,14 @@ it('counts the runs that failed in the last seven days, until they are tried aga
     db.run("UPDATE runs SET state='failed',ended=?,due=NULL,retryable=1 WHERE id=?", ended, id);
   }
   expect(db.failedCount(NOW)).toBe(1);
+  db.run(
+    `INSERT INTO run_steps (run_id,step,position,state,started,ended,tries,input,output,line,failure,attempted)
+    VALUES ('recent','read',0,'failed',?,?,1,'{}','{}','','not_found',?)`,
+    NOW,
+    NOW,
+    NOW,
+  );
+  expect(db.failures(NOW)).toEqual({ not_found: 1 });
   const recent = db.find('recent');
   if (recent) db.retry(recent, NOW);
   expect(db.failedCount(NOW)).toBe(0);
@@ -62,12 +82,12 @@ it('counts a flow as stuck after two hours without an answer, or when its source
   const db = emptyStore();
   const poll = (id: string, lastAnswer: number | null, error: string) => {
     db.savePoll(id, { lastAnswer, nextPoll: NOW, error });
-    return stuckFlowCount(db, NOW);
+    return stuckFlows(db, NOW);
   };
-  expect(poll('page_changed', NOW - 2 * HOUR, 'unavailable')).toBe(0);
-  expect(poll('page_changed', NOW - 2 * HOUR - 1, 'unavailable')).toBe(1);
-  expect(poll('page_broken', null, 'watch_not_configured')).toBe(2);
+  expect(poll('page_changed', NOW - 2 * HOUR, 'unavailable')).toEqual([]);
+  expect(poll('page_changed', NOW - 2 * HOUR - 1, 'unavailable')).toEqual(['unavailable']);
+  expect(poll('page_broken', null, 'watch_not_configured').sort()).toEqual(['unavailable', 'watch_not_configured']);
   db.paused('page_broken', true, NOW);
-  expect(stuckFlowCount(db, NOW)).toBe(1);
-  expect(poll('page_changed', NOW - 3 * HOUR, '')).toBe(0);
+  expect(stuckFlows(db, NOW)).toEqual(['unavailable']);
+  expect(poll('page_changed', NOW - 3 * HOUR, '')).toEqual([]);
 });

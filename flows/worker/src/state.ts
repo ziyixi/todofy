@@ -11,7 +11,7 @@ import { limited } from '@ziyixi/worker-kit/dependency';
 import { objectApi, ownerApi, type OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, handlers, type ApiState } from './api.ts';
 import { flowsBackup } from './backup.ts';
-import { nextWorkDue, PLANS, pollDueFlows, stepDueRuns, stuckFlowCount } from './engine.ts';
+import { nextWorkDue, PLANS, pollDueFlows, stepDueRuns, stuckFlows } from './engine.ts';
 import type { Env } from './env.ts';
 import { ALARM_RETRY_MS, ALARM_STEP_MS, BUCKET_WAIT_MS } from './limits.ts';
 import type { StateReport } from './ops-status.ts';
@@ -84,7 +84,8 @@ export class FlowsState extends DurableObject<Env> {
       flows: PLANS.length,
       activeRuns: this.store.totalActive(),
       failedRuns: this.store.failedCount(now),
-      stuckFlows: stuckFlowCount(this.store, now),
+      failures: this.store.failures(now),
+      stuckFlows: stuckFlows(this.store, now),
       ...this.backup.report(now),
     };
   }

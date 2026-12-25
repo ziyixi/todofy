@@ -28,6 +28,8 @@ interface State {
   cursor?: { readonly day: string; readonly after: number; readonly part: number; readonly spans: number };
   cleaned?: string;
   errors: number;
+  /** Why the last failed step failed; none after one that went through. */
+  error?: string;
   nextAt: number;
 }
 
@@ -82,13 +84,16 @@ export class Archive {
       else if (job.kind === 'recall') await this.recall(job.day, liveUntil(job.day));
       else if (job.kind === 'forget') this.store.forget(job.day);
       else await this.clean(this.bucket, now);
-      this.storage.kv.put(STATE_KEY, { ...this.state(), errors: 0, nextAt: 0 });
+      const { error: _, ...state } = this.state();
+      this.storage.kv.put(STATE_KEY, { ...state, errors: 0, nextAt: 0 });
     } catch (error) {
       const state = this.state();
       const errors = state.errors + 1;
       const wait = Math.min(RETRY_MS * 2 ** (errors - 1), MAX_RETRY_MS);
-      this.storage.kv.put(STATE_KEY, { ...state, errors, nextAt: now + wait });
-      log({ error: job.kind, name: error instanceof Error ? error.name : 'unknown', errors });
+      const code =
+        error instanceof Error && /^[a-z][a-z_]{0,47}$/u.test(error.message) ? error.message : 'storage_error';
+      this.storage.kv.put(STATE_KEY, { ...state, errors, error: `${job.kind}_${code}`, nextAt: now + wait });
+      log({ error: job.kind, code, name: error instanceof Error ? error.name : 'unknown', errors });
     }
   }
 
@@ -153,6 +158,11 @@ export class Archive {
       log({ deleted: old.length });
     }
     this.storage.kv.put(STATE_KEY, { ...this.state(), cleaned: dayOf(now - SETTLE_MS) });
+  }
+
+  /** Why the archive's last step failed; null after one that went through. */
+  failure(): string | null {
+    return this.state().error ?? null;
   }
 
   /** How many days the oldest closed day has waited for the archive; 0 when none waits or no bucket is bound. */

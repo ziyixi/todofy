@@ -163,11 +163,6 @@
         "metrics": {}
       },
       {
-        "code": "backup_disabled",
-        "severity": "info",
-        "metrics": {}
-      },
-      {
         "code": "processing_paused",
         "severity": "info",
         "metrics": {}
