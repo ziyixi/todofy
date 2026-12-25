@@ -3,12 +3,15 @@ import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import {
   blackhole,
+  callReal,
   expect,
   expectCall,
+  fail,
   onCall,
   reply,
   serviceTest,
   untilUtc,
+  waitFor,
   type MockMethod,
   type RawReply,
   type RawRequest,
@@ -18,11 +21,20 @@ import {
 import { backupFaults, firstWrite } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { reported, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const MAIL = { name: 'mailItems/mail-1', id: 'mail-1', title: 'Synthetic mail', etag: 'v1', pending: true };
+const APPCAST_XML = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel><item>
+    <sparkle:version>20</sparkle:version>
+    <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
+    <pubDate>Mon, 01 Dec 2026 00:00:00 +0000</pubDate>
+  </item></channel>
+</rss>`;
 
 /** Todofy answers how many mails wait, which the Alarm asks once a day. */
 function mailCounts(context: ServiceTestContext): void {
@@ -167,6 +179,73 @@ serviceTest(
     });
   },
 );
+
+serviceTest(
+  'reports gtd_stale when daily GTD collection cannot write for over 48 hours, until it succeeds',
+  async (context) => {
+    const service = await start(context);
+    // 16:00 UTC is past 06:00 in US/Pacific year-round and clear of the 10:00 UTC backup slot.
+    await service.advanceClock(untilUtc('16:00'));
+    await firstWrite(service, () =>
+      service
+        .client(TasksUiService)
+        .createTask({ requestId: crypto.randomUUID(), task: { title: 'Synthetic GTD task' } }),
+    );
+    await wake(service);
+    await waitFor(async () => {
+      expect(await service.sql('DB', "SELECT count(*) AS n FROM gtd_days WHERE scope = 'all'")).toEqual([{ n: 1 }]);
+    });
+    expect(await reported(service)).not.toContain('gtd_stale');
+    const writes = expectCall(context.binding('DB'), { sql: /INSERT INTO gtd_days/u }).willRepeatedly(fail());
+    await service.advanceClock(49 * HOUR);
+    await waitFor(() => {
+      expect(writes.calls).toBeGreaterThanOrEqual(1);
+    });
+    const status = (await wake(service)) as {
+      readonly signals: readonly { readonly code: string; readonly metrics?: Readonly<Record<string, number>> }[];
+    };
+    const stale = status.signals.find((signal) => signal.code === 'gtd_stale');
+    expect(stale?.metrics?.['age_hours']).toBeGreaterThanOrEqual(48);
+    writes.willRepeatedly(callReal());
+    await service.advanceClock(15 * MINUTE);
+    await waitFor(async () => {
+      expect(await reported(service)).not.toContain('gtd_stale');
+    });
+  },
+);
+
+serviceTest('reports mac_app_behind after six active hours behind the update feed, until updated', async (context) => {
+  const feed = context.mockHost(
+    'https://github.com',
+    'GET',
+    '/ziyixi/todofy/releases/download/tasks-mac-appcast/appcast.xml',
+  );
+  onCall(feed).willByDefault(reply({ status: 200, headers: { 'content-type': 'application/xml' }, body: APPCAST_XML }));
+  const service = await start(context);
+  const tasks = service.client(TasksUiService);
+  const report = (version: string, build: number) =>
+    tasks.updateMacApp({ macApp: { name: 'macApp', version, build }, updateMask: { paths: ['version', 'build'] } });
+  await report('1.1.0', 10);
+  expect(await reported(service)).not.toContain('mac_app_behind');
+  for (let step = 0; step < 5; step += 1) {
+    await service.advanceClock(HOUR);
+    await report('1.1.0', 10);
+  }
+  expect(await reported(service)).not.toContain('mac_app_behind');
+  await service.advanceClock(HOUR);
+  await report('1.1.0', 10);
+  const status = (await wake(service)) as {
+    readonly signals: readonly { readonly code: string; readonly metrics?: Readonly<Record<string, number>> }[];
+  };
+  expect(status.signals).toContainEqual(
+    expect.objectContaining({
+      code: 'mac_app_behind',
+      metrics: { behind_hours: 6, mac_app_build: 10, mac_feed_build: 20 },
+    }),
+  );
+  await report('1.2.0', 20);
+  expect(await reported(service)).not.toContain('mac_app_behind');
+});
 
 loginFaults('/api/tasks/v1/catalog', dependencies);
 programsFaults(

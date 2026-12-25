@@ -171,6 +171,7 @@ repair = "claude"
 caused_by = [{ code = "maintenance_mode" }]
 stage = "gtd/reflect"
 note = "看每日作业对象的定时器和它最近一次运行。"
+test = "tasks/faults/tasks.fault.test.ts"
 
 [[signals]]
 code = "mac_app_behind"
@@ -179,3 +180,4 @@ loss = "later"
 loss_text = "Mac 上用的还是旧版，新修好的地方没有生效"
 repair = "claude"
 note = "应用每小时检查更新，下载后在没人用时安装并重启。在用版本已累计落后最新发布 6 小时以上，Mac 睡眠的时间不算，说明它没有装上。看「任务」记下的两个版本号、最新的 Mac 发布和应用的更新代码；一周没有报告则不再提示。"
+test = "tasks/faults/tasks.fault.test.ts"

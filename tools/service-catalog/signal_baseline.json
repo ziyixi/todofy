@@ -1,7 +1,5 @@
 {
   "unproven": [
-    "recall/storage_high",
-    "tasks/gtd_stale",
-    "tasks/mac_app_behind"
+    "recall/storage_high"
   ]
 }
