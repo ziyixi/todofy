@@ -300,7 +300,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `books-convert` | VPS | 无 | — | — | — |
 | `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
 | `newsletter` | VPS | 有；卷 `newsletter-config`、`newsletter-data` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
-| `platform` | VPS | 无：只存每日备份的进度和观测上报的序号，丢了下次运行即重建；卷 `observer-state`、`platform-state` | — | — | — |
+| `platform` | VPS | 无：只存每日备份的进度和观测上报的序号，丢了下次运行即重建；卷 `kv-store-data`、`observer-state`、`platform-state` | — | — | — |
 
 换服务器或账户后由 owner 重新做的凭据（不进 vault）：
 
