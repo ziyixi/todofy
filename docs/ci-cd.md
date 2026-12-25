@@ -57,8 +57,8 @@ in which a job failed by itself is never started again; a gate that only started
 failed because of the job without a machine, does not count.
 
 A job that reaches its `timeout-minutes` is cancelled, and GitHub then calls the whole run cancelled, just as when a
-person or a newer run stops it. Home and the Deploy job tell them apart by the job's length, which is just over one of the
-workflow's limits (the limits come into Home's copy of the list with it). Home reports the run as failed, and the Deploy
+person or a newer run stops it. Home and the Deploy job tell them apart by the job's length, which is just over that job's
+own limit (Home's copy of the list carries each job's limit). Home reports the run as failed, and the Deploy
 job runs its failed jobs again once, straight away: a machine that hung is gone by then, and what takes too long fails
 again and stays failed (`RERUN_GIVEN_UP … at_limit=1`). No paid runner stands in for
 GitHub's own.
