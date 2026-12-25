@@ -6,6 +6,8 @@ process or the operating boundaries change, never for a branch, a release or an 
 
 ## Where current work is
 
+- **Who does what** is in [the progress document](#the-progress-document): one section for each piece of work, with how
+  far it is, the next step and what blocks it.
 - **Work in progress is an open pull request.** Push early and open it at the first push, as a draft while it is not
   ready to merge. Its description says what the change does, what is done, what is left, the merge order if there is
   one, what was checked and what to look at after the release, so that somebody without the chat can go on. After the
@@ -13,10 +15,29 @@ process or the operating boundaries change, never for a branch, a release or an 
 - **What stays open after a merge** is a note in [handoff/](handoff/): something only the owner can do, a natural run
   still to be seen, or work left out on purpose. `python3 tools/handoff/handoff_reap.py --list --area <slug>` lists
   the notes on one area.
-- Private application work, operating limits and owner steps are recorded only in the private repository's own notes
-  and pull requests, starting from [private/HANDOFF.md](private/HANDOFF.md).
+- Private application work, operating limits and owner steps are recorded only in the private repository: its own notes,
+  its pull requests and the progress document, starting from [private/HANDOFF.md](private/HANDOFF.md).
 - The latest verified release is the newest `main` commit whose `CI gate` and same-SHA `Personal cloud reconcile`
   both passed ([CI/CD](docs/ci-cd.md#workflows-at-a-glance)). It is read from Actions, not recorded here.
+
+## The progress document
+
+`TRACKING.md` on the branch `tracking` of the private repository, kept by every agent, each only its own section. Read it
+before you start, and change your section when you start, open or merge a pull request, are blocked, or stop; take it out
+when the work is done. A scheduled run, or work that one small pull request finishes, needs no section. An empty
+`private/` must be filled first, because git would otherwise work on this public repository:
+
+```sh
+[ -e private/.git ] || git submodule update --init private
+git -C private fetch origin tracking
+git -C private show FETCH_HEAD:track.py > /tmp/track.py
+python3 /tmp/track.py private show
+```
+
+`track.py` needs Python 3.10 or newer (macOS's own is older); its docstring lists the commands. It pushes
+by itself, without a pull request: the owner agreed on 2026-12-25 that every agent pushes to this one branch. Never edit
+the whole file by hand: that overwrites what others wrote. A step, a log or a private name that a pull request here may
+not carry can stand there, a secret or the owner's private matters never.
 
 ## A note
 
