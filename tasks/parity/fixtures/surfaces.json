@@ -90,7 +90,7 @@
       "scene": {
         "about": "The task's Date: today, every 3 months, no time (a task done in steps has none).",
         "width": 296,
-        "height": 754,
+        "height": 741,
         "fields": [
           ["text", "tomorrow, fri, jan 5"],
           ["item", "Today"],
