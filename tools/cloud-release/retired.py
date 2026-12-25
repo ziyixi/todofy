@@ -4,8 +4,8 @@ The preflight of a release (control.py) stops at a live name nobody declares: it
 this repository gave up on purpose is listed in control.RETIRED_BINDINGS. Forgotten there, it stops the Worker's next
 release after the merge; this finds it in the change itself, by the names every Worker declares at the base commit.
 
-CI's Changes job runs it with its comparison base (docs/ci-cd.md). Secrets are not compared: a deploy keeps them, so one
-is deleted from the live Worker before its declaration goes.
+CI's Changes job runs it with its comparison base (docs/ci-cd.md). Secrets are not compared here: a deploy keeps
+unnamed secrets, so a retired secret is listed in control.RETIRED_SECRETS for the next release to delete.
 """
 
 import argparse

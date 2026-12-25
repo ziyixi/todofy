@@ -293,8 +293,9 @@ export abstract class GuardBase {
 
   /**
    * Whether a run of `op`'s timed operation on `target` ending at `until` would end its pause in force sooner (docs/design.md
-   * §12): the app takes the newest run's end in place of the pause, so a sooner one loosens it, which only an undo of Home's
-   * may. A shed is the queue's to refuse (override_active); Home's own operations hold no pause another run replaces.
+   * §12): the app takes the newest run's end in place of the pause, so a sooner one loosens it; a pause in force ends
+   * at its own time, as only a shed has an undo. A shed is the queue's to refuse (override_active); Home's own
+   * operations hold no pause another run replaces.
    */
   protected shortensPause(op: Offered, target: string | null, until: number | null, now: number): boolean {
     if (until === null || op.def.method === 'set_guard' || op.def.method === 'home') return false;

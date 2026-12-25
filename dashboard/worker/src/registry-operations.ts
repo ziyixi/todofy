@@ -411,7 +411,7 @@ export const OPERATIONS: readonly OperationDef[] = [
     entry: 'personal-mcp',
     id: 'backup_now',
     title: '立即备份',
-    description: '立即把个人 MCP 的工作记录、订阅和投递完整备份到 R2，只保留最新一份手动备份、不占定时轮转；备份期间工具调用、订阅和事件投递照常，到点的定时备份等它结束再开始。每个 UTC 日最多一次，20 小时内已有完整备份或尚无数据时拒绝。',
+    description: '立即把个人 MCP 的工作记录和定时任务等持久化表完整备份到 R2（不含订阅与投递），只保留最新一份手动备份、不占定时轮转；备份期间工具调用、订阅和事件投递照常，到点的定时备份等它结束再开始。每个 UTC 日最多一次，20 小时内已有完整备份或尚无数据时拒绝。',
     method: 'run_op',
     tier: 'T1',
     undo: 'idempotent',
