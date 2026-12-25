@@ -125,6 +125,41 @@ describe('the wait of a card', () => {
     });
   });
 
+  it("holds the return of an explained item's recovered condition the same way, also once its time is over", () => {
+    const { items } = inbox();
+    const failed = (count: number) => condition('delivery_failed', { metrics: { count } });
+    see(items, NOW, [failed(1)]);
+    const explain = (until: number) =>
+      items.update(itemOf(items, 'delivery_failed'), { state: 'harmless', state_at: NOW, harmless_until: until });
+    explain(NOW + 5 * HOUR);
+    see(items, NOW + TICK, []);
+    expect(items.get(1)).toMatchObject({ state: 'harmless', active: false });
+    // Back as another one before its time: a blip leaves the item as it was, what stays opens it.
+    expect(see(items, NOW + 2 * TICK, [failed(2)], HALF_HOUR)).toMatchObject({ reopened: 0, held: 1 });
+    expect(items.get(1)).toMatchObject({ state: 'harmless', active: false, openings: [NOW] });
+    expect(see(items, NOW + 3 * TICK, [failed(2)], HALF_HOUR)).toMatchObject({ reopened: 0, held: 1 });
+    expect(see(items, NOW + 4 * TICK, [failed(2)], HALF_HOUR)).toMatchObject({ reopened: 1, held: 0 });
+    expect(items.get(1)).toMatchObject({ state: 'new', active: true, openings: [NOW, NOW + 4 * TICK] });
+    // Back as the same one after its time.
+    explain(NOW + 5 * TICK);
+    see(items, NOW + 5 * TICK, []);
+    const late = NOW + 5 * HOUR;
+    expect(see(items, late, [failed(2)], HALF_HOUR)).toMatchObject({ reopened: 0, held: 1 });
+    expect(see(items, late + HOUR, [failed(2)], HALF_HOUR)).toMatchObject({ reopened: 1 });
+  });
+
+  it('opens an explained item whose condition never went away at once when its time is over', () => {
+    const { items } = inbox();
+    see(items, NOW, ['delivery_failed']);
+    items.update(itemOf(items, 'delivery_failed'), {
+      state: 'harmless',
+      state_at: NOW,
+      harmless_until: NOW + 2 * TICK,
+    });
+    expect(see(items, NOW + TICK, ['delivery_failed'], HALF_HOUR)).toMatchObject({ reopened: 0, held: 0 });
+    expect(see(items, NOW + 2 * TICK, ['delivery_failed'], HALF_HOUR)).toMatchObject({ reopened: 1, held: 0 });
+  });
+
   it('keeps the newest sightings within their bound, and reads a damaged document as none', () => {
     const { store, items } = inbox();
     const many = Array.from({ length: SIGHTINGS_MAX + 4 }, (_, n) => condition(`code_${String(n)}`));
