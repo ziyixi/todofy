@@ -184,6 +184,7 @@ loss = "now"
 loss_text = "那一次该自动做的事没有做成"
 repair = "claude"
 note = "指标是最近 7 天以失败结束的次数；其余流程和已经建好的任务不受影响。指标里 cause_ 开头的是失败原因，各几次。修好后在「自动化」页面重试。"
+test = "flows/faults/service.fault.test.ts"
 
 [[signals]]
 code = "start_stuck"
@@ -198,3 +199,4 @@ caused_by = [
 ]
 stage = "web-watch/send"
 note = "指标是两小时以上没有得到来源答复（或从来没有得到过）的流程数。指标里 cause_ 开头的是来源答的错误码；看对应的来源应用（如网页监视）好不好；答复恢复后自己接着跑。"
+test = "flows/faults/service.fault.test.ts"

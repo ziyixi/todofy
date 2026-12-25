@@ -178,6 +178,7 @@ loss_text = "所有应用的第二份备份都停了"
 repair = "owner"
 owner_step = "在「存储」的控制台连接 Dropbox"
 note = "还没有连过，或恢复备份后要重新连一次。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "provider_connection_invalid"
@@ -187,6 +188,7 @@ loss_text = "所有应用的第二份备份都停了"
 repair = "owner"
 owner_step = "在「存储」的控制台重新连接 Dropbox"
 note = "Dropbox 不再接受原来的授权。重新连上后，积下的复制自己接着做。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "provider_insufficient_space"
@@ -196,6 +198,7 @@ loss_text = "所有应用的第二份备份都存不进去"
 repair = "owner"
 owner_step = "清理 Dropbox 里不要的文件，或加购空间"
 note = "有了空间后自己接着写，不用重新连接。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "provider_error"
@@ -206,6 +209,7 @@ wait_minutes = 240
 repair = "claude"
 caused_by = [{ code = "provider_connection_invalid" }, { code = "provider_insufficient_space" }]
 note = "Dropbox 拒绝了一个请求（400、哈希不符或游标重置），之后还没有成功过。原因在「存储」的控制台。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "provider_unavailable"
@@ -213,6 +217,7 @@ name = "Dropbox 暂时不可用"
 loss = "nothing"
 repair = "self"
 note = "Dropbox 限流或那边一时出了问题，会自己重试。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "quota_warning"
@@ -222,6 +227,7 @@ loss_text = "到了 100%，应用的普通文件会存不进去"
 repair = "claude"
 caused_by = [{ code = "quota_exceeded" }]
 note = "指标是已用和配额的字节数。在「存储」的控制台看哪个应用占得最多，改它的保留规则；不删还在保留期里的东西。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "quota_exceeded"
@@ -231,6 +237,7 @@ loss_text = "应用存进 Dropbox 的普通文件被拒收，备份照常"
 repair = "owner"
 owner_step = "多用一些 Dropbox 空间，或者删掉旧的"
 note = "指标是已用和配额的字节数。先看哪个应用占得最多，把清理的清单给你看过再删。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "scan_stale"
@@ -241,6 +248,7 @@ repair = "op"
 op = "scan_sizes"
 caused_by = [{ code = "provider_connection_invalid" }, { code = "provider_not_connected" }, { code = "maintenance_mode" }]
 note = "清点对象的那一遍没有跑完。看那次运行的错误码（scan_stalled、scan_page_limit 或 Dropbox 的原因）。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "machine_auth_refused"
@@ -249,6 +257,7 @@ loss = "later"
 loss_text = "有个应用可能在用旧钥匙，它的备份没有存成"
 repair = "claude"
 note = "一天里有至少 100 个请求带着不在用的钥匙，都在进门前被拒了，碰不到数据。看是哪个应用还在用换掉的钥匙；没有应用认领就是有人在试。绝不为了消掉它放宽钥匙。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "copy_retention_failed"
@@ -263,6 +272,7 @@ caused_by = [
   { code = "provider_insufficient_space" },
 ]
 note = "指标是连续三次算不出清理计划的副本数。cause_ 开头的是它报的错误；看保留计划的代码。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 codes = { vps_backup_stale = "服务器", kv_backup_stale = "KV 存储" }
@@ -279,6 +289,7 @@ caused_by = [
   { code = "provider_insufficient_space" },
 ]
 note = "36 小时没有交来一份备份；has_backup 为 0 是从来没有过。看服务器上那个备份作业最近的运行，再看它的钥匙。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 codes = { vps_copy_stale = "服务器", kv_copy_stale = "KV 存储" }
@@ -292,6 +303,7 @@ caused_by = [
   { code = "provider_not_connected" },
 ]
 note = "有更新的备份等着，最新的一份副本却已超过三天；它会自己重试。看复制的状态和错误码。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "code_backup_stale"
@@ -307,6 +319,7 @@ caused_by = [
   { code = "provider_insufficient_space" },
 ]
 note = "备份超过 36 小时没有完成。看 GitHub Actions 里 code-backup 在 main 上最近的运行，按失败行的结果码处理（tools/code-backup/README.md）；修好后手动跑一次。"
+test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
 code = "code_drill_stale"
@@ -323,3 +336,4 @@ caused_by = [
   { code = "provider_insufficient_space" },
 ]
 note = "8 天没有一次读回恢复成功。看 GitHub Actions 里 code-backup 在 main 上最近的运行，按失败行的结果码处理（tools/code-backup/README.md）；修好后手动跑一次。"
+test = "storage/faults/status.fault.test.ts"
