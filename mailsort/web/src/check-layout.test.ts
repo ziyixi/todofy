@@ -58,22 +58,8 @@ describe('nothing is wider than a phone', () => {
     expect(rule('.letter-subject').get('overflow-wrap')).toBe('anywhere');
   });
 
-  it('cuts a long subject in 待审 and keeps the time and the actions in sight', () => {
-    expect(rule('.rows > li').get('grid-template-columns')).toBe('minmax(0, 1fr)');
-    const title = rule('.row-title');
-    expect([
-      title.get('min-width'),
-      title.get('overflow'),
-      title.get('text-overflow'),
-      title.get('white-space'),
-    ]).toEqual(['0', 'hidden', 'ellipsis', 'nowrap']);
-    const time = rule('.row-head .meta');
-    expect([time.get('flex'), time.get('white-space')]).toEqual(['none', 'nowrap']);
-  });
-
   it('keeps hairlines between priority rows only', () => {
     expect(rule('.label-list > li + li').get('border-top')).toBe('1px solid var(--line)');
-    // Not between example lines of an open priority.
     expect(() => rule('.tree li + li')).toThrow();
   });
 });

@@ -1,7 +1,7 @@
 /**
- * One mail's lifecycle against contracts/mailsort-lifecycle-v1 (built by Lean): the first pass, then the owner's Gmail
- * changes, review answers and skips, undos, repeated requests, mode changes and passes, with every answer and the mail
- * after it (decision, ledger, review item, Gmail labels and Inbox) as the contract says.
+ * One mail's lifecycle against contracts/mailsort-lifecycle-v2 (built by Lean): the first pass, then the owner's Gmail
+ * changes, undos, repeated requests, mode changes and passes, with every answer and the mail after it (decision,
+ * ledger, Gmail labels and Inbox) as the contract says.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,16 +13,14 @@ import { checkGoogleCalls, deliver, failModifies, setMode } from './helpers.ts';
 
 type Label = 'p1' | 'p2' | 'p3' | 'p4';
 type Event =
-  | { event: 'pass' | 'skip' | 'again' }
-  | { event: 'move' | 'answer'; label: Label | null }
-  | { event: 'review'; label: Label }
+  | { event: 'pass' | 'again' }
+  | { event: 'move'; label: Label | null }
   | { event: 'mode'; mode: 'live' | 'shadow' }
   | { event: 'undo'; row: number };
 interface ModelMail {
   outcome: string;
   verdict: { verdict: string; label: Label | null; source: string } | null;
   rows: { label: Label; origin: string; state: string; superseded: boolean }[];
-  item: { state: string; resolved: Label | null } | null;
   gmail: Label[];
   inbox: boolean;
   current: Label[];
@@ -37,7 +35,7 @@ interface Case {
 }
 
 const contract = JSON.parse(
-  readFileSync(join(import.meta.dirname, '../../../../contracts/mailsort-lifecycle-v1/cases.json'), 'utf8'),
+  readFileSync(join(import.meta.dirname, '../../../../contracts/mailsort-lifecycle-v2/cases.json'), 'utf8'),
 ) as { contract: string; cases: Case[] };
 const LABELS: Label[] = ['p1', 'p2', 'p3', 'p4'];
 
@@ -56,7 +54,7 @@ afterAll(async () => {
 
 const gmailId = (label: Label) => h.up.gmail.labelIdByName(label.toUpperCase()) ?? '';
 
-async function mailOf(id: string, item: string): Promise<ModelMail> {
+async function mailOf(id: string): Promise<ModelMail> {
   const [decision] = await h.sql<{
     outcome: string;
     verdict: string | null;
@@ -67,10 +65,6 @@ async function mailOf(id: string, item: string): Promise<ModelMail> {
   const rows = await h.sql<{ label_id: Label; origin: string; state: string; superseded: number }>(
     `SELECT label_id, origin, state, superseded FROM ledger WHERE message_id = ? ORDER BY create_time, id`,
     id,
-  );
-  const [review] = await h.sql<{ state: string; resolved_label: Label | null }>(
-    `SELECT state, resolved_label FROM review WHERE id = ?`,
-    item,
   );
   const labels = h.up.gmail.messages.get(id)?.labelIds ?? new Set<string>();
   return {
@@ -85,7 +79,6 @@ async function mailOf(id: string, item: string): Promise<ModelMail> {
       state: row.state,
       superseded: row.superseded === 1,
     })),
-    item: review === undefined ? null : { state: review.state, resolved: review.resolved_label },
     gmail: LABELS.filter((label) => labels.has(gmailId(label))),
     inbox: labels.has('INBOX'),
     current: JSON.parse(decision?.current_labels ?? '[]') as Label[],
@@ -107,10 +100,8 @@ class Trace {
   private last: (requestId: string) => Promise<unknown> = () => Promise.resolve();
   private lastId = '';
   readonly id: string;
-  readonly item: string;
-  constructor(id: string, item: string) {
+  constructor(id: string) {
     this.id = id;
-    this.item = item;
   }
 
   async call(run: (requestId: string) => Promise<unknown>): Promise<string> {
@@ -135,18 +126,6 @@ class Trace {
     h.up.gmail.ownerModify(this.id, add, remove);
   }
 
-  async review(label: Label): Promise<void> {
-    await h.sql(
-      `INSERT INTO review (id, message_id, kind, state, suggested_label, decider, subject, sender, receive_time, create_time)
-       VALUES (?, ?, 'suggestion', 'pending', ?, 'claude', 'Synthetic statement', 'bank.example.com', ?, ?)`,
-      this.item,
-      this.id,
-      label,
-      now,
-      now,
-    );
-  }
-
   async undo(row: number): Promise<string> {
     const rows = await h.sql<{ id: string }>(
       `SELECT id FROM ledger WHERE message_id = ? ORDER BY create_time, id`,
@@ -158,7 +137,6 @@ class Trace {
 
   /** Plays one event; answers the call's answer ('ok' for what is not a call). */
   async play(event: Event): Promise<string> {
-    const name = `reviewItems/${this.item}`;
     switch (event.event) {
       case 'pass':
         now += HOUR;
@@ -170,15 +148,6 @@ class Trace {
       case 'mode':
         await setMode(h, event.mode === 'live' ? Mode.LIVE : Mode.SHADOW);
         return 'ok';
-      case 'review':
-        await this.review(event.label);
-        return 'ok';
-      case 'answer': {
-        const label = event.label === null ? '' : `labels/${event.label}`;
-        return this.call((requestId) => h.api.resolveReviewItem({ name, label, requestId }));
-      }
-      case 'skip':
-        return this.call((requestId) => h.api.skipReviewItem({ name, requestId }));
       case 'undo':
         return this.undo(event.row);
       case 'again':
@@ -189,7 +158,7 @@ class Trace {
 
 /** Plays one mail's trace from its first pass, comparing each answer and the mail after it. */
 async function play(c: Case, index: number): Promise<void> {
-  const trace = new Trace(`ce${index.toString(16).padStart(14, '0')}`, `rv-lifecycle-${String(index)}`);
+  const trace = new Trace(`ce${index.toString(16).padStart(14, '0')}`);
   await setMode(h, c.mode === 'live' ? Mode.LIVE : Mode.SHADOW);
   h.up.claude.bucket = c.label.toUpperCase() as 'P1' | 'P2' | 'P3' | 'P4';
   const failing = c.fails ? failModifies(h, 503) : null;
@@ -197,13 +166,13 @@ async function play(c: Case, index: number): Promise<void> {
   now += HOUR;
   await h.step(now);
   failing?.off();
-  expect(await mailOf(trace.id, trace.item), 'after the first pass').toEqual(c.start);
+  expect(await mailOf(trace.id), 'after the first pass').toEqual(c.start);
   for (const [step, event] of c.events.entries()) {
     const answer = await trace.play(event);
     const expected = c.after[step];
     const what = `event ${String(step)} ${JSON.stringify(event)}`;
     expect(answer, what).toBe(expected?.answer);
-    expect(await mailOf(trace.id, trace.item), `after ${what}`).toEqual(expected?.mail);
+    expect(await mailOf(trace.id), `after ${what}`).toEqual(expected?.mail);
   }
   // A write this trace left waiting would be retried by the next trace's passes: it ends here.
   await h.sql(`UPDATE ledger SET state = 'failed' WHERE message_id = ? AND state = 'intended'`, trace.id);
@@ -211,7 +180,7 @@ async function play(c: Case, index: number): Promise<void> {
 }
 
 test('the contract exports cases', () => {
-  expect(contract.contract).toBe('mailsort-lifecycle-v1');
+  expect(contract.contract).toBe('mailsort-lifecycle-v2');
   expect(contract.cases.length).toBeGreaterThan(0);
 });
 

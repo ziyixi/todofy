@@ -1,9 +1,9 @@
 // Mailsort's owner API: the HTTP/JSON interface between its UI (mailsort/web) and the Worker "mailsort"
-// (mailsort/worker), whose Durable Object MailsortState holds every label, decision, example and ledger entry.
+// (mailsort/worker), whose Durable Object MailsortState holds every label, decision and ledger entry.
 //
-// Version 2 (2026-10-10): the model decides every mail (no rules), the review queue holds only a few uncertain
-// mails a day, and a label writes in live mode whenever it is enabled. It replaced mailsort.ui.v1 (/api/v1), whose
-// paths answered 410 RELOAD_REQUIRED until 2026-12-11 and are NOT_FOUND now.
+// Version 2 (2026-10-10): the model decides every mail (no rules), and a label writes in live mode whenever it is
+// enabled. It replaced mailsort.ui.v1 (/api/v1), whose paths answered 410 RELOAD_REQUIRED until 2026-12-11 and are
+// NOT_FOUND now.
 //
 // Callers. Only the mailsort UI calls it (same origin, sort.ziyixi.science). The dashboard gets counts through
 // ops-v1, never this API.
@@ -26,14 +26,14 @@
 // nothing; reused for another rpc or resource it is INVALID_ARGUMENT (BAD_REQUEST).
 //
 // Gmail. Only the methods that say so write to Gmail, and only through the Worker's closed table of operations
-// (mailsort/worker/src/gmail.ts): one of mailsort's labels (created by it or adopted) added to or removed from a
-// mail, with the inbox; a label of the store (or a parent it nests under) created, or renamed to its path.
-// Nothing here can trash, delete, send or change another label.
+// (mailsort/worker/src/gmail.ts): one of mailsort's labels added to or removed from a mail, with the inbox; a label
+// of the store created, or a frozen retired label deleted during priority setup. Nothing here can trash, delete
+// mail, send or change another label.
 //
 // Value rules the IDL cannot express (lengths, ranges, counts) are in each field's comment and enforced by the
 // Worker; the constants are in mailsort/worker/src/limits.ts.
 //
-// buf lint. The methods that answer a resource or google.protobuf.Empty carry two `buf:lint:ignore` lines:
+// buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines:
 // RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard or state
 // method answers the resource itself, so one message answers several methods; api-linter checks those names
 // instead). Exceptions stay beside each method, scoped to this interface.
@@ -48,13 +48,11 @@ import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/field_info.proto";
 import "google/api/resource.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "mailsort/ui/v2/label.proto";
 import "mailsort/ui/v2/overview.proto";
 import "mailsort/ui/v2/prompt.proto";
-import "mailsort/ui/v2/replay.proto";
 import "mailsort/ui/v2/review.proto";
 import "mailsort/ui/v2/status.proto";
 
@@ -62,8 +60,8 @@ option java_multiple_files = true;
 option java_outer_classname = "MailsortUiServiceProto";
 option java_package = "science.ziyixi.mailsort.ui.v2";
 
-// The owner's mail sorting: labels with their descriptions and trusted domains, the review queue, examples, the
-// ledger of Gmail writes, the label report, the replay evaluation, the status and the settings.
+// The owner's mail sorting: priority labels, the ledger of Gmail writes, the overview and label report, the status,
+// the prompt and the settings.
 service MailsortUiService {
   option (google.api.default_host) = "sort.ziyixi.science";
 
@@ -120,136 +118,6 @@ service MailsortUiService {
       body: "*"
     };
     option (common.effect.v1.effect) = EFFECT_OPERATE;
-    option (google.api.method_signature) = "name";
-  }
-
-  // Creates a label (AIP-133). It is created in Gmail (named display_name) before the first live write that
-  // needs it, or at once when the mode is live and the grant allows writes. A label Gmail already has under that
-  // name is never taken over: the label stays out of Gmail (Label.GmailState.GMAIL_STATE_NAME_TAKEN).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc CreateLabel(CreateLabelRequest) returns (Label) {
-    option (google.api.http) = {
-      post: "/api/v2/labels"
-      body: "label"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-    option (google.api.method_signature) = "label,label_id";
-  }
-
-  // Replaces the fields `update_mask` names, or every field the owner sets without one (AIP-134). A new
-  // display name of a linked label renames it in Gmail first (needs a write grant).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc UpdateLabel(UpdateLabelRequest) returns (Label) {
-    option (google.api.http) = {
-      patch: "/api/v2/{label.name=labels/*}"
-      body: "label"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-    option (google.api.method_signature) = "label,update_mask";
-  }
-
-  // Deletes a label from mailsort with its examples and trusted domains (AIP-135). The Gmail label and the mails
-  // that carry it stay as they are: mailsort never deletes a Gmail label.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc DeleteLabel(DeleteLabelRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {delete: "/api/v2/{name=labels/*}"};
-    option (common.effect.v1.effect) = EFFECT_DELETE;
-    option (google.api.method_signature) = "name";
-  }
-
-  // Reads Gmail's labels and refreshes the store's own: a linked label follows a rename made in Gmail (when the
-  // new name is a path no other label has) or is marked missing when Gmail no longer has it; a label not in
-  // Gmail is linked to (adopts) the user label of exactly its path, unless another label holds it or labels are
-  // nested under it. The only way a label is adopted. It never imports another Gmail label.
-  // (-- api-linter: core::0136::http-uri-suffix=disabled
-  //     aip.dev/not-precedent: a custom method on the collection, `labels:sync`; the noun is the collection
-  //     itself. --)
-  rpc SyncLabels(SyncLabelsRequest) returns (SyncLabelsResponse) {
-    option (google.api.http) = {
-      post: "/api/v2/labels:sync"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-  }
-
-  // Takes one domain off a label's trusted domains (Label.trusted_domains). There is no add: a domain is learned
-  // from the owner's review choices.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc RemoveTrustedDomain(RemoveTrustedDomainRequest) returns (Label) {
-    option (google.api.http) = {
-      post: "/api/v2/{name=labels/*}:removeTrustedDomain"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-    option (google.api.method_signature) = "name,domain";
-  }
-
-  // A review item (AIP-131).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetReviewItem(GetReviewItemRequest) returns (ReviewItem) {
-    option (google.api.http) = {get: "/api/v2/{name=reviewItems/*}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // The review items waiting for the owner, newest first (AIP-132, AIP-158): uncertain mail only, at most a daily
-  // quota of 1 to 5 (5 % of the last week's daily mail).
-  rpc ListReviewItems(ListReviewItemsRequest) returns (ListReviewItemsResponse) {
-    option (google.api.http) = {get: "/api/v2/reviewItems"};
-    option (google.api.method_signature) = "";
-  }
-
-  // Answers an uncertain mail with a label, or "none of them" (AIP-216). The answer is a verdict: with a label it
-  // becomes an example, and for a trust label the item's `teachable_domain` (when set) joins the label's trusted
-  // domains. In live mode the label is also written to Gmail (and the mail archived, unless the label keeps it
-  // in the inbox).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc ResolveReviewItem(ResolveReviewItemRequest) returns (ReviewItem) {
-    option (google.api.http) = {
-      post: "/api/v2/{name=reviewItems/*}:resolve"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-    option (google.api.method_signature) = "name,label";
-  }
-
-  // Leaves the item without a verdict (AIP-216).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc SkipReviewItem(SkipReviewItemRequest) returns (ReviewItem) {
-    option (google.api.http) = {
-      post: "/api/v2/{name=reviewItems/*}:skip"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-    option (google.api.method_signature) = "name";
-  }
-
-  // An example (AIP-131).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetExample(GetExampleRequest) returns (Example) {
-    option (google.api.http) = {get: "/api/v2/{name=examples/*}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // The examples, newest first (AIP-132, AIP-158).
-  rpc ListExamples(ListExamplesRequest) returns (ListExamplesResponse) {
-    option (google.api.http) = {get: "/api/v2/examples"};
-    option (google.api.method_signature) = "";
-  }
-
-  // Deletes an example (AIP-135).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc DeleteExample(DeleteExampleRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {delete: "/api/v2/{name=examples/*}"};
-    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
 
@@ -312,15 +180,6 @@ service MailsortUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetLabelReport(GetLabelReportRequest) returns (LabelReport) {
     option (google.api.http) = {get: "/api/v2/{name=labelReport}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // The latest replay evaluation: its summary and each evaluated mail's decision numbers (no mail content);
-  // NOT_FOUND before the first or after its rows were pruned.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetReplayEvaluation(GetReplayEvaluationRequest) returns (ReplayEvaluation) {
-    option (google.api.http) = {get: "/api/v2/{name=replayEvaluation}"};
     option (google.api.method_signature) = "name";
   }
 
@@ -478,147 +337,6 @@ message ListLabelsResponse {
   string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// Input of CreateLabel.
-message CreateLabelRequest {
-  // The label to create: its `name` is ignored (`label_id` names it).
-  Label label = 1 [(google.api.field_behavior) = REQUIRED];
-  // The ID of the new label (a query parameter), by Label.name's rule; empty: the Worker makes one.
-  string label_id = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The idempotency key (AIP-155), a query parameter; see MailsortUiService.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Input of UpdateLabel.
-message UpdateLabelRequest {
-  // The new values: the fields `update_mask` names, or every field the owner sets without one. Its `etag`,
-  // when set, must be the label's current one (AIP-154).
-  Label label = 1 [(google.api.field_behavior) = REQUIRED];
-  // AIP-134: the Label fields to replace (a query parameter). Absent, empty or `*` replaces every field the
-  // owner sets.
-  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The idempotency key (AIP-155), a query parameter; see MailsortUiService.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Input of DeleteLabel.
-message DeleteLabelRequest {
-  // labels/{label}.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
-  ];
-  // When set, the label's current etag (AIP-154); a stale one is ETAG_MISMATCH. A query parameter.
-  string etag = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The idempotency key (AIP-155), a query parameter; see MailsortUiService.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Input of SyncLabels.
-message SyncLabelsRequest {
-  // The idempotency key (AIP-155); see MailsortUiService.
-  string request_id = 1 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Output of SyncLabels.
-message SyncLabelsResponse {
-  // Every label after the sync.
-  repeated Label labels = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Labels linked to (adopting) the Gmail label of their path by this sync.
-  int32 linked_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Linked labels Gmail no longer has.
-  int32 missing_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Linked labels whose path followed a rename made in Gmail.
-  int32 renamed_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// Input of RemoveTrustedDomain.
-message RemoveTrustedDomainRequest {
-  // labels/{label}.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
-  ];
-  // The domain to take off, exactly as Label.trusted_domains lists it; one it does not list is NOT_FOUND.
-  string domain = 2 [(google.api.field_behavior) = REQUIRED];
-  // When set, the label's current etag (AIP-154); a stale one is ETAG_MISMATCH.
-  string etag = 3 [(google.api.field_behavior) = OPTIONAL];
-  // The idempotency key (AIP-155); see MailsortUiService.
-  string request_id = 4 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Input of GetReviewItem.
-message GetReviewItemRequest {
-  // reviewItems/{review_item}.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/ReviewItem"
-  ];
-}
-
-// Input of ListReviewItems.
-message ListReviewItemsRequest {
-  // At most this many items (AIP-158): 0 means 50, and a larger value is read as 50.
-  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
-  // The previous page's `next_page_token`.
-  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
-}
-
-// Output of ListReviewItems.
-message ListReviewItemsResponse {
-  // The page: pending items only.
-  repeated ReviewItem review_items = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The next page's token; empty on the last page.
-  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// Input of ResolveReviewItem.
-message ResolveReviewItemRequest {
-  // reviewItems/{review_item}.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/ReviewItem"
-  ];
-  // The right label; empty for "none of them".
-  string label = 2 [
-    (google.api.field_behavior) = OPTIONAL,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
-  ];
-  // The idempotency key (AIP-155); see MailsortUiService.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Input of SkipReviewItem.
-message SkipReviewItemRequest {
-  // reviewItems/{review_item}.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/ReviewItem"
-  ];
-  // The idempotency key (AIP-155); see MailsortUiService.
-  string request_id = 2 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
 // Input of SummarizeMail.
 message SummarizeMailRequest {
   // The start of the caller's day (local midnight), for the counts of Mail Hero and Todofy; at most 48 hours ago.
@@ -681,53 +399,6 @@ message InspectMailResponse {
   repeated MailSeries series = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The first hour of `series`, as SummarizeMailResponse.start_time.
   google.protobuf.Timestamp series_start_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// Input of GetExample.
-message GetExampleRequest {
-  // examples/{example}.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Example"
-  ];
-}
-
-// Input of ListExamples.
-message ListExamplesRequest {
-  // At most this many examples (AIP-158): 0 means 50, and a larger value is read as 50.
-  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
-  // The previous page's `next_page_token`, with the same `label`.
-  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
-  // Only the examples of this label; empty lists every example.
-  // (-- api-linter: core::0132::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: one exact restriction; an AIP-160 filter of one field would say the same with a
-  //     parser. --)
-  string label = 3 [
-    (google.api.field_behavior) = OPTIONAL,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
-  ];
-}
-
-// Output of ListExamples.
-message ListExamplesResponse {
-  // The page.
-  repeated Example examples = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The next page's token; empty on the last page.
-  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// Input of DeleteExample.
-message DeleteExampleRequest {
-  // examples/{example}.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Example"
-  ];
-  // The idempotency key (AIP-155), a query parameter; see MailsortUiService.
-  string request_id = 2 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
 }
 
 // Input of GetLedgerEntry.
@@ -818,15 +489,6 @@ message GetLabelReportRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "sort.ziyixi.science/LabelReport"
-  ];
-}
-
-// Input of GetReplayEvaluation.
-message GetReplayEvaluationRequest {
-  // Always `replayEvaluation`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/ReplayEvaluation"
   ];
 }
 

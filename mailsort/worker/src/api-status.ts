@@ -107,7 +107,6 @@ export async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     ...(alarm === null ? {} : { nextAlarmTime: timestampFromMs(alarm) }),
     pendingCount: pending,
     deferredCount: deferred,
-    reviewCount: store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`),
     decidedTodayCount: usage.decided,
     appliedTodayCount: usage.applied,
     ...(usage.applied >= settings.dailyWriteLimit
@@ -147,36 +146,29 @@ export async function summarizeMail(request: SummarizeMailRequest, ctx: ApiConte
 
 /**
  * The last 7 UTC days' decisions (today included) per label, in one grouped read of their rows: confident labels, the
- * owner's corrections in Gmail and in the review queue (of a decision's label, or of an uncertain one's most likely),
- * uncertain decisions and the ones shown.
+ * owner's corrections in Gmail (of a decision's label, or of an uncertain one's most likely), and uncertain decisions.
  */
 export function labelReport(ctx: ApiContext): ReturnType<typeof create<typeof LabelReportSchema>> {
   const start = Math.floor(ctx.now / DAY) * DAY - 6 * DAY;
   type Row = {
     label: string | null;
     outcome: string;
-    shown: number;
     gmail: number;
-    review: number;
     fallback: number;
     n: number;
   };
   const rows = ctx.store.all<Row>(
-    `SELECT coalesce(selected.target_id, d.label_id, d.top_label) AS label, d.outcome, d.shown,
+    `SELECT coalesce(selected.target_id, d.label_id, d.top_label) AS label, d.outcome,
        sum(d.verdict_source = 'gmail' AND d.verdict IN ('confirmed', 'corrected') AND coalesce(verdict.target_id, d.verdict_label, '') != coalesce(selected.target_id, d.label_id, d.top_label, '')) AS gmail,
-       sum(d.verdict_source = 'review' AND coalesce(verdict.target_id, d.verdict_label, '') != coalesce(selected.target_id, d.label_id, d.top_label, '')) AS review,
        sum(d.label_id = 'p1' AND d.unsure_reason IN ('low_confidence', 'views_disagree', 'no_match') AND d.outcome IN ('applied', 'suggested')) AS fallback,
        count(*) AS n
      FROM decisions d LEFT JOIN label_aliases selected ON selected.source_id = coalesce(d.label_id, d.top_label)
        LEFT JOIN label_aliases verdict ON verdict.source_id = d.verdict_label
-     WHERE d.decided_at >= ? AND d.outcome != 'skipped' GROUP BY label, d.outcome, d.shown`,
+     WHERE d.decided_at >= ? AND d.outcome != 'skipped' GROUP BY label, d.outcome`,
     start,
   );
-  const per = new Map<
-    string,
-    { auto: number; gmail: number; review: number; unsure: number; shown: number; fallback: number }
-  >();
-  const total = { decided: 0, auto: 0, none: 0, unsure: 0, shown: 0, fallback: 0 };
+  const per = new Map<string, { auto: number; gmail: number; unsure: number; fallback: number }>();
+  const total = { decided: 0, auto: 0, none: 0, unsure: 0, fallback: 0 };
   for (const row of rows) {
     const auto = row.outcome === 'applied' || row.outcome === 'suggested';
     total.decided += row.n;
@@ -184,15 +176,12 @@ export function labelReport(ctx: ApiContext): ReturnType<typeof create<typeof La
     total.fallback += row.fallback;
     if (row.outcome === 'none') total.none += row.n;
     if (row.outcome === 'unsure') total.unsure += row.n;
-    if (row.outcome === 'unsure' && row.shown === 1) total.shown += row.n;
     if (row.label === null) continue;
-    const entry = per.get(row.label) ?? { auto: 0, gmail: 0, review: 0, unsure: 0, shown: 0, fallback: 0 };
+    const entry = per.get(row.label) ?? { auto: 0, gmail: 0, unsure: 0, fallback: 0 };
     entry.fallback += row.fallback;
     if (auto) entry.auto += row.n;
     if (row.outcome === 'unsure') entry.unsure += row.n;
-    if (row.outcome === 'unsure' && row.shown === 1) entry.shown += row.n;
     entry.gmail += row.gmail;
-    entry.review += row.review;
     per.set(row.label, entry);
   }
   return create(LabelReportSchema, {
@@ -203,9 +192,7 @@ export function labelReport(ctx: ApiContext): ReturnType<typeof create<typeof La
         label: labelName(label.id),
         autoCount: entry?.auto ?? 0,
         gmailCorrectionCount: entry?.gmail ?? 0,
-        reviewCorrectionCount: entry?.review ?? 0,
         unsureCount: entry?.unsure ?? 0,
-        shownCount: entry?.shown ?? 0,
         fallbackCount: entry?.fallback ?? 0,
       });
     }),
@@ -213,7 +200,6 @@ export function labelReport(ctx: ApiContext): ReturnType<typeof create<typeof La
     autoCount: total.auto,
     noLabelCount: total.none,
     unsureCount: total.unsure,
-    shownCount: total.shown,
     fallbackCount: total.fallback,
   });
 }

@@ -146,7 +146,6 @@ describe('classification prompt editor', () => {
       'Claude 模型与用量',
       '分类提示词',
       '撤销',
-      '历史效果检查',
     ]);
     expect(card.textContent).toContain('提示词读取失败');
     expect(button(card, '保存').disabled).toBe(true);

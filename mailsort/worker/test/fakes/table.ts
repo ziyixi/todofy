@@ -44,11 +44,6 @@ function okCreateName(name: unknown, planned: ReadonlySet<string>): boolean {
   return okName(name) && planned.has(name);
 }
 
-/** labels.patch: a planned path (the guard narrows it to the one planned for that label). */
-function okPatchName(name: unknown, planned: ReadonlySet<string>): boolean {
-  return okName(name) && planned.has(name);
-}
-
 /** A JSON object body exactly as JSON.stringify writes its parsed value (no duplicate keys, no other spelling), or null. */
 function canonicalObject(body: string): Record<string, unknown> | null {
   try {
@@ -163,16 +158,6 @@ function createOperation(call: Call): string | null {
     : null;
 }
 
-function patchOperation(call: Call): string | null {
-  const value = canonicalObject(call.body);
-  if (value === null) return null;
-  return call.ctx.owned.has(call.path[1] ?? '') &&
-    okPatchName(value['name'], call.ctx.planned) &&
-    Object.keys(value).join() === 'name'
-    ? 'labels_patch'
-    : null;
-}
-
 /** A modify body's two label lists: arrays of distinct strings, and no other key. */
 function modifyLists(body: string): { add: string[]; remove: string[] } | null {
   const value = canonicalObject(body) as { addLabelIds?: string[]; removeLabelIds?: string[] } | null;
@@ -262,7 +247,6 @@ const GMAIL_OPERATIONS: Readonly<Record<string, (call: Call) => string | null>> 
   'GET labels': (call) => ([...call.url.searchParams.keys()].length === 0 ? 'labels_list' : null),
   'DELETE labels/*': deleteOperation,
   'POST labels': createOperation,
-  'PATCH labels/*': patchOperation,
   'POST messages/*/modify': modifyOperation,
 };
 

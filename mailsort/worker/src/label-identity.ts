@@ -1,5 +1,5 @@
 /** Canonical views of merged labels. Original predictions, probabilities and write ledgers remain unchanged. */
-import type { DecisionRow, LedgerRow, ReviewRow, Store } from './store.ts';
+import type { DecisionRow, LedgerRow, Store } from './store.ts';
 function mapped(id: string | null, aliases: ReadonlyMap<string, string>): string | null {
   return id === null ? null : (aliases.get(id) ?? id);
 }
@@ -28,28 +28,6 @@ export function canonicalDecision(store: Store, row: DecisionRow): DecisionRow {
     ]),
     probabilities: probabilities(row.probabilities, aliases),
     probabilities2: probabilities(row.probabilities2, aliases),
-  };
-}
-
-export function canonicalReview(store: Store, row: ReviewRow): ReviewRow {
-  const aliases = store.labelAliases();
-  if (aliases.size === 0) {
-    return row;
-  }
-  const raw = JSON.parse(row.candidates) as {
-    label: string;
-    probability: number;
-  }[];
-  const candidates = new Map<string, number>();
-  for (const item of raw) {
-    const id = aliases.get(item.label) ?? item.label;
-    candidates.set(id, (candidates.get(id) ?? 0) + item.probability);
-  }
-  return {
-    ...row,
-    suggested_label: mapped(row.suggested_label, aliases),
-    resolved_label: mapped(row.resolved_label, aliases),
-    candidates: JSON.stringify([...candidates].map(([label, probability]) => ({ label, probability }))),
   };
 }
 

@@ -271,8 +271,7 @@ export class FakeUpstream {
       return new Response('stray', { status: 502 });
     }
     const google = new URL(original);
-    const labelWrite =
-      (request.method === 'POST' || request.method === 'PATCH') && /\/labels(\/[^/]+)?$/.test(google.pathname);
+    const labelWrite = request.method === 'POST' && /\/labels$/.test(google.pathname);
     const planned = labelWrite ? await this.plannedPaths?.() : undefined;
     const priorityDeletes = request.method === 'DELETE' ? await this.priorityDeletes?.() : undefined;
     const modify =

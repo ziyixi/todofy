@@ -1,24 +1,13 @@
 /**
- * The store over its own SQL on Node's SQLite (./fakes/sql.ts): label paths (nesting, the tree rule, the IDs and option
- * keys derived from a path), the schema's migrations (version 5 seeds the trusted domains from the rules and then drops
- * them, in one transaction; version 6 gives the replay its decision numbers), the trusted domains (a seeded one at any
- * time, a learned one from its time) and the retention cleanup. Every address and
- * domain is synthetic (example.* domains; the public mailbox providers only by their domain names, as the denylist
- * holds them).
+ * The store over its own SQL on Node's SQLite (./fakes/sql.ts): flat Gmail label names, the schema's migrations
+ * (version 5 seeds historical trusted domains from rules and drops rules in one transaction; version 6 gives historical
+ * replay its decision numbers), and the retention cleanup. Every address and domain is synthetic (example.* domains;
+ * the public mailbox providers only by their domain names, as the denylist holds them).
  */
 import { describe, expect, it } from 'vitest';
+import { flatName } from '../src/gmail.ts';
 import { DAY } from '../src/limits.ts';
 import { senderHash } from '../src/mask.ts';
-import {
-  labelIdFor,
-  normalizePath,
-  optionKeys,
-  ownerPath,
-  parentGmailNames,
-  pathOfGmailName,
-  pathSlug,
-  treeConflict,
-} from '../src/paths.ts';
 import { PRIORITY_LABELS } from '../src/priority.ts';
 import {
   SCHEMA_V1,
@@ -139,25 +128,10 @@ function version4(): SqlStorage {
   return sql;
 }
 
-describe('label names and legacy paths', () => {
-  it('keeps old paths readable for migration and stable keys', () => {
-    expect(normalizePath(' 开发 / CI通知 ')).toBe('开发/CI通知');
-    expect(normalizePath('出行')).toBe('出行');
-    expect(normalizePath('a/b/c')).toBe('a/b/c');
-    for (const bad of ['', '/', 'a//b', 'a/', 'a/b/c/d', 'x'.repeat(41), 'a\u0007', 'a\u0085b'])
-      expect(normalizePath(bad), JSON.stringify(bad)).toBeNull();
-    // A legacy path is readable, but cannot be adopted as a new name.
-    expect(pathOfGmailName('金融/投资')).toBeNull();
-    expect(pathOfGmailName('金融/ 投资')).toBeNull();
-    expect(pathOfGmailName('出行 ')).toBeNull();
-    expect(pathOfGmailName('a/b/c/d')).toBeNull();
-    expect(parentGmailNames('开发/CI通知')).toEqual(['开发']);
-    expect(parentGmailNames('生活/汽车/保养')).toEqual(['生活', '生活/汽车']);
-    expect(parentGmailNames('出行')).toEqual([]);
-  });
-
-  it('accepts flat English names and rejects ambiguous or legacy new input', () => {
+describe('flat Gmail label names', () => {
+  it('accepts single-level English names and rejects nested, padded or non-ASCII names', () => {
     for (const name of [
+      'P1',
       'Projects',
       'Home & Garden',
       "Editor's Notes",
@@ -167,9 +141,8 @@ describe('label names and legacy paths', () => {
       'C++',
       'A'.repeat(40),
     ]) {
-      expect(ownerPath(` ${name} `)).toBe(name);
-      expect(pathOfGmailName(name)).toBe(name);
-      expect(pathOfGmailName(` ${name}`)).toBeNull();
+      expect(flatName(name), name).toBe(true);
+      expect(flatName(` ${name}`), ` ${name}`).toBe(false);
     }
     for (const bad of [
       '',
@@ -187,87 +160,16 @@ describe('label names and legacy paths', () => {
       'Mail\u0085Box',
       'Mail📬',
     ]) {
-      expect(ownerPath(bad), JSON.stringify(bad)).toBeNull();
+      expect(flatName(bad), JSON.stringify(bad)).toBe(false);
     }
   });
-
-  it('does not silently strip an old prefix on create or rename', () => {
-    for (const bad of ['分拣', '分拣/x', ' 分拣 /x']) expect(normalizePath(bad), bad).toBeNull();
-    expect(normalizePath('分拣箱/x')).toBe('分拣箱/x');
-    expect(ownerPath('分拣/金融/投资')).toBeNull();
-    expect(ownerPath(' 金融/投资 ')).toBeNull();
-    expect(ownerPath('分拣/分拣/x')).toBeNull();
-    expect(ownerPath('分拣')).toBeNull();
-    expect(ownerPath('分拣/')).toBeNull();
-    // A legacy Gmail name is not a path: SyncLabels never takes `分拣/x` for a rename to it.
-    expect(pathOfGmailName('分拣/金融/投资')).toBeNull();
-    expect(pathOfGmailName('分拣/分拣/x')).toBeNull();
-  });
-
-  it('keeps only leaves as labels: a parent and its child cannot both be labels', () => {
-    expect(treeConflict('金融', ['金融/投资'])).toBe('金融/投资');
-    expect(treeConflict('金融/投资/股票', ['金融/投资'])).toBe('金融/投资');
-    expect(treeConflict('金融/银行支付', ['金融/投资', '金融'])).toBe('金融');
-    expect(treeConflict('金融/银行支付', ['金融/投资'])).toBeNull();
-    // A shared prefix of characters is not a parent.
-    expect(treeConflict('金融投资', ['金融'])).toBeNull();
-  });
-
-  it('derives meaningful, stable IDs and option keys from a path', () => {
-    const paths = [
-      '开发/CI通知',
-      '开发/平台工具',
-      '金融/投资',
-      '金融/银行支付',
-      '账号安全',
-      '政府法律',
-      '购物/订单物流',
-      '购物/促销',
-      '订阅收据',
-      '出行',
-      '生活/账单住房',
-      '生活/汽车',
-      '生活/医疗',
-      '求职',
-      '学校与社群',
-    ];
-    expect(paths.map((path) => pathSlug(path))).toEqual([
-      'dev-ci-notices',
-      'dev-platform-tools',
-      'finance-invest',
-      'finance-bank-pay',
-      'account-security',
-      'gov-legal',
-      'shop-orders-shipping',
-      'shop-promo',
-      'subscriptions-receipts',
-      'travel',
-      'life-bills-housing',
-      'life-car',
-      'life-health',
-      'jobs',
-      'school-community',
-    ]);
-    // The words of a personal mailbox's own labels are in the glossary (QA D8).
-    expect(pathSlug('家人')).toBe('family');
-    expect(pathSlug('报税')).toBe('tax-filing');
-    expect(pathSlug('测试/一')).toBe('test-one');
-    expect(pathSlug('学术会议')).toBe('academic-meetings');
-    expect(pathSlug('项目/阿尔法')).toMatch(/^project-x[0-9a-f]{4}$/);
-    // A word outside the glossary becomes a stable short hash, never a random ID; the known words around it stay.
-    expect(pathSlug('猫咪')).toMatch(/^x[0-9a-f]{4}$/);
-    expect(pathSlug('金融/猫咪')).toMatch(/^finance-x[0-9a-f]{4}$/);
-    expect(pathSlug('猫咪')).toBe(pathSlug('猫咪'));
-    expect(pathSlug('none')).toBe('none-label');
-    expect(labelIdFor('出行', new Set(['travel']))).toBe('travel-2');
-    const keys = optionKeys([
-      { id: 'a', path: '出行' },
-      { id: 'b', path: '旅行' },
-      { id: 'c', path: '金融/投资' },
-    ]);
-    expect([...keys.values()]).toEqual(['travel', 'travel-2', 'finance-invest']);
-  });
 });
+
+function domainsOf(s: Store, labelId: string): string[] {
+  return s
+    .all<{ domain: string }>(`SELECT domain FROM trusted_domains WHERE label_id = ? ORDER BY domain`, labelId)
+    .map((row) => row.domain);
+}
 
 describe('the store', () => {
   it('migrates version 4 to 5: trusted domains seeded from the sender rules of trust labels and require_dmarc, then the rules dropped', async () => {
@@ -335,13 +237,13 @@ describe('the store', () => {
     // Migrating again changes nothing.
     const before = {
       labels: s.labels(),
-      domains: s.allTrustedDomains(),
+      domains: s.all(`SELECT label_id, domain FROM trusted_domains ORDER BY label_id, domain`),
       decisions: s.all(`SELECT * FROM decisions ORDER BY message_id`),
     };
     s.migrate(transactional(sql), await senderHashesToBackfill(s));
     expect({
       labels: s.labels(),
-      domains: s.allTrustedDomains(),
+      domains: s.all(`SELECT label_id, domain FROM trusted_domains ORDER BY label_id, domain`),
       decisions: s.all(`SELECT * FROM decisions ORDER BY message_id`),
     }).toEqual(before);
   });
@@ -365,7 +267,7 @@ describe('the store', () => {
     sql.exec(`DROP VIEW labels_v5`);
     s.migrate(transactional(sql), hashes);
     expect(s.getMeta('schema_version')).toBe(String(SCHEMA_VERSION));
-    expect(s.trustedDomains('bank')).toEqual(['alerts.bank.example.com', 'bank.example.com']);
+    expect(domainsOf(s, 'bank')).toEqual(['alerts.bank.example.com', 'bank.example.com']);
   });
 
   it('migrates a new database and older versions straight to the current one', async () => {
@@ -388,7 +290,7 @@ describe('the store', () => {
       const s = new Store(sql);
       s.migrate(transactional(sql), await senderHashesToBackfill(s));
       expect(s.getMeta('schema_version'), `version ${String(version)}`).toBe(String(SCHEMA_VERSION));
-      expect(s.trustedDomains('bank')).toEqual(['bank.example.com']);
+      expect(domainsOf(s, 'bank')).toEqual(['bank.example.com']);
       expect(s.label('bank')).toMatchObject({ gmail_adopted: 0, gmail_name_taken: 0 });
       s.run(`INSERT INTO gmail_parents (gmail_id, create_time) VALUES ('Label_9', 1)`);
       expect(s.count(`SELECT count(*) AS n FROM gmail_parents`)).toBe(1);
@@ -644,7 +546,7 @@ describe('retention', () => {
     });
     s.prune(T0 + 181 * DAY);
     expect(s.decision('m1')).toBeUndefined();
-    expect(s.trustedDomains('bank')).toEqual(['bank.example.com']);
+    expect(domainsOf(s, 'bank')).toEqual(['bank.example.com']);
   });
 });
 

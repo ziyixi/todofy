@@ -4,9 +4,8 @@
  * Cloudflare, so the two limits are measured apart:
  *
  * - the fetch handler (10 ms per request): Access (an RS256 verification), CSRF, one call to the object and its answer
- *   passed through, for the heaviest answers (24 labels with their historical trusted domains, a page of 50 review
- *   items, a page of 50 ledger entries, the label report over 2,000 decisions, the status, the
- *   stored replay summary with REPLAY_CASES_MAX cases) and a settings update; and the Ops entrypoint's ops.catalog.v1
+ *   passed through, for the heaviest answers (24 legacy labels plus P1-P4, a page of 50 ledger entries, the label
+ *   report over 2,000 decisions, the status) and a settings update; and the Ops entrypoint's ops.catalog.v1
  *   calls in the same Worker (runOp: a strict read and one call to the object; getOpRun), each an invocation of its own
  *   with the same limit;
  * - MailsortState (30 s per invocation): those API calls (and runOp's ledger), and the alarm path at its bounds: three
@@ -29,7 +28,7 @@ import {
   type Isolate,
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
-import { DRAIN_MAX, LABELS_MAX, REPLAY_CASES_MAX } from '../../src/limits.ts';
+import { DRAIN_MAX } from '../../src/limits.ts';
 import { PRIORITY_LABELS } from '../../src/priority.ts';
 import { MAILS, message } from '../fakes/fixtures.ts';
 import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
@@ -45,7 +44,8 @@ import {
 } from './harness.ts';
 
 const OBJECT_CPU_MS = 30_000;
-/** The most historical trusted domains per label and examples the retired learning path kept. */
+/** Historical topic rows, trusted domains and examples seeded to stress backup/restore and reads. */
+const LEGACY_LABELS = 24;
 const TRUSTED_DOMAINS_PER_LABEL = 50;
 const EXAMPLES = 2000;
 /** The fetch handler: a JWT, a CSRF token and the object's answer passed on (watch measured 2-2.2 ms cold). */
@@ -111,7 +111,7 @@ async function startIsolate(): Promise<SortIsolate> {
 
 /** The stores at their bounds, written straight into SQLite (the API would take minutes). */
 async function seed(h: Harness): Promise<void> {
-  for (let i = 0; i < LABELS_MAX; i++) {
+  for (let i = 0; i < LEGACY_LABELS; i++) {
     await h.sql(
       `INSERT INTO labels (id, seq, display_name, description, enabled, trust, gmail_state, create_time, update_time, etag)
        VALUES (?, ?, ?, ?, 1, 0, 'pending', ?, ?, 'e')`,
@@ -142,8 +142,8 @@ async function seed(h: Harness): Promise<void> {
   await h.sql(
     `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
      INSERT INTO trusted_domains (label_id, domain, origin, create_time) SELECT 'label-' || (i % ?), printf('d%04d.example.com', i), 'owner', ? FROM n`,
-    LABELS_MAX * TRUSTED_DOMAINS_PER_LABEL - 1,
-    LABELS_MAX,
+    LEGACY_LABELS * TRUSTED_DOMAINS_PER_LABEL - 1,
+    LEGACY_LABELS,
     T0,
   );
   await h.sql(
@@ -186,28 +186,6 @@ async function seed(h: Harness): Promise<void> {
      INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time, apply_time)
      SELECT printf('lg%014d', i), printf('dddd%012d', i), 'label-1', 'Label_1', 1, 'auto', 'applied', ?, ?
      FROM n`,
-    T0,
-    T0,
-  );
-}
-
-/**
- * The stored replay at its bounds: REPLAY_CASES_MAX evaluated mails (its summary reads them all), each with every
- * decision number recorded, so the answer holds REPLAY_CASES_MAX cases.
- */
-async function seedReplay(h: Harness): Promise<void> {
-  await h.sql(`DELETE FROM replay`);
-  await h.sql(`INSERT INTO replay (job_id, message_id, state, create_time) VALUES ('job0', '', 'succeeded', ?)`, T0);
-  await h.sql(
-    `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-     INSERT INTO replay (job_id, message_id, state, owner_label, as_of, outcome, label, reason, shown, create_time, done_time, top_option, top_p, runner_up_p,
-       view2_p, combined, suspicious, authenticated, trust)
-     SELECT 'job0', printf('dddd%012d', i), 'evaluated', 'label-' || (i % 7), ?, CASE i % 3 WHEN 0 THEN 'label' WHEN 1 THEN 'none' ELSE 'unsure' END, 'label-' || (i % 5),
-       CASE i % 3 WHEN 2 THEN 'views_disagree' ELSE '' END, i % 2, ?, ?, 'label-' || (i % 5), 0.61 + i / 1000.0, 0.21 - i / 2000.0, 0.57 + i / 3000.0,
-       0.59 + i / 1500.0, 0.013 * (i % 7), i % 2, i % 3 = 0
-     FROM n`,
-    REPLAY_CASES_MAX - 1,
-    T0,
     T0,
     T0,
   );
@@ -299,18 +277,13 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
     true,
   );
   expect(await h.sql(`SELECT requests FROM claude_usage WHERE day = '2026-10-01'`)).toEqual([{ requests: 1 }]);
-  await seedReplay(h);
 
   let runs = 0;
   const api = [
-    ...(await both(`GET labels (${String(LABELS_MAX)}, with their trusted domains)`, () => expectOk('/api/v2/labels'))),
-    ...(await both('GET reviewItems (a page of 50)', () => expectOk('/api/v2/reviewItems'))),
+    ...(await both(`GET labels (${String(LEGACY_LABELS)} legacy + priorities)`, () => expectOk('/api/v2/labels'))),
     ...(await both('GET ledgerEntries (a page of 50)', () => expectOk('/api/v2/ledgerEntries'))),
     ...(await both('GET labelReport (2,000 decisions)', () => expectOk('/api/v2/labelReport'))),
     ...(await both('GET serviceStatus', () => expectOk('/api/v2/serviceStatus'))),
-    ...(await both(`GET replayEvaluation (${String(REPLAY_CASES_MAX)} cases)`, () =>
-      expectOk('/api/v2/replayEvaluation'),
-    )),
     ...(await both('PATCH settings (mask)', () =>
       expectOk(`/api/v2/settings?update_mask=run_write_limit&request_id=${op()}`, {
         method: 'PATCH',
@@ -334,9 +307,6 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
       await h.opsGetOpRun('op-2026-10-01-00000001');
     })),
   ];
-  // Measured at its bound (read after the measurements, so their first run stays the isolate's first).
-  const answer = await (await h.fetch('/api/v2/replayEvaluation', { headers })).json<{ cases: unknown[] }>();
-  expect(answer.cases).toHaveLength(REPLAY_CASES_MAX);
 
   // The daily backup of the seeded store, step by step a second apart; then the store emptied, as a new object is,
   // and the restore of that backup.
@@ -424,9 +394,9 @@ describe('CPU of requests and Durable Object invocations', () => {
       assertBelow(BACKUP, get(BACKUP).first, OBJECT_BACKUP_BOUND_MS);
       assertBelow(COPY, get(COPY).first, OBJECT_BACKUP_BOUND_MS);
       assertBelow(RESTORE, get(RESTORE).first, OBJECT_BACKUP_BOUND_MS);
-      // The cold request, the alarm pass, 7 API calls and 2 Ops calls (each in the Worker and in MailsortState), a backup
+      // The cold request, the alarm pass, 5 API calls and 2 Ops calls (each in the Worker and in MailsortState), a backup
       // step, a copy step and a restore step.
-      expect(reference.size).toBe(1 + 1 + 2 * 9 + 3);
+      expect(reference.size).toBe(1 + 1 + 2 * 7 + 3);
     },
   );
 });

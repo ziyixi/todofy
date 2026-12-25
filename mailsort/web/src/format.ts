@@ -1,5 +1,5 @@
 /**
- * The UI's words for the API's values: modes, uncertain reasons, and times in the browser's zone.
+ * The UI's words for the API's values: modes, provider errors, and times in the browser's zone.
  */
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { ClassificationProvider, Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
@@ -16,15 +16,6 @@ export const MODE_HINTS: Readonly<Record<number, string>> = {
   [Mode.OFF]: '不读 Gmail，也不判断',
   [Mode.SHADOW]: '只判断和记录，不改 Gmail',
   [Mode.LIVE]: '按 P1、P2、P3、P4 分级；P1 留在收件箱，P2、P3、P4 归档，未读状态不变',
-};
-
-/** Why the model was uncertain (ReviewItem.reason). */
-export const UNSURE_REASONS: Readonly<Record<string, string>> = {
-  low_confidence: '把握不够',
-  views_disagree: '两次判断不一致',
-  suspicious: '旧分级记录',
-  untrusted_sender: '旧分级记录',
-  model_unavailable: '模型暂不可用',
 };
 
 /** Safe provider error codes; these describe the last attempt, not a new classification. */
@@ -140,10 +131,6 @@ export function relative(time: Timestamp | undefined, now: number): string {
         ? `${String(Math.round(size / 60))} 小时`
         : `${String(Math.round(size / 1440))} 天`;
   return minutes < 0 ? `${text}前` : `${text}后`;
-}
-
-export function percent(value: number): string {
-  return `${String(Math.round(value * 100))}%`;
 }
 
 /** Current priority names, a quiet marker for historical labels, and the legacy no-label answer. */

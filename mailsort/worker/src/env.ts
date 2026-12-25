@@ -13,7 +13,7 @@ export const MAILSORT_OBJECT = 'mailsort-v1';
 export const REQUEST_ID_HEADER = 'x-mailsort-request-id';
 
 export interface Env extends Neighbours {
-  /** The single SQLite-backed object "mailsort-v1": every label, decision and example, and the scheduler. */
+  /** The single SQLite-backed object "mailsort-v1": every label and decision, and the scheduler. */
   readonly MAILSORT: DurableObjectNamespace<MailsortState>;
   /** The UI's static files (web/dist). */
   readonly ASSETS: Fetcher;

@@ -1,13 +1,13 @@
 /**
- * Minimizing and masking (../../docs/design.md §4.2): what leaves the object for the model, the review queue and the
- * examples. Email addresses become [email], six or more digits in a row (codes, amounts, card and account numbers,
+ * Minimizing and masking (../../docs/design.md §4.2): what leaves the object for the model and stored summaries.
+ * Email addresses become [email], six or more digits in a row (codes, amounts, card and account numbers,
  * also when grouped by spaces, dashes or dots, and in full-width digits) [number], a standalone run of 6-12 ASCII
  * letters and digits that holds both (one-time codes such as A7K9Q2) [code], and URLs, with or without a scheme,
  * only their domain ([link example.com]). Every pattern is linear (no nested quantifiers over overlapping classes),
  * since the text is untrusted and may be built to make a regular expression slow.
  *
- * The exact From address is read before masking only for its salted hash (senderHash, the sender history) and its
- * domain (DMARC, the trusted domains); neither the address nor anything masked is sent to the model unmasked.
+ * The exact From address is read before masking only for its salted hash (senderHash) and its
+ * domain (DMARC); neither the address nor anything masked is sent to the model unmasked.
  */
 import { BODY_CHARS, SENDER_CHARS, SNIPPET_CHARS, SUBJECT_CHARS } from './limits.ts';
 import type { ReadMessage } from './mime.ts';
@@ -128,11 +128,11 @@ export async function aliasCode(address: string): Promise<string> {
 export interface Features {
   /** Exact, for senderHash and the security-sender check (dmarc.ts) only: never stored, never sent to the model. */
   readonly senderAddress: string;
-  /** The From domain: DMARC's alignment, the trusted domains, kept with the content for 14 days. */
+  /** The From domain: DMARC's alignment, kept with the content for 14 days. */
   readonly senderDomain: string;
   /** The List-Id: the model only learns whether there is one. */
   readonly listId: string;
-  /** Masked: what the model, the review queue and the examples see. */
+  /** Masked: what the model and stored summaries see. */
   readonly sender: string;
   readonly subject: string;
   readonly snippet: string;

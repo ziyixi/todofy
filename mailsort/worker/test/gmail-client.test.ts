@@ -22,7 +22,6 @@ const MESSAGE = MAILS.newsletterEn.id;
 const EMPTY_OWNERSHIP: Ownership = {
   ownedLabelIds: () => new Set(),
   plannedPaths: () => new Set(),
-  plannedPath: () => null,
   ledger: () => null,
 };
 
@@ -34,7 +33,6 @@ function ownership(
   return {
     ownedLabelIds: () => new Set(ids),
     plannedPaths: () => new Set(),
-    plannedPath: () => null,
     priorityDelete: (id) => retired.has(id),
     ledger,
   };

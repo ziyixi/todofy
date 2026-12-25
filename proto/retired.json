@@ -18,7 +18,8 @@
     {"path": "mailsort/ui/v2/backup.proto", "since": "2026-12-10", "reason": "common.backup.v1 (BackupService on /api/v1/backupStatus) replaced the restore resource; Mailsort served both ends"},
     {"path": "mailsort/ui/v2/flow.proto", "since": "2026-12-22", "reason": "SummarizeMail replaced the pipeline diagram's counters; no page reads them and Mailsort stopped counting"},
     {"path": "dashboard/ui/v1/requests_view.proto", "since": "2026-12-22", "reason": "dashboard/ui/v1/requests.proto (RequestCounts, ListRequests, RequestWork) replaced the one view of a day; Home serves both ends"},
-    {"path": "newsletter/ui/v1/backup_status.proto", "since": "2026-12-22", "reason": "Newsletter's issues and materials are archived in the owner's notes; ArchiveStatus replaced it, and the engine and its console moved together"}
+    {"path": "newsletter/ui/v1/backup_status.proto", "since": "2026-12-22", "reason": "Newsletter's issues and materials are archived in the owner's notes; ArchiveStatus replaced it, and the engine and its console moved together"},
+    {"path": "mailsort/ui/v2/replay.proto", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
   ],
   "enum_values": [
     {"enum": "todofy.taskintent.v1.Source", "name": "SOURCE_LAB", "number": 1, "since": "2026-10-05", "reason": "the proposer was removed; Todofy refuses the source"},
@@ -56,7 +57,11 @@
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_MODEL_FEATURE_RETIRED", "number": 16, "since": "2026-12-24", "reason": "Mailsort no longer replays decisions or embeds examples: both methods only refused, and no page or program called them"},
     {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_APPROVE", "number": 1, "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
     {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_HOME_OP", "number": 2, "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
-    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT", "number": 5, "since": "2026-12-24", "reason": "the guardrails' incidents and their latches are gone: a cap ends by itself, and no round has a window"}
+    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT", "number": 5, "since": "2026-12-24", "reason": "the guardrails' incidents and their latches are gone: a cap ends by itself, and no round has a window"},
+    {"enum": "mailsort.ui.v2.Label.GmailState", "name": "GMAIL_STATE_ADOPTED", "number": 4, "since": "2026-12-25", "reason": "only the retired SyncLabels adopted a Gmail label; a stored one reads as linked"},
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_LIMIT_REACHED", "number": 5, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_ALREADY_RESOLVED", "number": 6, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_CONSOLIDATION_NOT_BLOCKED", "number": 13, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
   ],
   "fields": [
     {"field": "ops.v1.OpsStatus.credentials", "number": 14, "since": "2026-12-24", "reason": "the comparison of held credentials with the owner's offline copy never had the copy's side and is removed; every app and Home move together"},
@@ -167,7 +172,16 @@
     {"field": "dashboard.ui.v1.StageSignal.severity", "number": 2, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
     {"field": "dashboard.ui.v1.UnclassifiedSignal.severity", "number": 3, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
     {"field": "dashboard.ui.v1.TopSignal.severity", "number": 2, "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
-    {"field": "dashboard.ui.v1.RegistryEntry.app_only_signals", "number": 10, "since": "2026-12-24", "reason": "Registry.signals holds every error's card; only a page loaded before it read this list"}
+    {"field": "dashboard.ui.v1.RegistryEntry.app_only_signals", "number": 10, "since": "2026-12-24", "reason": "Registry.signals holds every error's card; only a page loaded before it read this list"},
+    {"field": "mailsort.ui.v2.Label.trust_implying", "number": 5, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.Label.example_count", "number": 9, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.Label.sensitive", "number": 14, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.Label.trusted_domains", "number": 15, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.LabelCount.review_correction_count", "number": 4, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.LabelCount.shown_count", "number": 6, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.LabelReport.shown_count", "number": 7, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.ServiceStatus.review_count", "number": 9, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "mailsort.ui.v2.ServiceStatus.unembedded_example_count", "number": 19, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -260,7 +274,20 @@
     {"service": "dashboard.ops.v1.OpsAgentService", "name": "WriteItem", "since": "2026-12-24", "reason": "no scheduled round exists any more: Home acts on each error by its card, and the repair run it wakes does the rest"},
     {"service": "dashboard.ops.v1.OpsAgentService", "name": "ResetSelftest", "since": "2026-12-24", "reason": "the self-test item went with the rounds it tested; a fault test per card proves the path instead"},
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "ClearOpsIncident", "since": "2026-12-24", "reason": "the guardrails' incidents and their latches are gone: a cap ends by itself, and no round has a window"},
-    {"service": "common.jobs.v1.JobService", "name": "ListJobs", "since": "2026-12-24", "reason": "no service ever served it and nothing calls it: a job travels in ops.v1.OpsStatus and in Fleet's host report"}
+    {"service": "common.jobs.v1.JobService", "name": "ListJobs", "since": "2026-12-24", "reason": "no service ever served it and nothing calls it: a job travels in ops.v1.OpsStatus and in Fleet's host report"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "CreateLabel", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "UpdateLabel", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "DeleteLabel", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "SyncLabels", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "RemoveTrustedDomain", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetReviewItem", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "ListReviewItems", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "ResolveReviewItem", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "SkipReviewItem", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetExample", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "ListExamples", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "DeleteExample", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetReplayEvaluation", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
   ],
   "messages": [
     {"message": "ops.v1.CredentialFingerprint", "since": "2026-12-24", "reason": "used only by the retired OpsStatus.credentials"},
@@ -436,6 +463,25 @@
     {"message": "dashboard.ui.v1.OpsApproval", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
     {"message": "common.jobs.v1.ListJobsRequest", "since": "2026-12-24", "reason": "no service ever served it and nothing calls it: a job travels in ops.v1.OpsStatus and in Fleet's host report"},
     {"message": "common.jobs.v1.ListJobsResponse", "since": "2026-12-24", "reason": "no service ever served it and nothing calls it: a job travels in ops.v1.OpsStatus and in Fleet's host report"},
-    {"message": "ops.v1.Severity", "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"}
+    {"message": "ops.v1.Severity", "since": "2026-12-24", "reason": "how bad an error is stands on its card (docs/service-catalog.md, Signals); Home reads it there and no reader takes an app's word for it"},
+    {"message": "mailsort.ui.v2.CreateLabelRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.CreateLabel"},
+    {"message": "mailsort.ui.v2.UpdateLabelRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.UpdateLabel"},
+    {"message": "mailsort.ui.v2.DeleteLabelRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.DeleteLabel"},
+    {"message": "mailsort.ui.v2.SyncLabelsRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.SyncLabels"},
+    {"message": "mailsort.ui.v2.SyncLabelsResponse", "since": "2026-12-25", "reason": "the output of the retired MailsortUiService.SyncLabels"},
+    {"message": "mailsort.ui.v2.RemoveTrustedDomainRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.RemoveTrustedDomain"},
+    {"message": "mailsort.ui.v2.GetReviewItemRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.GetReviewItem"},
+    {"message": "mailsort.ui.v2.ListReviewItemsRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.ListReviewItems"},
+    {"message": "mailsort.ui.v2.ListReviewItemsResponse", "since": "2026-12-25", "reason": "the output of the retired MailsortUiService.ListReviewItems"},
+    {"message": "mailsort.ui.v2.ResolveReviewItemRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.ResolveReviewItem"},
+    {"message": "mailsort.ui.v2.SkipReviewItemRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.SkipReviewItem"},
+    {"message": "mailsort.ui.v2.GetExampleRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.GetExample"},
+    {"message": "mailsort.ui.v2.ListExamplesRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.ListExamples"},
+    {"message": "mailsort.ui.v2.ListExamplesResponse", "since": "2026-12-25", "reason": "the output of the retired MailsortUiService.ListExamples"},
+    {"message": "mailsort.ui.v2.DeleteExampleRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.DeleteExample"},
+    {"message": "mailsort.ui.v2.GetReplayEvaluationRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.GetReplayEvaluation"},
+    {"message": "mailsort.ui.v2.ReviewItem", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"message": "mailsort.ui.v2.Candidate", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"message": "mailsort.ui.v2.Example", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
   ]
 }

@@ -42,16 +42,6 @@ export const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     message: 'a setting is outside its range',
     zh: '设置超出允许范围',
   },
-  LIMIT_REACHED: {
-    code: Code.FAILED_PRECONDITION,
-    message: 'the store holds the most items it may',
-    zh: '数量已达上限',
-  },
-  ALREADY_RESOLVED: {
-    code: Code.FAILED_PRECONDITION,
-    message: 'the review item is resolved',
-    zh: '这封邮件已经处理过了',
-  },
   NOT_UNDOABLE: {
     code: Code.FAILED_PRECONDITION,
     message: 'the ledger entry cannot be undone',
@@ -81,11 +71,6 @@ export const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     code: Code.FAILED_PRECONDITION,
     message: 'a restored, unfinished label consolidation holds these writes',
     zh: '恢复的数据中有未完成的旧标签整理，除设置外的修改已暂停',
-  },
-  CONSOLIDATION_NOT_BLOCKED: {
-    code: Code.FAILED_PRECONDITION,
-    message: 'only a blocked consolidation can resume',
-    zh: '这次标签整理没有暂停，无需恢复',
   },
   CONSOLIDATION_PENDING_WRITES: {
     code: Code.FAILED_PRECONDITION,

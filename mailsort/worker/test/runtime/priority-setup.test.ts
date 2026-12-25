@@ -1,6 +1,4 @@
 import { afterEach, expect, it } from 'vitest';
-import { create } from '@ziyixi/proto/protobuf';
-import { LabelSchema } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { message } from '../fakes/fixtures.ts';
 import { checkGoogleCalls, gmailLabels, setMode } from './helpers.ts';
@@ -11,14 +9,19 @@ afterEach(async () => {
   await h.dispose();
 });
 
+let legacySeq = 1;
 async function legacy(id: string, name: string): Promise<string> {
-  await h.api.createLabel({
-    labelId: id,
-    label: create(LabelSchema, { displayName: name, description: 'Old topic', enabled: true }),
-    requestId: op(),
-  });
   const gmailId = h.up.gmail.createUserLabel(name);
-  await h.sql(`UPDATE labels SET gmail_id = ?, gmail_state = 'linked' WHERE id = ?`, gmailId, id);
+  await h.sql(
+    `INSERT INTO labels (id, seq, display_name, description, enabled, gmail_id, gmail_state, create_time, update_time, etag)
+     VALUES (?, ?, ?, 'Old topic', 1, ?, 'linked', ?, ?, 'e')`,
+    id,
+    legacySeq++,
+    name,
+    gmailId,
+    T0,
+    T0,
+  );
   return gmailId;
 }
 

@@ -23,19 +23,14 @@ option java_package = "science.ziyixi.mailsort.ui.v2";
 enum ErrorReason {
   // Never sent.
   ERROR_REASON_UNSPECIFIED = 0;
-  // ALREADY_EXISTS (409): CreateLabel with a `label_id` or display name that a label holds, or with the
-  // `label_id` of a deleted label (its history still names it, so it is never given again).
+  // ALREADY_EXISTS (409): the priority setup finds a label named P1 to P4 that is not its own, or its ID in use.
   ERROR_REASON_LABEL_EXISTS = 1;
   // ABORTED (409): the request's etag is stale (AIP-154). The error carries the current resource.
   ERROR_REASON_ETAG_MISMATCH = 2;
-  // INVALID_ARGUMENT (400): a label ID or display name breaks its rules (Label.name, Label.display_name).
+  // INVALID_ARGUMENT (400): a label ID breaks its rules (Label.name).
   ERROR_REASON_INVALID_LABEL = 3;
   // INVALID_ARGUMENT (400): a setting is outside its range.
   ERROR_REASON_INVALID_SETTINGS = 4;
-  // FAILED_PRECONDITION (400): the store holds the most labels it may.
-  ERROR_REASON_LIMIT_REACHED = 5;
-  // FAILED_PRECONDITION (400): the review item was already resolved or skipped, or expired.
-  ERROR_REASON_ALREADY_RESOLVED = 6;
   // FAILED_PRECONDITION (400): the ledger entry is not one this app applied, or it was already undone.
   ERROR_REASON_NOT_UNDOABLE = 7;
   // FAILED_PRECONDITION (400): Gmail is not authorized (no refresh token, or Google refused it).
@@ -43,20 +38,19 @@ enum ErrorReason {
   // FAILED_PRECONDITION (400): the change needs a Gmail write, and the mode is not live or the grant is
   // read-only.
   ERROR_REASON_GMAIL_WRITE_NOT_ALLOWED = 9;
-  // UNAVAILABLE (503): Gmail or Workers AI did not answer; repeat the request with the same request_id.
+  // UNAVAILABLE (503): Gmail or the model router did not answer; repeat the request with the same request_id.
   ERROR_REASON_DEPENDENCY_UNAVAILABLE = 10;
-  // FAILED_PRECONDITION (HTTP 400): a retired option of this version, the one-time rechecks. Reload the page. Until
-  // 2026-12-11 also the HTTP 410 answer to a path of the API before this version (`/api/v1/...`), which is NOT_FOUND now.
+  // FAILED_PRECONDITION (HTTP 400): a retired option of this version, the one-time rechecks. Reload the page. The
+  // path of a removed method, or of the API before this version (`/api/v1/...`), is NOT_FOUND.
   ERROR_REASON_RELOAD_REQUIRED = 11;
   // FAILED_PRECONDITION (400): a state restored from the retired label consolidation holds an unfinished job;
   // every mutation but UpdateSettings waits until the owner resolves it.
   ERROR_REASON_CONSOLIDATION_ACTIVE = 12;
-  // FAILED_PRECONDITION (400): only a blocked consolidation can be resumed.
-  ERROR_REASON_CONSOLIDATION_NOT_BLOCKED = 13;
   // FAILED_PRECONDITION (400): existing mail processing and Gmail writes must finish before the priority setup.
   ERROR_REASON_CONSOLIDATION_PENDING_WRITES = 15;
 
-  reserved 14, 16, 17, 18, 19;
-  reserved "ERROR_REASON_REPLAY_ACTIVE", "ERROR_REASON_MODEL_FEATURE_RETIRED";
-  reserved "ERROR_REASON_RESTORE_ACTIVE", "ERROR_REASON_RESTORE_TARGET_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_RESTORABLE";
+  reserved 5, 6, 13, 14, 16, 17, 18, 19;
+  reserved "ERROR_REASON_LIMIT_REACHED", "ERROR_REASON_ALREADY_RESOLVED", "ERROR_REASON_CONSOLIDATION_NOT_BLOCKED";
+  reserved "ERROR_REASON_REPLAY_ACTIVE", "ERROR_REASON_MODEL_FEATURE_RETIRED", "ERROR_REASON_RESTORE_ACTIVE";
+  reserved "ERROR_REASON_RESTORE_TARGET_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_RESTORABLE";
 }

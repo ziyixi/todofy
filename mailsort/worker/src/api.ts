@@ -2,23 +2,20 @@
  * The owner API (proto/mailsort/ui/v2): one handler per rpc of MailsortUiService, served by the shared transcoder inside
  * MailsortState (state.ts), after the Worker authenticated the owner and checked Origin and CSRF (http.ts). A handler
  * checks what the IDL cannot (limits.ts), reads or writes the object's SQLite (store.ts) and maps rows to messages
- * (model.ts). A mutation and its AIP-155 request log entry are one transaction; the few that write to Gmail (an owner's
- * review choice in live mode, an undo, a label rename, SyncLabels) record their ledger rows first, make the Gmail
- * requests through writes.ts and gmail.ts, then log the answer.
+ * (model.ts). A mutation and its AIP-155 request log entry are one transaction; the few that write to Gmail (priority
+ * setup, an undo) record their ledger rows first, make the Gmail requests through writes.ts and gmail.ts, then log the
+ * answer.
  *
  * Errors are RpcErrors with a reason of mailsort.ui.v2.ErrorReason or common.errors.v1.CommonReason (reasons.ts). A
  * Gmail failure is DEPENDENCY_UNAVAILABLE (repeat it) or GMAIL_NOT_AUTHORIZED; anything else unexpected is INTERNAL.
  */
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
-import { LabelSchema, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
+import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import {
-  ListExamplesResponseSchema,
   InitializePrioritiesResponseSchema,
   ListLabelsResponseSchema,
   ListLedgerEntriesResponseSchema,
-  ListReviewItemsResponseSchema,
   PreviewUnreadClassificationResponseSchema,
-  SyncLabelsResponseSchema,
   UndoLedgerEntriesResponseSchema,
   MailsortUiService,
 } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
@@ -26,7 +23,7 @@ import { SettingsSchema, UnreadClassification_State } from '@ziyixi/proto/mailso
 import { encodePageToken } from '@ziyixi/proto/page-token';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
-import { EmptySchema, timestampMs } from '@ziyixi/proto/protobuf/wkt';
+import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { ModeName } from './env.ts';
@@ -38,47 +35,22 @@ import {
   validClassificationPrompt,
 } from './classification-prompt.ts';
 import type { ModelBinding } from '@ziyixi/model-router-client';
-import { deleteExample, deleteExamplesOfLabel } from './examples.ts';
-import { setVerdict } from './feedback.ts';
 import { GoogleError, type GmailClient } from './gmail.ts';
-import { newEtag, shortId } from './ids.ts';
-import { canonicalDecision, canonicalReview, effectiveLedgerRow } from './label-identity.ts';
-import {
-  DESCRIPTION_MAX,
-  ID_PATTERN,
-  LABEL_ID_PATTERN,
-  LABELS_MAX,
-  NONE,
-  PAGE,
-  UNDO_BATCH,
-  UNDO_RANGE_MAX_MS,
-} from './limits.ts';
-import { exampleMessage, labelMessage, ledgerMessage, replayMessage, reviewMessage } from './model.ts';
-import { labelIdFor, ownerPath, treeConflict } from './paths.ts';
+import { effectiveLedgerRow } from './label-identity.ts';
+import { ID_PATTERN, LABEL_ID_PATTERN, PAGE, UNDO_BATCH, UNDO_RANGE_MAX_MS } from './limits.ts';
+import { labelMessage, ledgerMessage } from './model.ts';
 import { bad, maskPaths, notFound, sortError } from './reasons.ts';
-import { replaySummary } from './replay.ts';
 import { initializePriorities } from './priority-setup.ts';
 import { classificationModels, settingsMessage, updateSettings } from './api-settings.ts';
 import { labelReport, serviceStatus, summarizeMail } from './api-status.ts';
 import type { Neighbours } from './neighbours.ts';
 import { inspectMail } from './overview.ts';
-import { syncLabelRows } from './label-sync.ts';
 import { prioritySetup, priorityStartedAt } from './priority.ts';
 import { authState, type Budget, writeScope } from './session.ts';
 import { effectiveMode, readSettings } from './settings.ts';
-import type { DecisionRow, LabelRow, LedgerRow, ReviewRow, Store } from './store.ts';
+import type { LabelRow, LedgerRow, Store } from './store.ts';
 import { endUnread, startUnread, unreadProgress } from './unread.ts';
-import {
-  cancelAutomatic,
-  ensureGmailLabel,
-  executeWrites,
-  hasSublabels,
-  intend,
-  intendUndo,
-  undoable,
-  userLabelsByName,
-  type WriteContext,
-} from './writes.ts';
+import { executeWrites, intendUndo, undoable, type WriteContext } from './writes.ts';
 
 /** What every handler gets from MailsortState. */
 export interface ApiContext {
@@ -192,7 +164,7 @@ async function onceAsync<Desc extends DescMessage>(
 
 /**
  * Mutations wait for a restore until it succeeds (common.backup.v1's RESTORE_RUNNING) and for an unfinished priority
- * setup, and leave the fixed P1-P4 labels alone; settings stay available, except during a restore.
+ * setup; settings stay available, except during a restore.
  */
 function checkMutation(ctx: ApiContext, rpc: string): void {
   if (ctx.restoring()) throw sortError('RESTORE_RUNNING');
@@ -202,12 +174,6 @@ function checkMutation(ctx: ApiContext, rpc: string): void {
     throw sortError('CONSOLIDATION_ACTIVE');
   if (rpc !== 'InitializePriorities' && prioritySetup(ctx.store) !== null && priorityStartedAt(ctx.store) === 0) {
     bad('P1–P4 分级正在设置，请先完成设置。');
-  }
-  if (
-    priorityStartedAt(ctx.store) > 0 &&
-    ['CreateLabel', 'UpdateLabel', 'DeleteLabel', 'SyncLabels', 'RemoveTrustedDomain'].includes(rpc)
-  ) {
-    bad('当前使用固定的 P1–P4 分级，请刷新页面。');
   }
 }
 
@@ -241,99 +207,20 @@ function writeContext(ctx: ApiContext, gmail: GmailClient): WriteContext {
   };
 }
 
-/** Runs the ledger rows `ids` now; a failure to reach Gmail leaves them for the alarm. */
-async function flush(ctx: ApiContext, ids: readonly string[]): Promise<void> {
-  if (ids.length === 0) return;
-  const client = await ctx.gmail();
-  if (client === 'not_configured' || client === 'stopped') {
-    await ctx.wake();
-    return;
-  }
-  try {
-    const outcome = await executeWrites(writeContext(ctx, client), ids, ids.length);
-    if (outcome.stopped) await ctx.wake();
-  } catch {
-    await ctx.wake();
-  }
-}
-
 /** The owner's choices may be written to Gmail: live mode in force and a write grant. */
 function ownerWritesAllowed(ctx: ApiContext): boolean {
   return effectiveMode(readSettings(ctx.store), ctx.ceiling) === 'live' && writeScope(ctx.store);
 }
 
-// ---- labels -------------------------------------------------------------------------------------------------------------
+// ---- labels & ledger ----------------------------------------------------------------------------------------------------
 
 function existingLabel(ctx: ApiContext, id: string): LabelRow {
   if (ctx.store.canonicalLabelId(id) !== id) notFound();
   return ctx.store.label(id) ?? notFound();
 }
 
-function labelOut(ctx: ApiContext, row: LabelRow): Label {
-  return labelMessage(row, ctx.store.exampleCounts().get(row.id) ?? 0, ctx.store.trustedDomains(row.id));
-}
-
-/** Every label (one read of the examples' counts and one of the trusted domains), in the labels' order. */
-function labelsOut(store: Store, rows: readonly LabelRow[]): Label[] {
-  const counts = store.exampleCounts();
-  const domains = store.allTrustedDomains();
-  return rows.map((row) => labelMessage(row, counts.get(row.id) ?? 0, domains.get(row.id) ?? []));
-}
-
-/** New writes use a single English name; historical paths remain readable. */
-function checkDisplayName(ctx: ApiContext, name: string, exceptId = ''): string {
-  const value = ownerPath(name);
-  if (value === null) throw sortError('INVALID_LABEL');
-  if (treeConflict(value, ctx.store.labelPaths(exceptId)) !== null) throw sortError('INVALID_LABEL');
-  return value;
-}
-
-function checkDescription(text: string): string {
-  if (Array.from(text).length > DESCRIPTION_MAX) throw sortError('INVALID_LABEL');
-  return text.trim();
-}
-
-function labelEtag(ctx: ApiContext, row: LabelRow, etag: string): void {
-  if (etag !== '' && etag !== row.etag)
-    throw sortError('ETAG_MISMATCH', [{ schema: LabelSchema, message: labelOut(ctx, row) }]);
-}
-
-/**
- * Renames a linked label to an English leaf. The store holds the planned name before the guarded Gmail write;
- * a failure restores the old value. Existing grouping labels are never adopted by a rename.
- */
-async function renameInGmail(ctx: ApiContext, before: LabelRow, gmailId: string, path: string): Promise<void> {
-  if (!writeScope(ctx.store) || effectiveMode(readSettings(ctx.store), ctx.ceiling) === 'off')
-    throw sortError('GMAIL_WRITE_NOT_ALLOWED');
-  const client = await gmailFor(ctx);
-  ctx.transact(() => ctx.store.run(`UPDATE labels SET display_name = ? WHERE id = ?`, path, before.id));
-  try {
-    const existing = userLabelsByName(await client.labels());
-    if (hasSublabels(existing, path)) throw sortError('INVALID_LABEL');
-    await client.renameLabel(gmailId, path);
-  } catch (error) {
-    ctx.transact(() =>
-      ctx.store.run(
-        `UPDATE labels SET display_name = ? WHERE id = ? AND display_name = ?`,
-        before.display_name,
-        before.id,
-        path,
-      ),
-    );
-    // 409: Gmail has another label of that name already (one of the owner's).
-    if (error instanceof GoogleError && error.code === 'labels_patch_409') throw sortError('LABEL_EXISTS');
-    throw gmailError(error);
-  }
-}
-
-// ---- review ----------------------------------------------------------------------------------------------------------------
-
-function pendingItem(ctx: ApiContext, name: string): { item: ReviewRow; decision: DecisionRow } {
-  const item = ctx.store.review(idOf(name, 'reviewItems')) ?? notFound();
-  if (item.state !== 'pending') throw sortError('ALREADY_RESOLVED');
-  const decision = ctx.store.decision(item.message_id);
-  if (decision === undefined) throw sortError('ALREADY_RESOLVED');
-  return { item: canonicalReview(ctx.store, item), decision: canonicalDecision(ctx.store, decision) };
+function labelsOut(rows: readonly LabelRow[]): Label[] {
+  return rows.map((row) => labelMessage(row));
 }
 
 /** A ledger row as the API answers it (getLedgerEntry, UndoLedgerEntry). */
@@ -350,70 +237,6 @@ function ledgerOut(ctx: ApiContext, row: LedgerRow): ReturnType<typeof ledgerMes
   );
 }
 
-/** The ledger row of mailsort's standing label on a mail, if any. */
-function standing(ctx: ApiContext, decision: DecisionRow): LedgerRow | undefined {
-  if (decision.outcome !== 'applied' || decision.label_id === null) return undefined;
-  const row = ctx.store.one<LedgerRow>(
-    `SELECT * FROM ledger WHERE message_id = ? AND (label_id = ? OR label_id IN (SELECT source_id FROM label_aliases WHERE target_id = ?))
-    AND state = 'applied' AND superseded = 0 ORDER BY create_time DESC LIMIT 1`,
-    decision.message_id,
-    decision.label_id,
-    decision.label_id,
-  );
-  if (row === undefined) return undefined;
-  const effective = effectiveLedgerRow(ctx.store, row);
-  return effective.superseded === 1 ? undefined : effective;
-}
-
-/** A legacy review item remains readable; priority corrections never teach trusted domains. */
-function reviewOut(ctx: ApiContext, row: ReviewRow): ReturnType<typeof reviewMessage> {
-  return reviewMessage(canonicalReview(ctx.store, row));
-}
-
-/**
- * Records the owner's choice and what it teaches: the verdict (and its example), and for a trust label the mail's
- * teachable From domain (authenticated, not a shared mailbox provider's, not suspicious; teachable) as one of the
- * label's trusted domains, an exact entry. Answers the ledger rows to run: the Gmail writes the choice implies (live
- * mode only).
- */
-function choose(ctx: ApiContext, item: ReviewRow, decision: DecisionRow, chosen: string | null): string[] {
-  const { store } = ctx;
-  setVerdict(store, decision, chosen, 'review', ctx.now);
-  // An automatic write still waiting for Gmail never goes out over the owner's other choice, in any mode.
-  if (chosen !== decision.label_id) cancelAutomatic(store, decision.message_id);
-  // setVerdict resolves the item through pendingReviewOf; this item is the one asked about.
-  store.run(
-    `UPDATE review SET state = ?, resolved_label = ?, resolve_time = ? WHERE id = ?`,
-    item.suggested_label === chosen ? 'confirmed' : 'corrected',
-    chosen,
-    ctx.now,
-    item.id,
-  );
-  if (!ownerWritesAllowed(ctx)) return [];
-  const ids: string[] = [];
-  const current = standing(ctx, decision);
-  if (current !== undefined && current.label_id !== chosen) {
-    intendUndo(store, current);
-    ids.push(current.id);
-  }
-  if (chosen !== null && (current === undefined || current.label_id !== chosen)) {
-    const label = store.label(chosen);
-    // As in the pipeline: a label missing from Gmail, or whose name is taken there, writes nothing.
-    if (label !== undefined && label.gmail_state !== 'missing' && label.gmail_name_taken !== 1) {
-      // The decision keeps its own label and outcome (the report is about the decision); the ledger row is the owner's.
-      // As in the pipeline, the mail is archived unless the label's 归档 is off (keep_in_inbox).
-      ids.push(
-        intend(
-          store,
-          { messageId: decision.message_id, label, archive: label.keep_in_inbox !== 1, origin: 'owner' },
-          ctx.now,
-        ),
-      );
-    }
-  }
-  return ids;
-}
-
 // ---- the handlers ----------------------------------------------------------------------------------------------------------
 
 export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiContext> = {
@@ -425,7 +248,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         const result = await initializePriorities(ctx);
         return create(InitializePrioritiesResponseSchema, {
           ...result,
-          labels: result.completed ? labelsOut(ctx.store, ctx.store.labels()) : [],
+          labels: result.completed ? labelsOut(ctx.store.labels()) : [],
         });
       } catch (error) {
         throw gmailError(error);
@@ -491,294 +314,14 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const last = page[page.length - 1];
     return Promise.resolve(
       create(ListLabelsResponseSchema, {
-        labels: labelsOut(ctx.store, page),
+        labels: labelsOut(page),
         nextPageToken: rows.length > size && last !== undefined ? encodePageToken(last.seq, {}) : '',
       }),
     );
   },
 
   getLabel(request, ctx) {
-    return Promise.resolve(labelOut(ctx, existingLabel(ctx, ctx.store.canonicalLabelId(idOf(request.name, 'labels')))));
-  },
-
-  async createLabel(request, ctx) {
-    const label = request.label ?? bad('label is required');
-    const displayName = checkDisplayName(ctx, label.displayName);
-    // Without an ID, derive one from the English name: meaningful in URLs and stable.
-    // A deleted label's ID is never given again (Store.takenLabelIds): its history still names it.
-    const id =
-      request.labelId !== '' ? request.labelId : (labelIdFor(displayName, ctx.store.takenLabelIds()) ?? shortId('l'));
-    if (!LABEL_ID_PATTERN.test(id) || id === NONE) throw sortError('INVALID_LABEL');
-    const description = checkDescription(label.description);
-    const created = once(ctx, request.requestId, RPC.createLabel, `labels/${id}`, () => {
-      const { store } = ctx;
-      if (
-        store.takenLabelIds().has(id) ||
-        store.one(`SELECT 1 AS x FROM labels WHERE display_name = ?`, displayName) !== undefined
-      )
-        throw sortError('LABEL_EXISTS');
-      if (
-        store.count(`SELECT count(*) AS n FROM labels WHERE id NOT IN (SELECT source_id FROM label_aliases)`) >=
-        LABELS_MAX
-      )
-        throw sortError('LIMIT_REACHED');
-      const seq = (store.one<{ seq: number | null }>(`SELECT max(seq) AS seq FROM labels`)?.seq ?? 0) + 1;
-      store.run(
-        `INSERT INTO labels (id, seq, display_name, description, enabled, trust, gmail_state, desc_version, create_time, update_time, etag, keep_in_inbox, sensitive)
-         VALUES (?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?, ?, ?, ?)`,
-        id,
-        seq,
-        displayName,
-        description,
-        label.enabled ? 1 : 0,
-        label.trustImplying ? 1 : 0,
-        ctx.now,
-        ctx.now,
-        newEtag(ctx.now),
-        label.keepInInbox ? 1 : 0,
-        label.sensitive ? 1 : 0,
-      );
-      return labelOut(ctx, existingLabel(ctx, id));
-    });
-    // In live mode with a write grant the label is created in Gmail at once; otherwise before its first write. Never
-    // over a Gmail label of its path: it then stays pending, its name taken (writes.ts ensureGmailLabel).
-    const row = ctx.store.label(id);
-    if (row !== undefined && row.gmail_state === 'pending' && ownerWritesAllowed(ctx)) {
-      const client = await ctx.gmail();
-      if (client !== 'not_configured' && client !== 'stopped') {
-        try {
-          await ensureGmailLabel(writeContext(ctx, client), row);
-          return labelOut(ctx, existingLabel(ctx, id));
-        } catch {
-          // Stays pending; the first write that needs it tries again.
-        }
-      }
-    }
-    return created;
-  },
-
-  async updateLabel(request, ctx) {
-    const id = idOf(request.label?.name ?? '', 'labels');
-    const paths = maskPaths(request.updateMask);
-    const has = (field: string) => paths === '*' || paths.includes(field);
-    const label = request.label ?? bad('label is required');
-    return onceAsync(ctx, request.requestId, RPC.updateLabel, `labels/${id}`, async () => {
-      const before = existingLabel(ctx, id);
-      labelEtag(ctx, before, label.etag);
-      const displayName = has('display_name') ? checkDisplayName(ctx, label.displayName, id) : before.display_name;
-      const description = has('description') ? checkDescription(label.description) : before.description;
-      if (displayName !== before.display_name) {
-        if (
-          ctx.store.one(`SELECT 1 AS x FROM labels WHERE display_name = ? AND id != ?`, displayName, id) !== undefined
-        )
-          throw sortError('LABEL_EXISTS');
-        // A linked label is renamed in Gmail first: its name is how the owner sees it there.
-        if (before.gmail_state === 'linked' && before.gmail_id !== null)
-          await renameInGmail(ctx, before, before.gmail_id, displayName);
-      }
-      return ctx.transact(() => {
-        const { store } = ctx;
-        // A new path may be free in Gmail: the next write that needs the label looks again.
-        if (displayName !== before.display_name)
-          store.run(`UPDATE labels SET gmail_name_taken = 0, problem = '' WHERE id = ?`, id);
-        store.run(
-          `UPDATE labels SET display_name = ?, description = ?, enabled = ?, trust = ?, desc_version = desc_version + ?, update_time = ?, etag = ?, keep_in_inbox = ?,
-             sensitive = ? WHERE id = ?`,
-          displayName,
-          description,
-          (has('enabled') ? label.enabled : before.enabled === 1) ? 1 : 0,
-          (has('trust_implying') ? label.trustImplying : before.trust === 1) ? 1 : 0,
-          description !== before.description ? 1 : 0,
-          ctx.now,
-          newEtag(ctx.now),
-          (has('keep_in_inbox') ? label.keepInInbox : before.keep_in_inbox === 1) ? 1 : 0,
-          (has('sensitive') ? label.sensitive : before.sensitive === 1) ? 1 : 0,
-          id,
-        );
-        // A label turned sensitive keeps no historical example: the ones it has go now, embeddings and all, so their
-        // summaries do not outlive the 14 days of content.
-        if (has('sensitive') && label.sensitive && before.sensitive === 0) deleteExamplesOfLabel(store, id);
-        return labelOut(ctx, existingLabel(ctx, id));
-      });
-    });
-  },
-
-  deleteLabel(request, ctx) {
-    const id = idOf(request.name, 'labels');
-    return Promise.resolve(
-      once(ctx, request.requestId, RPC.deleteLabel, `labels/${id}`, () => {
-        const { store } = ctx;
-        const row = existingLabel(ctx, id);
-        if (request.etag !== '' && request.etag !== row.etag)
-          throw sortError('ETAG_MISMATCH', [{ schema: LabelSchema, message: labelOut(ctx, row) }]);
-        store.run(`DELETE FROM labels WHERE id = ?`, id);
-        // Retired: decisions, review items, the ledger and the old flow counters keep naming it, so no new label may
-        // take the ID and inherit that history (its report, its sender history).
-        store.run(`INSERT OR REPLACE INTO retired_labels (id, retire_time) VALUES (?, ?)`, id, ctx.now);
-        store.run(`DELETE FROM trusted_domains WHERE label_id = ?`, id);
-        deleteExamplesOfLabel(store, id);
-        // The Gmail label and its mails stay as they are. Its ledger entries can no longer be undone from here (the
-        // label is not owned any more, so the guard would refuse): writes not made fail, undos not made stand.
-        store.run(
-          `UPDATE ledger SET state = 'failed', last_code = 'label_deleted' WHERE label_id = ? AND state = 'intended'`,
-          id,
-        );
-        store.run(
-          `UPDATE ledger SET state = 'applied', last_code = 'label_deleted' WHERE label_id = ? AND state = 'undo_intended'`,
-          id,
-        );
-        return create(EmptySchema, {});
-      }),
-    );
-  },
-
-  async syncLabels(request, ctx) {
-    return onceAsync(ctx, request.requestId, RPC.syncLabels, 'labels', async () => {
-      const client = await gmailFor(ctx);
-      let gmailLabels;
-      try {
-        gmailLabels = await client.labels();
-      } catch (error) {
-        throw gmailError(error);
-      }
-      return ctx.transact(() => {
-        const counts = syncLabelRows(ctx.store, gmailLabels, ctx.now);
-        return create(SyncLabelsResponseSchema, {
-          labels: labelsOut(ctx.store, ctx.store.labels()),
-          linkedCount: counts.linked,
-          renamedCount: counts.renamed,
-          missingCount: counts.missing,
-        });
-      });
-    });
-  },
-
-  removeTrustedDomain(request, ctx) {
-    const id = idOf(request.name, 'labels');
-    return Promise.resolve(
-      once(ctx, request.requestId, RPC.removeTrustedDomain, `labels/${id}`, () => {
-        const { store } = ctx;
-        const row = existingLabel(ctx, id);
-        labelEtag(ctx, row, request.etag);
-        if (store.run(`DELETE FROM trusted_domains WHERE label_id = ? AND domain = ?`, id, request.domain) === 0)
-          notFound();
-        store.touchLabel(id, ctx.now);
-        return labelOut(ctx, existingLabel(ctx, id));
-      }),
-    );
-  },
-
-  // review
-
-  listReviewItems(request, ctx) {
-    const size = pageSize(request.pageSize, PAGE);
-    const before = cursorOf(bad, request.pageToken, {}, stringCursor);
-    // With each item, what its decision says of the sender (one read): the domain a trust label's answer would teach.
-    type Row = ReviewRow & { dmarc: number | null; sender_domain: string | null; suspicious: number | null };
-    const rows = ctx.store.all<Row>(
-      `SELECT r.*, d.dmarc, d.sender_domain, d.suspicious FROM review r LEFT JOIN decisions d ON d.message_id = r.message_id
-       WHERE r.state = 'pending' AND r.id < ? ORDER BY r.id DESC LIMIT ?`,
-      before ?? '￿',
-      size + 1,
-    );
-    const page = rows.slice(0, size);
-    const last = page[page.length - 1];
-    return Promise.resolve(
-      create(ListReviewItemsResponseSchema, {
-        reviewItems: page.map((row) => reviewMessage(canonicalReview(ctx.store, row))),
-        nextPageToken: rows.length > size && last !== undefined ? encodePageToken(last.id, {}) : '',
-      }),
-    );
-  },
-
-  getReviewItem(request, ctx) {
-    return Promise.resolve(reviewOut(ctx, ctx.store.review(idOf(request.name, 'reviewItems')) ?? notFound()));
-  },
-
-  async resolveReviewItem(request, ctx) {
-    const id = idOf(request.name, 'reviewItems');
-    const chosen = request.label === '' ? null : idOf(request.label, 'labels');
-    let ids: string[] = [];
-    const answer = once(ctx, request.requestId, RPC.resolveReviewItem, `reviewItems/${id}`, () => {
-      const { item, decision } = pendingItem(ctx, request.name);
-      if (chosen !== null) existingLabel(ctx, chosen);
-      ids = choose(ctx, item, decision, chosen);
-      return reviewOut(ctx, ctx.store.review(id) ?? notFound());
-    });
-    await flush(ctx, ids);
-    return answer;
-  },
-
-  skipReviewItem(request, ctx) {
-    const id = idOf(request.name, 'reviewItems');
-    return Promise.resolve(
-      once(ctx, request.requestId, RPC.skipReviewItem, `reviewItems/${id}`, () => {
-        const { item } = pendingItem(ctx, request.name);
-        ctx.store.run(`UPDATE review SET state = 'skipped', resolve_time = ? WHERE id = ?`, ctx.now, item.id);
-        return reviewOut(ctx, ctx.store.review(id) ?? notFound());
-      }),
-    );
-  },
-
-  // examples
-
-  listExamples(request, ctx) {
-    const size = pageSize(request.pageSize, PAGE);
-    const label = request.label === '' ? '' : ctx.store.canonicalLabelId(idOf(request.label, 'labels'));
-    const before = cursorOf(bad, request.pageToken, { label }, stringCursor) ?? '￿';
-    type Row = {
-      id: string;
-      label_id: string;
-      summary: string;
-      origin: 'correction' | 'confirmation' | 'weak_accept';
-      message_id: string | null;
-      create_time: number;
-      embedded: number;
-    };
-    const select = `SELECT id, label_id, summary, origin, message_id, create_time, embedding IS NOT NULL AS embedded FROM examples`;
-    const rows =
-      label === ''
-        ? ctx.store.all<Row>(`${select} WHERE id < ? ORDER BY id DESC LIMIT ?`, before, size + 1)
-        : ctx.store.all<Row>(
-            `${select} WHERE label_id = ? AND id < ? ORDER BY id DESC LIMIT ?`,
-            label,
-            before,
-            size + 1,
-          );
-    const page = rows.slice(0, size);
-    const last = page[page.length - 1];
-    return Promise.resolve(
-      create(ListExamplesResponseSchema, {
-        examples: page.map(exampleMessage),
-        nextPageToken: rows.length > size && last !== undefined ? encodePageToken(last.id, { label }) : '',
-      }),
-    );
-  },
-
-  getExample(request, ctx) {
-    const row = ctx.store.one<{
-      id: string;
-      label_id: string;
-      summary: string;
-      origin: 'correction' | 'confirmation' | 'weak_accept';
-      message_id: string | null;
-      create_time: number;
-      embedded: number;
-    }>(
-      `SELECT id, label_id, summary, origin, message_id, create_time, embedding IS NOT NULL AS embedded FROM examples WHERE id = ?`,
-      idOf(request.name, 'examples'),
-    );
-    return Promise.resolve(exampleMessage(row ?? notFound()));
-  },
-
-  deleteExample(request, ctx) {
-    const id = idOf(request.name, 'examples');
-    return Promise.resolve(
-      once(ctx, request.requestId, RPC.deleteExample, `examples/${id}`, () => {
-        if (!deleteExample(ctx.store, id)) notFound();
-        return create(EmptySchema, {});
-      }),
-    );
+    return Promise.resolve(labelMessage(existingLabel(ctx, ctx.store.canonicalLabelId(idOf(request.name, 'labels')))));
   },
 
   // the ledger
@@ -911,12 +454,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
   getLabelReport(request, ctx) {
     if (request.name !== 'labelReport') notFound();
     return Promise.resolve(labelReport(ctx));
-  },
-
-  getReplayEvaluation(request, ctx) {
-    if (request.name !== 'replayEvaluation') notFound();
-    const summary = replaySummary(ctx.store);
-    return Promise.resolve(replayMessage(summary ?? notFound()));
   },
 
   async getServiceStatus(request, ctx) {

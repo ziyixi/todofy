@@ -1,6 +1,5 @@
-// The review queue (mailsort/docs/design.md §5): the few uncertain mails a day the model could not decide, at most a
-// daily quota, which the owner answers with a label, "none of them" or a skip. Every answer is a verdict and, with a
-// label, an example.
+// The ledger of Gmail writes (mailsort/docs/design.md §7): the intent is recorded first, then the write, then its
+// outcome. The file keeps its name so the generated import path stays unchanged.
 
 syntax = "proto3";
 
@@ -13,112 +12,6 @@ import "google/protobuf/timestamp.proto";
 option java_multiple_files = true;
 option java_outer_classname = "ReviewProto";
 option java_package = "science.ziyixi.mailsort.ui.v2";
-
-// One uncertain mail waiting for the owner. Its subject and sender are masked (addresses, long digit runs and URLs
-// replaced) and kept at most 14 days; then the item leaves the queue unanswered.
-message ReviewItem {
-  option (google.api.resource) = {
-    type: "sort.ziyixi.science/ReviewItem"
-    pattern: "reviewItems/{review_item}"
-    singular: "reviewItem"
-    plural: "reviewItems"
-  };
-
-  // The item's lifecycle (AIP-216).
-  enum State {
-    // Never written.
-    STATE_UNSPECIFIED = 0;
-    // Waiting for the owner.
-    STATE_PENDING = 1;
-    // The owner chose a label, or none of them (ResolveReviewItem).
-    STATE_RESOLVED = 2;
-    // The owner skipped it.
-    STATE_SKIPPED = 3;
-  }
-
-  // reviewItems/{review_item}: an ID the Worker makes.
-  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The item's lifecycle.
-  State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The masked subject (at most 200 characters).
-  string subject = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The sender's display name and domain, masked (at most 120 characters).
-  string sender = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The model's three most likely options, the most likely first; an empty label is "none of them".
-  repeated Candidate candidates = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Why the model was uncertain: `low_confidence` (no option was likely enough), `views_disagree` (its two
-  // readings chose different labels), `suspicious` (it may be phishing), `untrusted_sender` (a trust label for a
-  // sender that is not authenticated or not among the label's trusted domains), `model_unavailable`. More may
-  // come (shown as the code).
-  string reason = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The label the owner chose (RESOLVED); empty for "none of them" and while pending.
-  string resolved_label = 7 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
-  ];
-  // When Gmail received the mail.
-  google.protobuf.Timestamp receive_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When the item entered the queue.
-  google.protobuf.Timestamp create_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When the owner resolved or skipped it.
-  google.protobuf.Timestamp resolve_time = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // While pending: the From domain that an answer with a trust label (`Label.trust_implying`) adds to that label's
-  // trusted domains, unless the label lists it already. Set only for a sender that passed DMARC aligned with its
-  // From domain, when the domain is not a public mailbox provider's (gmail.com, qq.com, ...) and the model did not
-  // find the mail suspicious; empty when no answer teaches a domain. The UI names it before such an answer.
-  string teachable_domain = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// One of a decision's most likely options.
-message Candidate {
-  // The label, or empty for "none of them".
-  string label = 1 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
-  ];
-  // Its probability, 0 to 1.
-  double probability = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// A corrected or confirmed mail kept as a few-shot example (mailsort/docs/design.md §6): a short masked summary
-// and its embedding. Kept until deleted (DeleteExample), or until its correction is withdrawn or its label deleted;
-// not cleared after 14 days like a decision's content.
-message Example {
-  option (google.api.resource) = {
-    type: "sort.ziyixi.science/Example"
-    pattern: "examples/{example}"
-    singular: "example"
-    plural: "examples"
-  };
-
-  // Where an example comes from.
-  enum Origin {
-    // Never written.
-    ORIGIN_UNSPECIFIED = 0;
-    // The owner moved the mail to another label in Gmail, or chose another label than the decided one.
-    ORIGIN_CORRECTION = 1;
-    // The owner chose the label the decision had, in the review queue or in Gmail.
-    ORIGIN_CONFIRMATION = 2;
-    // The label stayed untouched for 3 days after the Worker applied it (a weaker example).
-    ORIGIN_WEAK_ACCEPT = 3;
-  }
-
-  // examples/{example}: an ID the Worker makes.
-  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The example's label.
-  string label = 2 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
-  ];
-  // The masked summary the model reads (at most 200 characters).
-  string summary = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Where it comes from.
-  Origin origin = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Its embedding is stored; until then it is not used as a neighbour.
-  bool embedded = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When it was made.
-  google.protobuf.Timestamp create_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
 
 // One Gmail write by mailsort (mailsort/docs/design.md §7): the intent is recorded first, then the write, then its
 // outcome. Undo removes exactly what the entry added (and restores INBOX when it archived).
@@ -155,7 +48,7 @@ message LedgerEntry {
   ];
   // It also removed INBOX (archived the mail). UNREAD is never touched.
   bool archived = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // `auto` (a confident decision) or `owner` (a review-queue choice).
+  // `auto` (a confident decision) or `owner` (from retired review choices).
   string origin = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The entry's lifecycle.
   State state = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -166,7 +59,7 @@ message LedgerEntry {
   // When it was undone.
   google.protobuf.Timestamp undo_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
   // UndoLedgerEntry would be accepted: the label is still on the mail as mailsort put it (applied, not changed by
-  // the owner in Gmail since), and the label is still the app's (not deleted here, not missing in Gmail).
+  // the owner in Gmail since), and the label is still the app's (not missing in Gmail).
   bool undoable = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The mail's masked subject, while the decision's content is kept (14 days); empty after.
   string subject = 11 [(google.api.field_behavior) = OUTPUT_ONLY];

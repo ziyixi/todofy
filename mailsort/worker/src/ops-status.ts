@@ -195,7 +195,6 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
         decided_today: usage.decided,
         applied_today: usage.applied,
         unsure_today: usage.unsure,
-        review_pending: store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`),
         pending: store.count(`SELECT count(*) AS n FROM pending`),
         gmail_calls_today: usage.gmail_calls,
         claude_spent_usd: claude.cost_micros / 1_000_000,

@@ -59,6 +59,10 @@ message Settings {
 
 // One label's share of the last 7 days of decisions.
 message LabelCount {
+  // Retired with the review queue.
+  reserved 4, 6;
+  reserved "review_correction_count", "shown_count";
+
   // The label.
   string label = 1 [
     (google.api.field_behavior) = OUTPUT_ONLY,
@@ -69,12 +73,8 @@ message LabelCount {
   // Decisions of this label (confident, or the most likely option of an uncertain one) whose label the owner
   // changed in Gmail: moved to another label, or removed.
   int32 gmail_correction_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Decisions of this label (as above) the owner answered with another label, or none, in the review queue.
-  int32 review_correction_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Uncertain decisions whose most likely option was this label.
   int32 unsure_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Of those, shown in the review queue.
-  int32 shown_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Subset of auto_count assigned conservatively to P1 after an uncertain or no-match model answer.
   // Absent from an older server response; zero means none were fallback assignments.
   optional int32 fallback_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -82,6 +82,10 @@ message LabelCount {
 
 // What the decisions of the last 7 days (UTC, today included) came to, per label. A singleton.
 message LabelReport {
+  // Retired with the review queue.
+  reserved 7;
+  reserved "shown_count";
+
   option (google.api.resource) = {
     type: "sort.ziyixi.science/LabelReport"
     pattern: "labelReport"
@@ -101,8 +105,6 @@ message LabelReport {
   int32 no_label_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Of those, uncertain.
   int32 unsure_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Of the uncertain ones, shown in the review queue.
-  int32 shown_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Subset of auto_count assigned conservatively to P1; not a direct urgency prediction.
   // Absent from an older server response.
   optional int32 fallback_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -110,6 +112,10 @@ message LabelReport {
 
 // The pipeline's state: codes, counts and times only. A singleton.
 message ServiceStatus {
+  // Retired with the review queue and the example store.
+  reserved 9, 19;
+  reserved "review_count", "unembedded_example_count";
+
   option (google.api.resource) = {
     type: "sort.ziyixi.science/ServiceStatus"
     pattern: "serviceStatus"
@@ -146,13 +152,11 @@ message ServiceStatus {
   int32 pending_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Mails waiting for a free model quota (deferred, not failed).
   int32 deferred_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Review items waiting for the owner.
-  int32 review_count = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Mails decided today (UTC).
   int32 decided_today_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Labels applied in Gmail today.
   int32 applied_today_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Uncertain decisions today (shown in the review queue or not).
+  // Uncertain decisions today.
   int32 unsure_today_count = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Requests to Google today.
   int32 gmail_call_today_count = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -166,8 +170,6 @@ message ServiceStatus {
   string decision_model = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Retired Workers AI quota state: no longer reported.
   bool ai_quota_exhausted = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Retired embedding backlog: no longer reported.
-  int32 unembedded_example_count = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The last few error codes (newest first, at most 8), e.g. `gmail_429`, `ai_unavailable`.
   repeated string recent_error_codes = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The deployed commit.
@@ -333,10 +335,9 @@ enum Mode {
   MODE_UNSPECIFIED = 0;
   // Nothing is read from Gmail or decided.
   MODE_OFF = 1;
-  // Mail is read and decided; confident decisions are only recorded and counted, and uncertain ones may be
-  // asked in the review queue. Nothing is written to Gmail.
+  // Mail is read and decided; confident decisions are only recorded and counted. Nothing is written to Gmail.
   MODE_SHADOW = 2;
   // Confident decisions of enabled labels are applied in Gmail (the label added, INBOX removed unless the label
-  // keeps it; UNREAD never touched), and so are the owner's review choices.
+  // keeps it; UNREAD never touched).
   MODE_LIVE = 3;
 }

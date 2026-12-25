@@ -1,23 +1,18 @@
 /**
  * The owner's verdicts on decisions (../../docs/design.md §6): the report's corrections.
  *
- * Verdicts come from two places. The review queue's choices; and Gmail itself, read from the history's
- * labelAdded/labelRemoved records on mails mailsort decided: the owned labels a mail carries now are compared with what
- * mailsort did. Moving an applied mail from one owned label to another is a correction to the new one, removing the
- * label only is a correction to "none", putting it back withdraws the correction; adding an owned label to a mail
- * mailsort left (a label only recorded in shadow mode, an uncertain mail, a confident none) is a confirmation (the
- * decided label) or a correction (another). Mailsort's own writes change `current_labels` when they are made, so
- * their history records change nothing.
- *
- * Verdicts no longer make learning examples: nothing reads them. A historical example stays until the owner deletes it;
- * a withdrawn verdict, or the choice that no label fits, still deletes the mail's own.
+ * Verdicts come from Gmail itself, read from the history's labelAdded/labelRemoved records on mails mailsort decided:
+ * the owned labels a mail carries now are compared with what mailsort did. Moving an applied mail from one owned label
+ * to another is a correction to the new one, removing the label only is a correction to "none", putting it back
+ * withdraws the correction; adding an owned label to a mail mailsort left (a label only recorded in shadow mode, an
+ * uncertain mail, a confident none) is a confirmation (the decided label) or a correction (another). Mailsort's own
+ * writes change `current_labels` when they are made, so their history records change nothing.
  */
 import { canonicalDecision, effectiveLedgerRow, isMergeFeedback } from './label-identity.ts';
-import { deleteExampleOf } from './examples.ts';
 import type { DecisionRow, LedgerRow, Store } from './store.ts';
 import { PRIORITY_IDS, priorityStartedAt } from './priority.ts';
 
-export type VerdictSource = 'review' | 'gmail' | 'auto';
+export type VerdictSource = 'gmail' | 'auto';
 
 function labelsOf(row: DecisionRow): string[] {
   try {
@@ -37,8 +32,7 @@ export function setCurrentLabels(store: Store, messageId: string, labels: readon
 }
 
 /**
- * Records the owner's choice for a decided mail: `chosen` is a label ID or null ("none of them", which also deletes the
- * mail's historical example). Resolves a pending review item of the mail.
+ * Records the owner's choice for a decided mail: `chosen` is a label ID or null ("none of them").
  */
 export function setVerdict(
   store: Store,
@@ -64,31 +58,14 @@ export function setVerdict(
     now,
     row.message_id,
   );
-  if (chosen === null) deleteExampleOf(store, row.message_id);
-  const review = store.pendingReviewOf(row.message_id);
-  if (review !== undefined) {
-    // `confirmed` when the owner chose the model's most likely label, else `corrected`: both are resolved.
-    const state =
-      (review.suggested_label === null ? null : store.canonicalLabelId(review.suggested_label)) === chosen
-        ? 'confirmed'
-        : 'corrected';
-    store.run(
-      `UPDATE review SET state = ?, resolved_label = ?, resolve_time = ? WHERE id = ?`,
-      state,
-      chosen,
-      now,
-      review.id,
-    );
-  }
 }
 
-/** Withdraws a verdict (the owner undid their own change in Gmail): no verdict, no historical example. */
+/** Withdraws a verdict (the owner undid their own change in Gmail). */
 export function withdrawVerdict(store: Store, row: DecisionRow): void {
   store.run(
     `UPDATE decisions SET verdict = NULL, verdict_label = NULL, verdict_source = NULL, verdict_at = NULL WHERE message_id = ?`,
     row.message_id,
   );
-  deleteExampleOf(store, row.message_id);
 }
 
 /**
@@ -164,10 +141,7 @@ function judge(store: Store, row: DecisionRow, now: number): void {
     return;
   }
   const chosen = others[0] ?? null;
-  // A new verdict, unless Gmail's is recorded already or it is the owner's review choice: written to Gmail in live mode,
-  // that comes back from the history as a label change, the same verdict, which keeps its source and time (the sender
-  // history counts it from then).
-  if (row.verdict_label !== chosen || (row.verdict_source !== 'gmail' && row.verdict_source !== 'review'))
-    setVerdict(store, row, chosen, 'gmail', now);
+  // A new verdict, unless Gmail's is recorded already.
+  if (row.verdict_label !== chosen || row.verdict_source !== 'gmail') setVerdict(store, row, chosen, 'gmail', now);
   if (standing && chosen !== applied) store.run(`UPDATE ledger SET superseded = 1 WHERE id = ?`, ledger.id);
 }

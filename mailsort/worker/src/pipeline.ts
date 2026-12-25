@@ -1,7 +1,7 @@
 /**
  * Bounded alarm pass: retain content, wait for priority setup, sync Gmail history, learn current priority feedback,
  * retry ledger writes, and classify each new message independently. P1 stays in Inbox, P2-P4 are archived.
- * The selected engine classifies a bounded batch in one request. Historical learning and replay remain readable.
+ * The selected engine classifies a bounded batch in one request.
  * Existing write gates and Gmail request limits apply to every step.
  */
 import { AiError, outageWaitMs } from '@ziyixi/ai-kit';
@@ -335,9 +335,8 @@ export function writesLive(store: Store, ceiling: ModeName): boolean {
 
 /**
  * The alarm's gate (writes.ts WriteGate), asked right before each `intended` row goes to Gmail, whether the row is
- * this pass's or a retry of an earlier one. Every row needs live in force and a write grant. An auto row also needs
- * its label enabled and stays within the caps:
- * reaching the daily or run cap keeps its intent waiting for a later eligible pass. An owner's row (a review choice whose first try failed) is not capped.
+ * this pass's or a retry of an earlier one. Every row needs live in force, a write grant, and an enabled label, and
+ * stays within the caps: reaching the daily or run cap keeps its intent waiting for a later eligible pass.
  */
 export function alarmGate(
   store: Store,
@@ -353,7 +352,6 @@ export function alarmGate(
       if (!writesLive(store, ceiling) || full || counter.runWrites >= settings.runWriteLimit) return 'wait';
     }
     if (!writesLive(store, ceiling)) return 'mode_changed';
-    if (row.origin === 'owner') return null;
     if (label.enabled !== 1) return 'label_disabled';
     const settings = readSettings(store);
     const at = now();

@@ -20,8 +20,8 @@ worker_tests(
             "//mailsort/tools:backup-restore",
             "//mailsort/worker:wrangler",
         ],
-        # One mail's lifecycle against the cases of contracts/mailsort-lifecycle-v1, built by Lean as well.
-        "runtime/lifecycle-contract.test.ts": ["//contracts/mailsort-lifecycle-v1:cases"],
+        # One mail's lifecycle against the cases of contracts/mailsort-lifecycle-v2, built by Lean as well.
+        "runtime/lifecycle-contract.test.ts": ["//contracts/mailsort-lifecycle-v2:cases"],
     },
     npm = ["smol-toml"],
     vitest = vitest.vitest_test,

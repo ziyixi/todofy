@@ -324,7 +324,7 @@ the status's `live`, `sorting_off` and `mode_limited` modes show the mode in for
 in effect until a status taken after it has `sorting_off` false (`effect_mode` in the declaration). The settings row is
 backed up and restored like every owner setting.
 
-Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
+Counters: `decided_today`, `applied_today`, `unsure_today`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
 `claude_cache_write_tokens`, `claude_cache_read_tokens`, `claude_output_tokens`, optional `claude_thinking_tokens`,
 `backup_age_seconds` once known, `restore_drill_age_hours` once a drill passed, the second copy's (§3l), and while a
