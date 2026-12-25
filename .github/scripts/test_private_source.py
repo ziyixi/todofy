@@ -373,13 +373,13 @@ def reply(status=200, document=None, headers=None, body=None):
 class GitHubReads(unittest.TestCase):
     PATH = BASE + "/deployments?environment=private&per_page=100"
 
-    def read(self, *responses):
+    def read(self, *responses, path=None):
         sleeps = []
         opener = urllib.request.build_opener(private_source._NoRedirect, urllib.request.ProxyHandler({}))
         with Service(responses) as service:
             api = private_source.GitHub("synthetic-token", base=service.url, opener=opener, sleep=sleeps.append)
             try:
-                result = api(self.PATH)
+                result = api(path or self.PATH)
             except Refused as refused:
                 result = str(refused)
         return result, service.requests, sleeps
@@ -402,6 +402,21 @@ class GitHubReads(unittest.TestCase):
         for status in (404, 401, 403, 422):
             with self.subTest(status=status):
                 result, requests, sleeps = self.read(reply(status, body=b"{}"))
+                self.assertEqual((result, len(requests), sleeps), ("PRIVATE_SOURCE_UNAVAILABLE", 1, []))
+
+    def test_actions_run_jobs_404_is_retried(self):
+        jobs_path = BASE + "/actions/runs/99/jobs?filter=latest&per_page=100&page=1"
+        result, requests, sleeps = self.read(
+            reply(404, body=b"{}"), reply(404, body=b"{}"), reply(document={"jobs": []}), path=jobs_path
+        )
+        self.assertEqual((result, len(requests), sleeps), ({"jobs": []}, 3, [2, 5]))
+
+        result, requests, sleeps = self.read(*[reply(404, body=b"{}")] * 4, path=jobs_path)
+        self.assertEqual((result, len(requests), sleeps), ("PRIVATE_SOURCE_UNAVAILABLE", 4, [2, 5, 15]))
+
+        for status in (401, 403, 422):
+            with self.subTest(status=status):
+                result, requests, sleeps = self.read(reply(status, body=b"{}"), path=jobs_path)
                 self.assertEqual((result, len(requests), sleeps), ("PRIVATE_SOURCE_UNAVAILABLE", 1, []))
 
     def test_a_redirect_is_refused_without_following_it(self):

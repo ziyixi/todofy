@@ -56,6 +56,10 @@ PUBLISH_JOB = "newsletter image"
 # within seven seconds still failed one run in sixty on 2026-12-04.
 RETRY_DELAYS = (2, 5, 15, 30)
 RETRY_STATUSES = frozenset({500, 502, 503, 504})
+# Freshly created or completed Actions runs can briefly return 404 on `/jobs`
+# while GitHub's jobs index catches up (observed 2026-12-25); every other 404
+# stays an immediate refusal or allowed missing ref.
+ACTIONS_RUN_JOBS = re.compile(r"/actions/runs/[1-9][0-9]*/jobs(?:\?.*)?\Z")
 # Job listings at 100 per page took over 8 s for a heavy run and sometimes
 # answered 502; six pages of 50 keep the same 300-job bound.
 JOB_PAGE_SIZE = 50
@@ -101,6 +105,20 @@ def sha(value: object) -> str:
     return value
 
 
+def _retryable_http(
+    method: str, path: str, code: int, *, missing: bool
+) -> bool:
+    """Whether a failed GET status should be retried after backoff."""
+    if code in RETRY_STATUSES:
+        return True
+    return (
+        method == "GET"
+        and not missing
+        and code == 404
+        and ACTIONS_RUN_JOBS.fullmatch(path) is not None
+    )
+
+
 class GitHub:
     """Bound repository API requests without redirects or inherited proxies."""
 
@@ -134,8 +152,9 @@ class GitHub:
 
         JSON shapes vary by endpoint and remain untrusted until callers check
         the required fields. HTTP errors never include response text or tokens.
-        Only a GET is retried, on a 5xx gateway or server error or a lost
-        connection; POST and PATCH are single attempts.
+        Only a GET is retried, on a 5xx gateway or server error, a transient
+        404 on `/actions/runs/<id>/jobs`, or a lost connection; POST and PATCH
+        are single attempts.
         """
         if (
             method not in {"GET", "POST", "PATCH"}
@@ -172,7 +191,9 @@ class GitHub:
             except error.HTTPError as exc:
                 if missing and exc.code == 404:
                     return None
-                if not waits or exc.code not in RETRY_STATUSES:
+                if not waits or not _retryable_http(
+                    method, path, exc.code, missing=missing
+                ):
                     raise ReleaseError(
                         f"GitHub release request failed (HTTP {exc.code})"
                     ) from None
