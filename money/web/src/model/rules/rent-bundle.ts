@@ -4,13 +4,23 @@
  * across accounts within the same settlement window, and cleanly recovers months missing 1 or 2 sub-lines so every
  * month's rent enters spending once without leaving negative "Other" or uncategorized leftovers.
  */
-import { accountKey, daysBetween, median, normalizeMerchant, SPENDING, type ClassifiedEntry } from './types.ts';
+import {
+  accountKey,
+  daysBetween,
+  median,
+  normalizeMerchant,
+  SPENDING,
+  TRANSFER,
+  type ClassifiedEntry,
+} from './types.ts';
 
 const RENT_TEXT = /\brent\b|房租/i;
 const OTHER_CATEGORY = /^(?:other|misc|miscellaneous|其他)$/i;
 const MAX_BUNDLE_DAYS = 10;
 const MIN_LEARNED_RENT_CENTS = 50_000;
 const DAY_OF_MONTH_TOLERANCE = 7;
+const CROSS_ACCOUNT_DUP_DAYS = 5;
+const CROSS_ACCOUNT_DUP_TOLERANCE = 0.02;
 
 function isRentRow(entry: ClassifiedEntry): boolean {
   if (entry.excluded || entry.kind !== SPENDING || entry.amountCents <= 0) return false;
@@ -315,6 +325,83 @@ function mergePartialRentRows(entries: readonly ClassifiedEntry[], state: Bundle
   }
 }
 
+interface RentDupCandidate {
+  readonly first: number;
+  readonly second: number;
+  readonly amountDiff: number;
+  readonly dayDiff: number;
+}
+
+function crossAccountRentCandidate(
+  rows: readonly ClassifiedEntry[],
+  first: number,
+  second: number,
+): RentDupCandidate | null {
+  const left = rows[first];
+  const right = rows[second];
+  if (left === undefined || right === undefined) return null;
+  if (accountKey(left.account, left.accountEnding) === accountKey(right.account, right.accountEnding)) return null;
+  const dayDiff = Math.abs(daysBetween(left.day, right.day));
+  if (dayDiff > CROSS_ACCOUNT_DUP_DAYS) return null;
+  const amountDiff = Math.abs(left.amountCents - right.amountCents);
+  const limit = Math.round(Math.max(left.amountCents, right.amountCents) * CROSS_ACCOUNT_DUP_TOLERANCE);
+  return amountDiff <= limit ? { first, second, amountDiff, dayDiff } : null;
+}
+
+function selectDuplicateRentIndices(
+  rows: readonly ClassifiedEntry[],
+  candidates: readonly RentDupCandidate[],
+): Set<number> {
+  const paired = new Set<number>();
+  const duplicates = new Set<number>();
+  for (const { first, second } of candidates) {
+    if (paired.has(first) || paired.has(second)) continue;
+    paired.add(first);
+    paired.add(second);
+    const left = rows[first];
+    const right = rows[second];
+    const keepSecond = left !== undefined && right !== undefined && left.category === '' && right.category !== '';
+    duplicates.add(keepSecond ? first : second);
+  }
+  return duplicates;
+}
+
+/**
+ * Pass 5: When both sides of a rent payment (e.g., card charge + checking debit) land as positive `Rent` rows on
+ * different accounts within 5 days and ±2%, keep one as spending and neutralize the duplicate leg so rent never
+ * double-counts. Two charges on the same account are never collapsed.
+ */
+function dedupeCrossAccountRent(rows: readonly ClassifiedEntry[]): ClassifiedEntry[] {
+  const rentIndices = rows.flatMap((entry, index) => (isRentRow(entry) ? [index] : []));
+  const candidates: RentDupCandidate[] = [];
+  for (let a = 0; a < rentIndices.length; a++) {
+    const first = rentIndices[a];
+    if (first === undefined) continue;
+    for (let b = a + 1; b < rentIndices.length; b++) {
+      const second = rentIndices[b];
+      if (second === undefined) continue;
+      const candidate = crossAccountRentCandidate(rows, first, second);
+      if (candidate !== null) candidates.push(candidate);
+    }
+  }
+  candidates.sort((a, b) => a.amountDiff - b.amountDiff || a.dayDiff - b.dayDiff || a.first - b.first);
+  const duplicates = selectDuplicateRentIndices(rows, candidates);
+  if (duplicates.size === 0) return [...rows];
+  return rows.map((entry, index) =>
+    duplicates.has(index)
+      ? {
+          ...entry,
+          kind: TRANSFER,
+          category: '',
+          parentCategory: '',
+          excluded: true,
+          skipMove: true,
+          rule: 'rent-bundle',
+        }
+      : entry,
+  );
+}
+
 /** Merges same-month rent sub-lines (same-account or cross-account, 1-3 lines) into one net rent spending row. */
 export function mergeRentBundles(entries: readonly ClassifiedEntry[]): ClassifiedEntry[] {
   const state: BundleState = { consumed: new Set<number>(), replacements: new Map(), consumedUncats: [] };
@@ -330,9 +417,10 @@ export function mergeRentBundles(entries: readonly ClassifiedEntry[]): Classifie
   // Pass 4: 1-line month missing both Rent and Other (recurring uncategorized rent ACH matching established profile).
   recoverStandaloneUncatRent(entries, state.consumed, state.replacements, profile);
 
-  return entries.flatMap((entry, index) => {
-    const merged = state.replacements.get(index);
-    if (merged !== undefined) return [merged];
+  const merged = entries.flatMap((entry, index) => {
+    const replacement = state.replacements.get(index);
+    if (replacement !== undefined) return [replacement];
     return state.consumed.has(index) ? [] : [entry];
   });
+  return dedupeCrossAccountRent(merged);
 }
