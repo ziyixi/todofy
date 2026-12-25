@@ -10,17 +10,17 @@ import {
   classifyLedger,
   type BalanceKind,
   type BalancePoint,
-  type BalanceTransferMatch,
   type ClassifiedEntry,
   type HoldingPoint,
   type ReviewItem,
 } from './rules/index.ts';
 
-export type { BalanceKind, BalancePoint, BalanceTransferMatch, HoldingPoint, ReviewItem } from './rules/index.ts';
+export type { BalanceKind, BalancePoint, HoldingPoint, ReviewItem } from './rules/index.ts';
 export {
   EQUITY_INCOME_NAME,
   EXACT_EQUITY_INCOME_NAME,
   EXACT_RETIREMENT_INCOME_NAME,
+  HEALTH_INCOME_NAME,
   RETIREMENT_INCOME_NAME,
   toBalancePoint,
   toHoldingPoint,
@@ -80,8 +80,8 @@ export interface Book {
   readonly review: readonly ReviewItem[];
   /** Known account kinds by display account name, derived from daily account balances. */
   readonly accountKinds: ReadonlyMap<string, BalanceKind>;
-  /** Cross-account balance and security transfers inferred from balances and holdings. */
-  readonly balanceTransfers: readonly BalanceTransferMatch[];
+  /** The first month with a balance of each kind of account: before it nothing says what such an account took in. */
+  readonly kindsSince: ReadonlyMap<BalanceKind, number>;
 }
 
 export const UNSORTED = '没有分类';
@@ -172,6 +172,12 @@ export function inRange(rows: readonly Row[], range: MonthRange): Row[] {
   return rows.filter((row) => within(row.month, range));
 }
 
+function firstMonths(balances: readonly BalancePoint[]): Map<BalanceKind, number> {
+  const months = new Map<BalanceKind, number>();
+  for (const { kind, day } of balances) months.set(kind, Math.min(months.get(kind) ?? Infinity, monthOf(day)));
+  return months;
+}
+
 export interface BookOptions {
   /** The ledger's first and last day. */
   readonly start: string;
@@ -210,7 +216,7 @@ export function makeBook(
     unsorted: spent.filter((row) => row.category === UNSORTED),
     review: classified.review,
     accountKinds: classified.accountKinds,
-    balanceTransfers: classified.balanceTransfers,
+    kindsSince: firstMonths(balances),
   };
 }
 

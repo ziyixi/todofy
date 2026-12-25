@@ -1,107 +1,164 @@
-/** Synthetic unit tests for Rule 5: cross-account balance drop/rise transfer inference. */
+/** Rule 5: where a transfer went when the ledger has one side of it, or none. Invented accounts and round numbers. */
+import { balancesOf, daysFrom, eachDay, entry } from '../../test/ledger.ts';
 import { inferBalanceTransfers } from './balance-transfers.ts';
-import { SPENDING, TRANSFER, type BalancePoint, type ClassifiedEntry } from './types.ts';
+import { INCOME, SPENDING, TRANSFER, type BalancePoint, type ClassifiedEntry } from './types.ts';
 
 const displayName = (account: string) => account;
+const infer = (entries: readonly ClassifiedEntry[], balances: readonly BalancePoint[]) =>
+  inferBalanceTransfers(entries, balances, displayName);
 
-describe('Rule 5: cross-account balance transfer inference', () => {
-  it('infers a transfer across accounts even when intermediate balance days are missing', () => {
-    const balances: BalancePoint[] = [
-      { day: '2026-04-01', account: 'Example Checking', accountEnding: '', kind: 'checking', balanceCents: 2_000_000 },
-      // Missing 04-02 and 04-03 on checking
-      { day: '2026-04-04', account: 'Example Checking', accountEnding: '', kind: 'checking', balanceCents: 1_500_000 },
-      {
-        day: '2026-04-02',
-        account: 'Example Brokerage',
-        accountEnding: '',
-        kind: 'investment',
-        balanceCents: 1_000_000,
-      },
-      // Missing 04-03 and 04-04 on brokerage
-      {
-        day: '2026-04-05',
-        account: 'Example Brokerage',
-        accountEnding: '',
-        kind: 'investment',
-        balanceCents: 1_502_000,
-      },
+const DAYS = daysFrom('2026-06-01', 40);
+/** A brokerage account that moves by up to 1.5% a day, with what was put into it from a day on. */
+function brokerage(account: string, put: Readonly<Record<string, number>>, opening = 10_000_000): BalancePoint[] {
+  let level = opening;
+  return balancesOf(
+    account,
+    'investment',
+    eachDay(DAYS, (day, index) => {
+      level += put[day] ?? 0;
+      return Math.round(level * (1 + [0, 0.006, -0.004, 0.008, -0.006, 0.003, -0.002][index % 7]!));
+    }),
+  );
+}
+const flat = (account: string, kind: BalancePoint['kind'], put: Readonly<Record<string, number>>, opening: number) => {
+  let level = opening;
+  return balancesOf(
+    account,
+    kind,
+    eachDay(DAYS, (day) => (level += put[day] ?? 0)),
+  );
+};
+const sent = (day: string, amountCents: number, merchant: string, more: Partial<ClassifiedEntry> = {}) =>
+  entry({ day, merchant, amountCents, kind: TRANSFER, ...more });
+
+describe('Rule 5: a transfer with one row', () => {
+  it('finds the account whose balance it changed, also when days are missing', () => {
+    const balances = [
+      ...balancesOf('Example Checking', 'checking', { '2026-04-01': 2_000_000, '2026-04-04': 1_500_000 }),
+      ...balancesOf('Example Brokerage', 'investment', { '2026-04-02': 1_000_000, '2026-04-05': 1_502_000 }),
     ];
-    const entries: ClassifiedEntry[] = [
-      {
-        day: '2026-04-03',
-        merchant: 'Online Debit 9981',
-        amountCents: 500_000,
-        kind: SPENDING,
-        category: '',
-        parentCategory: '',
-        account: 'Example Checking',
-        accountEnding: '',
-        excluded: false,
-      },
-    ];
-    const result = inferBalanceTransfers(entries, balances, displayName);
-    expect(result.matches).toHaveLength(1);
-    expect(result.matches[0]).toMatchObject({
-      fromDisplay: 'Example Checking',
-      toDisplay: 'Example Brokerage',
-    });
-    expect(result.entries[0]).toMatchObject({
+    const row = entry({ day: '2026-04-03', merchant: 'Online Debit 9981', amountCents: 500_000, kind: SPENDING });
+    const { entries, explainedDeltas } = infer([row], balances);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
       kind: TRANSFER,
       place: 'Example Brokerage',
       savingsKind: 'investment',
       rule: 'balance-transfers',
     });
-    expect(result.explainedDeltas.size).toBe(2);
+    // The brokerage's rise and the everyday account's own drop.
+    expect(explainedDeltas.size).toBe(2);
   });
 
-  it('creates a synthetic transfer when neither account has a transaction row for the matched move', () => {
-    const balances: BalancePoint[] = [
-      { day: '2026-05-01', account: 'Example Checking', accountEnding: '', kind: 'checking', balanceCents: 1_000_000 },
-      { day: '2026-05-02', account: 'Example Checking', accountEnding: '', kind: 'checking', balanceCents: 700_000 },
-      { day: '2026-05-01', account: 'Example Roth IRA', accountEnding: '', kind: 'roth_ira', balanceCents: 2_000_000 },
-      { day: '2026-05-04', account: 'Example Roth IRA', accountEnding: '', kind: 'roth_ira', balanceCents: 2_300_000 },
+  it('finds it days after the bank dated the row, and two rows of one name in one change', () => {
+    const balances = brokerage('Example Brokerage', { '2026-06-15': 1_000_000, '2026-06-28': 900_000 });
+    const rows = [
+      sent('2026-06-09', 1_000_000, 'Broker Moneyline'),
+      sent('2026-06-24', 400_000, 'Broker Moneyline'),
+      sent('2026-06-25', 500_000, 'Broker Moneyline'),
     ];
-    const result = inferBalanceTransfers([], balances, displayName);
-    expect(result.entries).toHaveLength(1);
-    expect(result.entries[0]).toMatchObject({
+    expect(infer(rows, balances).entries.map(({ place }) => place)).toEqual(Array(3).fill('Example Brokerage'));
+  });
+
+  it('does not take the payment of a card, a loan or another bill for one', () => {
+    const balances = brokerage('Example Brokerage', { '2026-06-15': 1_000_000 });
+    for (const merchant of ['Example Card Autopay', 'Online Payment 12345', 'Mortgage 12', 'Bill Pay Rent'])
+      expect(infer([sent('2026-06-14', 1_000_000, merchant)], balances).entries[0]?.place).toBeUndefined();
+    const rent = entry({
+      day: '2026-06-14',
+      merchant: 'Rent',
+      amountCents: 1_000_000,
+      kind: SPENDING,
+      category: '房租',
+    });
+    expect(infer([rent], balances).entries).toEqual([rent]);
+  });
+
+  it('does not take what was charged to a card for one', () => {
+    const balances = [
+      ...brokerage('Example Brokerage', { '2026-06-15': 350_000 }),
+      ...balancesOf('Example Card', 'credit', { '2026-06-13': 0, '2026-06-14': 350_000 }),
+    ];
+    const charge = entry({
+      day: '2026-06-14',
+      merchant: 'Example Homes',
+      amountCents: 350_000,
+      kind: SPENDING,
+      account: 'Example Card',
+    });
+    expect(infer([charge], balances).entries[0]).toEqual(charge);
+  });
+
+  it('leaves a small transfer alone where every day moves as much', () => {
+    const balances = brokerage('Example Brokerage', { '2026-06-15': 20_000 });
+    expect(infer([sent('2026-06-14', 20_000, 'Weekly Invest')], balances).entries[0]?.place).toBeUndefined();
+  });
+
+  it('sends a name that nearly always goes to one account there too when the balance does not show it', () => {
+    const put = { '2026-06-05': 900_000, '2026-06-15': 1_000_000, '2026-06-25': 1_100_000 };
+    const rows = [
+      sent('2026-06-04', 900_000, 'Broker Moneyline'),
+      sent('2026-06-14', 1_000_000, 'Broker Moneyline'),
+      sent('2026-06-24', 1_100_000, 'Broker Moneyline'),
+      sent('2026-07-01', 20_000, 'Broker Moneyline'),
+    ];
+    const { entries } = infer(rows, brokerage('Example Brokerage', put));
+    expect(entries.map(({ place }) => place)).toEqual(Array(4).fill('Example Brokerage'));
+  });
+
+  it('prefers the account of the institution that the transfer names', () => {
+    const put = { '2026-06-15': 700_000 };
+    const balances = [...brokerage('Alpha Individual', put), ...brokerage('Birchwood Individual', put)];
+    const { entries } = infer([sent('2026-06-14', 700_000, 'Birchwood Funds')], balances);
+    expect(entries[0]?.place).toBe('Birchwood Individual');
+  });
+
+  it('never sends the owner’s money to a 401(k) or into a stock plan', () => {
+    const balances = [
+      ...flat('Example 401k', 'retirement_401k', { '2026-06-15': 700_000 }, 5_000_000),
+      ...flat('Example Stock Plan', 'stock_plan', { '2026-06-15': 700_000 }, 5_000_000),
+    ];
+    expect(infer([sent('2026-06-14', 700_000, 'Transfer')], balances).entries[0]?.place).toBeUndefined();
+  });
+
+  it('says that nothing was saved when it stays among everyday accounts', () => {
+    const balances = [
+      ...flat('Example Checking', 'checking', { '2026-06-02': -400_000 }, 1_500_000),
+      ...flat('Second Checking', 'checking', { '2026-06-03': 400_000 }, 500_000),
+    ];
+    const { entries } = infer([sent('2026-06-02', 400_000, 'Online Transfer')], balances);
+    expect(entries[0]).toMatchObject({ kind: TRANSFER, skipMove: true, rule: 'balance-transfers' });
+    expect(entries[0]?.place).toBeUndefined();
+  });
+
+  it('leaves the salary an income although some balance rose as much', () => {
+    const balances = brokerage('Example Brokerage', { '2026-06-15': 500_000 });
+    const salary = entry({ day: '2026-06-15', merchant: 'Example Payroll', amountCents: -500_000, kind: INCOME });
+    expect(infer([salary], balances).entries).toEqual([salary]);
+  });
+});
+
+describe('Rule 5: a transfer without a row', () => {
+  it('makes one transfer of a drop and a rise of one amount, as an estimate', () => {
+    const balances = [
+      ...flat('Example Checking', 'checking', { '2026-06-02': -300_000 }, 1_000_000),
+      ...flat('Example Roth', 'roth_ira', { '2026-06-04': 300_000 }, 2_000_000),
+    ];
+    const { entries } = infer([], balances);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
       kind: TRANSFER,
       amountCents: 300_000,
-      place: 'Example Roth IRA',
+      place: 'Example Roth',
       savingsKind: 'retirement',
+      estimated: true,
+      synthetic: true,
     });
   });
 
-  it('marks one-sided checking-to-checking balance transfers with skipMove so savings stay neutral', () => {
-    const balances: BalancePoint[] = [
-      { day: '2026-06-01', account: 'Checking Alpha', accountEnding: '', kind: 'checking', balanceCents: 1_500_000 },
-      { day: '2026-06-02', account: 'Checking Alpha', accountEnding: '', kind: 'checking', balanceCents: 1_100_000 },
-      { day: '2026-06-01', account: 'Checking Beta', accountEnding: '', kind: 'checking', balanceCents: 500_000 },
-      { day: '2026-06-03', account: 'Checking Beta', accountEnding: '', kind: 'checking', balanceCents: 900_000 },
-    ];
-    const entries: ClassifiedEntry[] = [
-      {
-        day: '2026-06-02',
-        merchant: 'Online Transfer to Checking Beta',
-        amountCents: 400_000,
-        kind: TRANSFER,
-        category: '',
-        parentCategory: '',
-        account: 'Checking Alpha',
-        accountEnding: '',
-        excluded: false,
-      },
-    ];
-    const result = inferBalanceTransfers(entries, balances, displayName);
-    expect(result.matches).toHaveLength(1);
-    expect(result.entries[0]).toMatchObject({ kind: TRANSFER, skipMove: true, rule: 'balance-transfers' });
-    expect(result.entries[0]?.place).toBeUndefined();
-  });
-
-  it('refuses to pair routine daily market/cash fluctuations as transfers, while still pairing clear outsized moves', () => {
-    // Both market accounts fluctuate ~$1,000-$1,500 daily (~1%-1.5% on $100k).
-    // On 06-11 / 06-12 they happen to move -$1,200 and +$1,210 (pure daily noise), NOT a transfer!
-    // On 06-15 / 06-16 Checking drops -$6,000 and Brokerage rises +$6,000 (clearly above normal noise on both sides).
-    const days = [
+  it('takes no two ordinary days for one, but a move far beyond them', () => {
+    // Two accounts that move about 1% a day, a drop of 12 and a rise of 12.1 on neighbouring days among them.
+    const rows = [
       ['2026-06-01', 10_000_000, 10_000_000, 2_000_000],
       ['2026-06-02', 10_120_000, 9_890_000, 1_990_000],
       ['2026-06-03', 9_990_000, 10_010_000, 2_005_000],
@@ -110,25 +167,21 @@ describe('Rule 5: cross-account balance transfer inference', () => {
       ['2026-06-08', 10_140_000, 9_880_000, 1_985_000],
       ['2026-06-09', 10_010_000, 10_000_000, 2_000_000],
       ['2026-06-10', 10_130_000, 9_880_000, 1_990_000],
-      // Coincident opposite daily noise: Stock Plan -$1,200 on 06-11, Brokerage +$1,210 on 06-12
       ['2026-06-11', 10_010_000, 9_890_000, 1_995_000],
       ['2026-06-12', 10_020_000, 10_011_000, 2_000_000],
-      // Genuine outsized transfer: Checking -$6,000 on 06-15 -> Brokerage +$6,000 on 06-16
       ['2026-06-15', 10_040_000, 10_000_000, 1_400_000],
       ['2026-06-16', 10_050_000, 10_600_000, 1_400_000],
     ] as const;
-    const balances: BalancePoint[] = days.flatMap(([day, stock, brok, chk]) => [
-      { day, account: 'Example Stock Plan', accountEnding: '', kind: 'stock_plan', balanceCents: stock },
-      { day, account: 'Example Brokerage', accountEnding: '', kind: 'investment', balanceCents: brok },
-      { day, account: 'Example Checking', accountEnding: '', kind: 'checking', balanceCents: chk },
-    ]);
-    const result = inferBalanceTransfers([], balances, displayName);
-    expect(result.matches).toHaveLength(1);
-    expect(result.matches[0]).toMatchObject({
-      fromDisplay: 'Example Checking',
-      toDisplay: 'Example Brokerage',
-      day: '2026-06-15',
-      cents: 600_000,
-    });
+    const column = (at: 1 | 2 | 3) => Object.fromEntries(rows.map((row) => [row[0], row[at]]));
+    const { entries } = infer(
+      [],
+      [
+        ...balancesOf('Example Stock Plan', 'stock_plan', column(1)),
+        ...balancesOf('Example Brokerage', 'investment', column(2)),
+        ...balancesOf('Example Checking', 'checking', column(3)),
+      ],
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ day: '2026-06-15', amountCents: 600_000, place: 'Example Brokerage' });
   });
 });

@@ -12,7 +12,8 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
   call. Raw transactions are stored unchanged and `totalsProblem` always checks the raw rows; classification runs as
   pure functions in `web/src/model/rules/` and never treats `loan` or `credit` as assets or savings, never counts market
   valuation changes as income, guards against 100× Treasury bill share-count anomalies, and pairs same-security
-  cross-account brokerage transfers as transfers rather than income.
+  cross-account brokerage transfers as transfers rather than income. A new pattern becomes a rule there with a test, never
+  a correction of stored rows; [`docs/design.md`](docs/design.md) "Income rules" lists what is counted from what.
 - **A range is replaced whole or not at all.** The app adds the rows up itself and refuses a call whose totals differ
   from the source's (`worker/src/ledger.ts`), so a repeated call changes nothing and needs no matching of duplicates.
   Never accept part of a call, and never turn a refusal into a warning. Daily account balance file imports stage into

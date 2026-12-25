@@ -12,6 +12,11 @@ import type { IncomeBucket, ThreePartSummary } from './model/income-summary.ts';
 import type { Open } from './model/views.ts';
 import { chosenName, type Page } from './page.ts';
 
+/** In a sum's place when the ledger holds nothing that could show it: that is not the same as 0. */
+function NoData() {
+  return <div className="income-bucket-value income-no-data">没有数据</div>;
+}
+
 function BucketCard({
   bucket,
   badge,
@@ -36,7 +41,7 @@ function BucketCard({
           {bucket.estimated ? <Tag tone="info">估算</Tag> : null}
         </span>
       </div>
-      <div className="income-bucket-value">{usd(bucket.cents)}</div>
+      {bucket.known ? <div className="income-bucket-value">{usd(bucket.cents)}</div> : <NoData />}
     </div>
   );
 }
@@ -92,7 +97,7 @@ export function EarnedPanel({
             <Tag>单列</Tag>
             {retirement.estimated ? <Tag tone="info">估算</Tag> : null}
           </div>
-          <div className="income-bucket-value">{usd(retirement.totalCents)}</div>
+          {retirement.known ? <div className="income-bucket-value">{usd(retirement.totalCents)}</div> : <NoData />}
         </div>
         <p className="quiet retirement-note">
           {retirementParts.length > 0
