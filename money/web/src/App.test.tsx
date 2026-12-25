@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { AccountKind, ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { QueryAccountBalancesResponseSchema } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
+import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
+import { toWire } from '@ziyixi/proto/wire-json';
 import { SAMPLE_ROWS } from './test/sample.ts';
 import { detailKey, restoredDetail, type View } from './model/views.ts';
 import { monthOf } from './model/months.ts';
@@ -507,5 +510,77 @@ describe('the import', () => {
     await choose('a,b\n1,2');
     expect(await screen.findByRole('alert')).toHaveTextContent('这个文件里没有这些列');
     expect(screen.getByRole('button', { name: '开始导入' })).toBeDisabled();
+  });
+});
+
+describe('classification rules in the UI', () => {
+  it('shows stock income branch, estimated badge, and prominent 待查 drawer without distorting totals', async () => {
+    const balances = toWire(
+      QueryAccountBalancesResponseSchema,
+      create(QueryAccountBalancesResponseSchema, {
+        balances: [
+          {
+            day: '2026-12-09',
+            account: '股票账户',
+            accountEnding: '',
+            kind: AccountKind.STOCK_PLAN,
+            balanceCents: 2_000_000,
+          },
+          {
+            day: '2026-12-10',
+            account: '股票账户',
+            accountEnding: '',
+            kind: AccountKind.STOCK_PLAN,
+            balanceCents: 2_500_000,
+          },
+          {
+            day: '2026-12-14',
+            account: '养老401k',
+            accountEnding: '',
+            kind: AccountKind.RETIREMENT_401K,
+            balanceCents: 4_000_000,
+          },
+          {
+            day: '2026-12-15',
+            account: '养老401k',
+            accountEnding: '',
+            kind: AccountKind.RETIREMENT_401K,
+            balanceCents: 4_120_000,
+          },
+          {
+            day: '2026-12-18',
+            account: '养老401k',
+            accountEnding: '',
+            kind: AccountKind.RETIREMENT_401K,
+            balanceCents: 4_120_000,
+          },
+          // Unexplained single-day jump -> 待查, excluded from income and spending
+          {
+            day: '2026-12-19',
+            account: '养老401k',
+            accountEnding: '',
+            kind: AccountKind.RETIREMENT_401K,
+            balanceCents: 5_320_000,
+          },
+        ],
+      }),
+    );
+    await open({
+      '/api/v1/transactions:search': answerRows([
+        earned('2026-12-01', '公司工资', 400_000),
+        paid('2026-12-03', '街角超市', 50_000),
+      ]),
+      '/api/v1/ledger:queryAccountBalances': () => balances,
+    });
+    // Income = $4,000 paycheck + $5,000 stock vest + $1,200 401k deposit = $10,200 (the $12,000 jump is excluded!)
+    expect(screen.getByText('收入（含估算）').parentElement).toHaveTextContent('$10,200');
+    expect(screen.getByText('花掉').parentElement).toHaveTextContent('$500');
+    expect(screen.getByRole('button', { name: /^股票收入（估算），\$5,000/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^股票账户（估算），\$5,000/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^养老401k（估算），\$1,200/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '待查条目' })).toHaveTextContent('1 条');
+    fireEvent.click(button('查看待查'));
+    expect(detail().getByRole('heading', { level: 2, name: '待查条目' })).toBeVisible();
+    expect(detail().getByText(/养老401k单日余额跳动/)).toBeVisible();
   });
 });

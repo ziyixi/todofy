@@ -10,6 +10,8 @@ export const IMPORT_MAX_ROWS = 2000;
 export const SEARCH_PAGE_MAX = 2000;
 /** The longest range of net worth one call replaces or reads, in days. */
 export const NET_WORTH_MAX_DAYS = 3661;
+/** The longest range of daily account balances one call replaces or reads, in days. */
+export const ACCOUNT_BALANCES_MAX_DAYS = 3661;
 /** The most missing ranges GetLedger lists. */
 export const MISSING_RANGES_MAX = 20;
 /** The owner API's largest request body: an import of IMPORT_MAX_ROWS rows. */

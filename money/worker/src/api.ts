@@ -5,9 +5,14 @@
 import type { StoreHost } from '@ziyixi/backup-kit/store';
 import { storeBackupHandlers } from '@ziyixi/backup-kit/store-api';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
-import { ErrorCode, type LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import {
+  ErrorCode,
+  type AccountKind,
+  type LedgerTransaction_Kind as Kind,
+} from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { LedgerSchema, TransactionSchema, type Ledger, type Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import {
+  QueryAccountBalancesResponseSchema,
   QueryNetWorthResponseSchema,
   SearchTransactionsResponseSchema,
   type ImportLedgerRequest,
@@ -21,7 +26,14 @@ import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import { dayCount, gaps, isDay, type DayRange } from './days.ts';
 import { entryProblem, feedStale, validRange, withAccount } from './ledger.ts';
-import { IMPORT_MAX_DAYS, IMPORT_MAX_ROWS, MISSING_RANGES_MAX, NET_WORTH_MAX_DAYS, SEARCH_PAGE_MAX } from './limits.ts';
+import {
+  ACCOUNT_BALANCES_MAX_DAYS,
+  IMPORT_MAX_DAYS,
+  IMPORT_MAX_ROWS,
+  MISSING_RANGES_MAX,
+  NET_WORTH_MAX_DAYS,
+  SEARCH_PAGE_MAX,
+} from './limits.ts';
 import { moneyError } from './reasons.ts';
 import type { Store, TransactionRow } from './store.ts';
 
@@ -142,6 +154,23 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
         netWorthDays: call.env.store
           .netWorth(range)
           .map((row) => ({ day: row.day, assetsCents: row.assets_cents, debtsCents: row.debts_cents })),
+      }),
+    );
+  },
+
+  queryAccountBalances(request, call) {
+    ledgerName(request.name);
+    const range = readRange(request);
+    if (dayCount(range) > ACCOUNT_BALANCES_MAX_DAYS) bad('the range is longer than 3661 days');
+    return Promise.resolve(
+      create(QueryAccountBalancesResponseSchema, {
+        balances: call.env.store.accountBalances(range).map((row) => ({
+          day: row.day,
+          account: row.account,
+          accountEnding: row.account_ending,
+          kind: row.kind as AccountKind,
+          balanceCents: row.balance_cents,
+        })),
       }),
     );
   },

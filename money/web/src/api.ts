@@ -2,7 +2,7 @@
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { createHttpClient } from '@ziyixi/proto/http-client';
-import type { Ledger, NetWorthDay, Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
+import type { AccountBalanceDay, Ledger, NetWorthDay, Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import { MoneyUiService } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
 import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { listAll, newRequestId, sameOriginSend, withApiErrors, withRetry } from '@ziyixi/owner-client';
@@ -32,6 +32,10 @@ export function transactions({ start, end }: DayRange): Promise<Transaction[]> {
 
 export async function netWorth({ start, end }: DayRange): Promise<NetWorthDay[]> {
   return (await api.queryNetWorth({ name: LEDGER, startDay: start, endDay: end })).netWorthDays;
+}
+
+export async function accountBalances({ start, end }: DayRange): Promise<AccountBalanceDay[]> {
+  return (await api.queryAccountBalances({ name: LEDGER, startDay: start, endDay: end })).balances;
 }
 
 export function backupStatus(): Promise<BackupStatus> {

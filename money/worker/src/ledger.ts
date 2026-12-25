@@ -2,11 +2,36 @@
  * What a range of days must satisfy before the ledger holds it: the checks the hand-over (feed.ts) and the owner's
  * import (api.ts) share, and the addition that the hand-over's own totals must agree with. No storage, no clock.
  */
-import { LedgerTransaction_Kind as Kind, type LedgerTotals } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import {
+  AccountKind,
+  LedgerTransaction_Kind as Kind,
+  type LedgerTotals,
+} from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { addDays, dayCount, dayOf, isDay, type DayRange } from './days.ts';
 import { FEED_STALE_MS, LABEL_MAX, MERCHANT_MAX } from './limits.ts';
 
 const KINDS: readonly Kind[] = [Kind.SPENDING, Kind.INCOME, Kind.TRANSFER];
+const ACCOUNT_KINDS: readonly AccountKind[] = [
+  AccountKind.CHECKING,
+  AccountKind.SAVINGS,
+  AccountKind.CREDIT,
+  AccountKind.CD,
+  AccountKind.INVESTMENT,
+  AccountKind.HSA,
+  AccountKind.STOCK_PLAN,
+  AccountKind.RETIREMENT_401K,
+  AccountKind.ROTH_IRA,
+  AccountKind.OTHER,
+];
+
+/** One account's balance on a day, as the feed receives it. */
+export interface AccountBalance {
+  readonly day: string;
+  readonly account: string;
+  readonly accountEnding: string;
+  readonly kind: AccountKind;
+  readonly balanceCents: number;
+}
 
 /** A transaction of either API: both messages have these fields. */
 export interface Entry {
@@ -51,14 +76,27 @@ export function entryProblem(entry: Entry, range: DayRange): 'invalid' | 'outsid
   return entry.day < range.start || entry.day > range.end ? 'outside' : null;
 }
 
+/** What an account balance entry breaks, or null. */
+export function balanceProblem(balance: AccountBalance, range: DayRange): 'invalid' | 'outside' | null {
+  if (
+    !isDay(balance.day) ||
+    !filled(balance.account, LABEL_MAX) ||
+    !ENDING.test(balance.accountEnding) ||
+    !ACCOUNT_KINDS.includes(balance.kind) ||
+    !Number.isSafeInteger(balance.balanceCents)
+  )
+    return 'invalid';
+  return balance.day < range.start || balance.day > range.end ? 'outside' : null;
+}
+
 /** Last digits at the end of an account's name, with the signs banks put before them: "Card (…1234)", "Card - 1234". */
 const NAME_ENDING = /[\s([（·•.…*#-]+x*(\d{4})[)\]）]*$/i;
 
 /**
- * The transaction with its account's name and last digits apart: some names end in the digits, and the same account must
- * not be two. Other digits at the end (a year) stay in the name when the source says what the last digits are.
+ * The row with its account's name and last digits apart: some names end in the digits, and the same account must not be
+ * two. Other digits at the end (a year) stay in the name when the source says what the last digits are.
  */
-export function withAccount<T extends Entry>(entry: T): T {
+export function withAccount<T extends { readonly account: string; readonly accountEnding: string }>(entry: T): T {
   const match = NAME_ENDING.exec(entry.account);
   const ending = match?.[1] ?? '';
   const name = entry.account.slice(0, match?.index).trim();

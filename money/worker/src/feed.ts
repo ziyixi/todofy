@@ -7,6 +7,8 @@
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import {
   DayRangeSchema,
+  ReplaceAccountBalancesRequestSchema,
+  ReplaceAccountBalancesResponseSchema,
   ReplaceLedgerDaysRequestSchema,
   ReplaceLedgerDaysResponseSchema,
   ReplaceNetWorthDaysRequestSchema,
@@ -15,14 +17,21 @@ import {
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import type {
   ErrorCode,
+  ReplaceAccountBalancesResponse,
   ReplaceLedgerDaysResponse,
   ReplaceNetWorthDaysResponse,
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { dayOf, gaps, isDay, type DayRange } from './days.ts';
-import { entryProblem, totalsProblem, validRange, withAccount } from './ledger.ts';
-import { FEED_MAX_DAYS, FEED_REACH_MS, NET_WORTH_MAX_DAYS, TOO_FEW_FLOOR } from './limits.ts';
-import type { HandOver, Store } from './store.ts';
+import { balanceProblem, entryProblem, totalsProblem, validRange, withAccount } from './ledger.ts';
+import {
+  ACCOUNT_BALANCES_MAX_DAYS,
+  FEED_MAX_DAYS,
+  FEED_REACH_MS,
+  NET_WORTH_MAX_DAYS,
+  TOO_FEW_FLOOR,
+} from './limits.ts';
+import type { AccountBalanceRow, HandOver, Store } from './store.ts';
 
 /** What the object answers its entrypoint: a refusal is a value here, and an Error for the caller (service.ts). */
 export type FeedAnswer<T> = { readonly ok: T } | { readonly refused: ErrorCode };
@@ -112,4 +121,53 @@ export function replaceNetWorthDays(
     changedDayCount: changed.length,
   });
   return { ok: toWire(ReplaceNetWorthDaysResponseSchema, answer) };
+}
+
+const balanceKey = (day: string, account: string, ending: string) => `${day}\0${account}\0${ending}`;
+
+/** One hand-over of daily account balances, inside the object's transaction. */
+export function replaceAccountBalances(
+  store: Store,
+  input: unknown,
+  now: number,
+): FeedAnswer<ReplaceAccountBalancesResponse> {
+  const request = read(ReplaceAccountBalancesRequestSchema, input);
+  if (request === null) return refuse(store, 'balances', now, 'invalid_input');
+  const range = { start: request.startDay, end: request.endDay };
+  if (request.balances.length === 0 || !validRange(range, ACCOUNT_BALANCES_MAX_DAYS, now))
+    return refuse(store, 'balances', now, 'invalid_input');
+
+  const rows: AccountBalanceRow[] = [];
+  const keys = new Set<string>();
+  for (const raw of request.balances) {
+    const normalized = withAccount(raw);
+    const problem = balanceProblem(normalized, range);
+    if (problem !== null)
+      return refuse(store, 'balances', now, problem === 'outside' ? 'day_outside_range' : 'invalid_input');
+    const key = balanceKey(normalized.day, normalized.account, normalized.accountEnding);
+    if (keys.has(key)) return refuse(store, 'balances', now, 'duplicate_key');
+    keys.add(key);
+    rows.push({
+      day: normalized.day,
+      account: normalized.account,
+      account_ending: normalized.accountEnding,
+      kind: normalized.kind,
+      balance_cents: normalized.balanceCents,
+    });
+  }
+
+  const held = new Map(
+    store.accountBalances(range).map((row) => [balanceKey(row.day, row.account, row.account_ending), row]),
+  );
+  const changed = rows.filter((row) => {
+    const before = held.get(balanceKey(row.day, row.account, row.account_ending));
+    return before !== undefined && (before.balance_cents !== row.balance_cents || before.kind !== row.kind);
+  });
+  store.replaceAccountBalances(range, rows);
+  store.accepted('balances');
+  const answer = create(ReplaceAccountBalancesResponseSchema, {
+    balanceCount: rows.length,
+    changedCount: changed.length,
+  });
+  return { ok: toWire(ReplaceAccountBalancesResponseSchema, answer) };
 }

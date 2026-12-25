@@ -40,4 +40,8 @@ export class LedgerFeed extends WorkerEntrypoint<Env, FeedProps> implements wire
   replaceNetWorthDays(input: wire.ReplaceNetWorthDaysRequest): Promise<wire.ReplaceNetWorthDaysResponse> {
     return this.hand(async (object) => await object.replaceNetWorthDays(input));
   }
+
+  replaceAccountBalances(input: wire.ReplaceAccountBalancesRequest): Promise<wire.ReplaceAccountBalancesResponse> {
+    return this.hand(async (object) => await object.replaceAccountBalances(input));
+  }
 }

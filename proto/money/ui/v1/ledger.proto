@@ -94,3 +94,17 @@ message NetWorthDay {
   // Everything owed, in US cents, positive.
   int32 debts_cents = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
+
+// One account's balance on one day.
+message AccountBalanceDay {
+  // The day, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The account's name, 1 to 80 UTF-16 code units.
+  string account = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The account's last digits, at most 8 letters or digits; empty when they are not known.
+  string account_ending = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What kind of account this is.
+  money.feed.v1.AccountKind kind = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The account's balance on that day, in US cents.
+  int32 balance_cents = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
