@@ -1,6 +1,7 @@
 /** SQLite-backed bounded control storage and HomeState migrations/edge cases, independent of workerd. */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import {
   ATTENTION_ROW_LIMIT,
   ATTENTION_SCHEMA,
@@ -12,6 +13,7 @@ import {
 import type { Attention, AttentionItem, CloudflareView } from '../src/api-types.ts';
 import type { Env } from '../src/env.ts';
 import { GUARD_APPS, HomeState, dropRemovedApps, migrateGuardApplied } from '../src/state.ts';
+import { expectWire } from './wire-conformance.ts';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
 const databases: DatabaseSync[] = [];
@@ -114,6 +116,23 @@ describe('what makes a condition a new occurrence', () => {
     const warning = item('host_stale');
     expect(signature({ ...warning, severity: 'critical' })).toBe(signature(warning));
     expect(signature({ ...warning, observed: 'critical' })).not.toBe(signature({ ...warning, observed: 'warning' }));
+  });
+
+  it('keeps AttentionItem.loss in wire field-number order across project, dismiss and restore', () => {
+    const { ledger } = fixture();
+    const raw: AttentionItem = { ...item('host_stale'), observed: 'warning', loss: 'later' };
+    const projected = ledger.project(attention([raw]), NOW, () => false);
+    const managed = controlled(projected.attention.items[0]);
+    expect(managed.loss).toBe('later');
+    expectWire(AttentionItemSchema, JSON.stringify(managed));
+
+    const dismissed = ledger.change(managed.name, managed.etag, true, NOW + 1_000);
+    expect(dismissed?.loss).toBe('later');
+    expectWire(AttentionItemSchema, JSON.stringify(dismissed));
+
+    const restored = ledger.change(managed.name, dismissed?.etag ?? '', false, NOW + 2_000);
+    expect(restored?.loss).toBe('later');
+    expectWire(AttentionItemSchema, JSON.stringify(restored));
   });
 
   it('a dismissed one stays closed while it is the same, and a new one opens with another etag', () => {

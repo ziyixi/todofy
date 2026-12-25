@@ -126,6 +126,26 @@ export function signature(
   return JSON.stringify([item.observed ?? null, almostUsedUp(item) ? [...counts, 'critical'] : counts, completedRun]);
 }
 
+/** `item` with its occurrence, the fields in the order the wire profile writes them. */
+function answered(
+  { source, code, severity, since, metrics, target, observed, loss }: AttentionItem,
+  { name, etag, dismissed_at }: Pick<OccurrenceRow, 'name' | 'etag' | 'dismissed_at'>,
+): AttentionItem {
+  return {
+    source,
+    code,
+    severity,
+    since,
+    metrics,
+    target,
+    ...(observed === undefined ? {} : { observed }),
+    name,
+    etag,
+    ...(dismissed_at === null ? {} : { dismissed_at: iso(dismissed_at) }),
+    ...(loss === undefined ? {} : { loss }),
+  };
+}
+
 export class AttentionState {
   private rows = new Map<string, OccurrenceRow>();
   private current = new Map<string, AttentionItem>();
@@ -206,12 +226,7 @@ export class AttentionState {
         row.occurrence_seq = this.nextSequence(now);
         this.storage.sql.exec('UPDATE attention_occurrences SET occurrence_seq=? WHERE key=?', row.occurrence_seq, key);
       }
-      const decorated: AttentionItem = {
-        ...item,
-        name: row.name,
-        etag: row.etag,
-        ...(row.dismissed_at === null ? {} : { dismissed_at: iso(row.dismissed_at) }),
-      };
+      const decorated = answered(item, row);
       this.current.set(row.name, decorated);
       (row.dismissed_at === null ? items : dismissed).push(decorated);
     }
@@ -250,9 +265,7 @@ export class AttentionState {
       row.dismissed_at = at;
       row.etag = nextEtag;
     }
-    const plain = { ...item };
-    delete plain.dismissed_at;
-    const answer: AttentionItem = { ...plain, etag: row.etag, ...(at === null ? {} : { dismissed_at: iso(at) }) };
+    const answer = answered(item, row);
     this.current.set(name, answer);
     return answer;
   }
