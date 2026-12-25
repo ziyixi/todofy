@@ -14,7 +14,6 @@ import {
 } from './classification-model.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
 import { classifierEffort, classifierModel } from './classifier-config.ts';
-import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
 import { applyFeedback } from './feedback.ts';
 import { dmarcAligned, securitySender } from './dmarc.ts';
@@ -99,45 +98,6 @@ export function nextUtcMidnight(now: number): number {
 export function nextUtcMonth(now: number): number {
   const date = new Date(now);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-}
-
-/** One model request: when it went, the mail as sent and the prompt. */
-interface Batch {
-  readonly at: number;
-  readonly emails: readonly ClaudeEmail[];
-  readonly prompt: { readonly baseText: string; readonly personalRules: string };
-}
-
-/**
- * The comparison run (comparison.ts): the same batch, prompt and effort to the comparison model, only to count how its
- * answer compares. It never throws: whatever happens, the selected model's answer labels the mail as before. Its cost
- * counts toward the Claude month like any request; a failure counts its mail as failed comparisons.
- */
-async function compareBatch(pass: Pass, batch: Batch, model: string, primary: readonly ClaudeItem[]): Promise<void> {
-  const { store, transact } = pass.ctx;
-  let other: readonly ClaudeItem[] | null = null;
-  let usage: Parameters<Store['addClaudeUsage']>[1] | undefined;
-  try {
-    const answer = await classifyEmails(
-      modelRouterBinding(pass.deps.env),
-      'claude',
-      batch.emails,
-      { basePrompt: batch.prompt.baseText, personalRules: batch.prompt.personalRules },
-      { ...pass.settings, classificationModel: model },
-    );
-    other = answer.output.items;
-    usage = answer.usage;
-  } catch (error) {
-    if (error instanceof AiError) usage = error.usage;
-  }
-  try {
-    transact(() => {
-      if (usage !== undefined) store.addClaudeUsage(utcDay(batch.at), usage);
-      recordComparison(store, batch.at, model, primary, other);
-    });
-  } catch {
-    console.log(JSON.stringify({ event: 'comparison', outcome: 'exception' }));
-  }
 }
 
 /**
@@ -832,8 +792,8 @@ async function classifyDue(pass: Pass, month: string): Promise<void> {
 }
 
 /**
- * One model request for the prepared mail (and the comparison run, when one is set), then its answers applied; once
- * Gmail stops, the rest are only recorded. Answers when the model's next turn must wait for (modelFailed), else null.
+ * One model request for the prepared mail, then its answers applied; once Gmail stops, the rest are only recorded.
+ * Answers when the model's next turn must wait for (modelFailed), else null.
  */
 async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], month: string): Promise<number | null> {
   const { deps, ctx } = pass;
@@ -872,11 +832,6 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
       clearModelError(store, provider);
       store.deleteMeta('model_deferrals');
     });
-    const compareWith = provider === 'claude' ? comparisonModel(deps.env.COMPARISON_MODEL) : '';
-    if (compareWith !== '' && budget.has(1)) {
-      budget.left--;
-      await compareBatch(pass, { at, emails, prompt }, compareWith, recorded.output.items);
-    }
   } catch (error) {
     hold = modelFailed(pass, prepared, error, at, month);
   }

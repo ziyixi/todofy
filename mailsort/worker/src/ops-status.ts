@@ -25,7 +25,6 @@ import { modelErrorFacts } from './model-error.ts';
 import { authState } from './session.ts';
 import { effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
-import { comparisonCounters } from './comparison.ts';
 import { SIGNALS } from './signals.ts';
 
 /**
@@ -206,7 +205,6 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
         ...(claude.thinking_tokens === null ? {} : { claude_thinking_tokens: claude.thinking_tokens }),
         ...backups.counters,
         ...drills.counters,
-        ...comparisonCounters(store, now),
       };
       if (synced !== null) counters['last_sync_minutes'] = Math.floor((now - synced) / MINUTE);
       return {
