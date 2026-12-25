@@ -3,6 +3,7 @@ load("//tools/programs:defs.bzl", "programs_api")
 
 programs_api(
     alone = {
+        "CommitBalanceImport": "用暂存的每日账户余额换掉那几天原有的全部余额",
         "ImportLedger": "用导出的账单换掉那几天原有的全部交易",
     },
     protos = ["//proto/money/ui/v1", "//proto/common/backup/v1"],

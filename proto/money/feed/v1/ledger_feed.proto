@@ -206,7 +206,8 @@ message AccountBalanceDay {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Day"
   ];
-  // The account's name, 1 to 80 UTF-16 code units. Last digits at its end are taken off it.
+  // The account's name, 0 to 80 UTF-16 code units; empty when the source has none. Last digits at its end are taken off
+  // it.
   string account = 2 [(google.api.field_behavior) = REQUIRED];
   // The account's last digits as the source shows them, at most 8 letters or digits; empty when the source shows none.
   string account_ending = 3 [(google.api.field_behavior) = OPTIONAL];
@@ -265,6 +266,8 @@ enum AccountKind {
   ACCOUNT_KIND_ROTH_IRA = 9;
   // Any other account kind not listed above.
   ACCOUNT_KIND_OTHER = 10;
+  // Loan or debt account (mortgage, auto loan, student loan); positive balance is debt.
+  ACCOUNT_KIND_LOAN = 11;
 }
 
 // Why a call was refused: the thrown Error's message is the value's wire name (`spending_differs`).

@@ -44,6 +44,8 @@ export interface Harness {
   startBackup(): Promise<void>;
   loseEverything(): Promise<void>;
   upgradeFromFirst(): Promise<void>;
+  upgradeFromV3(): Promise<void>;
+  downgradeManifestToV3(backup: string): Promise<void>;
   restartAsleep(): Promise<void>;
   copies(): Promise<FakeState>;
   emptyBucket(): Promise<void>;
@@ -167,6 +169,24 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
     },
     upgradeFromFirst: async () => {
       await probe('object', ['upgradeFromFirst']);
+    },
+    upgradeFromV3: async () => {
+      await probe('object', ['upgradeFromV3']);
+    },
+    downgradeManifestToV3: async (backup) => {
+      const bucket = await mf.getR2Bucket('BACKUPS', 'money');
+      const manifestKey = `${backup}manifest.json`;
+      const object = await bucket.get(manifestKey);
+      if (object === null) throw new Error('manifest missing');
+      const manifest = (await object.json()) as {
+        schema_version: number;
+        tables: { name: string; key?: string[] }[];
+      };
+      manifest.schema_version = 3;
+      manifest.tables = manifest.tables.map((table) =>
+        table.name === 'account_balances' ? { ...table, key: ['day', 'account', 'account_ending'] } : table,
+      );
+      await bucket.put(manifestKey, JSON.stringify(manifest));
     },
     restartAsleep: async () => {
       await rejection(probe('object', ['restartAsleep'])); // the call ends with the object

@@ -101,8 +101,10 @@ function accountNames(
     endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
   for (const { account, accountEnding } of balances)
     endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
-  return ({ account, accountEnding }) =>
-    accountEnding !== '' && (endings.get(account)?.size ?? 0) > 1 ? `${account} ··${accountEnding}` : account;
+  return ({ account, accountEnding }) => {
+    const base = account === '' ? '（无名称）' : account;
+    return accountEnding !== '' && (endings.get(account)?.size ?? 0) > 1 ? `${base} ··${accountEnding}` : base;
+  };
 }
 
 function rowOf(entry: ClassifiedEntry, accountName: string): Row | null {

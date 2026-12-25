@@ -107,6 +107,7 @@ const ACCOUNT_KINDS = [
   'stock_plan',
   'retirement_401k',
   'roth_ira',
+  'loan',
   'other',
 ] as const satisfies readonly AccountKind[];
 
@@ -146,6 +147,8 @@ const transaction = z.strictObject({
  * so; an account the owner no longer has linked can come without its name.
  */
 const nameOf = (text: string): string => text.replace(/[\s\uFFFD]+/gu, ' ').trim() || '（无名称）';
+/** Daily account balances allow empty account names and normalize whitespace/U+FFFD identically to file import. */
+const balanceAccountOf = (text: string): string => text.replace(/[\s\uFFFD]+/gu, ' ').trim();
 
 /** The contract's row; a merchant's name is cut to the length the ledger keeps. */
 function row(entry: z.infer<typeof transaction>) {
@@ -274,7 +277,7 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
               end_day,
               balances: balances.map((entry) => ({
                 day: entry.date,
-                account: nameOf(entry.account),
+                account: balanceAccountOf(entry.account),
                 account_ending: entry.account_mask,
                 kind: entry.kind,
                 balance_cents: cents(entry.balance),

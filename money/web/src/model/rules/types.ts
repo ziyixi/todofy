@@ -20,7 +20,11 @@ export type BalanceKind =
   | 'stock_plan'
   | 'retirement_401k'
   | 'roth_ira'
+  | 'loan'
   | 'other';
+
+/** Liability kinds whose positive balances represent debt rather than assets or savings. */
+export const LIABILITY_KINDS: ReadonlySet<BalanceKind> = new Set(['credit', 'loan']);
 
 export interface BalancePoint {
   readonly day: string;
@@ -112,6 +116,7 @@ const PROTO_ACCOUNT_KINDS: Readonly<Partial<Record<AccountKind, BalanceKind>>> =
   [AccountKind.STOCK_PLAN]: 'stock_plan',
   [AccountKind.RETIREMENT_401K]: 'retirement_401k',
   [AccountKind.ROTH_IRA]: 'roth_ira',
+  [AccountKind.LOAN]: 'loan',
   [AccountKind.OTHER]: 'other',
 };
 
@@ -129,6 +134,11 @@ export function toBalancePoint(
 
 export function accountKey(account: string, ending: string): string {
   return `${account}\0${ending}`;
+}
+
+/** Unique identity of one daily balance series: (account, account_ending, kind). */
+export function balanceSeriesKey(account: string, ending: string, kind: BalanceKind): string {
+  return `${account}\0${ending}\0${kind}`;
 }
 
 export function daysBetween(fromDay: string, toDay: string): number {
@@ -154,23 +164,37 @@ export function buildDisplayNames(
     endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
   for (const { account, accountEnding } of balances)
     endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
-  return (account, ending) =>
-    ending !== '' && (endings.get(account)?.size ?? 0) > 1 ? `${account} ··${ending}` : account;
+  return (account, ending) => {
+    const base = account === '' ? '（无名称）' : account;
+    return ending !== '' && (endings.get(account)?.size ?? 0) > 1 ? `${base} ··${ending}` : base;
+  };
 }
 
-/** Latest declared BalanceKind per unique account key. */
+/**
+ * Unambiguous BalanceKind per (account, account_ending) key. When two accounts share the same (account, ending) with
+ * different kinds, omits that ambiguous key so transaction-side rules do not misclassify one kind as the other.
+ */
 export function buildAccountKinds(balances: readonly BalancePoint[]): Map<string, BalanceKind> {
+  const seen = new Map<string, Set<BalanceKind>>();
+  for (const point of balances) {
+    const key = accountKey(point.account, point.accountEnding);
+    seen.set(key, (seen.get(key) ?? new Set<BalanceKind>()).add(point.kind));
+  }
   const kinds = new Map<string, BalanceKind>();
-  const sorted = [...balances].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
-  for (const point of sorted) kinds.set(accountKey(point.account, point.accountEnding), point.kind);
+  for (const [key, values] of seen) {
+    if (values.size === 1) {
+      const [only] = values;
+      if (only !== undefined) kinds.set(key, only);
+    }
+  }
   return kinds;
 }
 
-/** Daily balance points grouped by unique account key, sorted ascending by day (deduped by latest per day). */
+/** Daily balance points grouped by unique (account, account_ending, kind) identity, sorted ascending by day. */
 export function groupBalances(balances: readonly BalancePoint[]): Map<string, BalancePoint[]> {
   const byAccount = new Map<string, Map<string, BalancePoint>>();
   for (const point of balances) {
-    const key = accountKey(point.account, point.accountEnding);
+    const key = balanceSeriesKey(point.account, point.accountEnding, point.kind);
     const days = byAccount.get(key) ?? new Map<string, BalancePoint>();
     days.set(point.day, point);
     byAccount.set(key, days);
@@ -240,8 +264,8 @@ export function deltasOf(points: readonly BalancePoint[], displayName: string, m
   return out;
 }
 
-export function deltaId(delta: Pick<BalanceDelta, 'key' | 'fromDay' | 'toDay'>): string {
-  return `${delta.key}\0${delta.fromDay}\0${delta.toDay}`;
+export function deltaId(delta: Pick<BalanceDelta, 'key' | 'kind' | 'fromDay' | 'toDay'>): string {
+  return `${delta.key}\0${delta.kind}\0${delta.fromDay}\0${delta.toDay}`;
 }
 
 export function median(values: readonly number[]): number {

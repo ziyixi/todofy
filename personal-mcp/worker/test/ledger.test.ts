@@ -137,7 +137,7 @@ it('hands net worth over by day', async () => {
   expect(seen).toMatchObject([{ net_worth_days: [{ day: '2026-12-01', assets_cents: 100_050, debts_cents: 2005 }] }]);
 });
 
-it('hands daily account balances over in integer cents and normalizes account names', async () => {
+it('hands daily account balances over in integer cents, supports loan and empty account name/mask', async () => {
   const { seen, tool } = moneyApp();
   const balances = [
     {
@@ -147,10 +147,11 @@ it('hands daily account balances over in integer cents and normalizes account na
       kind: 'stock_plan',
       balance: 12345.67,
     },
-    { date: '2026-12-02', account: ' ', kind: 'retirement_401k', balance: 50000 },
+    { date: '2026-12-02', account: '', kind: 'retirement_401k', balance: 50000 },
+    { date: '2026-12-02', account: 'Example Auto Loan', account_mask: '0088', kind: 'loan', balance: 18500.25 },
   ];
   const reply = await tool('ledger_replace_balances', { start_day: '2026-12-01', end_day: '2026-12-14', balances });
-  expect(reply.result?.structuredContent).toEqual({ balance_count: 2, changed_count: 0 });
+  expect(reply.result?.structuredContent).toEqual({ balance_count: 3, changed_count: 0 });
   expect(seen).toEqual([
     {
       start_day: '2026-12-01',
@@ -165,9 +166,16 @@ it('hands daily account balances over in integer cents and normalizes account na
         },
         {
           day: '2026-12-02',
-          account: '（无名称）',
+          account: '',
           kind: 'retirement_401k',
           balance_cents: 5_000_000,
+        },
+        {
+          day: '2026-12-02',
+          account: 'Example Auto Loan',
+          account_ending: '0088',
+          kind: 'loan',
+          balance_cents: 1_850_025,
         },
       ],
     },
@@ -182,6 +190,11 @@ it('refuses invalid balance inputs before reaching the money app', async () => {
       start_day: '2026-12-01',
       end_day: '2026-12-14',
       balances: [{ date: '2026-12-01', account: 'Example', kind: 'unknown', balance: 100 }],
+    },
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      balances: [{ date: '2026-12-01', account: 'Example', kind: 'credit_card', balance: 100 }],
     },
     {
       start_day: '2026-12-01',
