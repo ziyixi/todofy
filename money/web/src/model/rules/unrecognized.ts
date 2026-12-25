@@ -10,10 +10,10 @@ import {
   groupBalances,
   INCOME,
   LIABILITY_KINDS,
+  MARKET_PRICED_KINDS,
   normalizeMerchant,
   SPENDING,
   type BalanceDelta,
-  type BalanceKind,
   type BalancePoint,
   type ClassifiedEntry,
   type ReviewItem,
@@ -27,7 +27,6 @@ export const HUGE_UNRECOGNIZED_INCOME_CENTS = 1_000_000;
 export const LARGE_BALANCE_JUMP_CENTS = 500_000;
 
 const MAX_JUMP_GAP_DAYS = 3;
-const MARKET_PRICED_KINDS = new Set<BalanceKind>(['stock_plan', 'investment', 'hsa', 'retirement_401k', 'roth_ira']);
 const KNOWN_INCOME_WORDS =
   /\b(?:payroll|salary|paycheck|direct\s*dep(?:osit)?|bonus|tax\s*ref(?:und)?|irs|dividend|interest|reimburs|employer)\b|工资|薪资|奖金|退税|分红|利息|报销/i;
 const SUSPICIOUS_DEPOSIT_WORDS =

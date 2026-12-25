@@ -1,8 +1,10 @@
 /**
  * Rule 6: Employer stock vesting income estimation.
- * Stock-plan accounts have daily balances and zero transaction rows. Positive step jumps far above normal daily price
- * volatility (and not already explained by an incoming transfer) are estimated as employer equity income, flagged
- * `estimated: true` and drawn as their own left-side branch (`股票收入（估算）`).
+ * Stock-plan accounts have daily balances and zero raw transaction rows. Positive step jumps far above normal daily
+ * price volatility (and not already explained by an incoming transfer) are estimated as employer equity income,
+ * flagged `estimated: true` and drawn as their own left-side branch (`股票收入（估算）`).
+ * Only original raw transactions determine whether an account already reports transactions — synthetic rows injected
+ * earlier by `balance-transfers` never hide an account's vesting jumps.
  */
 import {
   accountKey,
@@ -15,6 +17,7 @@ import {
   type BalanceDelta,
   type BalancePoint,
   type ClassifiedEntry,
+  type RawEntry,
 } from './types.ts';
 
 const MAX_VEST_GAP_DAYS = 7;
@@ -41,19 +44,31 @@ function isVestingJump(delta: BalanceDelta, dailyPct: number): boolean {
   return delta.gapDays <= 2 && delta.deltaCents >= LARGE_VEST_CENTS && pct >= LARGE_VEST_RATIO;
 }
 
+function accountsWithOriginalTransactions(
+  entries: readonly ClassifiedEntry[],
+  originalRawEntries?: readonly RawEntry[],
+): Set<string> {
+  const source: readonly RawEntry[] =
+    originalRawEntries ?? entries.filter((entry) => entry.synthetic !== true && entry.estimated !== true);
+  return new Set(
+    source.filter((entry) => !entry.excluded).map((entry) => accountKey(entry.account, entry.accountEnding)),
+  );
+}
+
 export interface EquityIncomeResult {
   readonly entries: readonly ClassifiedEntry[];
   readonly explainedDeltas: ReadonlySet<string>;
 }
 
-/** Estimates employer stock vesting income from stock-plan accounts with zero transaction rows. */
+/** Estimates employer stock vesting income from stock-plan accounts with zero original raw transaction rows. */
 export function estimateEquityIncome(
-  rawEntries: readonly ClassifiedEntry[],
+  entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
   displayName: (account: string, ending: string) => string,
   alreadyExplained: ReadonlySet<string>,
+  originalRawEntries?: readonly RawEntry[],
 ): EquityIncomeResult {
-  const accountsWithTx = new Set(rawEntries.map((entry) => accountKey(entry.account, entry.accountEnding)));
+  const accountsWithTx = accountsWithOriginalTransactions(entries, originalRawEntries);
   const grouped = groupBalances(balances);
   const estimated: ClassifiedEntry[] = [];
   const explainedDeltas = new Set<string>(alreadyExplained);
@@ -80,6 +95,7 @@ export function estimateEquityIncome(
         accountEnding: delta.accountEnding,
         excluded: false,
         estimated: true,
+        synthetic: true,
         sourceKind: 'equity',
         savingsKind: 'investment',
         place: name,
@@ -88,5 +104,5 @@ export function estimateEquityIncome(
     }
   }
 
-  return { entries: [...rawEntries, ...estimated], explainedDeltas };
+  return { entries: [...entries, ...estimated], explainedDeltas };
 }
