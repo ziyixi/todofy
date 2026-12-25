@@ -94,6 +94,7 @@ import json
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -186,6 +187,8 @@ def minutes_since(row: dict[str, Any]) -> float:
     return (time.time() - calendar.timegm(time.strptime(row["at"], STAMP))) / 60
 
 
+COMMANDS: dict[str, Callable[[], dict[str, Any]]] = {"read": read, "watch": watch, "status": status}
+
 if __name__ == "__main__":
-    print(json.dumps({"read": read, "watch": watch, "status": status}[sys.argv[1]]()), flush=True)
+    print(json.dumps(COMMANDS[sys.argv[1]]()), flush=True)
 ```
