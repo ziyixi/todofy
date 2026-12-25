@@ -1,8 +1,8 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-25T15:25:21Z", "merged_at": "2026-12-25T15:13:35Z", "source": "de3939dcdd02d288ce2e875f3070df181c1aa306", "units": {"storage": "2026-12-25T15:27:14Z"}},
-{"checked_at": "2026-12-25T15:16:04Z", "merged_at": "2026-12-25T15:09:20Z", "source": "db13491b76a7404ce47fa242892e210a3f47e0cf", "units": {"api": "2026-12-25T15:20:22Z", "c034e5e1c379cbd6": "2026-12-25T15:20:08Z", "newsletter-console": "2026-12-25T15:18:27Z", "tasks": "2026-12-25T15:17:42Z"}},
+{"checked_at": "2026-12-25T15:16:04Z", "merged_at": "2026-12-25T15:09:20Z", "source": "db13491b76a7404ce47fa242892e210a3f47e0cf", "units": {"api": "2026-12-25T15:20:22Z", "c034e5e1c379cbd6": "2026-12-25T15:20:08Z", "newsletter-console": "2026-12-25T15:18:27Z", "personal-mcp": "2026-12-25T15:41:36Z", "tasks": "2026-12-25T15:17:42Z"}},
+{"checked_at": "2026-12-25T15:25:21Z", "merged_at": "2026-12-25T15:13:35Z", "source": "de3939dcdd02d288ce2e875f3070df181c1aa306", "units": {"b1d258fae267e79d": "2026-12-25T15:29:31Z", "c27a5a9b5d99f1e1": "2026-12-25T15:29:31Z", "storage": "2026-12-25T15:27:14Z"}},
 {"checked_at": "2026-12-25T12:00:41Z", "merged_at": "2026-12-25T11:58:06Z", "source": "4eba420bf4283fa1cb68a9c7d948becb97994aec", "units": {"dashboard": "2026-12-25T12:02:29Z"}},
 {"checked_at": "2026-12-25T11:42:41Z", "merged_at": "2026-12-25T11:24:07Z", "source": "e915e7c04b3569752142d0d9cee9298a2b6a41ac", "units": {"api": "2026-12-25T11:45:10Z", "tasks": "2026-12-25T11:44:19Z"}},
 {"checked_at": "2026-12-25T11:05:05Z", "merged_at": "2026-12-25T11:03:53Z", "source": "681a67ffba78fffa9b86e107d19be03e9e169455", "units": {"api": "2026-12-25T11:23:37Z", "c034e5e1c379cbd6": "2026-12-25T11:38:54Z", "memory": "2026-12-25T11:22:47Z", "money": "2026-12-25T11:22:44Z", "personal-mcp": "2026-12-25T11:23:39Z"}},
