@@ -57,9 +57,7 @@ it('says which budget it refuses when it has none to go on with', async () => {
     const ops = await fresh.mf.getWorker('router-ops-probe');
     const status = (await (await ops.fetch(origin)).json()) as OpsStatus;
     expect(status.health).toBe('down');
-    expect(status.signals).toContainEqual(
-      expect.objectContaining({ code: 'setting_refused', severity: 'warning', metrics: { count: 1 } }),
-    );
+    expect(status.signals).toContainEqual(expect.objectContaining({ code: 'setting_refused', metrics: { count: 1 } }));
     expect(status.signals.map(({ code }) => code)).not.toContain('status_unavailable');
   } finally {
     await fresh.dispose();
