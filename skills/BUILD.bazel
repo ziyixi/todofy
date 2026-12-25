@@ -7,6 +7,7 @@ test_suite(
     tests = [
         "//skills/quota-watch:check",
     ],
+    visibility = ["//:__pkg__"],
 )
 
 source_audit_files(
