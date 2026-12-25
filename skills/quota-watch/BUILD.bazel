@@ -1,0 +1,31 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//skills:__subpackages__"])
+
+py_library(
+    name = "quota_watch",
+    srcs = [
+        "read_quota.py",
+        "watch.py",
+    ],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "quota_watch_test",
+    srcs = ["test_quota_watch.py"],
+    imports = ["."],
+    modules = ["test_quota_watch"],
+    deps = [":quota_watch"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":quota_watch_test",
+    ],
+)
+
+source_audit_files()

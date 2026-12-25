@@ -175,6 +175,7 @@ flowchart TB
 | `infra/` | OpenTofu 管理的 Cloudflare Access / D1 / R2 / Tunnel 配置，远端状态强制加密 | [infra/README.md](infra/README.md) |
 | `config/` | 公开部署身份（`cloud.toml`）与生成的资源 ID 登记（`resources.toml`），不含秘密 | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel 规则宏、服务目录与配置生成器、新应用脚手架、机器检查规则与恢复演练工具 | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
+| `skills/` | 可跨项目复用的代理技能（`SKILL.md`、独立脚本与单元测试） | [skills/README.md](skills/README.md) |
 | `docs/` | 架构、CI/CD、依赖、文档整理、重建与历史归档文档 | [文档导航](docs/README.md) |
 | `handoff/` | 合并后仍开着的事项（`HANDOFF.md` 静态说明流程） | [HANDOFF.md](HANDOFF.md) |
 | `private/` | 私有应用子模块（构建时作为 `@private` 挂载，复用父仓工具链与锁文件；公开构建无需初始化） | [private/AGENTS.md](private/AGENTS.md) |
