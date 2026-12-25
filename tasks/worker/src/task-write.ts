@@ -17,6 +17,7 @@ import {
   clampMonthEnd,
   daysBetween,
   localDate,
+  previewDate,
   recurrenceAnchor,
   type TaskDate,
 } from '@ziyixi/task-dates';
@@ -119,6 +120,22 @@ function settleFocus(db: D1Database, id: string, day: string, now: number): D1Pr
   ];
 }
 
+/** Fills the first matching calendar date when a caller sets recurrence without a due_date. */
+function autoFillRecurrenceDate(
+  target: { recurrence: string; due_date: string },
+  today: string,
+  zone: string,
+  now: number,
+): void {
+  if (!target.recurrence || target.due_date) return;
+  try {
+    const preview = previewDate(target.recurrence, today, zone, now);
+    if (preview.recurrence && preview.dueDate) target.due_date = preview.dueDate;
+  } catch {
+    // Leave due_date empty so validateTask reports the exact recurrence error.
+  }
+}
+
 export async function createTask(db: D1Database, input: CreateTaskRequest, now: number, zone: string) {
   const hash = await fingerprint('createTask', input);
   const previous = await replay(db, input.requestId, hash);
@@ -128,6 +145,7 @@ export async function createTask(db: D1Database, input: CreateTaskRequest, now: 
   const today = localDate(now, zone);
   const id = input.taskId ? checkedId(input.taskId) : crypto.randomUUID();
   const given = taskValues(input.task);
+  autoFillRecurrenceDate(given, today, zone, now);
   const row: TaskRow = {
     ...plannedRow(unplanned, given, today, given.stage !== 'none'),
     id,
@@ -294,6 +312,7 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
   const requested = updatePaths(input.updateMask);
   const paths: readonly string[] = requested === '*' ? taskColumns : requested;
   const updated = await maskedUpdate(db, old, input.task, paths);
+  if (paths.includes('recurrence')) autoFillRecurrenceDate(updated, today, zone, now);
   const row = {
     ...plannedRow(old, updated, today, paths.includes('stage')),
     revision: old.revision + 1,

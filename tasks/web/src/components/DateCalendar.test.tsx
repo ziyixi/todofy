@@ -238,3 +238,49 @@ it('prefills nth weekday from date, hides Count from completion for fixed anchor
   fireEvent.click(screen.getByRole('button', { name: '1' }));
   expect(onChange).toHaveBeenLastCalledWith('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15');
 });
+
+it('keeps Weekly details open when clicking Weekdays shortcut, exposes Ends on Weekdays, and resets Weekends/Last day via presets', () => {
+  const Controlled = ({ initial }: { initial: string }) => {
+    const [rule, setRule] = useState(initial);
+    return (
+      <>
+        <RecurrencePicker value={rule} date="2026-12-25" today="2026-12-25" disabled={false} onChange={setRule} />
+        <output data-testid="rule">{rule}</output>
+      </>
+    );
+  };
+
+  // 1) In Weekly, clicking the Weekdays shortcut keeps day pills & Ends visible instead of collapsing.
+  const first = render(<Controlled initial="RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=FR" />);
+  const weekdayButtons = screen.getAllByRole('button', { name: 'Weekdays' });
+  expect(weekdayButtons).toHaveLength(2);
+  fireEvent.click(weekdayButtons[1]!);
+  expect(screen.getByTestId('rule').textContent).toBe('RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR');
+  expect(screen.getByRole('button', { name: 'Monday' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Ends/u })).toBeTruthy();
+  first.unmount();
+
+  // 2) Choosing Weekdays directly still exposes Ends and serializes COUNT cleanly.
+  const second = render(<Controlled initial="RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" />);
+  fireEvent.click(screen.getByRole('button', { name: /^Ends/u }));
+  fireEvent.click(screen.getByRole('option', { name: 'After' }));
+  const countField = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Repeat count' });
+  fireEvent.change(countField, { target: { value: '10' } });
+  expect(screen.getByTestId('rule').textContent).toBe('RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;COUNT=10');
+  second.unmount();
+
+  // 3) Weekends (multi-day Weekly) and Last day (Monthly -1) do not lock out 1-click Weekly / Monthly preset reset.
+  const third = render(<Controlled initial="RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA,SU" />);
+  const weeklyPreset = screen.getByRole('button', { name: 'Weekly' });
+  expect(weeklyPreset.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(weeklyPreset);
+  expect(screen.getByTestId('rule').textContent).toBe('RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=FR');
+  third.unmount();
+
+  const fourth = render(<Controlled initial="RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=-1" />);
+  const monthlyPreset = screen.getByRole('button', { name: 'Monthly' });
+  expect(monthlyPreset.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(monthlyPreset);
+  expect(screen.getByTestId('rule').textContent).toBe('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=25,-1;BYSETPOS=1');
+  fourth.unmount();
+});

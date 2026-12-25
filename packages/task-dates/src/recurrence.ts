@@ -466,6 +466,8 @@ export function nextOccurrencePreview(rule: string, anchorDate: string, today: s
   if (repeat.endMode === 'count' && repeat.count === 1) return 'Final occurrence';
   const base = validCalendarDay(anchorDate) ? anchorDate : firstOccurrence(rule, today);
   if (!base) return 'No upcoming occurrence';
-  const next = nextRuleDate(repeat, base, base);
+  const effectiveAnchor = repeat.afterCompletion && validCalendarDay(today) ? today : base;
+  const afterDate = validCalendarDay(today) && today > base ? today : base;
+  const next = nextRuleDate(repeat, effectiveAnchor, afterDate);
   return next ? `Next: ${shortStartDate(next, today)}` : 'No further occurrences';
 }
