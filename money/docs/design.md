@@ -98,7 +98,7 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 | `account_holdings` | Daily security holdings per `(day, account, account_ending, security)` storing share/unit count and unit price in 64-bit integer `10^-6` fixed-point micros; included in every backup and restore (`SCHEMA_VERSION = 5`; v1–v4 backups without this table restore cleanly) |
 | `balance_import_sessions`, `balance_import_staging` | Temporary staged daily balance imports (auto-pruned after 2 hours, capped at 8 sessions); in no backup |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
-| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the time days were last replaced (an open page reads the rows again after it), the last refusal of each kind |
+| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the time rows, balances or holdings were last replaced (an open page reads all of them again after it), the last refusal of each kind |
 
 Account and merchant names are kept because the flow chart names where savings went. Of an account number the contract
 takes at most eight characters, meant for the last four, because several accounts can have one name. Digits at the end
@@ -141,14 +141,21 @@ the whole past. The first lines of each file state its rule; `index.ts` has the 
 | Income | Counted from | Never counted |
 | --- | --- | --- |
 | Salary | The bank's payroll rows: take-home pay. The finance app has no pre-tax figure | |
-| Company stock | The plan's new shares at that day's price (`holdings.ts`), or its balance rising out of nothing or by a step no price makes (`equity-income.ts`). Before the ledger knows a plan: what its broker sent to the bank after the sale | A sale of shares that were counted when they vested; a rise of the share price |
-| Interest | Rows named so; a CD's payout beyond its principal (`cd-maturity.ts`); a Treasury account's steady growth less transfers, a row a month (`treasury-interest.ts`) | The principal of a CD that matured, on the day it arrives too |
-| 401(k), listed apart | New units, or around each payday the lasting step of the balance with the price moves of the best-fitting security taken off (`market.ts`, `retirement.ts`). A regular deposit must repeat, and a lump must be far beyond what prices do | Market growth; more in a year than the law lets in |
-| Roth IRA, listed apart | The bank's transfer to it | It is the owner's own money, so the total of what was earned leaves it out |
+| Company stock | The plan's new shares at that day's price (`holdings.ts`), or its balance rising out of nothing or by a step no price makes (`equity-income.ts`). Before the ledger knows a plan, and for shares sold as they vest: what its broker sent to the bank after the sale | A sale of shares that were counted when they vested; a rise of the share price |
+| Interest | Rows named so; a CD's payout beyond its principal (`cd-maturity.ts`); a Treasury account's steady growth less transfers and its own interest rows, a row a month (`treasury-interest.ts`). Notes and bonds move with the market and are no such account | The principal of a CD that matured, on the day it arrives too; interest a second time because a CD's payout holds it |
+| 401(k), listed apart | The account's own rows, else around each payday the lasting step of the balance with the price moves of the best-fitting security taken off (`market.ts`, `retirement.ts`). A regular deposit must repeat, and a lump must be far beyond what prices do. Its units are never counted: reinvested dividends and exchanges change them too | Market growth; more in a year than the law lets in; money that left another of the owner's accounts |
+| Roth IRA, listed apart | The transfer to it, from the bank or through a brokerage; not from another retirement account | It is the owner's own money, so the total of what was earned leaves it out |
 | Health account | Its "Employee/Employer Contribution" rows, under other income | The fund bought with it the same day |
 
 Transfers are found from both sides where the ledger has both (`sides.ts`), else from the balance that changed by the
-same amount in an account without a row (`balance-transfers.ts`).
+same amount in an account without a row (`balance-transfers.ts`). A name both sides share outweighs a nearer day, and a
+transfer that names another account is never put into this one.
+
+What the rules need of the holdings: a stock plan's shares are compared from one row to the next, at most 14 days apart,
+so a plan without a row for longer falls back to its balance. A row with 0 units only carries a price: the daily price of
+a broad fund is what the 401(k) steps are measured against. The finance app gives today's units but daily prices of the
+past, so the plan's shares of days before the first hand-over were worked out once, from its balance divided by the
+price. The income of those days is not marked 「估算」, although it rests on that division.
 
 ## Page
 
@@ -211,9 +218,9 @@ memory only. The address and the history entry never record names, amounts or po
   each time: the change in the number of payments at the average of both prices, and the remainder, which is the price.
   A ledger that does not reach back a year is compared with the months before; one with nothing to compare shows where
   most of the money went.
-- **Net worth.** Each month's change less what was saved (income less spending) is the rest. That is mostly the market,
-  and also money an employer pays straight into a pension, which never passes a bank. A month of which the ledger lacks
-  a day has no split, and without any net worth the chart is left out. A bank that does not answer the finance app for a
+- **Net worth.** Each month's change less what was saved (income less spending) is the rest. That is mostly the market.
+  Stock that vested and 401(k) deposits are income, so they are in the rest only where the ledger has neither balances
+  nor holdings of the account. A month of which the ledger lacks a day has no split, and without any net worth the chart is left out. A bank that does not answer the finance app for a
   day takes its account out of the net worth until the next one. No month ends on such a day: values that leave their
   level by 3% or more and are back on it within three days are passed over (`steady` in `model/worth.ts`). Paydays and
   bills are taken off first, so they are never such a jump. The newest days can't be judged yet.

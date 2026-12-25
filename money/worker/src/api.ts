@@ -456,6 +456,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
       const range = { start: session.start_day, end: session.end_day };
       const diff = call.env.store.balanceImportDiff(session.session_id, range);
       call.env.store.commitBalanceImport(session.session_id, range);
+      call.env.store.setUpdateTime(call.now);
       call.env.onBalancesChanged();
       call.env.store.pruneRequests(call.now);
       const response = create(CommitBalanceImportResponseSchema, {

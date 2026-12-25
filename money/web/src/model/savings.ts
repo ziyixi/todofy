@@ -132,11 +132,11 @@ export function accountUses(
   );
 }
 
-/** The arriving side of each transfer that has one in the ledger, by the leaving side. */
+/** The arriving side of each transfer that has one in the ledger, by the leaving side. A row that moves nothing has none. */
 export function otherSides(rows: readonly Row[]): Map<Row, Row> {
   return new Map(
     pairSides(
-      rows.filter((row) => row.kind === 'transfer'),
+      rows.filter((row) => row.kind === 'transfer' && row.skipMove !== true),
       ({ day, merchant, cents, account, place }) => ({ day, merchant, cents, account, place }),
     ),
   );
