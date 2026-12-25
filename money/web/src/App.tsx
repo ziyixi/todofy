@@ -27,6 +27,7 @@ import { moves } from './model/savings.ts';
 import { detailKey, restoredDetail, type View } from './model/views.ts';
 import { worthDays, worthMonths, type WorthDay } from './model/worth.ts';
 import type { Page } from './page.ts';
+import { StaleAccountsBar } from './StaleAccountsBar.tsx';
 import { MonthsPanel } from './Strip.tsx';
 import { WhyPanel } from './Why.tsx';
 import { hasWorth, WorthPanel, WorthWaits } from './Worth.tsx';
@@ -316,6 +317,7 @@ function Overview({ ledger }: { ledger: Ledger }) {
         <Totals page={page} />
         <Intake ledger={ledger} book={page.book} backups={backups.data} now={new Date()} />
       </div>
+      <StaleAccountsBar accounts={ledger.staleAccounts} />
       <ReviewBar page={page} open={open} />
       <Board>
         <FlowPanel page={page} choose={choose} playing={playing} play={play} open={open} />

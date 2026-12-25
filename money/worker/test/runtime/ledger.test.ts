@@ -877,4 +877,79 @@ describe('what leaves the app', () => {
     expect(status).toMatchObject({ app: 'money', signals: [{ code: 'access_not_configured' }], counters: {} });
     expect(JSON.stringify([status, h.logs])).not.toMatch(/Example|123_?456/);
   });
+
+  it('reports stale active accounts on GetLedger while emitting only counts/days to Home, and clears on change', async () => {
+    const startDay = ago(50);
+    const endDay = ago(0);
+    const balances: feed.AccountBalanceDay[] = [];
+    let staleCents = 2_500_000;
+    let healthyCents = 500_000;
+    for (let offset = 50; offset >= 0; offset -= 1) {
+      const day = ago(offset);
+      if (offset >= 22 && offset % 2 === 0) staleCents += 1_500;
+      if (offset % 2 === 0) healthyCents += 700;
+      balances.push(
+        {
+          day,
+          account: 'Example Brokerage',
+          account_ending: '0042',
+          kind: 'investment',
+          balance_cents: staleCents,
+        },
+        {
+          day,
+          account: 'Example Checking',
+          account_ending: '0011',
+          kind: 'checking',
+          balance_cents: healthyCents,
+        },
+      );
+    }
+    await h.replaceAccountBalances({ start_day: startDay, end_day: endDay, balances });
+
+    const ledger = await h.api.getLedger({ name: 'ledger' });
+    expect(ledger.staleAccounts).toEqual([
+      expect.objectContaining({
+        account: 'Example Brokerage',
+        accountEnding: '0042',
+        kind: AccountKind.INVESTMENT,
+        unchangedDays: 22,
+        lastChangedDay: ago(22),
+      }),
+    ]);
+
+    const status = (await h.opsStatus()) as {
+      signals: readonly { code: string; metrics?: Record<string, number> }[];
+    };
+    expect(status.signals).toContainEqual({
+      code: 'account_balance_stale',
+      metrics: { stale_accounts: 1, oldest_stale_days: 22 },
+    });
+    expect(JSON.stringify([status, h.logs])).not.toMatch(/Example Brokerage|0042|2500000/);
+
+    // Updating today's balance by 1 cent clears both GetLedger and Home Ops immediately.
+    await h.replaceAccountBalances({
+      start_day: ago(0),
+      end_day: ago(0),
+      balances: [
+        {
+          day: ago(0),
+          account: 'Example Brokerage',
+          account_ending: '0042',
+          kind: 'investment',
+          balance_cents: staleCents + 1,
+        },
+        {
+          day: ago(0),
+          account: 'Example Checking',
+          account_ending: '0011',
+          kind: 'checking',
+          balance_cents: healthyCents,
+        },
+      ],
+    });
+    expect((await h.api.getLedger({ name: 'ledger' })).staleAccounts).toEqual([]);
+    const cleared = (await h.opsStatus()) as { signals: readonly { code: string }[] };
+    expect(cleared.signals.map(({ code }) => code)).not.toContain('account_balance_stale');
+  });
 });

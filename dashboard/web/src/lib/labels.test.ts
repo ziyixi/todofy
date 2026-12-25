@@ -219,10 +219,13 @@ describe('labels', () => {
       'missing',
       'selftest_case',
     ];
-    // Mail Hero's pending_stale and Todofy's due_backlog, Personal MCP's subscription_rejected, the website sync's run.
-    const apps = ['oldest_age_seconds', 'rpc_code', 'run_id'];
+    // Mail Hero's pending_stale and Todofy's due_backlog, Personal MCP's subscription_rejected, the website sync's run,
+    // and Money's account_balance_stale.
+    const apps = ['oldest_age_seconds', 'rpc_code', 'run_id', 'stale_accounts', 'oldest_stale_days'];
     for (const name of [...home, ...apps]) expect(isKnownCounter(name), name).toBe(true);
     expect(counterShort('oldest_age_seconds', 5400)).toBe('最久待处理 1 小时 30 分钟');
+    expect(counterShort('stale_accounts', 2)).toBe('停更账户 2');
+    expect(counterShort('oldest_stale_days', 24)).toBe('最长停更 24 天');
     expect(counterValue('http_status', 0)).toBe('无');
     expect(counterValue('run_id', 12_345_678_901)).toBe('12345678901');
     expect(counterShort('scripts', 2)).toBe('Worker 2');

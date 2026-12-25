@@ -35,6 +35,11 @@ export function dayCount(range: DayRange): number {
   return (msOf(range.end) - msOf(range.start)) / DAY_MS + 1;
 }
 
+/** Whole calendar days from `start` to `end` (0 when equal, positive when `end` is later). */
+export function dayDiff(start: string, end: string): number {
+  return Math.round((msOf(end) - msOf(start)) / DAY_MS);
+}
+
 /** The ranges with `added` in them, ranges that touch or overlap joined into one. */
 export function withRange(ranges: readonly DayRange[], added: DayRange): DayRange[] {
   let { start, end } = added;

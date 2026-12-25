@@ -599,6 +599,9 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   texts_today: counter('今日正文'),
   rows_written_today: counter('今日写入行'),
   rows_read_today: counter('今日读取行'),
+  // money's account_balance_stale metrics (counts & days only; never account names or amounts)
+  stale_accounts: counter('停更账户'),
+  oldest_stale_days: counter('最长停更', 'days'),
 };
 
 export function counterInfo(name: string): CounterDef {
