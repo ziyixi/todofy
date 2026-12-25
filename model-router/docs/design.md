@@ -262,7 +262,8 @@ D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=
 Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
 `anthropic_spend_80` 在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`
 列出已到停止线的供应商；`caller_spend_limit` 列出本月记录估价已到 `budget.json` 月度上限的调用方：`count` 是几个，
-每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几；`provider_auth_failed` 在某家 API 一天内、
+每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几，owner 自己在控制台的试运行不报
+（页面上当场就说到了上限，没有应用因此停下）；`provider_auth_failed` 在某家 API 一天内、
 上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short` 在 Newsletter 机器令牌
 （含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused` 在最新推上来的预算没被采用时出现，
 Router 继续用上一份（没有上一份时所有调用都停，`health=down`），Home 再问一次 `listSettings`，把是哪个版本、为什么写进事项。

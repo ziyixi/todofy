@@ -24,7 +24,7 @@ import {
 } from './budget.ts';
 import { budgetSetting } from './settings.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
-import { providerFor } from './catalog.ts';
+import { CONSOLE_APP, providerFor } from './catalog.ts';
 import type { RouterEngine } from './engine.ts';
 import { DRILL_PACE } from './drill.ts';
 import { MODEL_ROUTER_CAPABILITIES, type CallerPause } from './ops-catalog.ts';
@@ -112,10 +112,11 @@ const NAMED_CALLERS_MAX = 11;
 
 /**
  * The callers whose recorded estimate for the month over every limited provider reached their cap: how many, and each
- * as `caller_<id>` (hyphens as underscores) with the percentage of its cap it used. Null when none did.
+ * as `caller_<id>` (hyphens as underscores) with the percentage of its cap it used. Null when none did. The owner's
+ * own trial runs are left out: the page that asks for one shows the refusal, and no application stops.
  */
 async function callersAtLimit(store: Store, budget: Budget, now: number): Promise<Record<string, number> | null> {
-  const callers = budgetCallers(budget);
+  const callers = budgetCallers(budget).filter((app) => app !== CONSOLE_APP);
   const totals = await Promise.all(callers.map((app) => store.monthlyCallerTotal(app, now).catch(() => 0)));
   const used = callers.flatMap((app, i): [string, number][] => {
     const [spent, cap] = [totals[i] ?? 0, callerBudget(budget, app, now).capMicrousd];
@@ -128,7 +129,7 @@ async function callersAtLimit(store: Store, budget: Budget, now: number): Promis
 
 /**
  * What the month's estimates say against the budget: anthropic_spend_80 and api_spend_limit against its provider stops,
- * caller_spend_limit naming the callers at their monthly cap.
+ * caller_spend_limit naming the callers at their monthly cap, the owner's console apart.
  */
 async function budgetSignals(
   store: Store,

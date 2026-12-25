@@ -12,6 +12,7 @@ import {
   type RunningService,
 } from '@ziyixi/service-test';
 import { reported, status } from '@ziyixi/service-test/status';
+import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ask, claude } from './providers.ts';
 
 const MINUTE = 60_000;
@@ -156,11 +157,13 @@ serviceTest(
       {
         total_usd: 2,
         providers: { anthropic: 1, openai: 1, gemini: 1 },
-        callers: { console: { cap_usd: 0.5, inflight: 1, per_call_usd: 0.2 } },
+        callers: { 'private-jobs': { cap_usd: 0.5, inflight: 1, per_call_usd: 0.2 } },
       },
       'a',
     );
-    expect((await ask(service, claude)).output).toBe('fine');
+    const jobs = service.client(ModelService, { binding: { entrypoint: 'Inference', props: { app: 'private-jobs' } } });
+    const call = () => jobs.generate({ model: claude.model, input: 'Are you there?', maxOutputTokens: 1000 });
+    expect((await call()).output).toBe('fine');
     expect((await status(service)).signals).toContainEqual(
       expect.objectContaining({
         code: 'budget_premise_broken',
@@ -168,17 +171,17 @@ serviceTest(
       }),
     );
     expect(await reported(service)).not.toContain('caller_spend_limit');
-    expect((await ask(service, claude)).output).toBe('fine');
+    expect((await call()).output).toBe('fine');
     expect((await status(service)).signals).toContainEqual(
-      expect.objectContaining({ code: 'caller_spend_limit', metrics: { count: 1, caller_console: 100 } }),
+      expect.objectContaining({ code: 'caller_spend_limit', metrics: { count: 1, caller_private_jobs: 100 } }),
     );
-    await expect(ask(service, claude)).rejects.toMatchObject({ status: { reason: 'CALLER_SPEND_LIMIT' } });
+    await expect(call()).rejects.toMatchObject({ status: { reason: 'CALLER_SPEND_LIMIT' } });
     await pushBudget(
       service,
       {
         total_usd: 2,
         providers: { anthropic: 1, openai: 1, gemini: 1 },
-        callers: { console: { cap_usd: 0.5, inflight: 1, per_call_usd: 0.3 } },
+        callers: { 'private-jobs': { cap_usd: 0.5, inflight: 1, per_call_usd: 0.3 } },
       },
       'b',
     );
@@ -187,9 +190,27 @@ serviceTest(
     expect(await reported(service)).toContain('caller_spend_limit');
     await service.advanceClock(32 * DAY);
     expect(await reported(service)).not.toContain('caller_spend_limit');
-    expect((await ask(service, claude)).output).toBe('fine');
+    expect((await call()).output).toBe('fine');
   },
 );
+
+serviceTest('does not report the trial runs of the owner that reached their own limit', async (context) => {
+  onCall(claude.route(context)).willByDefault(claudeCosting(60_000));
+  const service = await context.start();
+  await service.advanceClock(untilUtc('12:00'));
+  await pushBudget(
+    service,
+    {
+      total_usd: 2,
+      providers: { anthropic: 1, openai: 1, gemini: 1 },
+      callers: { console: { cap_usd: 0.25, inflight: 1, per_call_usd: 0.3 } },
+    },
+    'c',
+  );
+  expect((await ask(service, claude)).output).toBe('fine');
+  await expect(ask(service, claude)).rejects.toMatchObject({ status: { reason: 'CALLER_SPEND_LIMIT' } });
+  expect(await reported(service)).not.toContain('caller_spend_limit');
+});
 
 serviceTest('reports anthropic_spend_80 and api_spend_limit, and clears the next month', async (context) => {
   // 200k in ($0.10) + 140k out ($0.35) = $0.45 per call against a $1.00 Anthropic stop.
