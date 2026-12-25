@@ -43,7 +43,7 @@ function knownPlace(merchant: string, accounts: readonly Account[]): string | nu
   const [ended, ...others] = accounts.filter(({ bank }) => bank.ending !== '' && numbers.includes(bank.ending));
   if (ended !== undefined && others.length === 0) return ended.account;
   const text = merchant.toLowerCase();
-  const named = accounts.filter(({ bank }) => text.includes(bank.name.toLowerCase()));
+  const named = accounts.filter(({ bank }) => bank.name !== '' && text.includes(bank.name.toLowerCase()));
   const longest = named.sort((a, b) => b.bank.name.length - a.bank.name.length)[0];
   if (longest === undefined) return null;
   // Several accounts have this name and nothing says which one it is: the name alone.
@@ -59,7 +59,7 @@ export function placeName(merchant: string, accounts: readonly Account[] = []): 
   return name.replace(/^[-–/.,\s]+|[-–/.,\s]+$/g, '') || UNNAMED;
 }
 
-type Use = 'daily' | 'card' | 'savings';
+type Use = 'daily' | 'card' | 'loan' | 'savings';
 
 /** What the ledger shows of one account, in numbers of rows. */
 interface Habits {
@@ -104,10 +104,24 @@ function useOf({ name, rows, spending, income, arrived, cardPaid, paysCard }: Ha
 }
 
 function useFromKind(kind: BalanceKind): Use | null {
-  if (kind === 'checking') return 'daily';
-  if (kind === 'credit') return 'card';
-  if (kind === 'other') return null;
-  return 'savings';
+  switch (kind) {
+    case 'checking':
+      return 'daily';
+    case 'credit':
+      return 'card';
+    case 'loan':
+      return 'loan';
+    case 'other':
+      return null;
+    case 'savings':
+    case 'cd':
+    case 'investment':
+    case 'hsa':
+    case 'stock_plan':
+    case 'retirement_401k':
+    case 'roth_ira':
+      return 'savings';
+  }
 }
 
 /** What each account is for, by declared balance kind first, then by its name and ledger habits. */
@@ -163,7 +177,7 @@ function move(row: Row, place: string, cents: number): Move[] {
 function lonely(row: Row, use: Use | undefined, accounts: readonly Account[]): Move[] {
   // The side of the savings account itself: it says where the money is.
   if (use === 'savings') return move(row, row.place ?? row.account, -row.cents);
-  if (use === 'card' || CARD_PAYMENT.test(row.merchant)) return [];
+  if (use === 'card' || use === 'loan' || CARD_PAYMENT.test(row.merchant)) return [];
   return move(row, row.place ?? placeName(row.merchant, accounts), row.cents);
 }
 

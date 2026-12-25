@@ -25,4 +25,12 @@ enum ErrorReason {
   ERROR_REASON_DAY_OUTSIDE_RANGE = 1;
   // INVALID_ARGUMENT (400): the import holds more transactions than one call may (ImportLedgerRequest.transactions).
   ERROR_REASON_TOO_MANY_TRANSACTIONS = 2;
+  // INVALID_ARGUMENT (400): a staged daily account balance row fails validation; metadata names the 1-based row index.
+  ERROR_REASON_INVALID_BALANCE_ROW = 3;
+  // INVALID_ARGUMENT (400): two staged balance rows share the same (day, account, account_ending, kind).
+  ERROR_REASON_DUPLICATE_BALANCE_KEY = 4;
+  // INVALID_ARGUMENT (400): a staged daily account balances import exceeds the row limit.
+  ERROR_REASON_TOO_MANY_BALANCES = 5;
+  // NOT_FOUND (404): the staged balance import session does not exist or has expired.
+  ERROR_REASON_IMPORT_SESSION_NOT_FOUND = 6;
 }

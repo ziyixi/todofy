@@ -1,14 +1,15 @@
-/** Fills the years before the daily hand-over from the finance app's export file, which never leaves the browser whole:
- * only the fields the ledger keeps are sent, a stretch of days at a time. */
+/** Fills historical transactions from a CSV export file or daily account balances from a UTF-8 JSON file. */
 import { useQueryClient } from '@tanstack/react-query';
 import type { Ledger } from '@ziyixi/proto/money/ui/v1/ledger_pb';
-import { Button, Dialog, ProgressBar, Segmented, useKit } from '@ziyixi/ui-kit';
+import { Button, Dialog, ProgressBar, Segmented, Tabs, useKit } from '@ziyixi/ui-kit';
 import { useEffect, useId, useRef, useState } from 'react';
 import { errorMessage, importPart } from './api.ts';
+import { BalanceImportBody, BalanceImportFooter, useBalanceImport } from './BalanceImport.tsx';
 import { longDay } from './format.ts';
 import { ExportFileError, openDays, partsOf, readExport, type FileEntry, type Part } from './model/export-file.ts';
 import type { DayRange } from './model/months.ts';
 
+type ImportTab = 'transactions' | 'balances';
 type Mode = 'open' | 'all';
 
 interface ReadFile {
@@ -74,12 +75,15 @@ function Choice({
 
 export function ImportDialog({ ledger, onClose }: { ledger: Ledger; onClose: () => void }) {
   const input = useId();
+  const tabId = useId();
   const client = useQueryClient();
   const { toast } = useKit();
+  const [tab, setTab] = useState<ImportTab>('transactions');
   const [file, setFile] = useState<ReadFile | null>(null);
   const [mode, setMode] = useState<Mode>('open');
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
+  const balance = useBalanceImport(onClose);
   /** An import goes on when its window is closed; what came of it is said on the page then. */
   const closed = useRef(false);
   useEffect(() => {
@@ -120,44 +124,76 @@ export function ImportDialog({ ledger, onClose }: { ledger: Ledger; onClose: () 
   };
 
   const nothing = file !== null && countOf(plan(file, ledger, mode)) === 0;
+  const busy = done !== null || balance.phase === 'staging' || balance.phase === 'committing';
+  const switchTab = (next: ImportTab) => {
+    if (!busy) setTab(next);
+  };
   return (
     <Dialog
       open
+      size={tab === 'balances' && balance.preview !== null ? 'l' : 'm'}
       title="导入历史"
       onClose={onClose}
       footer={
-        <Button
-          kind="primary"
-          disabled={file === null || nothing || done !== null}
-          onClick={() => file !== null && void send(file)}
-        >
-          {done === null ? '开始导入' : '正在导入'}
-        </Button>
+        tab === 'transactions' ? (
+          <Button
+            kind="primary"
+            disabled={file === null || nothing || done !== null}
+            onClick={() => file !== null && void send(file)}
+          >
+            {done === null ? '开始导入' : '正在导入'}
+          </Button>
+        ) : (
+          <BalanceImportFooter state={balance} />
+        )
       }
     >
-      <div className="import">
-        <p>
-          在 Copilot 的设置里点「Export your transactions」，得到一个 CSV
-          文件，在这里选它。文件在浏览器里读，备注不会上传；账户只取名字和末几位，用来分开同名的账户。
-        </p>
-        <label className="pc-btn" htmlFor={input}>
-          选文件
-        </label>
-        <input
-          id={input}
-          className="pc-visually-hidden"
-          type="file"
-          accept=".csv,text/csv"
-          onChange={(event) => void choose(event.currentTarget.files?.[0])}
+      <div className="import-tabs">
+        <Tabs
+          id={tabId}
+          label="导入数据类型"
+          value={tab}
+          onChange={switchTab}
+          options={[
+            { value: 'transactions', label: '交易流水（CSV）' },
+            { value: 'balances', label: '每日账户余额（JSON）' },
+          ]}
         />
-        {file === null ? null : <Choice file={file} ledger={ledger} mode={mode} setMode={setMode} />}
-        {done === null ? null : <ProgressBar label="导入进度" value={done} />}
-        {problem === null ? null : (
-          <p className="problem" role="alert">
-            {problem}
-          </p>
-        )}
       </div>
+      {tab === 'transactions' ? (
+        <div
+          className="import"
+          role="tabpanel"
+          id={`${tabId}-transactions-panel`}
+          aria-labelledby={`${tabId}-transactions`}
+        >
+          <p>
+            在 Copilot 的设置里点「Export your transactions」，得到一个 CSV
+            文件，在这里选它。文件在浏览器里读，备注不会上传；账户只取名字和末几位，用来分开同名的账户。
+          </p>
+          <label className="pc-btn" htmlFor={input}>
+            选文件
+          </label>
+          <input
+            id={input}
+            className="pc-visually-hidden"
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(event) => void choose(event.currentTarget.files?.[0])}
+          />
+          {file === null ? null : <Choice file={file} ledger={ledger} mode={mode} setMode={setMode} />}
+          {done === null ? null : <ProgressBar label="导入进度" value={done} />}
+          {problem === null ? null : (
+            <p className="problem" role="alert">
+              {problem}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div role="tabpanel" id={`${tabId}-balances-panel`} aria-labelledby={`${tabId}-balances`}>
+          <BalanceImportBody state={balance} />
+        </div>
+      )}
     </Dialog>
   );
 }

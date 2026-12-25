@@ -7,9 +7,9 @@ import { MeteredStore, type SqlValue } from '@ziyixi/worker-kit/store';
 import type { ErrorCode } from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { withRange, type DayRange } from './days.ts';
 import type { Entry } from './ledger.ts';
-import { REQUEST_ID_TTL_MS } from './limits.ts';
+import { BALANCE_IMPORT_TTL_MS, REQUEST_ID_TTL_MS } from './limits.ts';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS transactions (
     id TEXT PRIMARY KEY,
@@ -51,6 +51,41 @@ const SCHEMA_V3 = `CREATE TABLE IF NOT EXISTS account_balances (
   PRIMARY KEY (day, account, account_ending)
 ) WITHOUT ROWID`;
 
+/** Version 4: include `kind` in account_balances PK so same-name+mask accounts of different kinds stay distinct,
+ * plus temporary staging tables for multi-chunk daily account balance file imports (excluded from backups). */
+const SCHEMA_V4: readonly string[] = [
+  `DROP TABLE IF EXISTS account_balances_v4`,
+  `CREATE TABLE account_balances_v4 (
+    day TEXT NOT NULL,
+    account TEXT NOT NULL,
+    account_ending TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    balance_cents INTEGER NOT NULL,
+    PRIMARY KEY (day, account, account_ending, kind)
+  ) WITHOUT ROWID`,
+  `INSERT INTO account_balances_v4 (day, account, account_ending, kind, balance_cents)
+    SELECT day, account, account_ending, kind, balance_cents FROM account_balances`,
+  `DROP TABLE account_balances`,
+  `ALTER TABLE account_balances_v4 RENAME TO account_balances`,
+  `CREATE TABLE IF NOT EXISTS balance_import_sessions (
+    session_id TEXT PRIMARY KEY,
+    start_day TEXT NOT NULL,
+    end_day TEXT NOT NULL,
+    row_count INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS balance_import_staging (
+    session_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    account TEXT NOT NULL,
+    account_ending TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    balance_cents INTEGER NOT NULL,
+    PRIMARY KEY (session_id, day, account, account_ending, kind)
+  ) WITHOUT ROWID`,
+];
+
 /** A stored transaction. */
 export interface TransactionRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -82,6 +117,33 @@ export interface AccountBalanceRow extends Record<string, SqlStorageValue> {
   balance_cents: number;
 }
 
+/** Metadata of one temporary staged balance import session. */
+export interface BalanceImportSessionRow extends Record<string, SqlStorageValue> {
+  session_id: string;
+  start_day: string;
+  end_day: string;
+  row_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/** Per-account summary row computed from staged balance rows. */
+export interface BalanceImportAccountRow extends Record<string, SqlStorageValue> {
+  account: string;
+  account_ending: string;
+  kind: number;
+  first_day: string;
+  last_day: string;
+  row_count: number;
+}
+
+/** Exact diff of a staged balance import against live account_balances in its date range. */
+export interface BalanceImportDiff {
+  readonly added: number;
+  readonly changed: number;
+  readonly deleted: number;
+}
+
 /** A transaction to store under `id`, which is unique in the whole ledger. */
 export interface NewRow {
   readonly id: string;
@@ -110,6 +172,7 @@ export class Store extends MeteredStore {
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
     if (version < 2) this.sql.exec(SCHEMA_V2);
     if (version < 3) this.sql.exec(SCHEMA_V3);
+    if (version < 4) for (const statement of SCHEMA_V4) this.sql.exec(statement);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     this.takeMeter();
   }
@@ -215,13 +278,202 @@ export class Store extends MeteredStore {
       );
   }
 
-  /** The account balances of `range`, oldest first, then by account and last digits. */
+  /** The account balances of `range`, oldest first, then by account, last digits and kind. */
   accountBalances(range: DayRange): AccountBalanceRow[] {
     return this.all<AccountBalanceRow>(
-      `SELECT * FROM account_balances WHERE day BETWEEN ? AND ? ORDER BY day, account, account_ending`,
+      `SELECT * FROM account_balances WHERE day BETWEEN ? AND ? ORDER BY day, account, account_ending, kind`,
       range.start,
       range.end,
     );
+  }
+
+  /** Up to `limit` account balances of `range`, oldest first, after the cursor (day, account, account_ending, kind). */
+  balancePage(
+    range: DayRange,
+    after: readonly [string, string, string, number] | null,
+    limit: number,
+  ): AccountBalanceRow[] {
+    if (after === null) {
+      return this.all<AccountBalanceRow>(
+        `SELECT * FROM account_balances WHERE day BETWEEN ? AND ?
+         ORDER BY day, account, account_ending, kind LIMIT ?`,
+        range.start,
+        range.end,
+        limit,
+      );
+    }
+    const [day, account, accountEnding, kind] = after;
+    return this.all<AccountBalanceRow>(
+      `SELECT * FROM account_balances
+       WHERE (day, account, account_ending, kind) > (?, ?, ?, ?) AND day <= ?
+       ORDER BY day, account, account_ending, kind LIMIT ?`,
+      day,
+      account,
+      accountEnding,
+      kind,
+      range.end,
+      limit,
+    );
+  }
+
+  // ---- staged account balance imports --------------------------------------------------------------------------------
+
+  /** Removes expired staging sessions and their temporary rows. */
+  pruneBalanceImportSessions(now: number): void {
+    const cutoff = now - BALANCE_IMPORT_TTL_MS;
+    const expired = this.all<{ session_id: string }>(
+      `SELECT session_id FROM balance_import_sessions WHERE updated_at <= ?`,
+      cutoff,
+    );
+    for (const { session_id } of expired) this.deleteBalanceImportSession(session_id);
+  }
+
+  /** Deletes one staging session and all of its staged rows. */
+  deleteBalanceImportSession(sessionId: string): void {
+    this.run(`DELETE FROM balance_import_staging WHERE session_id = ?`, sessionId);
+    this.run(`DELETE FROM balance_import_sessions WHERE session_id = ?`, sessionId);
+  }
+
+  /** Ensures at most `maxSessions` uncommitted sessions stay by dropping the oldest ones first. */
+  trimBalanceImportSessions(maxSessions: number): void {
+    const existing = this.all<{ session_id: string }>(
+      `SELECT session_id FROM balance_import_sessions ORDER BY updated_at ASC`,
+    );
+    const excess = existing.length - maxSessions;
+    for (let index = 0; index < excess; index++) {
+      const target = existing[index];
+      if (target !== undefined) this.deleteBalanceImportSession(target.session_id);
+    }
+  }
+
+  /** Reads one staging session, or null when absent. */
+  balanceImportSession(sessionId: string): BalanceImportSessionRow | null {
+    const rows = this.all<BalanceImportSessionRow>(
+      `SELECT * FROM balance_import_sessions WHERE session_id = ?`,
+      sessionId,
+    );
+    return rows[0] ?? null;
+  }
+
+  /**
+   * Appends validated rows of one chunk to a staging session inside the caller's transaction.
+   * Returns `{ ok: false, duplicateRow }` with the 1-based row index if a key already exists in an earlier chunk.
+   */
+  stageBalanceImportChunk(
+    sessionId: string,
+    range: DayRange,
+    rows: readonly AccountBalanceRow[],
+    rowOffset: number,
+    now: number,
+  ): { readonly ok: true; readonly total: number } | { readonly ok: false; readonly duplicateRow: number } {
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row === undefined) continue;
+      try {
+        this.run(
+          `INSERT INTO balance_import_staging (session_id, day, account, account_ending, kind, balance_cents)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          sessionId,
+          row.day,
+          row.account,
+          row.account_ending,
+          row.kind,
+          row.balance_cents,
+        );
+      } catch (error) {
+        if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+          return { ok: false, duplicateRow: rowOffset + index + 1 };
+        }
+        throw error;
+      }
+    }
+    const total = rowOffset + rows.length;
+    if (rowOffset === 0) {
+      this.run(
+        `INSERT INTO balance_import_sessions (session_id, start_day, end_day, row_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        sessionId,
+        range.start,
+        range.end,
+        total,
+        now,
+        now,
+      );
+    } else {
+      this.run(
+        `UPDATE balance_import_sessions SET row_count = ?, updated_at = ? WHERE session_id = ?`,
+        total,
+        now,
+        sessionId,
+      );
+    }
+    return { ok: true, total };
+  }
+
+  /** Counts staged rows for one session directly in SQLite. */
+  balanceImportStagedCount(sessionId: string): number {
+    return this.count(`SELECT COUNT(*) AS n FROM balance_import_staging WHERE session_id = ?`, sessionId);
+  }
+
+  /** Exact added, changed, and deleted counts of a staged session against live account_balances in `range`. */
+  balanceImportDiff(sessionId: string, range: DayRange): BalanceImportDiff {
+    const added = this.count(
+      `SELECT COUNT(*) AS n FROM balance_import_staging s
+       WHERE s.session_id = ?
+         AND NOT EXISTS (
+           SELECT 1 FROM account_balances a
+           WHERE a.day = s.day AND a.account = s.account AND a.account_ending = s.account_ending AND a.kind = s.kind
+         )`,
+      sessionId,
+    );
+    const changed = this.count(
+      `SELECT COUNT(*) AS n FROM balance_import_staging s
+       JOIN account_balances a
+         ON a.day = s.day AND a.account = s.account AND a.account_ending = s.account_ending AND a.kind = s.kind
+       WHERE s.session_id = ? AND a.balance_cents != s.balance_cents`,
+      sessionId,
+    );
+    const deleted = this.count(
+      `SELECT COUNT(*) AS n FROM account_balances a
+       WHERE a.day BETWEEN ? AND ?
+         AND NOT EXISTS (
+           SELECT 1 FROM balance_import_staging s
+           WHERE s.session_id = ?
+             AND s.day = a.day AND s.account = a.account AND s.account_ending = a.account_ending AND s.kind = a.kind
+         )`,
+      range.start,
+      range.end,
+      sessionId,
+    );
+    return { added, changed, deleted };
+  }
+
+  /** Per-account summary of a staged session, ordered by account name, last digits and kind. */
+  balanceImportAccounts(sessionId: string): BalanceImportAccountRow[] {
+    return this.all<BalanceImportAccountRow>(
+      `SELECT account, account_ending, kind, MIN(day) AS first_day, MAX(day) AS last_day, COUNT(*) AS row_count
+       FROM balance_import_staging
+       WHERE session_id = ?
+       GROUP BY account, account_ending, kind
+       ORDER BY account, account_ending, kind`,
+      sessionId,
+    );
+  }
+
+  /**
+   * Atomically replaces live `account_balances` in `range` from a staging session and removes the session.
+   * Must be called inside the caller's single SQLite transaction. Never touches `transactions` or `net_worth`.
+   */
+  commitBalanceImport(sessionId: string, range: DayRange): void {
+    this.run(`DELETE FROM account_balances WHERE day BETWEEN ? AND ?`, range.start, range.end);
+    this.run(
+      `INSERT INTO account_balances (day, account, account_ending, kind, balance_cents)
+       SELECT day, account, account_ending, kind, balance_cents
+       FROM balance_import_staging
+       WHERE session_id = ?`,
+      sessionId,
+    );
+    this.deleteBalanceImportSession(sessionId);
   }
 
   // ---- the days and the feed -----------------------------------------------------------------------------------------

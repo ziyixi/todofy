@@ -11,6 +11,7 @@ import {
   deltasOf,
   groupBalances,
   INCOME,
+  LIABILITY_KINDS,
   SPENDING,
   TRANSFER,
   type BalanceDelta,
@@ -114,7 +115,7 @@ function collectBalanceChanges(
   const rises: BalanceDelta[] = [];
   for (const points of groupBalances(balances).values()) {
     const latest = points.at(-1);
-    if (latest === undefined || latest.kind === 'credit') continue;
+    if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) continue;
     const name = displayName(latest.account, latest.accountEnding);
     for (const delta of deltasOf(points, name, MAX_BALANCE_GAP_DAYS)) {
       if (alreadyExplained.has(deltaId(delta))) continue;

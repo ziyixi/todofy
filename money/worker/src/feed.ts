@@ -23,7 +23,15 @@ import type {
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { dayOf, gaps, isDay, type DayRange } from './days.ts';
-import { balanceProblem, entryProblem, totalsProblem, validRange, withAccount } from './ledger.ts';
+import {
+  balanceKey,
+  balanceProblem,
+  entryProblem,
+  normalizeBalance,
+  totalsProblem,
+  validRange,
+  withAccount,
+} from './ledger.ts';
 import {
   ACCOUNT_BALANCES_MAX_DAYS,
   FEED_MAX_DAYS,
@@ -123,8 +131,6 @@ export function replaceNetWorthDays(
   return { ok: toWire(ReplaceNetWorthDaysResponseSchema, answer) };
 }
 
-const balanceKey = (day: string, account: string, ending: string) => `${day}\0${account}\0${ending}`;
-
 /** One hand-over of daily account balances, inside the object's transaction. */
 export function replaceAccountBalances(
   store: Store,
@@ -140,11 +146,11 @@ export function replaceAccountBalances(
   const rows: AccountBalanceRow[] = [];
   const keys = new Set<string>();
   for (const raw of request.balances) {
-    const normalized = withAccount(raw);
+    const normalized = normalizeBalance(raw);
     const problem = balanceProblem(normalized, range);
     if (problem !== null)
       return refuse(store, 'balances', now, problem === 'outside' ? 'day_outside_range' : 'invalid_input');
-    const key = balanceKey(normalized.day, normalized.account, normalized.accountEnding);
+    const key = balanceKey(normalized.day, normalized.account, normalized.accountEnding, normalized.kind);
     if (keys.has(key)) return refuse(store, 'balances', now, 'duplicate_key');
     keys.add(key);
     rows.push({
@@ -157,11 +163,11 @@ export function replaceAccountBalances(
   }
 
   const held = new Map(
-    store.accountBalances(range).map((row) => [balanceKey(row.day, row.account, row.account_ending), row]),
+    store.accountBalances(range).map((row) => [balanceKey(row.day, row.account, row.account_ending, row.kind), row]),
   );
   const changed = rows.filter((row) => {
-    const before = held.get(balanceKey(row.day, row.account, row.account_ending));
-    return before !== undefined && (before.balance_cents !== row.balance_cents || before.kind !== row.kind);
+    const before = held.get(balanceKey(row.day, row.account, row.account_ending, row.kind));
+    return before !== undefined && before.balance_cents !== row.balance_cents;
   });
   store.replaceAccountBalances(range, rows);
   store.accepted('balances');

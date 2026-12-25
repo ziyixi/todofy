@@ -1,6 +1,11 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { AccountKind, ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
-import { QueryAccountBalancesResponseSchema } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
+import {
+  CommitBalanceImportResponseSchema,
+  PreviewBalanceImportResponseSchema,
+  QueryAccountBalancesResponseSchema,
+  StageBalanceImportResponseSchema,
+} from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
 import { toWire } from '@ziyixi/proto/wire-json';
@@ -510,6 +515,179 @@ describe('the import', () => {
     await choose('a,b\n1,2');
     expect(await screen.findByRole('alert')).toHaveTextContent('这个文件里没有这些列');
     expect(screen.getByRole('button', { name: '开始导入' })).toBeDisabled();
+  });
+
+  it('stages, previews, and atomically commits a daily account balances JSON file in the balances tab', async () => {
+    const stagedCalls: unknown[] = [];
+    const calls = await open({
+      '/api/v1/ledger:stageBalanceImport': (_url, body) => {
+        stagedCalls.push(body);
+        const input = body as { session_id: string; row_offset?: number; balances: unknown[] };
+        return toWire(
+          StageBalanceImportResponseSchema,
+          create(StageBalanceImportResponseSchema, {
+            sessionId: input.session_id,
+            stagedRowCount: (input.row_offset ?? 0) + input.balances.length,
+          }),
+        );
+      },
+      '/api/v1/ledger:previewBalanceImport': (url) =>
+        toWire(
+          PreviewBalanceImportResponseSchema,
+          create(PreviewBalanceImportResponseSchema, {
+            sessionId: url.searchParams.get('session_id') ?? '',
+            startDay: '2026-01-01',
+            endDay: '2026-12-21',
+            rowCount: 3,
+            accountCount: 3,
+            addedCount: 2,
+            changedCount: 1,
+            deletedCount: 0,
+            accounts: [
+              {
+                account: '',
+                accountEnding: '',
+                kind: AccountKind.SAVINGS,
+                firstDay: '2026-01-01',
+                lastDay: '2026-01-01',
+                rowCount: 1,
+              },
+              {
+                account: 'Example Bank',
+                accountEnding: '0001',
+                kind: AccountKind.CHECKING,
+                firstDay: '2026-01-01',
+                lastDay: '2026-01-01',
+                rowCount: 1,
+              },
+              {
+                account: 'Example Bank',
+                accountEnding: '0001',
+                kind: AccountKind.LOAN,
+                firstDay: '2026-01-01',
+                lastDay: '2026-01-01',
+                rowCount: 1,
+              },
+            ],
+          }),
+        ),
+      '/api/v1/ledger:commitBalanceImport': () =>
+        toWire(
+          CommitBalanceImportResponseSchema,
+          create(CommitBalanceImportResponseSchema, {
+            startDay: '2026-01-01',
+            endDay: '2026-12-21',
+            rowCount: 3,
+            addedCount: 2,
+            changedCount: 1,
+            deletedCount: 0,
+          }),
+        ),
+    });
+    fireEvent.click(screen.getByRole('button', { name: '导入历史' }));
+    fireEvent.click(screen.getByRole('tab', { name: '每日账户余额（JSON）' }));
+    const payload = JSON.stringify({
+      format: 'ledger-balances',
+      version: 1,
+      start_day: '2026-01-01',
+      end_day: '2026-12-21',
+      balances: [
+        { date: '2026-01-01', account: '', kind: 'savings', balance: 500 },
+        { date: '2026-01-01', account: 'Example Bank', account_mask: '0001', kind: 'checking', balance: 1200.5 },
+        { date: '2026-01-01', account: 'Example Bank', account_mask: '0001', kind: 'loan', balance: 9500 },
+      ],
+    });
+    const file = new File([payload], 'balances.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('选余额 JSON 文件'), { target: { files: [file] } });
+
+    expect(await screen.findByText('新增 2')).toBeVisible();
+    expect(screen.getByText('变更 1')).toBeVisible();
+    expect(screen.getByText('删除 0')).toBeVisible();
+    expect(screen.getByText('（无名称）')).toBeVisible();
+    expect(screen.getByText('贷款（负债）')).toBeVisible();
+    // Before confirming: commit has NOT been called yet.
+    expect(calls.some(({ path }) => path === '/api/v1/ledger:commitBalanceImport')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: '确认写入余额' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(stagedCalls).toHaveLength(1);
+    expect(calls.filter(({ path }) => path === '/api/v1/ledger:commitBalanceImport')).toHaveLength(1);
+  });
+
+  it('rejects an invalid balances JSON file upfront with exact 1-based row number and makes zero network calls', async () => {
+    const calls = await open();
+    fireEvent.click(screen.getByRole('button', { name: '导入历史' }));
+    fireEvent.click(screen.getByRole('tab', { name: '每日账户余额（JSON）' }));
+    const bad = JSON.stringify({
+      format: 'ledger-balances',
+      version: 1,
+      start_day: '2026-01-01',
+      end_day: '2026-12-21',
+      balances: [
+        { date: '2026-01-01', account: 'Example Bank', kind: 'checking', balance: 100 },
+        { date: '2026-01-02', account: 'Example Secret', kind: 'checking', balance: 12.345 },
+      ],
+    });
+    const file = new File([bad], 'bad.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('选余额 JSON 文件'), { target: { files: [file] } });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('第 2 条：balance 最多保留两位小数');
+    expect(alert.textContent).not.toMatch(/Example Secret|12\.345/);
+    expect(screen.getByRole('button', { name: '确认写入余额' })).toBeDisabled();
+    expect(calls.some(({ path }) => path.includes('BalanceImport'))).toBe(false);
+  });
+});
+
+describe('paginated account balances read path', () => {
+  it('follows next_page_token across multiple QueryAccountBalances pages', async () => {
+    await open({
+      '/api/v1/transactions:search': answerRows([earned('2026-12-01', '公司工资', 400_000)]),
+      '/api/v1/ledger:queryAccountBalances': (url) => {
+        const token = url.searchParams.get('page_token') ?? '';
+        if (token === '') {
+          return toWire(
+            QueryAccountBalancesResponseSchema,
+            create(QueryAccountBalancesResponseSchema, {
+              balances: [
+                {
+                  day: '2026-12-09',
+                  account: '股票账户',
+                  accountEnding: '',
+                  kind: AccountKind.STOCK_PLAN,
+                  balanceCents: 2_000_000,
+                },
+              ],
+              nextPageToken: 'page-2',
+            }),
+          );
+        }
+        return toWire(
+          QueryAccountBalancesResponseSchema,
+          create(QueryAccountBalancesResponseSchema, {
+            balances: [
+              {
+                day: '2026-12-10',
+                account: '股票账户',
+                accountEnding: '',
+                kind: AccountKind.STOCK_PLAN,
+                balanceCents: 2_600_000,
+              },
+              {
+                day: '2026-12-10',
+                account: '示例车贷',
+                accountEnding: '0099',
+                kind: AccountKind.LOAN,
+                balanceCents: 1_500_000,
+              },
+            ],
+          }),
+        );
+      },
+    });
+    // Stock vest across pages 1 -> 2 ($6,000) is counted; loan balance ($15,000) is NOT counted as income or savings.
+    expect(screen.getByText('收入（含估算）').parentElement).toHaveTextContent('$10,000');
+    expect(screen.queryByRole('region', { name: '待查条目' })).toBeNull();
   });
 });
 

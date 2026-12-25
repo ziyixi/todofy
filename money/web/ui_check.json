@@ -2040,6 +2040,13 @@
             "account_ending": "",
             "kind": "retirement_401k",
             "balance_cents": 5150000
+          },
+          {
+            "day": "2026-08-20",
+            "account": "示例车贷",
+            "account_ending": "0088",
+            "kind": "loan",
+            "balance_cents": 1450000
           }
         ]
       }

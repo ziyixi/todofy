@@ -89,6 +89,23 @@ it('keeps its rows when a store of the first version is upgraded', async () => {
   expect(await everything()).toEqual({ ...before, balances: [] });
 });
 
+it('migrates schema v3 account_balances to v4 preserving rows and allowing same-name+mask different kinds', async () => {
+  await handOver();
+  const before = await everything();
+  await h.upgradeFromV3();
+  expect(await everything()).toEqual(before);
+  // Schema v4 PK includes kind: same (day, account, account_ending) with another kind succeeds cleanly.
+  const result = await h.replaceAccountBalances({
+    start_day: yesterday,
+    end_day: today,
+    balances: [
+      { day: yesterday, account: 'Example Checking', account_ending: '0011', kind: 'checking', balance_cents: 4300 },
+      { day: yesterday, account: 'Example Checking', account_ending: '0011', kind: 'loan', balance_cents: 9500 },
+    ],
+  });
+  expect(result).toEqual({ balance_count: 2, changed_count: 0 });
+});
+
 it('shows a refusal that an earlier release stored until the ledger is accepted', async () => {
   const refusal = async () => (await h.api.getLedger({ name: 'ledger' })).refusal?.code;
   await rejection(h.replace({}));
@@ -123,7 +140,15 @@ const comesBack = async (before: Awaited<ReturnType<typeof everything>>) => {
 };
 
 describe('the backup', () => {
-  it('is written, copied and restored by an empty store', async () => {
+  it('is written, copied and restored by an empty store, excluding staging tables', async () => {
+    await h.api.stageBalanceImport({
+      name: 'ledger',
+      sessionId: randomUUID(),
+      startDay: yesterday,
+      endDay: today,
+      rowOffset: 0,
+      balances: [{ day: today, account: 'Example Staged', accountEnding: '0077', kind: 1, balanceCents: 12_300 }],
+    });
     const before = await backedUp();
     const { lastBackup } = await status();
     const copied = (await h.copies()).objects.map(({ key }) => key);
@@ -131,6 +156,8 @@ describe('the backup', () => {
     expect(copied.some((key) => key.includes('/tables/transactions/'))).toBe(true);
     expect(copied.some((key) => key.includes('/tables/account_balances/'))).toBe(true);
     expect(copied.some((key) => key.includes('/tables/requests/'))).toBe(false);
+    expect(copied.some((key) => key.includes('/tables/balance_import_sessions/'))).toBe(false);
+    expect(copied.some((key) => key.includes('/tables/balance_import_staging/'))).toBe(false);
     expect((await h.copies()).calls.map(({ props }) => props)).toContainEqual({
       app: 'money',
       namespace: 'money-copies',
@@ -143,6 +170,14 @@ describe('the backup', () => {
     await h.loseEverything();
     await comesBack(before);
     expect(JSON.stringify(h.logs)).not.toMatch(/Example|Groceries/);
+  }, 90_000);
+
+  it('restores a schema v3 backup into a v4 store without losing account_balances', async () => {
+    const before = await backedUp();
+    const { lastBackup } = await status();
+    await h.downgradeManifestToV3(lastBackup);
+    await h.loseEverything();
+    await comesBack(before);
   }, 90_000);
 
   it('comes back from the second copy on a new account', async () => {

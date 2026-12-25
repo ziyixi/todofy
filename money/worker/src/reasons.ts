@@ -27,6 +27,26 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     message: 'the import holds more transactions than one call may',
     zh: '一次最多导入 2000 笔，请把日期范围分小一些',
   },
+  INVALID_BALANCE_ROW: {
+    code: Code.INVALID_ARGUMENT,
+    message: 'a staged account balance row breaks its rules',
+    zh: '余额文件中有记录的日期、账户、类型或金额不合法',
+  },
+  DUPLICATE_BALANCE_KEY: {
+    code: Code.INVALID_ARGUMENT,
+    message: 'two staged account balance rows share the same key',
+    zh: '余额文件中存在重复的记录（同一天、账户、尾号与类型）',
+  },
+  TOO_MANY_BALANCES: {
+    code: Code.INVALID_ARGUMENT,
+    message: 'the staged balance import exceeds the row limit',
+    zh: '一次最多导入 100,000 条账户余额记录',
+  },
+  IMPORT_SESSION_NOT_FOUND: {
+    code: Code.NOT_FOUND,
+    message: 'the staged balance import session was not found or has expired',
+    zh: '导入预览会话不存在或已过期，请重新选择文件',
+  },
   RESTORE_RUNNING: {
     code: Code.UNAVAILABLE,
     message: 'a backup restore is running or did not finish',
@@ -52,8 +72,8 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
 /** The owner API's options: its name (MoneyUiService's default_host), its bound and its reasons. */
 export const API = { domain: 'money.ziyixi.science', maxBodyBytes: MAX_BODY_BYTES, reasons: REASONS };
 
-/** An RpcError of `reason`. */
-export function moneyError(reason: Reason, message?: string): RpcError {
+/** An RpcError of `reason`. Metadata carries safe codes/indices only, never private data. */
+export function moneyError(reason: Reason, message?: string, metadata?: Readonly<Record<string, string>>): RpcError {
   const entry = REASONS[reason];
-  return new RpcError(entry.code, reason, message ?? entry.message);
+  return new RpcError(entry.code, reason, message ?? entry.message, metadata === undefined ? {} : { metadata });
 }

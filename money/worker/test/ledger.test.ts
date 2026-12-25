@@ -2,9 +2,11 @@
 import { AccountKind, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { describe, expect, it } from 'vitest';
 import {
+  balanceKey,
   balanceProblem,
   entryProblem,
   feedStale,
+  normalizeBalance,
   totalsProblem,
   validRange,
   withAccount,
@@ -134,15 +136,30 @@ describe('an account balance', () => {
     ...change,
   });
 
-  it('has a day in the range, an account, a known kind and integer cents', () => {
+  it('has a day in the range, optional account name, known kind (including loan) and int32 cents', () => {
     expect(balanceProblem(balance(), RANGE)).toBeNull();
-    expect(balanceProblem(balance({ balanceCents: -5_000, accountEnding: '' }), RANGE)).toBeNull();
+    expect(balanceProblem(balance({ account: '', accountEnding: '', balanceCents: -5_000 }), RANGE)).toBeNull();
+    expect(balanceProblem(balance({ kind: AccountKind.LOAN, balanceCents: 1_500_000 }), RANGE)).toBeNull();
     expect(balanceProblem(balance({ day: '2026-11-30' }), RANGE)).toBe('outside');
     expect(balanceProblem(balance({ day: '2026-12-32' }), RANGE)).toBe('invalid');
-    expect(balanceProblem(balance({ account: ' ' }), RANGE)).toBe('invalid');
     expect(balanceProblem(balance({ account: 'x'.repeat(81) }), RANGE)).toBe('invalid');
     expect(balanceProblem(balance({ accountEnding: '000000001' }), RANGE)).toBe('invalid');
     expect(balanceProblem(balance({ kind: AccountKind.UNSPECIFIED }), RANGE)).toBe('invalid');
     expect(balanceProblem(balance({ balanceCents: 12.5 }), RANGE)).toBe('invalid');
+    expect(balanceProblem(balance({ balanceCents: 0x80000000 }), RANGE)).toBe('invalid');
+  });
+
+  it('normalizes whitespace/U+FFFD, empty account names, trailing endings, and 4-tuple balance keys', () => {
+    expect(normalizeBalance(balance({ account: 'Example\u00A0Card\uFFFD (0042)', accountEnding: '' }))).toMatchObject({
+      account: 'Example Card',
+      accountEnding: '0042',
+    });
+    expect(normalizeBalance(balance({ account: '  \uFFFD ', accountEnding: '' }))).toMatchObject({
+      account: '',
+      accountEnding: '',
+    });
+    expect(balanceKey('2026-12-05', 'Example Bank', '0001', AccountKind.CHECKING)).not.toBe(
+      balanceKey('2026-12-05', 'Example Bank', '0001', AccountKind.LOAN),
+    );
   });
 });

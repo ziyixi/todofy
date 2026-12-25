@@ -77,6 +77,36 @@ service MoneyUiService {
     };
     option (common.effect.v1.effect) = EFFECT_DELETE;
   }
+
+  // Stages one bounded chunk of daily account balances into a temporary import session without modifying live balances
+  // (AIP-136). Send every chunk under one session_id, then preview and commit.
+  rpc StageBalanceImport(StageBalanceImportRequest) returns (StageBalanceImportResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=ledger}:stageBalanceImport"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+  }
+
+  // Summarizes a staged daily account balances import and its exact diff against live balances in the date range
+  // without modifying live balances (AIP-136).
+  rpc PreviewBalanceImport(PreviewBalanceImportRequest) returns (PreviewBalanceImportResponse) {
+    option (google.api.http) = {get: "/api/v1/{name=ledger}:previewBalanceImport"};
+  }
+
+  // Atomically replaces daily account balances in the staged session's date range from its staged rows in one
+  // transaction, leaving days outside the range, transactions and net worth untouched (AIP-136).
+  // (-- api-linter: core::0162::commit-response-message-name=disabled
+  //     aip.dev/not-precedent: custom staged-import commit on the singleton ledger, not an AIP-162 revision. --)
+  // (-- api-linter: core::0162::commit-http-uri-suffix=disabled
+  //     aip.dev/not-precedent: custom staged-import verb on ledger (`:commitBalanceImport`), not an AIP-162 revision. --)
+  rpc CommitBalanceImport(CommitBalanceImportRequest) returns (CommitBalanceImportResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=ledger}:commitBalanceImport"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_DELETE;
+  }
 }
 
 // Input of GetLedger.
@@ -138,12 +168,18 @@ message QueryAccountBalancesRequest {
   string start_day = 2 [(google.api.field_behavior) = REQUIRED];
   // The last day, included, YYYY-MM-DD; at most 3660 days after start_day.
   string end_day = 3 [(google.api.field_behavior) = REQUIRED];
+  // 1 to 4000; 4000 when zero or more.
+  int32 page_size = 4 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's next_page_token, with the same days.
+  string page_token = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of QueryAccountBalances.
 message QueryAccountBalancesResponse {
-  // Oldest first, then by account name and last digits.
+  // Oldest first, then by account name, last digits and kind.
   repeated AccountBalanceDay balances = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of ImportLedger.
@@ -164,4 +200,112 @@ message ImportLedgerRequest {
     (google.api.field_behavior) = OPTIONAL,
     (google.api.field_info).format = UUID4
   ];
+}
+
+// Input of StageBalanceImport.
+message StageBalanceImportRequest {
+  // Always `ledger`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "money.ziyixi.science/Ledger"
+  ];
+  // Client-generated UUID4 identifying this staging session across all chunks.
+  string session_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_info).format = UUID4
+  ];
+  // The first day the import will replace on commit, YYYY-MM-DD.
+  string start_day = 3 [(google.api.field_behavior) = REQUIRED];
+  // The last day the import will replace on commit, included, YYYY-MM-DD; at most 3660 days after start_day.
+  string end_day = 4 [(google.api.field_behavior) = REQUIRED];
+  // Zero-based index of the first row in this chunk within the whole file.
+  int32 row_offset = 5 [(google.api.field_behavior) = OPTIONAL];
+  // One bounded chunk of daily account balances, 1 to 5000 rows.
+  repeated BalanceImportEntry balances = 6 [(google.api.field_behavior) = REQUIRED];
+  // AIP-155: a UUID4 the browser makes once per chunk; a repeat within 24 hours changes nothing.
+  string request_id = 7 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_info).format = UUID4
+  ];
+}
+
+// Output of StageBalanceImport.
+message StageBalanceImportResponse {
+  // The staging session identifier.
+  string session_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Total rows currently staged in this session across all accepted chunks.
+  int32 staged_row_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of PreviewBalanceImport.
+message PreviewBalanceImportRequest {
+  // Always `ledger`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "money.ziyixi.science/Ledger"
+  ];
+  // The staging session identifier from StageBalanceImport.
+  string session_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_info).format = UUID4
+  ];
+}
+
+// Output of PreviewBalanceImport.
+message PreviewBalanceImportResponse {
+  // The staging session identifier.
+  string session_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The first day the import will replace, YYYY-MM-DD.
+  string start_day = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last day the import will replace, included, YYYY-MM-DD.
+  string end_day = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Total staged daily balance rows.
+  int32 row_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Number of distinct (account, account_ending, kind) accounts in the staged import.
+  int32 account_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Rows absent from live account_balances in [start_day, end_day].
+  int32 added_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Rows existing in live account_balances with a different balance.
+  int32 changed_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Existing live rows in [start_day, end_day] absent from the staged import.
+  int32 deleted_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Per-account summary, ordered by account name, last digits and kind.
+  repeated BalanceImportAccountSummary accounts = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of CommitBalanceImport.
+message CommitBalanceImportRequest {
+  // Always `ledger`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "money.ziyixi.science/Ledger"
+  ];
+  // The staging session identifier to commit.
+  string session_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_info).format = UUID4
+  ];
+  // Total rows expected to be staged in this session; refuses commit if any chunk is missing.
+  int32 expected_row_count = 3 [(google.api.field_behavior) = REQUIRED];
+  // AIP-155: a UUID4 the browser makes once per commit; a repeat within 24 hours changes nothing.
+  string request_id = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_info).format = UUID4
+  ];
+}
+
+// Output of CommitBalanceImport.
+message CommitBalanceImportResponse {
+  // The first day replaced, YYYY-MM-DD.
+  string start_day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last day replaced, included, YYYY-MM-DD.
+  string end_day = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Total daily balance rows now stored in [start_day, end_day].
+  int32 row_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Rows added to [start_day, end_day].
+  int32 added_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Rows whose balance changed in [start_day, end_day].
+  int32 changed_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Rows removed from [start_day, end_day].
+  int32 deleted_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

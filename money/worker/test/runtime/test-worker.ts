@@ -19,7 +19,14 @@ export class MoneyState extends ShippedState {
 
   async loseEverything(): Promise<void> {
     for (const [key] of this.ctx.storage.kv.list()) this.ctx.storage.kv.delete(key);
-    for (const table of ['transactions', 'net_worth', 'account_balances', 'requests'])
+    for (const table of [
+      'transactions',
+      'net_worth',
+      'account_balances',
+      'balance_import_sessions',
+      'balance_import_staging',
+      'requests',
+    ])
       this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
     this.ctx.storage.sql.exec(`DELETE FROM meta WHERE key != 'schema_version'`);
     await this.ctx.storage.setAlarm(Date.now());
@@ -33,11 +40,33 @@ export class MoneyState extends ShippedState {
   }
 
   upgradeFromFirst(): void {
+    this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_staging`);
+    this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_sessions`);
     this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS account_balances`);
     this.ctx.storage.sql.exec(`ALTER TABLE transactions DROP COLUMN account_ending`);
     this.ctx.storage.sql.exec(`UPDATE meta SET value = '1' WHERE key = 'schema_version'`);
     this.ctx.storage.sql.exec(`UPDATE meta SET value = json_remove(json_extract(value, '$[0]'), '$.kind')
       WHERE key = 'refusal'`);
+    new Store(this.ctx.storage.sql).migrate();
+  }
+
+  /** Simulates a schema v3 store (3-column PK on account_balances) upgrading live to schema v4. */
+  upgradeFromV3(): void {
+    this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_staging`);
+    this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS balance_import_sessions`);
+    this.ctx.storage.sql.exec(`CREATE TABLE account_balances_v3 (
+      day TEXT NOT NULL,
+      account TEXT NOT NULL,
+      account_ending TEXT NOT NULL,
+      kind INTEGER NOT NULL,
+      balance_cents INTEGER NOT NULL,
+      PRIMARY KEY (day, account, account_ending)
+    ) WITHOUT ROWID`);
+    this.ctx.storage.sql.exec(`INSERT INTO account_balances_v3 (day, account, account_ending, kind, balance_cents)
+      SELECT day, account, account_ending, kind, balance_cents FROM account_balances`);
+    this.ctx.storage.sql.exec(`DROP TABLE account_balances`);
+    this.ctx.storage.sql.exec(`ALTER TABLE account_balances_v3 RENAME TO account_balances`);
+    this.ctx.storage.sql.exec(`UPDATE meta SET value = '3' WHERE key = 'schema_version'`);
     new Store(this.ctx.storage.sql).migrate();
   }
 }

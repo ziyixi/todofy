@@ -99,12 +99,42 @@ message NetWorthDay {
 message AccountBalanceDay {
   // The day, YYYY-MM-DD.
   string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The account's name, 1 to 80 UTF-16 code units.
+  // The account's name, 0 to 80 UTF-16 code units; empty when unnamed.
   string account = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The account's last digits, at most 8 letters or digits; empty when they are not known.
   string account_ending = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // What kind of account this is.
   money.feed.v1.AccountKind kind = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The account's balance on that day, in US cents.
+  // The account's balance on that day, in US cents. Positive means debt for credit and loan accounts.
   int32 balance_cents = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One account's daily balance in a staged balance file import.
+message BalanceImportEntry {
+  // The day, YYYY-MM-DD, within the import's range.
+  string day = 1 [(google.api.field_behavior) = REQUIRED];
+  // The account's name, 0 to 80 UTF-16 code units; empty when unnamed.
+  string account = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The account's last digits, at most 8 letters or digits; empty when omitted.
+  string account_ending = 3 [(google.api.field_behavior) = OPTIONAL];
+  // What kind of account this is.
+  money.feed.v1.AccountKind kind = 4 [(google.api.field_behavior) = REQUIRED];
+  // The account's balance on that day, in US cents. Positive means debt for credit and loan accounts.
+  int32 balance_cents = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Summary of one account in a staged daily account balances preview.
+message BalanceImportAccountSummary {
+  // The account's normalized name; empty when unnamed.
+  string account = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The account's normalized last digits; empty when absent.
+  string account_ending = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What kind of account this is.
+  money.feed.v1.AccountKind kind = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The earliest day staged for this account, YYYY-MM-DD.
+  string first_day = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The latest day staged for this account, YYYY-MM-DD.
+  string last_day = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many daily balance rows are staged for this account.
+  int32 row_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

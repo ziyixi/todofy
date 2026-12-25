@@ -92,6 +92,8 @@ export const money: AppRebuild = {
       end_day: days[1],
       balances: [
         { day: days[0], account: 'Example Checking', account_ending: '0022', kind: 'checking', balance_cents: 400_000 },
+        { day: days[0], account: 'Example Checking', account_ending: '0022', kind: 'loan', balance_cents: 1_200_000 },
+        { day: days[0], account: '', account_ending: '', kind: 'savings', balance_cents: 150_000 },
         {
           day: days[1],
           account: 'Example Retirement',

@@ -1,4 +1,9 @@
 /** End-to-end synthetic pipeline test covering all 8 deterministic classification rules together. */
+import { makeBook } from '../book.ts';
+import { flowGraph } from '../flow.ts';
+import { monthOf } from '../months.ts';
+import { moves } from '../savings.ts';
+import { worthMonths } from '../worth.ts';
 import {
   classifyLedger,
   EQUITY_INCOME_NAME,
@@ -175,5 +180,79 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
       ['2026-07-15', 1_200_000, 'balance_jump'],
       ['2026-03-05', 700_000, 'transaction'],
     ]);
+  });
+
+  it('treats loan strictly as a liability across all rules, savings, flow and net worth, and separates same-name+mask kinds', () => {
+    const rawEntries: RawEntry[] = [
+      {
+        day: '2026-04-01',
+        merchant: '示例工资',
+        amountCents: -500_000,
+        kind: INCOME,
+        category: '工资',
+        parentCategory: '工资',
+        account: 'Example Bank',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-04-05',
+        merchant: '示例房贷还款',
+        amountCents: 150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example Bank',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-04-05',
+        merchant: '示例房贷入账',
+        amountCents: -150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example Mortgage',
+        accountEnding: '0088',
+        excluded: false,
+      },
+    ];
+    const balances: BalancePoint[] = [
+      { day: '2026-04-01', account: 'Example Mortgage', accountEnding: '0088', kind: 'loan', balanceCents: 30_000_000 },
+      { day: '2026-04-05', account: 'Example Mortgage', accountEnding: '0088', kind: 'loan', balanceCents: 29_850_000 },
+      { day: '2026-04-10', account: 'Example Mortgage', accountEnding: '0088', kind: 'loan', balanceCents: 31_000_000 },
+      // Same (account, ending) with two different kinds (checking vs loan) must stay distinct series.
+      { day: '2026-04-01', account: 'Example Bank', accountEnding: '0001', kind: 'checking', balanceCents: 800_000 },
+      { day: '2026-04-05', account: 'Example Bank', accountEnding: '0001', kind: 'checking', balanceCents: 650_000 },
+      { day: '2026-04-01', account: 'Example Bank', accountEnding: '0001', kind: 'loan', balanceCents: 2_000_000 },
+      { day: '2026-04-05', account: 'Example Bank', accountEnding: '0001', kind: 'loan', balanceCents: 1_850_000 },
+    ];
+
+    const result = classifyLedger(rawEntries, balances);
+    expect(result.entries.filter((row) => row.estimated === true)).toEqual([]);
+    expect(result.entries.filter((row) => row.kind === INCOME)).toHaveLength(1);
+    expect(result.balanceTransfers).toEqual([]);
+    expect(result.review).toEqual([]);
+    expect(result.accountKinds.get('Example Mortgage')).toBe('loan');
+    expect(result.accountKinds.has('Example Bank')).toBe(false);
+
+    const book = makeBook(rawEntries, { start: '2026-04-01', end: '2026-04-30', missing: [], balances });
+    const april = { from: monthOf('2026-04-01'), to: monthOf('2026-04-01') };
+    const bookMoves = moves(book.rows, book.accountKinds);
+    expect(bookMoves.some((item) => item.place.includes('Example Mortgage'))).toBe(false);
+    const graph = flowGraph(book, { range: april, moves: bookMoves, by: 'category' });
+    expect(graph.income).toBe(500_000);
+    expect(graph.spending).toBe(0);
+    expect(graph.stops.some((stop) => stop.name.includes('Example Mortgage'))).toBe(false);
+    const worth = worthMonths(
+      book,
+      [
+        { day: '2026-03-31', assetsCents: 10_000_000, debtsCents: 30_000_000 },
+        { day: '2026-04-30', assetsCents: 10_500_000, debtsCents: 30_000_000 },
+      ],
+      april,
+    );
+    expect(worth[0]).toMatchObject({ saved: 500_000, change: 500_000, rest: 0 });
   });
 });
