@@ -1,0 +1,198 @@
+{
+  "about": "\"Still going?\": a count-up session somebody may have forgotten (web packages/planning-ui timer-ask.ts, Mac TasksKit TimerAsk.swift). Tasks says when to ask and what to suggest (FocusTimer.ask_after_seconds, suggested_seconds; tasks/worker/src/focus-ask.ts); both clients work out the rest from the counted seconds, without another read. A choice of 0 minutes is All: every whole minute counted. Synthetic sessions.",
+  "asks": [
+    {
+      "name": "before the time to ask",
+      "askAfterSeconds": 5400,
+      "counted": 5399,
+      "asks": false,
+      "canKeep": false
+    },
+    {
+      "name": "at the time to ask",
+      "askAfterSeconds": 5400,
+      "counted": 5400,
+      "asks": true,
+      "canKeep": true
+    },
+    {
+      "name": "long after, still short of 4 hours",
+      "askAfterSeconds": 5400,
+      "counted": 14399,
+      "asks": true,
+      "canKeep": true
+    },
+    {
+      "name": "at 4 hours the clock has ended, so nobody can be still going",
+      "askAfterSeconds": 5400,
+      "counted": 14400,
+      "asks": true,
+      "canKeep": false
+    },
+    {
+      "name": "a pomodoro never asks",
+      "askAfterSeconds": null,
+      "counted": 14400,
+      "asks": false,
+      "canKeep": false
+    }
+  ],
+  "choices": [
+    {
+      "name": "the suggestion, 15 and 30 minutes more, then all",
+      "suggestedSeconds": 2700,
+      "counted": 5400,
+      "minutes": [
+        45,
+        60,
+        75,
+        0
+      ]
+    },
+    {
+      "name": "a short step: the last choice is there from the first moment, though All says the same",
+      "suggestedSeconds": 600,
+      "counted": 2400,
+      "minutes": [
+        10,
+        25,
+        40,
+        0
+      ]
+    },
+    {
+      "name": "only what the clock's whole minutes reach",
+      "suggestedSeconds": 600,
+      "counted": 2399,
+      "minutes": [
+        10,
+        25,
+        0
+      ]
+    },
+    {
+      "name": "near the limit",
+      "suggestedSeconds": 13500,
+      "counted": 14400,
+      "minutes": [
+        225,
+        0
+      ]
+    },
+    {
+      "name": "a suggestion as long as the clock leaves All alone",
+      "suggestedSeconds": 14400,
+      "counted": 14400,
+      "minutes": [
+        0
+      ]
+    },
+    {
+      "name": "a suggestion with seconds counts whole minutes",
+      "suggestedSeconds": 2730,
+      "counted": 5400,
+      "minutes": [
+        45,
+        60,
+        75,
+        0
+      ]
+    }
+  ],
+  "recorded": [
+    {
+      "name": "a chosen time",
+      "minutes": 60,
+      "counted": 11530,
+      "seconds": 3600
+    },
+    {
+      "name": "all is the clock's whole minutes",
+      "minutes": 0,
+      "counted": 11530,
+      "seconds": 11520
+    },
+    {
+      "name": "never more than the clock",
+      "minutes": 60,
+      "counted": 3000,
+      "seconds": 3000
+    },
+    {
+      "name": "all at 4 hours",
+      "minutes": 0,
+      "counted": 14400,
+      "seconds": 14400
+    }
+  ],
+  "logged": [
+    {
+      "name": "before the question a session counts what the clock says",
+      "askAfterSeconds": 5400,
+      "suggestedSeconds": 2700,
+      "counted": 5399,
+      "seconds": 5399
+    },
+    {
+      "name": "while it asks, the day's totals count the suggestion",
+      "askAfterSeconds": 5400,
+      "suggestedSeconds": 2700,
+      "counted": 11530,
+      "seconds": 2700
+    },
+    {
+      "name": "a pomodoro counts what the clock says",
+      "askAfterSeconds": null,
+      "suggestedSeconds": null,
+      "counted": 1500,
+      "seconds": 1500
+    }
+  ],
+  "clock": [
+    {
+      "name": "a record shorter than its clock names both",
+      "seconds": 2700,
+      "clockSeconds": 11530,
+      "minutes": 192
+    },
+    {
+      "name": "a record made as long as its clock says nothing",
+      "seconds": 11520,
+      "clockSeconds": 11530,
+      "minutes": null
+    },
+    {
+      "name": "a record without a clock says nothing",
+      "seconds": 2700,
+      "clockSeconds": null,
+      "minutes": null
+    }
+  ],
+  "since": {
+    "timeZone": "America/Los_Angeles",
+    "today": "2030-04-15",
+    "cases": [
+      {
+        "name": "today",
+        "start": "2030-04-15T20:46:00Z",
+        "day": "2030-04-15",
+        "en": "Started 13:46. Still going?",
+        "zh": "13:46 开始的，还在做吗？"
+      },
+      {
+        "name": "yesterday",
+        "start": "2030-04-15T04:05:00Z",
+        "day": "2030-04-14",
+        "en": "Started yesterday 21:05. Still going?",
+        "zh": "昨天 21:05 开始的，还在做吗？"
+      },
+      {
+        "name": "an earlier day",
+        "start": "2030-04-11T16:00:00Z",
+        "day": "2030-04-11",
+        "en": "Started Apr 11 09:00. Still going?",
+        "zh": "4月11日 09:00 开始的，还在做吗？"
+      }
+    ]
+  }
+}
