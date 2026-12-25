@@ -1,9 +1,11 @@
 {
-  "description": "Synthetic answers of GitHub's jobs of a failed run, and what Home keeps of them (runJobs in src/run-jobs.ts; null: not known yet). run-jobs.test.ts and .github/scripts/test_rerun_unassigned.py both read this file: Home says a run got no machine by the same rule by which Deploy starts it again, so a change to the rule changes it and both sides together. `out_of_time`: with `limit_minutes` as the workflow's job limits, a time limit ended the run, which GitHub then calls cancelled; `starts_again`: and no job failed by itself, so Deploy starts it once more.",
-  "limit_minutes": [
-    10,
-    30
-  ],
+  "description": "Synthetic answers of GitHub's jobs of a failed run, and what Home keeps of them (runJobs in src/run-jobs.ts; null: not known yet). run-jobs.test.ts and .github/scripts/test_rerun_unassigned.py both read this file: Home says a run got no machine by the same rule by which Deploy starts it again, so a change to the rule changes it and both sides together. `out_of_time`: with `limit_minutes` as the limits of the workflow's jobs by name, a time limit ended the run, which GitHub then calls cancelled; `starts_again`: and no job failed by itself, so Deploy starts it once more.",
+  "limit_minutes": {
+    "* / Test (*)": [60, 90],
+    "Build and test": [30],
+    "Check the inputs": [10],
+    "Gate": [5]
+  },
   "cases": [
     {
       "name": "GitHub found no machine for the job and cancelled it before its first step",
@@ -1010,6 +1012,164 @@
           {
             "job": "Gate",
             "step": "Read-the-results"
+          }
+        ]
+      },
+      "out_of_time": false,
+      "starts_again": false
+    },
+    {
+      "name": "somebody stopped a job after just the minutes that another job may run",
+      "answer": {
+        "total_count": 2,
+        "jobs": [
+          {
+            "name": "Check the inputs",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:00:01Z",
+            "completed_at": "2026-12-20T10:00:20Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              }
+            ]
+          },
+          {
+            "name": "Build and test",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:00:21Z",
+            "completed_at": "2026-12-20T10:12:30Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              },
+              {
+                "name": "Run the tests",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "number": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "no_runner": false,
+        "count": 1,
+        "named": [
+          {
+            "job": "Build-and-test",
+            "step": "Run-the-tests"
+          }
+        ]
+      },
+      "out_of_time": false,
+      "starts_again": false
+    },
+    {
+      "name": "a matrix leg of a called workflow reached the longer one of its two limits",
+      "answer": {
+        "total_count": 2,
+        "jobs": [
+          {
+            "name": "Mac / Test (1)",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:00:21Z",
+            "completed_at": "2026-12-20T10:20:00Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              }
+            ]
+          },
+          {
+            "name": "Mac / Test (2)",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:00:21Z",
+            "completed_at": "2026-12-20T11:30:40Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              },
+              {
+                "name": "Run the tests",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "number": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "no_runner": false,
+        "count": 1,
+        "named": [
+          {
+            "job": "Mac-Test-2",
+            "step": "Run-the-tests"
+          }
+        ]
+      },
+      "out_of_time": true,
+      "starts_again": true
+    },
+    {
+      "name": "a job whose limit nobody knows was cancelled on its machine",
+      "answer": {
+        "total_count": 1,
+        "jobs": [
+          {
+            "name": "Test (2)",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:00:21Z",
+            "completed_at": "2026-12-20T11:00:30Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              },
+              {
+                "name": "Run the tests",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "number": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "no_runner": false,
+        "count": 1,
+        "named": [
+          {
+            "job": "Test-2",
+            "step": "Run-the-tests"
           }
         ]
       },

@@ -73,9 +73,11 @@ class LimitTest(unittest.TestCase):
         files = {
             "outer.yml": "on: push\njobs:\n"
             "  one:\n    timeout-minutes: 20\n"
-            "  two:\n    timeout-minutes: ${{ inputs.full && 90 || 20 }}\n"
+            "  two:\n    name: Build ${{ matrix.app }} (${{ matrix.kind }})\n"
+            "    timeout-minutes: ${{ inputs.full && 90 || 20 }}\n"
             "  three:\n    uses: ./.github/workflows/inner.yml\n",
-            "inner.yml": "on: workflow_call\njobs:\n  four:\n    timeout-minutes: 5\n  five: {}\n",
+            "inner.yml": "on: workflow_call\njobs:\n  four:\n    name: Test\n    strategy: {}\n    timeout-minutes: 5\n"
+            "  five: {}\n",
         }
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / ".github" / "workflows"
@@ -83,7 +85,8 @@ class LimitTest(unittest.TestCase):
             for name, text in files.items():
                 (folder / name).write_text(text)
             copy = gw.home_copy([entry("outer.yml", "outer", watch="home")], Path(tmp))
-        self.assertEqual(copy["workflows"][0]["limit_minutes"], [5, 20, 90, 360])
+        limits = {"* / Test (*)": [5], "* / five": [360], "Build * (*)": [20, 90], "one": [20]}
+        self.assertEqual(copy["workflows"][0]["limit_minutes"], limits)
 
 
 class RefusalTest(unittest.TestCase):

@@ -7,8 +7,8 @@
  *   CLOUDFLARE_API_TOKEN=... REPAIR_WAKE_TOKEN=... node dashboard/deploy/watch-home.ts
  *
  * It prints one of its own codes, never an id, a token or a provider's text. A round that is late fails nothing here:
- * the job stays green, so Home does not find an error of GitHub's when it is back. A wake that was refused fails it, and so
- * does a missing token.
+ * the job stays green, so Home does not find an error of GitHub's when it is back. A wake that could not be sent (refused,
+ * or no task or token) fails it.
  */
 import { resolve } from 'node:path';
 import { SettingsError, withDatabase, type Query } from '../../tools/settings/d1-settings.mts';

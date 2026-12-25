@@ -48,12 +48,22 @@ const BROKEN: readonly unknown[] = ['failure', 'timed_out', 'startup_failure'];
 const broken = (row: Row): boolean => BROKEN.includes(row.conclusion);
 const cancelled = (row: Row): boolean => row.conclusion === 'cancelled';
 const hadRunner = (job: Row): boolean => typeof job.runner_id === 'number' && job.runner_id > 0;
-const time = (value: unknown): string => (typeof value === 'string' ? value : '');
-/** Whether a job was cancelled on its machine just after one of `limits`, the minutes its workflow gives its jobs. */
-function atLimit(job: Row, limits: readonly number[]): boolean {
-  const minutes = (Date.parse(time(job.completed_at)) - Date.parse(time(job.started_at))) / 60_000;
-  const over = limits.some((limit) => minutes >= limit && minutes < limit + LIMIT_SLACK_MINUTES);
-  return over && cancelled(job) && hadRunner(job);
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+/** The minutes a workflow gives each of its jobs, by the job's name on GitHub; `*` stands for what GitHub fills in. */
+export type JobLimits = Readonly<Record<string, readonly number[]>>;
+
+/** Whether the job name `name` is one of `pattern` (JobLimits). */
+function named(pattern: string, name: string): boolean {
+  const parts = pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${parts.join('.*')}$`).test(name);
+}
+
+/** Whether a job was cancelled on its machine just after its own limit. */
+function atLimit(job: Row, limits: JobLimits): boolean {
+  if (!cancelled(job) || !hadRunner(job)) return false;
+  const minutes = (Date.parse(text(job.completed_at)) - Date.parse(text(job.started_at))) / 60_000;
+  const over = (limit: number): boolean => minutes >= limit && minutes < limit + LIMIT_SLACK_MINUTES;
+  return Object.entries(limits).some(([pattern, own]) => own.some(over) && named(pattern, text(job.name)));
 }
 
 /** A job's or step's name as an ops-v1 id (`RunId`); null when it holds no letter or digit of ASCII. */
@@ -67,14 +77,14 @@ function idOf(name: unknown): string | null {
 }
 
 /**
- * The failed jobs of an answer, in GitHub's order: those at one of the workflow's time `limits`, then those that failed, or
- * without either the ones cancelled on their machine; null when the answer is not a listing of a run's jobs, or when a job is not over because the
- * run was started again. A job that failed or was cancelled on its machine is the run's own failure, unless it is a gate,
- * which fails because of a job without a machine: it only started once every job that did not fail had ended. (A later
- * leg of a matrix also starts after an earlier one ended, but beside others.) Jobs the page leaves out may have failed by
- * themselves, so such a run never counts as without a machine.
+ * The failed jobs of an answer, in GitHub's order: those that reached their time limit (`limits`), then those that failed, or
+ * without either the ones cancelled on their machine; null when the answer is not a listing of a run's jobs, or when a job
+ * is not over because the run was started again. A job that failed or was cancelled on its machine is the run's own
+ * failure, unless it is a gate, which fails because of a job without a machine: it only started once every job that did
+ * not fail had ended. (A later leg of a matrix also starts after an earlier one ended, but beside others.) Jobs the page
+ * leaves out may have failed by themselves, so such a run never counts as without a machine.
  */
-export function runJobs(answer: unknown, limits: readonly number[]): RunJobs | null {
+export function runJobs(answer: unknown, limits: JobLimits): RunJobs | null {
   if (!isRow(answer) || !Array.isArray(answer.jobs) || !answer.jobs.every(isRow)) return null;
   const jobs: readonly Row[] = answer.jobs;
   if (jobs.some((job) => job.status !== 'completed')) return null;
@@ -84,7 +94,7 @@ export function runJobs(answer: unknown, limits: readonly number[]): RunJobs | n
   const others = jobs.filter((job) => job.conclusion !== 'skipped' && !own.includes(job));
   const late = stopped.filter((job) => atLimit(job, limits));
   const shown = late.length + failed.length > 0 ? [...late, ...failed] : stopped;
-  const named = shown.slice(0, RUN_JOBS_NAMED_MAX).map(({ name, steps }) => {
+  const first = shown.slice(0, RUN_JOBS_NAMED_MAX).map(({ name, steps }) => {
     const rows = rowsOf(steps);
     return { job: idOf(name) ?? 'job', step: idOf((rows.find(broken) ?? rows.find(cancelled))?.name) };
   });
@@ -92,14 +102,14 @@ export function runJobs(answer: unknown, limits: readonly number[]): RunJobs | n
     no_runner:
       answer.total_count === jobs.length &&
       others.some((job) => cancelled(job) && rowsOf(job.steps).length === 0) &&
-      own.every((job) => others.every((other) => time(job.started_at) >= time(other.completed_at))),
+      own.every((job) => others.every((other) => text(job.started_at) >= text(other.completed_at))),
     count: shown.length,
-    named,
+    named: first,
   };
 }
 
 /** Whether a cancelled run was stopped by a time limit; false while its jobs are not over or not all listed. */
-export function outOfTime(answer: unknown, limits: readonly number[]): boolean {
+export function outOfTime(answer: unknown, limits: JobLimits): boolean {
   if (!isRow(answer) || !Array.isArray(answer.jobs) || !answer.jobs.every(isRow)) return false;
   const jobs: readonly Row[] = answer.jobs;
   const known = answer.total_count === jobs.length && jobs.every((job) => job.status === 'completed');

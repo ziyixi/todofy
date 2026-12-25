@@ -14,8 +14,8 @@ describe('the jobs of a failed run', () => {
   it.each(cases.cases)('$name', ({ answer, expected, out_of_time: late }) => {
     expect(runJobs(answer, LIMITS)).toEqual(expected);
     expect(outOfTime(answer, LIMITS)).toBe(late);
-    // A workflow whose jobs may run longer: nothing it ended early was at a limit.
-    expect(outOfTime(answer, [60])).toBe(false);
+    // Jobs that may run longer: none that ended early was at its limit.
+    expect(outOfTime(answer, { '*': [120] })).toBe(false);
   });
 
   it('are not known from an answer that is no listing of jobs', () => {

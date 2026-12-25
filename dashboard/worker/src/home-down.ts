@@ -25,8 +25,11 @@ const POLICY_ROW = 'ops_policy';
 const TEXT = 'home_down: Home has finished no round for two hours, so nothing else reports errors now.';
 
 const READ = 'SELECT name, body, updated_ms FROM settings WHERE name IN (?1, ?2, ?3)';
-const WRITE = `INSERT INTO settings (name, body, revision, updated_ms) VALUES (?1, ?2, '', ?3)
-  ON CONFLICT (name) DO UPDATE SET body = excluded.body, updated_ms = excluded.updated_ms`;
+/** Takes the wake for the caller unless one stands since ?4: a row when it did. */
+const CLAIM = `INSERT INTO settings (name, body, revision, updated_ms) VALUES (?1, ?2, '', ?3)
+  ON CONFLICT (name) DO UPDATE SET body = excluded.body, updated_ms = excluded.updated_ms
+  WHERE settings.updated_ms <= ?4 RETURNING updated_ms`;
+const GIVE_BACK = 'DELETE FROM settings WHERE name = ?1 AND updated_ms = ?2';
 
 /** One statement on Home's D1: its rows, none while the table is missing. */
 export type SettingsQuery = (sql: string, params: string[]) => Promise<readonly Record<string, unknown>[]>;
@@ -34,7 +37,7 @@ export type SettingsQuery = (sql: string, params: string[]) => Promise<readonly 
 /**
  * `alive`, `no_round_yet` (a new account), `waits` (woken lately), `woken`, `uncertain` (no clear answer, so a run may have
  * started). The others woke nobody: `wake_not_configured` (the policy names no task, or the token is missing or cannot be
- * one, which shows while Home is well too) and `wake_http_<status>` (refused).
+ * one) and `wake_http_<status>` (refused).
  */
 export type HomeDown = 'alive' | 'no_round_yet' | 'waits' | 'woken' | 'wake_not_configured' | Exclude<WakeCode, 'ok'>;
 
@@ -59,18 +62,22 @@ export async function wakeWhenStopped(
   const rows = await query(READ, [ROUND_ROW, WOKEN_ROW, POLICY_ROW]);
   const row = (name: string) => rows.find((found) => found.name === name);
   const at = (name: string): number | null => (row(name) === undefined ? null : Number(row(name)?.updated_ms));
-  const task = wakeTask(row(POLICY_ROW)?.body);
-  // Seen before it is needed: a policy without a task means that nobody is to be woken.
-  if (task !== null && !isWakeToken(token)) return 'wake_not_configured';
   const [round, woken] = [at(ROUND_ROW), at(WOKEN_ROW)];
   // A new account, or a release from before the row.
   if (round === null) return 'no_round_yet';
   if (now - round < STOPPED_MS) return 'alive';
   // One wake a while for as long as Home is down; the time of an earlier stop counts no more.
-  if (woken !== null && woken > round && now - woken < AGAIN_MS) return 'waits';
+  const since = Math.max(round, now - AGAIN_MS);
+  if (woken !== null && woken > since) return 'waits';
+  const task = wakeTask(row(POLICY_ROW)?.body);
   if (task === null || !isWakeToken(token)) return 'wake_not_configured';
+  // Written before it is sent, as nothing makes a second call harmless: the other side may look right now, and a database
+  // that takes no writes leaves the round's row old while Home is well.
+  const claimed = await query(CLAIM, [WOKEN_ROW, new Date(now).toISOString(), String(now), String(since)]);
+  if (claimed.length === 0) return 'waits';
   const code = await wakeRepair(task, token, TEXT, fetcher);
-  if (code !== 'ok' && code !== 'uncertain') return code;
-  await query(WRITE, [WOKEN_ROW, new Date(now).toISOString(), String(now)]);
-  return code === 'ok' ? 'woken' : 'uncertain';
+  if (code === 'ok') return 'woken';
+  // Refused, so nothing started: the next look tries again.
+  if (code !== 'uncertain') await query(GIVE_BACK, [WOKEN_ROW, String(now)]);
+  return code;
 }

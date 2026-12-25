@@ -98,16 +98,24 @@ DEFAULT_LIMIT_MINUTES = 360
 CALLED = re.compile(r"^\./\.github/workflows/([a-z0-9][a-z0-9-]{0,60}\.yml)$")
 
 
-def job_limits(path: Path) -> list[int]:
-    """The minutes the workflow gives its jobs and the workflows it calls theirs, each once; all an expression names."""
-    found: set[int] = set()
-    for job in (workflow_data(path).get("jobs") or {}).values():
+def job_limits(path: Path) -> dict[str, list[int]]:
+    """The minutes each job of the workflow may run, all an expression names, by the job's name on GitHub.
+
+    `*` stands for what GitHub fills in: an expression, a matrix leg's values and the calling job's name before a slash.
+    """
+    found: dict[str, set[int]] = {}
+    for key, job in (workflow_data(path).get("jobs") or {}).items():
         if called := CALLED.match(str(job.get("uses", ""))):
-            found.update(job_limits(path.with_name(called[1])))
+            limits = {f"* / {name}": minutes for name, minutes in job_limits(path.with_name(called[1])).items()}
         else:
+            name = re.sub(r"\$\{\{.*?\}\}", "*", str(job.get("name", key)))
+            if "strategy" in job and "*" not in name:
+                name += " (*)"
             named = re.findall(r"\b[0-9]+\b", str(job.get("timeout-minutes", DEFAULT_LIMIT_MINUTES)))
-            found.update(int(minutes) for minutes in named)
-    return sorted(found)
+            limits = {name: [int(minutes) for minutes in named]}
+        for name, minutes in limits.items():
+            found.setdefault(name, set()).update(minutes)
+    return {name: sorted(minutes) for name, minutes in sorted(found.items())}
 
 
 def _entry_problems(entry: dict[str, Any], on: dict[str, Any] | None) -> list[str]:

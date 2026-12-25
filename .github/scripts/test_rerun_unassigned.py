@@ -16,13 +16,14 @@ REPO = Path(__file__).absolute().parents[2]
 SHARED = json.loads((REPO / "dashboard/worker/test/fixtures/run-jobs-cases.json").read_text())
 CASES, LIMITS = SHARED["cases"], SHARED["limit_minutes"]
 NO_MACHINE, GATE, BROKEN = (CASES[index]["answer"] for index in (0, 1, 2))
-AT_LIMIT, LIMIT_AND_GATE, LIMIT_AND_FAILURE, STOPPED = (
+AT_LIMIT, LIMIT_AND_GATE, LIMIT_AND_FAILURE, STOPPED, STOPPED_AT_ANOTHERS = (
     next(case["answer"] for case in CASES if case["name"] == name)
     for name in (
         "a job was cancelled at its time limit on its machine",
         "a job reached its time limit and the gate after it failed",
         "a job failed by itself beside one that reached its time limit",
         "somebody stopped the run while its job was at work",
+        "somebody stopped a job after just the minutes that another job may run",
     )
 )
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
@@ -84,7 +85,7 @@ class UnassignedTest(unittest.TestCase):
                 self.assertEqual(redispatch.unassigned(case["answer"]), known["no_runner"])
                 self.assertEqual(redispatch.out_of_time(case["answer"], LIMITS), case["out_of_time"])
                 self.assertEqual(redispatch.only_out_of_time(case["answer"], LIMITS), case["starts_again"])
-                self.assertFalse(redispatch.out_of_time(case["answer"], [60]))
+                self.assertFalse(redispatch.out_of_time(case["answer"], {"*": [120]}))
 
     def test_an_answer_without_jobs_is_refused(self) -> None:
         answers: list[object] = [None, [], {}, {"jobs": {}}, {"total_count": 1, "jobs": ["x"]}]
@@ -132,9 +133,13 @@ class RerunTest(unittest.TestCase):
             second = FakeGithub([run(7, "cancelled", ended=0.1, attempt=2)], {7: jobs})
             given_up = ["::warning::RERUN_GIVEN_UP file=mac.yml run_id=7 attempt=2 at_limit=1"]
             self.assertEqual((self.rerun(second), second.started), (given_up, []))
+            # GitHub starts nothing again that is a month old, so an old one is not asked for at every release.
+            old = FakeGithub([run(7, "cancelled", ended=72)], {7: jobs})
+            given_up = ["::warning::RERUN_GIVEN_UP file=mac.yml run_id=7 attempt=1 after_days=3"]
+            self.assertEqual((self.rerun(old), old.started), (given_up, []))
 
     def test_any_other_cancelled_run_stays_cancelled_and_nothing_older_starts(self) -> None:
-        for jobs in (STOPPED, LIMIT_AND_FAILURE, NO_MACHINE):
+        for jobs in (STOPPED, STOPPED_AT_ANOTHERS, LIMIT_AND_FAILURE, NO_MACHINE):
             github = FakeGithub([run(8, "cancelled"), run(7, "failure")], {8: jobs})
             self.assertEqual((self.rerun(github), github.started, len(github.asked)), ([], [], 2))
         # A workflow without known limits: nothing tells its run from one that a person stopped.
