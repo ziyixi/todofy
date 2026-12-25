@@ -148,6 +148,38 @@ describe('the wait of a card', () => {
     expect(see(items, late + HOUR, [failed(2)], HALF_HOUR)).toMatchObject({ reopened: 1 });
   });
 
+  it("holds a recovered condition that returns unchanged shortly before its explained item's time is over", () => {
+    const { items } = inbox();
+    see(items, NOW, ['delivery_failed']);
+    items.update(itemOf(items, 'delivery_failed'), {
+      state: 'harmless',
+      state_at: NOW,
+      harmless_until: NOW + 3 * TICK,
+    });
+    see(items, NOW + TICK, []);
+    // Back one tick before the item's time is over: that end opens nothing, only the card's hour does.
+    expect(see(items, NOW + 2 * TICK, ['delivery_failed'], HALF_HOUR)).toMatchObject({ reopened: 0, held: 1 });
+    expect(see(items, NOW + 3 * TICK, ['delivery_failed'], HALF_HOUR)).toMatchObject({ reopened: 0, held: 1 });
+    expect(items.get(1)).toMatchObject({ state: 'harmless', active: false, openings: [NOW] });
+    expect(see(items, NOW + 4 * TICK, ['delivery_failed'], HALF_HOUR)).toMatchObject({ reopened: 1, held: 0 });
+    expect(items.get(1)).toMatchObject({ state: 'new', active: true, openings: [NOW, NOW + 4 * TICK] });
+  });
+
+  it("only notes a condition that returns unchanged well before its explained item's time is over", () => {
+    const { items } = inbox();
+    see(items, NOW, ['delivery_failed']);
+    items.update(itemOf(items, 'delivery_failed'), {
+      state: 'harmless',
+      state_at: NOW,
+      harmless_until: NOW + 5 * TICK,
+    });
+    see(items, NOW + TICK, []);
+    expect(see(items, NOW + 2 * TICK, ['delivery_failed'], HALF_HOUR)).toMatchObject({ reopened: 0, held: 0 });
+    expect(items.get(1)).toMatchObject({ state: 'harmless', active: true });
+    // It stood its hour by then, so the end of the item's time opens it at once.
+    expect(see(items, NOW + 5 * TICK, ['delivery_failed'], HALF_HOUR)).toMatchObject({ reopened: 1, held: 0 });
+  });
+
   it('opens an explained item whose condition never went away at once when its time is over', () => {
     const { items } = inbox();
     see(items, NOW, ['delivery_failed']);

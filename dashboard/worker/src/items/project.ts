@@ -251,14 +251,14 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
 }
 
 /**
- * Whether a seen condition's item opens only once the condition stood its `wait` again: one that would open again now
- * though its condition had recovered (a closed one, or a harmless one as `reopens` says), and for an error that passes by
- * itself (null) any that is not open, which stays as it is.
+ * Whether a seen condition's item opens only once the condition stood its `wait` again: one that would open again before
+ * that though its condition had recovered (a closed one, or a harmless one as `reopens` says of the end of that wait), and
+ * for an error that passes by itself (null) any that is not open, which stays as it is.
  */
 const returning = (item: Item, condition: InboxCondition, wait: number | null, now: number): boolean =>
   wait === null
     ? !OPEN_STATES.includes(item.state)
-    : !item.active && reopens(item, compared(item, condition).changed, now);
+    : !item.active && reopens(item, compared(item, condition).changed, now + wait);
 
 /**
  * The conditions without an open item that ticks saw, as stored (store.ts sightings), but those whose last sighting is
